@@ -1,0 +1,82 @@
+# Roadmap
+
+What Strata does next, in order, and the decisions behind it. Tasks are GitHub issues, labelled with their milestone;
+this file holds the plan and the decisions, and changes when they do.
+
+## Decisions
+
+- **Workspace = the folder `Strata.exe` is in.** Strata creates one folder, `Strata\`, next to it and nothing else.
+  Inside, games and Strata's own files are kept apart, with names people can read:
+
+  ```
+  Strata.exe
+  Strata\
+    Games\
+      Crimson Desert\           named from the exe's version info (ProductName), else the store's name
+        Mods\<Mod name>\        each mod in its own folder, with Mod.toml (version, Nexus id, source archive)
+        Profiles\<Profile>\     Load order.toml (order + what is enabled)
+        Downloads\              the archives, kept for reinstalls
+        Game Output\            what the game or its ASIs write while running
+        Generated\              merges and the serve list; rebuilt any time, never edited (a README says so)
+    App\
+      Settings.toml
+      Plugins\
+      Logs\
+      This PC\                  the only machine-specific part: where each game is installed on this PC
+  ```
+
+- **Portable:** a workspace copied to another PC is the same setup. Nothing stores a full path; games are recorded by
+  store and app id (Crimson Desert: Steam 3321460) and found again through the store on a new PC, which fills in
+  `App\This PC\`.
+- **Where `Strata.exe` may live:** Strata warns once, plainly, with a suggestion, when it sits at a drive's root,
+  under `Program Files` or `Windows`, in a OneDrive / Dropbox folder, on the Desktop, in Downloads or Temp, on a
+  network drive, or inside a game's own folder; and when it is on another drive than a game it manages (firm only
+  for games deployed with hard links, which need one drive; Crimson Desert's loader reads from any drive).
+- **The game folder stays vanilla.** Strata writes there only during a session (bin64 for Crimson Desert), records
+  every file it puts down, removes them after exit, and replays the record after a crash.
+- **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
+  integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
+  one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
+  moved to a quarantine folder; changed and missing files go to Steam's own repair (`steam://validate/<appid>`).
+- **Plugins, as in VS Code:** game definitions as plain files (paths, exe, store ids, where mods go); code plugins in
+  WebAssembly (sandboxed, any language, only what Strata grants them); interface contributions declared in the
+  plugin's manifest (commands, menu items, status bar items, views). Crimson Desert support is built on the same
+  boundary, so the plugin interface is proven by a demanding game from the start.
+- **Own code only:** nothing from other mod managers. Crimson Desert's table layouts (DMM format 3) are re-derived
+  from the game ourselves, not taken from CDUMM. Our MO2 for Crimson Desert work (loader, merge rules, patches) is
+  ours and is the starting point.
+- **License:** closed and unlicensed until release, then **MPL-2.0** (Strata's own files stay open; plugins may use
+  any license).
+
+## How Strata runs Crimson Desert
+
+MO2 needed its virtual file system only to show the loader the mod files. Strata knows which file wins for every
+path, so it doesn't:
+
+1. **Build** (on launch, skipped when nothing changed): the winning file for every path; merges (`.xml` / `.css`
+   `.merge`, xml-patch), JSON byte patches (format 2) and table edits (format 3) combined into `Generated\`; a
+   **serve list** (game path to the real file).
+2. **Deploy:** the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the user's ASI mods into
+   `bin64`, recorded.
+3. **Launch** from the tab strip's ▷. The loader serves files straight from the mod folders.
+4. **After exit:** remove what was deployed, move what the game or ASIs wrote into `Game Output\`, read the loader's
+   log for a STOP (the game was patched and a lookup changed) and say so.
+
+## Milestones
+
+|       | What                                                                                                                                                                                | Done when                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| M1    | Workspace and mod list in the core: workspace folders and warnings, games found through Steam, mods, separators, profiles, load order, enable / disable, drag to reorder, all saved | The mod list shows real mods and keeps changes            |
+| M2    | Installing: zip / 7z / rar, DMM layouts (`files/0012/...`, manifest), variant choice, version and Nexus id                                                                          | The 26 DMM mods from the MO2 setup install cleanly        |
+| M3    | Running Crimson Desert: build, serve list, loader, deploy / cleanup, launch; vanilla check                                                                                          | The game runs modded and its folder stays vanilla         |
+| M4    | Conflicts: which mod wins each file; merged files are not conflicts                                                                                                                 | The Conflicts view answers "why is this file this mod's?" |
+| M5    | Nexus: API key, nxm links, downloads panel, update checks                                                                                                                           | Download and update from Nexus without a browser step     |
+| M6    | Saves per profile, game update check (changed files vs enabled mods), menus                                                                                                         | Daily use without MO2                                     |
+| M7    | Plugin interface opened to others: manifest, WebAssembly host, game definitions                                                                                                     | A second game added as a plugin                           |
+| Later | Other games that need a virtual file system                                                                                                                                         | Its own design round                                      |
+
+## Throughout
+
+- Rust unit tests for every format (merges, patches, tables), on fixtures we write ourselves, never game files.
+- Long tasks (install, build, hashing) run as background jobs with progress in the status bar and the log.
+- Every user-visible change adds a line to the changelog; this file changes when a decision does.
