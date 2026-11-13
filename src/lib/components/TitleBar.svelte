@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
+  import Logo from './Logo.svelte';
   import { showWindowMenu } from '$lib/window';
 
   let {
@@ -33,7 +34,7 @@
 <!-- Right-click anywhere on the title bar: Windows' window menu, as on a window with a native frame. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header class="titlebar" data-tauri-drag-region oncontextmenu={() => showWindowMenu()}>
-  <div class="app-icon" data-tauri-drag-region><span class="codicon codicon-layers"></span></div>
+  <div class="app-icon" data-tauri-drag-region><Logo /></div>
   <nav class="menus" aria-label="Menu">
     {#each menus as m}
       <button class="menu">{m}</button>
@@ -98,7 +99,9 @@
     height: 100%;
     display: grid;
     place-items: center;
-    color: var(--info);
+  }
+  .app-icon :global(svg) {
+    pointer-events: none; /* (a press on the logo drags the window like the rest of the bar) */
   }
   .menus {
     display: flex;
