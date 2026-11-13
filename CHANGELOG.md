@@ -8,8 +8,8 @@ All notable changes to Strata are recorded here. The format follows
 ### Added
 
 - Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
-- Strata's logo: three layers in VS Code's blues (assets/logo.svg), as the app icon and in the title bar; a bolder
-  drawing for 32 px and below (assets/logo-small.svg) keeps it solid at 16 px.
+- Strata's logo: three solid layers in VS Code's blues, drawn on a 16 px grid so it stays crisp at 16 px
+  (assets/logo.svg), as the app icon and in the title bar.
 - Window shell in VS Code's Dark+ look: own title bar with window buttons, activity bar, side bar with profiles and
   categories, editor tabs, status bar, with VS Code's codicons. The side bar and the editor are rounded cards on
   the window frame, as in current VS Code.

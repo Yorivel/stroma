@@ -1,8 +1,9 @@
 """Builds Strata's app icons from the logo drawings in assets/.
 
-`tauri icon` makes every size from one drawing; the small Windows sizes look better from the bold small drawing
-(assets/logo-small.svg), so this runs it for both drawings and builds icon.ico from the two: 16, 24 and 32 px from the
-small drawing, 48 px and up from the main one (assets/logo.svg). The 32 px PNG Tauri uses comes from the small one too.
+`tauri icon` makes every size from one file. The logo is drawn on a 16 px grid, and the app icon file
+(assets/logo.svg) keeps a margin around it, which would put the small icons off the grid; so this runs it for both
+files and builds icon.ico from the two: 16, 24 and 32 px from the edge-to-edge file (assets/logo-small.svg), 48 px
+and up from the one with the margin. The 32 px PNG Tauri uses comes from the edge-to-edge file too.
 
 Run from the repository root: python scripts/make_icons.py   (needs Node for `npx tauri icon`, and Pillow)
 """
