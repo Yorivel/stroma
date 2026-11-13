@@ -1,0 +1,2 @@
+# Words clippy may see in doc comments without backticks (".." keeps clippy's own list).
+doc-valid-idents = ["WebView2", ".."]

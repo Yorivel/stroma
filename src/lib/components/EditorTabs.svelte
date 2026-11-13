@@ -1,7 +1,16 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
 
-  let { tabs = $bindable(), active = $bindable() }: { tabs: Tab[]; active: string } = $props();
+  let {
+    tabs = $bindable(),
+    active = $bindable(),
+    actions,
+  }: {
+    tabs: Tab[];
+    active: string;
+    /** Buttons at the strip's right end (VS Code's editor actions). */ actions?: Snippet;
+  } = $props();
 
   function close(id: string, e: MouseEvent) {
     e.stopPropagation();
@@ -32,6 +41,8 @@
       </span>
     </div>
   {/each}
+  <div class="spacer"></div>
+  {#if actions}<div class="editor-actions">{@render actions()}</div>{/if}
 </div>
 
 <style>
@@ -50,7 +61,7 @@
     padding-left: 10px;
     border-radius: var(--radius-tab) var(--radius-tab) 0 0;
     color: var(--fg-tab-inactive);
-    outline: none;
+    cursor: pointer;
   }
   .tab.active {
     background: var(--bg-editor);
@@ -80,6 +91,25 @@
   .tab.active .x,
   .tab:hover .x {
     visibility: visible;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .editor-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .editor-actions :global(button) {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 5px;
+  }
+  .editor-actions :global(button:hover) {
+    background: var(--bg-toolbar-hover);
   }
   .x:hover {
     background: rgba(90, 93, 94, 0.31);

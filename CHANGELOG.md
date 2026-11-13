@@ -16,6 +16,15 @@ All notable changes to Strata are recorded here. The format follows
   breadcrumbs under the tabs, 12 px semi-bold side bar title and section headers, a 28 px status bar whose first
   icon sits under the activity bar, Windows' own window-button glyphs, and the search box centred with back and
   forward arrows (tab history). Side bar title buttons show on hover; a title bar button hides the side bar.
+- Behaves like VS Code, checked by driving both apps side by side: the hand cursor on everything clickable,
+  VS Code-style tooltips (500 ms, with a pointer), keyboard focus rings, a side bar resize handle (blue on hover,
+  double-click resets), list scrollbars that show on hover, wheel scrolling without animation, a shadow under the
+  breadcrumbs while the list is scrolled. Ctrl+B or clicking the active activity icon toggles the side bar.
+- Behaves like a desktop app, not a web page: no browser right-click menu, no browser shortcuts (F5 reload, Ctrl+F,
+  Ctrl+P, ...); right-clicking the title bar shows Windows' window menu; the window opens on the frame colour.
+- Find in the mod list (Ctrl+F), VS Code's find box: slides in, highlights matches, Enter / Shift+Enter (F3) move
+  between them, match case / whole word / regular expression (Alt+C / W / R), "show only matches" (Alt+L), resizable.
+  It replaces the filter box; Launch moved to the tab strip and the enabled count to the status bar.
 - Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
   numbers. Shows sample data for now.
 - Logging: one log for the core and the interface, in the console and in a rotating `strata.log` in the app's log

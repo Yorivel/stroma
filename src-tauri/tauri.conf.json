@@ -18,7 +18,9 @@
         "minWidth": 960,
         "minHeight": 600,
         "decorations": false,
-        "label": "main"
+        "label": "main",
+        "backgroundColor": "#3c3c3c",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-smooth-scrolling"
       }
     ],
     "security": {

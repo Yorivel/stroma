@@ -1,7 +1,22 @@
 <script lang="ts">
+  import { hover } from '$lib/hover';
   import type { View } from '$lib/types';
 
-  let { active = $bindable('mods'), downloads = 0 }: { active?: View; downloads?: number } = $props();
+  let {
+    active = $bindable('mods'),
+    sidebarVisible = $bindable(true),
+    downloads = 0,
+  }: { active?: View; sidebarVisible?: boolean; downloads?: number } = $props();
+
+  /** As in VS Code: clicking the open view's icon hides or shows the side bar; another icon switches to it. */
+  function pick(id: View) {
+    if (id === active) {
+      sidebarVisible = !sidebarVisible;
+    } else {
+      active = id;
+      sidebarVisible = true;
+    }
+  }
 
   const items: { id: View; label: string; icon: string }[] = [
     { id: 'mods', label: 'Mods', icon: 'layers' },
@@ -13,7 +28,12 @@
 
 <nav class="activity" aria-label="Views">
   {#each items as it}
-    <button class:active={active === it.id} aria-label={it.label} title={it.label} onclick={() => (active = it.id)}>
+    <button
+      class:active={active === it.id}
+      aria-label={it.label}
+      use:hover={{ text: it.label, placement: 'right' }}
+      onclick={() => pick(it.id)}
+    >
       <span class="codicon codicon-{it.icon}"></span>
       {#if it.id === 'downloads' && downloads > 0}
         <span class="badge">{downloads}</span>
@@ -21,7 +41,9 @@
     </button>
   {/each}
   <div class="spacer"></div>
-  <button aria-label="Settings" title="Settings"><span class="codicon codicon-settings-gear"></span></button>
+  <button aria-label="Settings" use:hover={{ text: 'Settings', placement: 'right' }}
+    ><span class="codicon codicon-settings-gear"></span></button
+  >
 </nav>
 
 <style>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { hover } from '$lib/hover';
+  import { showWindowMenu } from '$lib/window';
 
   let {
     sidebarVisible = $bindable(true),
@@ -28,7 +30,9 @@
   });
 </script>
 
-<header class="titlebar" data-tauri-drag-region>
+<!-- Right-click anywhere on the title bar: Windows' window menu, as on a window with a native frame. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header class="titlebar" data-tauri-drag-region oncontextmenu={() => showWindowMenu()}>
   <div class="app-icon" data-tauri-drag-region><span class="codicon codicon-layers"></span></div>
   <nav class="menus" aria-label="Menu">
     {#each menus as m}
@@ -39,13 +43,19 @@
 
   <!-- The arrows and the search box are centred together on the window (not on the free space), as in VS Code. -->
   <div class="command-group">
-    <button class="nav" aria-label="Go back" title="Go Back" disabled={!canGoBack} onclick={() => onback?.()}>
+    <button
+      class="nav"
+      aria-label="Go back"
+      use:hover={{ text: 'Go Back' }}
+      disabled={!canGoBack}
+      onclick={() => onback?.()}
+    >
       <span class="codicon codicon-arrow-left"></span>
     </button>
     <button
       class="nav"
       aria-label="Go forward"
-      title="Go Forward"
+      use:hover={{ text: 'Go Forward' }}
       disabled={!canGoForward}
       onclick={() => onforward?.()}
     >
@@ -57,7 +67,7 @@
   <div class="layout">
     <button
       aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
-      title="Toggle Side Bar"
+      use:hover={{ text: 'Toggle Side Bar (Ctrl+B)' }}
       onclick={() => (sidebarVisible = !sidebarVisible)}
     >
       <span class="codicon {sidebarVisible ? 'codicon-layout-sidebar-left' : 'codicon-layout-sidebar-left-off'}"></span>
@@ -94,6 +104,7 @@
     display: flex;
   }
   .menu {
+    cursor: default; /* (VS Code's menu bar keeps the arrow) */
     height: 24px;
     padding: 0 8px;
     border-radius: var(--radius-item);
@@ -162,6 +173,7 @@
     height: 100%;
   }
   .controls button {
+    cursor: default;
     width: 46px;
     height: 100%;
     font-family: var(--font-window-icons);

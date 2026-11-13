@@ -35,6 +35,28 @@
   --border-section: #474747;
   --border-input: #4a4a4a;
   --border-command: #595959;
+  --focus-border: #007fd4; /* keyboard focus rings and the resize handle's highlight */
+  /* Floating widgets (the find box), measured from VS Code */
+  --bg-widget: #252526;
+  --border-widget: #303031;
+  --radius-widget: 5px;
+  --bg-find-input: #3c3c3c;
+  --bg-input-selection: #264f78;
+  --bg-toolbar-hover: rgba(90, 93, 94, 0.31);
+  --bg-toggle-on: rgba(0, 127, 212, 0.4);
+  --border-toggle-on: #007acc;
+  --error-fg: #f48771; /* "No results" */
+  --error-border: #be1100; /* a broken regular expression */
+  /* Find matches in lists, VS Code's editor colours */
+  --bg-match: rgba(234, 92, 0, 0.33);
+  --bg-match-current: #515c6a;
+  --bg-hover-widget: #252526; /* tooltips */
+  --border-hover-widget: #454545;
+  --scrollbar: rgba(121, 121, 121, 0.4);
+  --scrollbar-hover: rgba(100, 100, 100, 0.7);
+  --scrollbar-active: rgba(191, 191, 191, 0.4);
+  --shadow: rgba(0, 0, 0, 0.36);
+  --scroll-shadow: #000000; /* under a header while the list below it is scrolled */
 
   /* Accents */
   --accent: #007acc;
@@ -87,12 +109,16 @@ body {
   -webkit-user-select: none;
 }
 
+/* VS Code shows the hand on everything clickable except the menu bar and the window buttons (which opt out). */
 button {
   font: inherit;
   color: inherit;
   background: none;
   border: 0;
   padding: 0;
+  cursor: pointer;
+}
+button:disabled {
   cursor: default;
 }
 
@@ -101,20 +127,86 @@ input {
   color: inherit;
 }
 
+/* Keyboard focus: VS Code's 1 px ring inside the element. Mouse clicks don't show it (:focus-visible). */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 1px solid var(--focus-border);
+  outline-offset: -1px;
+}
+
+/* Scrollbars as in VS Code's lists: 10 px, square, no track, shown only while the pointer is over the list.
+   (VS Code fades them in and out and draws them over the content; that needs our own scrollbar, which comes with
+   the virtual mod list.) */
 ::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(121, 121, 121, 0.4);
-  border: 3px solid transparent;
-  border-radius: 7px;
-  background-clip: padding-box;
+  background: transparent;
+}
+:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(100, 100, 100, 0.7);
+  background: var(--scrollbar-hover);
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-active);
 }
 ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Tooltips (src/lib/hover.ts): VS Code's hover box, with a pointer towards what it describes. */
+.hover {
+  position: fixed;
+  z-index: 1000;
+  max-width: 500px;
+  padding: 3px 8px;
+  background: var(--bg-hover-widget);
+  border: 1px solid var(--border-hover-widget);
+  border-radius: var(--radius-item);
+  box-shadow: 0 2px 8px var(--shadow);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hover::before {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border: inherit;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.hover[data-placement='right']::before {
+  left: -5px;
+  top: calc(50% - 4px);
+  border-top: 0;
+  border-right: 0;
+}
+.hover[data-placement='bottom']::before {
+  top: -5px;
+  left: calc(var(--arrow-x) - 4px);
+  border-right: 0;
+  border-bottom: 0;
+}
+.hover[data-placement='top']::before {
+  bottom: -5px;
+  left: calc(var(--arrow-x) - 4px);
+  border-top: 0;
+  border-left: 0;
+}
+
+/* While a resize handle is dragged, the resize cursor holds everywhere. */
+html.resizing,
+html.resizing * {
+  cursor: ew-resize !important;
 }

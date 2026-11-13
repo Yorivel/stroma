@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hover } from '$lib/hover';
   import type { Category, Profile } from '$lib/types';
   import SideSection from './SideSection.svelte';
 
@@ -6,18 +7,22 @@
     profiles,
     categories,
     activeProfile = $bindable(),
-  }: { profiles: Profile[]; categories: Category[]; activeProfile: string } = $props();
+    width,
+  }: { profiles: Profile[]; categories: Category[]; activeProfile: string; width: number } = $props();
 </script>
 
-<aside class="sidebar" aria-label="Mods">
+<aside class="sidebar" aria-label="Mods" style:width="{width}px">
   <div class="title">
     <span>Mods</span>
     <div class="actions">
-      <button aria-label="Install from archive" title="Install from archive"
-        ><span class="codicon codicon-add"></span></button
+      <button aria-label="Install from archive" use:hover={{ text: 'Install from Archive...' }}>
+        <span class="codicon codicon-add"></span>
+      </button>
+      <button aria-label="Refresh" use:hover={{ text: 'Refresh' }}><span class="codicon codicon-refresh"></span></button
       >
-      <button aria-label="Refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
-      <button aria-label="More actions" title="More actions"><span class="codicon codicon-ellipsis"></span></button>
+      <button aria-label="More actions" use:hover={{ text: 'More Actions...' }}
+        ><span class="codicon codicon-ellipsis"></span></button
+      >
     </div>
   </div>
 
@@ -46,7 +51,6 @@
 
 <style>
   .sidebar {
-    width: 260px;
     display: flex;
     flex-direction: column;
     background: var(--bg-sidebar);
