@@ -6,7 +6,7 @@
 
 <section class:open>
   <button class="head" aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="chevron codicon {open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></span>
+    <span class="chevron codicon codicon-chevron-right"></span>
     <span class="title">{title}</span>
   </button>
   {#if open && children}
@@ -42,10 +42,19 @@
     font-weight: 600;
     text-transform: uppercase;
   }
+  /* As VS Code: one right-pointing chevron, turned to point down when open, in the title colour, on its own layer
+     (will-change), which makes Chromium draw it in grey without ClearType's coloured edges, as VS Code's is. */
   .chevron {
     width: 16px;
     font-size: 12px;
     text-align: center;
+  }
+  .open .chevron {
+    transform: rotate(90deg);
+  }
+  .chevron {
+    will-change: transform;
+    color: var(--fg-title);
   }
   .body {
     display: flex;
