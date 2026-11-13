@@ -23,54 +23,58 @@
       onclick={() => (active = t.id)}
       onkeydown={(e) => e.key === 'Enter' && (active = t.id)}
     >
-      <span>{t.label}</span>
-      <button class="x" aria-label="Close {t.label}" onclick={(e) => close(t.id, e)}
-        ><span class="codicon codicon-close"></span></button
-      >
+      {#if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
+      <span class="label">{t.label}</span>
+      <span class="actions">
+        <button class="x" aria-label="Close {t.label}" onclick={(e) => close(t.id, e)}>
+          <span class="codicon codicon-close"></span>
+        </button>
+      </span>
     </div>
   {/each}
 </div>
 
 <style>
+  /* VS Code's tabs: the first tab starts at the card's edge (its corner rounds the tab), the active tab is the
+     editor's colour with rounded top corners, inactive tabs are flat on the strip. */
   .strip {
-    height: 38px;
+    height: var(--tab-height);
     display: flex;
-    align-items: flex-end;
-    gap: 4px;
-    padding: 0 8px;
     background: var(--bg-tab-strip);
     flex-shrink: 0;
   }
   .tab {
-    height: 28px;
-    margin-bottom: 2px;
+    height: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 6px 0 14px;
-    border-radius: var(--radius-row);
+    padding-left: 10px;
+    border-radius: var(--radius-tab) var(--radius-tab) 0 0;
     color: var(--fg-tab-inactive);
     outline: none;
   }
-  .tab:hover {
-    background: rgba(255, 255, 255, 0.06); /* the strip is lighter than the lists, so a lift instead of --bg-hover */
-  }
   .tab.active {
-    height: 32px;
-    margin-bottom: 0;
-    border-radius: 8px 8px 0 0;
     background: var(--bg-editor);
     color: var(--fg-strong);
   }
-  .tab.preview span:first-child {
+  .icon {
+    width: 16px;
+    margin-right: 2px;
+    color: #c5c5c5;
+  }
+  .tab.preview .label {
     font-style: italic;
+  }
+  .actions {
+    width: 28px;
+    display: grid;
+    place-items: center;
   }
   .x {
     width: 20px;
     height: 20px;
     display: grid;
     place-items: center;
-    border-radius: 4px;
+    border-radius: var(--radius-item);
     visibility: hidden;
   }
   .tab.active .x,
@@ -79,8 +83,5 @@
   }
   .x:hover {
     background: rgba(90, 93, 94, 0.31);
-  }
-  .x .codicon {
-    font-size: 14px;
   }
 </style>

@@ -1,7 +1,19 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
 
-  let { title }: { title: string } = $props();
+  let {
+    sidebarVisible = $bindable(true),
+    canGoBack = false,
+    canGoForward = false,
+    onback,
+    onforward,
+  }: {
+    sidebarVisible?: boolean;
+    canGoBack?: boolean;
+    canGoForward?: boolean;
+    onback?: () => void;
+    onforward?: () => void;
+  } = $props();
 
   const menus = ['File', 'Edit', 'Mods', 'View', 'Help'];
   const win = getCurrentWindow();
@@ -17,44 +29,66 @@
 </script>
 
 <header class="titlebar" data-tauri-drag-region>
-  <div class="logo" data-tauri-drag-region><span class="codicon codicon-layers"></span></div>
+  <div class="app-icon" data-tauri-drag-region><span class="codicon codicon-layers"></span></div>
   <nav class="menus" aria-label="Menu">
     {#each menus as m}
       <button class="menu">{m}</button>
     {/each}
   </nav>
-  <div class="center" data-tauri-drag-region>
-    <button class="command-center">
-      <span class="codicon codicon-search"></span>
-      {title}
+  <div class="spacer" data-tauri-drag-region></div>
+
+  <!-- The arrows and the search box are centred together on the window (not on the free space), as in VS Code. -->
+  <div class="command-group">
+    <button class="nav" aria-label="Go back" title="Go Back" disabled={!canGoBack} onclick={() => onback?.()}>
+      <span class="codicon codicon-arrow-left"></span>
+    </button>
+    <button
+      class="nav"
+      aria-label="Go forward"
+      title="Go Forward"
+      disabled={!canGoForward}
+      onclick={() => onforward?.()}
+    >
+      <span class="codicon codicon-arrow-right"></span>
+    </button>
+    <button class="command-center"><span>Search</span></button>
+  </div>
+
+  <div class="layout">
+    <button
+      aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
+      title="Toggle Side Bar"
+      onclick={() => (sidebarVisible = !sidebarVisible)}
+    >
+      <span class="codicon {sidebarVisible ? 'codicon-layout-sidebar-left' : 'codicon-layout-sidebar-left-off'}"></span>
     </button>
   </div>
+
+  <!-- Windows' own glyphs (Segoe Fluent Icons), so the buttons look like every other window's. -->
   <div class="controls">
-    <button aria-label="Minimise" onclick={() => win.minimize()}
-      ><span class="codicon codicon-chrome-minimize"></span></button
-    >
+    <button aria-label="Minimise" onclick={() => win.minimize()}>&#xE921;</button>
     <button aria-label={maximized ? 'Restore' : 'Maximise'} onclick={() => win.toggleMaximize()}>
-      <span class="codicon {maximized ? 'codicon-chrome-restore' : 'codicon-chrome-maximize'}"></span>
+      {maximized ? '' : ''}
     </button>
-    <button aria-label="Close" class="close" onclick={() => win.close()}
-      ><span class="codicon codicon-chrome-close"></span></button
-    >
+    <button aria-label="Close" class="close" onclick={() => win.close()}>&#xE8BB;</button>
   </div>
 </header>
 
 <style>
   .titlebar {
-    height: 35px;
+    position: relative;
+    height: var(--title-height);
     display: flex;
     align-items: center;
     background: var(--bg-title);
     flex-shrink: 0;
   }
-  .logo {
-    width: 48px;
+  .app-icon {
+    width: 35px;
+    height: 100%;
     display: grid;
     place-items: center;
-    color: var(--fg);
+    color: var(--info);
   }
   .menus {
     display: flex;
@@ -62,32 +96,66 @@
   .menu {
     height: 24px;
     padding: 0 8px;
-    border-radius: 5px;
+    border-radius: var(--radius-item);
   }
   .menu:hover {
     background: rgba(255, 255, 255, 0.1);
   }
-  .center {
+  .spacer {
     flex: 1;
     height: 100%;
+  }
+  .command-group {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
-    justify-content: center;
+    gap: 4px;
+  }
+  .nav {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-item);
+  }
+  .nav:hover:enabled {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .nav:disabled {
+    opacity: 0.4;
   }
   .command-center {
-    width: min(480px, 60%);
+    width: min(38vw, 600px);
     height: 24px;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    background: var(--bg-input);
-    border: 1px solid var(--border-input);
+    padding: 0 9px;
+    border: 1px solid var(--border-command);
     border-radius: var(--radius-control);
-    color: #9d9d9d;
+    color: var(--fg-placeholder);
+    font-size: 12px;
   }
   .command-center:hover {
-    background: #333333;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--fg);
+  }
+  .layout {
+    display: flex;
+    gap: 4px;
+    margin-right: 6px;
+  }
+  .layout button {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-item);
+  }
+  .layout button:hover {
+    background: rgba(255, 255, 255, 0.1);
   }
   .controls {
     display: flex;
@@ -96,14 +164,14 @@
   .controls button {
     width: 46px;
     height: 100%;
-    display: grid;
-    place-items: center;
+    font-family: var(--font-window-icons);
+    font-size: 10px;
   }
   .controls button:hover {
     background: rgba(255, 255, 255, 0.1);
   }
   .controls .close:hover {
-    background: #e81123;
+    background: var(--close-hover);
     color: #fff;
   }
 </style>

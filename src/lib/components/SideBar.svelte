@@ -11,7 +11,7 @@
 
 <aside class="sidebar" aria-label="Mods">
   <div class="title">
-    <span>MODS</span>
+    <span>Mods</span>
     <div class="actions">
       <button aria-label="Install from archive" title="Install from archive"
         ><span class="codicon codicon-add"></span></button
@@ -57,16 +57,23 @@
     height: 35px;
     display: flex;
     align-items: center;
-    padding: 0 8px 0 20px;
-    font-size: 11px;
-    color: #bbbbbb;
+    padding: 0 8px 2px 13px; /* (2 px at the bottom: the text sits where VS Code's does) */
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-title);
   }
   .title span {
     flex: 1;
   }
+  /* Shown while the pointer is over the side bar or something in it has focus, as in VS Code. */
   .actions {
     display: flex;
     gap: 2px;
+    visibility: hidden;
+  }
+  .sidebar:hover .actions,
+  .sidebar:focus-within .actions {
+    visibility: visible;
   }
   .actions button {
     width: 22px;

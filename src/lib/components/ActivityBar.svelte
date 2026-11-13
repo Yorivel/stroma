@@ -26,7 +26,7 @@
 
 <style>
   .activity {
-    width: 48px;
+    width: var(--activity-width);
     display: flex;
     flex-direction: column;
     background: var(--bg-activity);
@@ -34,31 +34,32 @@
   }
   button {
     position: relative;
-    width: 48px;
-    height: 48px;
+    width: var(--activity-width);
+    height: var(--activity-item);
     display: grid;
     place-items: center;
-    color: var(--fg-muted);
+    color: var(--fg-activity);
   }
   button:hover,
   button.active {
-    color: var(--fg-strong);
+    color: var(--fg-activity-active);
   }
+  /* The active view: a rounded square behind its icon (no side bar marker in current VS Code). */
   button.active::before {
     content: '';
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--fg-strong);
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-item);
+    background: var(--bg-activity-active);
   }
   .codicon {
+    position: relative; /* above the active square */
     font-size: 24px;
   }
   .badge {
     position: absolute;
-    right: 8px;
+    right: 5px;
     bottom: 8px;
     min-width: 16px;
     height: 16px;

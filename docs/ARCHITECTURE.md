@@ -40,14 +40,14 @@ interface can show. No `unwrap()` outside tests; `expect("why this cannot fail")
 
 ## Interface (`src/`)
 
-| Path                  | Job                                                                                                                                     |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.css`             | The theme: every colour, radius and size as a CSS variable (VS Code Dark+ values). Components use the variables, never literal colours. |
-| `lib/types.ts`        | Types shared by the components, and the shapes the core sends.                                                                          |
-| `lib/log.ts`          | Logging into the core's log. Use instead of `console.*`.                                                                                |
-| `lib/components/`     | One component per part of the window: `TitleBar`, `ActivityBar`, `SideBar` (+ `SideSection`), `EditorTabs`, `ModList`, `StatusBar`.     |
-| `routes/+page.svelte` | Puts the window together and holds the app state.                                                                                       |
-| `lib/sample.ts`       | Stand-in data until the core reads a real setup; goes away in milestone 1.                                                              |
+| Path                  | Job                                                                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.css`             | The theme: every colour, radius and size as a CSS variable, measured from captures of VS Code next to Strata (Dark+ colours, current card layout). Components use the variables, never literal colours. |
+| `lib/types.ts`        | Types shared by the components, and the shapes the core sends.                                                                                                                                          |
+| `lib/log.ts`          | Logging into the core's log. Use instead of `console.*`.                                                                                                                                                |
+| `lib/components/`     | One component per part of the window: `TitleBar`, `ActivityBar`, `SideBar` (+ `SideSection`), `EditorTabs`, `Breadcrumbs`, `ModList`, `StatusBar`.                                                      |
+| `routes/+page.svelte` | Puts the window together and holds the app state.                                                                                                                                                       |
+| `lib/sample.ts`       | Stand-in data until the core reads a real setup; goes away in milestone 1.                                                                                                                              |
 
 Components take data through props and report changes through `$bindable` props or callbacks; they don't reach into
 global state.

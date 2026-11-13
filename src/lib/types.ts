@@ -41,6 +41,15 @@ export type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
 export interface Tab {
   id: string;
   label: string;
+  /** A codicon name shown before the label. */
+  icon?: string;
   /** A preview tab (italic) is replaced by the next one opened. */
   preview?: boolean;
+}
+
+/** One step of the path above the editor; the last one is what the editor shows. */
+export interface Crumb {
+  label: string;
+  /** A codicon name shown before the label. */
+  icon?: string;
 }

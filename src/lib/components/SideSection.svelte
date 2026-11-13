@@ -6,8 +6,8 @@
 
 <section class:open>
   <button class="head" aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="codicon {open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></span>
-    {title}
+    <span class="chevron codicon {open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></span>
+    <span class="title">{title}</span>
   </button>
   {#if open && children}
     <div class="body">{@render children()}</div>
@@ -18,7 +18,7 @@
   section {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--border-section);
   }
   section:first-of-type {
     border-top: 0;
@@ -27,14 +27,17 @@
     height: 22px;
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 0 4px;
-    font-size: 11px;
-    font-weight: 700;
+    gap: 4px;
+    padding-left: 10px;
+    color: var(--fg-section);
+    font-size: 12px;
+    font-weight: 600;
     text-transform: uppercase;
   }
-  .head .codicon {
-    font-size: 16px;
+  .chevron {
+    width: 16px;
+    font-size: 11px;
+    text-align: center;
   }
   .body {
     display: flex;
