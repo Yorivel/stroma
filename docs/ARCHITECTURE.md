@@ -22,10 +22,11 @@ it in the same commit.
 
 ## Core (`src-tauri/src/`)
 
-| Module       | Job                                                               |
-| ------------ | ----------------------------------------------------------------- |
-| `lib.rs`     | Builds the app: plugins, commands, start-up. No logic of its own. |
-| `logging.rs` | Log targets, levels and rotation; the start-up lines.             |
+| Module       | Job                                                                                                                                                                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`     | Builds the app: plugins, commands, start-up. No logic of its own.                                                                                                                                                                      |
+| `logging.rs` | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                  |
+| `desktop.rs` | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, Windows' window menu on a title bar right-click, developer tools in debug builds. The only module allowed `unsafe` (COM and Win32). |
 
 Planned, by milestone:
 
@@ -45,7 +46,10 @@ interface can show. No `unwrap()` outside tests; `expect("why this cannot fail")
 | `app.css`             | The theme: every colour, radius and size as a CSS variable, measured from captures of VS Code next to Strata (Dark+ colours, current card layout). Components use the variables, never literal colours. |
 | `lib/types.ts`        | Types shared by the components, and the shapes the core sends.                                                                                                                                          |
 | `lib/log.ts`          | Logging into the core's log. Use instead of `console.*`.                                                                                                                                                |
-| `lib/components/`     | One component per part of the window: `TitleBar`, `ActivityBar`, `SideBar` (+ `SideSection`), `EditorTabs`, `Breadcrumbs`, `ModList`, `StatusBar`.                                                      |
+| `lib/hover.ts`        | VS Code-style tooltips as an action: `use:hover={{ text, placement }}`. Use it instead of `title`.                                                                                                      |
+| `lib/find.ts`         | The find box's matching (query and options to matches and highlight pieces); no UI.                                                                                                                     |
+| `lib/window.ts`       | Window commands the core carries out (the window menu).                                                                                                                                                 |
+| `lib/components/`     | One component per part of the window: `TitleBar`, `ActivityBar`, `SideBar` (+ `SideSection`), `EditorTabs`, `Breadcrumbs`, `ModList` (+ `FindWidget`), `Sash`, `StatusBar`.                             |
 | `routes/+page.svelte` | Puts the window together and holds the app state.                                                                                                                                                       |
 | `lib/sample.ts`       | Stand-in data until the core reads a real setup; goes away in milestone 1.                                                                                                                              |
 
@@ -57,3 +61,10 @@ global state.
 One log for both halves: the console in dev, and `strata.log` in `%LOCALAPPDATA%\com.yorivel.strata\logs`
 (rotated at 5 MB, 5 old files kept). Debug builds log at `Debug`, release builds at `Info`. See `logging.rs` and
 `lib/log.ts`.
+
+## Window settings in `tauri.conf.json`
+
+- `decorations: false`: Strata draws its own title bar (`TitleBar.svelte`).
+- `backgroundColor: #3c3c3c`: the window shows the frame colour, not white, before the interface has loaded.
+- `additionalBrowserArgs`: wry's defaults plus `--disable-smooth-scrolling`, because VS Code's lists jump one step
+  per wheel notch instead of gliding.
