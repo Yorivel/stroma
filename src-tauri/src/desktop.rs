@@ -6,8 +6,8 @@
 //! settings (Tauri doesn't expose these two).
 //!
 //! Windows' window menu (Restore, Move, Size, Minimize, Maximize, Close) normally belongs to the native title bar,
-//! which Strata draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). (Alt+Space doesn't
-//! open it yet: the key doesn't reach the page or the window.)
+//! which Strata draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). Alt+Space opens it
+//! without our help (Windows handles that key for every window).
 //!
 //! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls on the window. Each block
 //! says why it is sound.
