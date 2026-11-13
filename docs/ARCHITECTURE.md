@@ -22,16 +22,19 @@ it in the same commit.
 
 ## Core (`src-tauri/src/`)
 
-| Module       | Job                                                                                                                                                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib.rs`     | Builds the app: plugins, commands, start-up. No logic of its own.                                                                                                                                                                      |
-| `logging.rs` | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                  |
-| `desktop.rs` | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, Windows' window menu on a title bar right-click, developer tools in debug builds. The only module allowed `unsafe` (COM and Win32). |
+| Module        | Job                                                                                                                                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`      | Builds the app: plugins, commands, start-up. No logic of its own.                                                                                                                                                                      |
+| `logging.rs`  | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                  |
+| `desktop.rs`  | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, Windows' window menu on a title bar right-click, developer tools in debug builds. The only module allowed `unsafe` (COM and Win32). |
+| `commands.rs` | The commands the interface calls, and the state they share. Thin: check input, call the module, turn errors into messages.                                                                                                             |
+| `workspace/`  | The folder Strata.exe is in: `Strata\Library` and `Strata\System`, `Settings.toml`, the placement check (where Strata.exe shouldn't be).                                                                                               |
+| `library/`    | A game's setup: `Mods\` with `Mod.toml`, `Profiles\` with `Load order.toml`, and the edits on them.                                                                                                                                    |
+| `files.rs`    | Safe writes (temporary file, then swap), TOML files with comments for people, Windows folder-name checks.                                                                                                                              |
+| `error.rs`    | The core's error type; every error names what it is about.                                                                                                                                                                             |
 
-Planned, by milestone:
+Planned, by milestone (docs/ROADMAP.md):
 
-- `instance/`: a game setup (game folder, mods folder, profiles) and reading/writing it. Milestone 1 reads MO2's
-  format (`modlist.txt`, `meta.ini`, `profiles/`) so Strata and MO2 can share a setup while Strata grows.
 - `games/`: what each supported game needs (Crimson Desert first): where it lives, how mods load, launch.
 - `vfs/`: layering mods over the game folder without copying, for games without their own mod loading.
 - `nexus/`: the Nexus Mods API, nxm links, downloads, update checks.
