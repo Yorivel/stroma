@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <!-- Strata's logo for 32 px and below: thicker lines, no end ticks, so it stays solid at 16 px. -->
+  <path d="M32 8 L56 20 L32 32 L8 20 Z" fill="#1f9cf0" stroke="#1f9cf0" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M10 31.5 L32 42.5 L54 31.5" fill="none" stroke="#007acc" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 43.5 L32 54.5 L54 43.5" fill="none" stroke="#0065a9" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -20,6 +20,7 @@ npm run tauri dev      # run with hot reload
 npm run tauri build    # release build + installer
 npm run format         # format everything
 npm run lint           # all checks (formatting, types, clippy)
+python scripts/make_icons.py   # rebuild the app icons from assets/logo*.svg
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 

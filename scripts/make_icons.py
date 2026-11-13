@@ -1,0 +1,45 @@
+"""Builds Strata's app icons from the logo drawings in assets/.
+
+`tauri icon` makes every size from one drawing; the small Windows sizes look better from the bold small drawing
+(assets/logo-small.svg), so this runs it for both drawings and builds icon.ico from the two: 16, 24 and 32 px from the
+small drawing, 48 px and up from the main one (assets/logo.svg). The 32 px PNG Tauri uses comes from the small one too.
+
+Run from the repository root: python scripts/make_icons.py   (needs Node for `npx tauri icon`, and Pillow)
+"""
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+ICONS = ROOT / 'src-tauri' / 'icons'
+SMALL_SIZES = (16, 24, 32)
+LARGE_SIZES = (48, 64, 128, 256)
+
+
+def tauri_icon(svg: Path, out: Path) -> None:
+    subprocess.run(['npx', 'tauri', 'icon', str(svg), '-o', str(out)], cwd=ROOT, check=True, shell=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def main() -> None:
+    tauri_icon(ROOT / 'assets' / 'logo.svg', ICONS)
+    with tempfile.TemporaryDirectory() as tmp:
+        small_dir = Path(tmp)
+        tauri_icon(ROOT / 'assets' / 'logo-small.svg', small_dir)
+        small = Image.open(small_dir / 'icon.png').convert('RGBA')
+        large = Image.open(ICONS / 'icon.png').convert('RGBA')
+        frames = [small.resize((s, s), Image.LANCZOS) for s in SMALL_SIZES]
+        frames += [large.resize((s, s), Image.LANCZOS) for s in LARGE_SIZES]
+        frames[-1].save(ICONS / 'icon.ico', format='ICO', sizes=[f.size for f in frames], append_images=frames[:-1])
+        shutil.copy(small_dir / '32x32.png', ICONS / '32x32.png')
+    for platform in ('android', 'ios'):  # (desktop only)
+        shutil.rmtree(ICONS / platform, ignore_errors=True)
+    shutil.copy(ICONS / '32x32.png', ROOT / 'static' / 'favicon.png')
+    print('icons written to', ICONS)
+
+
+if __name__ == '__main__':
+    main()
