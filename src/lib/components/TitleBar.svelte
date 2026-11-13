@@ -30,11 +30,15 @@
     </button>
   </div>
   <div class="controls">
-    <button aria-label="Minimise" onclick={() => win.minimize()}><span class="codicon codicon-chrome-minimize"></span></button>
+    <button aria-label="Minimise" onclick={() => win.minimize()}
+      ><span class="codicon codicon-chrome-minimize"></span></button
+    >
     <button aria-label={maximized ? 'Restore' : 'Maximise'} onclick={() => win.toggleMaximize()}>
       <span class="codicon {maximized ? 'codicon-chrome-restore' : 'codicon-chrome-maximize'}"></span>
     </button>
-    <button aria-label="Close" class="close" onclick={() => win.close()}><span class="codicon codicon-chrome-close"></span></button>
+    <button aria-label="Close" class="close" onclick={() => win.close()}
+      ><span class="codicon codicon-chrome-close"></span></button
+    >
   </div>
 </header>
 

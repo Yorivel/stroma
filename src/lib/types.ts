@@ -13,10 +13,7 @@ export interface ModEntry {
   note: Note | null;
 }
 
-export type Note =
-  | { kind: 'merged' }
-  | { kind: 'conflict'; files: number }
-  | { kind: 'update'; version: string };
+export type Note = { kind: 'merged' } | { kind: 'conflict'; files: number } | { kind: 'update'; version: string };
 
 export interface Profile {
   name: string;

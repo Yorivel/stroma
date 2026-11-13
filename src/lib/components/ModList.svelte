@@ -85,7 +85,8 @@
           {#if mod.note?.kind === 'merged'}
             <span class="note">merged</span>
           {:else if mod.note?.kind === 'conflict'}
-            <span class="note warn"><span class="codicon codicon-warning"></span>overwrites {mod.note.files} files</span>
+            <span class="note warn"><span class="codicon codicon-warning"></span>overwrites {mod.note.files} files</span
+            >
           {:else if mod.note?.kind === 'update'}
             <span class="note info"><span class="codicon codicon-arrow-up"></span>{mod.note.version}</span>
           {/if}

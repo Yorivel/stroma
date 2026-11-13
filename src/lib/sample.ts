@@ -6,9 +6,27 @@ function list(rows: [string, string, string, Note | null][]): ModEntry[] {
   let priority = 1;
   for (const [name, version, category, note] of rows) {
     if (name.endsWith('_separator')) {
-      out.push({ name, label: name.replace(/_separator$/, ''), isSeparator: true, enabled: true, priority: null, version: '', category: '', note: null });
+      out.push({
+        name,
+        label: name.replace(/_separator$/, ''),
+        isSeparator: true,
+        enabled: true,
+        priority: null,
+        version: '',
+        category: '',
+        note: null,
+      });
     } else {
-      out.push({ name, label: name, isSeparator: false, enabled: name !== 'Splash Screen Swap', priority: priority++, version, category, note });
+      out.push({
+        name,
+        label: name,
+        isSeparator: false,
+        enabled: name !== 'Splash Screen Swap',
+        priority: priority++,
+        version,
+        category,
+        note,
+      });
     }
   }
   return out;

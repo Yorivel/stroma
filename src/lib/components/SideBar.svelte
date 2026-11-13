@@ -13,7 +13,9 @@
   <div class="title">
     <span>MODS</span>
     <div class="actions">
-      <button aria-label="Install from archive" title="Install from archive"><span class="codicon codicon-add"></span></button>
+      <button aria-label="Install from archive" title="Install from archive"
+        ><span class="codicon codicon-add"></span></button
+      >
       <button aria-label="Refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
       <button aria-label="More actions" title="More actions"><span class="codicon codicon-ellipsis"></span></button>
     </div>

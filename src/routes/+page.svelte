@@ -21,7 +21,11 @@
   <TitleBar title="{instance.gameName} — {instance.activeProfile}" />
   <div class="body">
     <ActivityBar bind:active={view} />
-    <SideBar profiles={instance.profiles} categories={instance.categories} bind:activeProfile={instance.activeProfile} />
+    <SideBar
+      profiles={instance.profiles}
+      categories={instance.categories}
+      bind:activeProfile={instance.activeProfile}
+    />
     <main class="editor">
       <EditorTabs bind:tabs bind:active={activeTab} />
       {#if activeTab === 'modlist'}

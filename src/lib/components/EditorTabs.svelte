@@ -24,7 +24,9 @@
       onkeydown={(e) => e.key === 'Enter' && (active = t.id)}
     >
       <span>{t.label}</span>
-      <button class="x" aria-label="Close {t.label}" onclick={(e) => close(t.id, e)}><span class="codicon codicon-close"></span></button>
+      <button class="x" aria-label="Close {t.label}" onclick={(e) => close(t.id, e)}
+        ><span class="codicon codicon-close"></span></button
+      >
     </div>
   {/each}
 </div>
