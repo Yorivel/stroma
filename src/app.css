@@ -4,8 +4,9 @@
   --bg-sidebar: #252526;
   --bg-activity: #333333;
   --bg-title: #3c3c3c;
+  --bg-frame: #3c3c3c; /* the window frame between the cards (same as the title bar) */
   --bg-input: #2b2b2b;
-  --bg-tab-strip: #252526;
+  --bg-tab-strip: #303031;
   --bg-hover: #2a2d2e;
   --bg-selected: #04395e;
   --bg-selected-inactive: #37373d;
@@ -25,6 +26,8 @@
   --warn: #cca700;
   --info: #3794ff;
 
+  --radius-card: 8px;
+  --gap-frame: 4px;
   --radius-row: 6px;
   --radius-control: 6px;
   --row-height: 26px;

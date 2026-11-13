@@ -53,7 +53,7 @@
     outline: none;
   }
   .tab:hover {
-    background: var(--bg-hover);
+    background: rgba(255, 255, 255, 0.06); /* the strip is lighter than the lists, so a lift instead of --bg-hover */
   }
   .tab.active {
     height: 32px;

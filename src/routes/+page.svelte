@@ -20,13 +20,15 @@
 <div class="app">
   <TitleBar title="{instance.gameName} — {instance.activeProfile}" />
   <div class="body">
-    <ActivityBar bind:active={view} />
-    <SideBar
-      profiles={instance.profiles}
-      categories={instance.categories}
-      bind:activeProfile={instance.activeProfile}
-    />
-    <main class="editor">
+    <div class="card">
+      <ActivityBar bind:active={view} />
+      <SideBar
+        profiles={instance.profiles}
+        categories={instance.categories}
+        bind:activeProfile={instance.activeProfile}
+      />
+    </div>
+    <main class="card editor">
       <EditorTabs bind:tabs bind:active={activeTab} />
       {#if activeTab === 'modlist'}
         <ModList bind:mods={instance.mods} />
@@ -37,20 +39,30 @@
 </div>
 
 <style>
+  /* The window frame shows between the parts: each part is a rounded card on it, the way VS Code draws them. */
   .app {
     height: 100vh;
     display: flex;
     flex-direction: column;
+    gap: var(--gap-frame);
+    background: var(--bg-frame);
   }
   .body {
     flex: 1;
     display: flex;
+    gap: var(--gap-frame);
     min-height: 0;
+    padding: 0 var(--gap-frame);
+  }
+  .card {
+    display: flex;
+    min-height: 0;
+    border-radius: var(--radius-card);
+    overflow: hidden;
   }
   .editor {
     flex: 1;
     min-width: 0;
-    display: flex;
     flex-direction: column;
     background: var(--bg-editor);
   }
