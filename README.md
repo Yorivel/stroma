@@ -18,15 +18,18 @@ Needs Rust (stable), Node.js LTS and the WebView2 runtime (part of Windows 11).
 npm install
 npm run tauri dev      # run with hot reload
 npm run tauri build    # release build + installer
-npm run check          # type-check the interface
+npm run format         # format everything
+npm run lint           # all checks (formatting, types, clippy)
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The rules it follows (commits, comments,
+logging): [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Logs: `%LOCALAPPDATA%\com.yorivel.strata\logs\strata.log`.
+
 ## Conventions
 
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `refactor:`, `docs:`,
-  `chore:`, `test:`, `perf:`, with a scope where it helps (`feat(modlist): ...`).
-- Every user-visible change adds a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md); released sections
-  are never rewritten.
-- Versions follow [Semantic Versioning](https://semver.org/); `0.x` until the first public release.
-- Never commit game files, anything extracted from them, mod archives or personal setups (profiles, API keys).
+Conventional Commits, a Keep a Changelog [CHANGELOG.md](CHANGELOG.md), Semantic Versioning (`0.x` until the first
+public release). Details in [CONTRIBUTING.md](CONTRIBUTING.md). Never commit game files, anything extracted from
+them, mod archives or personal setups (profiles, API keys).

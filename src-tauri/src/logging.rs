@@ -1,0 +1,61 @@
+//! Logging for the whole app.
+//!
+//! The core logs through the [`log`] crate macros (`log::info!`, `log::warn!`, ...); the interface logs through
+//! `src/lib/log.ts`, which forwards to the same plugin. Everything ends up in one place:
+//!
+//! - the console (`npm run tauri dev`),
+//! - `strata.log` in the app's log folder (`%LOCALAPPDATA%\com.yorivel.strata\logs` on Windows), rotated at
+//!   [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files.
+//!
+//! Rules (also in `CONTRIBUTING.md`): log what happened and with what, not that a function ran; never log the user's
+//! name, account details or API keys; log paths relative to the folder they belong to where possible.
+
+use log::LevelFilter;
+use tauri::{Manager, Runtime};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+
+/// The log file's name (without `.log`).
+const FILE_NAME: &str = "strata";
+
+/// A log file is rotated once it reaches this size.
+const MAX_FILE_BYTES: u128 = 5 * 1024 * 1024;
+
+/// Rotated log files kept next to the current one.
+const KEEP_FILES: usize = 5;
+
+/// Debug builds log everything from our own code; release builds keep to `Info` and up.
+const LEVEL: LevelFilter = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
+
+/// The log plugin with Strata's targets, levels and rotation.
+pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri_plugin_log::Builder::new()
+        .targets([
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::LogDir { file_name: Some(FILE_NAME.into()) }),
+        ])
+        .level(LEVEL)
+        // Other crates (WebView, HTTP, ...) are noisy at Debug; keep them to warnings.
+        .level_for("tao", LevelFilter::Warn)
+        .level_for("wry", LevelFilter::Warn)
+        .level_for("tauri", LevelFilter::Warn)
+        .max_file_size(MAX_FILE_BYTES)
+        .rotation_strategy(RotationStrategy::KeepSome(KEEP_FILES))
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .build()
+}
+
+/// The first lines of every log: which build is running, so a log someone sends us says what it came from.
+pub fn log_startup<R: Runtime>(app: &tauri::App<R>) {
+    let info = app.package_info();
+    log::info!(
+        "Strata {} starting ({} build, {} {})",
+        info.version,
+        if cfg!(debug_assertions) { "debug" } else { "release" },
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    match app.path().app_log_dir() {
+        Ok(dir) => log::debug!("log folder: {}", dir.display()),
+        Err(e) => log::warn!("log folder unknown: {e}"),
+    }
+}

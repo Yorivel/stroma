@@ -12,3 +12,5 @@ All notable changes to Strata are recorded here. The format follows
   categories, editor tabs, status bar, with VS Code's codicons.
 - Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
   numbers. Shows sample data for now.
+- Logging: one log for the core and the interface, in the console and in a rotating `strata.log` in the app's log
+  folder.

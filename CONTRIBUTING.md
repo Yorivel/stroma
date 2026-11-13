@@ -1,0 +1,44 @@
+# Working on Strata
+
+The rules the code follows. They hold from the first commit, so the code never needs a clean-up pass.
+
+## Before committing
+
+```
+npm run format   # Prettier + rustfmt
+npm run lint     # formatting check, svelte-check, clippy with warnings as errors
+```
+
+Both must pass. Run `cargo test --manifest-path src-tauri/Cargo.toml` when the core changed.
+
+## Commits and the changelog
+
+- [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, summary in the imperative,
+  under ~72 characters. Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`. The body
+  says _why_ when the diff doesn't.
+- One logical change per commit; formatting-only changes go in their own commit.
+- Every change a user would notice adds a line to `## [Unreleased]` in `CHANGELOG.md`, in plain words. Released
+  sections are never rewritten.
+- Commit as the project's noreply address (`git config user.email`), never a private one.
+
+## Code
+
+- **Own code only.** No code taken from other mod managers or game tools. Knowledge of game formats comes from our
+  own research. Open-source libraries are fine; add them to `THIRD_PARTY_NOTICES.md`.
+- **Comments say why**, not what the next line does. Every module starts with a doc comment saying what it is for;
+  every public Rust item has a `///` doc (the `missing_docs` lint enforces it); exported TypeScript functions and
+  types get a `/** */` comment.
+- **Names are whole words** (`profile`, not `prf`), except the usual short ones (`i`, `e`, `id`, `ui`).
+- **Rust:** no `unwrap()` outside tests; errors are `Result`s with a module error type. `unsafe` only in modules that
+  need Windows APIs, each block with a `// SAFETY:` comment.
+- **Interface:** colours and sizes come from the variables in `app.css`; no logic that touches the disk.
+- **No dead code**, commented-out code or debug leftovers in commits.
+
+## Logging
+
+- Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `$lib/log`, never `console.*`.
+- `error`: something failed and the user lost something (a file not written, a launch that didn't happen).
+  `warn`: something unexpected that we worked around. `info`: what the user did and its outcome (profile switched,
+  mod installed). `debug`: details for tracing a problem.
+- Say what happened and with what: `"profile switched: Default -> Testing (41 mods)"`, not `"switching profile"`.
+- Never log the user's name, account details or API keys. Prefer paths relative to the folder they belong to.
