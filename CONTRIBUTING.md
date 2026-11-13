@@ -34,6 +34,17 @@ Both must pass. Run `cargo test --manifest-path src-tauri/Cargo.toml` when the c
 - **Interface:** colours and sizes come from the variables in `app.css`; no logic that touches the disk.
 - **No dead code**, commented-out code or debug leftovers in commits.
 
+## Files people may open
+
+Every file Strata writes for people to see (settings, load orders, mod info) is meant to be read and edited by hand:
+
+- TOML, never JSON for these (TOML allows comments and reads like an INI file).
+- A header comment saying what the file is and whether editing it by hand is fine.
+- A comment above each setting saying what it does and which values work.
+- Readable names for files and folders (`Load order.toml`, `Game Output\`), no full paths inside.
+
+Write them with `files::write_toml(path, value, header, notes)`, which adds the comments.
+
 ## Logging
 
 - Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `$lib/log`, never `console.*`.

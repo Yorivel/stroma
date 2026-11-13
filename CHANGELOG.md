@@ -27,7 +27,14 @@ All notable changes to Strata are recorded here. The format follows
 - Find in the mod list (Ctrl+F), VS Code's find box: slides in, highlights matches, Enter / Shift+Enter (F3) move
   between them, match case / whole word / regular expression (Alt+C / W / R), "show only matches" (Alt+L), resizable.
   It replaces the filter box; Launch moved to the tab strip and the enabled count to the status bar.
-- Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
+- The workspace: the folder Strata.exe is in. Strata creates `Strata\Library\` (the games' setups) and
+  `Strata\System\` (settings, plugins, logs, this PC's details) next to it and nothing else; the log moves into
+  `Strata\System\Logs\`. A notice (VS Code-style, "Don't Show Again") says when Strata.exe sits somewhere risky: a
+  drive's root, Program Files, Windows, OneDrive / Dropbox, Desktop, Downloads, Temp, a network drive, a game folder.
+- A game's setup in the core: mods with `Mod.toml`, profiles with `Load order.toml` (separators, enabled mods),
+  create / copy / rename / delete profiles, new mod folders join the load order switched off, missing ones are
+  reported, files are saved safely. Every file Strata writes is commented for editing by hand.
+- - Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
   numbers. Shows sample data for now.
 - Logging: one log for the core and the interface, in the console and in a rotating `strata.log` in the app's log
   folder.

@@ -9,10 +9,14 @@
 //! which Strata draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). Alt+Space opens it
 //! without our help (Windows handles that key for every window).
 //!
-//! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls on the window. Each block
+//! It also holds the few other Windows calls the core needs ([`is_network_path`]).
+//!
+//! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls. Each block
 //! says why it is sound.
 
 #![allow(unsafe_code)]
+
+use std::path::{Component, Path, Prefix};
 
 use tauri::{Runtime, WebviewWindow};
 
@@ -60,6 +64,34 @@ pub fn open_devtools<R: Runtime>(window: WebviewWindow<R>) {
     window.open_devtools();
     #[cfg(not(debug_assertions))]
     let _ = window;
+}
+
+/// Whether `path` is on a network drive: a network share (`\\server\share`) or a drive letter mapped to one.
+pub fn is_network_path(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => is_network_drive(letter),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn is_network_drive(letter: u8) -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    /// `GetDriveTypeW`'s answer for a network drive (`DRIVE_REMOTE`).
+    const DRIVE_REMOTE: u32 = 4;
+    let root: Vec<u16> = format!("{}:\\", char::from(letter)).encode_utf16().chain([0]).collect();
+    // SAFETY: `root` is a NUL-terminated UTF-16 string that outlives the call; the call only reads it.
+    unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE }
+}
+
+#[cfg(not(windows))]
+fn is_network_drive(_letter: u8) -> bool {
+    false
 }
 
 #[cfg(windows)]

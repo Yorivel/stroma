@@ -4,6 +4,7 @@
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
   import ModList from '$lib/components/ModList.svelte';
+  import Notifications from '$lib/components/Notifications.svelte';
   import Sash from '$lib/components/Sash.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
@@ -11,9 +12,17 @@
   import { sampleInstance } from '$lib/sample';
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
-  import type { Tab, View } from '$lib/types';
+  import type { Notice, Tab, View } from '$lib/types';
 
   let instance = $state(structuredClone(sampleInstance));
+  let notices = $state<Notice[]>([]);
+
+  // Where Strata.exe was put: notices from the core, once per start until dismissed.
+  $effect(() => {
+    invoke<Notice[]>('workspace_notices')
+      .then((found) => (notices = found))
+      .catch((e) => log.warn(`workspace notices: ${e}`));
+  });
   let view = $state<View>('mods');
   let sidebarVisible = $state(true);
   /** The side bar's width; VS Code's limits: at least 170 px, and the editor keeps room. */
@@ -68,6 +77,8 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} bind:innerWidth={windowWidth} />
+
+<Notifications bind:notices />
 
 <div class="app">
   <TitleBar bind:sidebarVisible {canGoBack} {canGoForward} onback={() => step(-1)} onforward={() => step(1)} />

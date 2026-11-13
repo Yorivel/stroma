@@ -53,3 +53,11 @@ export interface Crumb {
   /** A codicon name shown before the label. */
   icon?: string;
 }
+
+/** A notice from the core (workspace/placement.rs): what's wrong, and what to do. */
+export interface Notice {
+  /** Stable id, remembered in Settings.toml when dismissed. */
+  id: string;
+  message: string;
+  suggestion: string;
+}

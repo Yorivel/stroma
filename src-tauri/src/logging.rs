@@ -4,11 +4,14 @@
 //! `src/lib/log.ts`, which forwards to the same plugin. Everything ends up in one place:
 //!
 //! - the console (`npm run tauri dev`),
-//! - `strata.log` in the app's log folder (`%LOCALAPPDATA%\com.yorivel.strata\logs` on Windows), rotated at
+//! - `strata.log` in the workspace's `Strata\System\Logs\` (the app's own log folder if the workspace couldn't be
+//!   made), rotated at
 //!   [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files.
 //!
 //! Rules (also in `CONTRIBUTING.md`): log what happened and with what, not that a function ran; never log the user's
 //! name, account details or API keys; log paths relative to the folder they belong to where possible.
+
+use std::path::PathBuf;
 
 use log::LevelFilter;
 use tauri::Runtime;
@@ -27,12 +30,14 @@ const KEEP_FILES: usize = 5;
 const LEVEL: LevelFilter = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
 
 /// The log plugin with Strata's targets, levels and rotation.
-pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin<R> {
+    let file_name = Some(FILE_NAME.to_owned());
+    let file = match folder {
+        Some(path) => TargetKind::Folder { path, file_name },
+        None => TargetKind::LogDir { file_name },
+    };
     tauri_plugin_log::Builder::new()
-        .targets([
-            Target::new(TargetKind::Stdout),
-            Target::new(TargetKind::LogDir { file_name: Some(FILE_NAME.into()) }),
-        ])
+        .targets([Target::new(TargetKind::Stdout), Target::new(file)])
         .level(LEVEL)
         // Other crates (WebView, HTTP, ...) are noisy at Debug; keep them to warnings.
         .level_for("tao", LevelFilter::Warn)

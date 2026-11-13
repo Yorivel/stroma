@@ -1,2 +1,6 @@
 # Words clippy may see in doc comments without backticks (".." keeps clippy's own list).
-doc-valid-idents = ["WebView2", ".."]
+doc-valid-idents = ["WebView2", "OneDrive", "AppData", ".."]
+
+# unwrap() is fine in tests (CONTRIBUTING.md): a failing unwrap is a failing test.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
