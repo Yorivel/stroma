@@ -11,7 +11,7 @@
 //! name, account details or API keys; log paths relative to the folder they belong to where possible.
 
 use log::LevelFilter;
-use tauri::{Manager, Runtime};
+use tauri::Runtime;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 /// The log file's name (without `.log`).
@@ -44,7 +44,9 @@ pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// The first lines of every log: which build is running, so a log someone sends us says what it came from.
+/// The first line of every log: which build is running, so a log someone sends us says what it came from.
+///
+/// (No folder paths here: they contain the Windows user name. The log folder is documented instead.)
 pub fn log_startup<R: Runtime>(app: &tauri::App<R>) {
     let info = app.package_info();
     log::info!(
@@ -54,8 +56,4 @@ pub fn log_startup<R: Runtime>(app: &tauri::App<R>) {
         std::env::consts::OS,
         std::env::consts::ARCH,
     );
-    match app.path().app_log_dir() {
-        Ok(dir) => log::debug!("log folder: {}", dir.display()),
-        Err(e) => log::warn!("log folder unknown: {e}"),
-    }
 }
