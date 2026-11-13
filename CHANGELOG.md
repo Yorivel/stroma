@@ -1,0 +1,10 @@
+# Changelog
+
+All notable changes to Strata are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
