@@ -15,7 +15,7 @@ this file holds the plan and the decisions, and changes when they do.
       Crimson Desert\           named from the exe's version info (ProductName), else the store's name
         Mods\<Mod name>\        each mod in its own folder, with Mod.toml (version, Nexus id, source archive)
         Profiles\<Profile>\     Load order.toml (order + what is enabled)
-        Downloads\              the archives, kept for reinstalls
+        Downloads\              the archives (the default; the user may pick another folder)
         Game Output\            what the game or its ASIs write while running
         Generated\              merges and the serve list; rebuilt any time, never edited (a README says so)
     App\
@@ -28,6 +28,9 @@ this file holds the plan and the decisions, and changes when they do.
 - **Portable:** a workspace copied to another PC is the same setup. Nothing stores a full path; games are recorded by
   store and app id (Crimson Desert: Steam 3321460) and found again through the store on a new PC, which fills in
   `App\This PC\`.
+- **Downloads folder:** each game's `Downloads\` by default; the user may pick another folder (downloads are
+  temporary, so a fast or spare drive suits them). A chosen folder is machine-specific, so it is stored in
+  `App\This PC\`; a workspace copied to another PC falls back to the game's own `Downloads\`.
 - **Where `Strata.exe` may live:** Strata warns once, plainly, with a suggestion, when it sits at a drive's root,
   under `Program Files` or `Windows`, in a OneDrive / Dropbox folder, on the Desktop, in Downloads or Temp, on a
   network drive, or inside a game's own folder; and when it is on another drive than a game it manages (firm only
