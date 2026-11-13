@@ -1,15 +1,28 @@
 <script lang="ts">
   /*
-   * VS Code's notification toasts, bottom right above the status bar: an icon, the message, where it comes from, and
-   * buttons. For now they carry the workspace's placement notices (core: workspace/placement.rs); "Don't Show Again"
-   * is remembered in Settings.toml.
+   * VS Code's notification toasts, bottom right above the status bar. Values from VS Code's source
+   * (notificationsToasts.css: slide up from one toast-height below while fading in, 300 ms ease-out, none with reduced
+   * motion; 4 px corners; toolbar only on hover or focus) and measured from a real VS Code toast (background, padding,
+   * 22 px lines, 26 px buttons). For now they carry the workspace's placement notices (core: workspace/placement.rs);
+   * "Don't Show Again" is remembered in Settings.toml.
    */
   import { invoke } from '@tauri-apps/api/core';
-  import { fade, fly } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import { log } from '$lib/log';
   import type { Notice } from '$lib/types';
 
   let { notices = $bindable() }: { notices: Notice[] } = $props();
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** VS Code's toast motion: up from its own height below, fading in (out: the reverse). */
+  function slide(_node: Element) {
+    return {
+      duration: reducedMotion ? 0 : 300,
+      easing: cubicOut,
+      css: (t: number) => `transform: translateY(${(1 - t) * 100}%); opacity: ${t}`,
+    };
+  }
 
   function close(id: string) {
     notices = notices.filter((n) => n.id !== id);
@@ -29,26 +42,16 @@
   {#each notices as n (n.id)}
     <!-- Escape closes the one that has the keyboard focus, as in VS Code (the keys come from its buttons). -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div
-      class="toast"
-      role="status"
-      onkeydown={(e) => e.key === 'Escape' && close(n.id)}
-      in:fly={{ y: 16, duration: 200 }}
-      out:fade={{ duration: 150 }}
-    >
+    <div class="toast" role="status" onkeydown={(e) => e.key === 'Escape' && close(n.id)} transition:slide>
       <div class="main">
         <span class="icon codicon codicon-warning"></span>
-        <div class="text">
-          <p class="message">{n.message}</p>
-          <p class="suggestion">{n.suggestion}</p>
+        <p class="message">{n.message} {n.suggestion}</p>
+        <div class="toolbar">
+          <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
         </div>
-        <button class="close" aria-label="Close" onclick={() => close(n.id)}>
-          <span class="codicon codicon-close"></span>
-        </button>
       </div>
-      <div class="footer">
+      <div class="details">
         <span class="source">Source: Strata</span>
-        <span class="spacer"></span>
         <button class="secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
         <button class="primary" onclick={() => close(n.id)}>OK</button>
       </div>
@@ -71,62 +74,72 @@
   .toast {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 10px 10px 12px;
-    background: var(--bg-widget);
+    gap: 6px;
+    padding: 6px 10px 10px 8px;
+    background: linear-gradient(var(--bg-toast-top), var(--bg-toast-bottom));
     border: 1px solid var(--border-widget);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-item);
     box-shadow: 0 0 8px 2px var(--shadow);
   }
   .main {
     display: flex;
-    gap: 10px;
     align-items: flex-start;
+    gap: 9px;
   }
   .icon {
-    margin-top: 1px;
+    flex: none;
+    width: 16px;
+    margin-top: 3px;
     color: var(--warn);
   }
-  .text {
+  .message {
     flex: 1;
     min-width: 0;
+    margin: 0;
+    line-height: 22px;
     user-select: text;
   }
-  .message,
-  .suggestion {
-    margin: 0;
-    line-height: 20px;
+  /* (Shown on hover or focus, as VS Code's.) */
+  .toolbar {
+    display: flex;
+    visibility: hidden;
   }
-  .suggestion {
-    color: var(--fg-placeholder);
+  .toast:hover .toolbar,
+  .toast:focus-within .toolbar {
+    visibility: visible;
   }
-  .close {
+  .toolbar button {
     width: 22px;
     height: 22px;
     display: grid;
     place-items: center;
     border-radius: 5px;
   }
-  .close:hover {
+  .toolbar button:hover {
     background: var(--bg-toolbar-hover);
   }
-  .footer {
+  .details {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding-left: 26px;
+    justify-content: flex-end;
+    gap: 4px;
+    padding-left: 25px;
   }
   .source {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 12px;
     color: var(--fg-muted);
   }
-  .spacer {
-    flex: 1;
-  }
-  .footer button {
+  .details button {
     height: 26px;
-    padding: 0 12px;
-    border-radius: 2px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-item);
+    white-space: nowrap;
   }
   .primary {
     background: var(--accent-button);
@@ -136,10 +149,11 @@
     background: var(--accent-button-hover);
   }
   .secondary {
-    background: #3a3d41;
-    color: #fff;
+    background: var(--bg-button-secondary);
+    border-color: var(--border-button-secondary);
+    color: var(--fg);
   }
   .secondary:hover {
-    background: #45494e;
+    background: var(--bg-hover);
   }
 </style>

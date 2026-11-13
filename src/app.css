@@ -38,6 +38,10 @@
   --focus-border: #007fd4; /* keyboard focus rings and the resize handle's highlight */
   /* Floating widgets (the find box), measured from VS Code */
   --bg-widget: #252526;
+  --bg-toast-top: #2a2a2a; /* a VS Code toast's background runs slightly darker to the bottom (measured) */
+  --bg-toast-bottom: #262626;
+  --bg-button-secondary: #2b2d2e;
+  --border-button-secondary: #434445;
   --border-widget: #303031;
   --radius-widget: 5px;
   --bg-find-input: #3c3c3c;
