@@ -35,7 +35,7 @@
     height: 22px;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     padding-left: 10px;
     color: var(--fg-section);
     font-size: 12px;
@@ -44,7 +44,7 @@
   }
   .chevron {
     width: 16px;
-    font-size: 11px;
+    font-size: 12px;
     text-align: center;
   }
   .body {
