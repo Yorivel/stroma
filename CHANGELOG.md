@@ -8,3 +8,7 @@ All notable changes to Strata are recorded here. The format follows
 ### Added
 
 - Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
+- Window shell in VS Code's Dark+ look: own title bar with window buttons, activity bar, side bar with profiles and
+  categories, editor tabs, status bar, with VS Code's codicons.
+- Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
+  numbers. Shows sample data for now.

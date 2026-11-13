@@ -1,0 +1,86 @@
+/* Strata's look: VS Code Dark+ colours, with softer ("relaxed") corners and spacing. */
+:root {
+  --bg-editor: #1e1e1e;
+  --bg-sidebar: #252526;
+  --bg-activity: #333333;
+  --bg-title: #3c3c3c;
+  --bg-input: #2b2b2b;
+  --bg-tab-strip: #252526;
+  --bg-hover: #2a2d2e;
+  --bg-selected: #04395e;
+  --bg-selected-inactive: #37373d;
+
+  --fg: #cccccc;
+  --fg-strong: #ffffff;
+  --fg-muted: #858585;
+  --fg-faint: #6e7681;
+  --fg-tab-inactive: #969696;
+
+  --border: #3c3c3c;
+  --border-input: #4a4a4a;
+
+  --accent: #007acc;
+  --accent-button: #0e639c;
+  --accent-button-hover: #1177bb;
+  --warn: #cca700;
+  --info: #3794ff;
+
+  --radius-row: 6px;
+  --radius-control: 6px;
+  --row-height: 26px;
+  --side-row-height: 24px;
+
+  --font-ui: 'Segoe WPC', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', Consolas, 'Courier New', monospace;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg-editor);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.4);
+  border: 3px solid transparent;
+  border-radius: 7px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 100, 100, 0.7);
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

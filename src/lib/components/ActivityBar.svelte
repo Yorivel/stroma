@@ -1,0 +1,77 @@
+<script lang="ts">
+  import type { View } from '$lib/types';
+
+  let { active = $bindable('mods'), downloads = 0 }: { active?: View; downloads?: number } = $props();
+
+  const items: { id: View; label: string; icon: string }[] = [
+    { id: 'mods', label: 'Mods', icon: 'layers' },
+    { id: 'downloads', label: 'Downloads', icon: 'cloud-download' },
+    { id: 'conflicts', label: 'Conflicts', icon: 'git-compare' },
+    { id: 'saves', label: 'Saves', icon: 'save' },
+  ];
+</script>
+
+<nav class="activity" aria-label="Views">
+  {#each items as it}
+    <button class:active={active === it.id} aria-label={it.label} title={it.label} onclick={() => (active = it.id)}>
+      <span class="codicon codicon-{it.icon}"></span>
+      {#if it.id === 'downloads' && downloads > 0}
+        <span class="badge">{downloads}</span>
+      {/if}
+    </button>
+  {/each}
+  <div class="spacer"></div>
+  <button aria-label="Settings" title="Settings"><span class="codicon codicon-settings-gear"></span></button>
+</nav>
+
+<style>
+  .activity {
+    width: 48px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-activity);
+    flex-shrink: 0;
+  }
+  button {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    color: var(--fg-muted);
+  }
+  button:hover,
+  button.active {
+    color: var(--fg-strong);
+  }
+  button.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--fg-strong);
+  }
+  .codicon {
+    font-size: 24px;
+  }
+  .badge {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+  }
+  .spacer {
+    flex: 1;
+  }
+</style>
