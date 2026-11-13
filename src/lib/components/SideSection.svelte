@@ -15,13 +15,21 @@
 </section>
 
 <style>
+  /* The line between sections starts 3 px in from the side bar's left edge and stops 1 px before its right edge,
+     as measured in VS Code. */
   section {
+    position: relative;
     display: flex;
     flex-direction: column;
-    border-top: 1px solid var(--border-section);
   }
-  section:first-of-type {
-    border-top: 0;
+  section:not(:first-of-type)::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 3px;
+    right: 1px; /* (stops at the card's outline, as in VS Code) */
+    height: 1px;
+    background: var(--border-section);
   }
   .head {
     height: 22px;
