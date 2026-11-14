@@ -60,7 +60,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - What VS Code 1.146 actually shows there (checked by capture): the chat agents' status pill in compact mode
   (`chat/browser/agentSessions/experiments/media/agenttitlebarstatuswidget.css` + `modernUI/commandCenter.css`):
   transparent at rest with the command center's border, `padding 0 10px`, the label on the left at opacity .6, no
-  search icon; hover fills it with `rgba(255,255,255,.08)`. Stroma shows the game's name where VS Code shows the
+  search icon; no hover fill (the pill's `:hover` fill loses to Modern UI's `transparent !important`, checked live:
+  only the hand cursor and the tooltip). Stroma shows the game's name where VS Code shows the
   workspace's, and leaves out the agent status icons.
 - Window controls: Windows 11's own look (46px), as VS Code shows native ones.
 - Right-click: VS Code's own title bar context menu.
@@ -71,7 +72,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `menu.background #252526`, border `#454545` 1px, radius 8, shadow-lg, padding `4px 0`, min-width 160, 13px; items 24
   high, `margin 0 4px`, radius 6, label `padding 0 2em`, shortcut `padding 0 2em` 12px at .7; hover / keyboard focus
   in the list hover colour `#2A2D2E` (as captured; text stays `#CCCCCC`); separators 1px `#454545`, `margin 5px 0`;
-  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`.
+  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`. Cursor: the hand on items,
+  the arrow on disabled ones (menu.ts:1187-1196) and on the menu bar's titles (menubar.css:29), checked live.
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -182,6 +184,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `#007FD4`; message `padding 5px`, border `#BE1100`, background `#5A1D1D`, square; list `padding 0 6px 7px`, max
   20 rows of 22; rows padding `0 4px`, radius 4, label at 16; hover `#2A2D2E` (does not move the active row); active
   `#04395E`, white, no outline; highlights bold `#2AAAFF`; description inline, opacity .7, 0.9em, margin-left .5em.
+- Dragging (`quickInputController.ts` QuickInputDragAndDropController, checked live): by the title bar or the header's
+  own padding, with `cursor: grab` there (quickInput.css:80-163); clamped to the window; while in the title bar it keeps
+  140px clear of the window buttons; snaps within 20px to the top (6px), to 25% of the window's height and to the
+  centre; its place is kept as fractions of the window; a double-click on the drag area puts it back. (VS Code also
+  remembers the place across restarts; Stroma keeps it while running.) No open / close animation shows in VS Code.
 - Matching: `matchesFuzzy` (contiguous with `*` wildcards, else prefix, camel case, contiguous substring), sorted by
   match (`base/common/filters.ts`, `comparers.ts`). Keys: Up/Down wrap, PageUp/PageDown, Ctrl+Home/End, Enter, Escape;
   closes on blur.

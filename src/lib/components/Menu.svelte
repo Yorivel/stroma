@@ -5,7 +5,8 @@
    * and below the items; items 24 px, 4 px in from the sides with 6 px corners, the label 2 em in, the shortcut on the
    * right at 70 %; the hovered or keyboard-focused item in the list's hover colour; separators 1 px with 5 px around
    * them. It opens with VS Code's scale-in (250 ms).
-   * Behaviour (menu.ts, checked live): the pointer highlights an item and leaving the menu removes the highlight; an
+   * Behaviour (menu.ts, checked live): items show the hand and disabled ones the arrow (menu.ts:1187-1196; the menu
+   * bar's titles keep the arrow); the pointer highlights an item and leaving the menu removes the highlight; an
    * item runs when the button is released over it (press on a menu title, move, release: as in any Windows menu);
    * Up / Down move (from nothing highlighted, Down starts at the first item and Up at the last), Home / End, Enter /
    * Space run, Escape cancels (`oncancel`: the menu bar keeps the focus on its title), Left / Right go to the menu
@@ -170,7 +171,6 @@
     display: flex;
     align-items: center;
     border-radius: var(--radius-m);
-    cursor: default;
     text-align: left;
     white-space: nowrap;
   }
@@ -183,6 +183,7 @@
   }
   .action-menu-item:disabled {
     color: var(--fg-disabled);
+    cursor: default;
   }
   .menu-item-check {
     position: absolute;

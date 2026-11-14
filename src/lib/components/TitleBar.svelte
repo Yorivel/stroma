@@ -194,8 +194,9 @@
   }
   /* The command center (titlebarpart.css:136-251). VS Code 1.146 shows it as the chat agents' status pill in compact
      mode (chat/.../agenttitlebarstatuswidget.css, modernUI/commandCenter.css): transparent at rest with the command
-     center's border, the label on the left as placeholder text (60 %), the hover fill on the input area. Stroma has
-     no agents, so the pill's status icons are left out. */
+     center's border, the label on the left as placeholder text (60 %). No hover fill: the pill's own :hover rule loses
+     to Modern UI's `transparent !important` (checked live). Stroma has no agents, so the pill's status icons are left
+     out. */
   .command-center {
     display: flex;
     align-items: center;
@@ -215,9 +216,6 @@
     background-color: transparent;
     border: 1px solid var(--cc-border);
     font-size: 12px;
-  }
-  .command-center-center:hover {
-    background-color: var(--cc-bg-hover);
   }
   .search-label {
     flex: 1;

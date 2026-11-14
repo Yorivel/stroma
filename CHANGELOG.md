@@ -31,6 +31,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Menu items show the hand cursor (disabled ones and the menu bar's titles keep the arrow), and the search box in the
+  title bar no longer fills on hover: both as VS Code does (checked live).
+
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.
 - A new notification no longer restarts the others' timers, so a stream of errors can't keep old ones up forever.
@@ -53,6 +56,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The command palette (and every quick input) can be dragged by its top, with the grab cursor, as in VS Code: it
+  snaps to the top, a quarter down and the centre, stays clear of the window buttons, and a double-click puts it back.
 - The command palette opens with Ctrl+Shift+P or F1, as in VS Code; it lists every command that can run now. Mods >
   Mod List opens the mod list again after its tab was closed.
 

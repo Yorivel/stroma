@@ -7,6 +7,10 @@
    * PageUp / PageDown and Ctrl+Home / End move; Enter chooses; Escape or a click outside closes. The pointer only
    * highlights a row; it doesn't move the active one. It shows while `request` is set, and sets it back to null when it
    * closes.
+   * It can be dragged by its title bar or the padding around the field (the grab cursor shows there), as VS Code's
+   * (quickInputController.ts QuickInputDragAndDropController, checked live): it stays inside the window, keeps clear of
+   * the window buttons while in the title bar, snaps within 20 px to the top, to a quarter of the window's height and to
+   * the centre, and keeps its place (as fractions of the window) until a double-click there puts it back.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick } from 'svelte';
@@ -14,12 +18,30 @@
   import { matchesFuzzy, type Match } from '$lib/filters';
   import { pieces } from '$lib/find';
   import { navigate } from '$lib/keys';
+  import { trackPointer } from '$lib/pointer';
   import type { PickItem, QuickRequest } from '$lib/types';
 
   let { request = $bindable() }: { request: QuickRequest | null } = $props();
 
   /** Rows shown at once (quickInputList.ts: 20 of 22 px). */
   const VISIBLE = 20;
+  /** Its place by default: 6 px from the window's top (over the title bar, as with the command center: layout.ts). */
+  const TOP = 6;
+  /** Its width: 62 % of the window, at most 600 px (quickInputController.ts). */
+  const WIDTH_RATIO = 0.62;
+  const MAX_WIDTH = 600;
+  /** A drag snaps to a place within this many px; the second place to snap to is this far down the window. */
+  const SNAP = 20;
+  const SNAP_TOP_RATIO = 0.25;
+  /** Room kept for the window buttons while it is dragged into the title bar. */
+  const WINDOW_BUTTONS = 140;
+
+  let windowWidth = $state(window.innerWidth);
+  let windowHeight = $state(window.innerHeight);
+  let widget = $state<HTMLDivElement>();
+  /** Where it was dragged: its top and its centre as fractions of the window; null for the default place. */
+  let place = $state<{ top: number; centre: number } | null>(null);
+  const width = $derived(Math.min(windowWidth * WIDTH_RATIO, MAX_WIDTH));
 
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLDivElement>();
@@ -79,6 +101,35 @@
     onsubmit?.(value.trim());
   }
 
+  /** Whether a press is on what drags the box: the title bar, or the header itself (its padding, not the field). */
+  const onDragArea = (target: EventTarget | null) =>
+    target instanceof Element &&
+    (target.closest('.quick-input-titlebar') !== null || target.classList.contains('quick-input-header'));
+
+  /** Drags the box; see the module comment. */
+  function drag(e: PointerEvent) {
+    if (e.button !== 0 || !widget || !onDragArea(e.target)) return;
+    e.preventDefault(); // (the field keeps the focus)
+    const box = widget.getBoundingClientRect();
+    const grab = { x: e.clientX - box.left, y: e.clientY - box.top };
+    const titleBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--title-height'));
+    trackPointer(e, {
+      move: (ev) => {
+        const [w, h] = [box.width, box.height];
+        const [snapTop, snapQuarter] = [TOP, Math.round(windowHeight * SNAP_TOP_RATIO)];
+        const snapCentre = Math.round(windowWidth / 2) - Math.round(w / 2);
+        let top = Math.max(0, Math.min(ev.clientY - grab.y, windowHeight - h));
+        let left = ev.clientX - grab.x;
+        if (top < titleBar) left = Math.min(left, windowWidth - w - WINDOW_BUTTONS);
+        if (Math.abs(top - snapTop) < SNAP) top = snapTop;
+        if (Math.abs(top - snapQuarter) < SNAP) top = snapQuarter;
+        left = Math.max(0, Math.min(left, windowWidth - w));
+        if (Math.abs(left - snapCentre) < SNAP) left = snapCentre;
+        place = { top: top / windowHeight, centre: (left + w / 2) / windowWidth };
+      },
+    });
+  }
+
   function keydown(e: KeyboardEvent) {
     const n = matches.length;
     // (Up / Down only: Home / End move the caret in the field; Ctrl+Home / End below move in the list.)
@@ -97,11 +148,26 @@
   }
 </script>
 
+<svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
+
 {#if request}
   {@const { title, placeholder, items } = request}
   <!-- A click outside closes it, as in VS Code (it closes when it loses focus). -->
   <div class="backdrop" role="presentation" onpointerdown={close}></div>
-  <div class="quick-input-widget glass" role="dialog" aria-label={title || placeholder}>
+  <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
+  <div
+    class="quick-input-widget glass"
+    role="dialog"
+    tabindex="-1"
+    aria-label={title || placeholder}
+    bind:this={widget}
+    onfocus={(e) => e.target === e.currentTarget && input?.focus()}
+    style:top="{place ? Math.round(windowHeight * place.top) : TOP}px"
+    style:left="{Math.round(windowWidth * (place?.centre ?? 0.5) - width / 2)}px"
+    style:width="{width}px"
+    onpointerdown={drag}
+    ondblclick={(e) => onDragArea(e.target) && (place = null)}
+  >
     {#if title}<div class="quick-input-titlebar"><div class="quick-input-title">{title}</div></div>{/if}
     <div class="quick-input-header">
       <div class="quick-input-box monaco-inputbox" class:invalid={problem}>
@@ -154,20 +220,22 @@
     inset: 0;
     z-index: 950;
   }
-  /* The widget (quickInput.css, roundedCorners.css:192, shadows): over the title bar, 6 px from the window's top. */
+  /* The widget (quickInput.css, roundedCorners.css:192, shadows); its place and width are set inline. */
   .quick-input-widget {
     position: fixed;
-    top: 6px;
-    left: 50%;
-    transform: translateX(-50%);
     z-index: 960;
-    width: min(62vw, 600px);
     display: flex;
     flex-direction: column;
     border: 1px solid var(--widget-border);
     border-radius: var(--radius-l);
     box-shadow: var(--shadow-xl);
     overflow: hidden;
+  }
+  /* What drags it shows the grab cursor (quickInput.css:80-163); the field keeps its own. */
+  .quick-input-titlebar,
+  .quick-input-title,
+  .quick-input-header {
+    cursor: grab;
   }
   .quick-input-titlebar {
     padding-top: 2px;
