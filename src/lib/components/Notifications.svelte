@@ -188,6 +188,7 @@
   .toolbar {
     display: none;
     margin-left: 4px;
+    color: var(--fg-icon); /* (icon.foreground, as every workbench codicon: checked live) */
   }
   .notification-list-item:hover .toolbar,
   .notification-toast:focus-within .toolbar,
