@@ -45,7 +45,9 @@ Method for every part: read the source, port its rules and logic, then check aga
 
 ## Title bar
 
-- 35px; columns left/right `width 20%; flex-grow 2`, centre `width 60%; max-width fit-content; margin 0 10px`;
+- 35px from the window's top edge, where Windows draws its 1px border over it; Stroma's page starts below that border,
+  so `--title-height` is 34px and every row below lines up (checked live: both windows' top rows read border, 34 rows of
+  `#3C3C3C`, the card's edge). Columns left/right `width 20%; flex-grow 2`, centre `width 60%; max-width fit-content; margin 0 10px`;
   line-height 22 (`titlebarpart.css:43-98`).
 - Menus: `padding 0 8px; border-radius 5px`, height 22, hover/open/keyboard-focus `#5A5D5E50` (hover only while the
   menu bar has no focus), keyboard focus 1px `#007FD4` outline offset -1 (`menubar.css:25-57`,
@@ -63,7 +65,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   search icon; no hover fill (the pill's `:hover` fill loses to Modern UI's `transparent !important`, checked live:
   only the hand cursor and the tooltip). Stroma shows the game's name where VS Code shows the
   workspace's, and leaves out the agent status icons.
-- Window controls: Windows 11's own look (46px), as VS Code shows native ones.
+- Window controls: Windows' own caption buttons as VS Code shows them (through Chromium), measured live with
+  `tools/parity/checks/titlebar.py`: 46 x 33px from the window's top edge; hover `#3C3C3C` blended toward white by
+  34/255 (86), pressed by 65/255 (110); close `#E81123`, pressed at 60%; the hover fades in over ~150ms (ease-out)
+  and goes at once; the glyph stays `#CCCCCC` (white on the close red). Pointer: the arrow.
+- Checked live with the tool (2026-11-15): bar `#3C3C3C`; menu title hover 38 x 22 at the same row, fill
+  69,70,70, rounded; the search box has no hover fill, hand pointer; layout toggle hover box and tooltip identical.
 - Right-click: VS Code's own title bar context menu.
 
 ## Menus

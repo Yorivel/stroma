@@ -28,7 +28,7 @@
   /** Rows shown at once (quickInputList.ts: 20 of 22 px). */
   const VISIBLE = 20;
   /** Its place by default: 6 px from the window's top (over the title bar, as with the command center: layout.ts). */
-  const TOP = 6;
+  const TOP = 5; // (6 px from the window's top edge as VS Code; our page starts 1 px lower: app.css --title-height)
   /** Its width: 62 % of the window, at most 600 px (quickInputController.ts). */
   const WIDTH_RATIO = 0.62;
   const MAX_WIDTH = 600;

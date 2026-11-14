@@ -243,19 +243,29 @@
     display: flex;
     height: 100%;
   }
+  /* Windows' own caption buttons as VS Code shows them (measured live): 46 x 33 px from the window's top edge; the
+     hover fades in over 150 ms and goes at once; pressed is lighter still; the glyph doesn't change (white on red). */
   .controls button {
     cursor: default;
     width: 46px;
-    height: 100%;
+    height: 33px;
+    align-self: flex-start;
     font-family: var(--font-window-icons);
     font-size: 10px;
     color: var(--title-fg);
   }
   .controls button:hover {
     background: var(--window-button-hover);
+    transition: background-color 150ms ease-out;
+  }
+  .controls button:active {
+    background: var(--window-button-pressed);
   }
   .controls .close:hover {
     background: var(--close-hover);
     color: var(--close-hover-fg);
+  }
+  .controls .close:active {
+    background: var(--close-pressed);
   }
 </style>

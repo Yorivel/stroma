@@ -122,8 +122,12 @@
   --activity-focus-fg: #ffffff; /* an activity bar item with keyboard focus (activityaction.css:68-100) */
 
   /* --- Windows' own window buttons (VS Code shows the native ones) */
-  --window-button-hover: rgba(255, 255, 255, 0.1);
-  --close-hover: #c42b1c; /* Windows 11's own close button */
+  /* (as VS Code's: Windows' own caption buttons through Chromium; measured live 2026-11-15: hover 86 and pressed 110
+     over #3C3C3C, the bar blended toward white by 34/255 and 65/255; close #E81123, pressed at 60 %) */
+  --window-button-hover: rgba(255, 255, 255, 0.133);
+  --window-button-pressed: rgba(255, 255, 255, 0.255);
+  --close-hover: #e81123;
+  --close-pressed: rgba(232, 17, 35, 0.6);
   --close-hover-fg: #ffffff;
 
   /* --- Sizes (platform/theme/common/sizes/baseSizes.ts and the parts) */
@@ -131,7 +135,9 @@
   --radius-m: 6px; /* cornerRadius.medium */
   --radius-l: 8px; /* cornerRadius.large: cards, widgets */
   --gutter: 4px; /* the gaps between the cards */
-  --title-height: 35px;
+  /* VS Code's bar is 35 px from the window's top edge, where Windows draws its 1 px border over it; Stroma's page starts
+     below that border (the window frame keeps the row), so 34 px puts every row below it where VS Code's is. */
+  --title-height: 34px;
   --status-height: 28px;
   --activity-width: 44px;
 
