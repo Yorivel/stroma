@@ -1,0 +1,13 @@
+{
+  "name": "stroma-parity",
+  "displayName": "Stroma parity views",
+  "description": "Installed only in the parity sandbox VS Code: views VS Code itself never shows, to compare with Stroma (a tree with checkboxes, like the mod list).",
+  "publisher": "stroma",
+  "version": "0.0.1",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "views": { "explorer": [{ "id": "stromaParity.mods", "name": "Parity Mods" }] }
+  }
+}

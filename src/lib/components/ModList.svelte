@@ -603,6 +603,11 @@
   .twistie .codicon {
     font-size: 16px;
   }
+  /* A row without children has no twistie, only its indent (views.css:8-15): its checkbox sits where a chevron would. */
+  .twistie:not(.collapsible) {
+    width: 0;
+    padding-right: 0;
+  }
   .twistie.collapsed .codicon::before {
     display: inline-block;
     transform: rotate(-90deg);
@@ -610,26 +615,28 @@
   .monaco-list:focus .monaco-list-row.selected .twistie {
     color: var(--list-selected-fg);
   }
-  /* The checkbox (toggle.css:54-64, views.css:164-176, checkbox.ts: size 15). */
+  /* The checkbox (toggle.css:54-64, views.css:168-182, checkbox.ts: size 15), at the top of its margin, not centred.
+     A selected row doesn't change it: views.css:164's select colours lose to the widget's inline ones (checked live). */
   .checkbox {
     width: 15px;
     height: 15px;
     flex-shrink: 0;
+    align-self: flex-start;
     margin: 3px 6px 3px 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: block;
+    padding: 0;
+    overflow: hidden;
+    text-align: center;
     border: 1px solid var(--checkbox-border);
     border-radius: 3px;
     background: var(--checkbox-bg);
     color: var(--checkbox-fg);
   }
+  /* (the tick as VS Code sets it: 13 px on a 15 px line from the top of the box's inside, views.css:184-187) */
   .checkbox .codicon {
+    display: block;
     font-size: 13px;
-  }
-  .monaco-list-row.selected .checkbox {
-    background: var(--checkbox-select-bg);
-    border-color: var(--checkbox-select-border);
+    line-height: 15px;
   }
   .name {
     overflow: hidden;

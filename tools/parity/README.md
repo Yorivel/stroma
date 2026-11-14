@@ -21,7 +21,8 @@ keyboard or screen, so the PC stays usable while they run:
 - VS Code: a private sandbox instance, `CodeSandbox().start()`: its own profile in `%LOCALAPPDATA%\stroma-parity`
   with the user's settings and keybindings copied in (so it looks as theirs does), pushed behind other windows. The
   user's own VS Code is never touched. It starts without the `ELECTRON_*` / `VSCODE_*` variables a shell inside VS Code
-  inherits.
+  inherits. It carries one extension of ours, `sandbox-extension/` (views VS Code only shows through extensions,
+  such as a tree with checkboxes), installed into its own extensions folder at start.
 - `Page`: `move()`, `click()`, `drag()`, `keys()`, `capture()` (rendered by the page), `pointer()` (the CSS cursor the
   page asks for: it decides the shape in both apps), `box()`, `style()`, `js()`, `stripes()`.
 

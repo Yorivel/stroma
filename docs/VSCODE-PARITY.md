@@ -160,11 +160,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Tree: twistie 16px (padding-right 6, translateX 3) with padding-left `8 + (depth − 1) × 8` (`abstractTree.ts:444,
 492`), `chevron-down` rotated -90° when collapsed; indent guides in a layer 16px into the row, one 8px step per level
   with a 1px left border, `#585858` while the pointer is over the list (`tree.css:16-38`, `abstractTree.ts:493, 550,
-3083`). A group's label starts 30px into the row, a mod's 59 (the 21px checkbox after the 38px twistie).
+3083`). A group's label starts 30px into the row.
 - Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`), onto a row `#383B3D`;
   rows split into quarters; no fading of the dragged row; drag image a pill (`dnd.css`).
-- Checkbox (tree): 15×15, radius 3, border `#6B6B6B`, background `#3C3C3C`, check `#F0F0F0` 13px, not filled when on;
-  in a selected row background `#252526`, border `#C5C5C5`.
+- Checkbox (tree, `views.css:164-187`, `toggle.css:54-64`): 15×15 at the top of a `3px 6px 3px 0` margin, radius 3,
+  border `#6B6B6B`, background `#3C3C3C`, tick `#F0F0F0` 13px on a 15px line, not filled when on, no hover change; the
+  same in a selected row (views.css:164's select colours lose to the widget's inline colours: checked live). Rows
+  without children have no twistie, only the indent, so a mod's checkbox sits 16px in and its label at 37. A click
+  on it toggles without selecting the row. Checked against an extension tree view in the sandbox
+  (`tools/parity/checks/checkboxes_bg.py`, 2026-11-15): box, colours and the tick pixel for pixel.
+- Deliberate: Space ticks the focused mod. In VS Code's trees Space only folds (`list.toggleExpand`) and a checkbox is
+  reached with Tab; a mod list is toggled from the keyboard all the time.
 - Keys (`listCommands.ts`, `listWidget.ts`): as in the Explorer (no `selectionNavigation`), Up/Down, PageUp/PageDown,
   Home/End, Left/Right (collapse / expand / parent / first child) and typing move the focus only; Shift+Up/Down add the
   row reached, or drop the row left when going back over the selection (221-257; Shift with other keys does nothing);

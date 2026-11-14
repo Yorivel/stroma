@@ -64,8 +64,6 @@
   --checkbox-bg: #3c3c3c; /* checkbox.background */
   --checkbox-border: #6b6b6b;
   --checkbox-fg: #f0f0f0;
-  --checkbox-select-bg: #252526; /* in a selected row */
-  --checkbox-select-border: #c5c5c5;
   --toggle-hover: #5a5d5e80; /* inputOption.hoverBackground */
   --toggle-on-bg: rgba(0, 127, 212, 0.4); /* inputOption.activeBackground */
   --toggle-on-border: #007acc;

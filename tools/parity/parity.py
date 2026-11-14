@@ -608,6 +608,14 @@ class CodeSandbox:
             for name in ('settings.json', 'keybindings.json'):
                 if (mine / name).exists():
                     shutil.copy2(mine / name, user / name)
+            # (our own views for parts VS Code only shows through extensions: sandbox-extension/, registered in the
+            # extensions folder's list, which is all VS Code reads)
+            ext = self.HOME / 'extensions' / 'stroma.stroma-parity-0.0.1'
+            shutil.copytree(Path(__file__).parent / 'sandbox-extension', ext, dirs_exist_ok=True)
+            (self.HOME / 'extensions' / 'extensions.json').write_text(json.dumps([{
+                'identifier': {'id': 'stroma.stroma-parity'}, 'version': '0.0.1', 'relativeLocation': ext.name,
+                'location': {'$mid': 1, 'scheme': 'file', 'path': '/' + ext.as_posix(), 'fsPath': str(ext)},
+                'metadata': {'source': 'resource', 'installedTimestamp': 0}}]))
             started = subprocess.Popen([str(self.EXE), '--user-data-dir', str(self.HOME / 'data'),
                               '--extensions-dir', str(self.HOME / 'extensions'), f'--remote-debugging-port={SANDBOX_PORT}',
                               '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding',

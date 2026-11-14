@@ -54,6 +54,8 @@ All notable changes to Stroma are recorded here. The format follows
   changing the selection; Shift+Up / Down add to it (or drop going back), Escape clears it in two steps, Ctrl+Left
   folds every group, Ctrl+Shift+Enter adds or removes one row; typed letters reset after 0.8 s. A mod selected in a
   group that folds stays selected.
+- The mod list's checkboxes as VS Code's tree checkboxes: where a chevron would be (mods no longer have an empty
+  twistie before them), the tick in the same place, and unchanged in a selected row.
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.
