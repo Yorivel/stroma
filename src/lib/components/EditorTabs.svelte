@@ -212,7 +212,7 @@
      (connectedEditorTabs.css:357-370), its outline (437-452) and shoulders (404-435). */
   .tab.active > .tab-fill {
     z-index: 1;
-    inset: 0 0 -1px 0; /* (VS Code starts it 1 px higher, over the strip's own edge, which isn't drawn here) */
+    inset: -1px 0 -1px 0; /* (from 1 px above the row, as VS Code: the strip clips that row, so the outline's top line never shows and the tab starts right under the card's edge) */
     background: var(--editor-bg);
     border: 1px solid transparent;
     border-bottom-width: 0;
@@ -225,7 +225,7 @@
     display: block;
     position: absolute;
     z-index: 1;
-    inset: 0 0 -1px 0;
+    inset: -1px 0 -1px 0;
     border: 1px solid var(--tabs-border);
     border-bottom: 0;
     border-radius: 7px 7px 0 0;
