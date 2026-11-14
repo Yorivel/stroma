@@ -197,7 +197,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Sash
 - [x] Editor tabs
 - [x] Breadcrumbs
-- [ ] Lists
+- [x] Lists
 - [ ] Find widget
 - [ ] Status bar
 - [ ] Notifications
