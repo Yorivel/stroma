@@ -168,8 +168,8 @@
   // --- Layout
   let view = $state<View>('mods');
   let sidebarVisible = $state(true);
-  /** The side bar's width; VS Code's limits: at least 170 px, and the editor keeps room. */
-  const SIDEBAR_DEFAULT = 260;
+  /** The side bar's width: VS Code's default 300 and minimum 170 (sidebarPart.ts, layout.ts); the editor keeps room. */
+  const SIDEBAR_DEFAULT = 300;
   let sidebarWidth = $state(SIDEBAR_DEFAULT);
   let windowWidth = $state(window.innerWidth);
   const tabs = $derived<Tab[]>(
@@ -218,6 +218,11 @@
     }
   }
 
+  // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
+  $effect(() => {
+    document.documentElement.classList.toggle('has-game', current !== null);
+  });
+
   const mods = $derived(current?.entries.filter((e) => !e.isSeparator) ?? []);
   const enabled = $derived(mods.filter((m) => m.enabled).length);
   const gameLabel = $derived(
@@ -242,34 +247,31 @@
 <div class="app">
   <TitleBar bind:sidebarVisible {canGoBack} {canGoForward} onback={() => step(-1)} onforward={() => step(1)} />
   <div class="body">
-    <div class="card">
-      <ActivityBar bind:active={view} bind:sidebarVisible />
-      {#if sidebarVisible}
-        <SideBar
-          profiles={current?.profiles ?? []}
-          activeProfile={current?.game.profile ?? ''}
-          width={sidebarWidth}
-          onswitch={(profile) => edit('switch_profile', { profile })}
-          onnewprofile={newProfile}
-          onrenameprofile={renameProfile}
-          ondeleteprofile={deleteProfile}
-          onaddgame={addGame}
-          onrefresh={refresh}
-        />
-      {/if}
-    </div>
+    <ActivityBar bind:active={view} bind:sidebarVisible />
     {#if sidebarVisible}
-      <Sash
-        bind:size={sidebarWidth}
-        min={170}
-        max={Math.max(170, windowWidth - 600)}
-        defaultSize={SIDEBAR_DEFAULT}
-        label="side bar"
+      <SideBar
+        profiles={current?.profiles ?? []}
+        activeProfile={current?.game.profile ?? ''}
+        width={sidebarWidth}
+        onswitch={(profile) => edit('switch_profile', { profile })}
+        onnewprofile={newProfile}
+        onrenameprofile={renameProfile}
+        ondeleteprofile={deleteProfile}
+        onaddgame={addGame}
+        onrefresh={refresh}
       />
-    {:else}
-      <div class="gap"></div>
     {/if}
-    <main class="card editor">
+    <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->
+    <Sash
+      bind:size={sidebarWidth}
+      collapsed={!sidebarVisible}
+      oncollapse={(hidden) => (sidebarVisible = !hidden)}
+      min={170}
+      max={Math.max(170, windowWidth - 600)}
+      defaultSize={SIDEBAR_DEFAULT}
+      label="side bar"
+    />
+    <main class="editor">
       <EditorTabs bind:tabs={tabsState} bind:active={activeTab}>
         {#snippet actions()}
           {#if current}
@@ -309,38 +311,29 @@
 </div>
 
 <style>
-  /* The window frame shows between the parts: each part is a rounded card on it, the way VS Code draws them.
-     The cards start right under the title bar; the frame shows at the sides and above the status bar. */
+  /* The shell shows between the parts, each a card on it (floatingPanels.css:24-29): 4 px at the sides and above the
+     status bar, none under the title bar. The activity bar and the side bar are cards of their own. */
   .app {
     height: 100vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg-frame);
+    background: var(--shell);
   }
   .body {
     flex: 1;
     display: flex;
     min-height: 0;
-    padding: 0 var(--gap-frame) var(--gap-frame);
+    padding: 0 var(--gutter) var(--gutter);
   }
-  /* The card's line is an outline drawn over its content (as VS Code does), so the content starts at the card's
-     outer edge instead of 1 px inside it. */
-  .card {
-    display: flex;
-    min-height: 0;
-    outline: 1px solid var(--border-card);
-    outline-offset: -1px;
-    border-radius: var(--radius-card);
-    overflow: hidden;
-  }
-  .gap {
-    width: var(--gap-frame);
-    flex-shrink: 0;
-  }
+  /* The editor card (modernUI/editorBorder.css): a real 1 px border, 8 px corners. */
   .editor {
     flex: 1;
     min-width: 0;
+    display: flex;
     flex-direction: column;
-    background: var(--bg-editor);
+    background: var(--editor-bg);
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-l);
+    overflow: hidden;
   }
 </style>

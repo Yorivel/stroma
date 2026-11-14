@@ -1,9 +1,12 @@
 /**
- * Tooltips in VS Code's style, as a Svelte action: `<button use:hover={{ text: 'Mods', placement: 'right' }}>`.
+ * Tooltips as VS Code's workbench hovers, as a Svelte action: `<button use:hover={{ text: 'Mods', placement: 'right' }}>`.
  *
- * One tooltip element is shared by the whole window. It appears after {@link SHOW_DELAY} ms over an element; once
- * one has shown, moving straight to the next element shows its tooltip at once (as VS Code does along the activity
- * bar). It hides when the pointer leaves or presses. Styles: `.hover` in app.css.
+ * Taken from VS Code (platform/hover/browser/hover.css, base/browser/ui/hover/hoverWidget.*, contrib/modernUI/.../
+ * frostedGlass.css): a compact box (12 px, 2 px 8 px) on frosted glass with a 6 px pointer whose centre sits on the
+ * box's edge, 3 px from the element (the pointer's size). It shows after {@link SHOW_DELAY} ms; within
+ * {@link WARM_FOR} ms of the last one hiding it shows at once and without the 100 ms fade. It hides when the pointer
+ * leaves or presses, and on any key. One tooltip element is shared by the whole window; styles: `.workbench-hover` in
+ * app.css.
  */
 import type { Action } from 'svelte/action';
 
@@ -14,68 +17,87 @@ export type Placement = 'right' | 'top' | 'bottom';
 export interface HoverOptions {
   text: string;
   placement?: Placement;
+  /** Draw the pointer (status bar items have none). */
+  pointer?: boolean;
 }
 
-/** How long the pointer rests on an element before its tooltip shows. */
+/** workbench.hover.delay's default on Windows (workbench.contribution.ts:757-763). */
 const SHOW_DELAY = 500;
-/** After a tooltip hides, the next one shows without delay for this long. */
-const WARM_FOR = 300;
-/** Space between the element and the tooltip (the pointer sits in it). */
-const GAP = 6;
+/** After a hover hides, the next one shows at once for this long (hover.ts, isInstantlyHovering). */
+const WARM_FOR = 200;
+/** The pointer's size, which is also the gap between the element and the box (hoverWidget.ts, Constants.PointerSize). */
+const POINTER = 3;
 /** Closest a tooltip comes to the window's edge. */
 const MARGIN = 4;
 
-let box: HTMLDivElement | null = null;
+let container: HTMLDivElement | null = null;
+let box: HTMLDivElement;
+let pointer: HTMLDivElement;
 let owner: HTMLElement | null = null;
 let timer = 0;
-let hiddenAt = 0;
+let hiddenAt = -Infinity;
 
-function tooltip(): HTMLDivElement {
-  if (!box) {
+function element(): HTMLDivElement {
+  if (!container) {
+    container = document.createElement('div');
+    container.className = 'workbench-hover-container';
+    container.hidden = true;
     box = document.createElement('div');
-    box.className = 'hover';
+    box.className = 'workbench-hover compact glass';
     box.setAttribute('role', 'tooltip');
-    box.hidden = true;
-    document.body.append(box);
+    pointer = document.createElement('div');
+    pointer.className = 'workbench-hover-pointer';
+    container.append(box, pointer);
+    document.body.append(container);
   }
-  return box;
+  return container;
 }
 
-function show(target: HTMLElement, options: HoverOptions) {
-  const el = tooltip();
+function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
+  const el = element();
   const placement = options.placement ?? 'bottom';
-  el.textContent = options.text;
-  el.dataset.placement = placement;
+  const withPointer = options.pointer ?? true;
+  box.textContent = options.text;
+  box.classList.toggle('with-pointer', withPointer);
+  el.classList.toggle('fade-in', !warm);
   el.hidden = false;
+  pointer.hidden = !withPointer;
+  // (the pointer is named after the box's side it sits on: right of the element = the box's left side)
+  pointer.className = `workbench-hover-pointer ${placement === 'right' ? 'left' : placement === 'top' ? 'bottom' : 'top'}`;
 
   const t = target.getBoundingClientRect();
   const b = el.getBoundingClientRect();
+  const gap = withPointer ? POINTER : 0;
   let x: number;
   let y: number;
   if (placement === 'right') {
-    x = t.right + GAP;
+    x = t.right + gap;
     y = t.top + (t.height - b.height) / 2;
   } else {
     x = t.left + (t.width - b.width) / 2;
-    y = placement === 'top' ? t.top - b.height - GAP : t.bottom + GAP;
+    y = placement === 'top' ? t.top - b.height - gap : t.bottom + gap;
   }
   x = Math.max(MARGIN, Math.min(x, window.innerWidth - b.width - MARGIN));
   y = Math.max(MARGIN, Math.min(y, window.innerHeight - b.height - MARGIN));
   el.style.left = `${Math.round(x)}px`;
   el.style.top = `${Math.round(y)}px`;
-  // The pointer keeps aiming at the element's centre when the box was pushed off-centre by the window edge.
-  el.style.setProperty('--arrow-x', `${Math.round(t.left + t.width / 2 - x)}px`);
+  // The pointer aims at the element's centre, even when the window's edge pushed the box off-centre.
+  if (placement === 'right') pointer.style.cssText = `top: ${Math.round(t.top + t.height / 2 - y - POINTER)}px`;
+  else pointer.style.cssText = `left: ${Math.round(t.left + t.width / 2 - x - POINTER)}px`;
   owner = target;
 }
 
 function hide() {
   clearTimeout(timer);
-  if (box && !box.hidden) {
-    box.hidden = true;
+  if (container && !container.hidden) {
+    container.hidden = true;
     hiddenAt = performance.now();
   }
   owner = null;
 }
+
+// Any key hides the hover (hoverWidget.ts).
+if (typeof window !== 'undefined') window.addEventListener('keydown', hide, true);
 
 /** Shows a tooltip for the element; see the module comment. */
 export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
@@ -84,7 +106,7 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
   const enter = () => {
     clearTimeout(timer);
     const warm = performance.now() - hiddenAt < WARM_FOR;
-    timer = window.setTimeout(() => show(node, options), warm ? 0 : SHOW_DELAY);
+    timer = window.setTimeout(() => show(node, options, warm), warm ? 0 : SHOW_DELAY);
   };
   node.addEventListener('pointerenter', enter);
   node.addEventListener('pointerleave', hide);
@@ -93,7 +115,7 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
   return {
     update(next) {
       options = next;
-      if (owner === node && box) box.textContent = next.text;
+      if (owner === node) box.textContent = next.text;
     },
     destroy() {
       node.removeEventListener('pointerenter', enter);

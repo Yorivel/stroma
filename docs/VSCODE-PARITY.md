@@ -1,0 +1,195 @@
+# VS Code parity
+
+Stroma's interface is VS Code's, rebuilt from its source. This file lists, per part, the values and behaviour to
+match and where they come from, and tracks what is done. Audited on 2026-11-14 against **VS Code 1.146.0** (commit
+`69047191`), the version the reference machine runs, with its defaults: **Modern UI on** (density default, view
+headers not uppercase, editor tabs **connected**, frosted glass on), theme **Dark+**, Windows 11, custom title bar.
+
+Source paths are relative to `src/vs/` of microsoft/vscode at that commit. Colours are resolved for Dark+
+(`extensions/theme-defaults/themes/dark_plus.json` → `dark_vs.json`, then the colour registry defaults). Size tokens
+come from `platform/theme/common/sizes/baseSizes.ts`: spacing `sizeNN` = NN/10 px, corner radius small 4, medium 6,
+large 8, stroke 1. VS Code's code is MIT licensed; rules taken from it are credited in `THIRD_PARTY_NOTICES.md`.
+
+Method for every part: read the source, port its rules and logic, then check against a capture of the running VS Code.
+
+## Shared tokens
+
+| Token                                                                | Value                                                                                             | Source                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Title bar / frame (shell)                                            | `#3C3C3C`, inactive window `#323233`                                                              | `workbench/common/theme.ts:781`, `dark_vs.json:27`                 |
+| Title bar text                                                       | `#CCCCCC`, inactive `#CCCCCC99`, and the title bar's children at opacity .6 when inactive         | `theme.ts:767,774`, `titlebarpart.css:150`                         |
+| Card border (`surface.border`, `editor.border`, activity bar border) | `#252526`                                                                                         | `dark_vs.json:44,47`, `theme.ts:696`                               |
+| Side bar / widget background                                         | `#252526`                                                                                         |                                                                    |
+| Editor background                                                    | `#1E1E1E`                                                                                         |                                                                    |
+| Toolbar hover / pressed                                              | `#5A5D5E50` / that lightened by .1                                                                | `editorColors.ts:350`, `workbench/browser/media/style.css:355-363` |
+| Focus border                                                         | `#007FD4`                                                                                         | `baseColors.ts:37`                                                 |
+| Disabled foreground                                                  | `#CCCCCC80`                                                                                       | `baseColors.ts:21`                                                 |
+| Description foreground                                               | `rgba(204,204,204,.7)`                                                                            |                                                                    |
+| Widget border                                                        | `#303031`                                                                                         | `dark_vs.json:37`                                                  |
+| Shadows                                                              | `--shadow-lg: 0 0 12px rgba(0,0,0,.14)`, `--shadow-xl: 0 0 20px rgba(0,0,0,.15)`                  | `workbench/browser/media/style.css:60`                             |
+| Frosted glass                                                        | `color-mix(in srgb, <background> 80%, transparent)` + `backdrop-filter: blur(12px)` on `::before` | `contrib/modernUI/browser/media/frostedGlass.css`                  |
+| Font                                                                 | `"Segoe WPC","Segoe UI",sans-serif`, 13px, line-height 1.4em                                      | `workbench/browser/media/style.css:18,48-50`                       |
+
+## Frame and cards
+
+- Gutters 4px at the sides and above the status bar, none under the title bar (`floatingPanels.css:24-29`).
+- Cards have a real 1px border (not an outline), radius 8 (`floatingPanels.css:41-55`, `editorBorder.css`).
+- Activity bar and side bar are two cards: activity bar 44px border-box, border 1px `#252526` on all sides, radius
+  `8 0 0 8` (8 all round with the side bar hidden); side bar border 1px with a transparent left side, radius
+  `0 8 8 0` (`floatingPanels.css:62-69,224-245,265-269,296`).
+
+## Title bar
+
+- 35px; columns left/right `width 20%; flex-grow 2`, centre `width 60%; max-width fit-content; margin 0 10px`;
+  line-height 22 (`titlebarpart.css:43-98`).
+- Menus: `padding 0 8px; border-radius 5px`, height 22, hover/open/keyboard-focus `#5A5D5E50` (hover only while the
+  menu bar has no focus), keyboard focus 1px `#007FD4` outline offset -1 (`menubar.css:25-57`,
+  `menubarControl.css:44-57`). Alt focuses the menu bar with mnemonics; Left/Right, Down/Enter; hovering another title
+  while one is open switches.
+- Command center: back / forward (22×22, padding 3, radius 6, hover `#5A5D5E50`, disabled colour `#CCCCCC80`), gap 4;
+  the box `height 22; width 38vw; max-width 600; margin 0 6px; radius 6; border 1px rgba(204,204,204,.2); background
+rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-search` 14px opacity .8 margin `auto 3px`
+  - label (ellipsis); inactive window: border `rgba(204,204,204,.15)` (`titlebarpart.css:136-251`,
+    `theme.ts:827-874`). Click opens the quick pick.
+- Layout toolbar: `padding-right 4px`, buttons as the arrows.
+- Window controls: Windows 11's own look (46px), as VS Code shows native ones.
+- Right-click: VS Code's own title bar context menu.
+
+## Activity bar
+
+- Items 36×36, 8 apart, icon 24px; content shifted 3px left, 3px top margin (`activitybarPart.ts:55-71`,
+  `floatingPanels.css:326-346`).
+- Indicator box 32×32 at the top of the item, left 2, radius 4; checked `#1E1E1E` with icon `#CCCCCC`; hover on an
+  unchecked item `#1E1E1E66` with icon `#CCCCCC`; rest icon `#FFFFFF66` (`modernUI/activityBar.css:17-45`).
+- Keyboard focus: icon `#FFFFFF` and a 2px left bar `#007FD4`; checked + focus-visible: 1px outline
+  (`activityaction.css:68-100`). Up/Down/Home/End move, Enter/Space activate; a second click within 300ms is ignored.
+- Badge: top 18, right 3, `min-width 8; height 16; line-height 16; padding 0 4px; radius 20`, 10px/400, `#007ACC` /
+  `#FFFFFF`.
+
+## Side bar and sections
+
+- Title 32px, padding `0 4px`; label padding-left 8, 12px/600, `#BBBBBB`, not uppercase; actions padding-left 4,
+  items 4 apart (last 0), 22×22 radius 4, always visible (`padding.css:51-104`, `fontRamp.css:63-66`).
+- Section header: 28px, `margin 0 4px; padding-left 4px; radius 4`, background `#252526`, hover `#2A2D2E`, text
+  `#CCCCCC` 12px/600, not uppercase; separator `::before` 1px `#CCCCCC33` from 4 to 4 inside the header, none on the
+  first; chevron 16px, swapped (right / down), `margin 0 2px`, `translateY(1px)` when open; actions only when open and
+  the pane is hovered or focused, 20×20 radius 4, 4 apart; mouse focus has no ring, keyboard ring offset -2
+  (`paneview.css:25-84`, `paneHeaders.css:37-119`). Enter/Space toggle, Left/Right collapse/expand, Up/Down move;
+  open/close animates 0.15s ease-out.
+- Default width 300, minimum 170; dragging below it snaps the side bar closed; double-click resets to 300.
+
+## Sash
+
+- 4px; highlight `::before` 4px, radius 2, `#007FD4` after 300ms, 0.1s ease-out, stops 4px above the bottom; grip of
+  three 2px dots 5px apart `#CCCCCC66`, fading out over .15s on hover; cursor `e-resize` / `w-resize` at the limits
+  (`sash.css`, `sashHandles.css`, `floatingPanels.css:167-195`).
+
+## Editor tabs (connected)
+
+- Strip `#303031` with a 1px bottom seam; row 31px (tab 24 + 2×4 − 1) + 1.
+- Tab: padding `0 8px 0 6px`, 13px, line-height 24; inactive text `#A6A6A6`, active and hover `#CCCCCC`; inactive
+  hover pill `#39393A` radius 4 covering the row and the seam; dividers 1×16 `#252526` between two inactive tabs.
+- Active tab: fill `#1E1E1E` from 1px above to 1px below the row, radius 7 at the top, 7×7 concave shoulders on both
+  sides (none on the first tab); the last tab has margin-right 8 (`modernUI/connectedEditorTabs.css`).
+- Close button: overlay 24px at right 4.5, icon 20×20 radius 6; hidden (opacity 0, no pointer events) on clean
+  inactive tabs unless hovered or focused; a dot on dirty tabs.
+- Activate on mouse-down (left button); middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
+  the wheel scrolls the strip; 3px overlay scrollbar at the top.
+- Editor actions: padding `0 4px`, 4 apart, 22×22 radius 6.
+
+## Breadcrumbs
+
+- 22px; items `[icon 6px gap][label][chevron 16px]`, chevron hidden on the last, which has padding-right 8;
+  colour `#CCCCCCCC`, hover/focus/selected `#E0E0E0`, focused/selected underlined; 3px overlay scrollbar.
+
+## Lists (the mod list)
+
+- Row 22, radius 4, inset 4px each side (`list.css`, `roundedCorners.css:48-50`, `padding.css:42-47`).
+- Hover `#2A2D2E` (not while dragging); selected `#04395E` + white text when the list has focus, `#37373D` when not;
+  focused row 1px `#007FD4` outline offset -1 (not after a mouse focus in the side bar).
+- Tree: twistie 16px (padding-right 6, translateX 3), `chevron-down` rotated -90° when collapsed, indent 8, indent
+  guides on hover `#585858`.
+- Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`), onto a row `#383B3D`;
+  rows split into quarters; no fading of the dragged row; drag image a pill (`dnd.css`).
+- Checkbox (tree): 15×15, radius 3, border `#6B6B6B`, background `#3C3C3C`, check `#F0F0F0` 13px, not filled when on;
+  in a selected row background `#252526`, border `#C5C5C5`.
+- Keys: Up/Down, PageUp/PageDown, Home/End, Shift+Up/Down, Left/Right collapse/expand/parent, Enter, Ctrl+A, Escape,
+  Space toggles expand; Ctrl+click / Shift+click selection with an anchor; type to jump (`listCommands.ts`,
+  `listWidget.ts`).
+
+## Find widget
+
+- 419 wide, 34 high, `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides
+  200ms linear; find part `margin 3px 25px 0 17px`; input radius 4, placeholder `#A6A6A6`; toggles 20×20 radius 3,
+  hover `#5A5D5E80`, keyboard focus dashed ring; count `min-width 69`, "? of N" when none is current, "No results"
+  `#F48771`; buttons disabled with colour `#CCCCCC80` when the input is empty or there are no matches; close at
+  top 5, right 4; sash 2px `#CCCCCC33`, double-click widens / resets; reduced / narrow / collapsed states
+  (`editor/contrib/find/browser/findWidget.css`, `findWidget.ts`).
+- Keys: Enter / Shift+Enter, F3 / Shift+F3, Alt+C/W/R, Tab to the toggles, Up/Down history, Escape and Shift+Escape.
+  Stroma's "show only matches" must not use Alt+L (VS Code's Find in Selection).
+
+## Status bar
+
+- 28px (22 + 6), padding `2px 12px`, items `margin 0 3px; padding 0 5px` (ends `0 6px`, no margin), radius 4, 12px,
+  hover `rgba(255,255,255,.12)`, pressed `.18`, background transition .15s; icon and text joined by a space.
+- Colour: no game set up → `#68217A` (VS Code's no-folder colour, same in an inactive window); a game → `#007ACC`,
+  inactive window `#1476B8`; plus `box-shadow 0 1px 0 <background>`.
+- Hovers appear above, compact, without a pointer.
+
+## Notifications
+
+- Newest on top; container right 4, bottom 32; toasts `margin 4px 4px 0` (last also bottom 4); width ≤ 450; radius 8;
+  border `#303031`; shadow-lg; frosted glass once faded in; item padding `6px 2px`, rows 42 / line 22; icon margin
+  `0 8px 0 6px`; buttons 26 high, 12px, primary first (`#0E639C`, hover `#1177BB`), secondary `#2A2D2E` border
+  `rgba(204,204,204,.15)`; toolbar always shown on toasts with buttons; info `#59A4F9`, warning `#CCA700`, error
+  `#F14C4C`; at most 3; timeouts 10 / 12 / 15 s, paused while hovered or focused or the window is inactive
+  (`parts/notifications/*`, `modernUI/notificationsDialogs.css`).
+
+## Hovers
+
+- 12px / 19px, padding `2px 8px` (compact and pointer hovers), border `rgba(204,204,204,.2)`, background `#252526`
+  as glass, shadow-lg, radius 3 with a pointer and 8 without; pointer 6×6 rotated, offset 3; fade in 100ms unless
+  warm; delay 500, warm for 200ms; hide on mouse leave, any key and Escape (`platform/hover/browser/hover.css`,
+  `base/browser/ui/hover/hoverWidget.*`).
+
+## Quick input
+
+- Top 6px, width `min(62vw, 600px)`, radius 8, border `#303031`, shadow-xl, glass `#252526`; title background
+  `rgba(255,255,255,.105)`; header padding `6px 6px 4px`; input `padding 4px 6px`, `#3C3C3C`, radius 4, focus outline
+  `#007FD4`; message `padding 5px`, border `#BE1100`, background `#5A1D1D`, square; list `padding 0 6px 7px`, max
+  20 rows of 22; rows padding `0 4px`, radius 4, label at 16; hover `#2A2D2E` (does not move the active row); active
+  `#04395E`, white, no outline; highlights bold `#2AAAFF`; description inline, opacity .7, 0.9em, margin-left .5em.
+- Matching: `matchesFuzzy` (contiguous with `*` wildcards, else prefix, camel case, contiguous substring), sorted by
+  match (`base/common/filters.ts`, `comparers.ts`). Keys: Up/Down wrap, PageUp/PageDown, Ctrl+Home/End, Enter, Escape;
+  closes on blur.
+
+## Welcome page
+
+- Grid `25% minmax(min-content,auto) min-content` × `1fr 6fr 1fr 6fr 1fr`, max-width 1200, padding `12px 24px`;
+  h1 35.1px normal, subtitle 18.2px `rgba(204,204,204,.7)`, h2 19.5px/400; lists line-height 24; links `#3794FF`,
+  icon 20px with padding-right 8, no underline on hover; Start + Recent on the left
+  (`contrib/welcomeGettingStarted/browser/media/gettingStarted.css`).
+
+## Scrollbars
+
+- Overlay, not native: 10px in lists, 3px in the tab strip and breadcrumbs; slider `#79797966`, hover `#646464B3`,
+  active `#BFBFBF66`; fade in 100ms, hide 500ms after the pointer leaves with an 800ms fade
+  (`base/browser/ui/scrollbar/*`).
+
+## Progress
+
+- [x] Shared tokens and cards
+- [ ] Title bar
+- [x] Activity bar
+- [x] Side bar and sections
+- [x] Sash
+- [ ] Editor tabs
+- [ ] Breadcrumbs
+- [ ] Lists
+- [ ] Find widget
+- [ ] Status bar
+- [ ] Notifications
+- [x] Hovers
+- [ ] Quick input
+- [ ] Welcome page
+- [ ] Scrollbars

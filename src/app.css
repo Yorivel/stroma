@@ -1,123 +1,148 @@
 /*
- * Stroma's look: VS Code's Dark+ colours and its current layout (rounded cards on the window frame).
- * Sizes and colours were measured from a capture of VS Code next to Stroma; components use these variables only.
+ * Stroma's look: VS Code 1.146's Dark+ with Modern UI, taken from its source (see docs/VSCODE-PARITY.md for every
+ * value's origin). Each token is named after the VS Code colour or size it carries; components use tokens only.
  */
 :root {
-  /* Surfaces */
-  --bg-editor: #1e1e1e;
-  --bg-sidebar: #252526;
-  --bg-activity: #333333;
-  --bg-activity-active: #1e1e1e; /* the rounded square behind the active activity icon */
-  --bg-title: #3c3c3c;
-  --bg-frame: #3c3c3c; /* the window frame between the cards (same as the title bar) */
-  --fg-title: #cccccc; /* title bar text and icons */
-  --fg-window-buttons: #cccccc;
-  --logo-opacity: 1;
-  /* The status bar (VS Code's statusBar.background, statusBarItem.hoverBackground and .activeBackground) */
-  --bg-status: #007acc;
-  --fg-status: #ffffff;
-  --bg-status-item-hover: rgba(255, 255, 255, 0.12);
-  --bg-status-item-active: rgba(255, 255, 255, 0.18);
-  --bg-input: #2b2b2b;
-  --bg-tab-strip: #303031;
-  --bg-hover: #2a2d2e;
-  --bg-selected: #04395e;
-  --bg-selected-inactive: #37373d;
+  /* --- Shell and cards (workbench/common/theme.ts, dark_vs.json, browser/media/floatingPanels.css) */
+  --shell: #3c3c3c; /* modernUI.shellBackground = titleBar.activeBackground: the frame between the cards */
+  --title-fg: #cccccc; /* titleBar.activeForeground */
+  --title-dim: 1; /* the title bar's contents dim to .6 when the window loses focus (titlebarpart.css:150) */
+  --surface: #252526; /* surface.background: the side bar */
+  --surface-border: #252526; /* surface.border, editor.border, modernActivityBar.border */
+  --editor-bg: #1e1e1e; /* editor.background */
+  --activity-bg: #333333; /* activityBar.background */
+  --activity-fg: #ffffff66; /* activityBar.inactiveForeground */
+  --activity-active-bg: #1e1e1e; /* modernActivityBar.activeBackground */
+  --activity-hover-bg: #1e1e1e66; /* modernActivityBar.hoverBackground */
+  --activity-active-fg: #cccccc; /* modernTab.activeForeground -> foreground */
+  --badge-bg: #007acc; /* activityBarBadge.background */
+  --badge-fg: #ffffff;
 
-  /* Text and icons */
-  --fg: #cccccc;
-  --fg-strong: #ffffff;
-  --fg-muted: #858585;
-  --fg-faint: #6e7681;
-  --fg-side-title: #bbbbbb; /* side bar title */
-  --fg-section: #9a9a9a; /* side bar section headers */
-  --fg-breadcrumb: #a9a9a9;
-  --fg-placeholder: #9d9d9d;
-  --fg-match: #2aaaff; /* matched letters in lists (VS Code's list.highlightForeground) */
-  --fg-link: #3794ff; /* (textLink.foreground) */
-  --fg-link-hover: #3794ff;
-  --bg-drop-line: #007fd4; /* where a dragged row will land */
-  --fg-tab-inactive: #969696;
-  --fg-activity: #858585;
-  --fg-activity-active: #cccccc;
+  /* --- Text */
+  --fg: #cccccc; /* foreground */
+  --fg-description: rgba(204, 204, 204, 0.7); /* descriptionForeground */
+  --fg-disabled: rgba(204, 204, 204, 0.5); /* disabledForeground */
+  --fg-icon: #c5c5c5; /* icon.foreground */
+  --fg-side-title: #bbbbbb; /* sideBarTitle.foreground */
+  --fg-deemphasized: #8c8c8c; /* list.deemphasizedForeground: disabled mods, counts */
+  --fg-link: #3794ff; /* textLink.foreground */
+  --fg-error: #f48771; /* errorForeground */
 
-  /* Lines */
-  --border: #3c3c3c;
-  --border-card: #252526;
-  --border-section: #474747;
-  --border-input: #4a4a4a;
-  --border-command: #595959;
-  --focus-border: #007fd4; /* keyboard focus rings and the resize handle's highlight */
-  /* Floating widgets (the find box), measured from VS Code */
-  --bg-widget: #252526;
-  --bg-toast-top: #2a2a2a; /* a VS Code toast's background runs slightly darker to the bottom (measured) */
-  --bg-toast-bottom: #262626;
-  --bg-button-secondary: #2b2d2e;
-  --border-button-secondary: #434445;
-  --border-widget: #303031;
-  --radius-widget: 5px;
-  --bg-find-input: #3c3c3c;
-  --bg-input-selection: #264f78;
-  --bg-toolbar-hover: rgba(90, 93, 94, 0.31);
-  --bg-toggle-on: rgba(0, 127, 212, 0.4);
-  --border-toggle-on: #007acc;
-  --error-fg: #f48771; /* "No results" */
-  --error-icon: #f14c4c; /* an error toast's icon */
-  --error-border: #be1100; /* a broken regular expression */
-  /* Find matches in lists, VS Code's editor colours */
-  --bg-match: rgba(234, 92, 0, 0.33);
-  --bg-match-current: #515c6a;
-  --bg-hover-widget: #252526; /* tooltips */
-  --border-hover-widget: #454545;
-  --scrollbar: rgba(121, 121, 121, 0.4);
-  --scrollbar-hover: rgba(100, 100, 100, 0.7);
-  --scrollbar-active: rgba(191, 191, 191, 0.4);
-  --shadow: rgba(0, 0, 0, 0.36);
-  --scroll-shadow: #000000; /* under a header while the list below it is scrolled */
+  /* --- Toolbars and buttons (editorColors.ts:350, style.css:355-363, inputColors.ts) */
+  --toolbar-hover: #5a5d5e50; /* toolbar.hoverBackground */
+  --toolbar-active: #6e7172; /* toolbar.activeBackground: the hover colour lightened by .1, over the shell */
+  --button-bg: #0e639c; /* button.background */
+  --button-hover: #1177bb;
+  --button-fg: #ffffff;
+  --button-secondary-bg: #2a2d2e; /* button.secondaryBackground (Modern UI) */
+  --button-secondary-hover: #323637;
+  --button-secondary-border: rgba(204, 204, 204, 0.15);
 
-  /* Accents */
-  --accent: #007acc;
-  --accent-button: #0e639c;
-  --accent-button-hover: #1177bb;
-  --warn: #cca700;
-  --info: #3794ff;
-  --close-hover: #c42b1c; /* Windows 11's close button */
+  /* --- Command center (theme.ts:827-874) */
+  --cc-bg: rgba(255, 255, 255, 0.05);
+  --cc-bg-hover: rgba(255, 255, 255, 0.08);
+  --cc-border: rgba(204, 204, 204, 0.2);
+  --cc-border-hover: rgba(204, 204, 204, 0.3);
+  --cc-border-inactive: rgba(204, 204, 204, 0.15);
 
-  /* Shape */
-  --radius-card: 6px;
-  --radius-tab: 6px;
-  --radius-row: 6px;
-  --radius-control: 6px;
-  --radius-item: 4px;
-  --radius-large: 8px; /* VS Code's cornerRadius.large (toasts) */
-  --gap-frame: 4px;
+  /* --- Lists (platform/theme/common/colors/listColors.ts) */
+  --list-hover: #2a2d2e;
+  --list-selected: #04395e; /* list.activeSelectionBackground (the list has focus) */
+  --list-selected-fg: #ffffff;
+  --list-selected-inactive: #37373d; /* list.inactiveSelectionBackground */
+  --list-drop: #383b3d; /* list.dropBackground (Dark+) */
+  --list-drop-between: #c5c5c5; /* list.dropBetweenBackground = icon.foreground */
+  --list-highlight: #2aaaff; /* list.highlightForeground: matched letters */
+  --tree-indent-guide: #585858;
+  --section-border: #cccccc33; /* sideBarSectionHeader.border */
 
-  /* Sizes */
+  /* --- Inputs and toggles (inputColors.ts) */
+  --input-bg: #3c3c3c; /* input.background */
+  --input-placeholder: #a6a6a6;
+  --input-selection: #264f78;
+  --checkbox-bg: #3c3c3c; /* checkbox.background */
+  --checkbox-border: #6b6b6b;
+  --checkbox-fg: #f0f0f0;
+  --checkbox-select-bg: #252526; /* in a selected row */
+  --checkbox-select-border: #c5c5c5;
+  --toggle-hover: #5a5d5e80; /* inputOption.hoverBackground */
+  --toggle-on-bg: rgba(0, 127, 212, 0.4); /* inputOption.activeBackground */
+  --toggle-on-border: #007acc;
+  --toggle-on-fg: #ffffff;
+  --validation-error-bg: #5a1d1d;
+  --validation-error-border: #be1100;
+
+  /* --- Widgets: find box, quick input, hovers, notifications */
+  --widget-bg: #252526; /* editorWidget.background, quickInput.background, notifications.background */
+  --widget-border: #303031; /* widget.border */
+  --widget-resize: #cccccc33; /* editorWidget.border: the find box's resize edge */
+  --hover-border: rgba(204, 204, 204, 0.2); /* editorHoverWidget.border */
+  --quick-title-bg: rgba(255, 255, 255, 0.105); /* quickInputTitle.background */
+  --shadow-lg: 0 0 12px rgba(0, 0, 0, 0.14); /* --vscode-shadow-lg (style.css:60) */
+  --shadow-xl: 0 0 20px rgba(0, 0, 0, 0.15);
+  --glass-blur: blur(12px); /* frosted glass (frostedGlass.css): the background at 80 % over a 12 px blur */
+  --match-bg: rgba(234, 92, 0, 0.33); /* editor.findMatchHighlightBackground */
+  --match-current-bg: #515c6a; /* editor.findMatchBackground */
+  --info: #59a4f9; /* notificationsInfoIcon */
+  --warning: #cca700;
+  --error: #f14c4c;
+
+  /* --- Tabs and breadcrumbs (connectedEditorTabs.css, tabs.css, editorColors.ts) */
+  --tabs-strip: #303031; /* editorGroupHeader.connectedTabsBackground */
+  --tabs-border: #303031; /* editorGroupHeader.tabsBorder: outline and shoulders (invisible in Dark+) */
+  --tab-fg: #a6a6a6; /* tab.inactiveForeground */
+  --tab-active-fg: #cccccc;
+  --tab-hover-bg: #39393a; /* 6 % of the foreground over the strip */
+  --tab-divider: #252526; /* tab.border */
+  --breadcrumb-fg: rgba(204, 204, 204, 0.8);
+  --breadcrumb-focus-fg: #e0e0e0;
+
+  /* --- Status bar (theme.ts:303-359) */
+  --status-bg: #68217a; /* statusBar.noFolderBackground: no game set up */
+  --status-fg: #ffffff;
+  --status-item-hover: rgba(255, 255, 255, 0.12);
+  --status-item-active: rgba(255, 255, 255, 0.18);
+
+  /* --- Scrollbars (miscColors.ts:52-66) */
+  --scrollbar: #79797966;
+  --scrollbar-hover: #646464b3;
+  --scrollbar-active: #bfbfbf66;
+  --scrollbar-shadow: #000000;
+
+  --focus: #007fd4; /* focusBorder: keyboard focus, the sash's highlight */
+  --close-hover: #c42b1c; /* Windows 11's own close button */
+
+  /* --- Sizes (platform/theme/common/sizes/baseSizes.ts and the parts) */
+  --radius-s: 4px; /* cornerRadius.small */
+  --radius-m: 6px; /* cornerRadius.medium */
+  --radius-l: 8px; /* cornerRadius.large: cards, widgets */
+  --gutter: 4px; /* the gaps between the cards */
   --title-height: 35px;
-  --activity-width: 43px; /* 42 px show: the card's line covers the first column */
-  --activity-item: 44px;
-  --tab-height: 33px; /* 32 px show under the card's line */
-  --breadcrumb-height: 22px;
   --status-height: 28px;
-  --row-height: 26px;
-  --side-row-height: 24px;
+  --activity-width: 44px;
 
-  /* Type */
-  --font-ui: 'Segoe WPC', 'Segoe UI', system-ui, sans-serif;
+  /* --- Type (workbench/browser/media/style.css) */
+  --font-ui: 'Segoe WPC', 'Segoe UI', sans-serif;
   --font-mono: 'Cascadia Code', Consolas, 'Courier New', monospace;
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
 
   color-scheme: dark;
 }
 
-/* The window lost focus: VS Code dims the title bar and the frame between the cards (measured); the rest stays. */
+/* With a game set up the status bar is VS Code's with a folder open (statusBar.background). */
+:root.has-game {
+  --status-bg: #007acc;
+}
+
+/* The window lost focus: the shell and title bar dim (titleBar.inactive*), the title bar's contents to .6. */
 :root.window-inactive {
-  --bg-title: #323233;
-  --bg-frame: #323233;
-  --fg-title: #69696a;
-  --fg-window-buttons: #8e8e8e;
-  --border-command: #454546;
-  --logo-opacity: 0.6;
+  --shell: #323233;
+  --title-fg: #cccccc99;
+  --title-dim: 0.6;
+  --cc-border: var(--cc-border-inactive);
+}
+:root.window-inactive.has-game {
+  --status-bg: #1476b8; /* statusBar.background of an inactive window (dark_vs.json:26) */
 }
 
 * {
@@ -129,10 +154,11 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: var(--bg-editor);
+  background: var(--shell);
   color: var(--fg);
   font-family: var(--font-ui);
   font-size: 13px;
+  line-height: 1.4em;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -140,6 +166,7 @@ body {
 /* VS Code shows the hand on everything clickable except the menu bar and the window buttons (which opt out). */
 button {
   font: inherit;
+  line-height: inherit;
   color: inherit;
   background: none;
   border: 0;
@@ -155,18 +182,16 @@ input {
   color: inherit;
 }
 
-/* Keyboard focus: VS Code's 1 px ring inside the element. Mouse clicks don't show it (:focus-visible). */
+/* Keyboard focus: VS Code's 1 px ring inside the element (style.css:269-284). Mouse clicks don't show it. */
 :focus {
   outline: none;
 }
 :focus-visible {
-  outline: 1px solid var(--focus-border);
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
 
-/* Scrollbars as in VS Code's lists: 10 px, square, no track, shown only while the pointer is over the list.
-   (VS Code fades them in and out and draws them over the content; that needs our own scrollbar, which comes with
-   the virtual mod list.) */
+/* Native scrollbars until each scrolling part has VS Code's overlay scrollbar (lib/components/Scrollable). */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -188,53 +213,160 @@ input {
   background: transparent;
 }
 
-/* Tooltips (src/lib/hover.ts): VS Code's hover box, with a pointer towards what it describes. */
-.hover {
-  position: fixed;
-  z-index: 1000;
-  max-width: 500px;
-  padding: 3px 8px;
-  background: var(--bg-hover-widget);
-  border: 1px solid var(--border-hover-widget);
-  border-radius: var(--radius-item);
-  box-shadow: 0 2px 8px var(--shadow);
-  color: var(--fg);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
-  pointer-events: none;
+/* Frosted glass (modernUI/frostedGlass.css): the background at 80 % over a 12 px blur, drawn under the content. */
+.glass {
+  isolation: isolate;
+  background: transparent !important;
 }
-.hover::before {
+.glass::before {
   content: '';
   position: absolute;
-  width: 8px;
-  height: 8px;
-  background: inherit;
-  border: inherit;
-  border-radius: 0;
-  transform: rotate(45deg);
-}
-.hover[data-placement='right']::before {
-  left: -5px;
-  top: calc(50% - 4px);
-  border-top: 0;
-  border-right: 0;
-}
-.hover[data-placement='bottom']::before {
-  top: -5px;
-  left: calc(var(--arrow-x) - 4px);
-  border-right: 0;
-  border-bottom: 0;
-}
-.hover[data-placement='top']::before {
-  bottom: -5px;
-  left: calc(var(--arrow-x) - 4px);
-  border-top: 0;
-  border-left: 0;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--glass-color, var(--widget-bg)) 80%, transparent);
+  backdrop-filter: var(--glass-blur);
+  pointer-events: none;
 }
 
-/* While a resize handle is dragged, the resize cursor holds everywhere. */
+/* Hovers (src/lib/hover.ts; platform/hover/browser/hover.css, hoverWidget.css, modernUI roundedCorners.css). */
+.workbench-hover-container {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+}
+.workbench-hover-container.fade-in {
+  animation: hover-fade-in 100ms linear;
+}
+@keyframes hover-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.workbench-hover {
+  position: relative;
+  max-width: 700px;
+  padding: 2px 8px;
+  border: 1px solid var(--hover-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-lg);
+  color: var(--fg);
+  font-size: 12px; /* (compact: every Stroma tooltip is a short label) */
+  line-height: 19px;
+  white-space: nowrap;
+}
+.workbench-hover.with-pointer {
+  border-radius: 3px;
+}
+.workbench-hover-pointer {
+  position: absolute;
+  z-index: 1;
+}
+.workbench-hover-pointer::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background-color: var(--widget-bg);
+  border-right: 1px solid var(--hover-border);
+  border-bottom: 1px solid var(--hover-border);
+}
+.workbench-hover-pointer.left {
+  left: -3px;
+}
+.workbench-hover-pointer.top {
+  top: -3px;
+}
+.workbench-hover-pointer.bottom {
+  bottom: 3px;
+}
+.workbench-hover-pointer.left::after {
+  transform: rotate(135deg);
+}
+.workbench-hover-pointer.top::after {
+  transform: rotate(225deg);
+}
+.workbench-hover-pointer.bottom::after {
+  transform: rotate(45deg);
+}
+
+/* While a resize handle is dragged, its cursor holds everywhere (sash.ts:553-577). */
 html.resizing,
 html.resizing * {
-  cursor: ew-resize !important;
+  cursor: var(--resize-cursor, ew-resize) !important;
+}
+
+/* ---- Old names, kept until each component is rebuilt on the tokens above (docs/VSCODE-PARITY.md) ---- */
+:root {
+  --bg-editor: var(--editor-bg);
+  --bg-sidebar: var(--surface);
+  --bg-activity: var(--activity-bg);
+  --bg-activity-active: var(--activity-active-bg);
+  --bg-title: var(--shell);
+  --bg-frame: var(--shell);
+  --fg-title: var(--title-fg);
+  --fg-window-buttons: var(--title-fg);
+  --logo-opacity: var(--title-dim);
+  --bg-status: var(--status-bg);
+  --fg-status: var(--status-fg);
+  --bg-status-item-hover: var(--status-item-hover);
+  --bg-status-item-active: var(--status-item-active);
+  --bg-tab-strip: var(--tabs-strip);
+  --bg-hover: var(--list-hover);
+  --bg-selected: var(--list-selected);
+  --bg-selected-inactive: var(--list-selected-inactive);
+  --fg-strong: #ffffff;
+  --fg-muted: #858585;
+  --fg-faint: var(--fg-deemphasized);
+  --fg-section: var(--fg);
+  --fg-breadcrumb: var(--breadcrumb-fg);
+  --fg-placeholder: var(--input-placeholder);
+  --fg-match: var(--list-highlight);
+  --fg-link-hover: var(--fg-link);
+  --bg-drop-line: var(--focus);
+  --fg-tab-inactive: var(--tab-fg);
+  --fg-activity: var(--activity-fg);
+  --fg-activity-active: var(--activity-active-fg);
+  --border-card: var(--surface-border);
+  --border-section: var(--section-border);
+  --border-command: var(--cc-border);
+  --focus-border: var(--focus);
+  --bg-widget: var(--widget-bg);
+  --bg-toast-top: var(--widget-bg);
+  --bg-toast-bottom: var(--widget-bg);
+  --bg-button-secondary: var(--button-secondary-bg);
+  --border-button-secondary: var(--button-secondary-border);
+  --border-widget: var(--widget-border);
+  --radius-widget: var(--radius-l);
+  --bg-find-input: var(--input-bg);
+  --bg-input-selection: var(--input-selection);
+  --bg-toolbar-hover: var(--toolbar-hover);
+  --bg-toggle-on: var(--toggle-on-bg);
+  --border-toggle-on: var(--toggle-on-border);
+  --error-fg: var(--fg-error);
+  --error-icon: var(--error);
+  --error-border: var(--validation-error-border);
+  --bg-match: var(--match-bg);
+  --bg-match-current: var(--match-current-bg);
+  --shadow: rgba(0, 0, 0, 0.14);
+  --scroll-shadow: var(--scrollbar-shadow);
+  --accent: #007acc;
+  --accent-button: var(--button-bg);
+  --accent-button-hover: var(--button-hover);
+  --warn: var(--warning);
+  --radius-card: var(--radius-l);
+  --radius-tab: 7px;
+  --radius-row: var(--radius-s);
+  --radius-control: var(--radius-m);
+  --radius-item: var(--radius-s);
+  --radius-large: var(--radius-l);
+  --gap-frame: var(--gutter);
+  --activity-item: 44px;
+  --tab-height: 33px;
+  --breadcrumb-height: 22px;
+  --row-height: 22px;
+  --side-row-height: 22px;
 }

@@ -28,8 +28,8 @@
 
 <aside class="sidebar" aria-label="Mods" style:width="{width}px">
   <div class="title">
-    <span>Mods</span>
-    <div class="actions">
+    <h2>Mods</h2>
+    <div class="title-actions">
       <button aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
         <span class="codicon codicon-add"></span>
       </button>
@@ -39,103 +39,136 @@
     </div>
   </div>
 
-  <SideSection title="Profiles">
-    {#snippet actions()}
-      <button
-        aria-label="New profile"
-        use:hover={{ text: 'New Profile (a copy of the current one)' }}
-        onclick={onnewprofile}
-      >
-        <span class="codicon codicon-add"></span>
-      </button>
-    {/snippet}
-    {#each profiles as p (p.name)}
-      <!-- A row with inline buttons on hover, as VS Code's trees have. -->
-      <div class="row" class:selected={p.name === activeProfile}>
-        <button class="pick" onclick={() => onswitch(p.name)}>
-          <span class="name">{p.name}</span>
+  <div class="panes">
+    <SideSection title="Profiles">
+      {#snippet actions()}
+        <button
+          aria-label="New profile"
+          use:hover={{ text: 'New Profile (a copy of the current one)' }}
+          onclick={onnewprofile}
+        >
+          <span class="codicon codicon-add"></span>
         </button>
-        <span class="inline">
-          <button
-            aria-label="Rename {p.name}"
-            use:hover={{ text: 'Rename...' }}
-            onclick={() => onrenameprofile(p.name)}
+      {/snippet}
+      <div class="list" role="listbox" aria-label="Profiles">
+        {#each profiles as p (p.name)}
+          <!-- A row with inline buttons on hover, as VS Code's trees have. -->
+          <div
+            class="row"
+            class:selected={p.name === activeProfile}
+            role="option"
+            aria-selected={p.name === activeProfile}
           >
-            <span class="codicon codicon-edit"></span>
-          </button>
-          <button
-            aria-label="Delete {p.name}"
-            use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
-            disabled={profiles.length <= 1}
-            onclick={() => ondeleteprofile(p.name)}
-          >
-            <span class="codicon codicon-trash"></span>
-          </button>
-        </span>
-        <span class="count">{p.enabledCount}</span>
+            <button class="pick" onclick={() => onswitch(p.name)}>
+              <span class="name">{p.name}</span>
+            </button>
+            <span class="inline">
+              <button
+                aria-label="Rename {p.name}"
+                use:hover={{ text: 'Rename...' }}
+                onclick={() => onrenameprofile(p.name)}
+              >
+                <span class="codicon codicon-edit"></span>
+              </button>
+              <button
+                aria-label="Delete {p.name}"
+                use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+                disabled={profiles.length <= 1}
+                onclick={() => ondeleteprofile(p.name)}
+              >
+                <span class="codicon codicon-trash"></span>
+              </button>
+            </span>
+            <span class="count">{p.enabledCount}</span>
+          </div>
+        {/each}
       </div>
-    {/each}
-  </SideSection>
+    </SideSection>
 
-  <div class="spacer"></div>
-  <SideSection title="Output" open={false} />
-  <SideSection title="Saves" open={false} />
+    <div class="spacer"></div>
+    <SideSection title="Output" open={false} />
+    <SideSection title="Saves" open={false} />
+  </div>
 </aside>
 
 <style>
+  /* The card (floatingPanels.css:41-69): 1 px border, its left side transparent where it meets the activity bar,
+     rounded on the right. */
   .sidebar {
     display: flex;
     flex-direction: column;
-    background: var(--bg-sidebar);
     flex-shrink: 0;
-    overflow: hidden auto;
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    border-left-color: transparent;
+    border-radius: 0 var(--radius-l) var(--radius-l) 0;
+    overflow: hidden;
   }
+  /* The title (padding.css:51-104, fontRamp.css:63-66, sidebarpart.css:11-16): 32 px, its buttons always shown. */
   .title {
-    height: 35px;
+    height: 32px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
-    padding: 0 8px 2px 14px; /* (2 px at the bottom: the text sits where VS Code's does) */
+    padding: 0 4px;
+  }
+  h2 {
+    flex: 2;
+    margin: 0;
+    padding-left: 8px;
+    line-height: 32px;
     font-size: 12px;
     font-weight: 600;
+    text-transform: capitalize;
     color: var(--fg-side-title);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .title span {
-    flex: 1;
-  }
-  /* Shown while the pointer is over the side bar or something in it has focus, as in VS Code. */
-  .actions {
+  .title-actions {
     display: flex;
-    gap: 2px;
-    visibility: hidden;
+    gap: 4px;
+    padding-left: 4px;
   }
-  .sidebar:hover .actions,
-  .sidebar:focus-within .actions {
-    visibility: visible;
-  }
-  .actions button {
+  .title-actions button {
     width: 22px;
     height: 22px;
-    display: grid;
-    place-items: center;
-    border-radius: 5px;
-    color: #c5c5c5;
-  }
-  .actions button:hover {
-    background: rgba(90, 93, 94, 0.31);
-  }
-  .row {
-    height: var(--side-row-height);
+    padding: 3px;
     display: flex;
     align-items: center;
-    margin: 0 8px;
-    padding: 0 8px 0 14px;
-    border-radius: var(--radius-row);
+    justify-content: center;
+    border-radius: var(--radius-s);
+    color: var(--fg-icon);
   }
-  .row:hover {
-    background: var(--bg-hover);
+  .title-actions button:hover {
+    background: var(--toolbar-hover);
+  }
+  .panes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden auto;
+  }
+  /* List rows (list.css, roundedCorners.css:48-50, padding.css:42-47, listWidget.ts): 22 px, 4 px in from each side,
+     4 px corners; the selection is blue while the list has focus and grey otherwise. */
+  .row {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    margin: 0 4px;
+    padding: 0 4px 0 18px;
+    border-radius: var(--radius-s);
+  }
+  .row:hover:not(.selected) {
+    background: var(--list-hover);
   }
   .row.selected {
-    background: var(--bg-selected-inactive);
+    background: var(--list-selected-inactive);
+  }
+  .list:focus-within .row.selected {
+    background: var(--list-selected);
+    color: var(--list-selected-fg);
   }
   .pick {
     flex: 1;
@@ -150,10 +183,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Inline buttons: shown while the row is hovered or has focus. */
+  /* Inline buttons: shown while the row is hovered or has focus (VS Code's tree row actions). */
   .inline {
     display: none;
-    gap: 2px;
+    gap: 4px;
     margin-right: 4px;
   }
   .row:hover .inline,
@@ -163,18 +196,21 @@
   .inline button {
     width: 20px;
     height: 20px;
-    display: grid;
-    place-items: center;
-    border-radius: 5px;
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-s);
+    color: var(--fg-icon);
   }
   .inline button:hover:enabled {
-    background: var(--bg-toolbar-hover);
+    background: var(--toolbar-hover);
   }
   .inline button:disabled {
-    opacity: 0.4;
+    color: var(--fg-disabled);
   }
   .count {
-    color: var(--fg-muted);
+    color: var(--fg-deemphasized);
   }
   .spacer {
     flex: 1;
