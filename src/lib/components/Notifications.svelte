@@ -1,8 +1,8 @@
 <script lang="ts">
   /*
    * VS Code's notification toasts, bottom right above the status bar. Values from VS Code's source
-   * (notificationsToasts.css: slide up from one toast-height below while fading in, 300 ms ease-out, none with reduced
-   * motion; 4 px corners; toolbar only on hover or focus) and measured from a real VS Code toast (background, padding,
+   * (notificationsToasts.css and Modern UI's notificationsDialogs.css: slide up from one toast-height below while fading in, 300 ms ease-out, none with reduced
+   * motion; 8 px corners; toolbar only on hover or focus) and measured from a real VS Code toast (background, padding,
    * 22 px lines, 26 px buttons). For now they carry the workspace's placement notices (core: workspace/placement.rs);
    * "Don't Show Again" is remembered in Settings.toml.
    */
@@ -78,7 +78,7 @@
     padding: 6px 10px 10px 8px;
     background: linear-gradient(var(--bg-toast-top), var(--bg-toast-bottom));
     border: 1px solid var(--border-widget);
-    border-radius: var(--radius-item);
+    border-radius: var(--radius-large); /* (Modern UI: cornerRadius.large) */
     box-shadow: 0 0 8px 2px var(--shadow);
   }
   .main {

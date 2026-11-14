@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
@@ -16,6 +17,16 @@
 
   let instance = $state(structuredClone(sampleInstance));
   let notices = $state<Notice[]>([]);
+
+  // The window lost focus: the title bar and frame dim, as VS Code's do (app.css, :root.window-inactive).
+  $effect(() => {
+    const off = getCurrentWindow().onFocusChanged(({ payload: focused }) =>
+      document.documentElement.classList.toggle('window-inactive', !focused),
+    );
+    return () => {
+      off.then((f) => f());
+    };
+  });
 
   // Where Stroma.exe was put: notices from the core, once per start until dismissed.
   $effect(() => {

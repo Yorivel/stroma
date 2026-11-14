@@ -10,6 +10,14 @@
   --bg-activity-active: #1e1e1e; /* the rounded square behind the active activity icon */
   --bg-title: #3c3c3c;
   --bg-frame: #3c3c3c; /* the window frame between the cards (same as the title bar) */
+  --fg-title: #cccccc; /* title bar text and icons */
+  --fg-window-buttons: #cccccc;
+  --logo-opacity: 1;
+  /* The status bar (VS Code's statusBar.background, statusBarItem.hoverBackground and .activeBackground) */
+  --bg-status: #007acc;
+  --fg-status: #ffffff;
+  --bg-status-item-hover: rgba(255, 255, 255, 0.12);
+  --bg-status-item-active: rgba(255, 255, 255, 0.18);
   --bg-input: #2b2b2b;
   --bg-tab-strip: #303031;
   --bg-hover: #2a2d2e;
@@ -21,7 +29,7 @@
   --fg-strong: #ffffff;
   --fg-muted: #858585;
   --fg-faint: #6e7681;
-  --fg-title: #bbbbbb; /* side bar title */
+  --fg-side-title: #bbbbbb; /* side bar title */
   --fg-section: #9a9a9a; /* side bar section headers */
   --fg-breadcrumb: #a9a9a9;
   --fg-placeholder: #9d9d9d;
@@ -76,6 +84,7 @@
   --radius-row: 6px;
   --radius-control: 6px;
   --radius-item: 4px;
+  --radius-large: 8px; /* VS Code's cornerRadius.large (toasts) */
   --gap-frame: 4px;
 
   /* Sizes */
@@ -94,6 +103,16 @@
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
 
   color-scheme: dark;
+}
+
+/* The window lost focus: VS Code dims the title bar and the frame between the cards (measured); the rest stays. */
+:root.window-inactive {
+  --bg-title: #323233;
+  --bg-frame: #323233;
+  --fg-title: #69696a;
+  --fg-window-buttons: #8e8e8e;
+  --border-command: #454546;
+  --logo-opacity: 0.6;
 }
 
 * {

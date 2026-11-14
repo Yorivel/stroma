@@ -1,4 +1,10 @@
 <script lang="ts">
+  /*
+   * The status bar, as VS Code's Modern UI builds it (statusbarpart.css, modernUI statusBar.css, floatingPanels.css):
+   * 2 px above and below 24 px items (28 px in all); 12 px at the sides, so the first icon sits in the activity bar's
+   * icon lane; items 3 px apart with 5 px inside (the first and last 6 px, no outer margin); 4 px corners; a hover and
+   * a stronger pressed background; codicons at their normal 16 px; the bar's colour changes over 0.15 s.
+   */
   import { hover } from '$lib/hover';
 
   let {
@@ -19,10 +25,9 @@
 </script>
 
 <footer class="status">
-  <!-- As wide as the activity bar, so its icon sits under the activity icons (VS Code's remote indicator). -->
-  <button class="item first" aria-label="Game: {game}" use:hover={{ text: game, placement: 'top' }}
-    ><span class="codicon codicon-game"></span></button
-  >
+  <button class="item first" aria-label="Game: {game}" use:hover={{ text: game, placement: 'top' }}>
+    <span class="codicon codicon-game"></span>
+  </button>
   <button class="item" use:hover={{ text: `Profile: ${profile}`, placement: 'top' }}>
     <span class="codicon codicon-layers"></span>{profile}
   </button>
@@ -37,7 +42,7 @@
     <span class="codicon codicon-check-all"></span>{enabled}/{total}
   </button>
   <button class="item" use:hover={{ text: 'Game version', placement: 'top' }}>{game}</button>
-  <button class="item" aria-label="Notifications" use:hover={{ text: 'No New Notifications', placement: 'top' }}>
+  <button class="item last" aria-label="Notifications" use:hover={{ text: 'No New Notifications', placement: 'top' }}>
     <span class="codicon codicon-bell"></span>
   </button>
 </footer>
@@ -47,31 +52,34 @@
     height: var(--status-height);
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 0 var(--gap-frame);
-    background: var(--accent);
-    color: #fff;
+    padding: 2px 12px;
+    background: var(--bg-status);
+    color: var(--fg-status);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     flex-shrink: 0;
+    transition: background-color 0.15s ease-out;
   }
   .item {
-    height: 24px;
+    height: 100%;
     display: flex;
     align-items: center;
     gap: 4px;
+    margin: 0 3px;
     padding: 0 5px;
     border-radius: var(--radius-item);
+    white-space: pre;
+  }
+  .item.first,
+  .item.last {
+    margin: 0;
+    padding: 0 6px;
   }
   .item:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--bg-status-item-hover);
   }
-  .item.first {
-    width: var(--activity-width);
-    justify-content: center;
-    padding: 0;
-  }
-  .item .codicon {
-    font-size: 14px;
+  .item:active {
+    background: var(--bg-status-item-active);
   }
   .spacer {
     flex: 1;

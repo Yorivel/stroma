@@ -27,6 +27,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Find in the mod list (Ctrl+F), VS Code's find box: slides in, highlights matches, Enter / Shift+Enter (F3) move
   between them, match case / whole word / regular expression (Alt+C / W / R), "show only matches" (Alt+L), resizable.
   It replaces the filter box; Launch moved to the tab strip and the enabled count to the status bar.
+- Status bar and focus as VS Code's Modern UI (from its source and captures): items 3 px apart with 5 px inside, the
+  ends 6 px, 12 px at the sides, 16 px icons, a pressed state; when the window loses focus the title bar and the frame
+  dim (`#323233`, text `#69696a`) and the rest stays. Notifications get Modern UI's 8 px corners.
 - The workspace: the folder Stroma.exe is in. Stroma creates `Stroma\Library\` (the games' setups) and
   `Stroma\System\` (settings, plugins, logs, this PC's details) next to it and nothing else; the log moves into
   `Stroma\System\Logs\`. A notice (VS Code-style, "Don't Show Again") says when Stroma.exe sits somewhere risky: a

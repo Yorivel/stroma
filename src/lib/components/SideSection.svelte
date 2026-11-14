@@ -54,7 +54,7 @@
   }
   .chevron {
     will-change: transform;
-    color: var(--fg-title);
+    color: var(--fg-side-title);
   }
   .body {
     display: flex;

@@ -25,6 +25,10 @@ Both must pass. Run `cargo test --manifest-path src-tauri/Cargo.toml` when the c
 
 - **Own code only.** No code taken from other mod managers or game tools. Knowledge of game formats comes from our
   own research. Open-source libraries are fine; add them to `THIRD_PARTY_NOTICES.md`.
+- **Matching VS Code:** read VS Code's own source (Code - OSS, MIT) for values, especially its Modern UI
+  (`src/vs/workbench/contrib/modernUI`, sizes in `platform/theme/common/sizes/baseSizes.ts`), and check them against
+  captures of a running VS Code. Code taken from it keeps its MIT notice (THIRD_PARTY_NOTICES.md). Never use the
+  names "Visual Studio Code" / "VS Code" or Microsoft's logo for Stroma.
 - **Comments say why**, not what the next line does. Every module starts with a doc comment saying what it is for;
   every public Rust item has a `///` doc (the `missing_docs` lint enforces it); exported TypeScript functions and
   types get a `/** */` comment.

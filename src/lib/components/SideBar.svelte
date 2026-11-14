@@ -64,7 +64,7 @@
     padding: 0 8px 2px 14px; /* (2 px at the bottom: the text sits where VS Code's does) */
     font-size: 12px;
     font-weight: 600;
-    color: var(--fg-title);
+    color: var(--fg-side-title);
   }
   .title span {
     flex: 1;

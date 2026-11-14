@@ -92,6 +92,7 @@
     display: flex;
     align-items: center;
     background: var(--bg-title);
+    color: var(--fg-title);
     flex-shrink: 0;
   }
   .app-icon {
@@ -99,6 +100,7 @@
     height: 100%;
     display: grid;
     place-items: center;
+    opacity: var(--logo-opacity);
   }
   .app-icon :global(svg) {
     pointer-events: none; /* (a press on the logo drags the window like the rest of the bar) */
@@ -154,7 +156,7 @@
   }
   .command-center:hover {
     background: rgba(255, 255, 255, 0.05);
-    color: var(--fg);
+    color: var(--fg-title);
   }
   .layout {
     display: flex;
@@ -181,6 +183,7 @@
     height: 100%;
     font-family: var(--font-window-icons);
     font-size: 10px;
+    color: var(--fg-window-buttons);
   }
   .controls button:hover {
     background: rgba(255, 255, 255, 0.1);
