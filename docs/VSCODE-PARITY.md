@@ -222,7 +222,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   hover `rgba(255,255,255,.12)`, pressed `.18`, background transition .15s; icon and text joined by a space.
 - Colour: no game set up → `#68217A` (VS Code's no-folder colour, same in an inactive window); a game → `#007ACC`,
   inactive window `#1476B8`; plus `box-shadow 0 1px 0 <background>`.
-- Hovers appear above, compact, without a pointer.
+- Hovers appear above, with the pointer like every hover (checked live).
+- Checked in the background (`tools/parity/checks/statusbar_bg.py`, 2026-11-15): bar box, padding, shadow,
+  transition, item boxes, spacing, corners, font, icon place, text rows, pointer, hover and pressed fills, the hover's
+  delay (0.46 s) and missing pointer. The inactive-window blue is `statusbarPart.ts:732-733` (a window without focus
+  and a folder open); the sandbox can't show it, as DevTools reports its page focused.
 
 ## Notifications
 
@@ -238,9 +242,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 ## Hovers
 
 - 12px / 19px, padding `2px 8px` (compact and pointer hovers), border `rgba(204,204,204,.2)`, background `#252526`
-  as glass, shadow-lg, radius 3 with a pointer and 8 without; pointer 6×6 rotated, offset 3; fade in 100ms unless
-  warm; delay 500, warm for 200ms; hide on mouse leave, any key and Escape (`platform/hover/browser/hover.css`,
-  `base/browser/ui/hover/hoverWidget.*`).
+  as glass, shadow-lg, radius 3; every workbench hover has the pointer, the status bar's too (6×6 rotated, offset 3,
+  the box 3px from the element); fade in 100ms unless warm; delay 500; at once while another shows or within 200ms
+  of one hiding (`platform/hover/browser/hover.css`, `base/browser/ui/hover/hoverWidget.*`).
+- Hides 200ms after the pointer leaves the element unless it comes back (moving onto the hover doesn't keep it:
+  `hoverWidget.ts` CompositeMouseTracker, `hideOnHover`), at once on a press, and on a key except a modifier alone or
+  a key a shortcut used (`hoverService.ts:554-572`).
+- Checked in the background (`tools/parity/checks/hovers_bg.py`, 2026-11-15) in the activity bar, the title bar, the
+  side bar title and the status bar: delay, side, gap, centring, box, glass, pointer, timing and keys.
 
 ## Quick input
 

@@ -63,6 +63,9 @@ All notable changes to Stroma are recorded here. The format follows
   wrapping, and Right / Down past the last view reach the Settings button (Up / Left come back), as in VS Code.
 - Side bar sections open and close on VS Code's own easing curve, and the resize handle shows the "can only grow"
   pointer while the side bar is closed.
+- Tooltips: the status bar's look like every other (3 px corners, a gap and the pointer, as in VS Code); a tooltip
+  stays a moment after the pointer leaves (it comes back without a delay), and only keys that do something else
+  hide it (not Shift, Ctrl or Alt alone, not a shortcut).
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

@@ -2,11 +2,13 @@
  * Tooltips as VS Code's workbench hovers, as a Svelte action: `<button use:hover={{ text: 'Mods', placement: 'right' }}>`.
  *
  * Taken from VS Code (platform/hover/browser/hover.css, base/browser/ui/hover/hoverWidget.*, contrib/modernUI/.../
- * frostedGlass.css): a compact box (12 px, 2 px 8 px) on frosted glass with a 6 px pointer whose centre sits on the
- * box's edge, 3 px from the element (the pointer's size). It shows after {@link SHOW_DELAY} ms; within
- * {@link WARM_FOR} ms of the last one hiding it shows at once and without the 100 ms fade. It hides when the pointer
- * leaves or presses, and on any key. One tooltip element is shared by the whole window; styles: `.workbench-hover` in
- * app.css.
+ * frostedGlass.css): a compact box (12 px, 2 px 8 px, 3 px corners) on frosted glass with a 6 px pointer whose centre
+ * sits on the box's edge, 3 px from the element (the pointer's size); every workbench hover has it, the status bar's
+ * too (checked live). It shows after {@link SHOW_DELAY} ms; while another shows, or within {@link WARM_FOR} ms of one
+ * hiding, at once and without the 100 ms fade (hoverService.ts isInstantlyHovering). It hides {@link LEAVE_GRACE} ms
+ * after the pointer leaves the element unless it comes back (hoverWidget.ts CompositeMouseTracker), at once when the
+ * pointer presses, and on a key, except a modifier alone or a key a shortcut used (hoverService.ts:554-572). One
+ * tooltip element is shared by the whole window; styles: `.workbench-hover` in app.css.
  */
 import type { Action } from 'svelte/action';
 
@@ -17,14 +19,14 @@ export type Placement = 'right' | 'top' | 'bottom';
 export interface HoverOptions {
   text: string;
   placement?: Placement;
-  /** Draw the pointer (status bar items have none). */
-  pointer?: boolean;
 }
 
 /** workbench.hover.delay's default on Windows (workbench.contribution.ts:757-763). */
 const SHOW_DELAY = 500;
 /** After a hover hides, the next one shows at once for this long (hover.ts, isInstantlyHovering). */
 const WARM_FOR = 200;
+/** How long the pointer may be off the element before the tooltip hides (hoverWidget.ts CompositeMouseTracker). */
+const LEAVE_GRACE = 200;
 /** The pointer's size, which is also the gap between the element and the box (hoverWidget.ts, Constants.PointerSize). */
 const POINTER = 3;
 /** Closest a tooltip comes to the window's edge. */
@@ -38,6 +40,7 @@ let owner: HTMLElement | null = null;
 /** The element whose tooltip is about to show (its delay is running). */
 let pending: HTMLElement | null = null;
 let timer = 0;
+let leaveTimer = 0;
 let hiddenAt = -Infinity;
 
 function element(): HTMLDivElement {
@@ -60,18 +63,15 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   if (!target.isConnected) return; // (gone while its delay ran)
   const el = element();
   const placement = options.placement ?? 'bottom';
-  const withPointer = options.pointer ?? true;
   box.textContent = options.text;
-  box.classList.toggle('with-pointer', withPointer);
   el.classList.toggle('fade-in', !warm);
   el.hidden = false;
-  pointer.hidden = !withPointer;
   // (the pointer is named after the box's side it sits on: right of the element = the box's left side)
   pointer.className = `workbench-hover-pointer ${placement === 'right' ? 'left' : placement === 'top' ? 'bottom' : 'top'}`;
 
   const t = target.getBoundingClientRect();
   const b = el.getBoundingClientRect();
-  const gap = withPointer ? POINTER : 0;
+  const gap = POINTER;
   let x: number;
   let y: number;
   if (placement === 'right') {
@@ -93,6 +93,7 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
 
 function hide() {
   clearTimeout(timer);
+  clearTimeout(leaveTimer);
   pending = null;
   if (container && !container.hidden) {
     container.hidden = true;
@@ -101,16 +102,24 @@ function hide() {
   owner = null;
 }
 
-// Any key hides the hover (hoverWidget.ts).
-if (typeof window !== 'undefined') window.addEventListener('keydown', hide, true);
+// A key hides it, unless it is a modifier alone or a shortcut used it (it marks the key: commands.ts runShortcut).
+// (Bubbling, so shortcuts and focused widgets have had the key first.)
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (!MODIFIERS.has(e.key) && !e.defaultPrevented) hide();
+  });
+}
 
 /** Shows a tooltip for the element; see the module comment. */
 export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
   let options = initial;
 
   const enter = () => {
+    clearTimeout(leaveTimer);
+    if (owner === node) return; // (back within the grace: it stays)
     clearTimeout(timer);
-    const warm = performance.now() - hiddenAt < WARM_FOR;
+    const warm = owner !== null || performance.now() - hiddenAt < WARM_FOR;
     pending = node;
     timer = window.setTimeout(
       () => {
@@ -120,8 +129,15 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
       warm ? 0 : SHOW_DELAY,
     );
   };
+  const leave = () => {
+    if (pending === node) {
+      clearTimeout(timer);
+      pending = null;
+    }
+    if (owner === node) leaveTimer = window.setTimeout(hide, LEAVE_GRACE);
+  };
   node.addEventListener('pointerenter', enter);
-  node.addEventListener('pointerleave', hide);
+  node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerdown', hide);
 
   return {
@@ -131,7 +147,7 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
     },
     destroy() {
       node.removeEventListener('pointerenter', enter);
-      node.removeEventListener('pointerleave', hide);
+      node.removeEventListener('pointerleave', leave);
       node.removeEventListener('pointerdown', hide);
       if (owner === node || pending === node) hide();
     },

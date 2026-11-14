@@ -359,15 +359,12 @@ input {
   max-width: 700px;
   padding: 2px 8px;
   border: 1px solid var(--hover-border);
-  border-radius: var(--radius-l);
+  border-radius: 3px; /* (hover.css: every workbench hover has a pointer, and with it 3 px corners) */
   box-shadow: var(--shadow-lg);
   color: var(--fg);
   font-size: 12px; /* (compact: every Stroma tooltip is a short label) */
   line-height: 19px;
   white-space: nowrap;
-}
-.workbench-hover.with-pointer {
-  border-radius: 3px;
 }
 .workbench-hover-pointer {
   position: absolute;

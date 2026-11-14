@@ -5,7 +5,7 @@
    * icon lane; items 3 px apart with 5 px inside (the first and last 6 px, no outer margin); 4 px corners; a hover and
    * a stronger pressed background; codicons at their normal 16 px, joined to their text by a space as VS Code writes
    * "$(icon) text"; the bar's colour changes over 0.15 s (purple until a game is set up, VS Code's "no folder open").
-   * Its hovers show above, compact and without a pointer (statusbarPart.ts).
+   * Its hovers show above (statusbarPart.ts).
    */
   import { hover, type HoverOptions } from '$lib/hover';
 
@@ -30,8 +30,8 @@
     updates?: number;
   } = $props();
 
-  /** A status bar item's hover: above it, without a pointer (statusbarPart.ts). */
-  const tip = (text: string): HoverOptions => ({ text, placement: 'top', pointer: false });
+  /** A status bar item's hover: above it (statusbarPart.ts). */
+  const tip = (text: string): HoverOptions => ({ text, placement: 'top' });
 </script>
 
 <footer class="status">
