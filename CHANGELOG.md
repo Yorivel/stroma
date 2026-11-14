@@ -33,6 +33,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Frosted glass (menus, quick input, hovers, notifications) is VS Code's (80 %, the default of its opacity setting), and turns solid
   when Windows' transparency effects are off, as in VS Code.
+- The command palette's size as VS Code's: 602 px wide with its border, a 2 px strip above the list, and a list as
+  tall as VS Code's for the window (40 % of its height) instead of a fixed 20 rows.
 - Menus behave as VS Code's (checked against a VS Code sandbox): Left / Right open the next menu with its first item
   highlighted, leaving the menu bar gives the focus back, and right-click menus open just below the pointer and flip
   left near the window's edge instead of sticking out past it.

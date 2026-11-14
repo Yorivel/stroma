@@ -200,6 +200,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Quick input
 
+- Checked in the background (`tools/parity/checks/palette_bg.py`, 2026-11-15): the width is the content's
+  (`min(62%, 600px)` plus the 1px border: 602px in all); a 2px progress strip between the header and the list; the list
+  at most `floor(0.4 * window height / 44) * 44 + 6` px tall (quickInputController.ts:1020, quickInputList.ts:1388),
+  PageUp / PageDown moving by the rows that show; rows at (7, 40) in the box; match highlight bold `#2AAAFF`;
+  pointers grab (header padding), text (field), hand (rows); the text sits on the same rows (line-height 17 vs
+  18.2 px makes no difference); no open animation. VS Code's palette is its quick open in command mode (its text starts
+  with `>`); Stroma's has no modes, so no `>`.
 - Top 6px, width `min(62vw, 600px)`, radius 8, border `#303031`, shadow-xl, glass `#252526`; title background
   `rgba(255,255,255,.105)`; header padding `6px 6px 4px`; input `padding 4px 6px`, `#3C3C3C`, radius 4, focus outline
   `#007FD4`; message `padding 5px`, border `#BE1100`, background `#5A1D1D`, square; list `padding 0 6px 7px`, max

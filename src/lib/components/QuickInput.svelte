@@ -25,8 +25,6 @@
 
   let { request = $bindable() }: { request: QuickRequest | null } = $props();
 
-  /** Rows shown at once (quickInputList.ts: 20 of 22 px). */
-  const VISIBLE = 20;
   /** Its place by default: 6 px from the window's top (over the title bar, as with the command center: layout.ts). */
   const TOP = 5; // (6 px from the window's top edge as VS Code; our page starts 1 px lower: app.css --title-height)
   /** Its width: 62 % of the window, at most 600 px (quickInputController.ts). */
@@ -45,6 +43,11 @@
    *  the title bar's command center hides under it then, TitleBar.svelte). */
   let place = $state<{ top: number; centre: number } | null>(null);
   const width = $derived(Math.min(windowWidth * WIDTH_RATIO, MAX_WIDTH));
+  /** The list's height: 40 % of the window, in whole pairs of 22 px rows, plus 6 px that shows there is more to
+   *  scroll (quickInputController.ts:1020, quickInputList.ts:1388-1394; checked live). */
+  const listHeight = $derived(Math.floor((windowHeight * 0.4) / 44) * 44 + 6);
+  /** Rows a PageUp / PageDown moves by: as many as show. */
+  const visibleRows = $derived(Math.floor(listHeight / 22));
 
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLDivElement>();
@@ -143,8 +146,8 @@
     const step = navigate(e.key, active, n, { orientation: 'vertical', homeEnd: false });
     if (e.key === 'Escape') close();
     else if (step !== null) moveTo(step);
-    else if (e.key === 'PageDown' && n) moveTo(Math.min(n - 1, active + VISIBLE - 1));
-    else if (e.key === 'PageUp' && n) moveTo(Math.max(0, active - VISIBLE + 1));
+    else if (e.key === 'PageDown' && n) moveTo(Math.min(n - 1, active + visibleRows - 1));
+    else if (e.key === 'PageUp' && n) moveTo(Math.max(0, active - visibleRows + 1));
     else if (e.ctrlKey && e.key === 'End' && n) moveTo(n - 1);
     else if (e.ctrlKey && e.key === 'Home' && n) moveTo(0);
     else if (e.key === 'Enter') {
@@ -194,8 +197,17 @@
       </div>
       {#if problem}<div class="quick-input-message">{problem}</div>{/if}
     </div>
+    <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
+    <div class="quick-input-progress"></div>
     {#if items && matches.length}
-      <div class="quick-input-list" id="quick-input-list" role="listbox" bind:this={list} use:scrollbar>
+      <div
+        class="quick-input-list"
+        id="quick-input-list"
+        role="listbox"
+        style:max-height="{listHeight + 7}px"
+        bind:this={list}
+        use:scrollbar
+      >
         {#each matches as { item, hits }, i (item.id)}
           <!-- (The field keeps the focus and its keys move the active row, as VS Code's combobox does.) -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -234,9 +246,11 @@
     inset: 0;
     z-index: 950;
   }
-  /* The widget (quickInput.css, roundedCorners.css:192, shadows); its place and width are set inline. */
+  /* The widget (quickInput.css, roundedCorners.css:192, shadows); its place and width are set inline: the width is
+     the content's, the border adds to it (602 px in all, as VS Code's). */
   .quick-input-widget {
     position: fixed;
+    box-sizing: content-box;
     z-index: 960;
     display: flex;
     flex-direction: column;
@@ -280,9 +294,12 @@
     border-top: 0;
     background: var(--validation-error-bg);
   }
-  /* The list (quickInput.css, padding.css:301): 22 px rows, at most 20 shown. */
+  .quick-input-progress {
+    height: 2px;
+    flex-shrink: 0;
+  }
+  /* The list (quickInput.css, padding.css:301): 22 px rows; its height is set inline (listHeight, plus the padding). */
   .quick-input-list {
-    max-height: 440px;
     overflow-y: auto;
     padding: 0 6px 7px;
     line-height: 22px;
