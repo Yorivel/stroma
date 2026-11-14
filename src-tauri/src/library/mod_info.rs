@@ -28,9 +28,11 @@ pub struct ModInfo {
     pub installed: Option<toml::value::Datetime>,
 }
 
+#[allow(dead_code)] // (written when mods are installed, milestone M2)
 const HEADER: &str = "What Stroma knows about this mod. You can edit it while Stroma is closed; every line is optional.
 The mod's own files sit next to this one, as the game will see them.";
 
+#[allow(dead_code)] // (as HEADER)
 const NOTES: &[(&str, &str)] = &[
     ("version", "The mod's version, as its author writes it."),
     ("nexus-id", "The mod's page on Nexus Mods: the number in its address (nexusmods.com/<game>/mods/<number>)."),
@@ -45,6 +47,7 @@ impl ModInfo {
     }
 
     /// Writes `Mod.toml` into a mod's folder, with comments for people who open it.
+    #[allow(dead_code)] // (called when mods are installed, milestone M2)
     pub fn save(&self, mod_dir: &Path) -> Result<()> {
         files::write_toml(&mod_dir.join(FILE), self, HEADER, NOTES)
     }

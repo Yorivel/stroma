@@ -94,6 +94,22 @@ fn is_network_drive(_letter: u8) -> bool {
     false
 }
 
+/// The product name in an exe's version information ("Crimson Desert" for `CrimsonDesert.exe`): the name Windows
+/// shows for it. `None` when the file is missing or has no such entry.
+pub fn exe_product_name(exe: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        // SAFETY: the path is a NUL-terminated UTF-16 string, the buffer is sized by Windows' own answer and outlives
+        // every pointer VerQueryValueW hands back into it; nothing is written outside it.
+        unsafe { win32::product_name(exe) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
 #[cfg(windows)]
 mod webview2 {
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Controller, ICoreWebView2Settings3};
@@ -121,6 +137,47 @@ mod win32 {
         MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
         TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_SYSCOMMAND,
     };
+
+    /// See [`super::exe_product_name`].
+    ///
+    /// # Safety
+    ///
+    /// None beyond Windows' own: `exe` is any path.
+    pub unsafe fn product_name(exe: &std::path::Path) -> Option<String> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+
+        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+        let path = wide(exe.as_os_str());
+        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0_u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).ok()?;
+
+        // The first language/code page pair the file lists, then that table's ProductName.
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0_u32;
+        let query = wide(std::ffi::OsStr::new(r"\VarFileInfo\Translation"));
+        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(query.as_ptr()), &raw mut ptr, &raw mut len).as_bool()
+            || len < 4
+        {
+            return None;
+        }
+        let pair = ptr.cast::<u16>();
+        let (lang, codepage) = (*pair, *pair.add(1));
+        let query = wide(std::ffi::OsStr::new(&format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\ProductName")));
+        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(query.as_ptr()), &raw mut ptr, &raw mut len).as_bool()
+            || len == 0
+        {
+            return None;
+        }
+        let text = std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize);
+        let name = String::from_utf16_lossy(text).trim_end_matches(char::from(0)).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
 
     /// Shows the window menu at the pointer with the items a framed window would enable, then sends the choice.
     ///

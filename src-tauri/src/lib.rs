@@ -3,6 +3,7 @@
 //!
 //! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
 //! - [`workspace`]: the folder Stroma.exe is in, its `Stroma\` folders, settings and placement warnings.
+//! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
 //! - [`logging`]: the log setup shared by the core and the interface.
@@ -12,7 +13,7 @@ mod commands;
 mod desktop;
 mod error;
 mod files;
-#[allow(dead_code)] // (its callers come with the mod list's commands, issue #4; remove this then)
+mod games;
 mod library;
 mod logging;
 mod workspace;
@@ -45,6 +46,19 @@ pub fn run() {
             desktop::open_devtools,
             commands::workspace_notices,
             commands::dismiss_notice,
+            commands::games,
+            commands::game_candidates,
+            commands::add_game,
+            commands::game_view,
+            commands::set_mod_enabled,
+            commands::move_entry,
+            commands::add_separator,
+            commands::rename_separator,
+            commands::remove_separator,
+            commands::switch_profile,
+            commands::create_profile,
+            commands::rename_profile,
+            commands::delete_profile,
         ])
         .setup(|app| {
             logging::log_startup(app);
