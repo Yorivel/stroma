@@ -2,7 +2,14 @@
 // ones of the dev workspace's "Parity" profile (tools/parity/checks/modlist_bg.py).
 const vscode = require('vscode');
 
-const GROUPS = { Armour: [['Outfit Manager', true]], UI: [['Quiet Notifications', false], ['Mouse & Window Fixes', true]], Gameplay: [['Weapon Walk', false]] };
+const GROUPS = {
+  Armour: [['Outfit Manager', true]],
+  UI: [
+    ['Quiet Notifications', false],
+    ['Mouse & Window Fixes', true],
+  ],
+  Gameplay: [['Weapon Walk', false]],
+};
 
 exports.activate = (context) => {
   const provider = {
@@ -14,14 +21,22 @@ exports.activate = (context) => {
       return item;
     },
   };
-  const view = vscode.window.createTreeView('stromaParity.mods', { treeDataProvider: provider, canSelectMany: true, manageCheckboxStateManually: true });
-  view.onDidChangeCheckboxState((e) => e.items.forEach(([item, state]) => (item.on = state === vscode.TreeItemCheckboxState.Checked)));
+  const view = vscode.window.createTreeView('stromaParity.mods', {
+    treeDataProvider: provider,
+    canSelectMany: true,
+    manageCheckboxStateManually: true,
+  });
+  view.onDidChangeCheckboxState((e) =>
+    e.items.forEach(([item, state]) => (item.on = state === vscode.TreeItemCheckboxState.Checked)),
+  );
   context.subscriptions.push(view);
 
   // Three toasts, as Stroma's "Developer: Show Test Notifications" raises them (same texts, same buttons).
-  context.subscriptions.push(vscode.commands.registerCommand('stromaParity.notify', () => {
-    vscode.window.showInformationMessage('Parity info message.');
-    vscode.window.showWarningMessage('Parity warning message.', "Don't Show Again");
-    vscode.window.showErrorMessage('Parity error message.');
-  }));
+  context.subscriptions.push(
+    vscode.commands.registerCommand('stromaParity.notify', () => {
+      vscode.window.showInformationMessage('Parity info message.');
+      vscode.window.showWarningMessage('Parity warning message.', "Don't Show Again");
+      vscode.window.showErrorMessage('Parity error message.');
+    }),
+  );
 };

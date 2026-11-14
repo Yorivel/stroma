@@ -12,8 +12,12 @@
     "tauri": "tauri",
     "dev:parity": "set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding --disable-background-timer-throttling&& tauri dev",
     "format": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
-    "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
-    "lint": "prettier --check . && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"
+    "test": "npm run test:ui && npm run test:core",
+    "test:ui": "vitest run",
+    "test:core": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "lint": "npm run lint:ui && npm run lint:core",
+    "lint:ui": "prettier --check . && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint:core": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"
   },
   "license": "UNLICENSED",
   "dependencies": {

@@ -1,0 +1,52 @@
+# CI (issue #19): the checks CONTRIBUTING.md asks for before every commit (`npm run lint`, `npm test`), on every push
+# and pull request, so the baseline can't regress unnoticed. The interface half runs on Linux (cheaper minutes), the
+# core on Windows (the app is Windows-only). The parity checks (tools/parity) need VS Code and a desktop, so they stay
+# local.
+name: CI
+
+on:
+  push:
+    paths-ignore: ['**.md', 'docs/**', 'tools/parity/**', 'LICENSE*']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'tools/parity/**', 'LICENSE*']
+
+# A newer push to the same branch makes an older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  interface:
+    name: Interface (Prettier, svelte-check, vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # (as development uses)
+          cache: npm
+      - run: npm ci
+      - run: npm run lint:ui
+      - run: npm run test:ui
+
+  core:
+    name: Core (rustfmt, clippy, cargo test)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # (Tauri's build step wants the built interface's folder; checking and testing don't need its contents)
+      - run: mkdir build
+      # (the npm scripts only call cargo here: no npm install needed)
+      - run: npm run lint:core
+      - run: npm run test:core
