@@ -15,8 +15,6 @@
   --activity-active-bg: #1e1e1e; /* modernActivityBar.activeBackground */
   --activity-hover-bg: #1e1e1e66; /* modernActivityBar.hoverBackground */
   --activity-active-fg: #cccccc; /* modernTab.activeForeground -> foreground */
-  --badge-bg: #007acc; /* activityBarBadge.background */
-  --badge-fg: #ffffff;
 
   /* --- Text */
   --fg: #cccccc; /* foreground */
