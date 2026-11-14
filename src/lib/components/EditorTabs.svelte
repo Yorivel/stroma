@@ -106,7 +106,7 @@
           <span class="label" class:italic={t.preview}>{t.label}</span>
           <span class="tab-actions">
             <button class="x" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
-              <span class="codicon codicon-close"></span>
+              <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
             </button>
           </span>
         </div>
