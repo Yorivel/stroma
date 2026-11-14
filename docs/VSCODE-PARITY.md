@@ -52,8 +52,19 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   - label (ellipsis); inactive window: border `rgba(204,204,204,.15)` (`titlebarpart.css:136-251`,
     `theme.ts:827-874`). Click opens the quick pick.
 - Layout toolbar: `padding-right 4px`, buttons as the arrows.
+- What VS Code 1.146 actually shows there (checked by capture): the chat agents' status pill in compact mode
+  (`chat/browser/agentSessions/experiments/media/agenttitlebarstatuswidget.css` + `modernUI/commandCenter.css`):
+  transparent at rest with the command center's border, `padding 0 10px`, the label on the left at opacity .6, no
+  search icon; hover fills it with `rgba(255,255,255,.08)`. Stroma shows the game's name where VS Code shows the
+  workspace's, and leaves out the agent status icons.
 - Window controls: Windows 11's own look (46px), as VS Code shows native ones.
 - Right-click: VS Code's own title bar context menu.
+
+## Menus
+
+- Drop-down menus for the menu bar and context menus (the title bar's own right-click menu: Menu Bar / Command
+  Center / Layout Controls) from `base/browser/ui/menu/*` with Modern UI's frosted glass. Not built yet; until then the
+  menu titles only take focus and a right-click on the title bar shows Windows' window menu.
 
 ## Activity bar
 
@@ -179,7 +190,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 ## Progress
 
 - [x] Shared tokens and cards
-- [ ] Title bar
+- [x] Title bar
+- [ ] Menus
 - [x] Activity bar
 - [x] Side bar and sections
 - [x] Sash

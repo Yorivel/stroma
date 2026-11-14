@@ -117,6 +117,23 @@
     });
   }
 
+  /** The command center: Stroma's commands in the quick pick (VS Code opens Quick Open there). */
+  function commands() {
+    const list: { item: PickItem; run: () => void }[] = [
+      { item: { id: 'add-game', label: 'Add a Game...' }, run: addGame },
+      ...(current ? [{ item: { id: 'new-profile', label: 'New Profile...' }, run: newProfile }] : []),
+      {
+        item: { id: 'toggle-sidebar', label: 'Toggle Primary Side Bar', description: 'Ctrl+B' },
+        run: () => (sidebarVisible = !sidebarVisible),
+      },
+    ];
+    openQuick({
+      placeholder: 'Type the name of a command to run.',
+      items: list.map((c) => c.item),
+      pick: (item) => list.find((c) => c.item.id === item.id)?.run(),
+    });
+  }
+
   const BAD_NAME = /[<>:"/\\|?*]/;
   function profileName(taken: string[], keep?: string) {
     return (v: string) => {
@@ -245,7 +262,15 @@
 />
 
 <div class="app">
-  <TitleBar bind:sidebarVisible {canGoBack} {canGoForward} onback={() => step(-1)} onforward={() => step(1)} />
+  <TitleBar
+    bind:sidebarVisible
+    {canGoBack}
+    {canGoForward}
+    label={current?.game.name ?? 'Search'}
+    onback={() => step(-1)}
+    onforward={() => step(1)}
+    onsearch={commands}
+  />
   <div class="body">
     <ActivityBar bind:active={view} bind:sidebarVisible />
     {#if sidebarVisible}
