@@ -56,6 +56,8 @@ All notable changes to Stroma are recorded here. The format follows
   group that folds stays selected.
 - The mod list's checkboxes as VS Code's tree checkboxes: where a chevron would be (mods no longer have an empty
   twistie before them), the tick in the same place, and unchanged in a selected row.
+- The find box: VS Code's height, button sizes and icon colour, its text inset, and its search history (Up / Down in
+  the field, with the "⇅ for history" hint).
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

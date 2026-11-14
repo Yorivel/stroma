@@ -1,14 +1,23 @@
+<script lang="ts" module>
+  import { InputHistory } from '$lib/history';
+
+  /** What was searched, shared by every find box (findWidgetSearchHistory.ts: one for the window). */
+  const history = new InputHistory();
+</script>
+
 <script lang="ts">
   /*
    * VS Code's find box (Ctrl+F), from editor/contrib/find/browser/findWidget.css + findWidget.ts and Modern UI's
-   * rounding: 419 px wide and 34 px tall, 4 px below the top of the area it searches and 28 px from its right edge; it
+   * rounding: 419 px wide and 33 px tall, 4 px below the top of the area it searches and 28 px from its right edge; it
    * slides down from under the edge when opened and back up when closed (200 ms, linear). The thin edge on its left
    * widens it by dragging (never below 419 px); a double-click widens it as far as it goes, or back to 419. In a narrow
    * area it drops the match count (reduced), shrinks (narrow) or keeps only the field (collapsed).
    *
    * Keys while it has focus: Enter / F3 next match, Shift+Enter / Shift+F3 previous, Escape or Shift+Escape closes,
-   * Alt+C / Alt+W / Alt+R toggle match case / whole word / regular expression, Tab reaches the toggles. (VS Code's
-   * Alt+L is Find in Selection, so "show only matches" has no key.)
+   * Alt+C / Alt+W / Alt+R toggle match case / whole word / regular expression, Tab reaches the toggles, Up / Down in
+   * the field walk the search history (a search joins it half a second after typing stops: findWidget.ts:445-453; the
+   * placeholder says so while the field has focus and the history isn't empty). (VS Code's Alt+L is Find in
+   * Selection, so "show only matches" has no key.)
    */
   import type { FindOptions } from '$lib/find';
   import { hover } from '$lib/hover';
@@ -66,6 +75,18 @@
   let width = $state(MIN_WIDTH);
   let resized = $state(false);
   let input = $state<HTMLInputElement>();
+  let focused = $state(false);
+  let remembered = $state(history.size);
+  $effect(() => {
+    const value = query;
+    const timer = setTimeout(() => {
+      history.add(value);
+      remembered = history.size;
+    }, 500);
+    return () => clearTimeout(timer);
+  });
+  // (inputBox.ts:700-760: the hint is added on focus and removed on blur)
+  const placeholder = $derived(focused && remembered > 0 ? 'Find (⇅ for history)' : 'Find');
 
   const noResults = $derived(query !== '' && (invalid || total === 0));
   const count = $derived(query === '' || noResults ? 'No results' : `${current >= 0 ? current + 1 : '?'} of ${total}`);
@@ -94,6 +115,10 @@
     } else if (toggle) {
       e.preventDefault();
       options[toggle.option] = !options[toggle.option];
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target === input && !e.altKey && !e.ctrlKey) {
+      e.preventDefault();
+      query = e.key === 'ArrowUp' ? history.showPrevious(query) : history.showNext(query);
+      remembered = history.size;
     }
   }
 
@@ -135,7 +160,15 @@
 >
   <div class="find-part">
     <div class="monaco-findInput monaco-inputbox" class:invalid>
-      <input bind:this={input} bind:value={query} placeholder="Find" aria-label="Find" spellcheck="false" />
+      <input
+        bind:this={input}
+        bind:value={query}
+        {placeholder}
+        aria-label="Find"
+        spellcheck="false"
+        onfocus={() => (focused = true)}
+        onblur={() => (focused = false)}
+      />
       <div class="controls">
         {#each TOGGLES as t (t.option)}
           <button
@@ -204,7 +237,7 @@
     top: 0;
     right: 28px;
     z-index: 10;
-    height: 34px;
+    height: 33px; /* (findWidget.ts:87, 833 sets it inline over the CSS's 34: checked live) */
     max-width: calc(100% - 43px);
     margin-top: 4px;
     padding: 0 4px 0 9px;
@@ -246,7 +279,7 @@
     min-height: 25px;
   }
   .monaco-findInput input {
-    padding: 2px 70px 2px 4px; /* (room for the three toggles) */
+    padding: 2px 70px 2px 7px; /* (VS Code's 1 px edge + 6 px; room for the three toggles on the right) */
     font-size: 13px;
   }
   .controls {
@@ -296,7 +329,8 @@
   .reduced-find-widget .matchesCount {
     display: none;
   }
-  /* Buttons (findWidget.css:127-178, 255-281). */
+  /* Buttons (findWidget.css:127-178, 255-281): 22 px, 3 apart, icon.foreground (`.monaco-workbench .codicon`); the
+     filter toggle is a custom toggle like VS Code's Find in Selection: a 1 px edge for its on state, 2 apart. */
   .button {
     width: 16px;
     height: 16px;
@@ -308,8 +342,14 @@
     align-items: center;
     justify-content: center;
     align-self: center;
-    border: 1px solid transparent;
     border-radius: 5px;
+    color: var(--fg-icon);
+  }
+  .button.toggle {
+    padding: 2px;
+    margin-left: 2px;
+    border: 1px solid transparent;
+    color: var(--fg);
   }
   .button:hover:enabled {
     background: var(--toolbar-hover);

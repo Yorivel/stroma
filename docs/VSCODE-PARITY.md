@@ -190,14 +190,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Find widget
 
-- 419 wide, 34 high, `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides
+- 419 wide, 33 high (findWidget.ts:87, 833 sets it inline over the CSS's 34), `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides
   200ms linear; find part `margin 3px 25px 0 17px`; input radius 4, placeholder `#A6A6A6`; toggles 20×20 radius 3,
   hover `#5A5D5E80`, keyboard focus dashed ring; count `min-width 69`, "? of N" when none is current, "No results"
   `#F48771`; buttons disabled with colour `#CCCCCC80` when the input is empty or there are no matches; close at
   top 5, right 4; sash 2px `#CCCCCC33`, double-click widens / resets; reduced / narrow / collapsed states
   (`editor/contrib/find/browser/findWidget.css`, `findWidget.ts`).
-- Keys: Enter / Shift+Enter, F3 / Shift+F3, Alt+C/W/R, Tab to the toggles, Up/Down history, Escape and Shift+Escape.
+- Buttons 22×22 (16 + padding 3, no border), 3 apart, `icon.foreground` `#C5C5C5` (`.monaco-workbench .codicon`), close
+  the same at top 5, right 4; the filter toggle as VS Code's Find in Selection toggle (22, 1px edge, 2 apart). The
+  field's text starts 7px in (1px edge + padding 6).
+- Keys: Enter / Shift+Enter, F3 / Shift+F3, Alt+C/W/R, Tab to the toggles, Escape and Shift+Escape. Up/Down walk the
+  search history (`HistoryInputBox`, `HistoryNavigator`: 100 distinct values, a search joins 500ms after typing stops,
+  findWidget.ts:445-453); the placeholder reads "Find (⇅ for history)" while the field has focus and the history isn't
+  empty. Stroma keeps the history for the session (VS Code stores it per workspace: with the UI state, #20).
   Stroma's "show only matches" must not use Alt+L (VS Code's Find in Selection).
+- Checked in the background against the editor's find widget (`tools/parity/checks/find_bg.py`, 2026-11-15): place,
+  motion, every box, colour, pointer, count, keys, history, text position. Deliberate: no replace (VS Code's chevron on
+  the left), and the third button filters the list instead of Find in Selection.
 
 ## Status bar
 
