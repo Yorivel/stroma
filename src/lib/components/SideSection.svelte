@@ -8,7 +8,9 @@
    */
   import type { Snippet } from 'svelte';
   import { cubicOut } from 'svelte/easing';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
+  import { rove } from '$lib/keys';
 
   let {
     title,
@@ -23,7 +25,8 @@
     actions?: Snippet;
   } = $props();
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Opening and closing take this long (paneview.css:121-136). */
+  const SLIDE_MS = 150;
 
   function keydown(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return; // (keys in the header's own buttons)
@@ -36,11 +39,12 @@
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       open = true;
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      const headers = [...document.querySelectorAll<HTMLElement>('.pane-header')];
-      const at = headers.indexOf(e.currentTarget as HTMLElement);
-      headers[at + (e.key === 'ArrowUp' ? -1 : 1)]?.focus();
+    } else if (e.currentTarget instanceof Element) {
+      rove(e, e.currentTarget.closest('.panes'), '.pane-header', {
+        orientation: 'vertical',
+        wrap: false,
+        homeEnd: false,
+      });
     }
   }
 </script>
@@ -62,7 +66,10 @@
     {/if}
   </div>
   {#if open && children}
-    <div class="pane-body" transition:slide={{ duration: reducedMotion ? 0 : 150, easing: cubicOut }}>
+    <div
+      class="pane-body"
+      transition:slide={{ duration: prefersReducedMotion.current ? 0 : SLIDE_MS, easing: cubicOut }}
+    >
       {@render children()}
     </div>
   {/if}
@@ -131,23 +138,12 @@
     margin-left: auto;
     gap: 4px;
     padding-right: 4px;
+    --icon-button-radius: var(--radius-s); /* (its buttons: app.css's small .icon-button, 4 px corners) */
+    color: var(--fg-icon);
   }
   .pane.expanded:hover .actions,
   .pane.expanded:focus-within .actions {
     display: flex;
-  }
-  .actions :global(button) {
-    width: 20px;
-    height: 20px;
-    padding: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-s);
-    color: var(--fg-icon);
-  }
-  .actions :global(button:hover) {
-    background: var(--toolbar-hover);
   }
   .pane-body {
     display: flex;

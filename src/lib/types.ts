@@ -1,5 +1,7 @@
 // The shapes the core sends (src-tauri/src/commands.rs and games/mod.rs, camelCase), and the interface's own types.
 
+// --- From the core
+
 /** A managed game (core: games::Game). */
 export interface Game {
   /** Its folder in Stroma\Library, also its display name. */
@@ -20,14 +22,19 @@ export interface Game {
 
 /** An installed game that could be added (core: games::Candidate). */
 export interface Candidate {
+  /** The name it will get in the library. */
   name: string;
+  /** Steam's app id. */
   appId: number;
+  /** Stroma has a definition for it. */
   supported: boolean;
+  /** It is in the library already. */
   managed: boolean;
 }
 
 /** A profile, with how many mods it has on (core: commands::ProfileView). */
 export interface Profile {
+  /** Its folder name in the game's Profiles folder. */
   name: string;
   /** How many mods it has on; null when its load order can't be read (the core logs why). */
   enabledCount: number | null;
@@ -38,9 +45,11 @@ export interface Entry {
   /** The mod's folder name, or the separator's label. */
   name: string;
   isSeparator: boolean;
+  /** The game gets it (separators are always "on"). */
   enabled: boolean;
   /** 1 = loaded first; separators have none. */
   priority: number | null;
+  /** The mod's version, from its Mod.toml. */
   version: string | null;
   /** The mod's folder is gone. */
   missing: boolean;
@@ -53,8 +62,22 @@ export interface GameView {
   entries: Entry[];
 }
 
-/** The activity bar's views. */
-export type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
+/** How serious a notification is: its icon, how long it stays, and its buttons. */
+export type Severity = 'info' | 'warning' | 'error';
+
+/** A notification: a notice from the core (workspace/placement.rs) or one of the interface's own. */
+export interface Notice {
+  /** Stable id: the core's notices are remembered by it in Settings.toml when dismissed ("Don't Show Again"). */
+  id: string;
+  /** What happened, or what's wrong. */
+  message: string;
+  /** What to do (shown after the message). */
+  suggestion: string;
+  /** Missing means a warning, as the core's notices are. Only warnings offer "Don't Show Again". */
+  severity?: Severity;
+}
+
+// --- The interface's own
 
 /** An editor tab. */
 export interface Tab {
@@ -62,8 +85,6 @@ export interface Tab {
   label: string;
   /** A codicon name shown before the label. */
   icon?: string;
-  /** A preview tab (italic) is replaced by the next one opened. */
-  preview?: boolean;
 }
 
 /** One step of the path above the editor; the last one is what the editor shows. */
@@ -71,18 +92,6 @@ export interface Crumb {
   label: string;
   /** A codicon name shown before the label. */
   icon?: string;
-}
-
-/** A notice from the core (workspace/placement.rs): what's wrong, and what to do. */
-export interface Notice {
-  /** Stable id, remembered in Settings.toml when dismissed. */
-  id: string;
-  message: string;
-  suggestion: string;
-  /** An error from a command: shown with an error icon and no "Don't Show Again". */
-  error?: boolean;
-  /** Just information (an info icon; it goes after 10 s). */
-  info?: boolean;
 }
 
 /** A choice in the quick pick. */
@@ -93,4 +102,42 @@ export interface PickItem {
   description?: string;
   /** Shown but not choosable. */
   disabled?: boolean;
+}
+
+/** What the quick input is asked for: a pick from a list (`items`) or a typed value (without them). */
+export interface QuickRequest {
+  /** A title bar above the box (VS Code shows one for input boxes with a title). */
+  title?: string;
+  placeholder: string;
+  /** A list to pick from; without one the box takes a typed value. */
+  items?: PickItem[];
+  /** The text the box starts with (selected). */
+  value?: string;
+  /** For a typed value: a message when it can't be used, else null. */
+  validate?: (value: string) => string | null;
+  /** An item was picked. */
+  onpick?: (item: PickItem) => void;
+  /** A value was entered (trimmed). */
+  onsubmit?: (value: string) => void;
+}
+
+/** One entry of a menu: an action, or a separator line. */
+export type MenuEntry =
+  | {
+      label: string;
+      /** The shortcut shown on the right. */
+      keybinding?: string;
+      disabled?: boolean;
+      /** A tick in the check column (VS Code's toggles); undefined for items that aren't toggles. */
+      checked?: boolean;
+      run: () => void;
+    }
+  | 'separator';
+
+/** A menu of the menu bar. */
+export interface MenuBarMenu {
+  label: string;
+  /** The index of its access letter in the label (underlined with Alt; Alt+letter opens it); default 0. */
+  mnemonic?: number;
+  entries: MenuEntry[];
 }

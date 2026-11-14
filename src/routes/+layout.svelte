@@ -1,4 +1,8 @@
 <script lang="ts">
+  /*
+   * Around every page (there is one, +page.svelte): the codicon font and Stroma's look (app.css), and uncaught errors
+   * sent to the log.
+   */
   import '@vscode/codicons/dist/codicon.css';
   import '../app.css';
   import { logUncaughtErrors } from '$lib/log';

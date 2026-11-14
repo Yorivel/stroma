@@ -5,41 +5,42 @@
    * pick) or typing a value (input box). Typing filters with VS Code's matcher (lib/filters.ts: as typed, the label's
    * start, word initials, or anywhere), best matches first, the matched letters bold and blue. Up / Down (wrapping),
    * PageUp / PageDown and Ctrl+Home / End move; Enter chooses; Escape or a click outside closes. The pointer only
-   * highlights a row; it doesn't move the active one.
+   * highlights a row; it doesn't move the active one. It shows while `request` is set, and sets it back to null when it
+   * closes.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick } from 'svelte';
+  import { reveal } from '$lib/dom';
   import { matchesFuzzy, type Match } from '$lib/filters';
-  import type { PickItem } from '$lib/types';
+  import { pieces } from '$lib/find';
+  import { navigate } from '$lib/keys';
+  import type { PickItem, QuickRequest } from '$lib/types';
 
-  let {
-    open = $bindable(false),
-    placeholder = '',
-    title = '',
-    items = null,
-    value = $bindable(''),
-    validate,
-    onpick,
-    onsubmit,
-  }: {
-    open?: boolean;
-    placeholder?: string;
-    title?: string;
-    /** A list to pick from; null for an input box. */
-    items?: PickItem[] | null;
-    value?: string;
-    /** For an input box: a message when the value can't be used, else null. */
-    validate?: (value: string) => string | null;
-    onpick?: (item: PickItem) => void;
-    onsubmit?: (value: string) => void;
-  } = $props();
+  let { request = $bindable() }: { request: QuickRequest | null } = $props();
+
+  /** Rows shown at once (quickInputList.ts: 20 of 22 px). */
+  const VISIBLE = 20;
 
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLDivElement>();
-  let active = $state(0);
+  let value = $state('');
+  /** The active row as last moved to; `active` keeps it within the matches. */
+  let wanted = $state(0);
+
+  // A new request: its starting text (selected), the first row active.
+  $effect(() => {
+    if (!request) return;
+    value = request.value ?? '';
+    wanted = 0;
+    tick().then(() => {
+      input?.focus();
+      input?.select();
+    });
+  });
 
   /** The items that match, best first (an earlier match first, then the list's own order), with their ranges. */
   const matches = $derived.by(() => {
+    const items = request?.items;
     if (!items) return [];
     const q = value.trim();
     const out: { item: PickItem; hits: Match[]; order: number }[] = [];
@@ -50,84 +51,60 @@
     if (q) out.sort((a, b) => (a.hits[0]?.start ?? 0) - (b.hits[0]?.start ?? 0) || a.order - b.order);
     return out;
   });
-  const problem = $derived(!items && validate ? validate(value) : null);
-  /** Rows shown at once (quickInputList.ts: 20 of 22 px). */
-  const VISIBLE = 20;
+  const active = $derived(Math.min(wanted, Math.max(0, matches.length - 1)));
+  const problem = $derived(request && !request.items && request.validate ? request.validate(value) : null);
+  const rowId = (i: number) => `quick-input-row-${i}`;
 
-  $effect(() => {
-    if (open) {
-      active = 0;
-      tick().then(() => {
-        input?.focus();
-        input?.select();
-      });
-    }
-  });
-  $effect(() => {
-    void matches.length;
-    active = Math.min(active, Math.max(0, matches.length - 1));
-  });
+  function close() {
+    request = null;
+  }
 
-  async function moveTo(i: number) {
-    active = i;
-    await tick();
-    list?.querySelectorAll('.row')[active]?.scrollIntoView({ block: 'nearest' });
+  function moveTo(i: number) {
+    wanted = i;
+    reveal(list, `#${rowId(i)}`);
   }
 
   function choose(i: number) {
     const m = matches[i];
-    if (!m || m.item.disabled) return;
-    open = false;
+    if (!request || !m || m.item.disabled) return;
+    const { onpick } = request;
+    close();
     onpick?.(m.item);
+  }
+
+  function submit() {
+    if (!request || problem || !value.trim()) return;
+    const { onsubmit } = request;
+    close();
+    onsubmit?.(value.trim());
   }
 
   function keydown(e: KeyboardEvent) {
     const n = matches.length;
-    if (e.key === 'Escape') {
-      open = false;
-    } else if (e.key === 'ArrowDown' && n) {
-      moveTo((active + 1) % n);
-    } else if (e.key === 'ArrowUp' && n) {
-      moveTo((active - 1 + n) % n);
-    } else if (e.key === 'PageDown' && n) {
-      moveTo(Math.min(n - 1, active + VISIBLE - 1));
-    } else if (e.key === 'PageUp' && n) {
-      moveTo(Math.max(0, active - VISIBLE + 1));
-    } else if (e.ctrlKey && e.key === 'End' && n) {
-      moveTo(n - 1);
-    } else if (e.ctrlKey && e.key === 'Home' && n) {
-      moveTo(0);
-    } else if (e.key === 'Enter') {
-      if (items) choose(active);
-      else if (!problem && value.trim()) {
-        open = false;
-        onsubmit?.(value.trim());
-      }
+    // (Up / Down only: Home / End move the caret in the field; Ctrl+Home / End below move in the list.)
+    const step = navigate(e.key, active, n, { orientation: 'vertical', homeEnd: false });
+    if (e.key === 'Escape') close();
+    else if (step !== null) moveTo(step);
+    else if (e.key === 'PageDown' && n) moveTo(Math.min(n - 1, active + VISIBLE - 1));
+    else if (e.key === 'PageUp' && n) moveTo(Math.max(0, active - VISIBLE + 1));
+    else if (e.ctrlKey && e.key === 'End' && n) moveTo(n - 1);
+    else if (e.ctrlKey && e.key === 'Home' && n) moveTo(0);
+    else if (e.key === 'Enter') {
+      if (request?.items) choose(active);
+      else submit();
     } else return;
     e.preventDefault();
   }
-
-  /** A label in pieces, the matched ones marked. */
-  function pieces(label: string, hits: Match[]): { text: string; match: boolean }[] {
-    const out: { text: string; match: boolean }[] = [];
-    let at = 0;
-    for (const h of hits) {
-      if (h.start > at) out.push({ text: label.slice(at, h.start), match: false });
-      out.push({ text: label.slice(h.start, h.end), match: true });
-      at = h.end;
-    }
-    if (at < label.length) out.push({ text: label.slice(at), match: false });
-    return out;
-  }
 </script>
 
-{#if open}
+{#if request}
+  {@const { title, placeholder, items } = request}
   <!-- A click outside closes it, as in VS Code (it closes when it loses focus). -->
-  <div class="backdrop" role="presentation" onpointerdown={() => (open = false)}></div>
+  <div class="backdrop" role="presentation" onpointerdown={close}></div>
   <div class="quick-input-widget glass" role="dialog" aria-label={title || placeholder}>
     {#if title}<div class="quick-input-titlebar"><div class="quick-input-title">{title}</div></div>{/if}
     <div class="quick-input-header">
-      <div class="quick-input-box" class:invalid={problem}>
+      <div class="quick-input-box monaco-inputbox" class:invalid={problem}>
         <input
           bind:this={input}
           bind:value
@@ -138,6 +115,7 @@
           role="combobox"
           aria-expanded={!!items}
           aria-controls="quick-input-list"
+          aria-activedescendant={items && matches.length ? rowId(active) : undefined}
         />
       </div>
       {#if problem}<div class="quick-input-message">{problem}</div>{/if}
@@ -145,7 +123,10 @@
     {#if items && matches.length}
       <div class="quick-input-list" id="quick-input-list" role="listbox" bind:this={list} use:scrollbar>
         {#each matches as { item, hits }, i (item.id)}
+          <!-- (The field keeps the focus and its keys move the active row, as VS Code's combobox does.) -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
+            id={rowId(i)}
             class="row"
             class:focused={i === active}
             class:disabled={item.disabled}
@@ -154,13 +135,12 @@
             aria-selected={i === active}
             aria-disabled={item.disabled}
             onclick={() => choose(i)}
-            onkeydown={() => {}}
           >
             <span class="label">
               {#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight">{piece.text}</span
                   >{:else}{piece.text}{/if}{/each}</span
             >
-            {#if item.description}<span class="label-description">{item.description}</span>{/if}
+            {#if item.description}<span class="label-description description">{item.description}</span>{/if}
           </div>
         {/each}
       </div>
@@ -203,37 +183,13 @@
   .quick-input-header {
     padding: 6px 6px 4px;
   }
-  /* The input (inputBox.css with Modern UI's 4 px corners). */
+  /* The input (app.css .monaco-inputbox). */
   .quick-input-box {
-    display: flex;
-    background: var(--input-bg);
     border: 1px solid transparent; /* (input.border: none in Dark+, but it takes its pixel: 26 px tall, as captured) */
-    border-radius: var(--radius-s);
-  }
-  .quick-input-box:focus-within {
-    outline: 1px solid var(--focus);
-    outline-offset: -1px;
-  }
-  .quick-input-box.invalid {
-    outline: 1px solid var(--validation-error-border);
-    outline-offset: -1px;
   }
   .quick-input-box input {
-    flex: 1;
-    min-width: 0;
     padding: 4px 6px;
-    background: none;
-    border: 0;
-    outline: none;
-    color: var(--fg);
     line-height: 17px;
-    user-select: text;
-  }
-  .quick-input-box input::placeholder {
-    color: var(--input-placeholder);
-  }
-  .quick-input-box input::selection {
-    background: var(--input-selection);
   }
   .quick-input-message {
     margin: -1px 0 -2px;
@@ -278,10 +234,7 @@
     font-weight: bold;
     color: var(--list-highlight);
   }
-  .label-description {
-    margin-left: 0.5em;
-    font-size: 0.9em;
-    opacity: 0.7;
+  .description {
     overflow: hidden;
     text-overflow: ellipsis;
   }

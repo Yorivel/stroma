@@ -33,7 +33,10 @@ const MARGIN = 4;
 let container: HTMLDivElement | null = null;
 let box: HTMLDivElement;
 let pointer: HTMLDivElement;
+/** The element whose tooltip shows. */
 let owner: HTMLElement | null = null;
+/** The element whose tooltip is about to show (its delay is running). */
+let pending: HTMLElement | null = null;
 let timer = 0;
 let hiddenAt = -Infinity;
 
@@ -43,7 +46,7 @@ function element(): HTMLDivElement {
     container.className = 'workbench-hover-container';
     container.hidden = true;
     box = document.createElement('div');
-    box.className = 'workbench-hover compact glass';
+    box.className = 'workbench-hover glass';
     box.setAttribute('role', 'tooltip');
     pointer = document.createElement('div');
     pointer.className = 'workbench-hover-pointer';
@@ -54,6 +57,7 @@ function element(): HTMLDivElement {
 }
 
 function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
+  if (!target.isConnected) return; // (gone while its delay ran)
   const el = element();
   const placement = options.placement ?? 'bottom';
   const withPointer = options.pointer ?? true;
@@ -89,6 +93,7 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
 
 function hide() {
   clearTimeout(timer);
+  pending = null;
   if (container && !container.hidden) {
     container.hidden = true;
     hiddenAt = performance.now();
@@ -106,7 +111,14 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
   const enter = () => {
     clearTimeout(timer);
     const warm = performance.now() - hiddenAt < WARM_FOR;
-    timer = window.setTimeout(() => show(node, options, warm), warm ? 0 : SHOW_DELAY);
+    pending = node;
+    timer = window.setTimeout(
+      () => {
+        pending = null;
+        show(node, options, warm);
+      },
+      warm ? 0 : SHOW_DELAY,
+    );
   };
   node.addEventListener('pointerenter', enter);
   node.addEventListener('pointerleave', hide);
@@ -121,7 +133,7 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
       node.removeEventListener('pointerenter', enter);
       node.removeEventListener('pointerleave', hide);
       node.removeEventListener('pointerdown', hide);
-      if (owner === node) hide();
+      if (owner === node || pending === node) hide();
     },
   };
 };

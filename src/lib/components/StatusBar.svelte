@@ -7,7 +7,7 @@
    * "$(icon) text"; the bar's colour changes over 0.15 s (purple until a game is set up, VS Code's "no folder open").
    * Its hovers show above, compact and without a pointer (statusbarPart.ts).
    */
-  import { hover } from '$lib/hover';
+  import { hover, type HoverOptions } from '$lib/hover';
 
   let {
     profile,
@@ -17,45 +17,46 @@
     conflicts = 0,
     updates = 0,
   }: {
+    /** The active profile's name. */
     profile: string;
+    /** The game and its build, as the right side shows it. */
     game: string;
+    /** How many mods are on, of `total`. */
     enabled: number;
     total: number;
+    /** Mods overwriting others' files (filled in with conflict detection, milestone M4). */
     conflicts?: number;
+    /** Mods with updates (filled in with Nexus Mods, milestone M5). */
     updates?: number;
   } = $props();
+
+  /** A status bar item's hover: above it, without a pointer (statusbarPart.ts). */
+  const tip = (text: string): HoverOptions => ({ text, placement: 'top', pointer: false });
 </script>
 
 <footer class="status">
-  <button class="item first" aria-label="Game: {game}" use:hover={{ text: game, placement: 'top', pointer: false }}>
+  <button class="item first" aria-label="Game: {game}" use:hover={tip(game)}>
     <span class="codicon codicon-game"></span>
   </button>
-  <button class="item" use:hover={{ text: `Profile: ${profile}`, placement: 'top', pointer: false }}>
+  <button class="item" use:hover={tip(`Profile: ${profile}`)}>
     <span class="codicon codicon-layers"></span>
     {profile}
   </button>
-  <button
-    class="item"
-    use:hover={{ text: `Conflicts: ${conflicts} mods overwrite files of others`, placement: 'top', pointer: false }}
-  >
+  <button class="item" use:hover={tip(`Conflicts: ${conflicts} mods overwrite files of others`)}>
     <span class="codicon codicon-warning"></span>
     {conflicts}
   </button>
-  <button class="item" use:hover={{ text: `Updates: ${updates} available`, placement: 'top', pointer: false }}>
+  <button class="item" use:hover={tip(`Updates: ${updates} available`)}>
     <span class="codicon codicon-arrow-up"></span>
     {updates}
   </button>
   <span class="spacer"></span>
-  <button class="item" use:hover={{ text: `${enabled} of ${total} mods enabled`, placement: 'top', pointer: false }}>
+  <button class="item" use:hover={tip(`${enabled} of ${total} mods enabled`)}>
     <span class="codicon codicon-check-all"></span>
     {enabled}/{total}
   </button>
-  <button class="item" use:hover={{ text: 'Game version', placement: 'top', pointer: false }}>{game}</button>
-  <button
-    class="item last"
-    aria-label="Notifications"
-    use:hover={{ text: 'No New Notifications', placement: 'top', pointer: false }}
-  >
+  <button class="item" use:hover={tip('Game version')}>{game}</button>
+  <button class="item last" aria-label="Notifications" use:hover={tip('No New Notifications')}>
     <span class="codicon codicon-bell"></span>
   </button>
 </footer>

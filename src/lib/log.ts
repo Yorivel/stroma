@@ -9,6 +9,7 @@ import * as plugin from '@tauri-apps/plugin-log';
 
 const tag = (message: string) => `[ui] ${message}`;
 
+/** The interface's log: `log.info('profile switched')`. Each level goes to the shared log, tagged `[ui]`. */
 export const log = {
   debug: (message: string) => void plugin.debug(tag(message)),
   info: (message: string) => void plugin.info(tag(message)),

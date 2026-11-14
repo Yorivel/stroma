@@ -1,7 +1,9 @@
 /**
  * Text search for the find box (VS Code's Ctrl+F): builds a matcher from the query and its options, finds the
- * matches in a text, and splits a text into plain and matched pieces for highlighting. No UI here.
+ * matches in a text, and splits a text into plain and matched pieces for highlighting (also the quick input's). No UI
+ * here.
  */
+import type { Match } from './filters';
 
 /** The find box's toggles. */
 export interface FindOptions {
@@ -30,12 +32,12 @@ export function matcher(query: string, options: FindOptions): Matcher {
   }
 }
 
-/** Where the regular expression matches in the text, as [start, end) pairs. Empty matches are skipped. */
-export function ranges(text: string, regex: RegExp): [number, number][] {
-  const out: [number, number][] = [];
+/** Where the regular expression matches in the text, in order. Empty matches are skipped. */
+export function ranges(text: string, regex: RegExp): Match[] {
+  const out: Match[] = [];
   regex.lastIndex = 0;
   for (const m of text.matchAll(regex)) {
-    if (m[0].length > 0 && m.index !== undefined) out.push([m.index, m.index + m[0].length]);
+    if (m[0].length > 0) out.push({ start: m.index, end: m.index + m[0].length });
   }
   return out;
 }
@@ -46,11 +48,11 @@ export interface Piece {
   match: boolean;
 }
 
-/** Splits the text at the matched ranges, in order. */
-export function pieces(text: string, matched: [number, number][]): Piece[] {
+/** Splits the text at the matched ranges (in order, not overlapping). */
+export function pieces(text: string, matched: Match[]): Piece[] {
   const out: Piece[] = [];
   let at = 0;
-  for (const [start, end] of matched) {
+  for (const { start, end } of matched) {
     if (start > at) out.push({ text: text.slice(at, start), match: false });
     out.push({ text: text.slice(start, end), match: true });
     at = end;

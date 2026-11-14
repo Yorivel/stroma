@@ -7,29 +7,38 @@
    * its toolbar. Toasts hide by themselves after 10 / 12 / 15 s (info / warning / error), not while the pointer is on
    * one, one has focus, or the window is in the background. Escape closes the focused one.
    * They carry the workspace's placement notices (core: workspace/placement.rs), whose "Don't Show Again" is
-   * remembered in Settings.toml, and errors from core commands.
+   * remembered in Settings.toml, errors from core commands, and the interface's own messages.
    */
   import { invoke } from '@tauri-apps/api/core';
   import { cubicOut } from 'svelte/easing';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { log } from '$lib/log';
-  import type { Notice } from '$lib/types';
+  import type { Notice, Severity } from '$lib/types';
 
   let { notices = $bindable() }: { notices: Notice[] } = $props();
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** At most this many toasts show at once (notificationsToasts.ts). */
   const MAX_VISIBLE = 3;
   /** How long a toast stays, by severity (notificationsToasts.ts PURGE_TIMEOUT). */
-  const STAY_MS = { info: 10000, warning: 12000, error: 15000 };
+  const STAY_MS: Record<Severity, number> = { info: 10000, warning: 12000, error: 15000 };
+  /** Each severity's icon (notificationsViewer.ts). */
+  const ICONS: Record<Severity, string> = { info: 'codicon-info', warning: 'codicon-warning', error: 'codicon-error' };
+  /** The slide-in's length (notificationsToasts.css). */
+  const SLIDE_MS = 300;
+  /** How often the toasts' clocks advance. */
+  const TICK_MS = 250;
 
+  const severity = (n: Notice): Severity => n.severity ?? 'warning';
   const shown = $derived(notices.slice(-MAX_VISIBLE).reverse());
   let faded = $state<Record<string, boolean>>({});
   let held = $state<Record<string, boolean>>({});
+  /** The time each shown toast has left (ms), counted down while nothing holds it. */
+  const left = new Map<string, number>();
 
   /** VS Code's toast motion: up from its own height below, fading in. */
-  function slide(_node: Element) {
+  function toastIn(_node: Element) {
     return {
-      duration: reducedMotion ? 0 : 300,
+      duration: prefersReducedMotion.current ? 0 : SLIDE_MS,
       easing: cubicOut,
       css: (t: number) => `transform: translateY(${(1 - t) * 100}%); opacity: ${t}`,
     };
@@ -37,6 +46,9 @@
 
   function close(id: string) {
     notices = notices.filter((n) => n.id !== id);
+    left.delete(id);
+    delete held[id];
+    delete faded[id];
   }
 
   async function dontShowAgain(id: string) {
@@ -48,31 +60,34 @@
     }
   }
 
-  // Hiding by themselves: each toast's clock runs only while nothing holds it.
+  // Hiding by themselves: one clock for all toasts, each counting down only while nothing holds it (a new toast
+  // doesn't restart the others').
   $effect(() => {
-    const timers = shown.map((n) => {
-      const stay = STAY_MS[n.error ? 'error' : n.info ? 'info' : 'warning'];
-      let left = stay;
-      let last = performance.now();
-      return window.setInterval(() => {
-        const now = performance.now();
-        if (!held[n.id] && document.hasFocus()) left -= now - last;
-        last = now;
-        if (left <= 0) close(n.id);
-      }, 250);
-    });
-    return () => timers.forEach(clearInterval);
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const passed = now - last;
+      last = now;
+      if (!document.hasFocus()) return;
+      for (const n of shown) {
+        if (held[n.id]) continue;
+        const remaining = (left.get(n.id) ?? STAY_MS[severity(n)]) - passed;
+        if (remaining <= 0) close(n.id);
+        else left.set(n.id, remaining);
+      }
+    }, TICK_MS);
+    return () => clearInterval(timer);
   });
 </script>
 
+<!-- (The live region announces each new toast once; the toasts themselves have no role of their own.) -->
 <div class="notifications-toasts" aria-live="polite">
   {#each shown as n (n.id)}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="notification-toast"
       class:glass={faded[n.id]}
-      role="status"
-      transition:slide
+      transition:toastIn
       onintroend={() => (faded[n.id] = true)}
       onpointerenter={() => (held[n.id] = true)}
       onpointerleave={() => (held[n.id] = false)}
@@ -82,17 +97,19 @@
     >
       <div class="notification-list-item">
         <div class="main-row">
-          <span class="icon codicon {n.error ? 'codicon-error' : n.info ? 'codicon-info' : 'codicon-warning'}"></span>
+          <span class="icon codicon {ICONS[severity(n)]}"></span>
           <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
           <div class="toolbar">
-            <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
+            <button class="icon-button" aria-label="Close" onclick={() => close(n.id)}>
+              <span class="codicon codicon-close"></span>
+            </button>
           </div>
         </div>
         <div class="details-row">
           <span class="source">Source: Stroma</span>
           <div class="buttons">
             <button class="monaco-button primary" onclick={() => close(n.id)}>OK</button>
-            {#if !n.error && !n.info}
+            {#if severity(n) === 'warning'}
               <button class="monaco-button secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
             {/if}
           </div>
@@ -162,17 +179,8 @@
     display: flex;
     margin-left: 4px;
   }
-  .toolbar button {
-    width: 22px;
-    height: 22px;
+  .toolbar .icon-button {
     margin-right: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-m);
-  }
-  .toolbar button:hover {
-    background: var(--toolbar-hover);
   }
   .details-row {
     display: flex;

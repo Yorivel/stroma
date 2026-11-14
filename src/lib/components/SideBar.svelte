@@ -1,4 +1,9 @@
 <script lang="ts">
+  /*
+   * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
+   * title and buttons, and the view's sections (SideSection.svelte). Profiles lists the game's profiles: click one to
+   * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions.
+   */
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
   import type { Profile } from '$lib/types';
@@ -15,9 +20,12 @@
     onaddgame,
     onrefresh,
   }: {
+    /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
     activeProfile: string;
+    /** Its width in px (the sash beside it sets it). */
     width: number;
+    /** A profile was clicked: make it active and show its mod list. */
     onswitch: (profile: string) => void;
     onnewprofile: () => void;
     onrenameprofile: (profile: string) => void;
@@ -31,10 +39,10 @@
   <div class="title">
     <h2>Mods</h2>
     <div class="title-actions">
-      <button aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
+      <button class="icon-button" aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
         <span class="codicon codicon-add"></span>
       </button>
-      <button aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
+      <button class="icon-button" aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
         <span class="codicon codicon-refresh"></span>
       </button>
     </div>
@@ -44,6 +52,7 @@
     <SideSection title="Profiles">
       {#snippet actions()}
         <button
+          class="icon-button small"
           aria-label="New profile"
           use:hover={{ text: 'New Profile (a copy of the current one)' }}
           onclick={onnewprofile}
@@ -51,20 +60,21 @@
           <span class="codicon codicon-add"></span>
         </button>
       {/snippet}
-      <div class="list" role="listbox" aria-label="Profiles">
+      <div class="list" role="list" aria-label="Profiles">
         {#each profiles as p (p.name)}
           <!-- A row with inline buttons on hover, as VS Code's trees have. -->
           <div
             class="row"
             class:selected={p.name === activeProfile}
-            role="option"
-            aria-selected={p.name === activeProfile}
+            role="listitem"
+            aria-current={p.name === activeProfile ? 'true' : undefined}
           >
             <button class="pick" onclick={() => onswitch(p.name)}>
               <span class="name">{p.name}</span>
             </button>
             <span class="inline">
               <button
+                class="icon-button small"
                 aria-label="Rename {p.name}"
                 use:hover={{ text: 'Rename...' }}
                 onclick={() => onrenameprofile(p.name)}
@@ -72,6 +82,7 @@
                 <span class="codicon codicon-edit"></span>
               </button>
               <button
+                class="icon-button small"
                 aria-label="Delete {p.name}"
                 use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
                 disabled={profiles.length <= 1}
@@ -129,23 +140,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* (its buttons, and the rows' inline ones: app.css's .icon-button with the side bar's 4 px corners) */
   .title-actions {
     display: flex;
     gap: 4px;
     padding-left: 4px;
-  }
-  .title-actions button {
-    width: 22px;
-    height: 22px;
-    padding: 3px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-s);
+    --icon-button-radius: var(--radius-s);
     color: var(--fg-icon);
-  }
-  .title-actions button:hover {
-    background: var(--toolbar-hover);
   }
   .panes {
     flex: 1;
@@ -192,26 +193,12 @@
     display: none;
     gap: 4px;
     margin-right: 4px;
+    --icon-button-radius: var(--radius-s);
+    color: var(--fg-icon);
   }
   .row:hover .inline,
   .row:focus-within .inline {
     display: flex;
-  }
-  .inline button {
-    width: 20px;
-    height: 20px;
-    padding: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-s);
-    color: var(--fg-icon);
-  }
-  .inline button:hover:enabled {
-    background: var(--toolbar-hover);
-  }
-  .inline button:disabled {
-    color: var(--fg-disabled);
   }
   .count {
     color: var(--fg-deemphasized);

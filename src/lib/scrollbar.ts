@@ -9,6 +9,7 @@
  * on the track moves the slider there. The element's parent holds the bars, so it must be positioned (relative).
  */
 import type { Action } from 'svelte/action';
+import { trackPointer } from './pointer';
 
 /** How long the scrollbar stays after the pointer leaves (scrollableElement.ts HIDE_TIMEOUT). */
 const HIDE_AFTER = 500;
@@ -25,6 +26,7 @@ export interface ScrollbarOptions {
   top?: boolean;
 }
 
+/** Gives the element VS Code's overlay scrollbar; see the module comment. */
 export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (node, options = {}) => {
   const horizontal = options.horizontal ?? false;
   const size = options.size ?? 8;
@@ -102,6 +104,7 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
     if (horizontal) node.scrollLeft = ratio * (full - view);
     else node.scrollTop = ratio * (full - view);
   }
+  let stopDrag: (() => void) | null = null;
   bar.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -112,17 +115,19 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
     if (!onSlider) scrollTo(client, grabAt);
     dragging = true;
     slider.classList.add('active');
-    bar.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => scrollTo(horizontal ? ev.clientX : ev.clientY, grabAt);
-    const up = () => {
-      dragging = false;
-      slider.classList.remove('active');
-      bar.removeEventListener('pointermove', move);
-      hideLater();
-    };
-    bar.addEventListener('pointermove', move);
-    bar.addEventListener('pointerup', up, { once: true });
-    bar.addEventListener('pointercancel', up, { once: true });
+    stopDrag = trackPointer(
+      e,
+      {
+        move: (ev) => scrollTo(horizontal ? ev.clientX : ev.clientY, grabAt),
+        end: () => {
+          stopDrag = null;
+          dragging = false;
+          slider.classList.remove('active');
+          hideLater();
+        },
+      },
+      bar,
+    );
   });
   bar.addEventListener('pointerenter', () => (hovering = true));
   bar.addEventListener('pointerleave', onLeave);
@@ -138,6 +143,7 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
 
   return {
     destroy() {
+      stopDrag?.();
       clearTimeout(hideTimer);
       resize.disconnect();
       content.disconnect();

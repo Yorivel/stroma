@@ -2,8 +2,8 @@
   /*
    * The mod list of a game's active profile, as a VS Code tree (base/browser/ui/list/listWidget.ts, listView.ts,
    * tree/abstractTree.ts, workbench/browser/actions/listCommands.ts, list.css, tree.css, dnd.css): separators are
-   * collapsible rows with their mods under them. Changes go to the core through `ontoggle` / `onmove`; the list shows
-   * what the core answers, so it always matches what is saved.
+   * collapsible rows with their mods under them (lib/tree.ts builds the rows). Changes go to the core through
+   * `ontoggle` / `onmove`; the list shows what the core answers, so it always matches what is saved.
    *
    * Focus and selection are VS Code's: the list itself holds the keyboard focus; one row is focused (outlined while the
    * list has focus) and any number are selected (blue while the list has focus, grey otherwise). Click selects; Ctrl+
@@ -12,13 +12,20 @@
    * separator, Ctrl+A selects all, Escape clears; typing jumps to the next row starting with the letters typed.
    *
    * Dragging (press and move more than 4 px): a 1 px line shows where it lands, by which quarter of the row the
-   * pointer is over (listView.ts getTargetSector); over a separator's middle the separator lights up and the mod goes
-   * to the top of its group. Escape cancels.
+   * pointer is over (lib/tree.ts dropTarget); over a separator's middle the separator lights up and the mod goes to
+   * the top of its group. Escape cancels.
+   *
+   * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
+  import { reveal } from '$lib/dom';
   import { matcher, pieces, ranges, type FindOptions, type Matcher } from '$lib/find';
+  import type { Match } from '$lib/filters';
+  import { navigate } from '$lib/keys';
+  import { trackPointer } from '$lib/pointer';
+  import { buildRows, dropTarget, groupOf, keyOf, movesAnything, type DropTarget, type Row } from '$lib/tree';
   import type { Entry } from '$lib/types';
 
   let {
@@ -32,8 +39,16 @@
     onmove: (from: number, to: number) => void;
   } = $props();
 
-  /** A row's key: separators and mods may share a name. */
-  const keyOf = (e: Entry) => (e.isSeparator ? 's:' : 'm:') + e.name;
+  /** A row's height (list.css), for paging. */
+  const ROW_HEIGHT = 22;
+  /** Letters typed within this long make one prefix to jump to (TypeNavigationController). */
+  const TYPE_AHEAD_MS = 1000;
+  /** How far the pointer moves before a press becomes a drag (listView.ts). */
+  const DRAG_THRESHOLD = 4;
+  /** Each tree level's indent (tree.ts: workbench.tree.indent 8). */
+  const INDENT = 8;
+  /** Where the drag image sits from the pointer. */
+  const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
 
   let collapsed = $state<Record<string, boolean>>({});
   let focused = $state<string | null>(null);
@@ -42,8 +57,10 @@
   /** The list is scrolled down: VS Code's shadow shows under the breadcrumbs. */
   let scrolled = $state(false);
   let tree = $state<HTMLDivElement>();
+  let areaWidth = $state(0);
+  let viewHeight = $state(0);
 
-  // --- Find (Ctrl+F)
+  // --- Find
   let findOpen = $state(false);
   let query = $state('');
   let options = $state<FindOptions>({ matchCase: false, wholeWord: false, regex: false });
@@ -55,7 +72,7 @@
   const search: Matcher = $derived(findOpen ? matcher(query, options) : { kind: 'empty' });
   /** Matching mods (by name, in list order) and where their names match. */
   const hits = $derived.by(() => {
-    const out = new Map<string, [number, number][]>();
+    const out = new Map<string, Match[]>();
     if (search.kind !== 'ok') return out;
     for (const e of entries) {
       if (e.isSeparator) continue;
@@ -77,23 +94,13 @@
     });
   });
 
-  /** The separator a mod sits under, if any. */
-  function groupOf(name: string): string | null {
-    let group: string | null = null;
-    for (const e of entries) {
-      if (e.isSeparator) group = e.name;
-      else if (e.name === name) return group;
-    }
-    return null;
-  }
-
   /** Makes match `index` current (wrapping around), selects its mod and scrolls it into view. */
   async function go(index: number) {
     const n = hitNames.length;
     if (n === 0) return;
     current = ((index % n) + n) % n;
     const name = hitNames[current];
-    const group = groupOf(name);
+    const group = groupOf(entries, name);
     if (group && collapsed[group]) collapsed[group] = false;
     await tick();
     setFocus('m:' + name, true);
@@ -111,59 +118,22 @@
     tree?.focus(); // (back to the list, as VS Code returns the focus to the editor)
   }
 
-  function windowKeydown(e: KeyboardEvent) {
-    if (drag && e.key === 'Escape') {
-      endDrag(false);
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
-      const target = e.target as HTMLElement;
-      if (target.closest('input, textarea, .quick-input') && !target.closest('.find-widget')) return;
-      e.preventDefault();
-      openFind();
-    }
-  }
-
   // --- Rows
-  const filtering = $derived(onlyMatches && search.kind === 'ok');
+  const rows = $derived(buildRows(entries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null));
 
-  interface Row {
-    entry: Entry;
-    key: string;
-    /** Its position in `entries`. */
-    index: number;
-    /** 0 for separators and mods above the first one, 1 for mods in a group. */
-    depth: number;
-    groupSize: number;
-    hidden: boolean;
-  }
-
-  /** Rows to show: separators carry their group's (visible) size; collapsed groups and, while filtering, mods that
-   *  don't match are left out, and so are groups left empty by the filter. */
-  const rows = $derived.by(() => {
-    const out: Row[] = [];
-    let group: Row | null = null;
-    entries.forEach((entry, index) => {
-      if (entry.isSeparator) {
-        group = { entry, key: keyOf(entry), index, depth: 0, groupSize: 0, hidden: false };
-        out.push(group);
-        return;
-      }
-      const shown = !filtering || hits.has(entry.name);
-      if (group && shown) group.groupSize++;
-      out.push({
-        entry,
-        key: keyOf(entry),
-        index,
-        depth: group ? 1 : 0,
-        groupSize: 0,
-        hidden: !shown || (group !== null && collapsed[group.entry.name]),
-      });
+  // Focus, selection and the anchor forget rows that are gone (the screen reader's active row must exist).
+  $effect(() => {
+    const keys = new Set(rows.map((r) => r.key));
+    untrack(() => {
+      if (focused && !keys.has(focused)) focused = null;
+      if (anchor && !keys.has(anchor)) anchor = null;
+      if ([...selection].some((k) => !keys.has(k))) selection = new Set([...selection].filter((k) => keys.has(k)));
     });
-    return out.filter((r) => !r.hidden && !(r.entry.isSeparator && filtering && r.groupSize === 0));
   });
 
   /** Focuses a row, scrolling it into view: `select` makes it the only selected row (and the anchor), `extend` selects
    *  from the anchor to it. */
-  async function setFocus(key: string, select: boolean, extend = false) {
+  function setFocus(key: string, select: boolean, extend = false) {
     focused = key;
     if (extend && anchor) {
       const a = rows.findIndex((r) => r.key === anchor);
@@ -174,8 +144,7 @@
       selection = new Set([key]);
       anchor = key;
     }
-    await tick();
-    tree?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+    reveal(tree, `[data-key="${CSS.escape(key)}"]`);
   }
 
   function toggleEntry(entry: Entry) {
@@ -210,26 +179,36 @@
   let typed = '';
   let typedAt = 0;
 
+  function typeAhead(letter: string, at: number) {
+    const now = performance.now();
+    typed = now - typedAt < TYPE_AHEAD_MS ? typed + letter.toLowerCase() : letter.toLowerCase();
+    typedAt = now;
+    const n = rows.length;
+    for (let k = 0; k < n; k++) {
+      const r = rows[(Math.max(at, 0) + (typed.length === 1 ? 1 : 0) + k) % n];
+      if (r.entry.name.toLowerCase().startsWith(typed)) return setFocus(r.key, true);
+    }
+  }
+
   /** Keys while the list has focus (listCommands.ts). */
   function treeKeydown(e: KeyboardEvent) {
     if (e.target !== tree) return;
     const at = rows.findIndex((r) => r.key === focused);
     const row = rows[at];
-    const page = Math.max(1, Math.floor((tree?.parentElement?.clientHeight ?? 220) / 22) - 1);
+    const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
     const move = (to: number) => {
       const r = rows[Math.max(0, Math.min(rows.length - 1, to))];
       if (r) setFocus(r.key, !e.shiftKey, e.shiftKey);
     };
-    if (e.key === 'ArrowDown') move(at < 0 ? 0 : at + 1);
-    else if (e.key === 'ArrowUp') move(at < 0 ? 0 : at - 1);
+    const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
+    if (step !== null) move(step);
     else if (e.key === 'PageDown') move(at + page);
     else if (e.key === 'PageUp') move(at - page);
-    else if (e.key === 'Home') move(0);
-    else if (e.key === 'End') move(rows.length - 1);
     else if (e.key === 'ArrowLeft' && row) {
       if (row.entry.isSeparator && !collapsed[row.entry.name]) fold(row.entry, false);
       else if (row.depth > 0) {
-        for (let i = at - 1; i >= 0; i--) if (rows[i].entry.isSeparator) return void setFocus(rows[i].key, true);
+        const parent = rows.slice(0, at).findLast((r) => r.entry.isSeparator);
+        if (parent) setFocus(parent.key, true);
       }
     } else if (e.key === 'ArrowRight' && row) {
       if (row.entry.isSeparator && collapsed[row.entry.name]) fold(row.entry, true);
@@ -243,21 +222,14 @@
     } else if (e.key === 'Escape') {
       selection = new Set();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && e.key !== ' ') {
-      const now = performance.now();
-      typed = now - typedAt < 1000 ? typed + e.key.toLowerCase() : e.key.toLowerCase();
-      typedAt = now;
-      const n = rows.length;
-      for (let k = 0; k < n; k++) {
-        const r = rows[(Math.max(at, 0) + (typed.length === 1 ? 1 : 0) + k) % n];
-        if (r.entry.name.toLowerCase().startsWith(typed)) return void setFocus(r.key, true);
-      }
+      typeAhead(e.key, at);
       return;
     } else return;
     e.preventDefault();
   }
 
   // --- Drag to reorder
-  interface Drag {
+  interface Drag extends DropTarget {
     from: number;
     label: string;
     startX: number;
@@ -265,17 +237,15 @@
     x: number;
     y: number;
     moving: boolean;
-    /** Where it would land (a position in `entries`), or -1. */
-    to: number;
-    /** The separator it would go into (dropped on its middle), or null. */
-    into: string | null;
   }
   let drag = $state<Drag | null>(null);
+  /** Stops following the pointer (Escape, or the list going away mid-drag). */
+  let stopDrag: (() => void) | null = null;
   /** A drag just ended: the click that follows it mustn't select or fold. */
   let justDragged = false;
 
   function pointerDown(e: PointerEvent, row: Row) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('.checkbox')) return;
+    if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.checkbox'))) return;
     drag = {
       from: row.index,
       label: row.entry.name,
@@ -287,47 +257,49 @@
       to: -1,
       into: null,
     };
-    window.addEventListener('pointermove', pointerMove);
-    window.addEventListener('pointerup', pointerUp, { once: true });
+    stopDrag = trackPointer(e, { move: pointerMove, end: (_, released) => endDrag(released) });
   }
 
   function pointerMove(e: PointerEvent) {
     if (!drag) return;
     drag.x = e.clientX;
     drag.y = e.clientY;
-    if (!drag.moving && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) drag.moving = true;
+    if (!drag.moving && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > DRAG_THRESHOLD) {
+      drag.moving = true;
+    }
     if (!drag.moving) return;
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-index]');
-    drag.into = null;
-    if (!over) {
+    if (!over || !tree?.contains(over)) {
       drag.to = -1;
+      drag.into = null;
       return;
     }
     const r = over.getBoundingClientRect();
-    const i = Number(over.dataset.index);
-    const sector = Math.min(3, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * 4))); // (quarters)
-    if (over.dataset.separator === 'true' && (sector === 1 || sector === 2)) {
-      drag.into = over.dataset.name ?? null;
-      drag.to = i + 1;
-    } else {
-      drag.to = sector < 2 ? i : i + 1;
-    }
-  }
-
-  function pointerUp() {
-    endDrag(true);
+    const target = dropTarget(
+      {
+        index: Number(over.dataset.index),
+        separator: over.dataset.separator === 'true',
+        name: over.dataset.name ?? '',
+      },
+      (e.clientY - r.top) / r.height,
+    );
+    drag.to = target.to;
+    drag.into = target.into;
   }
 
   function endDrag(drop: boolean) {
-    window.removeEventListener('pointermove', pointerMove);
+    stopDrag?.();
+    stopDrag = null;
     if (drag?.moving) {
       justDragged = true;
       setTimeout(() => (justDragged = false));
-      const { from, to } = drag;
-      if (drop && to >= 0 && to !== from && to !== from + 1) onmove(from, to);
+      if (drop && movesAnything(drag.from, drag.to)) onmove(drag.from, drag.to);
     }
     drag = null;
   }
+
+  // A drag in progress ends with the list.
+  $effect(() => () => stopDrag?.());
 
   /** The landing line: an "after" on one row is drawn as a "before" on the next (listView.ts:1478-1485). */
   function dropEdge(row: Row, i: number): 'before' | 'after' | null {
@@ -338,9 +310,9 @@
   }
 </script>
 
-<svelte:window onkeydown={windowKeydown} />
+<svelte:window onkeydown={(e) => drag && e.key === 'Escape' && endDrag(false)} />
 
-<div class="area">
+<div class="area" bind:clientWidth={areaWidth}>
   <FindWidget
     bind:this={finder}
     open={findOpen}
@@ -350,6 +322,7 @@
     total={hitNames.length}
     {current}
     invalid={search.kind === 'invalid'}
+    {areaWidth}
     onnext={() => go(current + 1)}
     onprevious={() => go(current - 1)}
     onclose={closeFind}
@@ -363,7 +336,13 @@
       </p>
     </div>
   {:else}
-    <div class="scroll" class:scrolled onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)} use:scrollbar>
+    <div
+      class="scroll"
+      class:scrolled
+      bind:clientHeight={viewHeight}
+      onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}
+      use:scrollbar
+    >
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
         class="monaco-list"
@@ -402,7 +381,7 @@
             onpointerdown={(e) => pointerDown(e, row)}
             onclick={(e) => rowClick(e, row)}
           >
-            <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * 8}px"></span>
+            <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * INDENT}px"></span>
             <span
               class="twistie"
               class:collapsible={entry.isSeparator}
@@ -435,8 +414,8 @@
                 {entry.name}
               {/if}
             </span>
-            {#if entry.isSeparator}<span class="description">{row.groupSize}</span>{/if}
-            {#if entry.version}<span class="description">{entry.version}</span>{/if}
+            {#if entry.isSeparator}<span class="label-description">{row.groupSize}</span>{/if}
+            {#if entry.version}<span class="label-description">{entry.version}</span>{/if}
             <span class="spacer"></span>
             {#if entry.missing}
               <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
@@ -451,7 +430,13 @@
 
 {#if drag?.moving}
   <!-- The drag image: VS Code's label pill (base/browser/ui/dnd/dnd.css). -->
-  <div class="monaco-drag-image" style:left="{drag.x + 12}px" style:top="{drag.y + 8}px">{drag.label}</div>
+  <div
+    class="monaco-drag-image"
+    style:left="{drag.x + DRAG_IMAGE_OFFSET.x}px"
+    style:top="{drag.y + DRAG_IMAGE_OFFSET.y}px"
+  >
+    {drag.label}
+  </div>
 {/if}
 
 <style>
@@ -627,11 +612,6 @@
   }
   .monaco-list:focus .monaco-list-row.selected .name {
     color: inherit;
-  }
-  .description {
-    margin-left: 0.5em;
-    font-size: 0.9em;
-    opacity: 0.7;
   }
   mark {
     background: var(--match-bg);

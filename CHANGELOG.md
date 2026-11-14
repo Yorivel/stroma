@@ -24,8 +24,22 @@ All notable changes to Stroma are recorded here. The format follows
   (a profile named `..\..\x` or `C:\Windows` is refused) and matched to folders without regard to case, as Windows
   does. Each kind of file is read and written one way (with its comments), Steam is read once instead of on every
   edit, and a profile change always leaves `Game.toml` naming a profile that exists.
+- The interface, audited and tidied, with no change to how it looks (checked pixel for pixel): every action is one
+  command shared by the menus, the command palette and the keyboard; keyboard movement, drags, sashes and input boxes
+  each have one shared implementation; the menu bar is its own component; the mod list's row logic is a tested module;
+  the last literal colours became theme variables. Unit tests for the interface run with `npm test` (vitest).
 
 ### Fixed
+
+- Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
+  (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.
+- A new notification no longer restarts the others' timers, so a stream of errors can't keep old ones up forever.
+- A tooltip no longer appears in the corner for a button that went away during its delay.
+- Answers from the core apply in order: a slow answer can't replace a newer mod list, and a failed one no longer
+  shows the welcome page although games exist.
+- Dragging a scrollbar no longer leaves listeners behind, and a drag in the mod list ends cleanly if the list goes
+  away mid-drag.
+- Notification ids can't collide (two in the same millisecond replaced each other).
 
 - A load order that lists a mod or separator twice (a hand edit) no longer breaks the mod list: the later entry is
   dropped, and the log says so.
@@ -38,6 +52,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Dismissing a notice whose setting can't be saved no longer acts as if it was saved.
 
 ### Added
+
+- The command palette opens with Ctrl+Shift+P or F1, as in VS Code; it lists every command that can run now. Mods >
+  Mod List opens the mod list again after its tab was closed.
 
 - Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
 - Stroma's logo: three solid layers in VS Code's blues, drawn on a 16 px grid so it stays crisp at 16 px

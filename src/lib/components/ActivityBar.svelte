@@ -4,16 +4,27 @@
    * browser/media/floatingPanels.css): its own 44 px card, 36 px items 8 px apart with 24 px icons, a 32 px rounded box
    * at the top of the open view's item (and a fainter one on hover), the badge at its lower right. Clicking the open
    * view hides or shows the side bar; a second click within 300 ms is ignored (paneCompositeBar.ts). Up / Down /
-   * Home / End move between items, Enter / Space open (actionbar.ts).
+   * Home / End move between items, Enter / Space open; the item last focused is the bar's one Tab stop (actionbar.ts).
    */
   import { hover } from '$lib/hover';
-  import type { View } from '$lib/types';
+  import { rove } from '$lib/keys';
+
+  /** The views (only Mods has a side bar yet; the others come with their milestones). */
+  type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
 
   let {
-    active = $bindable('mods'),
     sidebarVisible = $bindable(true),
-    downloads = 0,
-  }: { active?: View; sidebarVisible?: boolean; downloads?: number } = $props();
+  }: {
+    /** Whether the side bar shows: clicking the open view's item hides or shows it. */
+    sidebarVisible?: boolean;
+  } = $props();
+
+  /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
+  const DOUBLE_CLICK_MS = 300;
+
+  let active = $state<View>('mods');
+  /** The item that takes the focus when Tab reaches the bar. */
+  let tabStop = $state(0);
 
   const items: { id: View; label: string; icon: string }[] = [
     { id: 'mods', label: 'Mods', icon: 'layers' },
@@ -25,7 +36,7 @@
   let lastClick = 0;
   function pick(id: View) {
     const now = performance.now();
-    if (now - lastClick < 300) return; // (a double-click doesn't toggle twice)
+    if (now - lastClick < DOUBLE_CLICK_MS) return; // (a double-click doesn't toggle twice)
     lastClick = now;
     if (id === active) {
       sidebarVisible = !sidebarVisible;
@@ -36,43 +47,29 @@
   }
 
   let bar = $state<HTMLElement>();
-  function keydown(e: KeyboardEvent) {
-    const buttons = [...(bar?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (at < 0) return;
-    const to =
-      e.key === 'ArrowDown'
-        ? (at + 1) % buttons.length
-        : e.key === 'ArrowUp'
-          ? (at - 1 + buttons.length) % buttons.length
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? buttons.length - 1
-              : -1;
-    if (to < 0) return;
-    e.preventDefault();
-    buttons[to].focus();
-  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="activity" class:alone={!sidebarVisible} aria-label="Views" bind:this={bar} onkeydown={keydown}>
+<nav
+  class="activity"
+  class:alone={!sidebarVisible}
+  aria-label="Views"
+  bind:this={bar}
+  onkeydown={(e) => rove(e, bar, '.items:not(.global) button', { orientation: 'vertical' })}
+>
   <div class="items">
     {#each items as it, i}
       <button
         class:checked={active === it.id}
         aria-label={it.label}
         aria-pressed={active === it.id}
-        tabindex={i === 0 ? 0 : -1}
+        tabindex={i === tabStop ? 0 : -1}
         use:hover={{ text: it.label, placement: 'right' }}
+        onfocus={() => (tabStop = i)}
         onclick={() => pick(it.id)}
       >
         <span class="indicator"></span>
         <span class="codicon codicon-{it.icon}"></span>
-        {#if it.id === 'downloads' && downloads > 0}
-          <span class="badge">{downloads}</span>
-        {/if}
       </button>
     {/each}
   </div>
@@ -150,7 +147,7 @@
     outline: none;
   }
   button:not(.checked):focus-visible {
-    color: #ffffff;
+    color: var(--activity-focus-fg);
   }
   button:not(.checked):focus-visible::before {
     content: '';
@@ -163,21 +160,5 @@
   button.checked:focus-visible .indicator {
     outline: 1px solid var(--focus);
     outline-offset: -1px;
-  }
-  /* The badge (activityaction.css:162-173, modernUI/activityBar.css:248-251, fontRamp.css:95-102). */
-  .badge {
-    position: absolute;
-    top: 18px;
-    right: 3px;
-    min-width: 8px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 20px;
-    background: var(--badge-bg);
-    color: var(--badge-fg);
-    font-size: 10px;
-    font-weight: 400;
-    line-height: 16px;
-    text-align: center;
   }
 </style>

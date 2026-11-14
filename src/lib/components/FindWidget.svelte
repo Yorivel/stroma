@@ -12,6 +12,7 @@
    */
   import type { FindOptions } from '$lib/find';
   import { hover } from '$lib/hover';
+  import { sash } from '$lib/sash';
 
   let {
     open,
@@ -21,6 +22,7 @@
     total,
     current,
     invalid,
+    areaWidth,
     onnext,
     onprevious,
     onclose,
@@ -28,6 +30,7 @@
     open: boolean;
     query?: string;
     options: FindOptions;
+    /** "Show only matches" is on. */
     filter?: boolean;
     /** How many matches there are. */
     total: number;
@@ -35,6 +38,8 @@
     current: number;
     /** The query is a broken regular expression. */
     invalid: boolean;
+    /** The width of the area it searches (it sizes itself to fit). */
+    areaWidth: number;
     onnext: () => void;
     onprevious: () => void;
     onclose: () => void;
@@ -44,34 +49,32 @@
   const MIN_WIDTH = 419;
   /** The match count's minimum width (MAX_MATCHES_COUNT_WIDTH). */
   const COUNT_WIDTH = 69;
+  /** Its distance from the area's right edge (findWidget.css: right 28 px). */
+  const RIGHT_GAP = 28;
+  /** Room it leaves on the left when widened as far as it goes (findWidget.ts: 15 px). */
+  const LEFT_ROOM = 15;
+  /** How much narrower than the reduced box an area may be before only the field shows (findWidget.ts: 50). */
+  const COLLAPSE_SLACK = 50;
+
+  /** The toggles in the field, with their Alt keys (findInput.ts). */
+  const TOGGLES: { option: keyof FindOptions; label: string; icon: string; key: string }[] = [
+    { option: 'matchCase', label: 'Match Case', icon: 'case-sensitive', key: 'c' },
+    { option: 'wholeWord', label: 'Match Whole Word', icon: 'whole-word', key: 'w' },
+    { option: 'regex', label: 'Use Regular Expression', icon: 'regex', key: 'r' },
+  ];
+
   let width = $state(MIN_WIDTH);
   let resized = $state(false);
-  let areaWidth = $state(1000);
   let input = $state<HTMLInputElement>();
-  let box = $state<HTMLDivElement>();
 
-  const count = $derived(
-    query === ''
-      ? 'No results'
-      : invalid || total === 0
-        ? 'No results'
-        : `${current >= 0 ? current + 1 : '?'} of ${total}`,
-  );
   const noResults = $derived(query !== '' && (invalid || total === 0));
+  const count = $derived(query === '' || noResults ? 'No results' : `${current >= 0 ? current + 1 : '?'} of ${total}`);
   const canMove = $derived(query !== '' && total > 0);
   // (findWidget.ts _tryUpdateWidgetWidth)
-  const reduced = $derived(!resized && MIN_WIDTH + 28 >= areaWidth);
-  const narrow = $derived(!resized && MIN_WIDTH + 28 - COUNT_WIDTH >= areaWidth);
-  const collapsed = $derived(!resized && MIN_WIDTH + 28 - COUNT_WIDTH >= areaWidth + 50);
-  const maxWidth = $derived(areaWidth - 28 - 15);
-
-  $effect(() => {
-    const area = box?.parentElement;
-    if (!area) return;
-    const observer = new ResizeObserver(() => (areaWidth = area.clientWidth));
-    observer.observe(area);
-    return () => observer.disconnect();
-  });
+  const reduced = $derived(!resized && MIN_WIDTH + RIGHT_GAP >= areaWidth);
+  const narrow = $derived(!resized && MIN_WIDTH + RIGHT_GAP - COUNT_WIDTH >= areaWidth);
+  const collapsed = $derived(!resized && MIN_WIDTH + RIGHT_GAP - COUNT_WIDTH >= areaWidth + COLLAPSE_SLACK);
+  const maxWidth = $derived(areaWidth - RIGHT_GAP - LEFT_ROOM);
 
   /** Puts the focus in the field and selects its text (Ctrl+F while the box is open does the same). */
   export function focus() {
@@ -80,7 +83,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    const key = e.key.toLowerCase();
+    const toggle = e.altKey && !e.ctrlKey ? TOGGLES.find((t) => t.key === e.key.toLowerCase()) : undefined;
     if (e.key === 'Escape') {
       e.preventDefault();
       onclose();
@@ -88,36 +91,19 @@
       e.preventDefault();
       if (e.shiftKey) onprevious();
       else onnext();
-    } else if (e.altKey && !e.ctrlKey && ['c', 'w', 'r'].includes(key)) {
+    } else if (toggle) {
       e.preventDefault();
-      if (key === 'c') options.matchCase = !options.matchCase;
-      if (key === 'w') options.wholeWord = !options.wholeWord;
-      if (key === 'r') options.regex = !options.regex;
+      options[toggle.option] = !options[toggle.option];
     }
   }
 
-  // The edge on the left widens the box (it is anchored on the right); it lights up after 300 ms (sash.ts).
-  let dragFrom = 0;
+  // The edge on the left widens the box (it is anchored on the right; only wider: findWidget.ts:1279-1297).
   let dragWidth = 0;
-  let sashHover = $state(false);
-  let sashTimer = 0;
-  function resizeStart(e: PointerEvent) {
-    if (e.button !== 0) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragFrom = e.clientX;
-    dragWidth = width;
-    document.documentElement.classList.add('resizing');
-  }
-  function resizeMove(e: PointerEvent) {
-    if (!dragFrom) return;
-    const next = dragWidth + dragFrom - e.clientX;
-    if (next < MIN_WIDTH) return; // (only wider: findWidget.ts:1279-1297)
+  function resizeMove(dx: number) {
+    const next = dragWidth - dx;
+    if (next < MIN_WIDTH) return;
     width = Math.round(Math.min(maxWidth, next));
     resized = true;
-  }
-  function resizeEnd() {
-    dragFrom = 0;
-    document.documentElement.classList.remove('resizing');
   }
   function resizeReset() {
     if (width > MIN_WIDTH) {
@@ -140,47 +126,29 @@
   class:narrow-find-widget={narrow}
   class:collapsed-find-widget={collapsed}
   style:width="{width}px"
-  bind:this={box}
   inert={!open}
+  data-shortcuts
   role="dialog"
   tabindex="-1"
   aria-label="Find"
   onkeydown={keydown}
 >
   <div class="find-part">
-    <div class="monaco-findInput" class:invalid>
+    <div class="monaco-findInput monaco-inputbox" class:invalid>
       <input bind:this={input} bind:value={query} placeholder="Find" aria-label="Find" spellcheck="false" />
       <div class="controls">
-        <button
-          class="monaco-custom-toggle"
-          class:checked={options.matchCase}
-          aria-pressed={options.matchCase}
-          aria-label="Match Case"
-          use:hover={{ text: 'Match Case (Alt+C)' }}
-          onclick={() => (options.matchCase = !options.matchCase)}
-        >
-          <span class="codicon codicon-case-sensitive"></span>
-        </button>
-        <button
-          class="monaco-custom-toggle"
-          class:checked={options.wholeWord}
-          aria-pressed={options.wholeWord}
-          aria-label="Match Whole Word"
-          use:hover={{ text: 'Match Whole Word (Alt+W)' }}
-          onclick={() => (options.wholeWord = !options.wholeWord)}
-        >
-          <span class="codicon codicon-whole-word"></span>
-        </button>
-        <button
-          class="monaco-custom-toggle"
-          class:checked={options.regex}
-          aria-pressed={options.regex}
-          aria-label="Use Regular Expression"
-          use:hover={{ text: 'Use Regular Expression (Alt+R)' }}
-          onclick={() => (options.regex = !options.regex)}
-        >
-          <span class="codicon codicon-regex"></span>
-        </button>
+        {#each TOGGLES as t (t.option)}
+          <button
+            class="monaco-custom-toggle"
+            class:checked={options[t.option]}
+            aria-pressed={options[t.option]}
+            aria-label={t.label}
+            use:hover={{ text: `${t.label} (Alt+${t.key.toUpperCase()})` }}
+            onclick={() => (options[t.option] = !options[t.option])}
+          >
+            <span class="codicon codicon-{t.icon}"></span>
+          </button>
+        {/each}
       </div>
     </div>
 
@@ -222,17 +190,10 @@
 
   <div
     class="sash"
-    class:hover={sashHover}
     role="separator"
     aria-orientation="vertical"
     aria-label="Resize the find box"
-    onpointerenter={() => (sashTimer = window.setTimeout(() => (sashHover = true), 300))}
-    onpointerleave={() => (clearTimeout(sashTimer), (sashHover = false))}
-    onpointerdown={resizeStart}
-    onpointermove={resizeMove}
-    onpointerup={resizeEnd}
-    onpointercancel={resizeEnd}
-    ondblclick={resizeReset}
+    use:sash={{ onstart: () => (dragWidth = width), onmove: resizeMove, onreset: resizeReset }}
   ></div>
 </div>
 
@@ -277,40 +238,16 @@
     margin: 3px 25px 0 17px;
     font-size: 12px;
   }
-  /* The field (findInput.css, inputBox.css, roundedCorners.css:31-35). */
+  /* The field (findInput.css, roundedCorners.css:31-35; app.css .monaco-inputbox). */
   .monaco-findInput {
     position: relative;
     flex: 1;
     min-width: 0;
     min-height: 25px;
-    display: flex;
-    background: var(--input-bg);
-    border-radius: var(--radius-s);
-  }
-  .monaco-findInput:focus-within {
-    outline: 1px solid var(--focus);
-    outline-offset: -1px;
-  }
-  .monaco-findInput.invalid {
-    outline: 1px solid var(--validation-error-border);
-    outline-offset: -1px;
   }
   .monaco-findInput input {
-    flex: 1;
-    min-width: 0;
     padding: 2px 70px 2px 4px; /* (room for the three toggles) */
-    background: none;
-    border: 0;
-    outline: none;
-    color: var(--fg);
     font-size: 13px;
-    user-select: text;
-  }
-  .monaco-findInput input::placeholder {
-    color: var(--input-placeholder);
-  }
-  .monaco-findInput input::selection {
-    background: var(--input-selection);
   }
   .controls {
     position: absolute;
@@ -403,7 +340,7 @@
     border-radius: var(--radius-l) 0 0 var(--radius-l);
     transition: background-color 0.1s ease-out;
   }
-  .sash.hover {
+  .sash:global(.hover) {
     background: var(--focus);
   }
 </style>

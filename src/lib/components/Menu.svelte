@@ -1,18 +1,3 @@
-<script lang="ts" module>
-  /** One entry of a menu: an action, or a separator line. */
-  export type MenuEntry =
-    | {
-        label: string;
-        /** The shortcut shown on the right. */
-        keybinding?: string;
-        disabled?: boolean;
-        /** A tick in the check column (VS Code's toggles). */
-        checked?: boolean;
-        run: () => void;
-      }
-    | 'separator';
-</script>
-
 <script lang="ts">
   /*
    * VS Code's menu (base/browser/ui/menu/menu.ts getMenuWidgetCSS, menu colours from dark_vs.json, Modern UI's frosted
@@ -27,7 +12,8 @@
    * beside it. A press outside it (except on what `keep` names: the menu bar's titles) or the window losing focus
    * closes it. Opened by keyboard, the first item starts highlighted (`selectFirst`).
    */
-  import { tick } from 'svelte';
+  import { rove } from '$lib/keys';
+  import type { MenuEntry } from '$lib/types';
 
   let {
     entries,
@@ -58,47 +44,36 @@
   let left = $state(0);
   let top = $state(0);
 
-  // Kept inside the window, then the focus goes in: onto the menu (nothing highlighted) or its first item.
+  /** The items the keyboard moves through. */
+  const ITEMS = '.action-menu-item:not(:disabled)';
+
+  // Kept inside the window, then the focus goes in: onto the menu (nothing highlighted) or its first item. (Effects
+  // run once the DOM is updated, so the menu has its size for these entries.)
   $effect(() => {
     void entries;
-    tick().then(() => {
-      const r = menu?.getBoundingClientRect();
-      if (!r) return;
-      left = Math.max(0, Math.min(x, window.innerWidth - r.width));
-      top = Math.max(0, Math.min(y, window.innerHeight - r.height));
-      if (selectFirst) items()[0]?.focus();
-      else menu?.focus();
-    });
+    const r = menu?.getBoundingClientRect();
+    if (!r) return;
+    left = Math.max(0, Math.min(x, window.innerWidth - r.width));
+    top = Math.max(0, Math.min(y, window.innerHeight - r.height));
+    if (selectFirst) menu?.querySelector<HTMLElement>(ITEMS)?.focus();
+    else menu?.focus();
   });
 
-  // A press outside closes it, and so does the window losing focus.
-  $effect(() => {
-    const press = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!menu?.contains(target) && !keep?.contains(target)) onclose();
-    };
-    const blur = () => onclose();
-    window.addEventListener('pointerdown', press, true);
-    window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('pointerdown', press, true);
-      window.removeEventListener('blur', blur);
-    };
-  });
-
-  function items(): HTMLButtonElement[] {
-    return [...(menu?.querySelectorAll<HTMLButtonElement>('.action-menu-item:not(:disabled)') ?? [])];
+  /** A press outside closes it (except on `keep`). */
+  function pressOutside(e: PointerEvent) {
+    const target = e.target;
+    if (target instanceof Node && !menu?.contains(target) && !keep?.contains(target)) onclose();
   }
 
   function keydown(e: KeyboardEvent) {
-    const all = items();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown') all[(at + 1) % all.length]?.focus();
-    else if (e.key === 'ArrowUp') all[at < 0 ? all.length - 1 : (at - 1 + all.length) % all.length]?.focus();
-    else if (e.key === 'Home') all[0]?.focus();
-    else if (e.key === 'End') all[all.length - 1]?.focus();
-    else if ((e.key === 'Enter' || e.key === ' ') && at >= 0) all[at].click();
-    else if (e.key === 'Escape') (oncancel ?? onclose)();
+    if (rove(e, menu, ITEMS, { orientation: 'vertical' })) {
+      e.stopPropagation();
+      return;
+    }
+    const focused = document.activeElement;
+    if ((e.key === 'Enter' || e.key === ' ') && focused instanceof HTMLButtonElement && menu?.contains(focused)) {
+      focused.click();
+    } else if (e.key === 'Escape') (oncancel ?? onclose)();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onside?.(e.key === 'ArrowLeft' ? -1 : 1);
     else return;
     e.preventDefault();
@@ -111,6 +86,9 @@
     entry.run();
   }
 </script>
+
+<!-- The window losing focus closes it too. -->
+<svelte:window onpointerdowncapture={pressOutside} onblur={onclose} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
@@ -134,7 +112,7 @@
           role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={entry.checked}
           disabled={entry.disabled}
-          onpointerenter={(e) => (e.currentTarget as HTMLElement).focus()}
+          onpointerenter={(e) => e.currentTarget.focus()}
           onpointerdown={(e) => e.preventDefault()}
           onpointerup={(e) => e.button === 0 && run(entry)}
           onclick={(e) => e.detail === 0 && run(entry)}
@@ -151,11 +129,11 @@
 <style>
   /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in. */
   .monaco-menu-container {
-    --glass-color: #252526; /* (menu.background) */
+    --glass-color: var(--menu-bg);
     position: fixed;
     z-index: 980;
     min-width: 160px;
-    border: 1px solid #454545; /* menu.border */
+    border: 1px solid var(--menu-border);
     border-radius: var(--radius-l);
     box-shadow: var(--shadow-lg);
     font-size: 13px;
@@ -236,6 +214,6 @@
   }
   .separator {
     margin: 5px 0;
-    border-bottom: 1px solid #454545; /* menu.separatorBackground */
+    border-bottom: 1px solid var(--menu-separator);
   }
 </style>

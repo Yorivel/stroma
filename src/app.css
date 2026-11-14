@@ -107,8 +107,19 @@
   --scrollbar-active: #bfbfbf66;
   --scrollbar-shadow: #000000;
 
+  /* --- Menus (dark_vs.json) */
+  --menu-bg: #252526; /* menu.background (under the frosted glass) */
+  --menu-border: #454545; /* menu.border */
+  --menu-separator: #454545; /* menu.separatorBackground */
+
   --focus: #007fd4; /* focusBorder: keyboard focus, the sash's highlight */
+  --sash-grip: #cccccc66; /* modernSash.gripForeground: the side bar sash's three dots */
+  --activity-focus-fg: #ffffff; /* an activity bar item with keyboard focus (activityaction.css:68-100) */
+
+  /* --- Windows' own window buttons (VS Code shows the native ones) */
+  --window-button-hover: rgba(255, 255, 255, 0.1);
   --close-hover: #c42b1c; /* Windows 11's own close button */
+  --close-hover-fg: #ffffff;
 
   /* --- Sizes (platform/theme/common/sizes/baseSizes.ts and the parts) */
   --radius-s: 4px; /* cornerRadius.small */
@@ -186,6 +197,68 @@ input {
 :focus-visible {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
+}
+
+/* Icon buttons in toolbars (actionbar.css:48-60, style.css:355-363): a 16 px codicon in a 22 px box with 3 px around
+   it, the toolbar's hover colour. `small` is the 20 px box of tree rows, pane headers and tab close buttons. Each place
+   sets its corners with --icon-button-radius (6 px, or 4 px in the side bar) and may add its own pressed state. */
+.icon-button {
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--icon-button-radius, var(--radius-m));
+}
+.icon-button.small {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+}
+.icon-button:hover:enabled {
+  background: var(--toolbar-hover);
+}
+.icon-button:disabled {
+  color: var(--fg-disabled);
+}
+
+/* Input boxes (inputBox.css, with Modern UI's 4 px corners): the find box's and the quick input's. The input inside
+   takes the box's text colours; each place sets its own padding and size. */
+.monaco-inputbox {
+  display: flex;
+  background: var(--input-bg);
+  border-radius: var(--radius-s);
+}
+.monaco-inputbox:focus-within {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.monaco-inputbox.invalid {
+  outline: 1px solid var(--validation-error-border);
+  outline-offset: -1px;
+}
+.monaco-inputbox > input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--fg);
+  user-select: text;
+}
+.monaco-inputbox > input::placeholder {
+  color: var(--input-placeholder);
+}
+.monaco-inputbox > input::selection {
+  background: var(--input-selection);
+}
+
+/* Dimmer text after a label (iconlabel.css: .label-description): versions, group sizes, palette shortcuts. */
+.label-description {
+  margin-left: 0.5em;
+  font-size: 0.9em;
+  opacity: 0.7;
 }
 
 /* Scrollbars: VS Code's overlay scrollbars (src/lib/scrollbar.ts; base/browser/ui/scrollbar/media/scrollbars.css,

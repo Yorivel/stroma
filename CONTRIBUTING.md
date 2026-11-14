@@ -7,9 +7,11 @@ The rules the code follows. They hold from the first commit, so the code never n
 ```
 npm run format   # Prettier + rustfmt
 npm run lint     # formatting check, svelte-check, clippy with warnings as errors
+npm test         # unit tests: the interface's (vitest, src/**/*.test.ts) and the core's (cargo test)
 ```
 
-Both must pass. Run `cargo test --manifest-path src-tauri/Cargo.toml` when the core changed.
+All three must pass. Pure logic in the interface (lib/\*.ts) gets tests next to it; a test file that needs a DOM asks
+for one at its top (`// @vitest-environment happy-dom`).
 
 ## Commits and the changelog
 

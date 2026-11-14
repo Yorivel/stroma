@@ -6,10 +6,11 @@
    * 7 px shoulders where it meets the editor (none at the strip's left edge, where the card's corner rounds it).
    * Inactive tabs show a 4 px pill on hover and a divider between two of them. Each tab paints on its own layers
    * (fill, edge, divider) so its box stays the full row for the pointer.
-   * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down; middle-click closes; a double-click keeps a
-   * preview tab; Left / Right / Home / End move between tabs; the wheel scrolls the strip sideways. Closing the open
-   * tab opens the one used before it.
+   * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down; middle-click closes; Left / Right / Home / End
+   * move between tabs; the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
+   * closing the last leaves `active` empty (VS Code's empty editor group).
    */
+  import { navigate } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
   import type { Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
@@ -21,7 +22,8 @@
   }: {
     tabs: Tab[];
     active: string;
-    /** Buttons at the strip's right end (VS Code's editor actions). */ actions?: Snippet;
+    /** Buttons at the strip's right end (VS Code's editor actions). */
+    actions?: Snippet;
   } = $props();
 
   /** Most recently used first, for which tab opens when the open one closes. */
@@ -37,36 +39,22 @@
   function close(id: string) {
     tabs = tabs.filter((t) => t.id !== id);
     used = used.filter((u) => u !== id);
-    if (active === id && tabs.length) active = used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0].id;
+    if (active === id) active = used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
   }
 
   function mousedown(e: MouseEvent, id: string) {
     if (e.button === 1) e.preventDefault(); // (no autoscroll from the middle button)
-    if (e.button !== 0 || (e.target as HTMLElement).closest('.tab-actions')) return;
+    if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.tab-actions'))) return;
     open(id);
   }
 
   function keydown(e: KeyboardEvent, i: number) {
-    const to =
-      e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-        ? i - 1
-        : e.key === 'ArrowRight' || e.key === 'ArrowDown'
-          ? i + 1
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? tabs.length - 1
-              : e.key === 'Enter' || e.key === ' '
-                ? i
-                : -1;
-    if (to < 0 || to >= tabs.length) return;
+    const opens = e.key === 'Enter' || e.key === ' ';
+    const to = opens ? i : navigate(e.key, i, tabs.length, { orientation: 'both', wrap: false });
+    if (to === null) return;
     e.preventDefault();
     open(tabs[to].id);
     scroller?.querySelectorAll<HTMLElement>('.tab')[to]?.focus();
-  }
-
-  function keep(t: Tab) {
-    if (t.preview) tabs = tabs.map((x) => (x.id === t.id ? { ...x, preview: false } : x));
   }
 
   // The wheel scrolls the strip sideways (scrollYToX).
@@ -96,16 +84,15 @@
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && close(t.id)}
-          ondblclick={() => keep(t)}
           onkeydown={(e) => keydown(e, i)}
         >
           <span class="tab-fill"></span>
           <span class="tab-connected-edge"></span>
           <span class="tab-divider"></span>
           {#if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
-          <span class="label" class:italic={t.preview}>{t.label}</span>
+          <span class="label">{t.label}</span>
           <span class="tab-actions">
-            <button class="x" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
+            <button class="icon-button small" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
               <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
             </button>
           </span>
@@ -144,7 +131,6 @@
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none; /* (VS Code's 3 px overlay scrollbar comes with the scrollbar part) */
   }
   .tabs-container {
     display: flex;
@@ -191,10 +177,6 @@
     font-size: 16px;
     padding-right: 6px;
     color: var(--fg-icon);
-  }
-  .label.italic {
-    font-style: italic;
-    padding-right: 1px;
   }
   /* The fill: a 24 px pill inset in the row, the strip's colour at rest (connectedEditorTabs.css:238-259). */
   .tab-fill {
@@ -303,18 +285,6 @@
     opacity: 0;
     pointer-events: none;
   }
-  .x {
-    width: 20px;
-    height: 20px;
-    padding: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-m);
-  }
-  .x:hover {
-    background: var(--toolbar-hover);
-  }
   /* Editor actions (padding.css:86-94, multieditortabscontrol.css:563-565). */
   .editor-actions {
     position: relative;
@@ -323,17 +293,5 @@
     gap: 4px;
     padding: 0 4px;
     margin-bottom: 1px;
-  }
-  .editor-actions :global(button) {
-    width: 22px;
-    height: 22px;
-    padding: 3px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-m);
-  }
-  .editor-actions :global(button:hover) {
-    background: var(--toolbar-hover);
   }
 </style>

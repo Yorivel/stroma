@@ -5,21 +5,23 @@
    * (6 px gap), label and the chevron after it (hidden on the last, which keeps 8 px on its right). Hover and keyboard
    * focus brighten an item; a focused item is underlined. Left / Right move between items.
    */
+  import { rove } from '$lib/keys';
   import type { Crumb } from '$lib/types';
 
-  let { items }: { items: Crumb[] } = $props();
-
-  function keydown(e: KeyboardEvent) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('.item')];
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    all[at + (e.key === 'ArrowLeft' ? -1 : 1)]?.focus();
-    e.preventDefault();
-  }
+  let {
+    items,
+  }: {
+    /** The path, outermost first: the game, the profile, what the editor shows. */
+    items: Crumb[];
+  } = $props();
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="breadcrumbs" aria-label="Location" onkeydown={keydown}>
+<nav
+  class="breadcrumbs"
+  aria-label="Location"
+  onkeydown={(e) => rove(e, e.currentTarget, '.item', { orientation: 'horizontal', wrap: false, homeEnd: false })}
+>
   {#each items as item}
     <button class="item">
       {#if item.icon}<span class="icon codicon codicon-{item.icon}"></span>{/if}
