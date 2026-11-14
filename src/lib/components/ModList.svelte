@@ -400,7 +400,7 @@
             onpointerdown={(e) => pointerDown(e, row)}
             onclick={(e) => rowClick(e, row)}
           >
-            <span class="indent" style:width="{row.depth * 8}px"></span>
+            <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * 8}px"></span>
             <span
               class="twistie"
               class:collapsible={entry.isSeparator}
@@ -556,7 +556,23 @@
   }
   /* The twistie (tree.css:127-150): 16 px, the chevron turned to the right when folded. */
   .indent {
+    position: relative;
     flex-shrink: 0;
+    align-self: stretch;
+  }
+  /* Indent guides, shown while the pointer is over the list (tree.css:110-120, workbench.tree.renderIndentGuides
+     "onHover"): a line under the separator's chevron for the mods in its group. */
+  .indent.guide::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 11px;
+    border-left: 1px solid transparent;
+    transition: border-color 0.1s linear;
+  }
+  .monaco-list:hover .indent.guide::before {
+    border-color: var(--tree-indent-guide);
   }
   .twistie {
     width: 16px;

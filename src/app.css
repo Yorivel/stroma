@@ -39,10 +39,8 @@
   --button-secondary-border: rgba(204, 204, 204, 0.15);
 
   /* --- Command center (theme.ts:827-874) */
-  --cc-bg: rgba(255, 255, 255, 0.05);
   --cc-bg-hover: rgba(255, 255, 255, 0.08);
   --cc-border: rgba(204, 204, 204, 0.2);
-  --cc-border-hover: rgba(204, 204, 204, 0.3);
   --cc-border-inactive: rgba(204, 204, 204, 0.15);
 
   /* --- Lists (platform/theme/common/colors/listColors.ts) */
@@ -123,7 +121,6 @@
 
   /* --- Type (workbench/browser/media/style.css) */
   --font-ui: 'Segoe WPC', 'Segoe UI', sans-serif;
-  --font-mono: 'Cascadia Code', Consolas, 'Courier New', monospace;
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
 
   color-scheme: dark;
@@ -297,76 +294,4 @@ input {
 html.resizing,
 html.resizing * {
   cursor: var(--resize-cursor, ew-resize) !important;
-}
-
-/* ---- Old names, kept until each component is rebuilt on the tokens above (docs/VSCODE-PARITY.md) ---- */
-:root {
-  --bg-editor: var(--editor-bg);
-  --bg-sidebar: var(--surface);
-  --bg-activity: var(--activity-bg);
-  --bg-activity-active: var(--activity-active-bg);
-  --bg-title: var(--shell);
-  --bg-frame: var(--shell);
-  --fg-title: var(--title-fg);
-  --fg-window-buttons: var(--title-fg);
-  --logo-opacity: var(--title-dim);
-  --bg-status: var(--status-bg);
-  --fg-status: var(--status-fg);
-  --bg-status-item-hover: var(--status-item-hover);
-  --bg-status-item-active: var(--status-item-active);
-  --bg-tab-strip: var(--tabs-strip);
-  --bg-hover: var(--list-hover);
-  --bg-selected: var(--list-selected);
-  --bg-selected-inactive: var(--list-selected-inactive);
-  --fg-strong: #ffffff;
-  --fg-muted: #858585;
-  --fg-faint: var(--fg-deemphasized);
-  --fg-section: var(--fg);
-  --fg-breadcrumb: var(--breadcrumb-fg);
-  --fg-placeholder: var(--input-placeholder);
-  --fg-match: var(--list-highlight);
-  --fg-link-hover: var(--fg-link);
-  --bg-drop-line: var(--focus);
-  --fg-tab-inactive: var(--tab-fg);
-  --fg-activity: var(--activity-fg);
-  --fg-activity-active: var(--activity-active-fg);
-  --border-card: var(--surface-border);
-  --border-section: var(--section-border);
-  --border-command: var(--cc-border);
-  --focus-border: var(--focus);
-  --bg-widget: var(--widget-bg);
-  --bg-toast-top: var(--widget-bg);
-  --bg-toast-bottom: var(--widget-bg);
-  --bg-button-secondary: var(--button-secondary-bg);
-  --border-button-secondary: var(--button-secondary-border);
-  --border-widget: var(--widget-border);
-  --radius-widget: var(--radius-l);
-  --bg-find-input: var(--input-bg);
-  --bg-input-selection: var(--input-selection);
-  --bg-toolbar-hover: var(--toolbar-hover);
-  --bg-toggle-on: var(--toggle-on-bg);
-  --border-toggle-on: var(--toggle-on-border);
-  --error-fg: var(--fg-error);
-  --error-icon: var(--error);
-  --error-border: var(--validation-error-border);
-  --bg-match: var(--match-bg);
-  --bg-match-current: var(--match-current-bg);
-  --shadow: rgba(0, 0, 0, 0.14);
-  --scroll-shadow: var(--scrollbar-shadow);
-  --accent: #007acc;
-  --accent-button: var(--button-bg);
-  --accent-button-hover: var(--button-hover);
-  --warn: var(--warning);
-  --radius-card: var(--radius-l);
-  --radius-tab: 7px;
-  --radius-row: var(--radius-s);
-  --radius-control: var(--radius-m);
-  --radius-item: var(--radius-s);
-  --radius-large: var(--radius-l);
-  --gap-frame: var(--gutter);
-  --activity-item: 44px;
-  --tab-height: 33px;
-  --breadcrumb-height: 22px;
-  --row-height: 22px;
-  --side-row-height: 22px;
 }

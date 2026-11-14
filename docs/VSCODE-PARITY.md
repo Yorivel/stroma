@@ -209,5 +209,5 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Notifications
 - [x] Hovers
 - [x] Quick input
-- [ ] Welcome page
+- [x] Welcome page
 - [ ] Scrollbars
