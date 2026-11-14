@@ -4,10 +4,12 @@
    * center and Modern UI's titlebar.css). Three columns: the app icon and the menu bar (20 %), the command center
    * centred on the window (60 %, as wide as it needs), the layout toggle and the window buttons (20 %). When the window
    * loses focus everything but the window buttons dims (titlebarpart.css:150).
-   * The menu bar (menubar.ts): a click opens a menu (Menu.svelte) below its title, and while one is open, pointing at
-   * another title opens that one. Alt focuses the menu bar and underlines each menu's access letter; Left / Right move,
-   * Down / Enter open, Escape leaves. A right-click on the title bar shows VS Code's own menu: whether the menu bar,
-   * the command center and the layout controls show.
+   * The menu bar (menubar.ts, checked live): a menu opens on the button's press (Menu.svelte, below its title) and a
+   * press on its open title closes it; while one is open, pointing at another title opens that one. Alt alone focuses
+   * the menu bar and underlines each menu's access letter; Alt+letter opens that menu at once. With the focus on a
+   * title: Left / Right move, Down / Enter / Space open (the first item highlighted), Escape leaves. Escape in a menu
+   * closes it and leaves its title focused. A right-click on the title bar shows VS Code's own menu: whether the menu
+   * bar, the command center and the layout controls show.
    */
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
@@ -39,6 +41,10 @@
 
   /** The open menu bar menu's index, or -1. */
   let openMenu = $state(-1);
+  /** The open menu was opened from the keyboard: its first item starts highlighted. */
+  let byKeyboard = $state(false);
+  /** The press that opened a menu: its release on the same title must not close it again. */
+  let ignoreNextUp = false;
   let menuAt = $state({ x: 0, y: 0 });
   /** The title bar's right-click menu, where it was opened, or null. */
   let contextAt = $state<{ x: number; y: number } | null>(null);
@@ -47,18 +53,45 @@
   let showCommandCenter = $state(true);
   let showLayout = $state(true);
 
-  function openAt(i: number) {
-    const button = menubar?.querySelectorAll<HTMLButtonElement>('.menu')[i];
+  const titles = () => [...(menubar?.querySelectorAll<HTMLButtonElement>('.menu') ?? [])];
+
+  function openAt(i: number, keyboard = byKeyboard) {
+    const button = titles()[i];
     if (!button) return;
     const r = button.getBoundingClientRect();
     menuAt = { x: r.left, y: r.bottom };
+    byKeyboard = keyboard;
     openMenu = i;
+    button.focus();
   }
 
-  function closeMenu() {
+  /** Closes the open menu; `keepFocus` (Escape) leaves its title focused, as VS Code's FOCUSED state. */
+  function closeMenu(keepFocus = false) {
     const i = openMenu;
     openMenu = -1;
-    if (i >= 0 && mnemonics) menubar?.querySelectorAll<HTMLButtonElement>('.menu')[i]?.focus();
+    if (keepFocus) titles()[i]?.focus();
+    else leaveMenubar();
+  }
+  // (the access letters stay underlined while a menu opened from the keyboard is open, and go with it)
+
+  function titleDown(e: PointerEvent, i: number) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    if (openMenu < 0) {
+      ignoreNextUp = true;
+      openAt(i, false);
+    } else {
+      ignoreNextUp = false;
+    }
+  }
+  function titleUp(e: PointerEvent, i: number) {
+    if (e.button !== 0) return;
+    if (ignoreNextUp) ignoreNextUp = false;
+    else if (openMenu === i) closeMenu();
+  }
+  function titleEnter(i: number) {
+    if (openMenu >= 0 && openMenu !== i) openAt(i);
+    else if (openMenu < 0 && menubar?.contains(document.activeElement)) titles()[i]?.focus();
   }
 
   const contextEntries = $derived<MenuEntry[]>([
@@ -86,11 +119,20 @@
   });
 
   // Alt pressed and released alone focuses the menu bar (menubar.ts); pressed again, or Escape, gives focus back.
+  // Alt+letter opens the menu with that access letter.
   let altAlone = false;
   $effect(() => {
     const down = (e: KeyboardEvent) => {
       altAlone = e.key === 'Alt' && !e.repeat;
       if (e.key !== 'Alt') altAlone = false;
+      if (e.altKey && !e.ctrlKey && !e.defaultPrevented && e.key.length === 1 && showMenubar) {
+        const i = menus.findIndex((m) => m.label[m.key].toLowerCase() === e.key.toLowerCase());
+        if (i >= 0) {
+          e.preventDefault();
+          mnemonics = true;
+          openAt(i, true);
+        }
+      }
     };
     const up = (e: KeyboardEvent) => {
       if (e.key !== 'Alt' || !altAlone) return;
@@ -120,9 +162,9 @@
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       items[(at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length].focus();
-    } else if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && at >= 0) {
+    } else if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && at >= 0 && openMenu < 0) {
       e.preventDefault();
-      openAt(at);
+      openAt(at, true);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       leaveMenubar();
@@ -142,7 +184,7 @@
       aria-label="Menu"
       bind:this={menubar}
       onkeydown={menuKey}
-      onfocusout={(e) => !menubar?.contains(e.relatedTarget as Node) && (mnemonics = false)}
+      onfocusout={(e) => openMenu < 0 && !menubar?.contains(e.relatedTarget as Node) && (mnemonics = false)}
     >
       {#each menus as m, i}
         <button
@@ -151,8 +193,9 @@
           tabindex="-1"
           aria-haspopup="menu"
           aria-expanded={openMenu === i}
-          onclick={() => (openMenu === i ? closeMenu() : openAt(i))}
-          onpointerenter={() => openMenu >= 0 && openMenu !== i && openAt(i)}
+          onpointerdown={(e) => titleDown(e, i)}
+          onpointerup={(e) => titleUp(e, i)}
+          onpointerenter={() => titleEnter(i)}
         >
           {#if mnemonics}{m.label.slice(0, m.key)}<u>{m.label[m.key]}</u>{m.label.slice(m.key + 1)}{:else}{m.label}{/if}
         </button>
@@ -201,8 +244,9 @@
     <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons. -->
     <div class="controls">
       <button aria-label="Minimise" onclick={() => win.minimize()}>&#xE921;</button>
+      <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
       <button aria-label={maximized ? 'Restore' : 'Maximise'} onclick={() => win.toggleMaximize()}>
-        {maximized ? '' : ''}
+        {#if maximized}&#xE923;{:else}&#xE922;{/if}
       </button>
       <button aria-label="Close" class="close" onclick={() => win.close()}>&#xE8BB;</button>
     </div>
@@ -214,7 +258,10 @@
     entries={menus[openMenu].entries}
     x={menuAt.x}
     y={menuAt.y}
-    onclose={closeMenu}
+    selectFirst={byKeyboard}
+    keep={menubar}
+    onclose={() => closeMenu()}
+    oncancel={() => closeMenu(true)}
     onside={(d) => openAt((openMenu + d + menus.length) % menus.length)}
   />
 {/if}

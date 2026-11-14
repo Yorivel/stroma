@@ -19,8 +19,13 @@
    * glass; checked against VS Code 1.146's File menu): frosted glass with a 1 px border and 8 px corners, 4 px above
    * and below the items; items 24 px, 4 px in from the sides with 6 px corners, the label 2 em in, the shortcut on the
    * right at 70 %; the hovered or keyboard-focused item in the list's hover colour; separators 1 px with 5 px around
-   * them. It opens with VS Code's scale-in (250 ms). Up / Down move (skipping disabled items), Enter / Space run,
-   * Escape closes, Left / Right go to the menu beside it (`onside`); a press outside closes it.
+   * them. It opens with VS Code's scale-in (250 ms).
+   * Behaviour (menu.ts, checked live): the pointer highlights an item and leaving the menu removes the highlight; an
+   * item runs when the button is released over it (press on a menu title, move, release: as in any Windows menu);
+   * Up / Down move (from nothing highlighted, Down starts at the first item and Up at the last), Home / End, Enter /
+   * Space run, Escape cancels (`oncancel`: the menu bar keeps the focus on its title), Left / Right go to the menu
+   * beside it. A press outside it (except on what `keep` names: the menu bar's titles) or the window losing focus
+   * closes it. Opened by keyboard, the first item starts highlighted (`selectFirst`).
    */
   import { tick } from 'svelte';
 
@@ -29,22 +34,31 @@
     x,
     y,
     onclose,
+    oncancel,
     onside,
+    selectFirst = false,
+    keep,
   }: {
     entries: MenuEntry[];
     /** Where its top left corner goes. */
     x: number;
     y: number;
     onclose: () => void;
+    /** Escape pressed (closes it too); defaults to `onclose`. */
+    oncancel?: () => void;
     /** Left / Right pressed: open the menu beside this one. */
     onside?: (direction: -1 | 1) => void;
+    /** Highlight the first item when it opens (opened from the keyboard). */
+    selectFirst?: boolean;
+    /** A press inside this element doesn't close it (the menu bar handles its own titles). */
+    keep?: HTMLElement;
   } = $props();
 
   let menu = $state<HTMLDivElement>();
   let left = $state(0);
   let top = $state(0);
 
-  // Kept inside the window, then the focus goes in (the first item waits for an arrow key, as in VS Code).
+  // Kept inside the window, then the focus goes in: onto the menu (nothing highlighted) or its first item.
   $effect(() => {
     void entries;
     tick().then(() => {
@@ -52,8 +66,24 @@
       if (!r) return;
       left = Math.max(0, Math.min(x, window.innerWidth - r.width));
       top = Math.max(0, Math.min(y, window.innerHeight - r.height));
-      menu?.focus();
+      if (selectFirst) items()[0]?.focus();
+      else menu?.focus();
     });
+  });
+
+  // A press outside closes it, and so does the window losing focus.
+  $effect(() => {
+    const press = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!menu?.contains(target) && !keep?.contains(target)) onclose();
+    };
+    const blur = () => onclose();
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('blur', blur);
+    };
   });
 
   function items(): HTMLButtonElement[] {
@@ -64,10 +94,11 @@
     const all = items();
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'ArrowDown') all[(at + 1) % all.length]?.focus();
-    else if (e.key === 'ArrowUp') all[(at - 1 + all.length) % all.length]?.focus();
+    else if (e.key === 'ArrowUp') all[at < 0 ? all.length - 1 : (at - 1 + all.length) % all.length]?.focus();
     else if (e.key === 'Home') all[0]?.focus();
     else if (e.key === 'End') all[all.length - 1]?.focus();
-    else if (e.key === 'Escape') onclose();
+    else if ((e.key === 'Enter' || e.key === ' ') && at >= 0) all[at].click();
+    else if (e.key === 'Escape') (oncancel ?? onclose)();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onside?.(e.key === 'ArrowLeft' ? -1 : 1);
     else return;
     e.preventDefault();
@@ -75,12 +106,12 @@
   }
 
   function run(entry: Exclude<MenuEntry, 'separator'>) {
+    if (entry.disabled) return;
     onclose();
     entry.run();
   }
 </script>
 
-<div class="menu-backdrop" role="presentation" onpointerdown={onclose}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="monaco-menu-container glass"
@@ -90,6 +121,7 @@
   tabindex="-1"
   bind:this={menu}
   onkeydown={keydown}
+  onpointerleave={() => menu?.contains(document.activeElement) && menu?.focus()}
 >
   <div class="monaco-menu">
     {#each entries as entry}
@@ -103,7 +135,9 @@
           aria-checked={entry.checked}
           disabled={entry.disabled}
           onpointerenter={(e) => (e.currentTarget as HTMLElement).focus()}
-          onclick={() => run(entry)}
+          onpointerdown={(e) => e.preventDefault()}
+          onpointerup={(e) => e.button === 0 && run(entry)}
+          onclick={(e) => e.detail === 0 && run(entry)}
         >
           <span class="menu-item-check codicon codicon-check"></span>
           <span class="action-label">{entry.label}</span>
@@ -115,11 +149,6 @@
 </div>
 
 <style>
-  .menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 970;
-  }
   /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in. */
   .monaco-menu-container {
     --glass-color: #252526; /* (menu.background) */
