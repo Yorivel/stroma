@@ -195,8 +195,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Activity bar
 - [x] Side bar and sections
 - [x] Sash
-- [ ] Editor tabs
-- [ ] Breadcrumbs
+- [x] Editor tabs
+- [x] Breadcrumbs
 - [ ] Lists
 - [ ] Find widget
 - [ ] Status bar
