@@ -3,15 +3,20 @@
    * VS Code's notification toasts (workbench/browser/parts/notifications/notificationsToasts.*, notificationsList.css,
    * notificationsViewer.ts, contrib/modernUI/.../notificationsDialogs.css, frostedGlass.css). Bottom right, the visible
    * toast 8 px from the window's right edge and 8 px above the status bar; the newest on top, at most three, 4 px apart;
-   * each slides up while fading in (300 ms ease-out), then turns to frosted glass. A toast with buttons always shows
-   * its toolbar. Toasts hide by themselves after 10 / 12 / 15 s (info / warning / error), not while the pointer is on
-   * one, one has focus, or the window is in the background. Escape closes the focused one.
+   * each slides up while fading in (300 ms, CSS ease-out), then turns to frosted glass. A toast without buttons is one
+   * row whose toolbar shows while it is hovered or focused; one with buttons (only warnings: Don't Show Again, as the
+   * first button the primary one) has a row for them and always shows its toolbar. After 10 / 12 / 15 s (info /
+   * warning / error) a toast hides, unless the pointer is on it or it has focus right then: its time starts over (and
+   * in a background window it starts over once the window has focus again); an error with buttons never hides by
+   * itself (notificationsToasts.ts:372-412, notifications.ts:636-651; checked live). Escape or Delete clears the
+   * focused one.
    * They carry the workspace's placement notices (core: workspace/placement.rs), whose "Don't Show Again" is
    * remembered in Settings.toml, errors from core commands, and the interface's own messages.
    */
   import { invoke } from '@tauri-apps/api/core';
-  import { cubicOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { easeOut } from '$lib/easing';
+  import { hover } from '$lib/hover';
   import { log } from '$lib/log';
   import type { Notice, Severity } from '$lib/types';
 
@@ -25,28 +30,30 @@
   const ICONS: Record<Severity, string> = { info: 'codicon-info', warning: 'codicon-warning', error: 'codicon-error' };
   /** The slide-in's length (notificationsToasts.css). */
   const SLIDE_MS = 300;
-  /** How often the toasts' clocks advance. */
-  const TICK_MS = 250;
 
   const severity = (n: Notice): Severity => n.severity ?? 'warning';
   const shown = $derived(notices.slice(-MAX_VISIBLE).reverse());
+  /** Warnings offer "Don't Show Again"; no other toast has buttons. */
+  const hasButtons = (n: Notice) => severity(n) === 'warning';
   let faded = $state<Record<string, boolean>>({});
-  let held = $state<Record<string, boolean>>({});
-  /** The time each shown toast has left (ms), counted down while nothing holds it. */
-  const left = new Map<string, number>();
+  /** The pointer is on it or it has focus. */
+  const held: Record<string, boolean> = {};
+  /** Each shown toast's timer. */
+  const timers = new Map<string, number>();
 
   /** VS Code's toast motion: up from its own height below, fading in. */
   function toastIn(_node: Element) {
     return {
       duration: prefersReducedMotion.current ? 0 : SLIDE_MS,
-      easing: cubicOut,
+      easing: easeOut,
       css: (t: number) => `transform: translateY(${(1 - t) * 100}%); opacity: ${t}`,
     };
   }
 
   function close(id: string) {
     notices = notices.filter((n) => n.id !== id);
-    left.delete(id);
+    clearTimeout(timers.get(id));
+    timers.delete(id);
     delete held[id];
     delete faded[id];
   }
@@ -60,24 +67,21 @@
     }
   }
 
-  // Hiding by themselves: one clock for all toasts, each counting down only while nothing holds it (a new toast
-  // doesn't restart the others').
+  // Hiding by themselves (notificationsToasts.ts purgeNotification): each toast's time runs out, then it hides unless
+  // held or sticky (its time starts over), or the window is in the background (starts over once it has focus).
+  function expire(n: Notice) {
+    const wait = () => timers.set(n.id, window.setTimeout(check, STAY_MS[severity(n)]));
+    const check = () => {
+      if (!document.hasFocus()) window.addEventListener('focus', wait, { once: true });
+      else if (held[n.id] || (severity(n) === 'error' && hasButtons(n))) wait();
+      else close(n.id);
+    };
+    wait();
+  }
   $effect(() => {
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const passed = now - last;
-      last = now;
-      if (!document.hasFocus()) return;
-      for (const n of shown) {
-        if (held[n.id]) continue;
-        const remaining = (left.get(n.id) ?? STAY_MS[severity(n)]) - passed;
-        if (remaining <= 0) close(n.id);
-        else left.set(n.id, remaining);
-      }
-    }, TICK_MS);
-    return () => clearInterval(timer);
+    for (const n of shown) if (!timers.has(n.id)) expire(n);
   });
+  $effect(() => () => timers.forEach((t) => clearTimeout(t)));
 </script>
 
 <!-- (The live region announces each new toast once; the toasts themselves have no role of their own.) -->
@@ -93,27 +97,31 @@
       onpointerleave={() => (held[n.id] = false)}
       onfocusin={() => (held[n.id] = true)}
       onfocusout={() => (held[n.id] = false)}
-      onkeydown={(e) => e.key === 'Escape' && close(n.id)}
+      onkeydown={(e) => (e.key === 'Escape' || e.key === 'Delete') && close(n.id)}
     >
-      <div class="notification-list-item">
+      <div class="notification-list-item" class:expanded={hasButtons(n)}>
         <div class="main-row">
           <span class="icon codicon {ICONS[severity(n)]}"></span>
           <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
           <div class="toolbar">
-            <button class="icon-button" aria-label="Close" onclick={() => close(n.id)}>
+            <button
+              class="icon-button"
+              aria-label="Clear Notification (Del)"
+              use:hover={{ text: 'Clear Notification (Del)' }}
+              onclick={() => close(n.id)}
+            >
               <span class="codicon codicon-close"></span>
             </button>
           </div>
         </div>
-        <div class="details-row">
-          <span class="source">Source: Stroma</span>
-          <div class="buttons">
-            <button class="monaco-button primary" onclick={() => close(n.id)}>OK</button>
-            {#if severity(n) === 'warning'}
-              <button class="monaco-button secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
-            {/if}
+        {#if hasButtons(n)}
+          <div class="details-row">
+            <span class="source">Source: Stroma</span>
+            <div class="buttons">
+              <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+            </div>
           </div>
-        </div>
+        {/if}
       </div>
     </div>
   {/each}
@@ -128,7 +136,7 @@
     z-index: 900;
     display: flex;
     flex-direction: column;
-    width: min(450px, calc(100vw - 8px));
+    width: calc(min(450px, 100vw - 16px) + 10px); /* (the list's 450 px: MAX_WIDTH, notificationsToasts.ts:631-640) */
   }
   .notification-toast {
     position: relative;
@@ -148,6 +156,7 @@
     flex-direction: column;
     padding: 6px 2px;
     line-height: 22px;
+    cursor: pointer; /* (as VS Code's: a click focuses the toast) */
   }
   .main-row {
     display: flex;
@@ -175,9 +184,15 @@
     margin: 0;
     user-select: text;
   }
+  /* The toolbar shows while the toast is hovered or focused, always with buttons (notificationsList.css:78-88). */
   .toolbar {
-    display: flex;
+    display: none;
     margin-left: 4px;
+  }
+  .notification-list-item:hover .toolbar,
+  .notification-toast:focus-within .toolbar,
+  .notification-list-item.expanded .toolbar {
+    display: flex;
   }
   .toolbar .icon-button {
     margin-right: 4px;
@@ -201,13 +216,14 @@
   .buttons {
     display: flex;
   }
-  /* Buttons (button.css:6-20, notificationsViewer.ts): the first primary, the rest secondary. */
+  /* The button (button.css:6-20, notificationsViewer.ts): the first is the primary one (VS Code's later ones are
+     secondary; Stroma's toasts have one at most). */
   .monaco-button {
     margin: 0 4px 0 0;
     padding: 4px 8px;
     line-height: 16px;
     font-size: 12px;
-    border: 1px solid transparent;
+    border: 0; /* (the primary has none: 24 px tall) */
     border-radius: var(--radius-s);
     white-space: nowrap;
   }
@@ -217,13 +233,5 @@
   }
   .primary:hover {
     background: var(--button-hover);
-  }
-  .secondary {
-    background: var(--button-secondary-bg);
-    border-color: var(--button-secondary-border);
-    color: var(--fg);
-  }
-  .secondary:hover {
-    background: var(--button-secondary-hover);
   }
 </style>

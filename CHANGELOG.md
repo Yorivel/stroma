@@ -66,6 +66,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Tooltips: the status bar's look like every other (3 px corners, a gap and the pointer, as in VS Code); a tooltip
   stays a moment after the pointer leaves (it comes back without a delay), and only keys that do something else
   hide it (not Shift, Ctrl or Alt alone, not a shortcut).
+- Notifications as VS Code's: no extra OK button (× clears a toast; Delete too), so most are a single compact row
+  whose × shows on hover; Don't Show Again is the primary button; VS Code's width; a toast's time no longer pauses
+  under the pointer but starts over if the pointer is on it when the time is up; they slide in on VS Code's curve.
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

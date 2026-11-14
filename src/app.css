@@ -37,9 +37,6 @@
   --button-bg: #0e639c; /* button.background */
   --button-hover: #1177bb;
   --button-fg: #ffffff;
-  --button-secondary-bg: #2a2d2e; /* button.secondaryBackground (Modern UI) */
-  --button-secondary-hover: #323637;
-  --button-secondary-border: rgba(204, 204, 204, 0.15);
 
   /* --- Command center (theme.ts:827-874) */
   /* (the agent status pill keeps these in an inactive window too: only the title bar's 0.6 dims it, checked live) */

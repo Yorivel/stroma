@@ -1,13 +1,30 @@
 {
   "name": "stroma-parity",
   "displayName": "Stroma parity views",
-  "description": "Installed only in the parity sandbox VS Code: views VS Code itself never shows, to compare with Stroma (a tree with checkboxes, like the mod list).",
+  "description": "Installed only in the parity sandbox VS Code: views and messages VS Code itself never shows, to compare with Stroma (a tree with checkboxes, like the mod list; test notifications).",
   "publisher": "stroma",
   "version": "0.0.1",
-  "engines": { "vscode": "^1.90.0" },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
   "main": "./extension.js",
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
-    "views": { "explorer": [{ "id": "stromaParity.mods", "name": "Parity Mods" }] }
+    "views": {
+      "explorer": [
+        {
+          "id": "stromaParity.mods",
+          "name": "Parity Mods"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "stromaParity.notify",
+        "title": "Parity: Show Test Notifications"
+      }
+    ]
   }
 }

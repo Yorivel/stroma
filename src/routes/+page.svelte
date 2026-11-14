@@ -283,6 +283,17 @@
       enabled: () => import.meta.env.DEV,
       run: () => invoke('open_devtools'),
     },
+    {
+      // (for checking the toasts against VS Code's: tools/parity/checks/notifications_bg.py)
+      id: 'developer-test-notifications',
+      label: 'Developer: Show Test Notifications',
+      enabled: () => import.meta.env.DEV,
+      run: () => {
+        notify('info', 'Parity info message.');
+        notify('warning', 'Parity warning message.');
+        notify('error', 'Parity error message.');
+      },
+    },
   ];
   const commandById = new Map(commands.map((c) => [c.id, c]));
 
