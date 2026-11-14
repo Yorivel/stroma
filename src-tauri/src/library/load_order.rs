@@ -50,7 +50,7 @@ pub struct LoadOrder {
 
 const HEADER: &str = "This profile's load order, top to bottom: mods lower in the list win over mods above them.
 Each [[entry]] is a separator (a heading for the mods below it) or a mod: the name of its folder in Mods,
-and whether the game gets it (enabled = true or false). You can edit this while Strata is closed: move
+and whether the game gets it (enabled = true or false). You can edit this while Stroma is closed: move
 entries to reorder, flip enabled, add or rename separators.";
 
 impl LoadOrder {

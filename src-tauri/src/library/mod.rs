@@ -1,4 +1,4 @@
-//! A managed game's setup in the library: `Strata\Library\<Game>\`, with its mods, profiles and the folders Strata
+//! A managed game's setup in the library: `Stroma\Library\<Game>\`, with its mods, profiles and the folders Stroma
 //! uses for it (see docs/ROADMAP.md):
 //!
 //! ```text
@@ -29,7 +29,7 @@ pub const FIRST_PROFILE: &str = "Default";
 /// One game's setup in the library.
 #[derive(Debug, Clone)]
 pub struct GameSetup {
-    /// `Strata\Library\<Game>\`.
+    /// `Stroma\Library\<Game>\`.
     pub dir: PathBuf,
 }
 
@@ -79,7 +79,7 @@ impl GameSetup {
         if !readme.exists() {
             files::write_atomic(
                 &readme,
-                b"Strata builds this folder from your mods every time the game starts (merged files and the list of\r\n\
+                b"Stroma builds this folder from your mods every time the game starts (merged files and the list of\r\n\
                   files the game is given). Don't edit anything here: it is replaced on the next start.\r\n",
             )?;
         }

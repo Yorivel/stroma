@@ -36,7 +36,7 @@ pub fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 /// comment lines at the top (what the file is, whether editing it is fine), and each `(key, note)` puts the note as
 /// comment lines above the first line that sets `key` (what the setting does, which values work).
 ///
-/// Every file Strata writes for people to see goes through here; the rule is in CONTRIBUTING.md.
+/// Every file Stroma writes for people to see goes through here; the rule is in CONTRIBUTING.md.
 pub fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
     let body = toml::to_string_pretty(value)
         .map_err(|e| Error::Parse { path: path.to_owned(), message: format!("can't be written: {e}") })?;

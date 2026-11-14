@@ -1,4 +1,4 @@
-//! `Mod.toml`: what Strata knows about one installed mod, kept in the mod's own folder.
+//! `Mod.toml`: what Stroma knows about one installed mod, kept in the mod's own folder.
 
 use std::path::Path;
 
@@ -28,7 +28,7 @@ pub struct ModInfo {
     pub installed: Option<toml::value::Datetime>,
 }
 
-const HEADER: &str = "What Strata knows about this mod. You can edit it while Strata is closed; every line is optional.
+const HEADER: &str = "What Stroma knows about this mod. You can edit it while Stroma is closed; every line is optional.
 The mod's own files sit next to this one, as the game will see them.";
 
 const NOTES: &[(&str, &str)] = &[

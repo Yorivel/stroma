@@ -18,7 +18,7 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    /// A file Strata wrote (or a person edited) isn't valid TOML of the expected shape.
+    /// A file Stroma wrote (or a person edited) isn't valid TOML of the expected shape.
     #[error("{path} isn't readable: {message}")]
     Parse {
         /// The file.

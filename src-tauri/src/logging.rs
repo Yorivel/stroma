@@ -4,7 +4,7 @@
 //! `src/lib/log.ts`, which forwards to the same plugin. Everything ends up in one place:
 //!
 //! - the console (`npm run tauri dev`),
-//! - `strata.log` in the workspace's `Strata\System\Logs\` (the app's own log folder if the workspace couldn't be
+//! - `stroma.log` in the workspace's `Stroma\System\Logs\` (the app's own log folder if the workspace couldn't be
 //!   made), rotated at
 //!   [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files.
 //!
@@ -18,7 +18,7 @@ use tauri::Runtime;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 /// The log file's name (without `.log`).
-const FILE_NAME: &str = "strata";
+const FILE_NAME: &str = "stroma";
 
 /// A log file is rotated once it reaches this size.
 const MAX_FILE_BYTES: u128 = 5 * 1024 * 1024;
@@ -29,7 +29,7 @@ const KEEP_FILES: usize = 5;
 /// Debug builds log everything from our own code; release builds keep to `Info` and up.
 const LEVEL: LevelFilter = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
 
-/// The log plugin with Strata's targets, levels and rotation.
+/// The log plugin with Stroma's targets, levels and rotation.
 pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin<R> {
     let file_name = Some(FILE_NAME.to_owned());
     let file = match folder {
@@ -55,7 +55,7 @@ pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin
 pub fn log_startup<R: Runtime>(app: &tauri::App<R>) {
     let info = app.package_info();
     log::info!(
-        "Strata {} starting ({} build, {} {})",
+        "Stroma {} starting ({} build, {} {})",
         info.version,
         if cfg!(debug_assertions) { "debug" } else { "release" },
         std::env::consts::OS,

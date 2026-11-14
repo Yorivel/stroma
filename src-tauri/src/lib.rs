@@ -1,8 +1,8 @@
-//! Strata's core: everything that touches the disk, the game or the network lives here, behind Tauri commands that
+//! Stroma's core: everything that touches the disk, the game or the network lives here, behind Tauri commands that
 //! the interface calls. The interface only displays state and sends requests.
 //!
 //! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
-//! - [`workspace`]: the folder Strata.exe is in, its `Strata\` folders, settings and placement warnings.
+//! - [`workspace`]: the folder Stroma.exe is in, its `Stroma\` folders, settings and placement warnings.
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
 //! - [`logging`]: the log setup shared by the core and the interface.
@@ -32,7 +32,7 @@ use workspace::Workspace;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Strata
+    // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
     // still starts, logging to the app's own log folder, and says why there.
     let workspace = Workspace::locate().and_then(|ws| ws.create_folders().map(|()| ws));
     let log_folder = workspace.as_ref().ok().map(Workspace::logs);
@@ -54,7 +54,7 @@ pub fn run() {
                     let games = std::fs::read_dir(ws.library())
                         .map(|d| d.flatten().filter(|e| e.path().is_dir()).count())
                         .unwrap_or(0);
-                    log::info!(r"workspace ready: {games} game(s) in Strata\Library");
+                    log::info!(r"workspace ready: {games} game(s) in Stroma\Library");
                     app.manage(commands::State { workspace: ws, settings: Mutex::new(settings) });
                 }
                 Err(e) => log::error!("no workspace: {e}"),

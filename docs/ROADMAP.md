@@ -1,16 +1,21 @@
 # Roadmap
 
-What Strata does next, in order, and the decisions behind it. Tasks are GitHub issues, labelled with their milestone;
+What Stroma does next, in order, and the decisions behind it. Tasks are GitHub issues, labelled with their milestone;
 this file holds the plan and the decisions, and changes when they do.
 
 ## Decisions
 
-- **Workspace = the folder `Strata.exe` is in.** Strata creates one folder, `Strata\`, next to it and nothing else.
-  Inside, the games' setups (`Library`) and Strata's own files (`System`) are kept apart, with names people can read:
+- **Name: Stroma** (Greek for a layer or bed, from the same root as _stratum_), "Stroma Mod Manager" in full. The
+  working name was Strata, changed on 2026-11-14 because of Stratum, a mod manager for Bethesda games in
+  development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
+  existing uses are in unrelated fields (a 2023 US application for workplace-safety software, a UK building-compliance
+  company, a plant-care app). Check the EU register (TMview) once more before release.
+- **Workspace = the folder `Stroma.exe` is in.** Stroma creates one folder, `Stroma\`, next to it and nothing else.
+  Inside, the games' setups (`Library`) and Stroma's own files (`System`) are kept apart, with names people can read:
 
   ```
-  Strata.exe
-  Strata\
+  Stroma.exe
+  Stroma\
     Library\
       Crimson Desert\           named from the exe's version info (ProductName), else the store's name
         Mods\<Mod name>\        each mod in its own folder, with Mod.toml (version, Nexus id, source archive)
@@ -31,29 +36,29 @@ this file holds the plan and the decisions, and changes when they do.
 - **Downloads folder:** each game's `Downloads\` by default; the user may pick another folder (downloads are
   temporary, so a fast or spare drive suits them). A chosen folder is machine-specific, so it is stored in
   `System\This PC\`; a workspace copied to another PC falls back to the game's own `Downloads\`.
-- **Where `Strata.exe` may live:** Strata warns once, plainly, with a suggestion, when it sits at a drive's root,
+- **Where `Stroma.exe` may live:** Stroma warns once, plainly, with a suggestion, when it sits at a drive's root,
   under `Program Files` or `Windows`, in a OneDrive / Dropbox folder, on the Desktop, in Downloads or Temp, on a
   network drive, or inside a game's own folder; and when it is on another drive than a game it manages (firm only
   for games deployed with hard links, which need one drive; Crimson Desert's loader reads from any drive).
-- **The game folder stays vanilla.** Strata writes there only during a session (bin64 for Crimson Desert), records
+- **The game folder stays vanilla.** Stroma writes there only during a session (bin64 for Crimson Desert), records
   every file it puts down, removes them after exit, and replays the record after a crash.
 - **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
   integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
   one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
   moved to a quarantine folder; changed and missing files go to Steam's own repair (`steam://validate/<appid>`).
 - **Plugins, as in VS Code:** game definitions as plain files (paths, exe, store ids, where mods go); code plugins in
-  WebAssembly (sandboxed, any language, only what Strata grants them); interface contributions declared in the
+  WebAssembly (sandboxed, any language, only what Stroma grants them); interface contributions declared in the
   plugin's manifest (commands, menu items, status bar items, views). Crimson Desert support is built on the same
   boundary, so the plugin interface is proven by a demanding game from the start.
 - **Own code only:** nothing from other mod managers. Crimson Desert's table layouts (DMM format 3) are re-derived
   from the game ourselves, not taken from CDUMM. Our MO2 for Crimson Desert work (loader, merge rules, patches) is
   ours and is the starting point.
-- **License:** closed and unlicensed until release, then **MPL-2.0** (Strata's own files stay open; plugins may use
+- **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
   any license).
 
-## How Strata runs Crimson Desert
+## How Stroma runs Crimson Desert
 
-MO2 needed its virtual file system only to show the loader the mod files. Strata knows which file wins for every
+MO2 needed its virtual file system only to show the loader the mod files. Stroma knows which file wins for every
 path, so it doesn't:
 
 1. **Build** (on launch, skipped when nothing changed): the winning file for every path; merges (`.xml` / `.css`

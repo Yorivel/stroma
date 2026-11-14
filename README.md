@@ -1,6 +1,6 @@
-# Strata
+# Stroma
 
-**Strata Mod Manager**: a mod manager for PC games with a VS Code-style interface. Mods stay in their own folders and are
+**Stroma Mod Manager**: a mod manager for PC games with a VS Code-style interface. Mods stay in their own folders and are
 layered over the game (a virtual file system), so the game folder stays vanilla.
 
 Status: early development, private. Crimson Desert first.
@@ -27,7 +27,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The rules it follows (commits, comments,
 logging): [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Logs: `%LOCALAPPDATA%\com.yorivel.strata\logs\strata.log`.
+Logs: `%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log`.
 
 ## Conventions
 

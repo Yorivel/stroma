@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Strata are recorded here. The format follows
+All notable changes to Stroma are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
@@ -8,7 +8,7 @@ All notable changes to Strata are recorded here. The format follows
 ### Added
 
 - Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
-- Strata's logo: three solid layers in VS Code's blues, drawn on a 16 px grid so it stays crisp at 16 px
+- Stroma's logo: three solid layers in VS Code's blues, drawn on a 16 px grid so it stays crisp at 16 px
   (assets/logo.svg), as the app icon and in the title bar.
 - Window shell in VS Code's Dark+ look: own title bar with window buttons, activity bar, side bar with profiles and
   categories, editor tabs, status bar, with VS Code's codicons. The side bar and the editor are rounded cards on
@@ -27,14 +27,14 @@ All notable changes to Strata are recorded here. The format follows
 - Find in the mod list (Ctrl+F), VS Code's find box: slides in, highlights matches, Enter / Shift+Enter (F3) move
   between them, match case / whole word / regular expression (Alt+C / W / R), "show only matches" (Alt+L), resizable.
   It replaces the filter box; Launch moved to the tab strip and the enabled count to the status bar.
-- The workspace: the folder Strata.exe is in. Strata creates `Strata\Library\` (the games' setups) and
-  `Strata\System\` (settings, plugins, logs, this PC's details) next to it and nothing else; the log moves into
-  `Strata\System\Logs\`. A notice (VS Code-style, "Don't Show Again") says when Strata.exe sits somewhere risky: a
+- The workspace: the folder Stroma.exe is in. Stroma creates `Stroma\Library\` (the games' setups) and
+  `Stroma\System\` (settings, plugins, logs, this PC's details) next to it and nothing else; the log moves into
+  `Stroma\System\Logs\`. A notice (VS Code-style, "Don't Show Again") says when Stroma.exe sits somewhere risky: a
   drive's root, Program Files, Windows, OneDrive / Dropbox, Desktop, Downloads, Temp, a network drive, a game folder.
 - A game's setup in the core: mods with `Mod.toml`, profiles with `Load order.toml` (separators, enabled mods),
   create / copy / rename / delete profiles, new mod folders join the load order switched off, missing ones are
-  reported, files are saved safely. Every file Strata writes is commented for editing by hand.
+  reported, files are saved safely. Every file Stroma writes is commented for editing by hand.
 - - Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
   numbers. Shows sample data for now.
-- Logging: one log for the core and the interface, in the console and in a rotating `strata.log` in the app's log
+- Logging: one log for the core and the interface, in the console and in a rotating `stroma.log` in the app's log
   folder.

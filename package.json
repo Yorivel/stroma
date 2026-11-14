@@ -1,5 +1,5 @@
 {
-  "name": "strata",
+  "name": "stroma",
   "version": "0.1.0",
   "description": "A mod manager with a VS Code-style interface and a virtual file system",
   "type": "module",

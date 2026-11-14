@@ -1,5 +1,5 @@
 /**
- * Logging for the interface. Messages go to the same log as the core (the console in dev, `strata.log` in the app's
+ * Logging for the interface. Messages go to the same log as the core (the console in dev, `stroma.log` in the app's
  * log folder), tagged `[ui]` so the two sides are easy to tell apart.
  *
  * Use these instead of `console.*`. The rules are in CONTRIBUTING.md: log what happened and with what; never log

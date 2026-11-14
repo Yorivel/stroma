@@ -51,7 +51,7 @@
         </div>
       </div>
       <div class="details">
-        <span class="source">Source: Strata</span>
+        <span class="source">Source: Stroma</span>
         <button class="secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
         <button class="primary" onclick={() => close(n.id)}>OK</button>
       </div>

@@ -1,16 +1,16 @@
-//! The workspace: the folder `Strata.exe` is in. Strata keeps everything it makes in one folder next to it,
-//! `Strata\`, with the games' mod setups and its own files apart (see docs/ROADMAP.md):
+//! The workspace: the folder `Stroma.exe` is in. Stroma keeps everything it makes in one folder next to it,
+//! `Stroma\`, with the games' mod setups and its own files apart (see docs/ROADMAP.md):
 //!
 //! ```text
-//! Strata.exe
-//! Strata\
+//! Stroma.exe
+//! Stroma\
 //!   Library\<Game>\     one folder per managed game (crate::library)
 //!   System\             Settings.toml, Plugins\, Logs\, This PC\
 //! ```
 //!
 //! A workspace copied to another PC is the same setup: nothing in it stores a full path except `System\This PC\`.
 //!
-//! - [`placement`] warns about where `Strata.exe` was put.
+//! - [`placement`] warns about where `Stroma.exe` was put.
 //! - [`settings`] reads and writes `System\Settings.toml`.
 
 pub mod placement;
@@ -21,14 +21,14 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{io, Result};
 
-/// An environment variable that points Strata at another workspace folder (development and tests); normally the
-/// workspace is the folder `Strata.exe` is in.
-pub const OVERRIDE_VAR: &str = "STRATA_WORKSPACE";
+/// An environment variable that points Stroma at another workspace folder (development and tests); normally the
+/// workspace is the folder `Stroma.exe` is in.
+pub const OVERRIDE_VAR: &str = "STROMA_WORKSPACE";
 
 /// The workspace's folders.
 #[derive(Debug, Clone)]
 pub struct Workspace {
-    /// The folder `Strata.exe` is in.
+    /// The folder `Stroma.exe` is in.
     pub root: PathBuf,
 }
 
@@ -38,47 +38,47 @@ impl Workspace {
         if let Some(dir) = std::env::var_os(OVERRIDE_VAR) {
             return Ok(Self { root: PathBuf::from(dir) });
         }
-        let exe = std::env::current_exe().map_err(io("finding", "Strata.exe"))?;
+        let exe = std::env::current_exe().map_err(io("finding", "Stroma.exe"))?;
         let root = exe.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         Ok(Self { root })
     }
 
-    /// `Strata\`, the one folder Strata creates next to itself.
-    pub fn strata(&self) -> PathBuf {
-        self.root.join("Strata")
+    /// `Stroma\`, the one folder Stroma creates next to itself.
+    pub fn stroma(&self) -> PathBuf {
+        self.root.join("Stroma")
     }
 
-    /// `Strata\Library\`: one folder per managed game.
+    /// `Stroma\Library\`: one folder per managed game.
     pub fn library(&self) -> PathBuf {
-        self.strata().join("Library")
+        self.stroma().join("Library")
     }
 
-    /// `Strata\System\`: Strata's own files.
+    /// `Stroma\System\`: Stroma's own files.
     pub fn system(&self) -> PathBuf {
-        self.strata().join("System")
+        self.stroma().join("System")
     }
 
-    /// `Strata\System\Logs\`.
+    /// `Stroma\System\Logs\`.
     pub fn logs(&self) -> PathBuf {
         self.system().join("Logs")
     }
 
-    /// `Strata\System\Plugins\`.
+    /// `Stroma\System\Plugins\`.
     pub fn plugins(&self) -> PathBuf {
         self.system().join("Plugins")
     }
 
-    /// `Strata\System\This PC\`: the only machine-specific files (where games are installed here, chosen folders).
+    /// `Stroma\System\This PC\`: the only machine-specific files (where games are installed here, chosen folders).
     pub fn this_pc(&self) -> PathBuf {
         self.system().join("This PC")
     }
 
-    /// `Strata\System\Settings.toml`.
+    /// `Stroma\System\Settings.toml`.
     pub fn settings_file(&self) -> PathBuf {
         self.system().join("Settings.toml")
     }
 
-    /// Creates the workspace's folders that are missing. Nothing outside `Strata\` is touched.
+    /// Creates the workspace's folders that are missing. Nothing outside `Stroma\` is touched.
     pub fn create_folders(&self) -> Result<()> {
         for dir in [self.library(), self.logs(), self.plugins(), self.this_pc()] {
             fs::create_dir_all(&dir).map_err(io("creating", &dir))?;
@@ -92,14 +92,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn creates_its_folders_inside_strata_only() {
+    fn creates_its_folders_inside_stroma_only() {
         let dir = tempfile::tempdir().unwrap();
         let ws = Workspace { root: dir.path().to_owned() };
         ws.create_folders().unwrap();
         for sub in ["Library", "System/Logs", "System/Plugins", "System/This PC"] {
-            assert!(dir.path().join("Strata").join(sub).is_dir(), "{sub}");
+            assert!(dir.path().join("Stroma").join(sub).is_dir(), "{sub}");
         }
         let top: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(top, ["Strata"]);
+        assert_eq!(top, ["Stroma"]);
     }
 }

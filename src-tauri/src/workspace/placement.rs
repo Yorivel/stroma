@@ -1,4 +1,4 @@
-//! Where `Strata.exe` was put, and why some places are a bad idea.
+//! Where `Stroma.exe` was put, and why some places are a bad idea.
 //!
 //! [`check`] is a pure function of the workspace folder and the [`Places`] around it (Windows' known folders, cloud
 //! folders), so every rule is tested with made-up paths; [`Places::of_this_pc`] gathers the real ones. Each finding
@@ -8,10 +8,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
-/// A place `Strata.exe` shouldn't be.
+/// A place `Stroma.exe` shouldn't be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Placement {
-    /// At the root of a drive (`D:\`): Strata would create its folder right there.
+    /// At the root of a drive (`D:\`): Stroma would create its folder right there.
     DriveRoot,
     /// Under Program Files: writing there needs admin rights.
     ProgramFiles,
@@ -27,7 +27,7 @@ pub enum Placement {
     Temp,
     /// On a network drive: slow, and not always there.
     NetworkDrive,
-    /// Inside a game's folder, which Strata keeps vanilla.
+    /// Inside a game's folder, which Stroma keeps vanilla.
     InsideGame,
 }
 
@@ -62,28 +62,28 @@ impl Placement {
     /// The notice for this placement of `root`; `cloud` names the service for [`Placement::CloudSync`].
     pub fn notice(self, root: &Path, cloud: &str) -> Notice {
         let drive = drive_of(root);
-        let elsewhere = format!("Move Strata.exe into a folder of its own, like {drive}Games\\Strata.");
+        let elsewhere = format!("Move Stroma.exe into a folder of its own, like {drive}Games\\Stroma.");
         let (message, suggestion) = match self {
             Self::DriveRoot => (
-                format!("Strata is at the root of {drive}, so it would put its folder right there."),
-                format!("Put Strata.exe in a folder of its own, like {drive}Games\\Strata, so everything stays together."),
+                format!("Stroma is at the root of {drive}, so it would put its folder right there."),
+                format!("Put Stroma.exe in a folder of its own, like {drive}Games\\Stroma, so everything stays together."),
             ),
             Self::ProgramFiles => {
-                ("Strata is in Program Files, where Windows only lets programs write with admin rights.".into(), elsewhere)
+                ("Stroma is in Program Files, where Windows only lets programs write with admin rights.".into(), elsewhere)
             }
-            Self::WindowsFolder => ("Strata is inside the Windows folder.".into(), elsewhere),
-            Self::CloudSync => (format!("Strata is in a {cloud} folder, which would upload every mod you install."), elsewhere),
-            Self::Desktop => ("Strata is on the Desktop, which is often synced or tidied up.".into(), elsewhere),
-            Self::Downloads => ("Strata is in Downloads, which often gets cleaned out.".into(), elsewhere),
-            Self::Temp => ("Strata is in a temporary folder, which Windows cleans out.".into(), elsewhere),
+            Self::WindowsFolder => ("Stroma is inside the Windows folder.".into(), elsewhere),
+            Self::CloudSync => (format!("Stroma is in a {cloud} folder, which would upload every mod you install."), elsewhere),
+            Self::Desktop => ("Stroma is on the Desktop, which is often synced or tidied up.".into(), elsewhere),
+            Self::Downloads => ("Stroma is in Downloads, which often gets cleaned out.".into(), elsewhere),
+            Self::Temp => ("Stroma is in a temporary folder, which Windows cleans out.".into(), elsewhere),
             Self::NetworkDrive => (
-                "Strata is on a network drive: games load mods slowly from there, and it may not be there when the PC starts."
+                "Stroma is on a network drive: games load mods slowly from there, and it may not be there when the PC starts."
                     .into(),
-                "Move Strata.exe to a folder on the same drive as your games.".into(),
+                "Move Stroma.exe to a folder on the same drive as your games.".into(),
             ),
             Self::InsideGame => (
-                "Strata is inside a game's folder, which it keeps untouched.".into(),
-                "Move Strata.exe next to your games instead, for example into the Steam library folder as Strata.".into(),
+                "Stroma is inside a game's folder, which it keeps untouched.".into(),
+                "Move Stroma.exe next to your games instead, for example into the Steam library folder as Stroma.".into(),
             ),
         };
         Notice { id: self.id(), message, suggestion }
@@ -237,37 +237,37 @@ mod tests {
 
     #[test]
     fn good_places_are_fine() {
-        assert!(found(r"D:\Games\Strata").is_empty());
-        assert!(found(r"F:\SteamLibrary\Strata").is_empty());
-        assert!(found(r"C:\Users\me\Games\Strata").is_empty());
+        assert!(found(r"D:\Games\Stroma").is_empty());
+        assert!(found(r"F:\SteamLibrary\Stroma").is_empty());
+        assert!(found(r"C:\Users\me\Games\Stroma").is_empty());
     }
 
     #[test]
     fn each_bad_place_is_found() {
         assert_eq!(found(r"D:\"), [Placement::DriveRoot]);
-        assert_eq!(found(r"c:\program files\Strata"), [Placement::ProgramFiles]);
-        assert_eq!(found(r"C:\Program Files (x86)\Strata"), [Placement::ProgramFiles]);
-        assert_eq!(found(r"C:\Windows\Strata"), [Placement::WindowsFolder]);
-        assert_eq!(found(r"C:\Users\me\OneDrive\Games\Strata"), [Placement::CloudSync]);
-        assert_eq!(found(r"D:\Dropbox\Strata"), [Placement::CloudSync]);
-        assert_eq!(found(r"C:\Users\me\Desktop\Strata"), [Placement::Desktop]);
-        assert_eq!(found(r"C:\Users\me\Downloads\Strata"), [Placement::Downloads]);
+        assert_eq!(found(r"c:\program files\Stroma"), [Placement::ProgramFiles]);
+        assert_eq!(found(r"C:\Program Files (x86)\Stroma"), [Placement::ProgramFiles]);
+        assert_eq!(found(r"C:\Windows\Stroma"), [Placement::WindowsFolder]);
+        assert_eq!(found(r"C:\Users\me\OneDrive\Games\Stroma"), [Placement::CloudSync]);
+        assert_eq!(found(r"D:\Dropbox\Stroma"), [Placement::CloudSync]);
+        assert_eq!(found(r"C:\Users\me\Desktop\Stroma"), [Placement::Desktop]);
+        assert_eq!(found(r"C:\Users\me\Downloads\Stroma"), [Placement::Downloads]);
         assert_eq!(found(r"C:\Users\me\AppData\Local\Temp\x"), [Placement::Temp]);
-        assert_eq!(found(r"D:\SteamLibrary\steamapps\common\Crimson Desert\Strata"), [Placement::InsideGame]);
+        assert_eq!(found(r"D:\SteamLibrary\steamapps\common\Crimson Desert\Stroma"), [Placement::InsideGame]);
         let net = Places { network: true, ..places() };
-        assert_eq!(check(Path::new(r"\\server\share\Strata"), &net).len(), 1);
+        assert_eq!(check(Path::new(r"\\server\share\Stroma"), &net).len(), 1);
     }
 
     #[test]
     fn a_folder_merely_named_like_a_known_one_is_fine() {
-        assert!(found(r"D:\Downloads2\Strata").is_empty());
-        assert!(found(r"D:\Games\Desktop Mods\Strata").is_empty());
+        assert!(found(r"D:\Downloads2\Stroma").is_empty());
+        assert!(found(r"D:\Games\Desktop Mods\Stroma").is_empty());
     }
 
     #[test]
     fn notices_name_the_drive_and_the_service() {
         let n = Placement::DriveRoot.notice(Path::new(r"D:\"), "");
-        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Games\Strata"), "{n:?}");
+        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Games\Stroma"), "{n:?}");
         let n = Placement::CloudSync.notice(Path::new(r"C:\Users\me\OneDrive\S"), "OneDrive");
         assert!(n.message.contains("OneDrive"));
     }

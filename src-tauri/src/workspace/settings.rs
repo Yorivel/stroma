@@ -1,4 +1,4 @@
-//! `Strata\System\Settings.toml`: Strata's own settings, readable and editable by hand.
+//! `Stroma\System\Settings.toml`: Stroma's own settings, readable and editable by hand.
 
 use std::path::Path;
 
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 use crate::files;
 
-/// Strata's settings. Every field has a default, so a missing file or a missing key just means the default.
+/// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
@@ -15,7 +15,7 @@ pub struct Settings {
     pub dismissed_notices: Vec<String>,
 }
 
-const HEADER: &str = "Strata's settings. You can edit this file while Strata is closed; Strata rewrites it when a
+const HEADER: &str = "Stroma's settings. You can edit this file while Stroma is closed; Stroma rewrites it when a
 setting changes in the app (unknown keys are dropped then). A missing key means its default.";
 
 const NOTES: &[(&str, &str)] = &[(
@@ -56,7 +56,7 @@ mod tests {
         let settings = Settings { dismissed_notices: vec!["drive-root".into()] };
         settings.save(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("# Strata's settings."));
+        assert!(text.starts_with("# Stroma's settings."));
         assert!(text.contains("# Notices you chose not to see again"));
         assert_eq!(Settings::load(&path), settings);
 

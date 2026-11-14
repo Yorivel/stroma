@@ -1,6 +1,6 @@
 # Architecture
 
-How Strata is put together, and where new code goes. Keep this file current: a change that moves a boundary updates
+How Stroma is put together, and where new code goes. Keep this file current: a change that moves a boundary updates
 it in the same commit.
 
 ## Two halves
@@ -28,7 +28,7 @@ it in the same commit.
 | `logging.rs`  | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                  |
 | `desktop.rs`  | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, Windows' window menu on a title bar right-click, developer tools in debug builds. The only module allowed `unsafe` (COM and Win32). |
 | `commands.rs` | The commands the interface calls, and the state they share. Thin: check input, call the module, turn errors into messages.                                                                                                             |
-| `workspace/`  | The folder Strata.exe is in: `Strata\Library` and `Strata\System`, `Settings.toml`, the placement check (where Strata.exe shouldn't be).                                                                                               |
+| `workspace/`  | The folder Stroma.exe is in: `Stroma\Library` and `Stroma\System`, `Settings.toml`, the placement check (where Stroma.exe shouldn't be).                                                                                               |
 | `library/`    | A game's setup: `Mods\` with `Mod.toml`, `Profiles\` with `Load order.toml`, and the edits on them.                                                                                                                                    |
 | `files.rs`    | Safe writes (temporary file, then swap), TOML files with comments for people, Windows folder-name checks.                                                                                                                              |
 | `error.rs`    | The core's error type; every error names what it is about.                                                                                                                                                                             |
@@ -46,7 +46,7 @@ interface can show. No `unwrap()` outside tests; `expect("why this cannot fail")
 
 | Path                  | Job                                                                                                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.css`             | The theme: every colour, radius and size as a CSS variable, measured from captures of VS Code next to Strata (Dark+ colours, current card layout). Components use the variables, never literal colours. |
+| `app.css`             | The theme: every colour, radius and size as a CSS variable, measured from captures of VS Code next to Stroma (Dark+ colours, current card layout). Components use the variables, never literal colours. |
 | `lib/types.ts`        | Types shared by the components, and the shapes the core sends.                                                                                                                                          |
 | `lib/log.ts`          | Logging into the core's log. Use instead of `console.*`.                                                                                                                                                |
 | `lib/hover.ts`        | VS Code-style tooltips as an action: `use:hover={{ text, placement }}`. Use it instead of `title`.                                                                                                      |
@@ -61,13 +61,13 @@ global state.
 
 ## Logging
 
-One log for both halves: the console in dev, and `strata.log` in `%LOCALAPPDATA%\com.yorivel.strata\logs`
+One log for both halves: the console in dev, and `stroma.log` in `%LOCALAPPDATA%\com.yorivel.stroma\logs`
 (rotated at 5 MB, 5 old files kept). Debug builds log at `Debug`, release builds at `Info`. See `logging.rs` and
 `lib/log.ts`.
 
 ## Window settings in `tauri.conf.json`
 
-- `decorations: false`: Strata draws its own title bar (`TitleBar.svelte`).
+- `decorations: false`: Stroma draws its own title bar (`TitleBar.svelte`).
 - `backgroundColor: #3c3c3c`: the window shows the frame colour, not white, before the interface has loaded.
 - `additionalBrowserArgs`: wry's defaults plus `--disable-smooth-scrolling`, because VS Code's lists jump one step
   per wheel notch instead of gliding.

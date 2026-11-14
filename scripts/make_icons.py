@@ -1,4 +1,4 @@
-"""Builds Strata's app icons from the logo drawings in assets/.
+"""Builds Stroma's app icons from the logo drawings in assets/.
 
 `tauri icon` makes every size from one file. The logo is drawn on a 16 px grid, and the app icon file
 (assets/logo.svg) keeps a margin around it, which would put the small icons off the grid; so this runs it for both

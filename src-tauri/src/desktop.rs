@@ -6,7 +6,7 @@
 //! settings (Tauri doesn't expose these two).
 //!
 //! Windows' window menu (Restore, Move, Size, Minimize, Maximize, Close) normally belongs to the native title bar,
-//! which Strata draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). Alt+Space opens it
+//! which Stroma draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). Alt+Space opens it
 //! without our help (Windows handles that key for every window).
 //!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).

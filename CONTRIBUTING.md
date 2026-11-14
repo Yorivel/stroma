@@ -1,4 +1,4 @@
-# Working on Strata
+# Working on Stroma
 
 The rules the code follows. They hold from the first commit, so the code never needs a clean-up pass.
 
@@ -36,7 +36,7 @@ Both must pass. Run `cargo test --manifest-path src-tauri/Cargo.toml` when the c
 
 ## Files people may open
 
-Every file Strata writes for people to see (settings, load orders, mod info) is meant to be read and edited by hand:
+Every file Stroma writes for people to see (settings, load orders, mod info) is meant to be read and edited by hand:
 
 - TOML, never JSON for these (TOML allows comments and reads like an INI file).
 - A header comment saying what the file is and whether editing it by hand is fine.

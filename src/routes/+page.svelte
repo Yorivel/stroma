@@ -17,7 +17,7 @@
   let instance = $state(structuredClone(sampleInstance));
   let notices = $state<Notice[]>([]);
 
-  // Where Strata.exe was put: notices from the core, once per start until dismissed.
+  // Where Stroma.exe was put: notices from the core, once per start until dismissed.
   $effect(() => {
     invoke<Notice[]>('workspace_notices')
       .then((found) => (notices = found))

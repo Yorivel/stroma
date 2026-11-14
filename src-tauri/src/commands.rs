@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 pub struct State {
     /// The workspace of this run.
     pub workspace: Workspace,
-    /// Strata's settings, written back whenever a command changes them.
+    /// Stroma's settings, written back whenever a command changes them.
     pub settings: Mutex<Settings>,
 }
 
@@ -22,7 +22,7 @@ fn message(e: &crate::error::Error) -> String {
     e.to_string()
 }
 
-/// The notices about where Strata.exe was put that the user hasn't dismissed.
+/// The notices about where Stroma.exe was put that the user hasn't dismissed.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their state and arguments by value
 pub fn workspace_notices(state: tauri::State<'_, State>) -> Vec<Notice> {
