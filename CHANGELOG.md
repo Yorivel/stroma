@@ -46,6 +46,9 @@ All notable changes to Stroma are recorded here. The format follows
 - The menu bar's drop-downs have no shadow, as VS Code's (only right-click menus cast one).
 - Menu items show the hand cursor (disabled ones and the menu bar's titles keep the arrow), and the search box in the
   title bar no longer fills on hover: both as VS Code does (checked live).
+- Every icon button has VS Code's 4 px corners (Modern UI rounds all action buttons alike; some of ours had 6 px).
+- Editor tabs keep the close button's room when not hovered, so a tab no longer widens under the pointer, and
+  clicking a tab (or Enter on it) puts the focus in the editor, as in VS Code.
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

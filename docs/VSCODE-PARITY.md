@@ -53,7 +53,7 @@ Method for every part: read the source, port its rules and logic, then check aga
   menu bar has no focus), keyboard focus 1px `#007FD4` outline offset -1 (`menubar.css:25-57`,
   `menubarControl.css:44-57`). Alt focuses the menu bar with mnemonics; Left/Right, Down/Enter; hovering another title
   while one is open switches.
-- Command center: back / forward (22×22, padding 3, radius 6, hover `#5A5D5E50`, disabled colour `#CCCCCC80`), gap 4;
+- Command center: back / forward (22×22, padding 3, radius 4, hover `#5A5D5E50`, disabled colour `#CCCCCC80`), gap 4;
   the box `height 22; width 38vw; max-width 600; margin 0 6px; radius 6; border 1px rgba(204,204,204,.2); background
 rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-search` 14px opacity .8 margin `auto 3px`
   - label (ellipsis); inactive window: border `rgba(204,204,204,.15)` (`titlebarpart.css:136-251`,
@@ -131,20 +131,26 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 ## Editor tabs (connected)
 
 - Strip `#303031` with a 1px bottom seam; row 31px (tab 24 + 2×4 − 1) + 1.
-- Tab: padding `0 8px 0 6px`, 13px, line-height 24; inactive text `#A6A6A6`, active and hover `#CCCCCC`; inactive
+- Tab: padding `0 30.5px 0 6px` on every tab (the close button's room is reserved, so hovering never changes the width:
+  `connectedEditorTabs.css:556-558`, checked live), 13px, line-height 24; inactive text `#A6A6A6`, active and hover `#CCCCCC`; inactive
   hover pill `#39393A` radius 4 covering the row and the seam; dividers 1×16 `#252526` between two inactive tabs.
 - Active tab: fill `#1E1E1E` from 1px above to 1px below the row, radius 7 at the top, 7×7 concave shoulders on both
   sides (none on the first tab); the last tab has margin-right 8 (`modernUI/connectedEditorTabs.css`).
-- Close button: overlay 24px at right 4.5, icon 20×20 radius 6; hidden (opacity 0, no pointer events) on clean
+- Close button: overlay 24px at right 4.5, icon 20×20 radius 4; hidden (opacity 0, no pointer events) on clean
   inactive tabs unless hovered or focused; a dot on dirty tabs.
-- Activate on mouse-down (left button); middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
+- Activate on mouse-down (left button) and focus the editor, never the tab (`multiEditorTabsControl.ts:1087-1130`);
+  Enter / Space on a focused tab also focus the editor; middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
   the wheel scrolls the strip; 3px overlay scrollbar at the top.
-- Editor actions: padding `0 4px`, 4 apart, 22×22 radius 6.
+- Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
+- Checked in the background (`tools/parity/checks/tabs_bg.py`, 2026-11-15): strip, fills, hover pill `#39393A`, divider,
+  seam, close button (box, hover `#434445`), label colours, text rows and width to the subpixel, pointers, keys.
 
 ## Breadcrumbs
 
 - 22px; items `[icon 6px gap][label][chevron 16px]`, chevron hidden on the last, which has padding-right 8;
-  colour `#CCCCCCCC`, hover/focus/selected `#E0E0E0`, focused/selected underlined; 3px overlay scrollbar.
+  colour `#CCCCCCCC`, hover/focus/selected `#E0E0E0`, focused/selected underlined; 3px overlay scrollbar; hand pointer
+  on items (`breadcrumbsWidget.css:15-24`). VS Code 1.146 adds an editor-type chip at the row's right end
+  (`breadcrumbscontrol.css:20-30`): not in Stroma, whose editors have no types to switch.
 
 ## Lists (the mod list)
 

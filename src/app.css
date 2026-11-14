@@ -216,8 +216,9 @@ input {
 }
 
 /* Icon buttons in toolbars (actionbar.css:48-60, style.css:355-363): a 16 px codicon in a 22 px box with 3 px around
-   it, the toolbar's hover colour. `small` is the 20 px box of tree rows, pane headers and tab close buttons. Each place
-   sets its corners with --icon-button-radius (6 px, or 4 px in the side bar) and may add its own pressed state. */
+   it, the toolbar's hover colour, 4 px corners everywhere (Modern UI's `.modern-ui .monaco-action-bar .action-label`:
+   cornerRadius.small, checked live in the title bar, activity bar, editor and side bar). `small` is the 20 px box of
+   tree rows, pane headers and tab close buttons. A place may add its own pressed state. */
 .icon-button {
   width: 22px;
   height: 22px;
@@ -225,7 +226,7 @@ input {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--icon-button-radius, var(--radius-m));
+  border-radius: var(--radius-s);
 }
 .icon-button.small {
   width: 20px;

@@ -140,12 +140,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* (its buttons, and the rows' inline ones: app.css's .icon-button with the side bar's 4 px corners) */
   .title-actions {
     display: flex;
     gap: 4px;
     padding-left: 4px;
-    --icon-button-radius: var(--radius-s);
     color: var(--fg-icon);
   }
   .panes {
@@ -193,7 +191,6 @@
     display: none;
     gap: 4px;
     margin-right: 4px;
-    --icon-button-radius: var(--radius-s);
     color: var(--fg-icon);
   }
   .row:hover .inline,

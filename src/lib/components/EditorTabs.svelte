@@ -6,13 +6,14 @@
    * 7 px shoulders where it meets the editor (none at the strip's left edge, where the card's corner rounds it).
    * Inactive tabs show a 4 px pill on hover and a divider between two of them. Each tab paints on its own layers
    * (fill, edge, divider) so its box stays the full row for the pointer.
-   * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down; middle-click closes; Left / Right / Home / End
-   * move between tabs; the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
+   * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down and focus goes to the editor (1087-1130), as it
+   * does on Enter / Space; middle-click closes; Left / Right / Home / End open the next tab and keep focus on the strip;
+   * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group).
    */
   import { navigate } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
 
   let {
@@ -32,8 +33,12 @@
     if (active && used[0] !== active) used = [active, ...used.filter((id) => id !== active)];
   });
 
-  function open(id: string) {
+  /** Opens a tab and, unless `keepFocus`, moves focus into the editor under the strip (its first focusable part). */
+  async function open(id: string, keepFocus = false) {
     active = id;
+    if (keepFocus) return;
+    await tick();
+    strip?.parentElement?.querySelector<HTMLElement>(':scope > :not(.title) [tabindex="0"]')?.focus();
   }
 
   function close(id: string) {
@@ -45,6 +50,7 @@
   function mousedown(e: MouseEvent, id: string) {
     if (e.button === 1) e.preventDefault(); // (no autoscroll from the middle button)
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.tab-actions'))) return;
+    e.preventDefault(); // (the tab never takes focus from the pointer)
     open(id);
   }
 
@@ -53,12 +59,13 @@
     const to = opens ? i : navigate(e.key, i, tabs.length, { orientation: 'both', wrap: false });
     if (to === null) return;
     e.preventDefault();
-    open(tabs[to].id);
-    scroller?.querySelectorAll<HTMLElement>('.tab')[to]?.focus();
+    open(tabs[to].id, !opens);
+    if (!opens) scroller?.querySelectorAll<HTMLElement>('.tab')[to]?.focus();
   }
 
   // The wheel scrolls the strip sideways (scrollYToX).
   let scroller = $state<HTMLElement>();
+  let strip = $state<HTMLElement>();
   function wheel(e: WheelEvent) {
     if (!scroller || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     scroller.scrollLeft += e.deltaY;
@@ -66,7 +73,7 @@
   }
 </script>
 
-<div class="title">
+<div class="title" bind:this={strip}>
   <div
     class="tabs-scroller"
     bind:this={scroller}
@@ -143,7 +150,7 @@
     min-height: 31px;
     display: flex;
     align-items: center;
-    padding: 0 8px;
+    padding: 0 30.5px 0 8px; /* (the close button's room, kept on every tab so hovering never changes the width) */
     line-height: 24px;
     font-size: 13px;
     font-weight: 400;
@@ -263,13 +270,8 @@
   .tab:not(.active):hover + .tab:not(.active) > .tab-divider {
     display: none;
   }
-  /* The close button: an overlay 4.5 px from the right; room is kept for it on the active, hovered and focused tab
-     (connectedEditorTabs.css:521-600, multieditortabscontrol.css:493-499). */
-  .tab.active,
-  .tab:hover,
-  .tab:focus-within {
-    padding-right: 30.5px;
-  }
+  /* The close button: an overlay 4.5 px from the right, shown on the active, hovered and focused tab; its room is kept
+     on every tab (connectedEditorTabs.css:521-600, 556-558; multieditortabscontrol.css:493-499). */
   .tab-actions {
     position: absolute;
     z-index: 2;

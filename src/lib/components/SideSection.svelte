@@ -138,7 +138,6 @@
     margin-left: auto;
     gap: 4px;
     padding-right: 4px;
-    --icon-button-radius: var(--radius-s); /* (its buttons: app.css's small .icon-button, 4 px corners) */
     color: var(--fg-icon);
   }
   .pane.expanded:hover .actions,
