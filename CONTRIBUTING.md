@@ -40,6 +40,8 @@ for one at its top (`// @vitest-environment happy-dom`).
   its MIT notice (THIRD_PARTY_NOTICES.md). Never use the names "Visual Studio Code" / "VS Code" or Microsoft's logo for
   Stroma.
 
+- **Decisions are never final:** before revisiting a part or starting the next one, review the decisions that touch it
+  (`docs/ROADMAP.md`, the issues, the deliberate differences in `docs/VSCODE-PARITY.md`) and say which still hold.
 - **One implementation per kind of thing:** a button, menu, list, input, drag or style that exists is used or extended,
   never copied for one more place.
 - **Comments say why**, not what the next line does. Every module starts with a doc comment saying what it is for;

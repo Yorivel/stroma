@@ -5,6 +5,9 @@ this file holds the plan and the decisions, and changes when they do.
 
 ## Decisions
 
+None of these is final. Before revisiting a part or starting the next one, go over the decisions that touch it and
+check they still hold with what we know now; change them here when they don't.
+
 - **Name: Stroma** (Greek for a layer or bed, from the same root as _stratum_), "Stroma Mod Manager" in full. The
   working name was Strata, changed on 2026-11-14 because of Stratum, a mod manager for Bethesda games in
   development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
