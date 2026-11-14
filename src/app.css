@@ -188,26 +188,40 @@ input {
   outline-offset: -1px;
 }
 
-/* Native scrollbars until each scrolling part has VS Code's overlay scrollbar (lib/components/Scrollable). */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* Scrollbars: VS Code's overlay scrollbars (src/lib/scrollbar.ts; base/browser/ui/scrollbar/media/scrollbars.css,
+   modernUI roundedCorners.css). Every scrolling part uses them; the native one is hidden. */
+.scrollbar-hidden {
+  scrollbar-width: none;
 }
-::-webkit-scrollbar-thumb {
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+.overlay-scrollbar {
+  position: absolute;
+  z-index: 11;
   background: transparent;
 }
-:hover::-webkit-scrollbar-thumb {
+.overlay-scrollbar.visible {
+  opacity: 1;
+  transition: opacity 100ms linear;
+}
+.overlay-scrollbar.invisible {
+  opacity: 0;
+  pointer-events: none;
+}
+.overlay-scrollbar.invisible.fade {
+  transition: opacity 800ms linear;
+}
+.overlay-scrollbar > .slider {
+  position: absolute;
+  border-radius: var(--radius-s);
   background: var(--scrollbar);
 }
-::-webkit-scrollbar-thumb:hover {
+.overlay-scrollbar > .slider:hover {
   background: var(--scrollbar-hover);
 }
-::-webkit-scrollbar-thumb:active {
+.overlay-scrollbar > .slider.active {
   background: var(--scrollbar-active);
-}
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
 }
 
 /* Frosted glass (modernUI/frostedGlass.css): the background at 80 % over a 12 px blur, drawn under the content. */

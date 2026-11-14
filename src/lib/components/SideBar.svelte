@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
   import type { Profile } from '$lib/types';
   import SideSection from './SideSection.svelte';
@@ -39,7 +40,7 @@
     </div>
   </div>
 
-  <div class="panes">
+  <div class="panes" use:scrollbar>
     <SideSection title="Profiles">
       {#snippet actions()}
         <button
@@ -95,6 +96,7 @@
   /* The card (floatingPanels.css:41-69): 1 px border, its left side transparent where it meets the activity bar,
      rounded on the right. */
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;

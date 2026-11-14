@@ -7,6 +7,7 @@
    * PageUp / PageDown and Ctrl+Home / End move; Enter chooses; Escape or a click outside closes. The pointer only
    * highlights a row; it doesn't move the active one.
    */
+  import { scrollbar } from '$lib/scrollbar';
   import { tick } from 'svelte';
   import { matchesFuzzy, type Match } from '$lib/filters';
   import type { PickItem } from '$lib/types';
@@ -142,7 +143,7 @@
       {#if problem}<div class="quick-input-message">{problem}</div>{/if}
     </div>
     {#if items && matches.length}
-      <div class="quick-input-list" id="quick-input-list" role="listbox" bind:this={list}>
+      <div class="quick-input-list" id="quick-input-list" role="listbox" bind:this={list} use:scrollbar>
         {#each matches as { item, hits }, i (item.id)}
           <div
             class="row"

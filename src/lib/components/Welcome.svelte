@@ -4,12 +4,14 @@
    * media/gettingStarted.css). Its grid: a header row a quarter of the height down, then two columns (Start and Recent
    * on the left; on the right, where VS Code lists walkthroughs, how Stroma works). Narrow windows stack the columns.
    */
+  import { scrollbar } from '$lib/scrollbar';
+
   let { onaddgame }: { onaddgame: () => void } = $props();
 
   let width = $state(1000);
 </script>
 
-<div class="gettingStartedContainer" class:width-constrained={width < 600} bind:clientWidth={width}>
+<div class="gettingStartedContainer" class:width-constrained={width < 600} bind:clientWidth={width} use:scrollbar>
   <div class="gettingStartedCategoriesContainer">
     <div class="header">
       <h1 class="product-name">Stroma</h1>

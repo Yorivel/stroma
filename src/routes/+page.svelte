@@ -352,6 +352,7 @@
   }
   /* The editor card (modernUI/editorBorder.css): a real 1 px border, 8 px corners. */
   .editor {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;

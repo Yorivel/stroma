@@ -156,7 +156,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - Checked on the running VS Code: its notification centre sits 8px from the right and 8px above the status bar.
 - Newest on top; container right 4, bottom 32; toasts `margin 4px 4px 0` (last also bottom 4); width ≤ 450; radius 8;
-  border `#303031`; shadow-lg; frosted glass once faded in; item padding `6px 2px`, rows 42 / line 22; icon margin
+  border `#303031`; shadow-lg; frosted glass once faded in; item padding `6px 2px`, rows 34 under Modern UI
+  (`COMPACT_NOTIFICATION_ROW_HEIGHT`; 42 without it) / line 22; icon margin
   `0 8px 0 6px`; buttons 26 high, 12px, primary first (`#0E639C`, hover `#1177BB`), secondary `#2A2D2E` border
   `rgba(204,204,204,.15)`; toolbar always shown on toasts with buttons; info `#59A4F9`, warning `#CCA700`, error
   `#F14C4C`; at most 3; timeouts 10 / 12 / 15 s, paused while hovered or focused or the window is inactive
@@ -189,7 +190,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Scrollbars
 
-- Overlay, not native: 10px in lists, 3px in the tab strip and breadcrumbs; slider `#79797966`, hover `#646464B3`,
+- Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
+  radius 4 (roundedCorners.css), 3px in the tab strip and breadcrumbs; slider `#79797966`, hover `#646464B3`,
   active `#BFBFBF66`; fade in 100ms, hide 500ms after the pointer leaves with an 800ms fade
   (`base/browser/ui/scrollbar/*`).
 
@@ -210,4 +212,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Hovers
 - [x] Quick input
 - [x] Welcome page
-- [ ] Scrollbars
+- [x] Scrollbars

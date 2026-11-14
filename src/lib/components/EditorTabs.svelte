@@ -10,6 +10,7 @@
    * preview tab; Left / Right / Home / End move between tabs; the wheel scrolls the strip sideways. Closing the open
    * tab opens the one used before it.
    */
+  import { scrollbar } from '$lib/scrollbar';
   import type { Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
 
@@ -78,7 +79,12 @@
 </script>
 
 <div class="title">
-  <div class="tabs-scroller" bind:this={scroller} onwheel={wheel}>
+  <div
+    class="tabs-scroller"
+    bind:this={scroller}
+    onwheel={wheel}
+    use:scrollbar={{ horizontal: true, size: 3, top: true }}
+  >
     <div class="tabs-container" role="tablist" aria-label="Open editors">
       {#each tabs as t, i (t.id)}
         <div

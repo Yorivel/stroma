@@ -15,6 +15,7 @@
    * pointer is over (listView.ts getTargetSector); over a separator's middle the separator lights up and the mod goes
    * to the top of its group. Escape cancels.
    */
+  import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
   import { matcher, pieces, ranges, type FindOptions, type Matcher } from '$lib/find';
@@ -361,7 +362,7 @@
       </p>
     </div>
   {:else}
-    <div class="scroll" class:scrolled onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
+    <div class="scroll" class:scrolled onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)} use:scrollbar>
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
         class="monaco-list"
