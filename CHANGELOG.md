@@ -5,6 +5,22 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The interface is rebuilt from VS Code 1.146's own source (with its defaults: Modern UI on), part by part, and checked
+  against captures of the running VS Code: colours and sizes from its theme and CSS instead of measured values, its
+  DOM structure and behaviour. `docs/VSCODE-PARITY.md` lists every value with its source.
+  - Cards with real borders and 8 px corners; the activity bar and the side bar are cards of their own.
+  - Title bar: VS Code's three columns, the command center as VS Code 1.146 shows it, the menu bar with Alt and
+    arrow keys, drop-down menus (File, Edit, Mods, View, Help) and the title bar's own right-click menu.
+  - Activity bar, side bar sections (normal case, 28 px, keyboard), the resize handle (grip, snapping closed).
+  - Editor tabs in Modern UI's connected style (shoulders, hover pills, dividers), breadcrumbs.
+  - The mod list as a VS Code tree: 22 px rows, focus and multi-selection, keyboard, type to jump, checkboxes,
+    indent guides, drop feedback.
+  - Find box, status bar (purple until a game is set up), notifications (glass, newest on top, timeouts), hovers,
+    quick input (VS Code's matcher), welcome page, overlay scrollbars everywhere.
+  - Codicons at VS Code 1.146's own version.
+
 ### Added
 
 - Project set up: Tauri 2 with a Rust core and a Svelte 5 + TypeScript interface.
