@@ -116,6 +116,7 @@
   .codicon {
     font-size: 16px;
     margin: 0 2px;
+    color: var(--fg-icon); /* (icon.foreground, as every workbench codicon: checked live) */
   }
   .expanded .codicon {
     transform: translateY(1px);

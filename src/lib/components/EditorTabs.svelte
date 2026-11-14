@@ -295,5 +295,6 @@
     gap: 4px;
     padding: 0 4px;
     margin-bottom: 1px;
+    color: var(--fg-icon); /* (icon.foreground: checked live) */
   }
 </style>
