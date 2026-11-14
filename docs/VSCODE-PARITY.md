@@ -12,6 +12,11 @@ large 8, stroke 1. VS Code's code is MIT licensed; rules taken from it are credi
 
 Method for every part: read the source, port its rules and logic, then check against a capture of the running VS Code.
 
+## Icons
+
+- Codicons at VS Code 1.146's own version, `@vscode/codicons` **0.0.46-49** (its `package.json`); the font file is
+  byte-identical to the one VS Code ships. An older font draws some glyphs smaller (the close icon at 8 px instead of 12) and others differently (regex): keep the version in step with VS Code.
+
 ## Shared tokens
 
 | Token                                                                | Value                                                                                             | Source                                                             |
@@ -198,7 +203,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Editor tabs
 - [x] Breadcrumbs
 - [x] Lists
-- [ ] Find widget
+- [x] Find widget
 - [ ] Status bar
 - [ ] Notifications
 - [x] Hovers
