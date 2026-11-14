@@ -4,12 +4,15 @@
 export interface Game {
   /** Its folder in Stroma\Library, also its display name. */
   name: string;
-  store: string;
+  /** Where it comes from (core: games::Store). */
+  store: 'steam';
+  /** The store's id for it. */
   appId: number;
   /** The active profile. */
   profile: string;
   /** Where it is installed on this PC (null when not found). */
   install: string | null;
+  /** The installed build, when the store says (it changes with every update). */
   buildId: string | null;
   /** Stroma has a definition for it. */
   supported: boolean;
@@ -26,7 +29,8 @@ export interface Candidate {
 /** A profile, with how many mods it has on (core: commands::ProfileView). */
 export interface Profile {
   name: string;
-  enabledCount: number;
+  /** How many mods it has on; null when its load order can't be read (the core logs why). */
+  enabledCount: number | null;
 }
 
 /** One line of a profile's load order (core: commands::EntryView). */

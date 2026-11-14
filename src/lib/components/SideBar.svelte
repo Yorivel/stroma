@@ -80,7 +80,9 @@
                 <span class="codicon codicon-trash"></span>
               </button>
             </span>
-            <span class="count">{p.enabledCount}</span>
+            {#if p.enabledCount !== null}
+              <span class="count">{p.enabledCount}</span>
+            {/if}
           </div>
         {/each}
       </div>

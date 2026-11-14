@@ -20,6 +20,22 @@ All notable changes to Stroma are recorded here. The format follows
   - Find box, status bar (purple until a game is set up), notifications (glass, newest on top, timeouts), hovers,
     quick input (VS Code's matcher), welcome page, overlay scrollbars everywhere.
   - Codicons at VS Code 1.146's own version.
+- The core, audited and tidied: names from the interface or a hand-edited file are checked before they become paths
+  (a profile named `..\..\x` or `C:\Windows` is refused) and matched to folders without regard to case, as Windows
+  does. Each kind of file is read and written one way (with its comments), Steam is read once instead of on every
+  edit, and a profile change always leaves `Game.toml` naming a profile that exists.
+
+### Fixed
+
+- A load order that lists a mod or separator twice (a hand edit) no longer breaks the mod list: the later entry is
+  dropped, and the log says so.
+- A game whose `Game.toml` is broken no longer hides the other games; one whose active profile is gone opens on its
+  first profile instead of failing.
+- When the workspace can't be set up, every command says why instead of failing without a message.
+- Deleting the active profile switches to another one first, so a failed delete can't leave the game without one.
+- A profile copy that fails half way is removed again; a file that can't be read during the copy stops it with an
+  error instead of being skipped.
+- Dismissing a notice whose setting can't be saved no longer acts as if it was saved.
 
 ### Added
 

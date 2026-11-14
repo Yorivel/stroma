@@ -27,6 +27,15 @@ pub enum Error {
         message: String,
     },
 
+    /// A value couldn't be turned into its file's text (a bug: every value Stroma writes has a TOML form).
+    #[error("{path} can't be written: {message}")]
+    Serialize {
+        /// The file.
+        path: PathBuf,
+        /// What the TOML writer said.
+        message: String,
+    },
+
     /// A name can't be used as a folder name on Windows (or is empty).
     #[error("\"{name}\" can't be used as a name: {reason}")]
     InvalidName {
@@ -53,6 +62,57 @@ pub enum Error {
         /// Its name.
         name: String,
     },
+
+    /// The thing exists, but what was asked can't be done to it.
+    #[error("{what} \"{name}\": {reason}")]
+    Refused {
+        /// What kind of thing.
+        what: &'static str,
+        /// Its name.
+        name: String,
+        /// Why not.
+        reason: &'static str,
+    },
+
+    /// A position past the end of a list.
+    #[error("can't move entry {from} to {to}: the list has {len}")]
+    OutOfRange {
+        /// The position moved from.
+        from: usize,
+        /// The position moved to.
+        to: usize,
+        /// The list's length.
+        len: usize,
+    },
+
+    /// Stroma couldn't set up its workspace (its folder next to Stroma.exe), so there is nothing to work on.
+    #[error("Stroma has no workspace: {reason}")]
+    NoWorkspace {
+        /// Why, from when it started.
+        reason: String,
+    },
+}
+
+impl Error {
+    /// [`Error::NotFound`].
+    pub fn not_found(what: &'static str, name: impl Into<String>) -> Self {
+        Self::NotFound { what, name: name.into() }
+    }
+
+    /// [`Error::Exists`].
+    pub fn exists(what: &'static str, name: impl Into<String>) -> Self {
+        Self::Exists { what, name: name.into() }
+    }
+
+    /// [`Error::InvalidName`].
+    pub fn invalid_name(name: impl Into<String>, reason: &'static str) -> Self {
+        Self::InvalidName { name: name.into(), reason }
+    }
+
+    /// [`Error::Refused`].
+    pub fn refused(what: &'static str, name: impl Into<String>, reason: &'static str) -> Self {
+        Self::Refused { what, name: name.into(), reason }
+    }
 }
 
 /// The core's result type.

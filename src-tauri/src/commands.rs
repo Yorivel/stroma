@@ -1,68 +1,123 @@
 //! The commands the interface calls (`invoke("name", args)` in TypeScript), and the state they share. Each command
-//! is thin: it checks its input, calls the module that does the work, and turns errors into messages the interface
-//! can show.
+//! is thin: it calls the module that does the work and turns errors into messages the interface can show
+//! ([`answer`]).
 //!
 //! The mod list commands work on a game's active profile and answer with the whole [`GameView`] afterwards, so the
 //! interface always shows what is saved.
 
-// (Tauri hands commands their state and arguments by value.)
-#![allow(clippy::needless_pass_by_value)]
+#![expect(clippy::needless_pass_by_value, reason = "Tauri hands commands their state and arguments by value")]
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
-use crate::error::Result;
-use crate::games::{self, Candidate, Game};
-use crate::library::load_order::{Entry, LoadOrder};
-use crate::library::mod_info::ModInfo;
-use crate::library::GameSetup;
+use crate::error::{Error, Result};
+use crate::files::{Document, FolderName};
+use crate::games::steam::{self, SteamApp};
+use crate::games::{self, Candidate, Game, ManagedGame};
+use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::workspace::placement::{self, Notice};
 use crate::workspace::settings::Settings;
 use crate::workspace::Workspace;
 
 /// What the commands share, kept by Tauri for the app's lifetime.
-pub struct State {
-    /// The workspace of this run.
-    pub workspace: Workspace,
+pub struct AppState {
+    /// The workspace of this run, or why there is none (every command that needs one then says so).
+    workspace: std::result::Result<Workspace, String>,
     /// Stroma's settings, written back whenever a command changes them.
-    pub settings: Mutex<Settings>,
+    settings: Mutex<Settings>,
+    /// The installed Steam games, read on first use and again when the "Add a Game" list opens.
+    steam: Mutex<Option<Arc<[SteamApp]>>>,
 }
 
-type Cmd<'a> = tauri::State<'a, State>;
+impl AppState {
+    /// The state for this run's workspace (its settings read now).
+    pub fn new(workspace: Result<Workspace>) -> Self {
+        let settings = workspace.as_ref().map(|ws| Settings::read_or_default(&ws.settings_file())).unwrap_or_default();
+        Self {
+            workspace: workspace.map_err(|e| e.to_string()),
+            settings: Mutex::new(settings),
+            steam: Mutex::default(),
+        }
+    }
 
-/// Turns a core error into the message the interface shows (and logs it).
-fn message(e: &crate::error::Error) -> String {
-    log::warn!("{e}");
-    e.to_string()
+    fn workspace(&self) -> Result<&Workspace> {
+        self.workspace.as_ref().map_err(|reason| Error::NoWorkspace { reason: reason.clone() })
+    }
+
+    fn settings(&self) -> MutexGuard<'_, Settings> {
+        lock(&self.settings)
+    }
+
+    /// The installed Steam games: read again when `refresh` is set, else as read last.
+    fn steam_apps(&self, refresh: bool) -> Arc<[SteamApp]> {
+        let mut cache = lock(&self.steam);
+        match &*cache {
+            Some(apps) if !refresh => Arc::clone(apps),
+            _ => {
+                let apps: Arc<[SteamApp]> = steam::installed_apps().into();
+                *cache = Some(Arc::clone(&apps));
+                apps
+            }
+        }
+    }
 }
 
-fn run<T>(result: Result<T>) -> std::result::Result<T, String> {
-    result.map_err(|e| message(&e))
+/// Locks a mutex. A command that panicked while holding it can't have left it half changed (every change is made on
+/// a copy and swapped in), so a poisoned lock is used as it is.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The state as Tauri hands it to a command.
+type State<'a> = tauri::State<'a, AppState>;
+
+/// What a command answers: the result, or the message the interface shows.
+type Answer<T> = std::result::Result<T, String>;
+
+/// Turns a core result into a command's answer; an error is logged and becomes its message.
+fn answer<T>(result: Result<T>) -> Answer<T> {
+    result.map_err(|e| {
+        log::warn!("{e}");
+        e.to_string()
+    })
 }
 
 // --- Workspace
 
 /// The notices about where Stroma.exe was put that the user hasn't dismissed.
 #[tauri::command]
-pub fn workspace_notices(state: Cmd) -> Vec<Notice> {
-    let settings = state.settings.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let notices = placement::notices(&state.workspace.root, &settings.dismissed_notices);
-    for n in &notices {
-        log::info!("placement notice: {}", n.id);
-    }
-    notices
+pub fn workspace_notices(state: State) -> Answer<Vec<Notice>> {
+    answer(state.workspace().map(|ws| {
+        let notices = placement::notices(&ws.root, &state.settings().dismissed_notices);
+        for n in &notices {
+            log::info!("placement notice: {}", n.id);
+        }
+        notices
+    }))
 }
 
-/// "Don't show again" on a notice: remembered in Settings.toml.
+/// "Don't Show Again" on a notice: remembered in Settings.toml.
 #[tauri::command]
-pub fn dismiss_notice(state: Cmd, id: String) -> std::result::Result<(), String> {
-    let mut settings = state.settings.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !settings.dismissed_notices.contains(&id) {
-        settings.dismissed_notices.push(id.clone());
-        run(settings.save(&state.workspace.settings_file()))?;
-        log::info!("notice dismissed: {id}");
+pub fn dismiss_notice(state: State, id: String) -> Answer<()> {
+    answer(dismiss(&state, id))
+}
+
+fn dismiss(state: &AppState, id: String) -> Result<()> {
+    let ws = state.workspace()?;
+    if !placement::IDS.contains(&id.as_str()) {
+        return Err(Error::not_found("notice", id));
     }
+    let mut settings = state.settings();
+    if settings.dismissed_notices.contains(&id) {
+        return Ok(());
+    }
+    // (Changed on a copy: if writing fails, the settings stay as the file has them.)
+    let mut changed = settings.clone();
+    changed.dismissed_notices.push(id);
+    changed.write(&ws.settings_file())?;
+    *settings = changed;
+    log::info!("notice dismissed");
     Ok(())
 }
 
@@ -70,20 +125,20 @@ pub fn dismiss_notice(state: Cmd, id: String) -> std::result::Result<(), String>
 
 /// The managed games.
 #[tauri::command]
-pub fn games(state: Cmd) -> std::result::Result<Vec<Game>, String> {
-    run(games::managed(&state.workspace))
+pub fn games(state: State) -> Answer<Vec<Game>> {
+    answer(state.workspace().and_then(|ws| games::managed(ws, &state.steam_apps(false))))
 }
 
-/// The installed games that could be added.
+/// The installed games that could be added (Steam is asked again: a game may have been installed meanwhile).
 #[tauri::command]
-pub fn game_candidates(state: Cmd) -> std::result::Result<Vec<Candidate>, String> {
-    run(games::candidates(&state.workspace))
+pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
+    answer(state.workspace().and_then(|ws| games::candidates(ws, &state.steam_apps(true))))
 }
 
 /// Adds an installed Steam game to the library.
 #[tauri::command]
-pub fn add_game(state: Cmd, app_id: u32) -> std::result::Result<Game, String> {
-    run(games::add_steam_game(&state.workspace, app_id))
+pub fn add_game(state: State, app_id: u32) -> Answer<Game> {
+    answer(state.workspace().and_then(|ws| games::add_steam_game(ws, &state.steam_apps(false), app_id)))
 }
 
 // --- A game's mod list
@@ -93,11 +148,12 @@ pub fn add_game(state: Cmd, app_id: u32) -> std::result::Result<Game, String> {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     name: String,
-    enabled_count: usize,
+    /// How many mods it has on; `None` when its load order can't be read (that is logged).
+    enabled_count: Option<usize>,
 }
 
 /// One line of the mod list.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntryView {
     /// The mod's folder name, or the separator's label.
@@ -120,30 +176,19 @@ pub struct GameView {
     entries: Vec<EntryView>,
 }
 
-fn game_of(ws: &Workspace, name: &str) -> Result<Game> {
-    games::managed(ws)?
-        .into_iter()
-        .find(|g| g.name == name)
-        .ok_or_else(|| crate::error::Error::NotFound { what: "game", name: name.to_owned() })
-}
-
-fn view(ws: &Workspace, name: &str) -> Result<GameView> {
-    let game = game_of(ws, name)?;
-    let setup = games::setup(ws, name)?;
-    let mut profiles = Vec::new();
-    for p in setup.profile_names()? {
-        let (order, _) = setup.load_order(&p)?;
-        let enabled_count = order.entries.iter().filter(|e| matches!(e, Entry::Mod { enabled: true, .. })).count();
-        profiles.push(ProfileView { name: p, enabled_count });
-    }
-    let (order, report) = setup.load_order(&game.profile)?;
+/// The mod list's lines for a load order; `version_of` says a mod's version (only asked for mods that are there).
+fn entry_views(
+    order: &LoadOrder,
+    report: &SyncReport,
+    version_of: impl Fn(&FolderName) -> Option<String>,
+) -> Vec<EntryView> {
     let mut priority = 0;
-    let entries = order
+    order
         .entries
         .iter()
         .map(|e| match e {
-            Entry::Separator { separator } => EntryView {
-                name: separator.clone(),
+            Entry::Separator { label } => EntryView {
+                name: label.clone(),
                 is_separator: true,
                 enabled: true,
                 priority: None,
@@ -152,124 +197,177 @@ fn view(ws: &Workspace, name: &str) -> Result<GameView> {
             },
             Entry::Mod { name, enabled } => {
                 priority += 1;
-                let missing = report.missing.contains(name);
-                let version = if missing {
-                    None
-                } else {
-                    ModInfo::load(&setup.mods_dir().join(name)).ok().and_then(|i| i.version)
-                };
+                let missing = report.missing.iter().any(|m| m == name.as_str());
                 EntryView {
-                    name: name.clone(),
+                    name: name.to_string(),
                     is_separator: false,
                     enabled: *enabled,
                     priority: Some(priority),
-                    version,
+                    version: if missing { None } else { version_of(name) },
                     missing,
                 }
             }
         })
-        .collect();
-    Ok(GameView { game, profiles, entries })
+        .collect()
 }
 
-/// Changes the active profile's load order with `edit`, saves it and answers with the new view.
-fn edit_order(ws: &Workspace, name: &str, edit: impl FnOnce(&mut LoadOrder) -> Result<()>) -> Result<GameView> {
-    let game = game_of(ws, name)?;
-    let setup: GameSetup = games::setup(ws, name)?;
-    let (mut order, _) = setup.load_order(&game.profile)?;
-    edit(&mut order)?;
-    setup.save_load_order(&game.profile, &order)?;
-    view(ws, name)
+/// The view of an opened game.
+fn view(ws: &Workspace, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
+    // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
+    let (order, report) = game.load_order()?;
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name).version);
+    let profiles = game
+        .setup
+        .profile_names()?
+        .into_iter()
+        .map(|p| {
+            let enabled_count = match game.setup.saved_load_order(&p) {
+                Ok(order) => Some(order.enabled_count()),
+                Err(e) => {
+                    log::warn!("{e}");
+                    None
+                }
+            };
+            ProfileView { name: p.into(), enabled_count }
+        })
+        .collect();
+    Ok(GameView { game: game.summary(ws, apps)?, profiles, entries })
+}
+
+/// Opens a game, lets `change` work on it, and answers with its view afterwards.
+fn change_game(state: &AppState, name: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Answer<GameView> {
+    answer(state.workspace().and_then(|ws| {
+        let mut game = ManagedGame::open(ws, name)?;
+        change(&mut game)?;
+        view(ws, &state.steam_apps(false), &game)
+    }))
+}
+
+/// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view.
+fn edit_order(
+    state: &AppState,
+    name: &str,
+    what: &str,
+    edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
+) -> Answer<GameView> {
+    change_game(state, name, |game| {
+        let (mut order, _) = game.load_order()?;
+        edit(&mut order)?;
+        game.save_load_order(&order)?;
+        log::info!("{}, {}: {what}", game.name, game.profile());
+        Ok(())
+    })
 }
 
 /// The mod list of a game's active profile.
 #[tauri::command]
-pub fn game_view(state: Cmd, game: String) -> std::result::Result<GameView, String> {
-    run(view(&state.workspace, &game))
+pub fn game_view(state: State, game: String) -> Answer<GameView> {
+    change_game(&state, &game, |_| Ok(()))
 }
 
 /// Turns a mod on or off.
 #[tauri::command]
-pub fn set_mod_enabled(state: Cmd, game: String, name: String, enabled: bool) -> std::result::Result<GameView, String> {
-    log::info!("{game}: {name} {}", if enabled { "on" } else { "off" });
-    run(edit_order(&state.workspace, &game, |o| o.set_enabled(&name, enabled)))
+pub fn set_mod_enabled(state: State, game: String, name: String, enabled: bool) -> Answer<GameView> {
+    let what = format!("{name} {}", if enabled { "on" } else { "off" });
+    edit_order(&state, &game, &what, |o| o.set_enabled(&name, enabled))
 }
 
 /// Moves an entry (positions in the list as it is).
 #[tauri::command]
-pub fn move_entry(state: Cmd, game: String, from: usize, to: usize) -> std::result::Result<GameView, String> {
-    log::debug!("{game}: entry {from} -> {to}");
-    run(edit_order(&state.workspace, &game, |o| o.move_entry(from, to)))
+pub fn move_entry(state: State, game: String, from: usize, to: usize) -> Answer<GameView> {
+    edit_order(&state, &game, &format!("entry {from} moved to {to}"), |o| o.move_entry(from, to))
 }
 
 /// Adds a separator at a position.
 #[tauri::command]
-pub fn add_separator(state: Cmd, game: String, label: String, at: usize) -> std::result::Result<GameView, String> {
-    run(edit_order(&state.workspace, &game, |o| o.add_separator(&label, at)))
+pub fn add_separator(state: State, game: String, label: String, at: usize) -> Answer<GameView> {
+    edit_order(&state, &game, &format!("separator {label} added at {at}"), |o| o.add_separator(&label, at))
 }
 
 /// Renames a separator.
 #[tauri::command]
-pub fn rename_separator(state: Cmd, game: String, old: String, new: String) -> std::result::Result<GameView, String> {
-    run(edit_order(&state.workspace, &game, |o| o.rename_separator(&old, &new)))
+pub fn rename_separator(state: State, game: String, old: String, new: String) -> Answer<GameView> {
+    edit_order(&state, &game, &format!("separator {old} renamed {new}"), |o| o.rename_separator(&old, &new))
 }
 
 /// Removes a separator (its mods stay where they are).
 #[tauri::command]
-pub fn remove_separator(state: Cmd, game: String, label: String) -> std::result::Result<GameView, String> {
-    run(edit_order(&state.workspace, &game, |o| o.remove_separator(&label)))
+pub fn remove_separator(state: State, game: String, label: String) -> Answer<GameView> {
+    edit_order(&state, &game, &format!("separator {label} removed"), |o| o.remove_separator(&label))
 }
 
 /// Switches the active profile.
 #[tauri::command]
-pub fn switch_profile(state: Cmd, game: String, profile: String) -> std::result::Result<GameView, String> {
-    run(games::set_profile(&state.workspace, &game, &profile).and_then(|()| view(&state.workspace, &game)))
+pub fn switch_profile(state: State, game: String, profile: String) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.switch_profile(&profile))
 }
 
 /// Creates a profile (empty, or a copy of another) and switches to it.
 #[tauri::command]
-pub fn create_profile(
-    state: Cmd,
-    game: String,
-    name: String,
-    copy_of: Option<String>,
-) -> std::result::Result<GameView, String> {
-    let ws = &state.workspace;
-    run(games::setup(ws, &game)
-        .and_then(|s| match &copy_of {
-            Some(from) => s.copy_profile(from, &name),
-            None => s.create_profile(&name),
-        })
-        .and_then(|created| games::set_profile(ws, &game, &created))
-        .and_then(|()| view(ws, &game)))
+pub fn create_profile(state: State, game: String, name: String, copy_of: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.create_profile(&name, copy_of.as_deref()))
 }
 
 /// Renames a profile (and keeps it active if it was).
 #[tauri::command]
-pub fn rename_profile(state: Cmd, game: String, old: String, new: String) -> std::result::Result<GameView, String> {
-    let ws = &state.workspace;
-    run((|| {
-        let active = game_of(ws, &game)?.profile == old;
-        let renamed = games::setup(ws, &game)?.rename_profile(&old, &new)?;
-        if active {
-            games::set_profile(ws, &game, &renamed)?;
-        }
-        view(ws, &game)
-    })())
+pub fn rename_profile(state: State, game: String, old: String, new: String) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.rename_profile(&old, &new))
 }
 
-/// Deletes a profile; when it was active, the first remaining one becomes active.
+/// Deletes a profile; when it was active, another one becomes active first.
 #[tauri::command]
-pub fn delete_profile(state: Cmd, game: String, profile: String) -> std::result::Result<GameView, String> {
-    let ws = &state.workspace;
-    run((|| {
-        let setup = games::setup(ws, &game)?;
-        let active = game_of(ws, &game)?.profile == profile;
-        setup.delete_profile(&profile)?;
-        if active {
-            let first = setup.profile_names()?.into_iter().next().unwrap_or_default();
-            games::set_profile(ws, &game, &first)?;
-        }
-        view(ws, &game)
-    })())
+pub fn delete_profile(state: State, game: String, profile: String) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.delete_profile(&profile))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entry_views_number_mods_only_and_leave_missing_ones_without_a_version() {
+        let name = |n: &str| FolderName::new(n).unwrap();
+        let order = LoadOrder {
+            entries: vec![
+                Entry::Mod { name: name("A"), enabled: true },
+                Entry::Separator { label: "S".into() },
+                Entry::Mod { name: name("Gone"), enabled: false },
+                Entry::Mod { name: name("B"), enabled: false },
+            ],
+        };
+        let report = SyncReport { missing: vec!["Gone".into()], ..SyncReport::default() };
+        let views = entry_views(&order, &report, |n| Some(format!("{n} 1.0")));
+        let summary: Vec<_> =
+            views.iter().map(|v| (v.name.as_str(), v.priority, v.version.as_deref(), v.missing)).collect();
+        assert_eq!(
+            summary,
+            [
+                ("A", Some(1), Some("A 1.0"), false),
+                ("S", None, None, false),
+                ("Gone", Some(2), None, true),
+                ("B", Some(3), Some("B 1.0"), false),
+            ]
+        );
+        assert!(views[1].is_separator && views[1].enabled);
+    }
+
+    #[test]
+    fn without_a_workspace_every_command_says_why() {
+        let state = AppState::new(Err(Error::not_found("folder", "x")));
+        let e = state.workspace().unwrap_err().to_string();
+        assert!(e.starts_with("Stroma has no workspace") && e.contains("\"x\""), "{e}");
+        assert!(dismiss(&state, "drive-root".into()).is_err());
+    }
+
+    #[test]
+    fn only_known_notices_can_be_dismissed_and_the_file_comes_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = Workspace { root: tmp.path().to_owned() };
+        ws.create_folders().unwrap();
+        let state = AppState::new(Ok(ws.clone()));
+        assert!(matches!(dismiss(&state, "made-up".into()), Err(Error::NotFound { .. })));
+        dismiss(&state, "desktop".into()).unwrap();
+        dismiss(&state, "desktop".into()).unwrap();
+        assert_eq!(Settings::read_or_default(&ws.settings_file()).dismissed_notices, ["desktop"]);
+    }
 }

@@ -1,42 +1,106 @@
 //! `Load order.toml`: one profile's order of mods and separators, and which mods are on. Mods lower in the list win
 //! over mods above them (as in MO2: the list reads top to bottom, later overrides earlier).
+//!
+//! Every name in a load order has been checked: a mod's is a valid folder name ([`FolderName`]), a separator's a
+//! valid label ([`files::label`]). Both are unique without regard to case: a hand-edited file with a mod or a
+//! separator twice loses the later one in [`LoadOrder::sync`] (and says so), since the interface tells entries apart
+//! by name.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::files;
+use crate::files::{self, name_key, same_name, Document, FolderName};
 
 /// The file's name inside a profile's folder.
 pub const FILE: &str = "Load order.toml";
 
 /// One line of the load order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(try_from = "RawEntry", into = "RawEntry")]
 pub enum Entry {
     /// A heading that groups the mods below it (until the next separator).
     Separator {
         /// Its label.
-        separator: String,
+        label: String,
     },
-    /// A mod: the name of its folder in `Mods\`.
+    /// A mod: its folder in `Mods\`.
     Mod {
         /// The mod's folder name.
-        #[serde(rename = "mod")]
-        name: String,
+        name: FolderName,
         /// Whether the game gets it.
         enabled: bool,
     },
 }
 
+/// An entry as the file has it: `separator = "..."`, or `mod = "..."` with `enabled = true / false`.
+#[derive(Serialize, Deserialize)]
+struct RawEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    separator: Option<String>,
+    #[serde(default, rename = "mod", skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
+}
+
+impl TryFrom<RawEntry> for Entry {
+    type Error = String;
+
+    /// A mod without `enabled` is off; an entry that is both or neither is refused (the message names the keys).
+    fn try_from(raw: RawEntry) -> std::result::Result<Self, String> {
+        match (raw.separator, raw.name) {
+            (Some(label), None) => Ok(Self::Separator { label: files::label(&label).map_err(|e| e.to_string())? }),
+            (None, Some(name)) => Ok(Self::Mod {
+                name: FolderName::new(&name).map_err(|e| e.to_string())?,
+                enabled: raw.enabled.unwrap_or(false),
+            }),
+            (Some(_), Some(_)) => Err("an entry is a separator or a mod, not both".into()),
+            (None, None) => Err("an entry needs separator = \"...\" or mod = \"...\"".into()),
+        }
+    }
+}
+
+impl From<Entry> for RawEntry {
+    fn from(entry: Entry) -> Self {
+        match entry {
+            Entry::Separator { label } => Self { separator: Some(label), name: None, enabled: None },
+            Entry::Mod { name, enabled } => Self { separator: None, name: Some(name.into()), enabled: Some(enabled) },
+        }
+    }
+}
+
 impl Entry {
     /// The mod's folder name, for a mod entry.
-    pub fn mod_name(&self) -> Option<&str> {
+    pub fn mod_name(&self) -> Option<&FolderName> {
         match self {
             Self::Mod { name, .. } => Some(name),
             Self::Separator { .. } => None,
         }
+    }
+
+    /// The separator's label, for a separator.
+    pub fn separator(&self) -> Option<&str> {
+        match self {
+            Self::Separator { label } => Some(label),
+            Self::Mod { .. } => None,
+        }
+    }
+
+    /// The name the entry is known by: a mod's folder name or a separator's label.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Separator { label } => label,
+            Self::Mod { name, .. } => name,
+        }
+    }
+
+    /// What tells entries apart: whether it is a separator (mods and separators each have their own names), and its
+    /// name without regard to case.
+    fn key(&self) -> (bool, String) {
+        (self.separator().is_some(), name_key(self.name()))
     }
 }
 
@@ -48,38 +112,46 @@ pub struct LoadOrder {
     pub entries: Vec<Entry>,
 }
 
-const HEADER: &str = "This profile's load order, top to bottom: mods lower in the list win over mods above them.
+impl Document for LoadOrder {
+    const HEADER: &'static str =
+        "This profile's load order, top to bottom: mods lower in the list win over mods above them.
 Each [[entry]] is a separator (a heading for the mods below it) or a mod: the name of its folder in Mods,
-and whether the game gets it (enabled = true or false). You can edit this while Stroma is closed: move
-entries to reorder, flip enabled, add or rename separators.";
+and whether the game gets it (enabled = true or false; a mod without it is off). You can edit this while
+Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.";
+}
 
 impl LoadOrder {
     /// Reads `Load order.toml` from a profile's folder; a missing file is an empty load order.
     pub fn load(profile_dir: &Path) -> Result<Self> {
-        Ok(files::read_toml(&profile_dir.join(FILE))?.unwrap_or_default())
+        Ok(Self::read(&profile_dir.join(FILE))?.unwrap_or_default())
     }
 
     /// Writes `Load order.toml` into a profile's folder, with comments for people who open it.
     pub fn save(&self, profile_dir: &Path) -> Result<()> {
-        files::write_toml(&profile_dir.join(FILE), self, HEADER, &[])
+        self.write(&profile_dir.join(FILE))
     }
 
-    /// The position of a mod's entry.
-    pub fn position_of_mod(&self, name: &str) -> Option<usize> {
-        self.entries.iter().position(|e| e.mod_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+    /// How many mods are on.
+    pub fn enabled_count(&self) -> usize {
+        self.entries.iter().filter(|e| matches!(e, Entry::Mod { enabled: true, .. })).count()
     }
 
     /// The position of a separator.
     pub fn position_of_separator(&self, label: &str) -> Option<usize> {
-        self.entries.iter().position(|e| matches!(e, Entry::Separator { separator } if separator == label))
+        self.entries.iter().position(|e| e.separator().is_some_and(|l| same_name(l, label)))
     }
 
     /// Turns a mod on or off.
     pub fn set_enabled(&mut self, name: &str, on: bool) -> Result<()> {
-        let i = self.position_of_mod(name).ok_or_else(|| not_found("mod", name))?;
-        if let Entry::Mod { enabled, .. } = &mut self.entries[i] {
-            *enabled = on;
-        }
+        let enabled = self
+            .entries
+            .iter_mut()
+            .find_map(|e| match e {
+                Entry::Mod { name: n, enabled } if same_name(n, name) => Some(enabled),
+                _ => None,
+            })
+            .ok_or_else(|| Error::not_found("mod", name))?;
+        *enabled = on;
         Ok(())
     }
 
@@ -88,67 +160,72 @@ impl LoadOrder {
     pub fn move_entry(&mut self, from: usize, to: usize) -> Result<()> {
         let len = self.entries.len();
         if from >= len || to > len {
-            return Err(not_found("position", &format!("{from} -> {to} (of {len})")));
+            return Err(Error::OutOfRange { from, to, len });
         }
         let entry = self.entries.remove(from);
-        let to = if to > from { to - 1 } else { to };
-        self.entries.insert(to, entry);
+        self.entries.insert(if to > from { to - 1 } else { to }, entry);
         Ok(())
     }
 
-    /// Adds a separator at `at` (the end if past it). Labels are unique within a profile.
+    /// Adds a separator at `at` (the end if past it).
     pub fn add_separator(&mut self, label: &str, at: usize) -> Result<()> {
-        let label = label.trim();
-        if label.is_empty() {
-            return Err(Error::InvalidName { name: label.to_owned(), reason: "it is empty" });
-        }
-        if self.position_of_separator(label).is_some() {
-            return Err(Error::Exists { what: "separator", name: label.to_owned() });
-        }
+        let label = self.free_label(label, None)?;
         let at = at.min(self.entries.len());
-        self.entries.insert(at, Entry::Separator { separator: label.to_owned() });
+        self.entries.insert(at, Entry::Separator { label });
         Ok(())
     }
 
-    /// Renames a separator.
+    /// Renames a separator (a change of case only is fine).
     pub fn rename_separator(&mut self, old: &str, new: &str) -> Result<()> {
-        let new = new.trim();
-        let i = self.position_of_separator(old).ok_or_else(|| not_found("separator", old))?;
-        if new.is_empty() {
-            return Err(Error::InvalidName { name: new.to_owned(), reason: "it is empty" });
-        }
-        if old != new && self.position_of_separator(new).is_some() {
-            return Err(Error::Exists { what: "separator", name: new.to_owned() });
-        }
-        self.entries[i] = Entry::Separator { separator: new.to_owned() };
+        let i = self.position_of_separator(old).ok_or_else(|| Error::not_found("separator", old))?;
+        let label = self.free_label(new, Some(i))?;
+        self.entries[i] = Entry::Separator { label };
         Ok(())
     }
 
     /// Removes a separator; the mods under it stay where they are (under the separator above, if any).
     pub fn remove_separator(&mut self, label: &str) -> Result<()> {
-        let i = self.position_of_separator(label).ok_or_else(|| not_found("separator", label))?;
+        let i = self.position_of_separator(label).ok_or_else(|| Error::not_found("separator", label))?;
         self.entries.remove(i);
         Ok(())
     }
 
+    /// `label` checked ([`files::label`]) and not taken by another separator than the one at `except`.
+    fn free_label(&self, label: &str, except: Option<usize>) -> Result<String> {
+        let label = files::label(label)?;
+        match self.position_of_separator(&label) {
+            Some(i) if Some(i) != except => Err(Error::exists("separator", label)),
+            _ => Ok(label),
+        }
+    }
+
     /// Brings the load order in step with the mod folders that exist: a folder the list doesn't have yet is added
     /// at the bottom, turned off; an entry whose folder is gone stays (so a mod moved away and back keeps its place)
-    /// and is reported.
-    pub fn sync(&mut self, mod_folders: &[String]) -> SyncReport {
+    /// and is reported; a mod or separator listed twice keeps its first entry.
+    pub fn sync(&mut self, mod_folders: &[FolderName]) -> SyncReport {
         let mut report = SyncReport::default();
+        let mut seen = HashSet::new();
+        self.entries.retain(|e| {
+            let first = seen.insert(e.key());
+            if !first {
+                report.duplicates.push(e.name().to_owned());
+            }
+            first
+        });
         for name in mod_folders {
-            if self.position_of_mod(name).is_none() {
+            if seen.insert((false, name_key(name))) {
                 self.entries.push(Entry::Mod { name: name.clone(), enabled: false });
-                report.added.push(name.clone());
+                report.added.push(name.to_string());
             }
         }
-        for entry in &self.entries {
-            if let Some(name) = entry.mod_name() {
-                if !mod_folders.iter().any(|f| f.eq_ignore_ascii_case(name)) {
-                    report.missing.push(name.to_owned());
-                }
-            }
-        }
+        let on_disk: HashSet<String> = mod_folders.iter().map(|n| name_key(n)).collect();
+        report.missing = self
+            .entries
+            .iter()
+            .filter_map(Entry::mod_name)
+            .filter(|n| !on_disk.contains(&name_key(n)))
+            .map(ToString::to_string)
+            .collect();
         report
     }
 }
@@ -158,35 +235,37 @@ impl LoadOrder {
 pub struct SyncReport {
     /// Mod folders that weren't in the load order (now at the bottom, off).
     pub added: Vec<String>,
-    /// Entries whose mod folder is gone.
+    /// Entries whose mod folder is gone (named as the load order has them).
     pub missing: Vec<String>,
+    /// Entries that were in the list twice; the later ones were dropped.
+    pub duplicates: Vec<String>,
 }
 
-fn not_found(what: &'static str, name: &str) -> Error {
-    Error::NotFound { what, name: name.to_owned() }
+impl SyncReport {
+    /// Whether the sync changed the load order (so it needs saving).
+    pub fn changed(&self) -> bool {
+        !self.added.is_empty() || !self.duplicates.is_empty()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn readable_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let order = LoadOrder {
-            entries: vec![
-                Entry::Separator { separator: "Core".into() },
-                Entry::Mod { name: "Outfit Manager".into(), enabled: true },
-                Entry::Mod { name: "Splash Screen Swap".into(), enabled: false },
-            ],
-        };
-        order.save(dir.path()).unwrap();
-        let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
-        assert!(text.contains("[[entry]]\nseparator = \"Core\""), "{text}");
-        assert!(text.contains("mod = \"Outfit Manager\"\nenabled = true"), "{text}");
-        assert_eq!(LoadOrder::load(dir.path()).unwrap(), order);
-        assert_eq!(order.position_of_mod("outfit manager"), Some(1));
-        assert_eq!(order.position_of_separator("Core"), Some(0));
+    fn folder(name: &str) -> FolderName {
+        FolderName::new(name).unwrap()
+    }
+
+    fn folders(names: &[&str]) -> Vec<FolderName> {
+        names.iter().map(|n| folder(n)).collect()
+    }
+
+    fn a_mod(name: &str, enabled: bool) -> Entry {
+        Entry::Mod { name: folder(name), enabled }
+    }
+
+    fn separator(label: &str) -> Entry {
+        Entry::Separator { label: label.into() }
     }
 
     fn names(order: &LoadOrder) -> Vec<String> {
@@ -194,42 +273,85 @@ mod tests {
             .entries
             .iter()
             .map(|e| match e {
-                Entry::Separator { separator } => format!("[{separator}]"),
+                Entry::Separator { label } => format!("[{label}]"),
                 Entry::Mod { name, enabled } => format!("{name}{}", if *enabled { "" } else { "(off)" }),
             })
             .collect()
     }
 
     #[test]
+    fn readable_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let order = LoadOrder {
+            entries: vec![separator("Core"), a_mod("Outfit Manager", true), a_mod("Splash Screen Swap", false)],
+        };
+        order.save(dir.path()).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(text.contains("[[entry]]\nseparator = \"Core\""), "{text}");
+        assert!(text.contains("mod = \"Outfit Manager\"\nenabled = true"), "{text}");
+        assert_eq!(LoadOrder::load(dir.path()).unwrap(), order);
+        assert_eq!(order.position_of_separator("core"), Some(0));
+        assert_eq!(order.enabled_count(), 1);
+    }
+
+    #[test]
+    fn hand_edited_entries_are_checked() {
+        let read = |text: &str| toml::from_str::<LoadOrder>(text);
+        let order = read("[[entry]]\nmod = \"A\"").unwrap();
+        assert_eq!(order.entries, [a_mod("A", false)], "a mod without enabled is off");
+        for (bad, says) in [
+            ("[[entry]]\nmod = \"A\"\nseparator = \"S\"", "not both"),
+            ("[[entry]]\nenabled = true", "needs separator"),
+            ("[[entry]]\nmod = '..\\..\\Windows'", "slash"),
+            ("[[entry]]\nseparator = \"  \"", "empty"),
+        ] {
+            let e = read(bad).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad:?}: {e}");
+        }
+    }
+
+    #[test]
     fn edits() {
         let mut order = LoadOrder::default();
-        order.sync(&["A".into(), "B".into(), "C".into()]);
+        order.sync(&folders(&["A", "B", "C"]));
         assert_eq!(names(&order), ["A(off)", "B(off)", "C(off)"]);
         order.set_enabled("b", true).unwrap();
-        order.add_separator("Core", 0).unwrap();
+        order.add_separator(" Core ", 0).unwrap();
         assert_eq!(names(&order), ["[Core]", "A(off)", "B", "C(off)"]);
         order.move_entry(3, 1).unwrap(); // C up under the separator
         order.move_entry(1, 4).unwrap(); // and to the end again
         assert_eq!(names(&order), ["[Core]", "A(off)", "B", "C(off)"]);
         order.rename_separator("Core", "Base").unwrap();
-        assert!(matches!(order.add_separator("Base", 9), Err(Error::Exists { .. })));
+        order.rename_separator("Base", "BASE").unwrap(); // (case only)
+        assert!(matches!(order.add_separator("base", 9), Err(Error::Exists { .. })));
+        assert!(matches!(order.add_separator("", 0), Err(Error::InvalidName { .. })));
         assert!(matches!(order.set_enabled("Nope", true), Err(Error::NotFound { .. })));
-        assert!(order.move_entry(9, 0).is_err());
-        order.remove_separator("Base").unwrap();
+        assert!(matches!(order.move_entry(9, 0), Err(Error::OutOfRange { len: 4, .. })));
+        assert!(matches!(order.move_entry(0, 5), Err(Error::OutOfRange { .. })));
+        order.add_separator("Last", 99).unwrap();
+        assert_eq!(names(&order).last().unwrap(), "[Last]", "past the end means the end");
+        order.remove_separator("base").unwrap();
+        order.remove_separator("Last").unwrap();
         assert_eq!(names(&order), ["A(off)", "B", "C(off)"]);
     }
 
     #[test]
-    fn sync_adds_new_folders_off_and_reports_missing_ones() {
+    fn sync_adds_new_folders_off_reports_missing_ones_and_drops_duplicates() {
         let mut order = LoadOrder {
             entries: vec![
-                Entry::Mod { name: "Gone".into(), enabled: true },
-                Entry::Mod { name: "Kept".into(), enabled: true },
+                a_mod("Gone", true),
+                separator("S"),
+                a_mod("Kept", true),
+                a_mod("kept", false),
+                separator("s"),
             ],
         };
-        let report = order.sync(&["kept".into(), "New".into()]);
+        let report = order.sync(&folders(&["kept", "New"]));
         assert_eq!(report.added, ["New"]);
         assert_eq!(report.missing, ["Gone"]);
-        assert_eq!(names(&order), ["Gone", "Kept", "New(off)"]);
+        assert_eq!(report.duplicates, ["kept", "s"]);
+        assert!(report.changed());
+        assert_eq!(names(&order), ["Gone", "[S]", "Kept", "New(off)"]);
+        assert!(!order.sync(&folders(&["kept", "New"])).changed());
     }
 }

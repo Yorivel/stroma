@@ -8,6 +8,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::files::{name_key, same_name};
+
 /// A place `Stroma.exe` shouldn't be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Placement {
@@ -17,8 +19,8 @@ pub enum Placement {
     ProgramFiles,
     /// Under the Windows folder.
     WindowsFolder,
-    /// In a folder a cloud service syncs (OneDrive, Dropbox): every mod would be uploaded.
-    CloudSync,
+    /// In a folder a cloud service syncs: every mod would be uploaded. Names the service ("OneDrive", "Dropbox").
+    CloudSync(&'static str),
     /// On the Desktop: often synced or tidied up.
     Desktop,
     /// In Downloads: often cleaned out.
@@ -30,6 +32,19 @@ pub enum Placement {
     /// Inside a game's folder, which Stroma keeps vanilla.
     InsideGame,
 }
+
+/// Every notice id, in the order [`check`] reports them. Settings.toml's note lists them too (a test checks).
+pub const IDS: [&str; 9] = [
+    "drive-root",
+    "program-files",
+    "windows-folder",
+    "cloud-sync",
+    "desktop",
+    "downloads",
+    "temp",
+    "network-drive",
+    "inside-game",
+];
 
 /// A finding, ready for the interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -44,13 +59,13 @@ pub struct Notice {
 }
 
 impl Placement {
-    /// The stable id ("drive-root", ...).
+    /// The stable id ("drive-root", ...), one of [`IDS`].
     pub fn id(self) -> &'static str {
         match self {
             Self::DriveRoot => "drive-root",
             Self::ProgramFiles => "program-files",
             Self::WindowsFolder => "windows-folder",
-            Self::CloudSync => "cloud-sync",
+            Self::CloudSync(_) => "cloud-sync",
             Self::Desktop => "desktop",
             Self::Downloads => "downloads",
             Self::Temp => "temp",
@@ -59,8 +74,8 @@ impl Placement {
         }
     }
 
-    /// The notice for this placement of `root`; `cloud` names the service for [`Placement::CloudSync`].
-    pub fn notice(self, root: &Path, cloud: &str) -> Notice {
+    /// The notice for this placement of `root`.
+    pub fn notice(self, root: &Path) -> Notice {
         let drive = drive_of(root);
         let elsewhere = format!("Move Stroma.exe into a folder of its own, like {drive}Games\\Stroma.");
         let (message, suggestion) = match self {
@@ -72,7 +87,9 @@ impl Placement {
                 ("Stroma is in Program Files, where Windows only lets programs write with admin rights.".into(), elsewhere)
             }
             Self::WindowsFolder => ("Stroma is inside the Windows folder.".into(), elsewhere),
-            Self::CloudSync => (format!("Stroma is in a {cloud} folder, which would upload every mod you install."), elsewhere),
+            Self::CloudSync(service) => {
+                (format!("Stroma is in a {service} folder, which would upload every mod you install."), elsewhere)
+            }
             Self::Desktop => ("Stroma is on the Desktop, which is often synced or tidied up.".into(), elsewhere),
             Self::Downloads => ("Stroma is in Downloads, which often gets cleaned out.".into(), elsewhere),
             Self::Temp => ("Stroma is in a temporary folder, which Windows cleans out.".into(), elsewhere),
@@ -113,23 +130,19 @@ impl Places {
     /// The real places on this PC, for the workspace at `root`.
     pub fn of_this_pc(root: &Path) -> Self {
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-        let mut cloud = Vec::new();
-        for name in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
-            if let Some(dir) = var(name) {
-                cloud.push((dir, "OneDrive"));
-            }
-        }
+        let vars = |names: &[&str]| names.iter().filter_map(|n| var(n)).collect::<Vec<_>>();
+        let mut cloud: Vec<_> = vars(&["OneDrive", "OneDriveConsumer", "OneDriveCommercial"])
+            .into_iter()
+            .map(|dir| (dir, "OneDrive"))
+            .collect();
         cloud.extend(dropbox_folders().into_iter().map(|dir| (dir, "Dropbox")));
         Self {
-            program_files: ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
-                .iter()
-                .filter_map(|n| var(n))
-                .collect(),
+            program_files: vars(&["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]),
             windows: var("SystemRoot"),
             cloud,
             desktop: dirs::desktop_dir(),
             downloads: dirs::download_dir(),
-            temp: ["TEMP", "TMP"].iter().filter_map(|n| var(n)).collect(),
+            temp: vars(&["TEMP", "TMP"]),
             network: crate::desktop::is_network_path(root),
         }
     }
@@ -148,35 +161,35 @@ fn dropbox_folders() -> Vec<PathBuf> {
     out
 }
 
-/// What's wrong with the workspace at `root`, given the places around it. Empty when it's fine.
-pub fn check(root: &Path, places: &Places) -> Vec<(Placement, &'static str)> {
+/// What's wrong with the workspace at `root`, given the places around it, in the order of [`IDS`]. Empty when it's
+/// fine.
+pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     let mut found = Vec::new();
-    let within = |base: &Option<PathBuf>| base.as_deref().is_some_and(|b| is_within(root, b));
-    if root.parent().is_none() || root.components().filter(|c| matches!(c, Component::Normal(_))).count() == 0 {
-        found.push((Placement::DriveRoot, ""));
+    if root.parent().is_none() || !root.components().any(|c| matches!(c, Component::Normal(_))) {
+        found.push(Placement::DriveRoot);
     }
-    if places.program_files.iter().any(|p| is_within(root, p)) {
-        found.push((Placement::ProgramFiles, ""));
-    } else if within(&places.windows) {
-        found.push((Placement::WindowsFolder, ""));
+    if within_any(root, &places.program_files) {
+        found.push(Placement::ProgramFiles);
+    } else if within_any(root, &places.windows) {
+        found.push(Placement::WindowsFolder);
     }
     if let Some((_, service)) = places.cloud.iter().find(|(p, _)| is_within(root, p)) {
-        found.push((Placement::CloudSync, service));
+        found.push(Placement::CloudSync(service));
     }
-    if within(&places.desktop) {
-        found.push((Placement::Desktop, ""));
+    if within_any(root, &places.desktop) {
+        found.push(Placement::Desktop);
     }
-    if within(&places.downloads) {
-        found.push((Placement::Downloads, ""));
+    if within_any(root, &places.downloads) {
+        found.push(Placement::Downloads);
     }
-    if places.temp.iter().any(|p| is_within(root, p)) {
-        found.push((Placement::Temp, ""));
+    if within_any(root, &places.temp) {
+        found.push(Placement::Temp);
     }
     if places.network {
-        found.push((Placement::NetworkDrive, ""));
+        found.push(Placement::NetworkDrive);
     }
     if is_in_steam_game(root) {
-        found.push((Placement::InsideGame, ""));
+        found.push(Placement::InsideGame);
     }
     found
 }
@@ -185,26 +198,33 @@ pub fn check(root: &Path, places: &Places) -> Vec<(Placement, &'static str)> {
 pub fn notices(root: &Path, dismissed: &[String]) -> Vec<Notice> {
     check(root, &Places::of_this_pc(root))
         .into_iter()
-        .filter(|(p, _)| !dismissed.iter().any(|d| d == p.id()))
-        .map(|(p, cloud)| p.notice(root, cloud))
+        .filter(|p| !dismissed.iter().any(|d| d == p.id()))
+        .map(|p| p.notice(root))
         .collect()
+}
+
+/// Whether `path` is inside any of `bases` (a list, or an `Option`).
+fn within_any<'a>(path: &Path, bases: impl IntoIterator<Item = &'a PathBuf>) -> bool {
+    bases.into_iter().any(|base| is_within(path, base))
 }
 
 /// Whether `path` is `base` or inside it; Windows paths compare without regard to case.
 fn is_within(path: &Path, base: &Path) -> bool {
     let mut path = path.components();
-    base.components().all(|b| path.next().is_some_and(|p| same(p, b)))
+    base.components().all(|b| path.next().is_some_and(|p| same_name(&part(p), &part(b))))
 }
 
-fn same(a: Component, b: Component) -> bool {
-    a.as_os_str().to_string_lossy().eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+/// A path part as text.
+fn part(c: Component) -> String {
+    c.as_os_str().to_string_lossy().into_owned()
 }
 
 /// Whether `path` is inside a Steam game's folder (`...\steamapps\common\<Game>\...`). Games from other stores join
 /// with game detection (issue #2).
 fn is_in_steam_game(path: &Path) -> bool {
-    let names: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
-    names.windows(3).any(|w| w[0] == "steamapps" && w[1] == "common" && !w[2].is_empty())
+    let names: Vec<String> = path.components().map(|c| name_key(&part(c))).collect();
+    // (Three parts: `steamapps`, `common`, and a game's folder after them.)
+    names.windows(3).any(|w| w[0] == "steamapps" && w[1] == "common")
 }
 
 /// `D:\` for a path on drive D (or the path's first part for other kinds of paths).
@@ -232,7 +252,7 @@ mod tests {
     }
 
     fn found(root: &str) -> Vec<Placement> {
-        check(Path::new(root), &places()).into_iter().map(|(p, _)| p).collect()
+        check(Path::new(root), &places())
     }
 
     #[test]
@@ -248,27 +268,45 @@ mod tests {
         assert_eq!(found(r"c:\program files\Stroma"), [Placement::ProgramFiles]);
         assert_eq!(found(r"C:\Program Files (x86)\Stroma"), [Placement::ProgramFiles]);
         assert_eq!(found(r"C:\Windows\Stroma"), [Placement::WindowsFolder]);
-        assert_eq!(found(r"C:\Users\me\OneDrive\Games\Stroma"), [Placement::CloudSync]);
-        assert_eq!(found(r"D:\Dropbox\Stroma"), [Placement::CloudSync]);
+        assert_eq!(found(r"C:\Users\me\OneDrive\Games\Stroma"), [Placement::CloudSync("OneDrive")]);
+        assert_eq!(found(r"D:\Dropbox\Stroma"), [Placement::CloudSync("Dropbox")]);
         assert_eq!(found(r"C:\Users\me\Desktop\Stroma"), [Placement::Desktop]);
         assert_eq!(found(r"C:\Users\me\Downloads\Stroma"), [Placement::Downloads]);
         assert_eq!(found(r"C:\Users\me\AppData\Local\Temp\x"), [Placement::Temp]);
         assert_eq!(found(r"D:\SteamLibrary\steamapps\common\Crimson Desert\Stroma"), [Placement::InsideGame]);
+        assert_eq!(found(r"D:\SteamLibrary\SteamApps\Common\Crimson Desert"), [Placement::InsideGame]);
         let net = Places { network: true, ..places() };
-        assert_eq!(check(Path::new(r"\\server\share\Stroma"), &net).len(), 1);
+        assert_eq!(check(Path::new(r"\\server\share\Stroma"), &net), [Placement::NetworkDrive]);
     }
 
     #[test]
     fn a_folder_merely_named_like_a_known_one_is_fine() {
         assert!(found(r"D:\Downloads2\Stroma").is_empty());
         assert!(found(r"D:\Games\Desktop Mods\Stroma").is_empty());
+        assert!(found(r"D:\SteamLibrary\steamapps\common").is_empty(), "the games' folder itself isn't a game");
+    }
+
+    #[test]
+    fn ids_are_listed_in_order() {
+        let all = [
+            Placement::DriveRoot,
+            Placement::ProgramFiles,
+            Placement::WindowsFolder,
+            Placement::CloudSync("OneDrive"),
+            Placement::Desktop,
+            Placement::Downloads,
+            Placement::Temp,
+            Placement::NetworkDrive,
+            Placement::InsideGame,
+        ];
+        assert_eq!(all.map(Placement::id), IDS);
     }
 
     #[test]
     fn notices_name_the_drive_and_the_service() {
-        let n = Placement::DriveRoot.notice(Path::new(r"D:\"), "");
+        let n = Placement::DriveRoot.notice(Path::new(r"D:\"));
         assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Games\Stroma"), "{n:?}");
-        let n = Placement::CloudSync.notice(Path::new(r"C:\Users\me\OneDrive\S"), "OneDrive");
+        let n = Placement::CloudSync("OneDrive").notice(Path::new(r"C:\Users\me\OneDrive\S"));
         assert!(n.message.contains("OneDrive"));
     }
 }

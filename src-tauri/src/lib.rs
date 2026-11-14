@@ -18,11 +18,8 @@ mod library;
 mod logging;
 mod workspace;
 
-use std::sync::Mutex;
-
 use tauri::Manager;
 
-use workspace::settings::Settings;
 use workspace::Workspace;
 
 /// Builds and runs the application. Called from `main.rs`; returns when the last window closes.
@@ -34,7 +31,7 @@ use workspace::Workspace;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
-    // still starts, logging to the app's own log folder, and says why there.
+    // still starts, logging to the app's own log folder, and every command that needs the workspace says why.
     let workspace = Workspace::locate().and_then(|ws| ws.create_folders().map(|()| ws));
     let log_folder = workspace.as_ref().ok().map(Workspace::logs);
 
@@ -61,17 +58,14 @@ pub fn run() {
         ])
         .setup(|app| {
             logging::log_startup(app);
-            match workspace {
-                Ok(ws) => {
-                    let settings = Settings::load(&ws.settings_file());
-                    let games = std::fs::read_dir(ws.library())
-                        .map(|d| d.flatten().filter(|e| e.path().is_dir()).count())
-                        .unwrap_or(0);
-                    log::info!(r"workspace ready: {games} game(s) in Stroma\Library");
-                    app.manage(commands::State { workspace: ws, settings: Mutex::new(settings) });
-                }
+            match &workspace {
+                Ok(ws) => match files::subfolders(&ws.library()) {
+                    Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),
+                    Err(e) => log::warn!("workspace ready, but {e}"),
+                },
                 Err(e) => log::error!("no workspace: {e}"),
             }
+            app.manage(commands::AppState::new(workspace));
             match app.get_webview_window("main") {
                 Some(window) => desktop::make_app_like(&window),
                 None => log::warn!("no main window at start-up"),

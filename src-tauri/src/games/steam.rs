@@ -6,13 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
-
 use super::vdf;
+use crate::files::name_key;
 
 /// An installed Steam game.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteamApp {
     /// Steam's id for it.
     pub app_id: u32,
@@ -70,7 +68,7 @@ pub fn library_folders(steam: &Path) -> Vec<PathBuf> {
     folders
 }
 
-/// The games installed in one library folder, from their manifests; sorted by name.
+/// The games installed in one library folder, from their manifests (in no particular order).
 pub fn apps_in(library: &Path) -> Vec<SteamApp> {
     let steamapps = library.join("steamapps");
     let mut apps = Vec::new();
@@ -89,18 +87,18 @@ pub fn apps_in(library: &Path) -> Vec<SteamApp> {
             apps.push(app);
         }
     }
-    apps.sort_by_key(|a| a.name.to_lowercase());
     apps
 }
 
-/// Every installed Steam game on this PC.
+/// Every installed Steam game on this PC, sorted by name.
 pub fn installed_apps() -> Vec<SteamApp> {
     let Some(steam) = steam_folder() else {
         log::info!("steam: not installed");
         return Vec::new();
     };
     let mut apps: Vec<SteamApp> = library_folders(&steam).iter().flat_map(|l| apps_in(l)).collect();
-    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps.sort_by_key(|a| name_key(&a.name));
+    log::debug!("steam: {} installed game(s)", apps.len());
     apps
 }
 

@@ -10,6 +10,9 @@
 //!   Generated\            merges and the serve list; rebuilt any time
 //! ```
 //!
+//! Names from the interface are checked ([`FolderName`]) and matched to the folders on disk without regard to case,
+//! as Windows does: asking for profile `default` finds `Default`.
+//!
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
@@ -20,11 +23,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{io, Error, Result};
-use crate::files;
+use crate::files::{self, same_name, Document, FolderName};
 use load_order::{LoadOrder, SyncReport};
+use mod_info::ModInfo;
 
 /// The profile a new game setup starts with.
 pub const FIRST_PROFILE: &str = "Default";
+
+/// What `Generated\README.txt` says.
+const GENERATED_README: &[u8] =
+    b"Stroma builds this folder from your mods every time the game starts (merged files and the list of\r\n\
+      files the game is given). Don't edit anything here: it is replaced on the next start.\r\n";
 
 /// One game's setup in the library.
 #[derive(Debug, Clone)]
@@ -50,7 +59,7 @@ impl GameSetup {
     }
 
     /// `Profiles\<name>\`.
-    pub fn profile_dir(&self, name: &str) -> PathBuf {
+    pub fn profile_dir(&self, name: &FolderName) -> PathBuf {
         self.profiles_dir().join(name)
     }
 
@@ -71,17 +80,16 @@ impl GameSetup {
 
     /// Creates the setup's folders that are missing, and the first profile when there is none.
     pub fn create_folders(&self) -> Result<()> {
-        for dir in [self.mods_dir(), self.profiles_dir(), self.downloads_dir(), self.output_dir(), self.generated_dir()]
-        {
-            fs::create_dir_all(&dir).map_err(io("creating", &dir))?;
-        }
+        files::create_dirs([
+            self.mods_dir(),
+            self.profiles_dir(),
+            self.downloads_dir(),
+            self.output_dir(),
+            self.generated_dir(),
+        ])?;
         let readme = self.generated_dir().join("README.txt");
         if !readme.exists() {
-            files::write_atomic(
-                &readme,
-                b"Stroma builds this folder from your mods every time the game starts (merged files and the list of\r\n\
-                  files the game is given). Don't edit anything here: it is replaced on the next start.\r\n",
-            )?;
+            files::write_atomic(&readme, GENERATED_README)?;
         }
         if self.profile_names()?.is_empty() {
             self.create_profile(FIRST_PROFILE)?;
@@ -89,124 +97,143 @@ impl GameSetup {
         Ok(())
     }
 
-    /// The mods: the folder names in `Mods\`, sorted as Windows sorts them (without regard to case).
-    pub fn mod_names(&self) -> Result<Vec<String>> {
-        subfolders(&self.mods_dir())
+    /// The mods: the folders in `Mods\`, sorted as Windows sorts them.
+    pub fn mod_names(&self) -> Result<Vec<FolderName>> {
+        folder_names(&self.mods_dir(), "mod")
     }
 
-    /// The profiles: the folder names in `Profiles\`.
-    pub fn profile_names(&self) -> Result<Vec<String>> {
-        subfolders(&self.profiles_dir())
+    /// What `Mod.toml` says about a mod (nothing when it has none, or it is broken: that is logged).
+    pub fn mod_info(&self, name: &FolderName) -> ModInfo {
+        ModInfo::read_or_default(&self.mods_dir().join(name).join(mod_info::FILE))
     }
 
-    /// Creates an empty profile.
-    pub fn create_profile(&self, name: &str) -> Result<String> {
-        let name = files::folder_name(name)?;
-        let dir = self.profile_dir(&name);
-        if dir.exists() {
-            return Err(Error::Exists { what: "profile", name });
+    /// The profiles: the folders in `Profiles\`, sorted as Windows sorts them.
+    pub fn profile_names(&self) -> Result<Vec<FolderName>> {
+        folder_names(&self.profiles_dir(), "profile")
+    }
+
+    /// The profile `name` refers to, as its folder is named on disk.
+    pub fn existing_profile(&self, name: &str) -> Result<FolderName> {
+        let wanted = FolderName::new(name)?;
+        self.profile_names()?
+            .into_iter()
+            .find(|p| same_name(p, &wanted))
+            .ok_or_else(|| Error::not_found("profile", wanted))
+    }
+
+    /// `name` checked, and free: no profile has it, other than `except` (the one being renamed).
+    fn free_profile(&self, name: &str, except: Option<&FolderName>) -> Result<FolderName> {
+        let name = FolderName::new(name)?;
+        let taken = self.profile_names()?.into_iter().any(|p| same_name(&p, &name) && Some(&p) != except);
+        if taken {
+            return Err(Error::exists("profile", name));
         }
-        LoadOrder::default().save(&dir)?;
+        Ok(name)
+    }
+
+    /// Creates an empty profile; answers with its name as created.
+    pub fn create_profile(&self, name: &str) -> Result<FolderName> {
+        let name = self.free_profile(name, None)?;
+        LoadOrder::default().save(&self.profile_dir(&name))?;
         log::info!("profile created: {name}");
         Ok(name)
     }
 
-    /// Copies a profile (its load order and anything else in its folder) under a new name.
-    pub fn copy_profile(&self, from: &str, to: &str) -> Result<String> {
-        let to = files::folder_name(to)?;
-        let (src, dst) = (self.existing_profile(from)?, self.profile_dir(&to));
-        if dst.exists() {
-            return Err(Error::Exists { what: "profile", name: to });
+    /// Copies a profile (its load order and anything else in its folder) under a new name. A copy that fails half
+    /// way is removed again.
+    pub fn copy_profile(&self, from: &str, to: &str) -> Result<FolderName> {
+        let from = self.existing_profile(from)?;
+        let to = self.free_profile(to, None)?;
+        let dst = self.profile_dir(&to);
+        if let Err(e) = files::copy_dir(&self.profile_dir(&from), &dst) {
+            if let Err(cleanup) = fs::remove_dir_all(&dst) {
+                log::warn!("profile copy {to}: the half-made copy stays: {cleanup}");
+            }
+            return Err(e);
         }
-        copy_dir(&src, &dst)?;
         log::info!("profile copied: {from} -> {to}");
         Ok(to)
     }
 
-    /// Renames a profile.
-    pub fn rename_profile(&self, old: &str, new: &str) -> Result<String> {
-        let new = files::folder_name(new)?;
-        let src = self.existing_profile(old)?;
-        let dst = self.profile_dir(&new);
-        // (A change of case only is a rename of the same folder on Windows.)
-        if dst.exists() && !old.eq_ignore_ascii_case(&new) {
-            return Err(Error::Exists { what: "profile", name: new });
+    /// Renames a profile (a change of case only is fine); answers with the new name.
+    pub fn rename_profile(&self, old: &str, new: &str) -> Result<FolderName> {
+        let old = self.existing_profile(old)?;
+        let new = self.free_profile(new, Some(&old))?;
+        if new != old {
+            let src = self.profile_dir(&old);
+            fs::rename(&src, self.profile_dir(&new)).map_err(io("renaming", src))?;
+            log::info!("profile renamed: {old} -> {new}");
         }
-        fs::rename(&src, &dst).map_err(io("renaming", &src))?;
-        log::info!("profile renamed: {old} -> {new}");
         Ok(new)
     }
 
-    /// Deletes a profile. The last one can't be deleted (a game always has one).
+    /// Deletes a profile. The last one can't be deleted: a game always has one.
     pub fn delete_profile(&self, name: &str) -> Result<()> {
-        let dir = self.existing_profile(name)?;
+        let name = self.existing_profile(name)?;
         if self.profile_names()?.len() <= 1 {
-            return Err(Error::InvalidName { name: name.to_owned(), reason: "it is the only profile" });
+            return Err(Error::refused("profile", name, "it is the only one, and a game always has a profile"));
         }
-        fs::remove_dir_all(&dir).map_err(io("deleting", &dir))?;
+        let dir = self.profile_dir(&name);
+        fs::remove_dir_all(&dir).map_err(io("deleting", dir))?;
         log::info!("profile deleted: {name}");
         Ok(())
     }
 
-    /// A profile's load order, brought in step with the mod folders (see [`LoadOrder::sync`]). When the sync added
-    /// mods, the load order is saved with them.
-    pub fn load_order(&self, profile: &str) -> Result<(LoadOrder, SyncReport)> {
-        let dir = self.existing_profile(profile)?;
+    /// A profile's load order as saved (not brought in step with the mod folders).
+    pub fn saved_load_order(&self, profile: &FolderName) -> Result<LoadOrder> {
+        LoadOrder::load(&self.existing_dir(profile)?)
+    }
+
+    /// A profile's load order, brought in step with the mod folders (see [`LoadOrder::sync`]); saved when that
+    /// changed it.
+    pub fn load_order(&self, profile: &FolderName) -> Result<(LoadOrder, SyncReport)> {
+        let dir = self.existing_dir(profile)?;
         let mut order = LoadOrder::load(&dir)?;
         let report = order.sync(&self.mod_names()?);
         if !report.added.is_empty() {
             log::info!("profile {profile}: {} new mod(s) added at the bottom, off", report.added.len());
-            order.save(&dir)?;
+        }
+        if !report.duplicates.is_empty() {
+            log::warn!("profile {profile}: listed twice, later entries dropped: {}", report.duplicates.join(", "));
         }
         if !report.missing.is_empty() {
             log::warn!("profile {profile}: mod folder(s) missing: {}", report.missing.join(", "));
+        }
+        if report.changed() {
+            order.save(&dir)?;
         }
         Ok((order, report))
     }
 
     /// Saves a profile's load order.
-    pub fn save_load_order(&self, profile: &str, order: &LoadOrder) -> Result<()> {
-        order.save(&self.existing_profile(profile)?)
+    pub fn save_load_order(&self, profile: &FolderName, order: &LoadOrder) -> Result<()> {
+        order.save(&self.existing_dir(profile)?)
     }
 
-    fn existing_profile(&self, name: &str) -> Result<PathBuf> {
-        let dir = self.profile_dir(name);
+    /// A profile's folder, which must be there (a profile deleted outside Stroma isn't made again by saving).
+    fn existing_dir(&self, profile: &FolderName) -> Result<PathBuf> {
+        let dir = self.profile_dir(profile);
         if dir.is_dir() {
             Ok(dir)
         } else {
-            Err(Error::NotFound { what: "profile", name: name.to_owned() })
+            Err(Error::not_found("profile", profile.as_str()))
         }
     }
 }
 
-/// The names of the folders in `dir` (none if it doesn't exist), sorted without regard to case.
-fn subfolders(dir: &Path) -> Result<Vec<String>> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(io("reading", dir)(e)),
-    };
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    Ok(names)
-}
-
-/// Copies a folder and everything in it.
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).map_err(io("creating", dst))?;
-    for entry in fs::read_dir(src).map_err(io("reading", src))?.flatten() {
-        let (from, to) = (entry.path(), dst.join(entry.file_name()));
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            copy_dir(&from, &to)?;
-        } else {
-            fs::copy(&from, &to).map_err(io("copying", &from))?;
-        }
-    }
-    Ok(())
+/// The folders in `dir` whose names are valid folder names (any other is logged and left out: Stroma can't build
+/// paths to it safely). `what` names them in the log.
+fn folder_names(dir: &Path, what: &str) -> Result<Vec<FolderName>> {
+    Ok(files::subfolders(dir)?
+        .into_iter()
+        .filter_map(|name| match FolderName::new(&name) {
+            Ok(n) => Some(n),
+            Err(e) => {
+                log::warn!("{what} folder left out: {e}");
+                None
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -221,6 +248,14 @@ mod tests {
         (dir, game)
     }
 
+    fn profile(name: &str) -> FolderName {
+        FolderName::new(name).unwrap()
+    }
+
+    fn profile_list(game: &GameSetup) -> Vec<String> {
+        game.profile_names().unwrap().into_iter().map(String::from).collect()
+    }
+
     #[test]
     fn a_new_setup_has_its_folders_and_a_default_profile() {
         let (_tmp, game) = setup();
@@ -228,9 +263,9 @@ mod tests {
             assert!(game.dir.join(sub).is_dir(), "{sub}");
         }
         assert!(game.generated_dir().join("README.txt").is_file());
-        assert_eq!(game.profile_names().unwrap(), [FIRST_PROFILE]);
+        assert_eq!(profile_list(&game), [FIRST_PROFILE]);
         game.create_folders().unwrap(); // (again: nothing changes)
-        assert_eq!(game.profile_names().unwrap(), [FIRST_PROFILE]);
+        assert_eq!(profile_list(&game), [FIRST_PROFILE]);
     }
 
     #[test]
@@ -239,28 +274,45 @@ mod tests {
         for m in ["Outfit Manager", "Barber Unlocked"] {
             fs::create_dir_all(game.mods_dir().join(m)).unwrap();
         }
-        let (mut order, report) = game.load_order(FIRST_PROFILE).unwrap();
+        let first = profile(FIRST_PROFILE);
+        let (mut order, report) = game.load_order(&first).unwrap();
         assert_eq!(report.added, ["Barber Unlocked", "Outfit Manager"]);
+        assert_eq!(game.saved_load_order(&first).unwrap(), order, "the added mods are saved");
         order.set_enabled("Outfit Manager", true).unwrap();
-        game.save_load_order(FIRST_PROFILE, &order).unwrap();
+        game.save_load_order(&first, &order).unwrap();
 
-        let (again, report) = game.load_order(FIRST_PROFILE).unwrap();
-        assert!(report.added.is_empty() && report.missing.is_empty());
-        assert_eq!(again.entries[1], Entry::Mod { name: "Outfit Manager".into(), enabled: true });
+        let (again, report) = game.load_order(&first).unwrap();
+        assert!(!report.changed() && report.missing.is_empty());
+        assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true });
     }
 
     #[test]
     fn profiles() {
         let (_tmp, game) = setup();
-        assert!(matches!(game.delete_profile(FIRST_PROFILE), Err(Error::InvalidName { .. })));
+        assert!(matches!(game.delete_profile(FIRST_PROFILE), Err(Error::Refused { .. })));
         game.create_profile("Testing").unwrap();
         assert!(matches!(game.create_profile("testing "), Err(Error::Exists { .. })));
-        assert!(game.create_profile("bad/name").is_err());
-        game.copy_profile("Testing", "Vanilla").unwrap();
-        game.rename_profile("Vanilla", "Clean").unwrap();
-        game.rename_profile("Clean", "clean").unwrap(); // (case only)
-        game.delete_profile("Testing").unwrap();
-        assert_eq!(game.profile_names().unwrap(), ["clean", FIRST_PROFILE]);
-        assert!(matches!(game.load_order("Nope"), Err(Error::NotFound { .. })));
+        game.copy_profile("testing", "Vanilla").unwrap();
+        assert!(matches!(game.copy_profile("Testing", "default"), Err(Error::Exists { .. })));
+        assert!(matches!(game.rename_profile("Vanilla", "DEFAULT"), Err(Error::Exists { .. })));
+        assert_eq!(game.rename_profile("Vanilla", "Clean").unwrap().as_str(), "Clean");
+        assert_eq!(game.rename_profile("clean", "clean").unwrap().as_str(), "clean", "case only");
+        game.delete_profile("TESTING").unwrap();
+        assert_eq!(profile_list(&game), ["clean", FIRST_PROFILE]);
+        assert!(matches!(game.existing_profile("Nope"), Err(Error::NotFound { .. })));
+        assert!(matches!(game.load_order(&profile("Nope")), Err(Error::NotFound { .. })));
+    }
+
+    #[test]
+    fn names_from_outside_never_leave_the_profiles_folder() {
+        let (tmp, game) = setup();
+        fs::create_dir_all(tmp.path().join("Victim")).unwrap();
+        for bad in [r"..\..\Victim", "../x", r"C:\Windows", "..", "a/b", "con"] {
+            assert!(matches!(game.create_profile(bad), Err(Error::InvalidName { .. })), "{bad}");
+            assert!(matches!(game.delete_profile(bad), Err(Error::InvalidName { .. })), "{bad}");
+            assert!(game.rename_profile(FIRST_PROFILE, bad).is_err(), "{bad}");
+        }
+        assert!(tmp.path().join("Victim").is_dir());
+        assert_eq!(profile_list(&game), [FIRST_PROFILE]);
     }
 }

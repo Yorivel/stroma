@@ -1,45 +1,107 @@
-//! File helpers the rest of the core shares: safe writes, TOML files, and names that are valid folder names on
-//! Windows.
+//! File helpers the rest of the core shares:
+//!
+//! - writing safely ([`write_atomic`]) and the readable TOML files every part keeps ([`Document`]);
+//! - folders: listing ([`subfolders`]), creating ([`create_dirs`]), copying ([`copy_dir`]);
+//! - names: [`FolderName`], a name checked to be a single valid Windows folder name (every path built from a name
+//!   that comes from the interface or a file goes through it), [`to_folder_name`] to make one from any text,
+//!   [`label`] for names that aren't folders, and [`same_name`] / [`name_key`], which compare names the way Windows
+//!   does (without regard to case).
 
+use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use crate::error::{io, Error, Result};
 
+// --- Writing
+
 /// Writes a file so that it is either fully the old or fully the new content, never half written: the content goes
-/// to a temporary file next to it, which then replaces the file in one step.
+/// to a temporary file next to it (flushed to the disk), which then replaces the file in one step. The temporary file
+/// is removed if anything fails.
 pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(io("creating", dir))?;
     }
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    fs::write(&tmp, content).map_err(io("writing", &tmp))?;
+    tmp.push(format!(".{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let tmp = PathBuf::from(tmp);
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(content)?;
+        file.sync_all()
+    });
     // (On Windows, rename replaces an existing file in one step: MoveFileEx with MOVEFILE_REPLACE_EXISTING.)
-    fs::rename(&tmp, path).map_err(io("replacing", path))
+    let result =
+        written.map_err(io("writing", &tmp)).and_then(|()| fs::rename(&tmp, path).map_err(io("replacing", path)));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// `Ok(None)` for a "not found" error: something missing is not a failure where an absent file or folder simply
+/// means "nothing yet".
+pub fn missing_ok<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// --- Readable TOML files
+
+/// A file Stroma keeps as TOML that people can read and edit by hand: a commented header, and a note above each
+/// setting (the rule is in CONTRIBUTING.md). Implementing it gives the type `read` / `write`.
+pub trait Document: Serialize + DeserializeOwned {
+    /// Comment lines at the top: what the file is, and whether editing it by hand is fine.
+    const HEADER: &'static str;
+    /// `(key, note)`: the note goes as comment lines above the first line that sets `key` (what the setting does,
+    /// which values work).
+    const NOTES: &'static [(&'static str, &'static str)] = &[];
+
+    /// Reads the file. A missing file is `Ok(None)`; a broken one is an error naming the file.
+    fn read(path: &Path) -> Result<Option<Self>> {
+        read_toml(path)
+    }
+
+    /// Reads the file, or the defaults when it is missing or broken. A broken file is logged and left as it is until
+    /// it is written again, so a hand edit isn't lost silently. For files whose content isn't the user's work
+    /// (settings, records); a load order must not fall back like this.
+    fn read_or_default(path: &Path) -> Self
+    where
+        Self: Default,
+    {
+        Self::read(path)
+            .unwrap_or_else(|e| {
+                log::warn!("{e}; using the defaults");
+                None
+            })
+            .unwrap_or_default()
+    }
+
+    /// Writes the file with its comments (safely, see [`write_atomic`]).
+    fn write(&self, path: &Path) -> Result<()> {
+        write_toml(path, self, Self::HEADER, Self::NOTES)
+    }
 }
 
 /// Reads a TOML file into `T`. A missing file is `Ok(None)`; a broken one is an error naming the file.
-pub fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io("reading", path)(e)),
-    };
+fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    let Some(text) = missing_ok(fs::read_to_string(path)).map_err(io("reading", path))? else { return Ok(None) };
     toml::from_str(&text).map(Some).map_err(|e| Error::Parse { path: path.to_owned(), message: e.message().to_owned() })
 }
 
-/// Writes `value` as a TOML file people can read and edit by hand (safely, see [`write_atomic`]): `header` becomes
-/// comment lines at the top (what the file is, whether editing it is fine), and each `(key, note)` puts the note as
-/// comment lines above the first line that sets `key` (what the setting does, which values work).
-///
-/// Every file Stroma writes for people to see goes through here; the rule is in CONTRIBUTING.md.
-pub fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
+/// Writes `value` as TOML with `header` as comment lines at the top and each note above the first line that sets its
+/// key.
+fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
     let body = toml::to_string_pretty(value)
-        .map_err(|e| Error::Parse { path: path.to_owned(), message: format!("can't be written: {e}") })?;
+        .map_err(|e| Error::Serialize { path: path.to_owned(), message: e.to_string() })?;
     let mut text = String::new();
     push_comment(&mut text, header, "");
     if !header.is_empty() {
@@ -71,36 +133,157 @@ fn push_comment(text: &mut String, comment: &str, indent: &str) {
     }
 }
 
+// --- Folders
+
+/// Creates the folders that are missing (and their parents).
+pub fn create_dirs(dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<()> {
+    for dir in dirs {
+        let dir = dir.as_ref();
+        fs::create_dir_all(dir).map_err(io("creating", dir))?;
+    }
+    Ok(())
+}
+
+/// The names of the folders in `dir` (none if it doesn't exist), sorted as Windows sorts them (without regard to
+/// case).
+pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
+    let Some(entries) = missing_ok(fs::read_dir(dir)).map_err(io("reading", dir))? else { return Ok(Vec::new()) };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(io("reading", dir))?;
+        if entry.file_type().map_err(io("reading", entry.path()))?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort_by_key(|n| name_key(n));
+    Ok(names)
+}
+
+/// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is
+/// skipped silently).
+pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst).map_err(io("creating", dst))?;
+    for entry in fs::read_dir(src).map_err(io("reading", src))? {
+        let entry = entry.map_err(io("reading", src))?;
+        let (from, to) = (entry.path(), dst.join(entry.file_name()));
+        if entry.file_type().map_err(io("reading", &from))?.is_dir() {
+            copy_dir(&from, &to)?;
+        } else {
+            fs::copy(&from, &to).map_err(io("copying", &from))?;
+        }
+    }
+    Ok(())
+}
+
+// --- Names
+
+/// Characters Windows refuses in a file or folder name.
+const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
 /// Names Windows reserves for devices, which can't be folder names (with or without an extension).
 const RESERVED: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
     "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// Checks that `name` can be a folder name on Windows (mods and profiles are folders), and returns it trimmed.
-pub fn folder_name(name: &str) -> Result<String> {
-    let invalid = |reason| Error::InvalidName { name: name.to_owned(), reason };
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(invalid("it is empty"));
+/// A name that is one valid folder name on Windows: not empty, no slashes (so never a path, and never `.` or `..`),
+/// none of the characters Windows refuses, no control characters, no trailing dot, not a device name. Mods, profiles
+/// and games are folders, and every path built from their names takes a `FolderName`, so a name from the interface
+/// or a hand-edited file can't point outside its folder.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FolderName(String);
+
+impl FolderName {
+    /// Checks `name` (trimmed first).
+    pub fn new(name: &str) -> Result<Self> {
+        let trimmed = name.trim();
+        let invalid = |reason| Error::invalid_name(name, reason);
+        if trimmed.is_empty() {
+            return Err(invalid("it is empty"));
+        }
+        if let Some(c) = trimmed.chars().find(|c| FORBIDDEN.contains(c)) {
+            return Err(invalid(if c == '/' || c == '\\' {
+                "it contains a slash"
+            } else {
+                "it contains < > : \" | ? or *"
+            }));
+        }
+        if trimmed.chars().any(char::is_control) {
+            return Err(invalid("it contains a control character"));
+        }
+        if trimmed.ends_with('.') {
+            return Err(invalid("it ends with a dot"));
+        }
+        let stem = trimmed.split('.').next().unwrap_or(trimmed);
+        if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
+            return Err(invalid("Windows reserves it for a device"));
+        }
+        Ok(Self(trimmed.to_owned()))
     }
-    if let Some(c) = trimmed.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')) {
-        return Err(Error::InvalidName {
-            name: name.to_owned(),
-            reason: if c == '/' || c == '\\' { "it contains a slash" } else { "it contains < > : \" | ? or *" },
-        });
+
+    /// The name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for FolderName {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for FolderName {
+    fn as_ref(&self) -> &Path {
+        Path::new(&self.0)
+    }
+}
+
+impl fmt::Display for FolderName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<FolderName> for String {
+    fn from(name: FolderName) -> Self {
+        name.0
+    }
+}
+
+/// Makes a folder name from any text (a game's name): `: ` becomes ` - `, characters Windows refuses and control
+/// characters are dropped, trailing dots go. When nothing usable is left (or Windows reserves what is), `fallback`
+/// is used, which must itself be a valid name.
+pub fn to_folder_name(text: &str, fallback: &str) -> FolderName {
+    let cleaned: String =
+        text.replace(": ", " - ").chars().filter(|c| !FORBIDDEN.contains(c) && !c.is_control()).collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').trim();
+    FolderName::new(cleaned).unwrap_or_else(|_| {
+        FolderName::new(fallback).expect("the fallback is a valid folder name (it comes from code)")
+    })
+}
+
+/// A label that isn't a folder name (a separator's): trimmed, not empty, no control characters.
+pub fn label(text: &str) -> Result<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(Error::invalid_name(text, "it is empty"));
     }
     if trimmed.chars().any(char::is_control) {
-        return Err(invalid("it contains a control character"));
-    }
-    if trimmed.ends_with('.') {
-        return Err(invalid("it ends with a dot"));
-    }
-    let stem = trimmed.split('.').next().unwrap_or(trimmed);
-    if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
-        return Err(invalid("Windows reserves it for a device"));
+        return Err(Error::invalid_name(text, "it contains a control character"));
     }
     Ok(trimmed.to_owned())
+}
+
+/// A name's form for comparing and sorting the way Windows does: without regard to case (any letter, not only A-Z).
+pub fn name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// Whether two names are the same to Windows (without regard to case).
+pub fn same_name(a: &str, b: &str) -> bool {
+    a == b || name_key(a) == name_key(b)
 }
 
 #[cfg(test)]
@@ -114,31 +297,113 @@ mod tests {
         write_atomic(&path, b"one").unwrap();
         write_atomic(&path, b"two").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
-        assert!(!dir.path().join("sub").join("a.txt.tmp").exists());
+        let left: Vec<_> = fs::read_dir(dir.path().join("sub")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["a.txt"]);
     }
 
     #[test]
-    fn toml_round_trip_missing_and_broken() {
-        #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
-        struct T {
-            a: u32,
-        }
+    fn a_failed_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("taken");
+        fs::create_dir_all(target.join("inside")).unwrap(); // (a non-empty folder can't be replaced by a file)
+        assert!(write_atomic(&target, b"x").is_err());
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["taken"]);
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug, Default)]
+    struct Doc {
+        a: u32,
+        #[serde(default)]
+        list: Vec<Item>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+    struct Item {
+        name: String,
+    }
+    impl Document for Doc {
+        const HEADER: &'static str = "header line";
+        const NOTES: &'static [(&'static str, &'static str)] =
+            &[("a", "what a does\nand its values"), ("name", "a name")];
+    }
+
+    #[test]
+    fn documents_round_trip_with_their_comments() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.toml");
-        assert_eq!(read_toml::<T>(&path).unwrap(), None);
-        write_toml(&path, &T { a: 7 }, "header line", &[("a", "what a does\nand its values")]).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "# header line\n\n# what a does\n# and its values\na = 7\n");
-        assert_eq!(read_toml::<T>(&path).unwrap(), Some(T { a: 7 }));
+        assert_eq!(Doc::read(&path).unwrap(), None);
+        let doc = Doc { a: 7, list: vec![Item { name: "x".into() }, Item { name: "y".into() }] };
+        doc.write(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# header line\n\n# what a does\n# and its values\na = 7\n"), "{text}");
+        assert_eq!(text.matches("# a name").count(), 1, "a note goes above the first occurrence only: {text}");
+        assert_eq!(Doc::read(&path).unwrap(), Some(doc));
+    }
+
+    #[test]
+    fn broken_documents_are_errors_or_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.toml");
         fs::write(&path, "a = \"seven\"").unwrap();
-        assert!(matches!(read_toml::<T>(&path), Err(Error::Parse { .. })));
+        assert!(matches!(Doc::read(&path), Err(Error::Parse { .. })));
+        assert_eq!(Doc::read_or_default(&path), Doc::default());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a = \"seven\"", "the broken file is kept");
+    }
+
+    #[test]
+    fn folders_are_listed_sorted_and_copied_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        create_dirs([src.join("b"), src.join("A").join("deep")]).unwrap();
+        fs::write(src.join("A").join("deep").join("f.txt"), "x").unwrap();
+        fs::write(src.join("file.txt"), "y").unwrap();
+        assert_eq!(subfolders(&src).unwrap(), ["A", "b"]);
+        assert!(subfolders(&dir.path().join("none")).unwrap().is_empty());
+        copy_dir(&src, &dir.path().join("dst")).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("dst").join("A").join("deep").join("f.txt")).unwrap(), "x");
+        assert_eq!(fs::read_to_string(dir.path().join("dst").join("file.txt")).unwrap(), "y");
     }
 
     #[test]
     fn folder_names() {
-        assert_eq!(folder_name("  Outfit Manager ").unwrap(), "Outfit Manager");
-        assert_eq!(folder_name("NaiK Tattoo 2K (2.05 fix)").unwrap(), "NaiK Tattoo 2K (2.05 fix)");
-        for bad in ["", "   ", "a/b", "a\\b", "what?", "con", "COM1.txt", "ends.", "tab\there"] {
-            assert!(folder_name(bad).is_err(), "{bad:?} should be refused");
+        assert_eq!(FolderName::new("  Outfit Manager ").unwrap().as_str(), "Outfit Manager");
+        assert_eq!(&*FolderName::new("NaiK Tattoo 2K (2.05 fix)").unwrap(), "NaiK Tattoo 2K (2.05 fix)");
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            r"..\..",
+            "a/b",
+            r"a\b",
+            r"C:\Windows",
+            "what?",
+            "con",
+            "COM1.txt",
+            "ends.",
+            "tab\there",
+        ] {
+            assert!(FolderName::new(bad).is_err(), "{bad:?} should be refused");
         }
+    }
+
+    #[test]
+    fn folder_names_from_any_text() {
+        let name = |text| to_folder_name(text, "Steam app 1").to_string();
+        assert_eq!(name("Crimson Desert"), "Crimson Desert");
+        assert_eq!(name("The Witcher 3: Wild Hunt"), "The Witcher 3 - Wild Hunt");
+        assert_eq!(name("What? Game*"), "What Game");
+        assert_eq!(name("Bell\u{7}Game"), "BellGame");
+        assert_eq!(name("CON"), "Steam app 1");
+        assert_eq!(name("???"), "Steam app 1");
+    }
+
+    #[test]
+    fn labels_and_names_compared_as_windows_does() {
+        assert_eq!(label("  Core ").unwrap(), "Core");
+        assert!(label("  ").is_err() && label("a\nb").is_err());
+        assert!(same_name("Default", "default"));
+        assert!(same_name("Äpfel", "äpfel"));
+        assert!(!same_name("Default", "Defaults"));
     }
 }

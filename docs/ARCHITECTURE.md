@@ -22,25 +22,32 @@ it in the same commit.
 
 ## Core (`src-tauri/src/`)
 
-| Module        | Job                                                                                                                                                                                                                                    |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib.rs`      | Builds the app: plugins, commands, start-up. No logic of its own.                                                                                                                                                                      |
-| `logging.rs`  | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                  |
-| `desktop.rs`  | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, developer tools in debug builds, the exe's product name and network-drive checks. The only module allowed `unsafe` (COM and Win32). |
-| `commands.rs` | The commands the interface calls, and the state they share. Thin: check input, call the module, turn errors into messages.                                                                                                             |
-| `workspace/`  | The folder Stroma.exe is in: `Stroma\Library` and `Stroma\System`, `Settings.toml`, the placement check (where Stroma.exe shouldn't be).                                                                                               |
-| `library/`    | A game's setup: `Mods\` with `Mod.toml`, `Profiles\` with `Load order.toml`, and the edits on them.                                                                                                                                    |
-| `files.rs`    | Safe writes (temporary file, then swap), TOML files with comments for people, Windows folder-name checks.                                                                                                                              |
-| `error.rs`    | The core's error type; every error names what it is about.                                                                                                                                                                             |
+| Module        | Job                                                                                                                                                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`      | Builds the app: plugins, commands, start-up. No logic of its own.                                                                                                                                                                                               |
+| `logging.rs`  | Log targets, levels and rotation; the start-up lines.                                                                                                                                                                                                           |
+| `desktop.rs`  | Makes the window behave like a desktop app: WebView2's browser shortcuts and right-click menu off, developer tools in debug builds, the exe's product name and network-drive checks. The only module allowed `unsafe` (COM and Win32).                          |
+| `commands.rs` | The commands the interface calls and the state they share (the workspace or why there is none, the settings, the Steam games as read last). Thin: open the game, call the module, answer with the saved view; errors become messages.                           |
+| `workspace/`  | The folder Stroma.exe is in: `Stroma\Library` and `Stroma\System`, `Settings.toml`, the placement check (where Stroma.exe shouldn't be).                                                                                                                        |
+| `games/`      | The managed games: `Game.toml`, where each is installed on this PC (`This PC\Games.toml`), Steam's libraries and manifests. `ManagedGame` is one game opened for work; every profile change goes through it, so `Game.toml` always names a profile that exists. |
+| `library/`    | A game's setup: `Mods\` with `Mod.toml`, `Profiles\` with `Load order.toml`, and the edits on them. Names are matched to the folders on disk without regard to case.                                                                                            |
+| `files.rs`    | Safe writes (temporary file, flushed, then swapped in), the `Document` trait for TOML files with comments for people, folder helpers, and names: `FolderName` (a checked Windows folder name) and `same_name` (compared as Windows does).                       |
+| `error.rs`    | The core's error type; every error names what it is about.                                                                                                                                                                                                      |
 
 Planned, by milestone (docs/ROADMAP.md):
 
-- `games/`: what each supported game needs (Crimson Desert first): where it lives, how mods load, launch.
+- Game support per game (Crimson Desert first: how mods load, launch), as plugins (M7).
 - `vfs/`: layering mods over the game folder without copying, for games without their own mod loading.
 - `nexus/`: the Nexus Mods API, nxm links, downloads, update checks.
 
-Errors: functions return `Result` with a module error type (`thiserror`); commands turn them into a message the
-interface can show. No `unwrap()` outside tests; `expect("why this cannot fail")` only where failure is a bug.
+Errors: functions return `crate::error::Result`; its `Error` (`thiserror`) names the file or thing each error is
+about, so a message needs no more context. Commands turn errors into messages the interface can show. No `unwrap()`
+outside tests; `expect("why this cannot fail")` only where failure is a bug.
+
+Names from outside (the interface, a hand-edited file) never become paths directly: they become a `FolderName`
+first, which refuses slashes, `..`, device names and everything else Windows refuses. Reading a file the user may
+have edited never loses their work silently: settings and records fall back to their defaults with a warning and
+keep the file as it is until it is written again; a load order that can't be read is an error.
 
 ## Interface (`src/`)
 

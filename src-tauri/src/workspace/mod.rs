@@ -16,10 +16,10 @@
 pub mod placement;
 pub mod settings;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{io, Result};
+use crate::files;
 
 /// An environment variable that points Stroma at another workspace folder (development and tests); normally the
 /// workspace is the folder `Stroma.exe` is in.
@@ -80,10 +80,7 @@ impl Workspace {
 
     /// Creates the workspace's folders that are missing. Nothing outside `Stroma\` is touched.
     pub fn create_folders(&self) -> Result<()> {
-        for dir in [self.library(), self.logs(), self.plugins(), self.this_pc()] {
-            fs::create_dir_all(&dir).map_err(io("creating", &dir))?;
-        }
-        Ok(())
+        files::create_dirs([self.library(), self.logs(), self.plugins(), self.this_pc()])
     }
 }
 
@@ -99,7 +96,7 @@ mod tests {
         for sub in ["Library", "System/Logs", "System/Plugins", "System/This PC"] {
             assert!(dir.path().join("Stroma").join(sub).is_dir(), "{sub}");
         }
-        let top: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let top: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(top, ["Stroma"]);
     }
 }

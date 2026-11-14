@@ -85,9 +85,7 @@ fn is_network_drive(_letter: u8) -> bool {
 pub fn exe_product_name(exe: &Path) -> Option<String> {
     #[cfg(windows)]
     {
-        // SAFETY: the path is a NUL-terminated UTF-16 string, the buffer is sized by Windows' own answer and outlives
-        // every pointer VerQueryValueW hands back into it; nothing is written outside it.
-        unsafe { win32::product_name(exe) }
+        win32::product_name(exe)
     }
     #[cfg(not(windows))]
     {
@@ -117,45 +115,61 @@ mod webview2 {
 
 #[cfg(windows)]
 mod win32 {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+
+    /// `s` as a NUL-terminated UTF-16 string, as Win32 calls take text.
+    fn wide(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain([0]).collect()
+    }
 
     /// See [`super::exe_product_name`].
-    ///
-    /// # Safety
-    ///
-    /// None beyond Windows' own: `exe` is any path.
-    pub unsafe fn product_name(exe: &std::path::Path) -> Option<String> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::core::PCWSTR;
-        use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-
-        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    pub fn product_name(exe: &std::path::Path) -> Option<String> {
         let path = wide(exe.as_os_str());
-        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
+        // SAFETY: `path` is NUL-terminated and outlives the call, which only reads it.
+        let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None) };
         if size == 0 {
             return None;
         }
         let mut data = vec![0_u8; size as usize];
-        GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).ok()?;
+        // SAFETY: as above for `path`; `data` is `size` bytes long, the size the call is told and writes at most.
+        unsafe { GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()) }.ok()?;
 
         // The first language/code page pair the file lists, then that table's ProductName.
-        let mut ptr = std::ptr::null_mut();
-        let mut len = 0_u32;
-        let query = wide(std::ffi::OsStr::new(r"\VarFileInfo\Translation"));
-        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(query.as_ptr()), &raw mut ptr, &raw mut len).as_bool()
-            || len < 4
-        {
-            return None;
-        }
-        let pair = ptr.cast::<u16>();
-        let (lang, codepage) = (*pair, *pair.add(1));
-        let query = wide(std::ffi::OsStr::new(&format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\ProductName")));
-        if !VerQueryValueW(data.as_ptr().cast(), PCWSTR(query.as_ptr()), &raw mut ptr, &raw mut len).as_bool()
-            || len == 0
-        {
-            return None;
-        }
-        let text = std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize);
+        let pair = query(&data, r"\VarFileInfo\Translation", Length::Bytes).filter(|p| p.len() >= 2)?;
+        let (lang, codepage) = (pair[0], pair[1]);
+        let text = query(&data, &format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\ProductName"), Length::Chars)?;
         let name = String::from_utf16_lossy(text).trim_end_matches(char::from(0)).trim().to_owned();
         (!name.is_empty()).then_some(name)
+    }
+
+    /// What `VerQueryValueW`'s length counts: bytes for binary values (the translation table), characters for text.
+    #[derive(Clone, Copy)]
+    enum Length {
+        Bytes,
+        Chars,
+    }
+
+    /// A value in the version info `data` (as `GetFileVersionInfoW` filled it in), as UTF-16 units.
+    fn query<'a>(data: &'a [u8], sub_block: &str, length: Length) -> Option<&'a [u16]> {
+        let sub_block = wide(OsStr::new(sub_block));
+        let (mut ptr, mut len) = (std::ptr::null_mut(), 0_u32);
+        // SAFETY: `data` is version info and `sub_block` is NUL-terminated, both outliving the call; `ptr` and `len`
+        // are valid places for the answer.
+        let found =
+            unsafe { VerQueryValueW(data.as_ptr().cast(), PCWSTR(sub_block.as_ptr()), &raw mut ptr, &raw mut len) };
+        let units = match length {
+            Length::Bytes => len / 2,
+            Length::Chars => len,
+        } as usize;
+        if !found.as_bool() || ptr.is_null() || units == 0 {
+            return None;
+        }
+        // SAFETY: on success Windows points `ptr` at the value inside `data` (2-byte aligned, as version info is),
+        // `units` UTF-16 units long; the slice borrows `data`, so it can't outlive it.
+        Some(unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), units) })
     }
 }
