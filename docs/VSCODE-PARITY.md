@@ -161,8 +161,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 492`), `chevron-down` rotated -90° when collapsed; indent guides in a layer 16px into the row, one 8px step per level
   with a 1px left border, `#585858` while the pointer is over the list (`tree.css:16-38`, `abstractTree.ts:493, 550,
 3083`). A group's label starts 30px into the row.
-- Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`), onto a row `#383B3D`;
-  rows split into quarters; no fading of the dragged row; drag image a pill (`dnd.css`).
+- Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`, `listWidget.ts:1037-1050`),
+  onto a row `#383B3D`; rows split into quarters; no fading of the dragged row; a drag leaves the selection as it was;
+  drag image a pill (`dnd.css`). Checked in the background against Open Editors (`tools/parity/checks/drag_bg.py`,
+  2026-11-15): which row carries the line at each point, its place, size and colour. Still to check with real input
+  (Windows draws them during VS Code's native drag): the pointer while dragging and the drag image.
 - Checkbox (tree, `views.css:164-187`, `toggle.css:54-64`): 15×15 at the top of a `3px 6px 3px 0` margin, radius 3,
   border `#6B6B6B`, background `#3C3C3C`, tick `#F0F0F0` 13px on a 15px line, not filled when on, no hover change; the
   same in a selected row (views.css:164's select colours lose to the widget's inline colours: checked live). Rows

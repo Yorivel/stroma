@@ -388,6 +388,7 @@ class Page:
         self.port, self.url_contains = port, url_contains
         self._ws = None
         self._id = 0
+        self.events: list[dict] = []  # (DevTools events that arrived while waiting for answers)
         self.x = self.y = 0.0  # (where the synthetic pointer is)
 
     def _socket(self):
@@ -413,6 +414,8 @@ class Page:
                 if 'error' in msg:
                     raise RuntimeError(f"{method}: {msg['error'].get('message')}")
                 return msg.get('result', {})
+            if 'method' in msg:
+                self.events.append(msg)
 
     def js(self, expression: str):
         """Evaluates JavaScript in the page and answers its value (JSON-able)."""
@@ -494,6 +497,39 @@ class Page:
             self.move(*p, step, buttons=1)
         self.up()
         time.sleep(settle)
+
+    def native_drag(self, start: tuple[float, float], over: list[tuple[float, float]], look) -> list:
+        """A drag the page runs with HTML5 drag and drop (VS Code's lists): DevTools takes the drag over once it
+        starts, so it is moved with drag events. Calls `look()` at each point of `over` and answers what it returned;
+        the drag is cancelled at the end (nothing dropped)."""
+        self.send('Input.setInterceptDrags', enabled=True)
+        self.events.clear()
+        try:
+            self.move(*start, 0.05)
+            self.down()
+            data = None
+            for i in range(1, 8):  # (past the drag threshold, toward the first point)
+                self.move(start[0] + (over[0][0] - start[0]) * i / 7, start[1] + (over[0][1] - start[1]) * i / 7, 0.03,
+                          buttons=1)
+                self.js('1')  # (lets queued events in)
+                data = next((e['params']['data'] for e in self.events if e['method'] == 'Input.dragIntercepted'), None)
+                if data:
+                    break
+            if not data:
+                raise RuntimeError('the page started no drag')
+            seen = []
+            self.send('Input.dispatchDragEvent', type='dragEnter', x=over[0][0], y=over[0][1], data=data)
+            for x, y in over:
+                self.x, self.y = x, y
+                for _ in range(3):  # (as a held pointer does: the browser repeats dragover while it waits)
+                    self.send('Input.dispatchDragEvent', type='dragOver', x=x, y=y, data=data)
+                    time.sleep(0.1)
+                seen.append(look())
+            self.send('Input.dispatchDragEvent', type='dragCancel', x=self.x, y=self.y, data=data)
+            return seen
+        finally:
+            self.up()
+            self.send('Input.setInterceptDrags', enabled=False)
 
     def keys(self, combo: str, settle: float = 0.15) -> None:
         """A shortcut as VS Code writes it ('Ctrl+Shift+P', 'Escape', 'Down', 'Alt', 'F')."""

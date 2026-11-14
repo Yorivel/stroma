@@ -23,7 +23,7 @@ keyboard or screen, so the PC stays usable while they run:
   user's own VS Code is never touched. It starts without the `ELECTRON_*` / `VSCODE_*` variables a shell inside VS Code
   inherits. It carries one extension of ours, `sandbox-extension/` (views VS Code only shows through extensions,
   such as a tree with checkboxes), installed into its own extensions folder at start.
-- `Page`: `move()`, `click()`, `drag()`, `keys()`, `capture()` (rendered by the page), `pointer()` (the CSS cursor the
+- `Page`: `move()`, `click()`, `drag()`, `native_drag()` (VS Code's HTML5 drags, through DevTools' drag interception), `keys()`, `capture()` (rendered by the page), `pointer()` (the CSS cursor the
   page asks for: it decides the shape in both apps), `box()`, `style()`, `js()`, `stripes()`.
 
 Only Windows' own parts (window buttons, the window menu) need the real screen and input (`App`, `InputLock`).
