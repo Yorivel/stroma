@@ -27,10 +27,21 @@ for one at its top (`// @vitest-environment happy-dom`).
 
 - **Own code only.** No code taken from other mod managers or game tools. Knowledge of game formats comes from our
   own research. Open-source libraries are fine; add them to `THIRD_PARTY_NOTICES.md`.
-- **Matching VS Code:** read VS Code's own source (Code - OSS, MIT) for values, especially its Modern UI
-  (`src/vs/workbench/contrib/modernUI`, sizes in `platform/theme/common/sizes/baseSizes.ts`), and check them against
-  captures of a running VS Code. Code taken from it keeps its MIT notice (THIRD_PARTY_NOTICES.md). Never use the
-  names "Visual Studio Code" / "VS Code" or Microsoft's logo for Stroma.
+- **Matching VS Code, before any interface work:** compare twice, every time.
+
+  1. The source (Code - OSS, MIT): values, especially its Modern UI (`src/vs/workbench/contrib/modernUI`, sizes in
+     `platform/theme/common/sizes/baseSizes.ts`), and who sets each CSS variable at run time (a `var(--x, fallback)`
+     fallback is not what VS Code shows: the frosted glass is 80 %, set from a setting, not the 92 % fallback).
+  2. Live: drive both windows, VS Code and Stroma. Click, hover, drag, press keys, right-click, resize; watch the
+     behaviour, the mouse pointer's shape, timing, focus, every literal detail; capture and measure both. Translucency
+     and blur are compared over a high-contrast pattern, never over flat backgrounds.
+
+  Then write the code, and check it live again. Findings go in `docs/VSCODE-PARITY.md`. Code taken from VS Code keeps
+  its MIT notice (THIRD_PARTY_NOTICES.md). Never use the names "Visual Studio Code" / "VS Code" or Microsoft's logo for
+  Stroma.
+
+- **One implementation per kind of thing:** a button, menu, list, input, drag or style that exists is used or extended,
+  never copied for one more place.
 - **Comments say why**, not what the next line does. Every module starts with a doc comment saying what it is for;
   every public Rust item has a `///` doc (the `missing_docs` lint enforces it); exported TypeScript functions and
   types get a `/** */` comment.
