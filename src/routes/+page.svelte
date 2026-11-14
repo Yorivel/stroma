@@ -4,10 +4,12 @@
    * every change goes to the core, which saves it and answers with the new view, so what shows is what is saved.
    */
   import { invoke } from '@tauri-apps/api/core';
+  import { getVersion } from '@tauri-apps/api/app';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
+  import type { MenuEntry } from '$lib/components/Menu.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
@@ -235,6 +237,55 @@
     }
   }
 
+  // --- The menu bar
+  let modList = $state<ModList>();
+  async function about() {
+    const version = await getVersion().catch(() => '?');
+    notices = [
+      ...notices,
+      { id: `about-${Date.now()}`, message: `Stroma ${version}`, suggestion: 'Mod manager.', info: true },
+    ];
+  }
+  const menus = $derived<{ label: string; key: number; entries: MenuEntry[] }[]>([
+    {
+      label: 'File',
+      key: 0,
+      entries: [
+        { label: 'Add a Game...', run: addGame },
+        'separator',
+        { label: 'Exit', keybinding: 'Alt+F4', run: () => getCurrentWindow().close() },
+      ],
+    },
+    {
+      label: 'Edit',
+      key: 0,
+      entries: [{ label: 'Find', keybinding: 'Ctrl+F', disabled: !current, run: () => modList?.openFind() }],
+    },
+    {
+      label: 'Mods',
+      key: 0,
+      entries: [
+        { label: 'New Profile...', disabled: !current, run: newProfile },
+        { label: 'Refresh', run: refresh },
+      ],
+    },
+    {
+      label: 'View',
+      key: 0,
+      entries: [
+        { label: 'Command Palette...', run: commands },
+        'separator',
+        {
+          label: 'Primary Side Bar',
+          keybinding: 'Ctrl+B',
+          checked: sidebarVisible,
+          run: () => (sidebarVisible = !sidebarVisible),
+        },
+      ],
+    },
+    { label: 'Help', key: 0, entries: [{ label: 'About Stroma', run: about }] },
+  ]);
+
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
   $effect(() => {
     document.documentElement.classList.toggle('has-game', current !== null);
@@ -270,6 +321,7 @@
     onback={() => step(-1)}
     onforward={() => step(1)}
     onsearch={commands}
+    {menus}
   />
   <div class="body">
     <ActivityBar bind:active={view} bind:sidebarVisible />
@@ -316,6 +368,7 @@
           items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}
         />
         <ModList
+          bind:this={modList}
           entries={current.entries}
           ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
           onmove={(from, to) => edit('move_entry', { from, to })}

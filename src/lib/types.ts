@@ -77,6 +77,8 @@ export interface Notice {
   suggestion: string;
   /** An error from a command: shown with an error icon and no "Don't Show Again". */
   error?: boolean;
+  /** Just information (an info icon; it goes after 10 s). */
+  info?: boolean;
 }
 
 /** A choice in the quick pick. */

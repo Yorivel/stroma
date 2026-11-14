@@ -51,7 +51,7 @@
   // Hiding by themselves: each toast's clock runs only while nothing holds it.
   $effect(() => {
     const timers = shown.map((n) => {
-      const stay = STAY_MS[n.error ? 'error' : 'warning'];
+      const stay = STAY_MS[n.error ? 'error' : n.info ? 'info' : 'warning'];
       let left = stay;
       let last = performance.now();
       return window.setInterval(() => {
@@ -82,7 +82,7 @@
     >
       <div class="notification-list-item">
         <div class="main-row">
-          <span class="icon codicon {n.error ? 'codicon-error' : 'codicon-warning'}"></span>
+          <span class="icon codicon {n.error ? 'codicon-error' : n.info ? 'codicon-info' : 'codicon-warning'}"></span>
           <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
           <div class="toolbar">
             <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
@@ -92,7 +92,7 @@
           <span class="source">Source: Stroma</span>
           <div class="buttons">
             <button class="monaco-button primary" onclick={() => close(n.id)}>OK</button>
-            {#if !n.error}
+            {#if !n.error && !n.info}
               <button class="monaco-button secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
             {/if}
           </div>
@@ -145,6 +145,9 @@
     align-items: center;
     font-size: 16px;
     color: var(--warning);
+  }
+  .icon.codicon-info {
+    color: var(--info);
   }
   .icon.codicon-error {
     color: var(--error);

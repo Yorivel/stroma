@@ -4,20 +4,22 @@
    * center and Modern UI's titlebar.css). Three columns: the app icon and the menu bar (20 %), the command center
    * centred on the window (60 %, as wide as it needs), the layout toggle and the window buttons (20 %). When the window
    * loses focus everything but the window buttons dims (titlebarpart.css:150).
-   * The menu bar: Alt focuses it and underlines each menu's access letter; Left / Right move, Escape leaves.
-   * (Its drop-down menus and the title bar's own right-click menu come with Stroma's menu component; until then a
-   * right-click shows Windows' window menu.)
+   * The menu bar (menubar.ts): a click opens a menu (Menu.svelte) below its title, and while one is open, pointing at
+   * another title opens that one. Alt focuses the menu bar and underlines each menu's access letter; Left / Right move,
+   * Down / Enter open, Escape leaves. A right-click on the title bar shows VS Code's own menu: whether the menu bar,
+   * the command center and the layout controls show.
    */
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
   import Logo from './Logo.svelte';
-  import { showWindowMenu } from '$lib/window';
+  import Menu, { type MenuEntry } from './Menu.svelte';
 
   let {
     sidebarVisible = $bindable(true),
     canGoBack = false,
     canGoForward = false,
     label = 'Search',
+    menus = [],
     onback,
     onforward,
     onsearch,
@@ -27,20 +29,49 @@
     canGoForward?: boolean;
     /** What the command center shows: VS Code shows the workspace's name, Stroma the game's. */
     label?: string;
+    /** The menu bar's menus: a title, its access letter's index, and its entries. */
+    menus?: { label: string; key: number; entries: MenuEntry[] }[];
     onback?: () => void;
     onforward?: () => void;
     /** The command center was clicked (VS Code opens Quick Open). */
     onsearch?: () => void;
   } = $props();
 
-  /** The menus, with the index of each one's access letter (VS Code's mnemonics). */
-  const menus = [
-    { label: 'File', key: 0 },
-    { label: 'Edit', key: 0 },
-    { label: 'Mods', key: 0 },
-    { label: 'View', key: 0 },
-    { label: 'Help', key: 0 },
-  ];
+  /** The open menu bar menu's index, or -1. */
+  let openMenu = $state(-1);
+  let menuAt = $state({ x: 0, y: 0 });
+  /** The title bar's right-click menu, where it was opened, or null. */
+  let contextAt = $state<{ x: number; y: number } | null>(null);
+  // What the title bar shows (its right-click menu's toggles).
+  let showMenubar = $state(true);
+  let showCommandCenter = $state(true);
+  let showLayout = $state(true);
+
+  function openAt(i: number) {
+    const button = menubar?.querySelectorAll<HTMLButtonElement>('.menu')[i];
+    if (!button) return;
+    const r = button.getBoundingClientRect();
+    menuAt = { x: r.left, y: r.bottom };
+    openMenu = i;
+  }
+
+  function closeMenu() {
+    const i = openMenu;
+    openMenu = -1;
+    if (i >= 0 && mnemonics) menubar?.querySelectorAll<HTMLButtonElement>('.menu')[i]?.focus();
+  }
+
+  const contextEntries = $derived<MenuEntry[]>([
+    { label: 'Menu Bar', checked: showMenubar, run: () => (showMenubar = !showMenubar) },
+    { label: 'Command Center', checked: showCommandCenter, run: () => (showCommandCenter = !showCommandCenter) },
+    { label: 'Layout Controls', checked: showLayout, run: () => (showLayout = !showLayout) },
+  ]);
+
+  function contextMenu(e: MouseEvent) {
+    e.preventDefault();
+    if ((e.target as HTMLElement).closest('.controls')) return;
+    contextAt = { x: e.clientX, y: e.clientY };
+  }
   const win = getCurrentWindow();
   let maximized = $state(false);
   let menubar = $state<HTMLElement>();
@@ -89,6 +120,9 @@
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       items[(at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length].focus();
+    } else if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && at >= 0) {
+      e.preventDefault();
+      openAt(at);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       leaveMenubar();
@@ -97,20 +131,29 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="titlebar" oncontextmenu={() => showWindowMenu()}>
+<header class="titlebar" oncontextmenu={contextMenu}>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <nav
       class="menubar"
+      class:hidden={!showMenubar}
       aria-label="Menu"
       bind:this={menubar}
       onkeydown={menuKey}
       onfocusout={(e) => !menubar?.contains(e.relatedTarget as Node) && (mnemonics = false)}
     >
-      {#each menus as m}
-        <button class="menu" tabindex="-1">
+      {#each menus as m, i}
+        <button
+          class="menu"
+          class:open={openMenu === i}
+          tabindex="-1"
+          aria-haspopup="menu"
+          aria-expanded={openMenu === i}
+          onclick={() => (openMenu === i ? closeMenu() : openAt(i))}
+          onpointerenter={() => openMenu >= 0 && openMenu !== i && openAt(i)}
+        >
           {#if mnemonics}{m.label.slice(0, m.key)}<u>{m.label[m.key]}</u>{m.label.slice(m.key + 1)}{:else}{m.label}{/if}
         </button>
       {/each}
@@ -118,7 +161,7 @@
   </div>
 
   <div class="center">
-    <div class="command-center">
+    <div class="command-center" class:hidden={!showCommandCenter}>
       <button
         class="action"
         aria-label="Go back"
@@ -144,7 +187,7 @@
   </div>
 
   <div class="right">
-    <div class="layout">
+    <div class="layout" class:hidden={!showLayout}>
       <button
         class="action"
         aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
@@ -165,6 +208,19 @@
     </div>
   </div>
 </header>
+
+{#if openMenu >= 0 && menus[openMenu]}
+  <Menu
+    entries={menus[openMenu].entries}
+    x={menuAt.x}
+    y={menuAt.y}
+    onclose={closeMenu}
+    onside={(d) => openAt((openMenu + d + menus.length) % menus.length)}
+  />
+{/if}
+{#if contextAt}
+  <Menu entries={contextEntries} x={contextAt.x} y={contextAt.y} onclose={() => (contextAt = null)} />
+{/if}
 
 <style>
   /* titlebarpart.css:18-98: 35 px, line-height 22, the three columns. */
@@ -237,7 +293,11 @@
     padding: 0 8px;
     border-radius: 5px;
   }
+  .hidden {
+    display: none !important;
+  }
   .menubar:not(:focus-within) .menu:hover,
+  .menu.open,
   .menu:focus {
     background: var(--toolbar-hover);
     color: var(--fg);

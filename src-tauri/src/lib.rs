@@ -42,7 +42,6 @@ pub fn run() {
         .plugin(logging::plugin(log_folder))
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            desktop::show_system_menu,
             desktop::open_devtools,
             commands::workspace_notices,
             commands::dismiss_notice,

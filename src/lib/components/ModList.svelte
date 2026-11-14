@@ -99,7 +99,8 @@
     setFocus('m:' + name, true);
   }
 
-  async function openFind() {
+  /** Opens the find box and puts the focus in it (Ctrl+F, Edit > Find). */
+  export async function openFind() {
     findOpen = true;
     await tick();
     finder?.focus();

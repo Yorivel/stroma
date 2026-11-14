@@ -67,9 +67,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Menus
 
-- Drop-down menus for the menu bar and context menus (the title bar's own right-click menu: Menu Bar / Command
-  Center / Layout Controls) from `base/browser/ui/menu/*` with Modern UI's frosted glass. Not built yet; until then the
-  menu titles only take focus and a right-click on the title bar shows Windows' window menu.
+- `base/browser/ui/menu/menu.ts` (getMenuWidgetCSS), checked against VS Code's File menu: frosted glass over
+  `menu.background #252526`, border `#454545` 1px, radius 8, shadow-lg, padding `4px 0`, min-width 160, 13px; items 24
+  high, `margin 0 4px`, radius 6, label `padding 0 2em`, shortcut `padding 0 2em` 12px at .7; hover / keyboard focus
+  in the list hover colour `#2A2D2E` (as captured; text stays `#CCCCCC`); separators 1px `#454545`, `margin 5px 0`;
+  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`.
+- The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
+  title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
+  window menu).
 
 ## Activity bar
 
@@ -199,7 +204,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - [x] Shared tokens and cards
 - [x] Title bar
-- [ ] Menus
+- [x] Menus
 - [x] Activity bar
 - [x] Side bar and sections
 - [x] Sash

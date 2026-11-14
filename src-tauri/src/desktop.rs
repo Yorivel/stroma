@@ -5,9 +5,9 @@
 //! Inspect). VS Code and other desktop apps have none of that, so [`make_app_like`] switches it off through WebView2's
 //! settings (Tauri doesn't expose these two).
 //!
-//! Windows' window menu (Restore, Move, Size, Minimize, Maximize, Close) normally belongs to the native title bar,
-//! which Stroma draws itself; it opens on a right-click on our title bar ([`show_system_menu`]). Alt+Space opens it
-//! without our help (Windows handles that key for every window).
+//! Windows' window menu (Restore, Move, Size, Minimize, Maximize, Close) opens with Alt+Space without our help
+//! (Windows handles that key for every window); a right-click on the title bar shows Stroma's own menu, as VS Code's
+//! does.
 //!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).
 //!
@@ -36,20 +36,6 @@ pub fn make_app_like<R: Runtime>(window: &WebviewWindow<R>) {
         if let Err(e) = result {
             log::warn!("browser behaviour left on: no webview: {e}");
         }
-    }
-    #[cfg(not(windows))]
-    let _ = window;
-}
-
-/// Shows Windows' window menu at the pointer (a right-click on the title bar) and carries out the chosen command.
-#[tauri::command]
-#[allow(clippy::needless_pass_by_value)] // Tauri hands commands the window by value
-pub fn show_system_menu<R: Runtime>(window: WebviewWindow<R>) {
-    #[cfg(windows)]
-    match window.hwnd() {
-        // SAFETY: the handle belongs to this live window, and commands for it run on the main thread that owns it.
-        Ok(hwnd) => unsafe { win32::system_menu(hwnd) },
-        Err(e) => log::warn!("window menu: no window handle: {e}"),
     }
     #[cfg(not(windows))]
     let _ = window;
@@ -131,12 +117,6 @@ mod webview2 {
 
 #[cfg(windows)]
 mod win32 {
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnableMenuItem, GetCursorPos, GetSystemMenu, IsZoomed, PostMessageW, SetMenuDefaultItem, TrackPopupMenu,
-        MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-        TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_SYSCOMMAND,
-    };
 
     /// See [`super::exe_product_name`].
     ///
@@ -177,42 +157,5 @@ mod win32 {
         let text = std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize);
         let name = String::from_utf16_lossy(text).trim_end_matches(char::from(0)).trim().to_owned();
         (!name.is_empty()).then_some(name)
-    }
-
-    /// Shows the window menu at the pointer with the items a framed window would enable, then sends the choice.
-    ///
-    /// # Safety
-    ///
-    /// `hwnd` must be a live top-level window owned by this process, used on its own thread.
-    pub unsafe fn system_menu(hwnd: HWND) {
-        let menu = GetSystemMenu(hwnd, false);
-        if menu.is_invalid() {
-            log::warn!("window menu: the window has none");
-            return;
-        }
-        // Windows only updates these for windows with a native frame, so set them the way it would.
-        let maximized = IsZoomed(hwnd).as_bool();
-        for (item, enabled) in [
-            (SC_RESTORE, maximized),
-            (SC_MOVE, !maximized),
-            (SC_SIZE, !maximized),
-            (SC_MINIMIZE, true),
-            (SC_MAXIMIZE, !maximized),
-            (SC_CLOSE, true),
-        ] {
-            let _ = EnableMenuItem(menu, item, MF_BYCOMMAND | if enabled { MF_ENABLED } else { MF_GRAYED });
-        }
-        // The bold item is what a double-click on the title bar does.
-        let _ = SetMenuDefaultItem(menu, if maximized { SC_RESTORE } else { SC_MAXIMIZE }, 0);
-
-        let mut at = POINT::default();
-        if GetCursorPos(&raw mut at).is_err() {
-            return;
-        }
-        let command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, None, hwnd, None);
-        if command.0 != 0 {
-            #[allow(clippy::cast_sign_loss)] // a menu command id is a positive u16
-            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(command.0 as usize), LPARAM(0));
-        }
     }
 }
