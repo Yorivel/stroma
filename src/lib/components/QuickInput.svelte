@@ -118,14 +118,11 @@
     const titleBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--title-height'));
     trackPointer(e, {
       move: (ev) => {
-        // (Where the pointer will be by the time this frame shows, when the browser predicts it: the box keeps up
-        // with a fast drag instead of trailing the cursor by a frame or two.)
-        const at = ev.getPredictedEvents?.().at(-1) ?? ev;
         const [w, h] = [box.width, box.height];
         const [snapTop, snapQuarter] = [TOP, Math.round(windowHeight * SNAP_TOP_RATIO)];
         const snapCentre = Math.round(windowWidth / 2) - Math.round(w / 2);
-        let top = Math.max(0, Math.min(at.clientY - grab.y, windowHeight - h));
-        let left = at.clientX - grab.x;
+        let top = Math.max(0, Math.min(ev.clientY - grab.y, windowHeight - h));
+        let left = ev.clientX - grab.x;
         if (top < titleBar) left = Math.min(left, windowWidth - w - WINDOW_BUTTONS);
         if (Math.abs(top - snapTop) < SNAP) top = snapTop;
         if (Math.abs(top - snapQuarter) < SNAP) top = snapQuarter;
