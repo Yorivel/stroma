@@ -33,7 +33,7 @@ dirs = "6"
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.55"
 
 

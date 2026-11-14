@@ -71,7 +71,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   and goes at once; the glyph stays `#CCCCCC` (white on the close red). Pointer: the arrow.
 - Checked live with the tool (2026-11-15): bar `#3C3C3C`; menu title hover 38 x 22 at the same row, fill
   69,70,70, rounded; the search box has no hover fill, hand pointer; layout toggle hover box and tooltip identical.
-- Right-click: VS Code's own title bar context menu.
+- Right-click (checked live): on the empty bar, Windows' own window menu at the pointer (Restore greyed and Maximize
+  default while not maximised); on the app icon, the same below it; on a menu title or the back / forward arrows, the
+  title bar menu (Menu Bar, Command Center, Navigation Controls, Layout Controls; VS Code adds its agent and browser
+  items, and Configure Keybinding on the arrows); on a layout button, its own menu (Hide '...', Toggle ...); on the
+  search box and the window buttons, nothing.
+- Inactive window (checked live): only the title bar's 0.6 opacity dims; the search box keeps its active border
+  (`rgba(204,204,204,.2)`) and label colour (`#CCCCCC` at .6), so it reads border 69, label 105 over `#323233`.
+- Pressed toolbar button: `toolbar.activeBackground` = the hover colour lightened by 10%, same alpha
+  (`rgba(99,102,104,.314)`, 72 over `#3C3C3C`). Alt alone: access letters underlined, the first title focused (ring).
 
 ## Menus
 

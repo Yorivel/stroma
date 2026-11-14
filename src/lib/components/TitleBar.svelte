@@ -3,11 +3,16 @@
    * VS Code's title bar on Windows (workbench/browser/parts/titlebar/*, the command center and Modern UI's
    * titlebar.css). Three columns: the app icon and the menu bar (20 %, MenuBar.svelte), the command center centred on
    * the window (60 %, as wide as it needs), the layout toggle and the window buttons (20 %). When the window loses focus
-   * everything but the window buttons dims (titlebarpart.css:150). A right-click on the title bar shows VS Code's own
-   * menu: whether the menu bar, the command center and the layout controls show.
+   * everything but the window buttons dims (titlebarpart.css:150).
+   * A right-click does what it does in VS Code (checked live): on the empty bar, Windows' own window menu at the pointer
+   * (on the app icon, below it); on a menu title or the back / forward arrows, VS Code's title bar menu (whether the
+   * menu bar, the command center, the arrows and the layout controls show); on a layout button, its own menu; on the
+   * search box and the window buttons, nothing.
    */
+  import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
+  import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
   import type { MenuBarMenu, MenuEntry } from '$lib/types';
   import Logo from './Logo.svelte';
@@ -36,23 +41,43 @@
     onsearch: () => void;
   } = $props();
 
-  /** The title bar's right-click menu, where it was opened, or null. */
-  let contextAt = $state<{ x: number; y: number } | null>(null);
+  /** A right-click menu of the title bar, where it was opened, or null. */
+  let context = $state<{ x: number; y: number; entries: MenuEntry[] } | null>(null);
   // What the title bar shows (its right-click menu's toggles).
   let showMenubar = $state(true);
   let showCommandCenter = $state(true);
+  let showNavigation = $state(true);
   let showLayout = $state(true);
 
-  const contextEntries = $derived<MenuEntry[]>([
+  /** VS Code's title bar menu (MenuId.TitleBarContext; its agent and browser items are VS Code's own features). */
+  const titleBarEntries = (): MenuEntry[] => [
     { label: 'Menu Bar', checked: showMenubar, run: () => (showMenubar = !showMenubar) },
     { label: 'Command Center', checked: showCommandCenter, run: () => (showCommandCenter = !showCommandCenter) },
+    { label: 'Navigation Controls', checked: showNavigation, run: () => (showNavigation = !showNavigation) },
     { label: 'Layout Controls', checked: showLayout, run: () => (showLayout = !showLayout) },
-  ]);
+  ];
+  /** The layout button's own menu (its action's context menu; Configure Keybinding comes with the keybindings, #22). */
+  const layoutEntries = (): MenuEntry[] => [
+    { label: "Hide 'Toggle Primary Side Bar'", run: () => (showLayout = false) },
+    'separator',
+    { label: 'Toggle Primary Side Bar', run: () => (sidebarVisible = !sidebarVisible) },
+  ];
 
   function contextMenu(e: MouseEvent) {
     e.preventDefault();
-    if (e.target instanceof Element && e.target.closest('.controls')) return;
-    contextAt = { x: e.clientX, y: e.clientY };
+    const on = (selector: string) => e.target instanceof Element && e.target.closest(selector) !== null;
+    const menuAt = (entries: MenuEntry[]) => (context = { x: e.clientX, y: e.clientY, entries });
+    if (on('.controls') || on('.command-center-center')) return;
+    if (on('.menubar') || on('.command-center .action')) menuAt(titleBarEntries());
+    else if (on('.layout')) menuAt(layoutEntries());
+    else {
+      // Windows' own window menu: at the pointer, or below the app icon (in physical pixels).
+      const below = on('.app-icon')
+        ? [e.clientX, e.currentTarget instanceof Element ? e.currentTarget.clientHeight : 0]
+        : null;
+      const at = below?.map((v) => Math.round(v * devicePixelRatio));
+      invoke('show_window_menu', { at }).catch((err) => log.warn(`window menu: ${err}`));
+    }
   }
 
   const win = getCurrentWindow();
@@ -75,6 +100,7 @@
     <div class="command-center" class:hidden={!showCommandCenter}>
       <button
         class="icon-button action"
+        class:hidden={!showNavigation}
         aria-label="Go back"
         use:hover={{ text: 'Go Back' }}
         disabled={!canGoBack}
@@ -84,6 +110,7 @@
       </button>
       <button
         class="icon-button action"
+        class:hidden={!showNavigation}
         aria-label="Go forward"
         use:hover={{ text: 'Go Forward' }}
         disabled={!canGoForward}
@@ -121,8 +148,8 @@
   </div>
 </header>
 
-{#if contextAt}
-  <Menu entries={contextEntries} x={contextAt.x} y={contextAt.y} onclose={() => (contextAt = null)} />
+{#if context}
+  <Menu entries={context.entries} x={context.x} y={context.y} onclose={() => (context = null)} />
 {/if}
 
 <style>
@@ -217,7 +244,7 @@
     width: 38vw;
     max-width: 600px;
     border-radius: var(--radius-m);
-    color: var(--title-fg);
+    color: var(--cc-fg);
     background-color: transparent;
     border: 1px solid var(--cc-border);
     font-size: 12px;

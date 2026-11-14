@@ -40,6 +40,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
+            desktop::show_window_menu,
             commands::workspace_notices,
             commands::dismiss_notice,
             commands::games,

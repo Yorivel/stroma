@@ -28,7 +28,12 @@
 
   /* --- Toolbars and buttons (editorColors.ts:350, style.css:355-363, inputColors.ts) */
   --toolbar-hover: #5a5d5e50; /* toolbar.hoverBackground */
-  --toolbar-active: #6e7172; /* toolbar.activeBackground: the hover colour lightened by .1, over the shell */
+  --toolbar-active: rgba(
+    99,
+    102,
+    104,
+    0.314
+  ); /* toolbar.activeBackground: the hover colour lightened by .1, same alpha (72 over #3C3C3C, checked live) */
   --button-bg: #0e639c; /* button.background */
   --button-hover: #1177bb;
   --button-fg: #ffffff;
@@ -37,8 +42,9 @@
   --button-secondary-border: rgba(204, 204, 204, 0.15);
 
   /* --- Command center (theme.ts:827-874) */
+  /* (the agent status pill keeps these in an inactive window too: only the title bar's 0.6 dims it, checked live) */
   --cc-border: rgba(204, 204, 204, 0.2);
-  --cc-border-inactive: rgba(204, 204, 204, 0.15);
+  --cc-fg: #cccccc;
 
   /* --- Lists (platform/theme/common/colors/listColors.ts) */
   --list-hover: #2a2d2e;
@@ -158,7 +164,6 @@
   --shell: #323233;
   --title-fg: #cccccc99;
   --title-dim: 0.6;
-  --cc-border: var(--cc-border-inactive);
 }
 :root.window-inactive.has-game {
   --status-bg: #1476b8; /* statusBar.background of an inactive window (dark_vs.json:26) */

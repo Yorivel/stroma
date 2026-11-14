@@ -52,6 +52,22 @@ pub fn open_devtools<R: Runtime>(window: WebviewWindow<R>) {
     let _ = window;
 }
 
+/// Windows' own window menu (Restore, Move, Size, Minimize, Maximize, Close), as VS Code shows it for a right-click on
+/// the title bar's empty part or its app icon: at `at` (a point of the page, in physical pixels) or at the pointer.
+/// Its items are enabled as Windows enables them (Restore and Maximize by whether the window is maximised), and the
+/// one chosen is carried out by Windows itself (`WM_SYSCOMMAND`).
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands the window by value
+pub fn show_window_menu<R: Runtime>(window: WebviewWindow<R>, at: Option<(i32, i32)>) {
+    #[cfg(windows)]
+    match window.hwnd() {
+        Ok(hwnd) => win32::window_menu(hwnd.0, at),
+        Err(e) => log::warn!("window menu: no window handle: {e}"),
+    }
+    #[cfg(not(windows))]
+    let _ = (window, at);
+}
+
 /// Whether `path` is on a network drive: a network share (`\\server\share`) or a drive letter mapped to one.
 pub fn is_network_path(path: &Path) -> bool {
     match path.components().next() {
@@ -124,6 +140,47 @@ mod win32 {
     /// `s` as a NUL-terminated UTF-16 string, as Win32 calls take text.
     fn wide(s: &OsStr) -> Vec<u16> {
         s.encode_wide().chain([0]).collect()
+    }
+
+    /// See [`super::show_window_menu`].
+    pub fn window_menu(hwnd: *mut core::ffi::c_void, at: Option<(i32, i32)>) {
+        use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+        use windows::Win32::Graphics::Gdi::ClientToScreen;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnableMenuItem, GetCursorPos, GetSystemMenu, IsZoomed, PostMessageW, SetMenuDefaultItem, TrackPopupMenu,
+            MENU_ITEM_FLAGS, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
+            TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_SYSCOMMAND,
+        };
+
+        let hwnd = HWND(hwnd);
+        let state = |on: bool| -> MENU_ITEM_FLAGS { MF_BYCOMMAND | if on { MF_ENABLED } else { MF_GRAYED } };
+        // SAFETY: `hwnd` is this app's own live window, handed over by Tauri on the main thread that owns it; the
+        // menu is the window's own system menu, and every pointer passed is to a local that outlives the call.
+        unsafe {
+            let menu = GetSystemMenu(hwnd, false);
+            if menu.is_invalid() {
+                log::warn!("window menu: Windows gave none");
+                return;
+            }
+            let zoomed = IsZoomed(hwnd).as_bool();
+            let _ = EnableMenuItem(menu, SC_RESTORE, state(zoomed));
+            let _ = EnableMenuItem(menu, SC_MOVE, state(!zoomed));
+            let _ = EnableMenuItem(menu, SC_SIZE, state(!zoomed));
+            let _ = EnableMenuItem(menu, SC_MAXIMIZE, state(!zoomed));
+            let _ = SetMenuDefaultItem(menu, if zoomed { SC_RESTORE } else { SC_MAXIMIZE }, 0);
+            let mut point = POINT::default();
+            if let Some((x, y)) = at {
+                point = POINT { x, y };
+                let _ = ClientToScreen(hwnd, &raw mut point);
+            } else {
+                let _ = GetCursorPos(&raw mut point);
+            }
+            let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, None, hwnd, None);
+            if chosen.0 != 0 {
+                #[allow(clippy::cast_sign_loss)] // (a command id: always positive)
+                let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));
+            }
+        }
     }
 
     /// See [`super::exe_product_name`].

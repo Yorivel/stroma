@@ -33,6 +33,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Frosted glass (menus, quick input, hovers, notifications) is VS Code's (80 %, the default of its opacity setting), and turns solid
   when Windows' transparency effects are off, as in VS Code.
+- Right-clicking the title bar does what it does in VS Code: Windows' own window menu on the empty bar and the app
+  icon, the title bar menu (now with Navigation Controls) on menu titles and arrows, a layout button's own menu, nothing
+  on the search box. In an inactive window the search box dims as VS Code's; the pressed toolbar colour matches.
 - Window buttons as VS Code's (Windows' own, measured live): lighter hover that fades in, a pressed state, the
   classic close red; the title bar sits on the same rows as VS Code's.
 - The menu bar's drop-downs have no shadow, as VS Code's (only right-click menus cast one).
