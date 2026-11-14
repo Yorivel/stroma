@@ -1,10 +1,13 @@
 <script lang="ts">
   /*
-   * VS Code's notification toasts, bottom right above the status bar. Values from VS Code's source
-   * (notificationsToasts.css and Modern UI's notificationsDialogs.css: slide up from one toast-height below while fading in, 300 ms ease-out, none with reduced
-   * motion; 8 px corners; toolbar only on hover or focus) and measured from a real VS Code toast (background, padding,
-   * 22 px lines, 26 px buttons). They carry the workspace's placement notices (core: workspace/placement.rs), whose
-   * "Don't Show Again" is remembered in Settings.toml, and errors from core commands.
+   * VS Code's notification toasts (workbench/browser/parts/notifications/notificationsToasts.*, notificationsList.css,
+   * notificationsViewer.ts, contrib/modernUI/.../notificationsDialogs.css, frostedGlass.css). Bottom right, the visible
+   * toast 8 px from the window's right edge and 8 px above the status bar; the newest on top, at most three, 4 px apart;
+   * each slides up while fading in (300 ms ease-out), then turns to frosted glass. A toast with buttons always shows
+   * its toolbar. Toasts hide by themselves after 10 / 12 / 15 s (info / warning / error), not while the pointer is on
+   * one, one has focus, or the window is in the background. Escape closes the focused one.
+   * They carry the workspace's placement notices (core: workspace/placement.rs), whose "Don't Show Again" is
+   * remembered in Settings.toml, and errors from core commands.
    */
   import { invoke } from '@tauri-apps/api/core';
   import { cubicOut } from 'svelte/easing';
@@ -14,8 +17,16 @@
   let { notices = $bindable() }: { notices: Notice[] } = $props();
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** At most this many toasts show at once (notificationsToasts.ts). */
+  const MAX_VISIBLE = 3;
+  /** How long a toast stays, by severity (notificationsToasts.ts PURGE_TIMEOUT). */
+  const STAY_MS = { info: 10000, warning: 12000, error: 15000 };
 
-  /** VS Code's toast motion: up from its own height below, fading in (out: the reverse). */
+  const shown = $derived(notices.slice(-MAX_VISIBLE).reverse());
+  let faded = $state<Record<string, boolean>>({});
+  let held = $state<Record<string, boolean>>({});
+
+  /** VS Code's toast motion: up from its own height below, fading in. */
   function slide(_node: Element) {
     return {
       duration: reducedMotion ? 0 : 300,
@@ -36,129 +47,172 @@
       log.warn(`notice ${id}: not remembered: ${e}`);
     }
   }
+
+  // Hiding by themselves: each toast's clock runs only while nothing holds it.
+  $effect(() => {
+    const timers = shown.map((n) => {
+      const stay = STAY_MS[n.error ? 'error' : 'warning'];
+      let left = stay;
+      let last = performance.now();
+      return window.setInterval(() => {
+        const now = performance.now();
+        if (!held[n.id] && document.hasFocus()) left -= now - last;
+        last = now;
+        if (left <= 0) close(n.id);
+      }, 250);
+    });
+    return () => timers.forEach(clearInterval);
+  });
 </script>
 
-<div class="toasts" aria-live="polite">
-  {#each notices as n (n.id)}
-    <!-- Escape closes the one that has the keyboard focus, as in VS Code (the keys come from its buttons). -->
+<div class="notifications-toasts" aria-live="polite">
+  {#each shown as n (n.id)}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div class="toast" role="status" onkeydown={(e) => e.key === 'Escape' && close(n.id)} transition:slide>
-      <div class="main">
-        <span class="icon codicon {n.error ? 'codicon-error' : 'codicon-warning'}"></span>
-        <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
-        <div class="toolbar">
-          <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
+    <div
+      class="notification-toast"
+      class:glass={faded[n.id]}
+      role="status"
+      transition:slide
+      onintroend={() => (faded[n.id] = true)}
+      onpointerenter={() => (held[n.id] = true)}
+      onpointerleave={() => (held[n.id] = false)}
+      onfocusin={() => (held[n.id] = true)}
+      onfocusout={() => (held[n.id] = false)}
+      onkeydown={(e) => e.key === 'Escape' && close(n.id)}
+    >
+      <div class="notification-list-item">
+        <div class="main-row">
+          <span class="icon codicon {n.error ? 'codicon-error' : 'codicon-warning'}"></span>
+          <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
+          <div class="toolbar">
+            <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
+          </div>
         </div>
-      </div>
-      <div class="details">
-        <span class="source">Source: Stroma</span>
-        {#if !n.error}
-          <button class="secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
-        {/if}
-        <button class="primary" onclick={() => close(n.id)}>OK</button>
+        <div class="details-row">
+          <span class="source">Source: Stroma</span>
+          <div class="buttons">
+            <button class="monaco-button primary" onclick={() => close(n.id)}>OK</button>
+            {#if !n.error}
+              <button class="monaco-button secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+            {/if}
+          </div>
+        </div>
       </div>
     </div>
   {/each}
 </div>
 
 <style>
-  .toasts {
+  /* The container (notificationsDialogs.css): 4 px less than the toast's place, which each toast's margin adds back. */
+  .notifications-toasts {
     position: fixed;
-    /* Flush with the cards' edges, as VS Code's (measured): the frame gap from the right and above the status bar. */
-    right: var(--gap-frame);
-    bottom: calc(var(--status-height) + var(--gap-frame));
+    right: 4px;
+    bottom: calc(var(--status-height) + 4px);
     z-index: 900;
     display: flex;
     flex-direction: column;
-    gap: 8px;
     width: min(450px, calc(100vw - 8px));
   }
-  .toast {
+  .notification-toast {
+    position: relative;
+    margin: 4px 4px 0;
+    background: var(--widget-bg);
+    border: 1px solid var(--widget-border);
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .notification-toast:last-child {
+    margin-bottom: 4px;
+  }
+  /* An item (notificationsList.css, notificationsDialogs.css): 6 px 2 px, 22 px lines. */
+  .notification-list-item {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 6px 10px 10px 8px;
-    background: linear-gradient(var(--bg-toast-top), var(--bg-toast-bottom));
-    border: 1px solid var(--border-widget);
-    border-radius: var(--radius-large); /* (Modern UI: cornerRadius.large) */
-    box-shadow: 0 0 8px 2px var(--shadow);
+    padding: 6px 2px;
+    line-height: 22px;
   }
-  .main {
+  .main-row {
     display: flex;
     align-items: flex-start;
-    gap: 9px;
   }
   .icon {
     flex: none;
     width: 16px;
-    margin-top: 3px;
-    color: var(--warn);
+    height: 22px;
+    margin: 0 8px 0 6px;
+    display: flex;
+    align-items: center;
+    font-size: 16px;
+    color: var(--warning);
   }
   .icon.codicon-error {
-    color: var(--error-icon); /* VS Code's notificationsErrorIcon.foreground (editorError.foreground) */
+    color: var(--error);
   }
   .message {
     flex: 1;
     min-width: 0;
     margin: 0;
-    line-height: 22px;
     user-select: text;
   }
-  /* (Shown on hover or focus, as VS Code's.) */
   .toolbar {
     display: flex;
-    visibility: hidden;
-  }
-  .toast:hover .toolbar,
-  .toast:focus-within .toolbar {
-    visibility: visible;
+    margin-left: 4px;
   }
   .toolbar button {
     width: 22px;
     height: 22px;
-    display: grid;
-    place-items: center;
-    border-radius: 5px;
-  }
-  .toolbar button:hover {
-    background: var(--bg-toolbar-hover);
-  }
-  .details {
+    margin-right: 4px;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
-    padding-left: 25px;
+    justify-content: center;
+    border-radius: var(--radius-m);
+  }
+  .toolbar button:hover {
+    background: var(--toolbar-hover);
+  }
+  .details-row {
+    display: flex;
+    align-items: center;
+    padding-left: 5px;
+    margin-top: 10px;
   }
   .source {
     flex: 1;
     min-width: 0;
+    margin-left: 24px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--fg-description);
   }
-  .details button {
-    height: 26px;
-    padding: 0 8px;
+  .buttons {
+    display: flex;
+  }
+  /* Buttons (button.css:6-20, notificationsViewer.ts): the first primary, the rest secondary. */
+  .monaco-button {
+    margin: 0 4px 0 0;
+    padding: 4px 8px;
+    line-height: 16px;
+    font-size: 12px;
     border: 1px solid transparent;
-    border-radius: var(--radius-item);
+    border-radius: var(--radius-s);
     white-space: nowrap;
   }
   .primary {
-    background: var(--accent-button);
-    color: #fff;
+    background: var(--button-bg);
+    color: var(--button-fg);
   }
   .primary:hover {
-    background: var(--accent-button-hover);
+    background: var(--button-hover);
   }
   .secondary {
-    background: var(--bg-button-secondary);
-    border-color: var(--border-button-secondary);
+    background: var(--button-secondary-bg);
+    border-color: var(--button-secondary-border);
     color: var(--fg);
   }
   .secondary:hover {
-    background: var(--bg-hover);
+    background: var(--button-secondary-hover);
   }
 </style>

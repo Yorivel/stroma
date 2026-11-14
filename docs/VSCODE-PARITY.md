@@ -154,6 +154,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Notifications
 
+- Checked on the running VS Code: its notification centre sits 8px from the right and 8px above the status bar.
 - Newest on top; container right 4, bottom 32; toasts `margin 4px 4px 0` (last also bottom 4); width ≤ 450; radius 8;
   border `#303031`; shadow-lg; frosted glass once faded in; item padding `6px 2px`, rows 42 / line 22; icon margin
   `0 8px 0 6px`; buttons 26 high, 12px, primary first (`#0E639C`, hover `#1177BB`), secondary `#2A2D2E` border
@@ -204,9 +205,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Breadcrumbs
 - [x] Lists
 - [x] Find widget
-- [ ] Status bar
-- [ ] Notifications
+- [x] Status bar
+- [x] Notifications
 - [x] Hovers
-- [ ] Quick input
+- [x] Quick input
 - [ ] Welcome page
 - [ ] Scrollbars
