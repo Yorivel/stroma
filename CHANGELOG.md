@@ -49,6 +49,11 @@ All notable changes to Stroma are recorded here. The format follows
 - Every icon button has VS Code's 4 px corners (Modern UI rounds all action buttons alike; some of ours had 6 px).
 - Editor tabs keep the close button's room when not hovered, so a tab no longer widens under the pointer, and
   clicking a tab (or Enter on it) puts the focus in the editor, as in VS Code.
+- The mod list's indent and indent guides sit where VS Code's tree puts them (8 px further in).
+- The mod list's keys work as in VS Code's Explorer: arrows, Home / End, paging and typing move the focus without
+  changing the selection; Shift+Up / Down add to it (or drop going back), Escape clears it in two steps, Ctrl+Left
+  folds every group, Ctrl+Shift+Enter adds or removes one row; typed letters reset after 0.8 s. A mod selected in a
+  group that folds stays selected.
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

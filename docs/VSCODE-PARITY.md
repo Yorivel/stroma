@@ -157,15 +157,27 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Row 22, radius 4, inset 4px each side (`list.css`, `roundedCorners.css:48-50`, `padding.css:42-47`).
 - Hover `#2A2D2E` (not while dragging); selected `#04395E` + white text when the list has focus, `#37373D` when not;
   focused row 1px `#007FD4` outline offset -1 (not after a mouse focus in the side bar).
-- Tree: twistie 16px (padding-right 6, translateX 3), `chevron-down` rotated -90° when collapsed, indent 8, indent
-  guides on hover `#585858`.
+- Tree: twistie 16px (padding-right 6, translateX 3) with padding-left `8 + (depth − 1) × 8` (`abstractTree.ts:444,
+492`), `chevron-down` rotated -90° when collapsed; indent guides in a layer 16px into the row, one 8px step per level
+  with a 1px left border, `#585858` while the pointer is over the list (`tree.css:16-38`, `abstractTree.ts:493, 550,
+3083`). A group's label starts 30px into the row, a mod's 59 (the 21px checkbox after the 38px twistie).
 - Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`), onto a row `#383B3D`;
   rows split into quarters; no fading of the dragged row; drag image a pill (`dnd.css`).
 - Checkbox (tree): 15×15, radius 3, border `#6B6B6B`, background `#3C3C3C`, check `#F0F0F0` 13px, not filled when on;
   in a selected row background `#252526`, border `#C5C5C5`.
-- Keys: Up/Down, PageUp/PageDown, Home/End, Shift+Up/Down, Left/Right collapse/expand/parent, Enter, Ctrl+A, Escape,
-  Space toggles expand; Ctrl+click / Shift+click selection with an anchor; type to jump (`listCommands.ts`,
-  `listWidget.ts`).
+- Keys (`listCommands.ts`, `listWidget.ts`): as in the Explorer (no `selectionNavigation`), Up/Down, PageUp/PageDown,
+  Home/End, Left/Right (collapse / expand / parent / first child) and typing move the focus only; Shift+Up/Down add the
+  row reached, or drop the row left when going back over the selection (221-257; Shift with other keys does nothing);
+  Enter selects; Ctrl+Shift+Enter toggles the focused row; Ctrl+Left collapses all; Ctrl+A selects all; Escape clears
+  the selection, and the focus too unless several rows were selected (793-818). Typing: letters within 800ms make a
+  prefix, from the row after the focused one (517). Space ticks a mod or folds a separator. Ctrl+click / Shift+click
+  select with an anchor. A folded group or a filter keeps its hidden rows selected (they show selected again).
+- Checked in the background against the Explorer (`tools/parity/checks/modlist_bg.py`, 2026-11-15): row box, inset,
+  corners, twistie, indent, label positions, the hover, selected (focused and not) and guide fills pixel for pixel, the
+  focus outline, pointers, every key above.
+- Deliberate: after Ctrl+Left VS Code leaves the focus on a hidden row (no outline anywhere); Stroma moves it to that
+  row's separator, so the list's active row always exists for screen readers. Enter in the Explorer opens the file;
+  a mod has nothing to open, so Enter only selects.
 
 ## Find widget
 

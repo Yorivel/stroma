@@ -7,9 +7,12 @@
    *
    * Focus and selection are VS Code's: the list itself holds the keyboard focus; one row is focused (outlined while the
    * list has focus) and any number are selected (blue while the list has focus, grey otherwise). Click selects; Ctrl+
-   * click adds or removes a row; Shift+click selects from the anchor. Keys: Up / Down, PageUp / PageDown, Home / End
-   * (Shift extends), Left / Right fold / unfold or go to the separator, Enter selects, Space ticks a mod or folds a
-   * separator, Ctrl+A selects all, Escape clears; typing jumps to the next row starting with the letters typed.
+   * click adds or removes a row; Shift+click selects from the anchor. Keys move the focus only, as in VS Code's
+   * Explorer (no `selectionNavigation`): Up / Down, PageUp / PageDown, Home / End, Left / Right fold / unfold or go to
+   * the separator or its first mod, typing jumps to the next row starting with the letters typed. Shift+Up / Down adds
+   * the row it reaches (or drops the one it leaves, going back over the selection), Enter selects, Ctrl+Shift+Enter
+   * adds or removes the focused row, Space ticks a mod or folds a separator, Ctrl+Left folds all, Ctrl+A selects all,
+   * Escape clears the selection (and the focus, unless several were selected). Checked live against the Explorer.
    *
    * Dragging (press and move more than 4 px): a 1 px line shows where it lands, by which quarter of the row the
    * pointer is over (lib/tree.ts dropTarget); over a separator's middle the separator lights up and the mod goes to
@@ -41,11 +44,11 @@
 
   /** A row's height (list.css), for paging. */
   const ROW_HEIGHT = 22;
-  /** Letters typed within this long make one prefix to jump to (TypeNavigationController). */
-  const TYPE_AHEAD_MS = 1000;
+  /** Letters typed within this long make one prefix to jump to (TypeNavigationController: listWidget.ts:517). */
+  const TYPE_AHEAD_MS = 800;
   /** How far the pointer moves before a press becomes a drag (listView.ts). */
   const DRAG_THRESHOLD = 4;
-  /** Each tree level's indent (tree.ts: workbench.tree.indent 8). */
+  /** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
   const INDENT = 8;
   /** Where the drag image sits from the pointer. */
   const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
@@ -121,11 +124,17 @@
   // --- Rows
   const rows = $derived(buildRows(entries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null));
 
-  // Focus, selection and the anchor forget rows that are gone (the screen reader's active row must exist).
+  // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
+  // show again with it, as in VS Code's trees). The focus must be a shown row (the screen reader's active row): a
+  // hidden mod passes it to its separator.
   $effect(() => {
-    const keys = new Set(rows.map((r) => r.key));
+    const shown = new Set(rows.map((r) => r.key));
+    const keys = new Set(entries.map(keyOf));
     untrack(() => {
-      if (focused && !keys.has(focused)) focused = null;
+      if (focused && !shown.has(focused)) {
+        const group = keys.has(focused) && focused.startsWith('m:') ? groupOf(entries, focused.slice(2)) : null;
+        focused = group && shown.has('s:' + group) ? 's:' + group : null;
+      }
       if (anchor && !keys.has(anchor)) anchor = null;
       if ([...selection].some((k) => !keys.has(k))) selection = new Set([...selection].filter((k) => keys.has(k)));
     });
@@ -186,7 +195,7 @@
     const n = rows.length;
     for (let k = 0; k < n; k++) {
       const r = rows[(Math.max(at, 0) + (typed.length === 1 ? 1 : 0) + k) % n];
-      if (r.entry.name.toLowerCase().startsWith(typed)) return setFocus(r.key, true);
+      if (r.entry.name.toLowerCase().startsWith(typed)) return setFocus(r.key, false);
     }
   }
 
@@ -198,21 +207,40 @@
     const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
     const move = (to: number) => {
       const r = rows[Math.max(0, Math.min(rows.length - 1, to))];
-      if (r) setFocus(r.key, !e.shiftKey, e.shiftKey);
+      if (r) setFocus(r.key, false);
     };
     const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    if (step !== null) move(step);
+    if (e.shiftKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && step !== null) {
+      // (list.expandSelectionUp / Down: listCommands.ts:221-257)
+      const from = focused;
+      move(step);
+      if (from !== focused && focused) {
+        const next = new Set(selection);
+        if (next.has(focused)) next.delete(from ?? '');
+        else next.add(focused);
+        selection = next;
+      }
+    } else if (e.shiftKey && !(e.ctrlKey && e.key === 'Enter')) return;
+    else if (step !== null) move(step);
     else if (e.key === 'PageDown') move(at + page);
     else if (e.key === 'PageUp') move(at - page);
-    else if (e.key === 'ArrowLeft' && row) {
+    else if (e.key === 'ArrowLeft' && e.ctrlKey) {
+      for (const r of rows) if (r.entry.isSeparator) fold(r.entry, false);
+      if (row && row.depth > 0) setFocus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key, false);
+    } else if (e.key === 'ArrowLeft' && row) {
       if (row.entry.isSeparator && !collapsed[row.entry.name]) fold(row.entry, false);
       else if (row.depth > 0) {
         const parent = rows.slice(0, at).findLast((r) => r.entry.isSeparator);
-        if (parent) setFocus(parent.key, true);
+        if (parent) setFocus(parent.key, false);
       }
     } else if (e.key === 'ArrowRight' && row) {
       if (row.entry.isSeparator && collapsed[row.entry.name]) fold(row.entry, true);
-      else if (row.entry.isSeparator && rows[at + 1]?.depth === 1) setFocus(rows[at + 1].key, true);
+      else if (row.entry.isSeparator && rows[at + 1]?.depth === 1) setFocus(rows[at + 1].key, false);
+    } else if (e.key === 'Enter' && e.ctrlKey && e.shiftKey && row) {
+      const next = new Set(selection);
+      if (next.has(row.key)) next.delete(row.key);
+      else next.add(row.key);
+      selection = next;
     } else if (e.key === 'Enter' && row) setFocus(row.key, true);
     else if (e.key === ' ' && row) {
       if (row.entry.isSeparator) fold(row.entry);
@@ -220,6 +248,8 @@
     } else if (e.key === 'a' && e.ctrlKey) {
       selection = new Set(rows.map((r) => r.key));
     } else if (e.key === 'Escape') {
+      // (list.clear: listCommands.ts:793-818)
+      if (selection.size <= 1) focused = null;
       selection = new Set();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && e.key !== ' ') {
       typeAhead(e.key, at);
@@ -383,6 +413,7 @@
           >
             <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * INDENT}px"></span>
             <span
+              style:padding-left="{INDENT + row.depth * INDENT}px"
               class="twistie"
               class:collapsible={entry.isSeparator}
               class:collapsed={entry.isSeparator && collapsed[entry.name]}
@@ -542,23 +573,20 @@
     pointer-events: none;
   }
   /* The twistie (tree.css:127-150): 16 px, the chevron turned to the right when folded. */
+  /* Indent guides: a layer 16 px into the row, a line at the start of each level (tree.css:16-38, abstractTree.ts:493,
+     550), shown while the pointer is over the list (workbench.tree.renderIndentGuides "onHover", 3083). */
   .indent {
-    position: relative;
-    flex-shrink: 0;
-    align-self: stretch;
-  }
-  /* Indent guides, shown while the pointer is over the list (tree.css:110-120, workbench.tree.renderIndentGuides
-     "onHover"): a line under the separator's chevron for the mods in its group. */
-  .indent.guide::before {
-    content: '';
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 11px;
+    left: 16px;
+    pointer-events: none;
+  }
+  .indent.guide {
     border-left: 1px solid transparent;
     transition: border-color 0.1s linear;
   }
-  .monaco-list:hover .indent.guide::before {
+  .monaco-list:hover .indent.guide {
     border-color: var(--tree-indent-guide);
   }
   .twistie {
