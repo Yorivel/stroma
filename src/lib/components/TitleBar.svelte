@@ -202,6 +202,11 @@
     align-items: center;
     gap: 4px;
   }
+  /* While the quick input is open docked over it (QuickInput.svelte), it hides, keeping its place
+     (commandCenterControl.ts, titlebarpart.css:146). */
+  :global(:root:has(.quick-input-widget.docked)) .command-center {
+    visibility: hidden;
+  }
   .command-center-center {
     display: flex;
     align-items: center;

@@ -77,7 +77,8 @@
   --quick-title-bg: rgba(255, 255, 255, 0.105); /* quickInputTitle.background */
   --shadow-lg: 0 0 12px rgba(0, 0, 0, 0.14); /* --vscode-shadow-lg (style.css:60) */
   --shadow-xl: 0 0 20px rgba(0, 0, 0, 0.15);
-  --glass-blur: blur(12px); /* frosted glass (frostedGlass.css): the background at 80 % over a 12 px blur */
+  --glass-blur: blur(12px); /* frosted glass (frostedGlass.css): the background at 92 % over a 12 px blur */
+  --glass-opacity: 92%; /* --modern-ui-glass-opacity's default */
   --match-bg: rgba(234, 92, 0, 0.33); /* editor.findMatchHighlightBackground */
   --match-current-bg: #515c6a; /* editor.findMatchBackground */
   --info: #59a4f9; /* notificationsInfoIcon */
@@ -296,20 +297,29 @@ input {
   background: var(--scrollbar-active);
 }
 
-/* Frosted glass (modernUI/frostedGlass.css): the background at 80 % over a 12 px blur, drawn under the content. */
+/* Frosted glass (modernUI/frostedGlass.css, menu.ts:1389-1450): the background at 92 % over a 12 px blur, drawn
+   under the content. As in VS Code, only while Windows' transparency effects are on (and not in high contrast);
+   otherwise the background is solid. */
 .glass {
-  isolation: isolate;
-  background: transparent !important;
+  background-color: var(--glass-color, var(--widget-bg));
 }
-.glass::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background-color: color-mix(in srgb, var(--glass-color, var(--widget-bg)) 80%, transparent);
-  backdrop-filter: var(--glass-blur);
-  pointer-events: none;
+@supports (backdrop-filter: blur(12px)) and (background-color: color-mix(in srgb, black 92%, transparent)) {
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    .glass {
+      isolation: isolate;
+      background: transparent !important;
+    }
+    .glass::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      background-color: color-mix(in srgb, var(--glass-color, var(--widget-bg)) var(--glass-opacity), transparent);
+      backdrop-filter: var(--glass-blur);
+      pointer-events: none;
+    }
+  }
 }
 
 /* Hovers (src/lib/hover.ts; platform/hover/browser/hover.css, hoverWidget.css, modernUI roundedCorners.css). */

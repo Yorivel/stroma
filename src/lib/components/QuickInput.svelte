@@ -10,7 +10,9 @@
    * It can be dragged by its title bar or the padding around the field (the grab cursor shows there), as VS Code's
    * (quickInputController.ts QuickInputDragAndDropController, checked live): it stays inside the window, keeps clear of
    * the window buttons while in the title bar, snaps within 20 px to the top, to a quarter of the window's height and to
-   * the centre, and keeps its place (as fractions of the window) until a double-click there puts it back.
+   * the centre, and keeps its place (as fractions of the window) until a double-click there puts it back. Snapped to the
+   * top and the centre at once it is docked: the title bar's command center hides while it is open there
+   * (commandCenterControl.ts).
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick } from 'svelte';
@@ -39,7 +41,8 @@
   let windowWidth = $state(window.innerWidth);
   let windowHeight = $state(window.innerHeight);
   let widget = $state<HTMLDivElement>();
-  /** Where it was dragged: its top and its centre as fractions of the window; null for the default place. */
+  /** Where it was dragged: its top and its centre as fractions of the window; null for the default place (docked:
+   *  the title bar's command center hides under it then, TitleBar.svelte). */
   let place = $state<{ top: number; centre: number } | null>(null);
   const width = $derived(Math.min(windowWidth * WIDTH_RATIO, MAX_WIDTH));
 
@@ -115,17 +118,24 @@
     const titleBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--title-height'));
     trackPointer(e, {
       move: (ev) => {
+        // (Where the pointer will be by the time this frame shows, when the browser predicts it: the box keeps up
+        // with a fast drag instead of trailing the cursor by a frame or two.)
+        const at = ev.getPredictedEvents?.().at(-1) ?? ev;
         const [w, h] = [box.width, box.height];
         const [snapTop, snapQuarter] = [TOP, Math.round(windowHeight * SNAP_TOP_RATIO)];
         const snapCentre = Math.round(windowWidth / 2) - Math.round(w / 2);
-        let top = Math.max(0, Math.min(ev.clientY - grab.y, windowHeight - h));
-        let left = ev.clientX - grab.x;
+        let top = Math.max(0, Math.min(at.clientY - grab.y, windowHeight - h));
+        let left = at.clientX - grab.x;
         if (top < titleBar) left = Math.min(left, windowWidth - w - WINDOW_BUTTONS);
         if (Math.abs(top - snapTop) < SNAP) top = snapTop;
         if (Math.abs(top - snapQuarter) < SNAP) top = snapQuarter;
         left = Math.max(0, Math.min(left, windowWidth - w));
         if (Math.abs(left - snapCentre) < SNAP) left = snapCentre;
-        place = { top: top / windowHeight, centre: (left + w / 2) / windowWidth };
+        // Snapped to the top and the centre it is docked again: back in its default place.
+        place =
+          top === snapTop && left === snapCentre
+            ? null
+            : { top: top / windowHeight, centre: (left + w / 2) / windowWidth };
       },
     });
   }
@@ -157,6 +167,7 @@
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
   <div
     class="quick-input-widget glass"
+    class:docked={!place}
     role="dialog"
     tabindex="-1"
     aria-label={title || placeholder}

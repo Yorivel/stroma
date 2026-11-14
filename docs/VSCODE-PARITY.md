@@ -19,21 +19,21 @@ Method for every part: read the source, port its rules and logic, then check aga
 
 ## Shared tokens
 
-| Token                                                                | Value                                                                                             | Source                                                             |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Title bar / frame (shell)                                            | `#3C3C3C`, inactive window `#323233`                                                              | `workbench/common/theme.ts:781`, `dark_vs.json:27`                 |
-| Title bar text                                                       | `#CCCCCC`, inactive `#CCCCCC99`, and the title bar's children at opacity .6 when inactive         | `theme.ts:767,774`, `titlebarpart.css:150`                         |
-| Card border (`surface.border`, `editor.border`, activity bar border) | `#252526`                                                                                         | `dark_vs.json:44,47`, `theme.ts:696`                               |
-| Side bar / widget background                                         | `#252526`                                                                                         |                                                                    |
-| Editor background                                                    | `#1E1E1E`                                                                                         |                                                                    |
-| Toolbar hover / pressed                                              | `#5A5D5E50` / that lightened by .1                                                                | `editorColors.ts:350`, `workbench/browser/media/style.css:355-363` |
-| Focus border                                                         | `#007FD4`                                                                                         | `baseColors.ts:37`                                                 |
-| Disabled foreground                                                  | `#CCCCCC80`                                                                                       | `baseColors.ts:21`                                                 |
-| Description foreground                                               | `rgba(204,204,204,.7)`                                                                            |                                                                    |
-| Widget border                                                        | `#303031`                                                                                         | `dark_vs.json:37`                                                  |
-| Shadows                                                              | `--shadow-lg: 0 0 12px rgba(0,0,0,.14)`, `--shadow-xl: 0 0 20px rgba(0,0,0,.15)`                  | `workbench/browser/media/style.css:60`                             |
-| Frosted glass                                                        | `color-mix(in srgb, <background> 80%, transparent)` + `backdrop-filter: blur(12px)` on `::before` | `contrib/modernUI/browser/media/frostedGlass.css`                  |
-| Font                                                                 | `"Segoe WPC","Segoe UI",sans-serif`, 13px, line-height 1.4em                                      | `workbench/browser/media/style.css:18,48-50`                       |
+| Token                                                                | Value                                                                                                                                                | Source                                                             |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Title bar / frame (shell)                                            | `#3C3C3C`, inactive window `#323233`                                                                                                                 | `workbench/common/theme.ts:781`, `dark_vs.json:27`                 |
+| Title bar text                                                       | `#CCCCCC`, inactive `#CCCCCC99`, and the title bar's children at opacity .6 when inactive                                                            | `theme.ts:767,774`, `titlebarpart.css:150`                         |
+| Card border (`surface.border`, `editor.border`, activity bar border) | `#252526`                                                                                                                                            | `dark_vs.json:44,47`, `theme.ts:696`                               |
+| Side bar / widget background                                         | `#252526`                                                                                                                                            |                                                                    |
+| Editor background                                                    | `#1E1E1E`                                                                                                                                            |                                                                    |
+| Toolbar hover / pressed                                              | `#5A5D5E50` / that lightened by .1                                                                                                                   | `editorColors.ts:350`, `workbench/browser/media/style.css:355-363` |
+| Focus border                                                         | `#007FD4`                                                                                                                                            | `baseColors.ts:37`                                                 |
+| Disabled foreground                                                  | `#CCCCCC80`                                                                                                                                          | `baseColors.ts:21`                                                 |
+| Description foreground                                               | `rgba(204,204,204,.7)`                                                                                                                               |                                                                    |
+| Widget border                                                        | `#303031`                                                                                                                                            | `dark_vs.json:37`                                                  |
+| Shadows                                                              | `--shadow-lg: 0 0 12px rgba(0,0,0,.14)`, `--shadow-xl: 0 0 20px rgba(0,0,0,.15)`                                                                     | `workbench/browser/media/style.css:60`                             |
+| Frosted glass                                                        | `color-mix(in srgb, <background> 92%, transparent)` + `backdrop-filter: blur(12px)` on `::before`; solid while Windows' transparency effects are off | `contrib/modernUI/browser/media/frostedGlass.css`                  |
+| Font                                                                 | `"Segoe WPC","Segoe UI",sans-serif`, 13px, line-height 1.4em                                                                                         | `workbench/browser/media/style.css:18,48-50`                       |
 
 ## Frame and cards
 
@@ -187,7 +187,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Dragging (`quickInputController.ts` QuickInputDragAndDropController, checked live): by the title bar or the header's
   own padding, with `cursor: grab` there (quickInput.css:80-163); clamped to the window; while in the title bar it keeps
   140px clear of the window buttons; snaps within 20px to the top (6px), to 25% of the window's height and to the
-  centre; its place is kept as fractions of the window; a double-click on the drag area puts it back. (VS Code also
+  centre; its place is kept as fractions of the window; a double-click on the drag area puts it back. Snapped to the
+  top and the centre at once it is docked: the command center is `visibility: hidden` while it is open there
+  (`commandCenterControl.ts`, `titlebarpart.css:146`). (VS Code also
   remembers the place across restarts; Stroma keeps it while running.) No open / close animation shows in VS Code.
 - Matching: `matchesFuzzy` (contiguous with `*` wildcards, else prefix, camel case, contiguous substring), sorted by
   match (`base/common/filters.ts`, `comparers.ts`). Keys: Up/Down wrap, PageUp/PageDown, Ctrl+Home/End, Enter, Escape;
