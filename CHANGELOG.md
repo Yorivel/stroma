@@ -31,7 +31,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- Frosted glass (menus, quick input, hovers, notifications) is VS Code's 92 % instead of 80 %, and turns solid
+- Frosted glass (menus, quick input, hovers, notifications) is VS Code's (80 %, the default of its opacity setting), and turns solid
   when Windows' transparency effects are off, as in VS Code.
 - The menu bar's drop-downs have no shadow, as VS Code's (only right-click menus cast one).
 - Menu items show the hand cursor (disabled ones and the menu bar's titles keep the arrow), and the search box in the
