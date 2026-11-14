@@ -68,7 +68,7 @@ export function menuEntry(c: Command): MenuEntry {
   };
 }
 
-/** The commands that can run now, as command palette items (the shortcut as the description). */
+/** The commands that can run now, as command palette items (with their shortcut as keycaps). */
 export function paletteItems(commands: Command[]): PickItem[] {
-  return commands.filter(isEnabled).map((c) => ({ id: c.id, label: c.label, description: c.keys?.[0] }));
+  return commands.filter(isEnabled).map((c) => ({ id: c.id, label: c.label, keybinding: c.keys?.[0] }));
 }

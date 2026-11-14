@@ -215,6 +215,12 @@
                   >{:else}{piece.text}{/if}{/each}</span
             >
             {#if item.description}<span class="label-description description">{item.description}</span>{/if}
+            {#if item.keybinding}
+              <span class="monaco-keybinding">
+                {#each item.keybinding.split('+') as key, k}{#if k}<span class="monaco-keybinding-key-separator">+</span
+                    >{/if}<span class="monaco-keybinding-key">{key}</span>{/each}
+              </span>
+            {/if}
           </div>
         {/each}
       </div>
@@ -313,5 +319,44 @@
   .description {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Shortcuts as keycaps at the row's right end (keybindingLabel.css; colours from quickInputController.ts:1149-1171;
+     Modern UI's padding.css:305). In the focused or hovered row only an outline in the text colour stays
+     (quickInput.css:444-461). */
+  .monaco-keybinding {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    line-height: 10px;
+  }
+  .monaco-keybinding-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: content-box; /* (as VS Code's: the 12 px minimum is the key's text, without padding) */
+    min-width: 12px;
+    margin: 0 2px;
+    padding: 3px 5px;
+    font-size: 11px;
+    border: 1px solid var(--keybinding-border);
+    border-bottom-color: var(--keybinding-bottom-border);
+    border-radius: 3px;
+    background: var(--keybinding-bg);
+    box-shadow: inset 0 -1px 0 var(--widget-shadow);
+    color: var(--keybinding-fg);
+  }
+  .monaco-keybinding-key:first-child {
+    margin-left: 0;
+  }
+  .monaco-keybinding-key:last-child {
+    margin-right: 0;
+  }
+  .row.focused .monaco-keybinding-key,
+  .row:hover .monaco-keybinding-key {
+    background: none;
+    border-color: color-mix(in srgb, currentColor 30%, transparent);
+  }
+  .row.focused .monaco-keybinding-key {
+    color: inherit;
   }
 </style>

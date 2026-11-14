@@ -100,6 +100,8 @@ export interface PickItem {
   label: string;
   /** Dimmer text after the label. */
   description?: string;
+  /** A shortcut ("Ctrl+Shift+P"), shown at the row's right end as keycaps. */
+  keybinding?: string;
   /** Shown but not choosable. */
   disabled?: boolean;
 }

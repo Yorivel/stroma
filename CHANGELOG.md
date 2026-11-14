@@ -61,6 +61,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The command palette (and every quick input) can be dragged by its top, with the grab cursor, as in VS Code: it
   snaps to the top, a quarter down and the centre, stays clear of the window buttons, and a double-click puts it back.
   Docked at the top, it hides the title bar's search box under it, as VS Code does.
+- The command palette shows shortcuts as VS Code's keycaps at the right end of each row.
 - The command palette opens with Ctrl+Shift+P or F1, as in VS Code; it lists every command that can run now. Mods >
   Mod List opens the mod list again after its tab was closed.
 

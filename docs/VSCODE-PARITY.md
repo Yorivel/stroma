@@ -183,7 +183,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `rgba(255,255,255,.105)`; header padding `6px 6px 4px`; input `padding 4px 6px`, `#3C3C3C`, radius 4, focus outline
   `#007FD4`; message `padding 5px`, border `#BE1100`, background `#5A1D1D`, square; list `padding 0 6px 7px`, max
   20 rows of 22; rows padding `0 4px`, radius 4, label at 16; hover `#2A2D2E` (does not move the active row); active
-  `#04395E`, white, no outline; highlights bold `#2AAAFF`; description inline, opacity .7, 0.9em, margin-left .5em.
+  `#04395E`, white, no outline; highlights bold `#2AAAFF`; description inline, opacity .7, 0.9em, margin-left .5em. Shortcuts as keycaps at the row's right
+  end (`keybindingLabel.css`, `quickInputController.ts:1149-1171`): 11px, `padding 3px 5px`, content-box `min-width 12`,
+  radius 3, background `rgba(128,128,128,.17)`, border `rgba(51,51,51,.6)` / bottom `rgba(68,68,68,.6)`, inset bottom
+  line `rgba(0,0,0,.36)`; in the focused or hovered row no fill and a `currentColor 30%` border (checked: widths and
+  spacing identical to VS Code's).
 - Dragging (`quickInputController.ts` QuickInputDragAndDropController, checked live): by the title bar or the header's
   own padding, with `cursor: grab` there (quickInput.css:80-163); clamped to the window; while in the title bar it keeps
   140px clear of the window buttons; snaps within 20px to the top (6px), to 25% of the window's height and to the
