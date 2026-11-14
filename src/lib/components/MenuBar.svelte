@@ -5,7 +5,8 @@
    * press on its open title closes it; while one is open, pointing at another title opens that one. Alt alone
    * focuses the menu bar and underlines each menu's access letter; Alt+letter opens that menu at once. With the focus
    * on a title: Left / Right move, Down / Enter / Space open (the first item highlighted), Escape leaves. Escape in a
-   * menu closes it and leaves its title focused.
+   * menu closes it and leaves its title focused; Left / Right open the next menu with its first item highlighted.
+   * Leaving the menu bar gives the focus back to what had it before (checked live with the parity tool).
    */
   import type { MenuBarMenu } from '$lib/types';
   import { rove } from '$lib/keys';
@@ -23,6 +24,8 @@
   /** The access letters are underlined (after Alt, until the menu bar loses focus). */
   let mnemonics = $state(false);
   let bar = $state<HTMLElement>();
+  /** What had the focus before the menu bar took it: it gets it back when the menu bar is left (menubar.ts). */
+  let previousFocus: HTMLElement | null = null;
 
   const TITLES = '.menu';
   const titles = () => [...(bar?.querySelectorAll<HTMLButtonElement>(TITLES) ?? [])];
@@ -35,7 +38,15 @@
     menuAt = { x: r.left, y: r.bottom };
     byKeyboard = keyboard;
     openMenu = i;
-    button.focus();
+    focusTitle(button);
+  }
+
+  /** Focuses a title, remembering what had the focus when it comes from outside the menu bar and its menus. */
+  function focusTitle(button: HTMLButtonElement | undefined) {
+    const was = document.activeElement;
+    const outside = was instanceof HTMLElement && was !== document.body && !bar?.contains(was);
+    if (outside && !was.closest('.monaco-menu-container')) previousFocus = was;
+    button?.focus();
   }
 
   /** Closes the open menu; `keepFocus` (Escape) leaves its title focused, as VS Code's FOCUSED state. */
@@ -49,7 +60,10 @@
   /** The menu bar gives the focus back (and the access letters go). */
   function leave() {
     mnemonics = false;
-    if (document.activeElement instanceof HTMLElement && bar?.contains(document.activeElement)) {
+    const back = previousFocus?.isConnected ? previousFocus : null;
+    previousFocus = null;
+    if (back) back.focus();
+    else if (document.activeElement instanceof HTMLElement && bar?.contains(document.activeElement)) {
       document.activeElement.blur();
     }
   }
@@ -105,7 +119,7 @@
     if (bar?.contains(document.activeElement)) leave();
     else {
       mnemonics = true;
-      titles()[0]?.focus();
+      focusTitle(titles()[0]);
     }
   }
 </script>
@@ -141,7 +155,7 @@
     menubar
     onclose={() => closeMenu()}
     oncancel={() => closeMenu(true)}
-    onside={(d) => openAt((openMenu + d + menus.length) % menus.length)}
+    onside={(d) => openAt((openMenu + d + menus.length) % menus.length, true)}
   />
 {/if}
 

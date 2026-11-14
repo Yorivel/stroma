@@ -149,7 +149,7 @@
 </header>
 
 {#if context}
-  <Menu entries={context.entries} x={context.x} y={context.y} onclose={() => (context = null)} />
+  <Menu entries={context.entries} x={context.x} y={context.y} atPointer onclose={() => (context = null)} />
 {/if}
 
 <style>

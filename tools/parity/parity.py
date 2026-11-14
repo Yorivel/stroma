@@ -54,6 +54,8 @@ user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
 user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.SetForegroundWindow.argtypes = [wt.HWND]
+user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+user32.GetForegroundWindow.restype = wt.HWND
 user32.BringWindowToTop.argtypes = [wt.HWND]
 user32.IsWindowVisible.argtypes = [wt.HWND]
 user32.GetWindowTextLengthW.argtypes = [wt.HWND]
@@ -366,44 +368,181 @@ class App:
         return out
 
 
-# --- Stroma from the inside (dev runs with the DevTools port)
+# --- Driving a page in the background (DevTools protocol): no real input, no screen
 
-DEVTOOLS_PORT = 9333
+_KEY_CODES = {'Escape': 27, 'Enter': 13, 'Tab': 9, ' ': 32, 'ArrowLeft': 37, 'ArrowUp': 38, 'ArrowRight': 39,
+              'ArrowDown': 40, 'Home': 36, 'End': 35, 'PageUp': 33, 'PageDown': 34, 'Backspace': 8, 'Delete': 46,
+              'Alt': 18, 'Control': 17, 'Shift': 16}
+_MODIFIERS = {'alt': ('Alt', 1), 'ctrl': ('Control', 2), 'shift': ('Shift', 8)}
+_KEY_NAMES = {'esc': 'Escape', 'escape': 'Escape', 'enter': 'Enter', 'tab': 'Tab', 'down': 'ArrowDown',
+              'up': 'ArrowUp', 'left': 'ArrowLeft', 'right': 'ArrowRight', 'space': ' ', 'home': 'Home', 'end': 'End',
+              'pageup': 'PageUp', 'pagedown': 'PageDown', 'backspace': 'Backspace', 'delete': 'Delete'}
 
 
-class Stroma(App):
-    """Stroma's window, plus its webview through the DevTools protocol (dev runs started with the port: README.md)."""
+class Page:
+    """A Chromium page (Stroma's webview, the sandbox VS Code's workbench) driven through its DevTools port: synthetic
+    pointer and keys go straight into the page and captures come from the page itself, so the user's mouse, keyboard
+    and screen are never touched and the window may sit behind others. Coordinates are the page's CSS pixels."""
 
-    def __init__(self):
-        super().__init__('stroma')
+    def __init__(self, port: int, url_contains: str = ''):
+        self.port, self.url_contains = port, url_contains
         self._ws = None
         self._id = 0
+        self.x = self.y = 0.0  # (where the synthetic pointer is)
 
     def _socket(self):
         if self._ws is None:
             import websocket  # (websocket-client)
 
             try:
-                pages = json.load(urllib.request.urlopen(f'http://127.0.0.1:{DEVTOOLS_PORT}/json', timeout=2))
+                pages = json.load(urllib.request.urlopen(f'http://127.0.0.1:{self.port}/json', timeout=3))
             except OSError as e:
-                raise RuntimeError(f'Stroma has no DevTools port {DEVTOOLS_PORT}: start it as README.md says') from e
-            page = next(p for p in pages if p.get('type') == 'page')
-            self._ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True)
+                raise RuntimeError(f'nothing answers on DevTools port {self.port}: see README.md') from e
+            page = next(p for p in pages if p.get('type') == 'page' and self.url_contains in p.get('url', ''))
+            self._ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True, timeout=30)
         return self._ws
 
-    def js(self, expression: str):
-        """Evaluates JavaScript in the page and answers its value (JSON-able)."""
+    def send(self, method: str, **params):
+        """One DevTools command; its result."""
         ws = self._socket()
         self._id += 1
-        ws.send(json.dumps({'id': self._id, 'method': 'Runtime.evaluate',
-                            'params': {'expression': expression, 'returnByValue': True, 'awaitPromise': True}}))
+        ws.send(json.dumps({'id': self._id, 'method': method, 'params': params}))
         while True:
             msg = json.loads(ws.recv())
             if msg.get('id') == self._id:
-                result = msg.get('result', {})
-                if 'exceptionDetails' in result:
-                    raise RuntimeError(result['exceptionDetails'].get('text', 'script error'))
-                return result.get('result', {}).get('value')
+                if 'error' in msg:
+                    raise RuntimeError(f"{method}: {msg['error'].get('message')}")
+                return msg.get('result', {})
+
+    def js(self, expression: str):
+        """Evaluates JavaScript in the page and answers its value (JSON-able)."""
+        result = self.send('Runtime.evaluate', expression=expression, returnByValue=True, awaitPromise=True)
+        if 'exceptionDetails' in result:
+            raise RuntimeError(result['exceptionDetails'].get('text', 'script error'))
+        return result.get('result', {}).get('value')
+
+    # (reading the page)
+
+    def box(self, selector: str, index: int = 0) -> list[float] | None:
+        """An element's box in page coordinates [x, y, w, h], or None when there is none."""
+        return self.js(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
+            if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()""")
+
+    def centre(self, selector: str, index: int = 0) -> tuple[float, float]:
+        b = self.box(selector, index)
+        if not b or not b[2]:
+            raise LookupError(f'nothing matches {selector!r}')
+        return b[0] + b[2] / 2, b[1] + b[3] / 2
+
+    def style(self, selector: str, *props: str, pseudo: str | None = None, index: int = 0) -> dict[str, str] | None:
+        """Computed CSS of an element (or its ::before / ::after with `pseudo`)."""
+        return self.js(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
+            if (!e) return null; const s = getComputedStyle(e, {json.dumps(pseudo)});
+            return Object.fromEntries({json.dumps(list(props))}.map(p => [p, s.getPropertyValue(p)])); }})()""")
+
+    def pointer(self, x: float | None = None, y: float | None = None) -> str | None:
+        """The pointer the page asks for over (x, y) (default: the synthetic pointer's place): the CSS cursor there,
+        'default', 'pointer', 'grab', 'text', 'ew-resize', ... (it decides the shape in both apps)."""
+        x, y = (self.x, self.y) if x is None else (x, y)
+        return self.js(f"""(() => {{ const e = document.elementFromPoint({x}, {y});
+            return e ? getComputedStyle(e).cursor : null; }})()""")
+
+    def element(self, x: float | None = None, y: float | None = None) -> str | None:
+        """What is at (x, y): its tag and classes."""
+        x, y = (self.x, self.y) if x is None else (x, y)
+        return self.js(f"""(() => {{ const e = document.elementFromPoint({x}, {y});
+            return e ? e.tagName.toLowerCase() + '.' + [...e.classList].join('.') : null; }})()""")
+
+    def capture(self, x: float = 0, y: float = 0, w: float | None = None, h: float | None = None) -> Image.Image:
+        """A capture of part of the page (all of it by default) as the page renders it, in device pixels."""
+        import base64
+        import io
+
+        if w is None or h is None:
+            size = self.js('[innerWidth, innerHeight]')
+            w, h = (w or size[0] - x), (h or size[1] - y)
+        data = self.send('Page.captureScreenshot', format='png',
+                         clip={'x': x, 'y': y, 'width': w, 'height': h, 'scale': 1})['data']
+        return Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
+
+    # (driving it)
+
+    def move(self, x: float, y: float, settle: float = 0.05, buttons: int = 0) -> None:
+        self.x, self.y = x, y
+        self.send('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y, buttons=buttons,
+                  button='left' if buttons else 'none')
+        time.sleep(settle)
+
+    def down(self, right: bool = False) -> None:
+        self.send('Input.dispatchMouseEvent', type='mousePressed', x=self.x, y=self.y,
+                  button='right' if right else 'left', buttons=2 if right else 1, clickCount=1)
+
+    def up(self, right: bool = False) -> None:
+        self.send('Input.dispatchMouseEvent', type='mouseReleased', x=self.x, y=self.y,
+                  button='right' if right else 'left', buttons=0, clickCount=1)
+
+    def click(self, x: float, y: float, right: bool = False, settle: float = 0.3) -> None:
+        self.move(x, y, 0.05)
+        self.down(right)
+        self.up(right)
+        time.sleep(settle)
+
+    def drag(self, path: list[tuple[float, float]], step: float = 0.015, settle: float = 0.3) -> None:
+        self.move(*path[0], 0.05)
+        self.down()
+        for p in path[1:]:
+            self.move(*p, step, buttons=1)
+        self.up()
+        time.sleep(settle)
+
+    def keys(self, combo: str, settle: float = 0.15) -> None:
+        """A shortcut as VS Code writes it ('Ctrl+Shift+P', 'Escape', 'Down', 'Alt', 'F')."""
+        parts = combo.split('+')
+        last = parts[-1]
+        mods = [_MODIFIERS[m.lower()] for m in parts[:-1]]
+        flags = sum(f for _, f in mods)
+        if last.lower() in _MODIFIERS:  # (a modifier alone: Alt)
+            key, code, text = _MODIFIERS[last.lower()][0], _KEY_CODES[_MODIFIERS[last.lower()][0]], ''
+        else:
+            key = _KEY_NAMES.get(last.lower(), last)
+            if key.startswith('F') and key[1:].isdigit():
+                code = 0x6F + int(key[1:])
+            else:
+                code = _KEY_CODES.get(key, ord(key.upper()) if len(key) == 1 else 0)
+            text = key.lower() if len(key) == 1 and not flags & 3 else ''
+        for name, f in mods:
+            self.send('Input.dispatchKeyEvent', type='rawKeyDown', key=name, windowsVirtualKeyCode=_KEY_CODES[name],
+                      modifiers=f)
+        self.send('Input.dispatchKeyEvent', type='keyDown' if text else 'rawKeyDown', key=key, text=text,
+                  windowsVirtualKeyCode=code, modifiers=flags)
+        self.send('Input.dispatchKeyEvent', type='keyUp', key=key, windowsVirtualKeyCode=code, modifiers=flags)
+        for name, _ in reversed(mods):
+            self.send('Input.dispatchKeyEvent', type='keyUp', key=name, windowsVirtualKeyCode=_KEY_CODES[name])
+        time.sleep(settle)
+
+    def stripes(self, x: float, y: float, w: float, h: float, on: bool = True, z: int = 900) -> None:
+        """Lays (or removes) a test pattern of 20 px red / green / blue / white stripes at that page box, under what
+        floats above `z` (menus, palette, hovers), for checking translucency; nothing in the code changes."""
+        self.js("document.getElementById('parity-stripes')?.remove()")
+        if on:
+            self.js(f"""(() => {{ const d = document.createElement('div'); d.id = 'parity-stripes';
+                d.style.cssText = 'position:fixed;left:{x}px;top:{y}px;width:{w}px;height:{h}px;z-index:{z};' +
+                  'pointer-events:none;background:repeating-linear-gradient(90deg,#f00 0 20px,#0f0 20px 40px,' +
+                  '#00f 40px 60px,#fff 60px 80px)';
+                document.body.append(d); }})()""")
+
+
+DEVTOOLS_PORT = 9333  # (Stroma: npm run dev:parity)
+SANDBOX_PORT = 9334   # (the sandbox VS Code)
+
+
+class Stroma(App):
+    """Stroma's window, plus its page (`.page`, driven in the background) through the DevTools port (dev runs:
+    npm run dev:parity). The window-coordinate helpers are for the few checks that need the real screen."""
+
+    def __init__(self):
+        super().__init__('stroma')
+        self.page = Page(DEVTOOLS_PORT)
 
     def _origin(self) -> tuple[int, int]:
         """Where the page's (0, 0) is in window coordinates."""
@@ -413,14 +552,13 @@ class Stroma(App):
         return p.x - left, p.y - top
 
     def box(self, selector: str, index: int = 0) -> tuple[int, int, int, int] | None:
-        """An element's box in window coordinates (x, y, w, h), or None when there is none."""
-        r = self.js(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
-            if (!e) return null; const r = e.getBoundingClientRect(), d = devicePixelRatio;
-            return [r.left * d, r.top * d, r.width * d, r.height * d]; }})()""")
+        """An element's box in window coordinates (x, y, w, h), for driving the real window."""
+        r = self.page.box(selector, index)
         if r is None:
             return None
+        d = self.page.js('devicePixelRatio')
         ox, oy = self._origin()
-        return round(r[0] + ox), round(r[1] + oy), round(r[2]), round(r[3])
+        return round(r[0] * d + ox), round(r[1] * d + oy), round(r[2] * d), round(r[3] * d)
 
     def centre(self, selector: str, index: int = 0) -> tuple[int, int]:
         x, y, w, h = self.box(selector, index) or (0, 0, 0, 0)
@@ -428,22 +566,95 @@ class Stroma(App):
             raise LookupError(f'nothing matches {selector!r}')
         return x + w // 2, y + h // 2
 
-    def style(self, selector: str, *props: str, pseudo: str | None = None, index: int = 0) -> dict[str, str]:
-        """Computed CSS of an element (or its ::before / ::after with `pseudo`)."""
-        return self.js(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
-            if (!e) return null; const s = getComputedStyle(e, {json.dumps(pseudo)});
-            return Object.fromEntries({json.dumps(list(props))}.map(p => [p, s.getPropertyValue(p)])); }})()""")
+    def js(self, expression: str):
+        return self.page.js(expression)
 
-    def stripes(self, x: int, y: int, w: int, h: int, on: bool = True) -> None:
-        """Lays (or removes) a test pattern of 20 px red / green / blue / white stripes under everything that floats
-        (menus, palette, hovers) at that page box, for checking translucency; nothing in the code changes."""
-        self.js("document.getElementById('parity-stripes')?.remove()")
-        if on:
-            self.js(f"""(() => {{ const d = document.createElement('div'); d.id = 'parity-stripes';
-                d.style.cssText = 'position:fixed;left:{x}px;top:{y}px;width:{w}px;height:{h}px;z-index:900;' +
-                  'pointer-events:none;background:repeating-linear-gradient(90deg,#f00 0 20px,#0f0 20px 40px,' +
-                  '#00f 40px 60px,#fff 60px 80px)';
-                document.body.append(d); }})()""")
+    def style(self, *args, **kwargs):
+        return self.page.style(*args, **kwargs)
+
+    def stripes(self, *args, **kwargs):
+        return self.page.stripes(*args, **kwargs)
+
+
+class CodeSandbox:
+    """A private VS Code for checks: its own profile folder (LOCALAPPDATA/stroma-parity) with the user's settings and
+    keybindings copied in, so it looks as theirs does, started with a DevTools port and driven in the background
+    through `.page`. The user's own VS Code is never touched."""
+
+    EXE = Path.home() / 'AppData/Local/Programs/Microsoft VS Code/Code.exe'
+    HOME = Path(os.environ['LOCALAPPDATA']) / 'stroma-parity' / 'vscode-sandbox'  # (outside the repo: Vite watches it)
+
+    def __init__(self):
+        self.page = Page(SANDBOX_PORT, 'workbench')
+
+    def running(self) -> bool:
+        try:
+            urllib.request.urlopen(f'http://127.0.0.1:{SANDBOX_PORT}/json', timeout=1)
+            return True
+        except OSError:
+            return False
+
+    def start(self, wait: float = 45) -> None:
+        """Starts it unless it runs (copying the user's settings in first), and waits until its workbench is up."""
+        import shutil
+        import subprocess
+
+        started = None
+        before = user32.GetForegroundWindow()
+        if not self.running():
+            user = self.HOME / 'data' / 'User'
+            user.mkdir(parents=True, exist_ok=True)
+            mine = Path(os.environ['APPDATA']) / 'Code' / 'User'
+            for name in ('settings.json', 'keybindings.json'):
+                if (mine / name).exists():
+                    shutil.copy2(mine / name, user / name)
+            started = subprocess.Popen([str(self.EXE), '--user-data-dir', str(self.HOME / 'data'),
+                              '--extensions-dir', str(self.HOME / 'extensions'), f'--remote-debugging-port={SANDBOX_PORT}',
+                              '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding',
+                              '--disable-background-timer-throttling', '--disable-workspace-trust', '--new-window',
+                              '--skip-welcome', '--skip-release-notes'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             # (a shell inside VS Code inherits ELECTRON_RUN_AS_NODE and VSCODE_* variables, which
+                             # would make Code.exe plain Node or attach it to the user's VS Code)
+                             env={k: v for k, v in os.environ.items() if not k.startswith(('ELECTRON_', 'VSCODE_'))})
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            try:
+                if self.page.js("!!document.querySelector('.monaco-workbench .part.titlebar')"):
+                    if started:
+                        self._behind(started.pid, before)
+                    return
+            except (RuntimeError, StopIteration, OSError):
+                self.page._ws = None
+            time.sleep(1)
+        raise TimeoutError('the sandbox VS Code did not come up')
+
+    @staticmethod
+    def _behind(pid: int, focus) -> None:
+        """Puts the sandbox's windows at the bottom of the stack (it keeps rendering there) and gives the focus back."""
+        found = []
+
+        @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def each(hwnd, _):
+            owner = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(each, 0)
+        for hwnd in found:
+            user32.SetWindowPos(hwnd, wt.HWND(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # (HWND_BOTTOM; no size, move, activate)
+        if focus:
+            user32.SetForegroundWindow(focus)
+
+    def stop(self) -> None:
+        """Closes it (only it: through its own DevTools connection)."""
+        try:
+            self.page.send('Browser.close')
+        except Exception:  # noqa: BLE001 (closing drops the connection before it answers)
+            pass
+        self.page._ws = None
 
 
 def stripes_image(path: str | os.PathLike, w: int = 900, h: int = 700) -> Path:

@@ -87,7 +87,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `menu.background #252526`, border `#454545` 1px, radius 8, shadow-lg on context menus only (menu bar drop-downs have none: `menubar.ts:1021`, `menu.ts:1376-1395`, checked live), padding `4px 0`, min-width 160, 13px; items 24
   high, `margin 0 4px`, radius 6, label `padding 0 2em`, shortcut `padding 0 2em` 12px at .7; hover / keyboard focus
   in the list hover colour `#2A2D2E` (as captured; text stays `#CCCCCC`); separators 1px `#454545`, `margin 5px 0`;
-  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`. Cursor: the hand on items,
+  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`.
+  Checked in the background (`tools/parity/checks/menus_bg.py`, 2026-11-15): items x 5, 24px, radius 6, label padding
+  26px; separators 1px `#454545` with 5px around; hover 43,45,46; pointers arrow on titles, hand on items. Keys: Down /
+  Up from nothing go to the first / last item and wrap; Home / End; Right / Left open the next menu with its first
+  item highlighted; Escape returns to the title, Escape again gives the focus back to what had it before the menu bar.
+  Right-click menus are anchored to a 2px box at the pointer: below and right of it, flipping left / above when they
+  don't fit (layout2d); menu-bar drop-downs open below their title. Cursor: the hand on items,
   the arrow on disabled ones (menu.ts:1187-1196) and on the menu bar's titles (menubar.css:29), checked live.
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own

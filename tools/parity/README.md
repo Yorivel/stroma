@@ -12,6 +12,21 @@ and repeatable.
 - VS Code open as you normally use it. Checks drive it from outside only (it is your editor): don't type in it while a
   check runs, and every check puts it back as it found it.
 
+## In the background (preferred)
+
+Checks that only need what the page draws drive both apps through their DevTools ports, never the user's mouse,
+keyboard or screen, so the PC stays usable while they run:
+
+- Stroma: `npm run dev:parity` (its webview keeps rendering while hidden).
+- VS Code: a private sandbox instance, `CodeSandbox().start()`: its own profile in `%LOCALAPPDATA%\stroma-parity`
+  with the user's settings and keybindings copied in (so it looks as theirs does), pushed behind other windows. The
+  user's own VS Code is never touched. It starts without the `ELECTRON_*` / `VSCODE_*` variables a shell inside VS Code
+  inherits.
+- `Page`: `move()`, `click()`, `drag()`, `keys()`, `capture()` (rendered by the page), `pointer()` (the CSS cursor the
+  page asks for: it decides the shape in both apps), `box()`, `style()`, `js()`, `stripes()`.
+
+Only Windows' own parts (window buttons, the window menu) need the real screen and input (`App`, `InputLock`).
+
 ## Running a check
 
 ```
