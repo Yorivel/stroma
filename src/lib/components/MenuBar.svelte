@@ -138,6 +138,7 @@
     y={menuAt.y}
     selectFirst={byKeyboard}
     keep={bar}
+    menubar
     onclose={() => closeMenu()}
     oncancel={() => closeMenu(true)}
     onside={(d) => openAt((openMenu + d + menus.length) % menus.length)}

@@ -25,6 +25,7 @@
     onside,
     selectFirst = false,
     keep,
+    menubar = false,
   }: {
     entries: MenuEntry[];
     /** Where its top left corner goes. */
@@ -39,6 +40,9 @@
     selectFirst?: boolean;
     /** A press inside this element doesn't close it (the menu bar handles its own titles). */
     keep?: HTMLElement;
+    /** A menu bar's drop-down: no shadow (VS Code builds those outside a context view, menubar.ts:1021; only context
+     *  menus get one, menu.ts:1376-1381). */
+    menubar?: boolean;
   } = $props();
 
   let menu = $state<HTMLDivElement>();
@@ -94,6 +98,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="monaco-menu-container glass"
+  class:menubar
   style:left="{left}px"
   style:top="{top}px"
   role="menu"
@@ -141,6 +146,9 @@
     color: var(--fg);
     transform-origin: top left;
     animation: menu-open 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .monaco-menu-container.menubar {
+    box-shadow: none;
   }
   .monaco-menu-container:focus {
     outline: none;
