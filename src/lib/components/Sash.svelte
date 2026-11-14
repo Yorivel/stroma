@@ -37,9 +37,8 @@
   let startSize = 0;
 
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(max, v)));
-  const cursor = $derived(
-    !collapsed && size <= min ? 'e-resize' : !collapsed && size >= max ? 'w-resize' : 'ew-resize',
-  );
+  // (closed, it can only grow: e-resize, as VS Code's)
+  const cursor = $derived(collapsed || size <= min ? 'e-resize' : size >= max ? 'w-resize' : 'ew-resize');
 
   function start() {
     startSize = collapsed ? 0 : size;

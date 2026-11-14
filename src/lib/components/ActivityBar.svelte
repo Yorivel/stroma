@@ -47,22 +47,33 @@
   }
 
   let bar = $state<HTMLElement>();
+
+  /** Up / Down move through a group; Right, or Down past the last view, goes to the bottom group, and Up / Left from
+   *  there back to the last view (activitybarPart.ts:575-597, actionbar.ts:149-153; checked live). */
+  function keydown(e: KeyboardEvent) {
+    const views = [...(bar?.querySelectorAll<HTMLElement>('.items:not(.global) button') ?? [])];
+    const bottom = bar?.querySelector<HTMLElement>('.items.global button');
+    if (e.target instanceof Element && e.target.closest('.global')) {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        views.at(-1)?.focus();
+      }
+    } else if (e.key === 'ArrowRight' || (e.key === 'ArrowDown' && document.activeElement === views.at(-1))) {
+      e.preventDefault();
+      bottom?.focus();
+    } else rove(e, bar, '.items:not(.global) button', { orientation: 'vertical', wrap: false });
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav
-  class="activity"
-  class:alone={!sidebarVisible}
-  aria-label="Views"
-  bind:this={bar}
-  onkeydown={(e) => rove(e, bar, '.items:not(.global) button', { orientation: 'vertical' })}
->
+<nav class="activity" class:alone={!sidebarVisible} aria-label="Views" bind:this={bar} onkeydown={keydown}>
   <div class="items">
     {#each items as it, i}
+      <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->
       <button
-        class:checked={active === it.id}
+        class:checked={sidebarVisible && active === it.id}
         aria-label={it.label}
-        aria-pressed={active === it.id}
+        aria-pressed={sidebarVisible && active === it.id}
         tabindex={i === tabStop ? 0 : -1}
         use:hover={{ text: it.label, placement: 'right' }}
         onfocus={() => (tabStop = i)}

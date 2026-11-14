@@ -58,6 +58,11 @@ All notable changes to Stroma are recorded here. The format follows
   twistie before them), the tick in the same place, and unchanged in a selected row.
 - The find box: VS Code's height, button sizes and icon colour, its text inset, and its search history (Up / Down in
   the field, with the "⇅ for history" hint).
+- Side bar section headers no longer light up under the pointer, as VS Code's don't.
+- Activity bar: with the side bar hidden no item stays highlighted; the arrow keys stop at the ends instead of
+  wrapping, and Right / Down past the last view reach the Settings button (Up / Left come back), as in VS Code.
+- Side bar sections open and close on VS Code's own easing curve, and the resize handle shows the "can only grow"
+  pointer while the side bar is closed.
 
 - Editing the mod list no longer resets the editor tabs, and closing the Mod List tab leaves VS Code's empty editor
   (it used to keep showing the list, and the next edit brought the tab back). Clicking a profile opens it again.

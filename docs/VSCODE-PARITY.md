@@ -106,7 +106,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Indicator box 32×32 at the top of the item, left 2, radius 4; checked `#1E1E1E` with icon `#CCCCCC`; hover on an
   unchecked item `#1E1E1E66` with icon `#CCCCCC`; rest icon `#FFFFFF66` (`modernUI/activityBar.css:17-45`).
 - Keyboard focus: icon `#FFFFFF` and a 2px left bar `#007FD4`; checked + focus-visible: 1px outline
-  (`activityaction.css:68-100`). Up/Down/Home/End move, Enter/Space activate; a second click within 300ms is ignored.
+  (`activityaction.css:68-100`). Up/Down/Home/End move without wrapping; Right, or Down on the last view, goes to the
+  bottom group, and Up/Left from its first item back to the last view (`activitybarPart.ts:575-597`); Enter/Space
+  activate; a second click within 300ms is ignored. Clicking the open view hides the side bar, and then no item is
+  checked (checked live).
 - Badge: top 18, right 3, `min-width 8; height 16; line-height 16; padding 0 4px; radius 20`, 10px/400, `#007ACC` /
   `#FFFFFF`.
 
@@ -114,18 +117,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - Title 32px, padding `0 4px`; label padding-left 8, 12px/600, `#BBBBBB`, not uppercase; actions padding-left 4,
   items 4 apart (last 0), 22×22 radius 4, always visible (`padding.css:51-104`, `fontRamp.css:63-66`).
-- Section header: 28px, `margin 0 4px; padding-left 4px; radius 4`, background `#252526`, hover `#2A2D2E`, text
+- Section header: 28px, `margin 0 4px; padding-left 4px; radius 4`, background `#252526`, no hover tint in the side bar (paneHeaders.css:82-87 outranks its 98-101 hover rule: checked live), text
   `#CCCCCC` 12px/600, not uppercase; separator `::before` 1px `#CCCCCC33` from 4 to 4 inside the header, none on the
   first; chevron 16px, swapped (right / down), `margin 0 2px`, `translateY(1px)` when open; actions only when open and
   the pane is hovered or focused, 20×20 radius 4, 4 apart; mouse focus has no ring, keyboard ring offset -2
   (`paneview.css:25-84`, `paneHeaders.css:37-119`). Enter/Space toggle, Left/Right collapse/expand, Up/Down move;
-  open/close animates 0.15s ease-out.
+  open/close animates 0.15s on CSS `ease-out` (cubic-bezier(0, 0, .58, 1); `lib/easing.ts`, not Svelte's `cubicOut`).
 - Default width 300, minimum 170; dragging below it snaps the side bar closed; double-click resets to 300.
+- Checked in the background (`tools/parity/checks/sidebar_bg.py`, 2026-11-15): activity bar items, indicator and
+  icon colours (rest, hover, checked), pointers; side bar title, label and actions; section headers (box, separator,
+  chevron, title, actions, no hover tint); the sash (place, pointer, highlight colour and delay).
 
 ## Sash
 
 - 4px; highlight `::before` 4px, radius 2, `#007FD4` after 300ms, 0.1s ease-out, stops 4px above the bottom; grip of
   three 2px dots 5px apart `#CCCCCC66`, fading out over .15s on hover; cursor `e-resize` / `w-resize` at the limits
+  and `e-resize` while the side bar is snapped closed. Checked live (`tools/parity/checks/sidebar_keys_bg.py`): drag,
+  double-click back to 300, the snap point below 170, the pointer
   (`sash.css`, `sashHandles.css`, `floatingPanels.css:167-195`).
 
 ## Editor tabs (connected)

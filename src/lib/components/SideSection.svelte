@@ -4,12 +4,12 @@
    * contrib/modernUI/.../paneHeaders.css, padding.css, fontRamp.css). The header is the focusable element: Enter / Space
    * toggle, Left closes, Right opens, Up / Down move to the previous / next header (paneview.ts). Its buttons show only
    * while the section is open and the pointer is over it or something in it has focus. Opening and closing animate
-   * over 0.15 s (paneview.css:121-136).
+   * over 0.15 s on CSS ease-out (paneview.css:121-136; checked live).
    */
   import type { Snippet } from 'svelte';
-  import { cubicOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
+  import { easeOut } from '$lib/easing';
   import { rove } from '$lib/keys';
 
   let {
@@ -68,7 +68,7 @@
   {#if open && children}
     <div
       class="pane-body"
-      transition:slide={{ duration: prefersReducedMotion.current ? 0 : SLIDE_MS, easing: cubicOut }}
+      transition:slide={{ duration: prefersReducedMotion.current ? 0 : SLIDE_MS, easing: easeOut }}
     >
       {@render children()}
     </div>
@@ -96,9 +96,8 @@
     color: var(--fg);
     cursor: pointer;
   }
-  .pane-header:hover {
-    background: var(--list-hover);
-  }
+  /* No hover tint: paneHeaders.css:98-101 has one, but in the side bar its 82-87 rule (the side bar's colour, also
+     !important, more specific) wins, so VS Code's side bar headers never tint (checked live). */
   /* Mouse focus shows no ring; keyboard focus 2 px in (paneHeaders.css:108-119). */
   .pane-header:focus-visible {
     outline-offset: -2px;
