@@ -1,4 +1,8 @@
 <script lang="ts">
+  /*
+   * The window: puts the parts together and holds the app's state. The game's data comes from the core (commands.rs);
+   * every change goes to the core, which saves it and answers with the new view, so what shows is what is saved.
+   */
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
@@ -6,17 +10,38 @@
   import EditorTabs from '$lib/components/EditorTabs.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
+  import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
-  import { sampleInstance } from '$lib/sample';
+  import Welcome from '$lib/components/Welcome.svelte';
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
-  import type { Notice, Tab, View } from '$lib/types';
+  import type { Candidate, Game, GameView, Notice, PickItem, Tab, View } from '$lib/types';
 
-  let instance = $state(structuredClone(sampleInstance));
   let notices = $state<Notice[]>([]);
+  let games = $state<Game[]>([]);
+  /** The open game's mod list, or null while no game is set up. */
+  let current = $state<GameView | null>(null);
+  let loading = $state(true);
+
+  /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
+  async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
+    try {
+      return await invoke<T>(command, args);
+    } catch (e) {
+      notices = [...notices, { id: `error-${Date.now()}`, message: String(e), suggestion: '', error: true }];
+      return null;
+    }
+  }
+
+  async function refresh() {
+    games = (await call<Game[]>('games')) ?? [];
+    const name = current?.game.name ?? games[0]?.name;
+    current = name ? await call<GameView>('game_view', { game: name }) : null;
+    loading = false;
+  }
 
   // The window lost focus: the title bar and frame dim, as VS Code's do (app.css, :root.window-inactive).
   $effect(() => {
@@ -28,43 +53,156 @@
     };
   });
 
-  // Where Stroma.exe was put: notices from the core, once per start until dismissed.
+  // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   $effect(() => {
     invoke<Notice[]>('workspace_notices')
-      .then((found) => (notices = found))
+      .then((found) => (notices = [...notices, ...found]))
       .catch((e) => log.warn(`workspace notices: ${e}`));
+    refresh();
   });
+
+  // --- The mod list's edits (each answers with the saved view)
+  async function edit(command: string, args: Record<string, unknown>) {
+    if (!current) return;
+    const next = await call<GameView>(command, { game: current.game.name, ...args });
+    if (next) current = next;
+  }
+
+  // --- Quick input: adding a game, naming and deleting profiles
+  let quickOpen = $state(false);
+  let quickTitle = $state('');
+  let quickPlaceholder = $state('');
+  let quickItems = $state<PickItem[] | null>(null);
+  let quickValue = $state('');
+  let quickValidate = $state<((v: string) => string | null) | undefined>(undefined);
+  let quickPick = $state<((item: PickItem) => void) | undefined>(undefined);
+  let quickSubmit = $state<((value: string) => void) | undefined>(undefined);
+
+  function openQuick(o: {
+    title?: string;
+    placeholder: string;
+    items?: PickItem[];
+    value?: string;
+    validate?: (v: string) => string | null;
+    pick?: (item: PickItem) => void;
+    submit?: (value: string) => void;
+  }) {
+    quickTitle = o.title ?? '';
+    quickPlaceholder = o.placeholder;
+    quickItems = o.items ?? null;
+    quickValue = o.value ?? '';
+    quickValidate = o.validate;
+    quickPick = o.pick;
+    quickSubmit = o.submit;
+    quickOpen = true;
+  }
+
+  async function addGame() {
+    const found = await call<Candidate[]>('game_candidates');
+    if (!found) return;
+    openQuick({
+      placeholder: found.length ? 'Pick a game to add' : 'No installed Steam games found',
+      items: found.map((c) => ({
+        id: String(c.appId),
+        label: c.name,
+        description: c.managed ? 'Added' : c.supported ? 'Supported' : undefined,
+        disabled: c.managed,
+      })),
+      pick: async (item) => {
+        const game = await call<Game>('add_game', { appId: Number(item.id) });
+        if (!game) return;
+        games = (await call<Game[]>('games')) ?? games;
+        current = await call<GameView>('game_view', { game: game.name });
+      },
+    });
+  }
+
+  const BAD_NAME = /[<>:"/\\|?*]/;
+  function profileName(taken: string[], keep?: string) {
+    return (v: string) => {
+      const name = v.trim();
+      if (!name) return 'Give it a name.';
+      if (BAD_NAME.test(name)) return 'A name can\'t contain < > : " / \\ | ? or *.';
+      if (taken.some((t) => t.toLowerCase() === name.toLowerCase() && t !== keep)) return `"${name}" exists already.`;
+      return null;
+    };
+  }
+
+  function newProfile() {
+    if (!current) return;
+    const from = current.game.profile;
+    openQuick({
+      title: 'New Profile',
+      placeholder: `Name of the new profile (a copy of ${from})`,
+      validate: profileName(current.profiles.map((p) => p.name)),
+      submit: (name) => edit('create_profile', { name, copyOf: from }),
+    });
+  }
+
+  function renameProfile(old: string) {
+    if (!current) return;
+    openQuick({
+      title: `Rename ${old}`,
+      placeholder: 'New name',
+      value: old,
+      validate: profileName(
+        current.profiles.map((p) => p.name),
+        old,
+      ),
+      submit: (name) => name !== old && edit('rename_profile', { old, new: name }),
+    });
+  }
+
+  function deleteProfile(profile: string) {
+    openQuick({
+      title: `Delete the profile ${profile}? Its load order goes; the mods themselves stay.`,
+      placeholder: 'Delete or cancel',
+      items: [
+        { id: 'delete', label: `Delete ${profile}` },
+        { id: 'cancel', label: 'Cancel' },
+      ],
+      pick: (item) => item.id === 'delete' && edit('delete_profile', { profile }),
+    });
+  }
+
+  // --- Layout
   let view = $state<View>('mods');
   let sidebarVisible = $state(true);
   /** The side bar's width; VS Code's limits: at least 170 px, and the editor keeps room. */
   const SIDEBAR_DEFAULT = 260;
   let sidebarWidth = $state(SIDEBAR_DEFAULT);
   let windowWidth = $state(window.innerWidth);
-  let tabs = $state<Tab[]>([{ id: 'modlist', label: 'Mod List', icon: 'layers' }]);
+  const tabs = $derived<Tab[]>(
+    current
+      ? [{ id: 'modlist', label: 'Mod List', icon: 'layers' }]
+      : [{ id: 'welcome', label: 'Welcome', icon: 'home' }],
+  );
+  let tabsState = $state<Tab[]>([]);
   let activeTab = $state('modlist');
+  $effect(() => {
+    tabsState = tabs;
+    activeTab = tabs[0].id;
+  });
 
   // Back/forward through the tabs shown, like VS Code's editor history. Closed tabs are skipped.
-  let history = $state<string[]>(['modlist']);
+  let history = $state<string[]>([]);
   let historyPos = $state(0);
-
   $effect(() => {
     if (activeTab !== history[historyPos]) {
       history = [...history.slice(0, historyPos + 1), activeTab];
       historyPos = history.length - 1;
     }
   });
-
   function step(direction: -1 | 1) {
     for (let i = historyPos + direction; i >= 0 && i < history.length; i += direction) {
-      if (tabs.some((t) => t.id === history[i])) {
+      if (tabsState.some((t) => t.id === history[i])) {
         historyPos = i;
         activeTab = history[i];
         return;
       }
     }
   }
-
-  const isOpen = (id: string) => tabs.some((t) => t.id === id);
+  const isOpen = (id: string) => tabsState.some((t) => t.id === id);
   const canGoBack = $derived(history.slice(0, historyPos).some(isOpen));
   const canGoForward = $derived(history.slice(historyPos + 1).some(isOpen));
 
@@ -80,16 +218,26 @@
     }
   }
 
-  const conflicts = $derived(instance.mods.filter((m) => m.note?.kind === 'conflict').length);
-  const updates = $derived(instance.mods.filter((m) => m.note?.kind === 'update').length);
-  const enabled = $derived(instance.mods.filter((m) => !m.isSeparator && m.enabled).length);
-  const total = $derived(instance.mods.filter((m) => !m.isSeparator).length);
-  const tabLabel = $derived(tabs.find((t) => t.id === activeTab)?.label ?? '');
+  const mods = $derived(current?.entries.filter((e) => !e.isSeparator) ?? []);
+  const enabled = $derived(mods.filter((m) => m.enabled).length);
+  const gameLabel = $derived(
+    current ? `${current.game.name}${current.game.buildId ? ` (build ${current.game.buildId})` : ''}` : 'No game',
+  );
 </script>
 
 <svelte:window onkeydown={onKeydown} bind:innerWidth={windowWidth} />
 
 <Notifications bind:notices />
+<QuickInput
+  bind:open={quickOpen}
+  bind:value={quickValue}
+  title={quickTitle}
+  placeholder={quickPlaceholder}
+  items={quickItems}
+  validate={quickValidate}
+  onpick={quickPick}
+  onsubmit={quickSubmit}
+/>
 
 <div class="app">
   <TitleBar bind:sidebarVisible {canGoBack} {canGoForward} onback={() => step(-1)} onforward={() => step(1)} />
@@ -98,10 +246,15 @@
       <ActivityBar bind:active={view} bind:sidebarVisible />
       {#if sidebarVisible}
         <SideBar
-          profiles={instance.profiles}
-          categories={instance.categories}
-          bind:activeProfile={instance.activeProfile}
+          profiles={current?.profiles ?? []}
+          activeProfile={current?.game.profile ?? ''}
           width={sidebarWidth}
+          onswitch={(profile) => edit('switch_profile', { profile })}
+          onnewprofile={newProfile}
+          onrenameprofile={renameProfile}
+          ondeleteprofile={deleteProfile}
+          onaddgame={addGame}
+          onrefresh={refresh}
         />
       {/if}
     </div>
@@ -117,33 +270,41 @@
       <div class="gap"></div>
     {/if}
     <main class="card editor">
-      <EditorTabs bind:tabs bind:active={activeTab}>
+      <EditorTabs bind:tabs={tabsState} bind:active={activeTab}>
         {#snippet actions()}
-          <!-- VS Code puts Run here; launching comes with the game support (milestone 2). -->
-          <button
-            aria-label="Launch {instance.gameName}"
-            use:hover={{ text: `Launch ${instance.gameName}` }}
-            onclick={() => log.info(`launch requested: ${instance.gameName} (not wired yet)`)}
-          >
-            <span class="codicon codicon-play"></span>
-          </button>
+          {#if current}
+            <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
+            <button
+              aria-label="Launch {current.game.name}"
+              use:hover={{ text: `Launch ${current.game.name}` }}
+              onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
+            >
+              <span class="codicon codicon-play"></span>
+            </button>
+          {/if}
         {/snippet}
       </EditorTabs>
-      {#if activeTab === 'modlist'}
+      {#if current && activeTab === 'modlist'}
         <Breadcrumbs
-          items={[{ label: instance.gameName }, { label: instance.activeProfile }, { label: tabLabel, icon: 'layers' }]}
+          items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}
         />
-        <ModList bind:mods={instance.mods} />
+        <ModList
+          entries={current.entries}
+          ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
+          onmove={(from, to) => edit('move_entry', { from, to })}
+        />
+      {:else if !current && !loading}
+        <Welcome onaddgame={addGame} />
       {/if}
     </main>
   </div>
   <StatusBar
-    profile={instance.activeProfile}
-    game="{instance.gameName} {instance.gameVersion}"
+    profile={current?.game.profile ?? '—'}
+    game={gameLabel}
     {enabled}
-    {total}
-    {conflicts}
-    {updates}
+    total={mods.length}
+    conflicts={0}
+    updates={0}
   />
 </div>
 

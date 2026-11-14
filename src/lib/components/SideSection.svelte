@@ -1,14 +1,28 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { title, open = $bindable(true), children }: { title: string; open?: boolean; children?: Snippet } = $props();
+  let {
+    title,
+    open = $bindable(true),
+    children,
+    actions,
+  }: {
+    title: string;
+    open?: boolean;
+    children?: Snippet;
+    /** Buttons at the header's right end, shown on hover or focus (VS Code's pane header actions). */
+    actions?: Snippet;
+  } = $props();
 </script>
 
 <section class:open>
-  <button class="head" aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="chevron codicon codicon-chevron-right"></span>
-    <span class="title">{title}</span>
-  </button>
+  <div class="header">
+    <button class="head" aria-expanded={open} onclick={() => (open = !open)}>
+      <span class="chevron codicon codicon-chevron-right"></span>
+      <span class="title">{title}</span>
+    </button>
+    {#if actions}<div class="actions">{@render actions()}</div>{/if}
+  </div>
   {#if open && children}
     <div class="body">{@render children()}</div>
   {/if}
@@ -31,7 +45,12 @@
     height: 1px;
     background: var(--border-section);
   }
+  .header {
+    display: flex;
+    align-items: center;
+  }
   .head {
+    flex: 1;
     height: 22px;
     display: flex;
     align-items: center;
@@ -55,6 +74,27 @@
   .chevron {
     will-change: transform;
     color: var(--fg-side-title);
+  }
+  .actions {
+    display: flex;
+    gap: 2px;
+    padding-right: 8px;
+    visibility: hidden;
+  }
+  section:hover .actions,
+  section:focus-within .actions {
+    visibility: visible;
+  }
+  .actions :global(button) {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 5px;
+    color: #c5c5c5;
+  }
+  .actions :global(button:hover) {
+    background: var(--bg-toolbar-hover);
   }
   .body {
     display: flex;

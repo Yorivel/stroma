@@ -3,8 +3,8 @@
    * VS Code's notification toasts, bottom right above the status bar. Values from VS Code's source
    * (notificationsToasts.css and Modern UI's notificationsDialogs.css: slide up from one toast-height below while fading in, 300 ms ease-out, none with reduced
    * motion; 8 px corners; toolbar only on hover or focus) and measured from a real VS Code toast (background, padding,
-   * 22 px lines, 26 px buttons). For now they carry the workspace's placement notices (core: workspace/placement.rs);
-   * "Don't Show Again" is remembered in Settings.toml.
+   * 22 px lines, 26 px buttons). They carry the workspace's placement notices (core: workspace/placement.rs), whose
+   * "Don't Show Again" is remembered in Settings.toml, and errors from core commands.
    */
   import { invoke } from '@tauri-apps/api/core';
   import { cubicOut } from 'svelte/easing';
@@ -44,15 +44,17 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="toast" role="status" onkeydown={(e) => e.key === 'Escape' && close(n.id)} transition:slide>
       <div class="main">
-        <span class="icon codicon codicon-warning"></span>
-        <p class="message">{n.message} {n.suggestion}</p>
+        <span class="icon codicon {n.error ? 'codicon-error' : 'codicon-warning'}"></span>
+        <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
         <div class="toolbar">
           <button aria-label="Close" onclick={() => close(n.id)}><span class="codicon codicon-close"></span></button>
         </div>
       </div>
       <div class="details">
         <span class="source">Source: Stroma</span>
-        <button class="secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+        {#if !n.error}
+          <button class="secondary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+        {/if}
         <button class="primary" onclick={() => close(n.id)}>OK</button>
       </div>
     </div>
@@ -91,6 +93,9 @@
     width: 16px;
     margin-top: 3px;
     color: var(--warn);
+  }
+  .icon.codicon-error {
+    color: var(--error-icon); /* VS Code's notificationsErrorIcon.foreground (editorError.foreground) */
   }
   .message {
     flex: 1;

@@ -37,7 +37,14 @@ All notable changes to Stroma are recorded here. The format follows
 - A game's setup in the core: mods with `Mod.toml`, profiles with `Load order.toml` (separators, enabled mods),
   create / copy / rename / delete profiles, new mod folders join the load order switched off, missing ones are
   reported, files are saved safely. Every file Stroma writes is commented for editing by hand.
-- - Mod list: groups from separators (fold open and closed), enable checkboxes, selection, filter box and priority
-  numbers. Shows sample data for now.
+- Games found through Steam (its library folders and app manifests, read by Stroma's own parser). "Add a Game…"
+  (VS Code's quick pick) lists the installed games, Crimson Desert marked as supported; adding one creates its
+  folder in `Stroma\Library\` and keeps where it is installed in `Stroma\System\This PC\`. With no game yet, a
+  VS Code-style welcome page shows instead of the mod list.
+- Mod list on the game's real data: groups from separators (fold open and closed), enable checkboxes, priority
+  numbers, drag to reorder (a landing line and a label that follow the pointer, Escape cancels), and a "folder
+  missing" note. Every change is saved at once to the profile's `Load order.toml`.
+- Profiles in the side bar: switch, new (a copy of the current one, named in VS Code's input box), rename and delete
+  (buttons on hover; the last profile can't be deleted). Errors from the core show as error notifications.
 - Logging: one log for the core and the interface, in the console and in a rotating `stroma.log` in the app's log
   folder.

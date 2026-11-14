@@ -1,46 +1,79 @@
 <script lang="ts">
   import { hover } from '$lib/hover';
-  import type { Category, Profile } from '$lib/types';
+  import type { Profile } from '$lib/types';
   import SideSection from './SideSection.svelte';
 
   let {
     profiles,
-    categories,
-    activeProfile = $bindable(),
+    activeProfile,
     width,
-  }: { profiles: Profile[]; categories: Category[]; activeProfile: string; width: number } = $props();
+    onswitch,
+    onnewprofile,
+    onrenameprofile,
+    ondeleteprofile,
+    onaddgame,
+    onrefresh,
+  }: {
+    profiles: Profile[];
+    activeProfile: string;
+    width: number;
+    onswitch: (profile: string) => void;
+    onnewprofile: () => void;
+    onrenameprofile: (profile: string) => void;
+    ondeleteprofile: (profile: string) => void;
+    onaddgame: () => void;
+    onrefresh: () => void;
+  } = $props();
 </script>
 
 <aside class="sidebar" aria-label="Mods" style:width="{width}px">
   <div class="title">
     <span>Mods</span>
     <div class="actions">
-      <button aria-label="Install from archive" use:hover={{ text: 'Install from Archive...' }}>
+      <button aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
         <span class="codicon codicon-add"></span>
       </button>
-      <button aria-label="Refresh" use:hover={{ text: 'Refresh' }}><span class="codicon codicon-refresh"></span></button
-      >
-      <button aria-label="More actions" use:hover={{ text: 'More Actions...' }}
-        ><span class="codicon codicon-ellipsis"></span></button
-      >
+      <button aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
+        <span class="codicon codicon-refresh"></span>
+      </button>
     </div>
   </div>
 
   <SideSection title="Profiles">
-    {#each profiles as p}
-      <button class="row" class:selected={p.name === activeProfile} onclick={() => (activeProfile = p.name)}>
-        <span class="name">{p.name}</span>
+    {#snippet actions()}
+      <button
+        aria-label="New profile"
+        use:hover={{ text: 'New Profile (a copy of the current one)' }}
+        onclick={onnewprofile}
+      >
+        <span class="codicon codicon-add"></span>
+      </button>
+    {/snippet}
+    {#each profiles as p (p.name)}
+      <!-- A row with inline buttons on hover, as VS Code's trees have. -->
+      <div class="row" class:selected={p.name === activeProfile}>
+        <button class="pick" onclick={() => onswitch(p.name)}>
+          <span class="name">{p.name}</span>
+        </button>
+        <span class="inline">
+          <button
+            aria-label="Rename {p.name}"
+            use:hover={{ text: 'Rename...' }}
+            onclick={() => onrenameprofile(p.name)}
+          >
+            <span class="codicon codicon-edit"></span>
+          </button>
+          <button
+            aria-label="Delete {p.name}"
+            use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+            disabled={profiles.length <= 1}
+            onclick={() => ondeleteprofile(p.name)}
+          >
+            <span class="codicon codicon-trash"></span>
+          </button>
+        </span>
         <span class="count">{p.enabledCount}</span>
-      </button>
-    {/each}
-  </SideSection>
-
-  <SideSection title="Categories">
-    {#each categories as c}
-      <button class="row">
-        <span class="name">{c.name}</span>
-        <span class="count">{c.count}</span>
-      </button>
+      </div>
     {/each}
   </SideSection>
 
@@ -104,9 +137,41 @@
   .row.selected {
     background: var(--bg-selected-inactive);
   }
-  .name {
+  .pick {
     flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
     text-align: left;
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Inline buttons: shown while the row is hovered or has focus. */
+  .inline {
+    display: none;
+    gap: 2px;
+    margin-right: 4px;
+  }
+  .row:hover .inline,
+  .row:focus-within .inline {
+    display: flex;
+  }
+  .inline button {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 5px;
+  }
+  .inline button:hover:enabled {
+    background: var(--bg-toolbar-hover);
+  }
+  .inline button:disabled {
+    opacity: 0.4;
   }
   .count {
     color: var(--fg-muted);

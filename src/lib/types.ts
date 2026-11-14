@@ -1,37 +1,52 @@
-/** One row of a profile's mod list: a mod or a separator (MO2's `<name>_separator` mods). */
-export interface ModEntry {
+// The shapes the core sends (src-tauri/src/commands.rs and games/mod.rs, camelCase), and the interface's own types.
+
+/** A managed game (core: games::Game). */
+export interface Game {
+  /** Its folder in Stroma\Library, also its display name. */
   name: string;
-  /** Shown name: a separator's name without the `_separator` suffix. */
-  label: string;
-  isSeparator: boolean;
-  enabled: boolean;
-  /** 1 = lowest priority (loaded first); separators don't take a number. */
-  priority: number | null;
-  version: string;
-  category: string;
-  /** A short status shown at the row's end, e.g. "merged". */
-  note: Note | null;
+  store: string;
+  appId: number;
+  /** The active profile. */
+  profile: string;
+  /** Where it is installed on this PC (null when not found). */
+  install: string | null;
+  buildId: string | null;
+  /** Stroma has a definition for it. */
+  supported: boolean;
 }
 
-export type Note = { kind: 'merged' } | { kind: 'conflict'; files: number } | { kind: 'update'; version: string };
+/** An installed game that could be added (core: games::Candidate). */
+export interface Candidate {
+  name: string;
+  appId: number;
+  supported: boolean;
+  managed: boolean;
+}
 
+/** A profile, with how many mods it has on (core: commands::ProfileView). */
 export interface Profile {
   name: string;
   enabledCount: number;
 }
 
-export interface Category {
+/** One line of a profile's load order (core: commands::EntryView). */
+export interface Entry {
+  /** The mod's folder name, or the separator's label. */
   name: string;
-  count: number;
+  isSeparator: boolean;
+  enabled: boolean;
+  /** 1 = loaded first; separators have none. */
+  priority: number | null;
+  version: string | null;
+  /** The mod's folder is gone. */
+  missing: boolean;
 }
 
-export interface Instance {
-  gameName: string;
-  gameVersion: string;
+/** Everything the mod list shows for a game (core: commands::GameView). */
+export interface GameView {
+  game: Game;
   profiles: Profile[];
-  activeProfile: string;
-  mods: ModEntry[];
-  categories: Category[];
+  entries: Entry[];
 }
 
 /** The activity bar's views. */
@@ -60,4 +75,16 @@ export interface Notice {
   id: string;
   message: string;
   suggestion: string;
+  /** An error from a command: shown with an error icon and no "Don't Show Again". */
+  error?: boolean;
+}
+
+/** A choice in the quick pick. */
+export interface PickItem {
+  id: string;
+  label: string;
+  /** Dimmer text after the label. */
+  description?: string;
+  /** Shown but not choosable. */
+  disabled?: boolean;
 }

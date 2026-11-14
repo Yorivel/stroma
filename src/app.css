@@ -33,6 +33,10 @@
   --fg-section: #9a9a9a; /* side bar section headers */
   --fg-breadcrumb: #a9a9a9;
   --fg-placeholder: #9d9d9d;
+  --fg-match: #2aaaff; /* matched letters in lists (VS Code's list.highlightForeground) */
+  --fg-link: #3794ff; /* (textLink.foreground) */
+  --fg-link-hover: #3794ff;
+  --bg-drop-line: #007fd4; /* where a dragged row will land */
   --fg-tab-inactive: #969696;
   --fg-activity: #858585;
   --fg-activity-active: #cccccc;
@@ -58,6 +62,7 @@
   --bg-toggle-on: rgba(0, 127, 212, 0.4);
   --border-toggle-on: #007acc;
   --error-fg: #f48771; /* "No results" */
+  --error-icon: #f14c4c; /* an error toast's icon */
   --error-border: #be1100; /* a broken regular expression */
   /* Find matches in lists, VS Code's editor colours */
   --bg-match: rgba(234, 92, 0, 0.33);
