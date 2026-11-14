@@ -21,3 +21,5 @@ vite.config.ts.timestamp-*
 *.rar
 /instances/
 /scratch/
+/tools/parity/out/
+__pycache__/
