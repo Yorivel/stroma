@@ -1,0 +1,5 @@
+# The Rust version for the core, the same here and in CI (.github/workflows/ci.yml), so a new release's lints can't
+# fail CI unnoticed: raise it on purpose, fix what its clippy finds, and commit both together.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

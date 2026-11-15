@@ -257,9 +257,9 @@ mod tests {
 
     #[test]
     fn good_places_are_fine() {
-        assert!(found(r"D:\Games\Stroma").is_empty());
-        assert!(found(r"F:\SteamLibrary\Stroma").is_empty());
-        assert!(found(r"C:\Users\me\Games\Stroma").is_empty());
+        assert_eq!(found(r"D:\Games\Stroma"), Vec::<Placement>::new());
+        assert_eq!(found(r"F:\SteamLibrary\Stroma"), Vec::<Placement>::new());
+        assert_eq!(found(r"C:\Users\me\Games\Stroma"), Vec::<Placement>::new());
     }
 
     #[test]
@@ -281,8 +281,8 @@ mod tests {
 
     #[test]
     fn a_folder_merely_named_like_a_known_one_is_fine() {
-        assert!(found(r"D:\Downloads2\Stroma").is_empty());
-        assert!(found(r"D:\Games\Desktop Mods\Stroma").is_empty());
+        assert_eq!(found(r"D:\Downloads2\Stroma"), Vec::<Placement>::new());
+        assert_eq!(found(r"D:\Games\Desktop Mods\Stroma"), Vec::<Placement>::new());
         assert!(found(r"D:\SteamLibrary\steamapps\common").is_empty(), "the games' folder itself isn't a game");
     }
 

@@ -358,7 +358,7 @@ mod tests {
         fs::write(src.join("A").join("deep").join("f.txt"), "x").unwrap();
         fs::write(src.join("file.txt"), "y").unwrap();
         assert_eq!(subfolders(&src).unwrap(), ["A", "b"]);
-        assert!(subfolders(&dir.path().join("none")).unwrap().is_empty());
+        assert_eq!(subfolders(&dir.path().join("none")).unwrap(), Vec::<String>::new());
         copy_dir(&src, &dir.path().join("dst")).unwrap();
         assert_eq!(fs::read_to_string(dir.path().join("dst").join("A").join("deep").join("f.txt")).unwrap(), "x");
         assert_eq!(fs::read_to_string(dir.path().join("dst").join("file.txt")).unwrap(), "y");

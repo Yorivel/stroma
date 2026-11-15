@@ -53,7 +53,7 @@ pub fn library_folders(steam: &Path) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     match std::fs::read_to_string(&list).ok().as_deref().and_then(vdf::parse) {
         Some(root) => {
-            for (_, library) in root.get("libraryfolders").map(vdf::Value::pairs).unwrap_or_default() {
+            for (_, library) in root.get("libraryfolders").map_or_default(vdf::Value::pairs) {
                 if let Some(path) = library.str("path") {
                     folders.push(PathBuf::from(path));
                 }

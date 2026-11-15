@@ -33,7 +33,7 @@ pub struct AppState {
 impl AppState {
     /// The state for this run's workspace (its settings read now).
     pub fn new(workspace: Result<Workspace>) -> Self {
-        let settings = workspace.as_ref().map(|ws| Settings::read_or_default(&ws.settings_file())).unwrap_or_default();
+        let settings = workspace.as_ref().map_or_default(|ws| Settings::read_or_default(&ws.settings_file()));
         Self {
             workspace: workspace.map_err(|e| e.to_string()),
             settings: Mutex::new(settings),

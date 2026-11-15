@@ -11,7 +11,8 @@ npm test         # unit tests: the interface's (vitest, src/**/*.test.ts) and th
 ```
 
 All three must pass; CI runs the same on every push (`.github/workflows/ci.yml`: `lint:ui` / `test:ui` on Linux,
-`lint:core` / `test:core` on Windows; pushes that only touch docs or `tools/parity` skip it). Pure logic in the interface (lib/\*.ts) gets tests next to it; a test file that needs a DOM asks
+`lint:core` / `test:core` on Windows; pushes that only touch docs or `tools/parity` skip it). The Rust version is pinned in
+`rust-toolchain.toml` for both; raising it is its own commit, with whatever its clippy finds fixed. Pure logic in the interface (lib/\*.ts) gets tests next to it; a test file that needs a DOM asks
 for one at its top (`// @vitest-environment happy-dom`).
 
 ## Commits and the changelog
