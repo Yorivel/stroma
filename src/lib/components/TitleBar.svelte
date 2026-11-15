@@ -14,7 +14,7 @@
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
-  import type { MenuBarMenu, MenuEntry } from '$lib/types';
+  import type { MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
   import Logo from './Logo.svelte';
   import Menu from './Menu.svelte';
   import MenuBar from './MenuBar.svelte';
@@ -28,6 +28,8 @@
     onback,
     onforward,
     onsearch,
+    update,
+    onupdate,
   }: {
     sidebarVisible?: boolean;
     canGoBack: boolean;
@@ -39,7 +41,16 @@
     onforward: () => void;
     /** The command center was clicked (VS Code opens Quick Open). */
     onsearch: () => void;
+    /** Where an update stands: the update button shows unless there is none. */
+    update: UpdateState;
+    /** The update button was clicked (download, or restart into the update). */
+    onupdate: () => void;
   } = $props();
+
+  // The update button's label per state (updateTitleBarEntry.ts onStateChange).
+  const updateLabel = $derived(
+    update.state === 'downloading' ? 'Downloading...' : update.state === 'restarting' ? 'Restarting...' : 'Update',
+  );
 
   /** A right-click menu of the title bar, where it was opened, or null. */
   let context = $state<{ x: number; y: number; entries: MenuEntry[] } | null>(null);
@@ -125,6 +136,22 @@
   </div>
 
   <div class="right">
+    {#if update.state !== 'none'}
+      <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
+      <div class="update">
+        <button
+          class="update-indicator"
+          class:prominent={update.state === 'available' || update.state === 'ready'}
+          class:progress-percent={update.state === 'downloading'}
+          class:progress-indefinite={update.state === 'restarting'}
+          style:--update-progress={update.state === 'downloading' ? `${update.progress}%` : undefined}
+          aria-label={updateLabel}
+          onclick={onupdate}
+        >
+          <span class="indicator-label">{updateLabel}</span>
+        </button>
+      </div>
+    {/if}
     <div class="layout" class:hidden={!showLayout}>
       <button
         class="icon-button action"
@@ -200,6 +227,7 @@
   /* The window lost focus: the contents dim, the window buttons don't (they take the colour only). */
   .left,
   .center,
+  .update,
   .layout {
     opacity: var(--title-dim);
   }
@@ -294,5 +322,76 @@
   }
   .controls .close:active {
     background: var(--close-pressed);
+  }
+  /* The update button (contrib/update/browser/media/updateTitleBarEntry.css, titlebarpart.css:415-418, Modern UI
+     roundedCorners.css:80): 22 px, 8 px in, small text; a primary button when there is something to do, plain with a
+     1 px progress line under its label while it works (a filling one with a percentage, a moving one without). */
+  .update {
+    margin-right: 4px;
+  }
+  .update-indicator {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-s);
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 22px;
+  }
+  .update-indicator:hover {
+    background: var(--toolbar-hover);
+  }
+  .update-indicator.prominent {
+    background: var(--button-bg);
+    border-color: var(--button-bg);
+    color: var(--button-fg);
+  }
+  .update-indicator.prominent:hover {
+    background: var(--button-hover);
+    border-color: var(--button-hover);
+  }
+  .indicator-label {
+    position: relative;
+  }
+  .progress-percent .indicator-label::after,
+  .progress-indefinite .indicator-label::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 1px;
+    width: 100%;
+    height: 1px;
+    border-radius: 1px;
+  }
+  .progress-percent .indicator-label::after {
+    background: linear-gradient(
+      90deg,
+      var(--progress) var(--update-progress, 0%),
+      color-mix(in srgb, var(--progress) 25%, transparent) var(--update-progress, 0%)
+    );
+    transition: background 0.3s ease;
+  }
+  .progress-indefinite .indicator-label::after {
+    background: linear-gradient(90deg, transparent 0%, var(--progress) 80%, transparent 100%);
+    background-size: 200% 100%;
+    animation: update-indicator-shimmer 1.5s ease-in-out infinite;
+  }
+  @keyframes update-indicator-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-indefinite .indicator-label::after {
+      animation: none;
+    }
+    .progress-percent .indicator-label::after {
+      transition: none;
+    }
   }
 </style>

@@ -7,6 +7,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- The title bar has VS Code's update button (before the layout buttons): "Update" as a blue button when an update is
+  there or ready, "Downloading..." with a progress line, "Restarting...". Nothing checks for updates yet (#27); the
+  developer command "Developer: Simulate Update" walks it through its states.
 - The interface is rebuilt from VS Code 1.146's own source (with its defaults: Modern UI on), part by part, and checked
   against captures of the running VS Code: colours and sizes from its theme and CSS instead of measured values, its
   DOM structure and behaviour. `docs/VSCODE-PARITY.md` lists every value with its source.

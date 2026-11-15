@@ -81,6 +81,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Pressed toolbar button: `toolbar.activeBackground` = the hover colour lightened by 10%, same alpha
   (`rgba(99,102,104,.314)`, 72 over `#3C3C3C`). Alt alone: access letters underlined, the first title focused (ring).
 
+## Update button (title bar)
+
+- Its own toolbar before the layout buttons, 4px from them (`titlebarpart.css:415-418`); 22px high, padding `0 8px`,
+  12px, radius 4, 1px border; "Update" (available / downloaded / ready) as a primary button `#0E639C` (hover `#1177BB`),
+  "Downloading..." / "Installing..." with a 1px line 1px under the label, `#0E70C0` up to the percentage and at 25 %
+  after it, "Checking..." / "Restarting..." with a moving line (1.5s); clicking downloads, installs or restarts by state
+  (`contrib/update/browser/updateTitleBarEntry.*`).
+- Checked against VS Code's own markup in the sandbox's update toolbar (its CSS, live): boxes 56.8 × 22 ("Update") and
+  96.6 × 22 ("Downloading..."), colours, border, progress line, the gap. VS Code can't be given a real update without
+  editing its install's `product.json`, which the user's VS Code shares.
+
 ## Menus
 
 - `base/browser/ui/menu/menu.ts` (getMenuWidgetCSS), checked against VS Code's File menu: frosted glass over

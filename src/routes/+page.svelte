@@ -25,7 +25,17 @@
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
-  import type { Candidate, Game, GameView, MenuBarMenu, Notice, QuickRequest, Severity, Tab } from '$lib/types';
+  import type {
+    Candidate,
+    Game,
+    GameView,
+    MenuBarMenu,
+    Notice,
+    QuickRequest,
+    Severity,
+    Tab,
+    UpdateState,
+  } from '$lib/types';
 
   // --- Notifications
   let notices = $state<Notice[]>([]);
@@ -34,6 +44,30 @@
   /** Shows a notification of the interface's own. */
   function notify(severity: Severity, message: string, suggestion = '') {
     notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity }];
+  }
+
+  // --- Updates (VS Code's title bar update button; the real checks come with distribution, #27)
+  let update = $state<UpdateState>({ state: 'none' });
+
+  /** The update button: download what is available, or restart into what is ready. Only the dev-only simulation
+   *  ("Developer: Simulate Update") drives it so far: it downloads over three seconds and installs nothing. */
+  function onupdate() {
+    if (update.state === 'available') {
+      update = { state: 'downloading', progress: 0 };
+      const timer = window.setInterval(() => {
+        if (update.state !== 'downloading') clearInterval(timer);
+        else if (update.progress >= 100) {
+          clearInterval(timer);
+          update = { state: 'ready' };
+        } else update = { state: 'downloading', progress: update.progress + 5 };
+      }, 150);
+    } else if (update.state === 'ready') {
+      update = { state: 'restarting' };
+      window.setTimeout(() => {
+        update = { state: 'none' };
+        notify('info', 'Simulated update finished: nothing was installed.');
+      }, 2000);
+    }
   }
 
   // --- The core's data
@@ -294,6 +328,13 @@
         notify('error', 'Parity error message.');
       },
     },
+    {
+      // (shows the title bar's update button without a real update, through the states VS Code's goes through)
+      id: 'developer-simulate-update',
+      label: 'Developer: Simulate Update',
+      enabled: () => import.meta.env.DEV,
+      run: () => (update = { state: 'available' }),
+    },
   ];
   const commandById = new Map(commands.map((c) => [c.id, c]));
 
@@ -339,6 +380,8 @@
     onforward={() => step(1)}
     onsearch={openPalette}
     {menus}
+    {update}
+    {onupdate}
   />
   <div class="body">
     <ActivityBar bind:sidebarVisible />

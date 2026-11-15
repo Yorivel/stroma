@@ -66,6 +66,15 @@ export interface GameView {
 export type Severity = 'info' | 'warning' | 'error';
 
 /** A notification: a notice from the core (workspace/placement.rs) or one of the interface's own. */
+/** Where an update of Stroma stands, as VS Code's update states (platform/update/common/update.ts), shown by the title
+ *  bar's update button: none, one to download, downloading (with its percentage), ready to restart, restarting. */
+export type UpdateState =
+  | { state: 'none' }
+  | { state: 'available' }
+  | { state: 'downloading'; progress: number }
+  | { state: 'ready' }
+  | { state: 'restarting' };
+
 export interface Notice {
   /** Stable id: the core's notices are remembered by it in Settings.toml when dismissed ("Don't Show Again"). */
   id: string;
