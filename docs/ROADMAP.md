@@ -36,6 +36,9 @@ check they still hold with what we know now; change them here when they don't.
 - **Portable:** a workspace copied to another PC is the same setup. Nothing stores a full path; games are recorded by
   store and app id (Crimson Desert: Steam 3321460) and found again through the store on a new PC, which fills in
   `System\This PC\`.
+- **UI state (#20):** what happens inside the app (side bar width and visibility, open sections and tabs, the palette's
+  place, find history) is remembered in `System\State.toml` and travels with the workspace; the window's size, place
+  and maximised state depend on the PC's screens, so they stay in `System\This PC\Window.toml`.
 - **Downloads folder:** each game's `Downloads\` by default; the user may pick another folder (downloads are
   temporary, so a fast or spare drive suits them). A chosen folder is machine-specific, so it is stored in
   `System\This PC\`; a workspace copied to another PC falls back to the game's own `Downloads\`.
