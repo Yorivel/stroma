@@ -53,13 +53,15 @@ BUDGET = {
 #  page; a virtual list, as VS Code's, takes that to none: issue #31.)
 
 
-def set_up_workspace():
-    """The release build's workspace: the dev workspace's game, with a 600-entry "Perf" profile in use."""
-    if not (WORKSPACE / 'Library').exists():
-        shutil.copytree(DEV_WORKSPACE / 'Library', WORKSPACE / 'Library')
-        (WORKSPACE / 'System' / 'This PC').mkdir(parents=True, exist_ok=True)
-        shutil.copy2(DEV_WORKSPACE / 'System' / 'This PC' / 'Games.toml', WORKSPACE / 'System' / 'This PC' / 'Games.toml')
-    game = next((WORKSPACE / 'Library').iterdir())
+def set_up_workspace(workspace=WORKSPACE, use=True):
+    """A workspace with the dev workspace's game and a 600-entry "Perf" profile (in use when `use`): the release
+    build's by default. `python tools/perf/measure.py --dev-profile` adds the profile to the dev workspace, to look at
+    600 mods in the running dev build, without switching to it."""
+    if not (workspace / 'Library').exists():
+        shutil.copytree(DEV_WORKSPACE / 'Library', workspace / 'Library')
+        (workspace / 'System' / 'This PC').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(DEV_WORKSPACE / 'System' / 'This PC' / 'Games.toml', workspace / 'System' / 'This PC' / 'Games.toml')
+    game = next(g for g in (workspace / 'Library').iterdir() if 'Crimson' in g.name)
     mods = game / 'Mods'
     lines = ['# Performance profile (tools/perf/measure.py): 600 entries.', '']
     for group in range(30):
@@ -70,6 +72,8 @@ def set_up_workspace():
             lines += ['[[entry]]', f'mod = "{name}"', f'enabled = {"true" if i % 3 else "false"}', '']
     (game / 'Profiles' / 'Perf').mkdir(parents=True, exist_ok=True)
     (game / 'Profiles' / 'Perf' / 'Load order.toml').write_text('\n'.join(lines), encoding='utf-8')
+    if not use:
+        return
     toml = game / 'Game.toml'
     text = toml.read_text(encoding='utf-8')
     toml.write_text('\n'.join('profile = "Perf"' if l.startswith('profile =') else l for l in text.splitlines()) + '\n',
@@ -253,4 +257,8 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if '--dev-profile' in sys.argv:
+        set_up_workspace(DEV_WORKSPACE, use=False)
+        print('"Perf" profile added to the dev workspace')
+    else:
+        main()
