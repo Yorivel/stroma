@@ -59,6 +59,10 @@ check they still hold with what we know now; change them here when they don't.
 - **Own code only:** nothing from other mod managers. Crimson Desert's table layouts (DMM format 3) are re-derived
   from the game ourselves, not taken from CDUMM. Our MO2 for Crimson Desert work (loader, merge rules, patches) is
   ours and is the starting point.
+- **Nexus Mods: sign-in only, never an API key.** Stroma connects to Nexus Mods only through Nexus's own sign-in in the
+  browser (OAuth, with the client id Nexus issues when it registers the app), as Nexus asks of public apps. It never
+  asks for, accepts or stores a personal API key, and the settings tell users not to put one anywhere in Stroma.
+  Until Nexus has registered Stroma, there is no Nexus integration (#32).
 - **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
   any license).
 
