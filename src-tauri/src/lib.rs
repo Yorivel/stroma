@@ -60,6 +60,12 @@ pub fn run() {
             commands::save_ui_state,
         ])
         .setup(|app| {
+            // The window first: it shows at once, where it was left; the rest of start-up comes after.
+            let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
+            match desktop::open_main_window(app.handle(), window_file) {
+                Ok(window) => desktop::make_app_like(&window),
+                Err(e) => log::error!("no main window: {e}"),
+            }
             logging::log_startup(app);
             match &workspace {
                 Ok(ws) => match files::subfolders(&ws.library()) {
@@ -68,23 +74,7 @@ pub fn run() {
                 },
                 Err(e) => log::error!("no workspace: {e}"),
             }
-            let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
             app.manage(commands::AppState::new(workspace));
-            match app.get_webview_window("main") {
-                Some(window) => {
-                    desktop::make_app_like(&window);
-                    match window_file {
-                        Some(file) => desktop::restore_window(&window, file),
-                        // (no workspace: nowhere to remember it; just show it)
-                        None => {
-                            if let Err(e) = window.show() {
-                                log::error!("window not shown: {e}");
-                            }
-                        }
-                    }
-                }
-                None => log::warn!("no main window at start-up"),
-            }
             Ok(())
         })
         .run(tauri::generate_context!())

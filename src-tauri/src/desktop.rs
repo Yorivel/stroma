@@ -9,7 +9,7 @@
 //! (Windows handles that key for every window); a right-click on the title bar shows Stroma's own menu, as VS Code's
 //! does.
 //!
-//! [`restore_window`] opens the window as it was left and remembers it (`workspace::ui_state`, as VS Code's
+//! [`open_main_window`] opens the window as it was left and remembers it (`workspace::ui_state`, as VS Code's
 //! `windowsStateHandler.ts`).
 //!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).
@@ -22,7 +22,7 @@
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Runtime, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::files::Document;
 use crate::workspace::ui_state::{fit_window, WindowState, WorkArea};
@@ -48,44 +48,60 @@ pub fn make_app_like<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window;
 }
 
-/// Puts the window where it was left (`file`: Window.toml, checked against today's screens by [`fit_window`]; a size
-/// and place no screen shows any more mean the default: centred at the configured size) and shows it; the window
-/// starts hidden (tauri.conf.json) so it never flashes at the default place first. Then remembers its size and place
-/// whenever it loses focus or closes, as VS Code does (a crash or a power cut loses nothing).
-pub fn restore_window<R: Runtime>(window: &WebviewWindow<R>, file: PathBuf) {
-    let screens: Vec<WorkArea> = window
-        .available_monitors()
-        .unwrap_or_default()
+/// Opens the main window (tauri.conf.json's "main", which Tauri leaves to us: `"create": false`) where it was left:
+/// `file` (Window.toml), checked against today's screens by [`fit_window`]; with none, or one no screen shows any
+/// more, at the configured size in the middle of the screen. It is built at that place and visible from the start,
+/// so it shows at once and never flashes at the default place first. Then it remembers its size and place whenever it
+/// loses focus or closes, as VS Code does (a crash or a power cut loses nothing).
+pub fn open_main_window<R: Runtime>(app: &AppHandle<R>, file: Option<PathBuf>) -> tauri::Result<WebviewWindow<R>> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().unwrap_or_default();
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(true);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let screens: Vec<WorkArea> = monitors
         .iter()
         .map(|m| {
             let area = m.work_area();
             WorkArea { x: area.position.x, y: area.position.y, width: area.size.width, height: area.size.height }
         })
         .collect();
-    let saved = WindowState::read(&file).unwrap_or_else(|e| {
-        log::warn!("{e}; opening at the default size");
-        None
+    let saved = file.as_deref().and_then(|f| {
+        WindowState::read(f).unwrap_or_else(|e| {
+            log::warn!("{e}; opening at the default size");
+            None
+        })
     });
     if let Some(state) = saved.and_then(|s| fit_window(s, &screens)) {
-        let placed = window
-            .set_size(PhysicalSize::new(state.width, state.height))
-            .and_then(|()| window.set_position(PhysicalPosition::new(state.x, state.y)));
-        if let Err(e) = placed.and_then(|()| if state.maximized { window.maximize() } else { Ok(()) }) {
-            log::warn!("window not restored: {e}");
-        }
+        // (the builder takes logical pixels: the saved physical ones at the scale of the screen it opens on)
+        let scale = monitors
+            .iter()
+            .find(|m| {
+                let area = m.work_area();
+                state.x >= area.position.x
+                    && state.y >= area.position.y
+                    && i64::from(state.x) < i64::from(area.position.x) + i64::from(area.size.width)
+                    && i64::from(state.y) < i64::from(area.position.y) + i64::from(area.size.height)
+            })
+            .map_or(1.0, tauri::Monitor::scale_factor);
+        builder = builder
+            .position(f64::from(state.x) / scale, f64::from(state.y) / scale)
+            .inner_size(f64::from(state.width) / scale, f64::from(state.height) / scale)
+            .maximized(state.maximized);
     } else {
         if saved.is_some() {
             log::info!("the window's saved place is on no screen now: opening at the default size");
         }
-        if let Err(e) = window.center() {
-            log::warn!("window not centred: {e}");
-        }
+        builder = builder.center();
     }
-    if let Err(e) = window.show().and_then(|()| window.set_focus()) {
-        log::warn!("window not shown: {e}");
+    let window = builder.build()?;
+    if let Some(file) = file {
+        remember_window(&window, file);
     }
+    Ok(window)
+}
 
-    // The size and place a maximised window goes back to: the last ones it had while neither maximised nor minimised.
+/// Writes the window's size and place to `file` whenever it loses focus or closes: the size and place it goes back to
+/// when it isn't maximised (the last ones it had while neither maximised nor minimised), and whether it is maximised.
+fn remember_window<R: Runtime>(window: &WebviewWindow<R>, file: PathBuf) {
     let normal = Arc::new(Mutex::new(normal_bounds(window)));
     let watched = window.clone();
     window.on_window_event(move |event| match event {
