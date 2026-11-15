@@ -18,6 +18,7 @@ use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::workspace::placement::{self, Notice};
 use crate::workspace::settings::Settings;
+use crate::workspace::ui_state::UiState;
 use crate::workspace::Workspace;
 
 /// What the commands share, kept by Tauri for the app's lifetime.
@@ -95,6 +96,18 @@ pub fn workspace_notices(state: State) -> Answer<Vec<Notice>> {
         }
         notices
     }))
+}
+
+/// How the app was left (State.toml), to open the same way; the defaults when there is none.
+#[tauri::command]
+pub fn ui_state(state: State) -> Answer<UiState> {
+    answer(state.workspace().map(|ws| UiState::read_or_default(&ws.state_file())))
+}
+
+/// Remembers how the app is now (State.toml). The interface calls this shortly after something changes.
+#[tauri::command]
+pub fn save_ui_state(state: State, ui: UiState) -> Answer<()> {
+    answer(state.workspace().and_then(|ws| ui.tidied().write(&ws.state_file())))
 }
 
 /// "Don't Show Again" on a notice: remembered in Settings.toml.

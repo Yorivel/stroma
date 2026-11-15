@@ -56,6 +56,8 @@ pub fn run() {
             commands::create_profile,
             commands::rename_profile,
             commands::delete_profile,
+            commands::ui_state,
+            commands::save_ui_state,
         ])
         .setup(|app| {
             logging::log_startup(app);
@@ -66,9 +68,21 @@ pub fn run() {
                 },
                 Err(e) => log::error!("no workspace: {e}"),
             }
+            let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
             app.manage(commands::AppState::new(workspace));
             match app.get_webview_window("main") {
-                Some(window) => desktop::make_app_like(&window),
+                Some(window) => {
+                    desktop::make_app_like(&window);
+                    match window_file {
+                        Some(file) => desktop::restore_window(&window, file),
+                        // (no workspace: nowhere to remember it; just show it)
+                        None => {
+                            if let Err(e) = window.show() {
+                                log::error!("window not shown: {e}");
+                            }
+                        }
+                    }
+                }
                 None => log::warn!("no main window at start-up"),
             }
             Ok(())

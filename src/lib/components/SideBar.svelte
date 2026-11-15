@@ -19,6 +19,7 @@
     ondeleteprofile,
     onaddgame,
     onrefresh,
+    sections = $bindable({}),
   }: {
     /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
@@ -32,7 +33,16 @@
     ondeleteprofile: (profile: string) => void;
     onaddgame: () => void;
     onrefresh: () => void;
+    /** Its sections' open states by title (remembered: State.toml); a section not in it has its own default. */
+    sections?: Record<string, boolean>;
   } = $props();
+
+  /** A section's open state from `sections` (or `fallback`), kept there when it changes. */
+  const section = (title: string, fallback: boolean) => ({
+    title,
+    open: sections[title] ?? fallback,
+    ontoggle: (open: boolean) => (sections = { ...sections, [title]: open }),
+  });
 </script>
 
 <aside class="sidebar" aria-label="Mods" style:width="{width}px">
@@ -49,7 +59,7 @@
   </div>
 
   <div class="panes" use:scrollbar>
-    <SideSection title="Profiles">
+    <SideSection {...section('Profiles', true)}>
       {#snippet actions()}
         <button
           class="icon-button small"
@@ -100,8 +110,8 @@
     </SideSection>
 
     <div class="spacer"></div>
-    <SideSection title="Output" open={false} />
-    <SideSection title="Saves" open={false} />
+    <SideSection {...section('Output', false)} />
+    <SideSection {...section('Saves', false)} />
   </div>
 </aside>
 

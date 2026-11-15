@@ -5,16 +5,18 @@
 //! Stroma.exe
 //! Stroma\
 //!   Library\<Game>\     one folder per managed game (crate::library)
-//!   System\             Settings.toml, Plugins\, Logs\, This PC\
+//!   System\             Settings.toml, State.toml, Plugins\, Logs\, This PC\
 //! ```
 //!
 //! A workspace copied to another PC is the same setup: nothing in it stores a full path except `System\This PC\`.
 //!
 //! - [`placement`] warns about where `Stroma.exe` was put.
 //! - [`settings`] reads and writes `System\Settings.toml`.
+//! - [`ui_state`] reads and writes `System\State.toml` and `System\This PC\Window.toml` (how the app was left).
 
 pub mod placement;
 pub mod settings;
+pub mod ui_state;
 
 use std::path::{Path, PathBuf};
 
@@ -76,6 +78,16 @@ impl Workspace {
     /// `Stroma\System\Settings.toml`.
     pub fn settings_file(&self) -> PathBuf {
         self.system().join("Settings.toml")
+    }
+
+    /// `Stroma\System\State.toml`: how the app was left (`ui_state::UiState`).
+    pub fn state_file(&self) -> PathBuf {
+        self.system().join("State.toml")
+    }
+
+    /// `Stroma\System\This PC\Window.toml`: the window's size and place on this PC (`ui_state::WindowState`).
+    pub fn window_file(&self) -> PathBuf {
+        self.this_pc().join("Window.toml")
     }
 
     /// Creates the workspace's folders that are missing. Nothing outside `Stroma\` is touched.

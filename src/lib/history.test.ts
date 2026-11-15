@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InputHistory } from './history';
+import { InputHistory } from './history.svelte';
 
 describe('InputHistory (VS Code HistoryInputBox)', () => {
   it('walks back to the oldest and stays there, then forward to an empty input', () => {
@@ -44,5 +44,17 @@ describe('InputHistory (VS Code HistoryInputBox)', () => {
     h.add('');
     expect(h.size).toBe(0);
     expect(h.showPrevious('')).toBe('');
+  });
+
+  it('gives its values back and restores them, telling when one is added', () => {
+    const h = new InputHistory();
+    let changes = 0;
+    h.onchange = () => changes++;
+    h.restore(['a', 'b', 'a', '']);
+    expect(h.values()).toEqual(['a', 'b']);
+    expect(h.showPrevious('')).toBe('b');
+    h.add('c');
+    expect(changes).toBe(1);
+    expect(h.values()).toEqual(['a', 'b', 'c']);
   });
 });

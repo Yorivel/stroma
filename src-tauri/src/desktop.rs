@@ -9,6 +9,9 @@
 //! (Windows handles that key for every window); a right-click on the title bar shows Stroma's own menu, as VS Code's
 //! does.
 //!
+//! [`restore_window`] opens the window as it was left and remembers it (`workspace::ui_state`, as VS Code's
+//! `windowsStateHandler.ts`).
+//!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).
 //!
 //! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls. Each block
@@ -16,9 +19,13 @@
 
 #![allow(unsafe_code)]
 
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use tauri::{Runtime, WebviewWindow};
+use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, WindowEvent};
+
+use crate::files::Document;
+use crate::workspace::ui_state::{fit_window, WindowState, WorkArea};
 
 /// Switches off WebView2's browser shortcuts and its right-click menu.
 ///
@@ -39,6 +46,73 @@ pub fn make_app_like<R: Runtime>(window: &WebviewWindow<R>) {
     }
     #[cfg(not(windows))]
     let _ = window;
+}
+
+/// Puts the window where it was left (`file`: Window.toml, checked against today's screens by [`fit_window`]; a size
+/// and place no screen shows any more mean the default: centred at the configured size) and shows it; the window
+/// starts hidden (tauri.conf.json) so it never flashes at the default place first. Then remembers its size and place
+/// whenever it loses focus or closes, as VS Code does (a crash or a power cut loses nothing).
+pub fn restore_window<R: Runtime>(window: &WebviewWindow<R>, file: PathBuf) {
+    let screens: Vec<WorkArea> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let area = m.work_area();
+            WorkArea { x: area.position.x, y: area.position.y, width: area.size.width, height: area.size.height }
+        })
+        .collect();
+    let saved = WindowState::read(&file).unwrap_or_else(|e| {
+        log::warn!("{e}; opening at the default size");
+        None
+    });
+    if let Some(state) = saved.and_then(|s| fit_window(s, &screens)) {
+        let placed = window
+            .set_size(PhysicalSize::new(state.width, state.height))
+            .and_then(|()| window.set_position(PhysicalPosition::new(state.x, state.y)));
+        if let Err(e) = placed.and_then(|()| if state.maximized { window.maximize() } else { Ok(()) }) {
+            log::warn!("window not restored: {e}");
+        }
+    } else {
+        if saved.is_some() {
+            log::info!("the window's saved place is on no screen now: opening at the default size");
+        }
+        if let Err(e) = window.center() {
+            log::warn!("window not centred: {e}");
+        }
+    }
+    if let Err(e) = window.show().and_then(|()| window.set_focus()) {
+        log::warn!("window not shown: {e}");
+    }
+
+    // The size and place a maximised window goes back to: the last ones it had while neither maximised nor minimised.
+    let normal = Arc::new(Mutex::new(normal_bounds(window)));
+    let watched = window.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            let still = !watched.is_maximized().unwrap_or(false) && !watched.is_minimized().unwrap_or(false);
+            if still {
+                if let Some(bounds) = normal_bounds(&watched) {
+                    *normal.lock().unwrap_or_else(PoisonError::into_inner) = Some(bounds);
+                }
+            }
+        }
+        WindowEvent::Focused(false) | WindowEvent::CloseRequested { .. } => {
+            let Some(mut state) = *normal.lock().unwrap_or_else(PoisonError::into_inner) else { return };
+            state.maximized = watched.is_maximized().unwrap_or(false);
+            if let Err(e) = state.write(&file) {
+                log::warn!("the window's size and place not remembered: {e}");
+            }
+        }
+        _ => {}
+    });
+}
+
+/// The window's place and size now, as a not-maximised [`WindowState`].
+fn normal_bounds<R: Runtime>(window: &WebviewWindow<R>) -> Option<WindowState> {
+    let place = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    Some(WindowState { x: place.x, y: place.y, width: size.width, height: size.height, maximized: false })
 }
 
 /// Opens the webview's developer tools (debug builds only: release builds have none). The browser shortcuts for them

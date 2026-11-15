@@ -1,0 +1,253 @@
+//! What Stroma remembers of how it was left (docs/ROADMAP.md, "UI state"), as VS Code restores it:
+//!
+//! - `System\State.toml` ([`UiState`]): what happens inside the app (side bar, sections, tabs, the command palette's
+//!   place, find history). It travels with the workspace. The interface owns its meaning; the core keeps it.
+//! - `System\This PC\Window.toml` ([`WindowState`]): the window's size, place and maximised state. They depend on this
+//!   PC's screens, so they stay with the PC; [`fit_window`] checks them against the screens as VS Code does
+//!   (platform/windows/electron-main/windows.ts validateWindowState).
+//!
+//! Both are read with [`Document::read_or_default`]: a missing or broken file means the defaults.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::files::Document;
+
+/// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
+pub const FIND_HISTORY_LIMIT: usize = 100;
+
+/// `System\State.toml`. Every field has a default, so a missing key means the app's default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct UiState {
+    /// The side bar's width in pixels (VS Code's default 300).
+    pub side_bar_width: u32,
+    /// Whether the side bar shows.
+    pub side_bar_visible: bool,
+    /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
+    pub sections: BTreeMap<String, bool>,
+    /// The open editor tabs, by id, and the active one. None: the app's default tabs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_tab: Option<String>,
+    /// Where the command palette was dragged; None when it is in its default (docked) place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub palette: Option<PalettePlace>,
+    /// What was searched in the find box, oldest first.
+    pub find_history: Vec<String>,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            side_bar_width: 300,
+            side_bar_visible: true,
+            sections: BTreeMap::new(),
+            tabs: None,
+            active_tab: None,
+            palette: None,
+            find_history: Vec::new(),
+        }
+    }
+}
+
+/// The command palette's place as fractions of the window (so it means the same in a resized window), as VS Code
+/// keeps it (quickInputController.ts viewState).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PalettePlace {
+    /// Its top edge, from the window's top (0 to 1).
+    pub top: f64,
+    /// Its centre, from the window's left edge (0 to 1).
+    pub centre: f64,
+}
+
+impl UiState {
+    /// Keeps what the interface sent within sensible bounds (a hand edit or a bug can't make the app unusable).
+    #[must_use]
+    pub fn tidied(mut self) -> Self {
+        self.side_bar_width = self.side_bar_width.clamp(170, 2000);
+        let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
+        self.find_history.drain(..excess);
+        // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
+        let fraction = |v: f64| (v.clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
+        if let Some(p) = &mut self.palette {
+            p.top = fraction(p.top);
+            p.centre = fraction(p.centre);
+        }
+        self
+    }
+}
+
+impl Document for UiState {
+    const HEADER: &'static str =
+        "How Stroma was left, so it opens the same way: written by Stroma whenever it changes. You can
+edit it while Stroma is closed, or delete it to start from the defaults. It travels with the
+workspace; the window's size and place are in This PC\\Window.toml instead.";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("side-bar-width", "The side bar's width in pixels (170 or more; 300 is the default)."),
+        ("side-bar-visible", "Whether the side bar shows (Ctrl+B toggles it)."),
+        ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
+        ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
+        ("sections", "Side bar sections by title: true when open, false when folded."),
+        ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
+    ];
+}
+
+/// `System\This PC\Window.toml`: the window as it was left, in physical pixels (this PC's screens).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct WindowState {
+    /// The window's left and top edges, and its size, when it isn't maximised (a maximised window keeps the size it
+    /// goes back to).
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Whether it was maximised.
+    pub maximized: bool,
+}
+
+impl Document for WindowState {
+    const HEADER: &'static str =
+        "The window's size and place on this PC's screens, written by Stroma when the window loses
+focus or closes. Delete it to open at the default size; a place that no screen shows any
+more is ignored. Machine-specific, so it stays out of the workspace's own files.";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("x", "Left and top edges, width and height, in physical pixels (not maximised)."),
+        ("maximized", "Whether the window was maximised (it keeps the size above to go back to)."),
+    ];
+}
+
+/// A screen's work area (without the taskbar), in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkArea {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// How much of a window stays on a single screen when its saved place would push it off (windows.ts: 128 px).
+const KEEP_VISIBLE: i64 = 128;
+
+/// The saved window checked against the screens, as VS Code's validateWindowState: on one screen it is pulled into the
+/// work area (shrunk to fit, at least 128 px left on it); with several, it must overlap the work area of the screen it
+/// is on, or it is dropped (None: open at the default size and place).
+#[must_use]
+pub fn fit_window(saved: WindowState, screens: &[WorkArea]) -> Option<WindowState> {
+    if saved.width == 0 || saved.height == 0 || screens.is_empty() {
+        return None;
+    }
+    let (x, y, w, h) = (i64::from(saved.x), i64::from(saved.y), i64::from(saved.width), i64::from(saved.height));
+    if let [area] = screens {
+        let (ax, ay, aw, ah) = (i64::from(area.x), i64::from(area.y), i64::from(area.width), i64::from(area.height));
+        let w = w.min(aw);
+        let h = h.min(ah);
+        let mut x = x.max(ax);
+        let mut y = y.max(ay);
+        if x > ax + aw - KEEP_VISIBLE {
+            x = ax + aw - w;
+        }
+        if y > ay + ah - KEEP_VISIBLE {
+            y = ay + ah - h;
+        }
+        let x = x.max(ax);
+        let y = y.max(ay);
+        return Some(WindowState {
+            x: i32::try_from(x).ok()?,
+            y: i32::try_from(y).ok()?,
+            width: u32::try_from(w).ok()?,
+            height: u32::try_from(h).ok()?,
+            maximized: saved.maximized,
+        });
+    }
+    let overlaps = |a: &WorkArea| {
+        let (ax, ay, aw, ah) = (i64::from(a.x), i64::from(a.y), i64::from(a.width), i64::from(a.height));
+        x + w > ax && y + h > ay && x < ax + aw && y < ay + ah
+    };
+    screens.iter().any(overlaps).then_some(saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: WorkArea = WorkArea { x: 0, y: 0, width: 2560, height: 1392 };
+    const RIGHT: WorkArea = WorkArea { x: 2560, y: 0, width: 1920, height: 1040 };
+    const fn window(x: i32, y: i32, width: u32, height: u32) -> WindowState {
+        WindowState { x, y, width, height, maximized: false }
+    }
+
+    #[test]
+    fn one_screen_keeps_a_window_that_fits() {
+        assert_eq!(fit_window(window(100, 80, 1440, 900), &[SCREEN]), Some(window(100, 80, 1440, 900)));
+    }
+
+    #[test]
+    fn one_screen_pulls_a_window_back() {
+        // off the left and top: to the edges
+        assert_eq!(fit_window(window(-300, -50, 1440, 900), &[SCREEN]), Some(window(0, 0, 1440, 900)));
+        // too big: shrunk to the work area
+        assert_eq!(fit_window(window(0, 0, 4000, 3000), &[SCREEN]), Some(window(0, 0, 2560, 1392)));
+        // less than 128 px left on the screen: moved so its far edge meets the screen's
+        assert_eq!(fit_window(window(2500, 1300, 1440, 900), &[SCREEN]), Some(window(1120, 492, 1440, 900)));
+    }
+
+    #[test]
+    fn several_screens_keep_a_window_on_one_and_drop_one_on_none() {
+        assert_eq!(fit_window(window(2700, 100, 1200, 800), &[SCREEN, RIGHT]), Some(window(2700, 100, 1200, 800)));
+        assert_eq!(fit_window(window(5000, 100, 1200, 800), &[SCREEN, RIGHT]), None);
+    }
+
+    #[test]
+    fn nonsense_is_dropped() {
+        assert_eq!(fit_window(window(0, 0, 0, 900), &[SCREEN]), None);
+        assert_eq!(fit_window(window(0, 0, 1440, 900), &[]), None);
+    }
+
+    #[test]
+    fn state_files_round_trip_with_their_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("State.toml");
+        assert_eq!(UiState::read_or_default(&path), UiState::default());
+        let state = UiState {
+            side_bar_width: 380,
+            side_bar_visible: false,
+            sections: BTreeMap::from([("Output".to_owned(), true)]),
+            tabs: Some(vec!["modlist".into()]),
+            active_tab: Some("modlist".into()),
+            palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),
+            find_history: vec!["walk".into()],
+        };
+        state.write(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# How Stroma was left"));
+        assert!(text.contains("# The side bar's width"));
+        assert_eq!(UiState::read_or_default(&path), state);
+
+        let path = dir.path().join("Window.toml");
+        let saved = WindowState { x: 10, y: 20, width: 1440, height: 900, maximized: true };
+        saved.write(&path).unwrap();
+        assert_eq!(WindowState::read(&path).unwrap(), Some(saved));
+    }
+
+    #[test]
+    fn tidied_keeps_values_usable() {
+        let state = UiState {
+            side_bar_width: 5,
+            find_history: (0..150).map(|i| i.to_string()).collect(),
+            palette: Some(PalettePlace { top: 3.0, centre: -1.0 }),
+            ..UiState::default()
+        }
+        .tidied();
+        let rounded =
+            UiState { palette: Some(PalettePlace { top: 0.305_555_555, centre: 0.1 }), ..UiState::default() }.tidied();
+        assert_eq!(rounded.palette, Some(PalettePlace { top: 0.3056, centre: 0.1 }));
+        assert_eq!(state.side_bar_width, 170);
+        assert_eq!(state.find_history.len(), FIND_HISTORY_LIMIT);
+        assert_eq!(state.find_history[0], "50");
+        assert_eq!(state.palette, Some(PalettePlace { top: 1.0, centre: 0.0 }));
+    }
+}

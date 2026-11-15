@@ -21,7 +21,7 @@
   import TitleBar from '$lib/components/TitleBar.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
   import { menuEntry, paletteItems, runShortcut, type Command } from '$lib/commands';
-  import { TabHistory } from '$lib/history.svelte';
+  import { findHistory, TabHistory } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
@@ -34,6 +34,7 @@
     QuickRequest,
     Severity,
     Tab,
+    UiState,
     UpdateState,
   } from '$lib/types';
 
@@ -122,6 +123,7 @@
     invoke<Notice[]>('workspace_notices')
       .then((found) => (notices = [...notices, ...found]))
       .catch((e) => log.warn(`workspace notices: ${e}`));
+    restoreUiState();
     refresh();
   });
 
@@ -244,6 +246,48 @@
   let sidebarWidth = $state(SIDEBAR_DEFAULT);
   let windowWidth = $state(window.innerWidth);
 
+  // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
+  let sections = $state<Record<string, boolean>>({});
+  let palettePlace = $state<{ top: number; centre: number } | null>(null);
+  /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
+  let savedTabs: { tabs: string[]; active: string } | null = null;
+  /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
+  let restored = $state(false);
+  /** Bumped when the find history changes (it isn't reactive itself). */
+  let searches = $state(0);
+  /** Writes are this long after the last change: a drag doesn't write on every frame. */
+  const SAVE_DELAY_MS = 500;
+
+  async function restoreUiState() {
+    const ui = await call<UiState>('ui_state');
+    if (ui) {
+      sidebarWidth = ui['side-bar-width'];
+      sidebarVisible = ui['side-bar-visible'];
+      sections = ui.sections;
+      palettePlace = ui.palette ?? null;
+      findHistory.restore(ui['find-history']);
+      if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
+    }
+    findHistory.onchange = () => searches++;
+    restored = true;
+  }
+
+  $effect(() => {
+    void searches; // (the find history changed)
+    const ui: UiState = {
+      'side-bar-width': sidebarWidth,
+      'side-bar-visible': sidebarVisible,
+      sections,
+      tabs: tabs.map((t) => t.id),
+      'active-tab': activeTab,
+      ...(palettePlace ? { palette: palettePlace } : {}),
+      'find-history': findHistory.values(),
+    };
+    if (!restored || loading) return;
+    const timer = window.setTimeout(() => call('save_ui_state', { ui }), SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
   // --- Editor tabs
   const MOD_LIST: Tab = { id: 'modlist', label: 'Mod List', icon: 'layers' };
   const WELCOME: Tab = { id: 'welcome', label: 'Welcome', icon: 'home' };
@@ -251,12 +295,21 @@
   let activeTab = $state('');
   let modList = $state<ModList>();
 
-  // A game set up, or the last one gone: its tab replaces the other (edits don't touch the tabs).
+  // A game set up, or the last one gone: its tab replaces the other (edits don't touch the tabs). At start, once the
+  // games are known, the tabs as they were left instead, if they still fit (the mod list needs a game).
   $effect(() => {
+    if (loading) return;
     const tab = hasGame ? MOD_LIST : WELCOME;
     untrack(() => {
-      tabs = [tab];
-      activeTab = tab.id;
+      const saved = savedTabs;
+      savedTabs = null;
+      if (saved && saved.tabs.every((id) => id === tab.id)) {
+        tabs = saved.tabs.length ? [tab] : [];
+        activeTab = saved.tabs.includes(saved.active) ? saved.active : (tabs[0]?.id ?? '');
+      } else {
+        tabs = [tab];
+        activeTab = tab.id;
+      }
     });
   });
 
@@ -368,7 +421,7 @@
 <svelte:window onkeydown={(e) => runShortcut(e, commands)} bind:innerWidth={windowWidth} />
 
 <Notifications bind:notices />
-<QuickInput bind:request={quick} />
+<QuickInput bind:request={quick} bind:place={palettePlace} />
 
 <div class="app">
   <TitleBar
@@ -396,6 +449,7 @@
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
         onrefresh={refresh}
+        bind:sections
       />
     {/if}
     <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->

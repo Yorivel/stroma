@@ -42,6 +42,11 @@ for one at its top (`// @vitest-environment happy-dom`).
   its MIT notice (THIRD_PARTY_NOTICES.md). Never use the names "Visual Studio Code" / "VS Code" or Microsoft's logo for
   Stroma.
 
+- **Everything new goes through the baseline:** a new function, interface element or behaviour isn't done until it
+  uses the baseline's shared pieces (an existing component, helper, token, command or style, extended if needed; say
+  which, or why none fits), has its parity check (`tools/parity/checks`) and parity record, stays within the
+  performance budget (`tools/perf/measure.py`) when it touches start-up, lists or motion, and passes the tests and CI.
+  Nothing grows its own stray version of something the baseline has.
 - **Decisions are never final:** before revisiting a part or starting the next one, review the decisions that touch it
   (`docs/ROADMAP.md`, the issues, the deliberate differences in `docs/VSCODE-PARITY.md`) and say which still hold.
 - **One implementation per kind of thing:** a button, menu, list, input, drag or style that exists is used or extended,

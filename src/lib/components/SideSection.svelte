@@ -15,11 +15,14 @@
   let {
     title,
     open = $bindable(true),
+    ontoggle,
     children,
     actions,
   }: {
     title: string;
     open?: boolean;
+    /** It was opened or folded (to remember it). */
+    ontoggle?: (open: boolean) => void;
     children?: Snippet;
     /** Buttons at the header's right end (VS Code's pane header actions). */
     actions?: Snippet;
@@ -28,17 +31,23 @@
   /** Opening and closing take this long (paneview.css:121-136). */
   const SLIDE_MS = 150;
 
+  function set(next: boolean) {
+    if (next === open) return;
+    open = next;
+    ontoggle?.(next);
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return; // (keys in the header's own buttons)
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      open = !open;
+      set(!open);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      open = false;
+      set(false);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      open = true;
+      set(true);
     } else if (e.currentTarget instanceof Element) {
       rove(e, e.currentTarget.closest('.panes'), '.pane-header', {
         orientation: 'vertical',
@@ -55,7 +64,7 @@
     role="button"
     tabindex="0"
     aria-expanded={open}
-    onclick={() => (open = !open)}
+    onclick={() => set(!open)}
     onkeydown={keydown}
   >
     <span class="codicon {open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></span>

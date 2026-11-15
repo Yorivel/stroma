@@ -1,10 +1,3 @@
-<script lang="ts" module>
-  import { InputHistory } from '$lib/history';
-
-  /** What was searched, shared by every find box (findWidgetSearchHistory.ts: one for the window). */
-  const history = new InputHistory();
-</script>
-
 <script lang="ts">
   /*
    * VS Code's find box (Ctrl+F), from editor/contrib/find/browser/findWidget.css + findWidget.ts and Modern UI's
@@ -20,6 +13,7 @@
    * Selection, so "show only matches" has no key.)
    */
   import type { FindOptions } from '$lib/find';
+  import { findHistory as history } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
   import { sash } from '$lib/sash';
 

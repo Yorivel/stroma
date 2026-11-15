@@ -7,6 +7,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Stroma opens the way it was left (#20), as VS Code does: the window's size, place and maximised state (on this PC:
+  `System\This PC\Window.toml`, checked against the screens, so a window on a screen that's gone opens at the default
+  place), and the side bar's width and visibility, open sections, tabs, the command palette's place and the find
+  history (in the workspace: `System\State.toml`, readable and commented).
 - The title bar has VS Code's update button (before the layout buttons): "Update" as a blue button when an update is
   there or ready, "Downloading..." with a progress line, "Restarting...". Nothing checks for updates yet (#27); the
   developer command "Developer: Simulate Update" walks it through its states.

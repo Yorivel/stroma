@@ -23,7 +23,15 @@
   import { trackPointer } from '$lib/pointer';
   import type { PickItem, QuickRequest } from '$lib/types';
 
-  let { request = $bindable() }: { request: QuickRequest | null } = $props();
+  let {
+    request = $bindable(),
+    place = $bindable(null),
+  }: {
+    request: QuickRequest | null;
+    /** Where it was dragged: its top and its centre as fractions of the window; null for the default place (docked:
+     *  the title bar's command center hides under it then, TitleBar.svelte). Remembered: State.toml. */
+    place?: { top: number; centre: number } | null;
+  } = $props();
 
   /** Its place by default: 6 px from the window's top (over the title bar, as with the command center: layout.ts). */
   const TOP = 5; // (6 px from the window's top edge as VS Code; our page starts 1 px lower: app.css --title-height)
@@ -39,9 +47,6 @@
   let windowWidth = $state(window.innerWidth);
   let windowHeight = $state(window.innerHeight);
   let widget = $state<HTMLDivElement>();
-  /** Where it was dragged: its top and its centre as fractions of the window; null for the default place (docked:
-   *  the title bar's command center hides under it then, TitleBar.svelte). */
-  let place = $state<{ top: number; centre: number } | null>(null);
   const width = $derived(Math.min(windowWidth * WIDTH_RATIO, MAX_WIDTH));
   /** The list's height: 40 % of the window, in whole pairs of 22 px rows, plus 6 px that shows there is more to
    *  scroll (quickInputController.ts:1020, quickInputList.ts:1388-1394; checked live). */
