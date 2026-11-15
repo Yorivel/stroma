@@ -9,6 +9,8 @@ npx tauri build --no-bundle
 python tools/perf/measure.py
 ```
 
+`python tools/perf/measure.py --show` opens the release build on that workspace to look at by hand.
+
 It starts `src-tauri/target/release/stroma.exe` with its own WebView2 data folder and a DevTools port, in a workspace
 next to it with a 600-entry profile (30 separators, 570 mods), and drives it through DevTools only (the PC stays
 usable). It exits with an error when a number is over budget. It needs a desktop, so it is not part of CI.

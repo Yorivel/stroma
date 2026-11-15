@@ -54,9 +54,8 @@ BUDGET = {
 
 
 def set_up_workspace(workspace=WORKSPACE, use=True):
-    """A workspace with the dev workspace's game and a 600-entry "Perf" profile (in use when `use`): the release
-    build's by default. `python tools/perf/measure.py --dev-profile` adds the profile to the dev workspace, to look at
-    600 mods in the running dev build, without switching to it."""
+    """The release build's own workspace: the dev workspace's game, with a 600-entry "Perf" profile (in use when `use`).
+    Only ever this workspace: its mod folders show up in every profile of the workspace they are in."""
     if not (workspace / 'Library').exists():
         shutil.copytree(DEV_WORKSPACE / 'Library', workspace / 'Library')
         (workspace / 'System' / 'This PC').mkdir(parents=True, exist_ok=True)
@@ -256,9 +255,16 @@ def main():
     print('within budget')
 
 
+def show():
+    """Opens the release build on its 600-entry workspace, to look at it by hand (`--show`)."""
+    if not EXE.exists():
+        sys.exit(f'no release build at {EXE}: npx tauri build --no-bundle')
+    set_up_workspace()
+    subprocess.Popen([str(EXE)], cwd=EXE.parent, env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA)))
+
+
 if __name__ == '__main__':
-    if '--dev-profile' in sys.argv:
-        set_up_workspace(DEV_WORKSPACE, use=False)
-        print('"Perf" profile added to the dev workspace')
+    if '--show' in sys.argv:
+        show()
     else:
         main()
