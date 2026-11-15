@@ -1,14 +1,14 @@
 # CI (issue #19): the checks CONTRIBUTING.md asks for before every commit (`npm run lint`, `npm test`), on every push
 # and pull request, so the baseline can't regress unnoticed. The interface half runs on Linux (cheaper minutes), the
-# core on Windows (the app is Windows-only). The parity checks (tools/parity) need VS Code and a desktop, so they stay
+# core on Windows (the app is Windows-only). The parity and performance checks (tools/) need a desktop, so they stay
 # local.
 name: CI
 
 on:
   push:
-    paths-ignore: ['**.md', 'docs/**', 'tools/parity/**', 'LICENSE*']
+    paths-ignore: ['**.md', 'docs/**', 'tools/**', 'LICENSE*']
   pull_request:
-    paths-ignore: ['**.md', 'docs/**', 'tools/parity/**', 'LICENSE*']
+    paths-ignore: ['**.md', 'docs/**', 'tools/**', 'LICENSE*']
 
 # A newer push to the same branch makes an older run pointless.
 concurrency:
