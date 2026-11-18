@@ -11,6 +11,10 @@ All notable changes to Stroma are recorded here. The format follows
   start-up when no tab was left open (Settings.toml `startup-editor`, set by its "Show welcome page on startup"
   checkbox). Its Start list has Add a Game, Open Mod List and New Profile (the ones that apply), and Recent lists the
   game's profiles: picking one opens it. Before, it only showed while no game was set up.
+- An editor area with no tab open shows VS Code's watermark (#33): Stroma's logo pressed into the background and
+  the shortcuts below it (Show All Commands, Toggle Primary Side Bar: the commands that have a shortcut), each a click
+  away. The command palette's own command is now called Show All Commands, as in VS Code (its menu entry stays
+  Command Palette...).
 
 - The Nexus Mods framework in the core (#10, #32), ahead of Nexus registering Stroma: signing in through Nexus's own
   OAuth 2.0 sign-in with PKCE in the browser, back to Stroma on a loopback address (`127.0.0.1`, a port picked for the

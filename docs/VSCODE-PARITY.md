@@ -328,6 +328,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   against the sandbox's Welcome editor): every size, weight, colour, margin and offset above matches; the header's
   height fraction differs only with the two windows' sizes.
 
+- As a tab (#33; `startupPage.ts`): opens at start-up only when no editor was restored and `workbench.startupEditor`
+  is `welcomePage` (the default; Settings.toml `startup-editor`), and from Help > Welcome; VS Code opens it as a
+  preview tab (italic), which waits for preview tabs (#29). Footer `.showOnStartup`: centred, 8px gap, 4px padding,
+  an 18px checkbox (1px `#6B6B6B` border, 3px corners, `#3C3C3C`, tick 16px `#F0F0F0`, margin-right 2), the label
+  toggles it too. The tab carries the product logo (VS Code's `vscode_getting_started_page` file icon).
+
+## Watermark (empty editor area)
+
+- `editorGroupWatermark.ts`, `editorgroupview.css`: a column `calc(100% - 48px)`, at most 320px, centred; 24px
+  between the letterpress (`letterpress-dark.svg`: the logo in black at 30%; up to 256px, square) and the shortcuts;
+  the shortcuts hide under 478px of height. Rows 28px, `padding 0 8px`, gap 8, 4px corners, `toolbar.hoverBackground`
+  on hover, hand pointer; icon 16px in descriptionForeground; the label; key caps (`keybindingLabel.*`: 11px,
+  `3px 5px`, 3px corners) in descriptionForeground. Only commands with a shortcut are listed (VS Code: at least 3,
+  filled from a pool). Each row's hover is the plain delayed hover: above, left edges aligned, touching, no pointer.
+- Checked live 2026-11-19 (both apps with every editor closed): every place, size, colour, cap, the hover fill and
+  pointer, and the tooltip (0px above, 0px across, no pointer) match.
+
 ## Scrollbars
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider

@@ -19,6 +19,7 @@
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
+  import Watermark from '$lib/components/Watermark.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
   import { menuEntry, paletteItems, runShortcut, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
@@ -385,7 +386,8 @@
     },
     {
       id: 'command-palette',
-      label: 'Command Palette...',
+      label: 'Show All Commands', // (VS Code's workbench.action.showCommands; its menus say "Command Palette...")
+      menuLabel: 'Command Palette...',
       icon: 'list-selection', // (the watermark's Show All Commands, editorGroupWatermark.ts)
       keys: ['Ctrl+Shift+P', 'F1'],
       run: openPalette,
@@ -394,6 +396,7 @@
       id: 'toggle-sidebar',
       label: 'Toggle Primary Side Bar',
       menuLabel: 'Primary Side Bar',
+      icon: 'layout-sidebar-left',
       keys: ['Ctrl+B'],
       inTextFields: true,
       checked: () => sidebarVisible,
@@ -535,6 +538,9 @@
           showOnStartup={startupEditor === 'welcome-page'}
           onshowonstartup={setShowWelcome}
         />
+      {:else if !loading && !tabs.length}
+        <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
+        <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} />
       {/if}
     </main>
   </div>

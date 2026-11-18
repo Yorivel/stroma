@@ -19,6 +19,9 @@ export type Placement = 'right' | 'top' | 'bottom';
 export interface HoverOptions {
   text: string;
   placement?: Placement;
+  /** No pointer: the box touches the element, aligned to its start (VS Code's plain delayed hover, as on the empty
+   * editor's shortcuts: checked live, 0 px above, left edges aligned). */
+  plain?: boolean;
 }
 
 /** workbench.hover.delay's default on Windows (workbench.contribution.ts:757-763). */
@@ -69,16 +72,18 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   // (the pointer is named after the box's side it sits on: right of the element = the box's left side)
   pointer.className = `workbench-hover-pointer ${placement === 'right' ? 'left' : placement === 'top' ? 'bottom' : 'top'}`;
 
+  const plain = options.plain ?? false;
+  pointer.hidden = plain;
   const t = target.getBoundingClientRect();
   const b = el.getBoundingClientRect();
-  const gap = POINTER;
+  const gap = plain ? 0 : POINTER;
   let x: number;
   let y: number;
   if (placement === 'right') {
     x = t.right + gap;
     y = t.top + (t.height - b.height) / 2;
   } else {
-    x = t.left + (t.width - b.width) / 2;
+    x = plain ? t.left : t.left + (t.width - b.width) / 2;
     y = placement === 'top' ? t.top - b.height - gap : t.bottom + gap;
   }
   x = Math.max(MARGIN, Math.min(x, window.innerWidth - b.width - MARGIN));
