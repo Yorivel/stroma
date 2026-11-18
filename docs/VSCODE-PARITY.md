@@ -312,10 +312,18 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Welcome page
 
-- Grid `25% minmax(min-content,auto) min-content` × `1fr 6fr 1fr 6fr 1fr`, max-width 1200, padding `12px 24px`;
-  h1 35.1px normal, subtitle 18.2px `rgba(204,204,204,.7)`, h2 19.5px/400; lists line-height 24; links `#3794FF`,
-  icon 20px with padding-right 8, no underline on hover; Start + Recent on the left
-  (`contrib/welcomeGettingStarted/browser/media/gettingStarted.css`).
+- Grid `25% minmax(min-content,auto) min-content` × `1fr 6fr 1fr 6fr 1fr`, max-width 1200, padding `12px 24px`, the
+  header at the bottom of the first row (`align-self: end`), the columns straight under it (no padding: Stroma's
+  old 32px had no source); line height 16px for the page, which the title inherits; lists line-height 24, each
+  section 32px apart, Recent 8px; links `#3794FF` with a 2px margin all round (so 2px in from the headings), icon
+  20px with padding-right 8, no underline on hover (`contrib/welcomeGettingStarted/browser/media/gettingStarted.css`).
+- Type from Modern UI's ramp, over gettingStarted.css's own (`modernUI/browser/media/fontRamp.css`): title 26px / 600
+  (heading1), subtitle and section headings 18px / 600 (heading2); the subtitle `rgba(204,204,204,.7)`, `.6em` above
+  and a paragraph's 1em (18px) below. (The earlier note had gettingStarted.css's 35.1 / 18.2 / 19.5px, normal
+  weight: CSS that Modern UI overrides, not what shows.)
+- Checked live 2026-11-19 (`tools/parity/checks/welcome_bg.py`: a copy of the debug build in an empty workspace
+  against the sandbox's Welcome editor): every size, weight, colour, margin and offset above matches; the header's
+  height fraction differs only with the two windows' sizes.
 
 ## Scrollbars
 

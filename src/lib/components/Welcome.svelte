@@ -59,6 +59,7 @@
     min-height: 0;
     overflow: auto;
     font-size: 13px;
+    line-height: 16px; /* (gettingStarted.css: the title inherits it) */
     color: var(--fg);
     background: var(--editor-bg);
     padding: 12px 24px;
@@ -91,31 +92,32 @@
   .right {
     grid-area: right-column;
   }
+  /* Sizes and weights from Modern UI's type ramp (fontRamp.css), over gettingStarted.css's own */
   h1 {
     padding: 5px 0 0;
     margin: 0;
-    font-weight: normal;
-    font-size: 2.7em;
+    font-weight: var(--font-semibold);
+    font-size: var(--font-heading1);
     white-space: nowrap;
-    line-height: normal;
   }
   .description {
-    margin: 0.6em 0 0;
+    margin: 0.6em 0 1em; /* (a paragraph: the browser's 1em below it stays) */
     color: var(--fg-description);
     line-height: 1.4em;
-    font-size: 1.4em;
+    font-size: var(--font-heading2);
+    font-weight: var(--font-semibold);
   }
   h2 {
-    font-weight: 400;
+    font-weight: var(--font-semibold);
     margin: 0 0 5px;
-    font-size: 1.5em;
+    font-size: var(--font-heading2);
     line-height: normal;
-  }
-  .categories-column {
-    padding-top: 32px;
   }
   .index-list {
     margin-bottom: 32px;
+  }
+  .index-list.recently-opened {
+    margin-bottom: 8px; /* (spacing.size80) */
   }
   ul {
     margin: 0;
@@ -130,7 +132,10 @@
   }
   /* Links (gettingStarted.css:287-293, 879-898): the link colour, no underline. */
   .button-link {
-    margin: 2px 0;
+    margin: 2px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--fg-link);
     line-height: 24px;
   }

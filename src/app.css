@@ -146,6 +146,10 @@
   /* --- Type (workbench/browser/media/style.css) */
   --font-ui: 'Segoe WPC', 'Segoe UI', sans-serif;
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
+  /* Modern UI's type ramp (modernUI/browser/media/fontRamp.css, the fontSize-* / fontWeight-* size tokens) */
+  --font-heading1: 26px; /* fontSize.heading1: the welcome page's title */
+  --font-heading2: 18px; /* fontSize.heading2: titles, the welcome page's subtitle and headings */
+  --font-semibold: 600; /* fontWeight.semiBold */
 
   color-scheme: dark;
 }

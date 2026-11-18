@@ -48,6 +48,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The welcome page's text is VS Code's (checked live against it): its title, subtitle and headings in Modern UI's
+  sizes and weights (26 and 18 px, semibold), the subtitle's space below it, the Start and Recent sections right
+  under the header, and the links 2 px in from the headings.
+
 - Scrollbars behave as VS Code's (checked live against it): the bar starts fading the moment the pointer leaves
   instead of half a second later; a scrolled list, the side bar and the command palette show VS Code's shadow under
   their top edge; the wheel moves 50 px per notch as in VS Code (it was the browser's 100 px), with Shift for
