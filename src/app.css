@@ -12,8 +12,8 @@
   --editor-bg: #1e1e1e; /* editor.background */
   --activity-bg: #333333; /* activityBar.background */
   --activity-fg: #ffffff66; /* activityBar.inactiveForeground */
-  --activity-active-bg: #1e1e1e; /* modernActivityBar.activeBackground */
-  --activity-hover-bg: #1e1e1e66; /* modernActivityBar.hoverBackground */
+  --activity-active-bg: #1e1e1e; /* modernActivityBarItem.activeBackground (was modernActivityBar.activeBackground) */
+  --activity-hover-bg: #1e1e1e66; /* modernActivityBarItem.hoverBackground (was modernActivityBar.hoverBackground) */
   --activity-active-fg: #cccccc; /* modernTab.activeForeground -> foreground */
 
   /* --- Text */

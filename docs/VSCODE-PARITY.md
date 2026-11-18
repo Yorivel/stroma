@@ -46,6 +46,13 @@ this file still cite 1.146's lines; they hold for 1.147.
 | Frosted glass                                                        | `color-mix(in srgb, <background> 80%, transparent)` + `backdrop-filter: blur(12px)` on `::before`; solid while Windows' transparency effects are off | `contrib/modernUI/browser/media/frostedGlass.css`                  |
 | Font                                                                 | `"Segoe WPC","Segoe UI",sans-serif`, 13px, line-height 1.4em                                                                                         | `workbench/browser/media/style.css:18,48-50`                       |
 
+- Checked live 2026-11-19 (`tools/parity/checks/tokens_bg.py`: every colour token in app.css against the sandbox's
+  `--vscode-*` value of the colour its comment names; inactive-window colours count, as a check runs unfocused, and an
+  inactive status bar is compared as drawn): all 82 colour tokens match (to a level per channel, 1 % of alpha: hex
+  alphas round differently). `modernActivityBar.activeBackground` / `hoverBackground` are deprecated names for
+  `modernActivityBarItem.*` (theme.ts). Sizes, corners, the gap and the shadows: `--vscode-shadow-lg` / `-xl`,
+  `cornerRadius-*`, `spacing-size40` read live, the same.
+
 ## Frame and cards
 
 - Gutters 4px at the sides and above the status bar, none under the title bar (`floatingPanels.css:24-29`).
@@ -53,6 +60,11 @@ this file still cite 1.146's lines; they hold for 1.147.
 - Activity bar and side bar are two cards: activity bar 44px border-box, border 1px `#252526` on all sides, radius
   `8 0 0 8` (8 all round with the side bar hidden); side bar border 1px with a transparent left side, radius
   `0 8 8 0` (`floatingPanels.css:62-69,224-245,265-269,296`).
+
+- Checked live 2026-11-19 (`tools/parity/checks/frame_bg.py`): every gap (4px from the window's edges and between the
+  cards; activity bar and side bar joined), each card's corners per side, border, background and no shadow, the
+  activity bar 44px wide and the status bar 28px: all match. The title bar is 34px against VS Code's 35 on purpose
+  (see app.css: Windows draws its border over VS Code's top row).
 
 ## Title bar
 
@@ -102,6 +114,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checked against VS Code's own markup in the sandbox's update toolbar (its CSS, live): boxes 56.8 × 22 ("Update") and
   96.6 × 22 ("Downloading..."), colours, border, progress line, the gap. VS Code can't be given a real update without
   editing its install's `product.json`, which the user's VS Code shares.
+
+- Not checkable live: VS Code shows the button only while a real update is pending, and the sandbox can't fake one.
+  Its values and states are from the source (above); "Developer: Simulate Update" walks Stroma's through them.
 
 ## Menus
 
