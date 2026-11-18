@@ -62,7 +62,10 @@ check they still hold with what we know now; change them here when they don't.
 - **Nexus Mods: sign-in only, never an API key.** Stroma connects to Nexus Mods only through Nexus's own sign-in in the
   browser (OAuth, with the client id Nexus issues when it registers the app), as Nexus asks of public apps. It never
   asks for, accepts or stores a personal API key, and the settings tell users not to put one anywhere in Stroma.
-  Until Nexus has registered Stroma, there is no Nexus integration (#32).
+  Nexus registers apps after reviewing their code with the base framework in place (support ticket, 2026-11-18), so
+  the framework is built ahead (`src-tauri/src/nexus/`); a build without the client id Nexus issues can't sign in and
+  says so (#32). Stroma becomes the handler for nxm links only when the user turns it on, so it never takes them from
+  another manager unasked.
 - **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
   any license).
 

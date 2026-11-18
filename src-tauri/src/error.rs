@@ -85,6 +85,15 @@ pub enum Error {
         len: usize,
     },
 
+    /// Something with Nexus Mods failed: the sign-in, a request, the credential store, or a link.
+    #[error("Nexus Mods, {action}: {reason}")]
+    Nexus {
+        /// What was being done ("signing in", "reading the account", ...).
+        action: &'static str,
+        /// Why it failed (never a token, key or address with one).
+        reason: String,
+    },
+
     /// Stroma couldn't set up its workspace (its folder next to Stroma.exe), so there is nothing to work on.
     #[error("Stroma has no workspace: {reason}")]
     NoWorkspace {
@@ -107,6 +116,11 @@ impl Error {
     /// [`Error::InvalidName`].
     pub fn invalid_name(name: impl Into<String>, reason: &'static str) -> Self {
         Self::InvalidName { name: name.into(), reason }
+    }
+
+    /// [`Error::Nexus`].
+    pub fn nexus(action: &'static str, reason: impl Into<String>) -> Self {
+        Self::Nexus { action, reason: reason.into() }
     }
 
     /// [`Error::Refused`].

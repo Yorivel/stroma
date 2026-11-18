@@ -7,6 +7,7 @@
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
 //! - [`logging`]: the log setup shared by the core and the interface.
+//! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
 
 mod commands;
@@ -16,6 +17,7 @@ mod files;
 mod games;
 mod library;
 mod logging;
+mod nexus;
 mod workspace;
 
 use tauri::Manager;
@@ -58,6 +60,10 @@ pub fn run() {
             commands::delete_profile,
             commands::ui_state,
             commands::save_ui_state,
+            commands::nexus_account,
+            commands::nexus_sign_in,
+            commands::nexus_cancel_sign_in,
+            commands::nexus_sign_out,
         ])
         .setup(|app| {
             // The window first: it shows at once, where it was left; the rest of start-up comes after.
@@ -75,6 +81,12 @@ pub fn run() {
                 Err(e) => log::error!("no workspace: {e}"),
             }
             app.manage(commands::AppState::new(workspace));
+            match nexus::Nexus::new() {
+                Ok(nexus) => {
+                    app.manage(nexus);
+                }
+                Err(e) => log::error!("no Nexus Mods: {e}"),
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Nexus Mods framework in the core (#10, #32), ahead of Nexus registering Stroma: signing in through Nexus's own
+  OAuth 2.0 sign-in with PKCE in the browser, back to Stroma on a loopback address (`127.0.0.1`, a port picked for the
+  sign-in); the tokens and the account (name, picture, Premium) kept in Windows' credential store, never in Stroma's
+  files; renewing and revoking them; one HTTP client for every request, with Nexus's `Application-Name` /
+  `Application-Version` headers, its rate limits and 429s; and reading "Mod Manager Download" (`nxm://`) links. No
+  API key is ever asked for or used. A build without Stroma's client id says it can't sign in yet.
+
 ### Changed
 
 - Stroma opens the way it was left (#20), as VS Code does: the window's size, place and maximised state (on this PC:

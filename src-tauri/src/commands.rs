@@ -16,6 +16,7 @@ use crate::files::{Document, FolderName};
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
+use crate::nexus::{AccountView, Nexus};
 use crate::workspace::placement::{self, Notice};
 use crate::workspace::settings::Settings;
 use crate::workspace::ui_state::UiState;
@@ -331,6 +332,40 @@ pub fn rename_profile(state: State, game: String, old: String, new: String) -> A
 #[tauri::command]
 pub fn delete_profile(state: State, game: String, profile: String) -> Answer<GameView> {
     change_game(&state, &game, |g| g.delete_profile(&profile))
+}
+
+/// The Nexus Mods state as Tauri hands it to a command.
+type NexusState<'a> = tauri::State<'a, Nexus>;
+
+/// The Nexus Mods account: whether this build can sign in, who is signed in, a sign-in waiting.
+#[tauri::command]
+pub fn nexus_account(nexus: NexusState) -> AccountView {
+    nexus.view()
+}
+
+/// "Sign in with Nexus Mods": opens Nexus's sign-in in the browser and answers once it sends the user back (or the
+/// sign-in is cancelled, declined or times out).
+#[tauri::command]
+pub async fn nexus_sign_in(app: tauri::AppHandle, nexus: NexusState<'_>) -> Answer<AccountView> {
+    use tauri_plugin_opener::OpenerExt as _;
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| Error::nexus("signing in", format!("the browser couldn't be opened: {e}")))
+    };
+    answer(nexus.sign_in(open).await)
+}
+
+/// Cancel on a waiting sign-in.
+#[tauri::command]
+pub fn nexus_cancel_sign_in(nexus: NexusState) {
+    nexus.cancel_sign_in();
+}
+
+/// "Sign Out".
+#[tauri::command]
+pub async fn nexus_sign_out(nexus: NexusState<'_>) -> Answer<AccountView> {
+    answer(nexus.sign_out().await)
 }
 
 #[cfg(test)]

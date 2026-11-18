@@ -29,6 +29,14 @@ log = "0.4"
 thiserror = "2"
 toml = "1"
 dirs = "6"
+# Nexus Mods (nexus/): HTTPS requests, the sign-in tokens in Windows' credential store, PKCE, the loopback redirect.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
+keyring = { version = "3", features = ["windows-native"] }
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+url = "2"
+tokio = { version = "1", features = ["net", "io-util", "time", "macros", "sync"] }
 
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]
