@@ -17,16 +17,18 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // 2. tauri expects a fixed port, fail if that port is not available. 5173 rather than Tauri's usual 1420: Windows
+  //    (Hyper-V / WinNAT) reserves random port blocks at start-up, and 1342-1441 was one of them (2026-11-19);
+  //    `netsh interface ipv4 show excludedportrange protocol=tcp` lists them. Keep devUrl in tauri.conf.json the same.
   server: {
-    port: 1420,
+    port: 5173,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: 'ws',
           host,
-          port: 1421,
+          port: 5174,
         }
       : undefined,
     watch: {
