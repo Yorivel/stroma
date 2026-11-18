@@ -53,6 +53,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- A notification under the pointer takes VS Code's list hover fill, as VS Code's toasts do (they are rows of its
+  notifications list).
+
 - The welcome page's text is VS Code's (checked live against it): its title, subtitle and headings in Modern UI's
   sizes and weights (26 and 18 px, semibold), the subtitle's space below it, the Start and Recent sections right
   under the header, and the links 2 px in from the headings.

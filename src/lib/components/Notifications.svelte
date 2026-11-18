@@ -150,6 +150,11 @@
   .notification-toast:last-child {
     margin-bottom: 4px;
   }
+  /* A toast is a row of VS Code's notifications list, so it takes the list's hover fill, at once, over the glass
+     (notificationsList.ts: a WorkbenchList; list.hoverBackground; checked live 2026-11-19). */
+  .notification-toast:hover .notification-list-item {
+    background: var(--list-hover);
+  }
   /* An item (notificationsList.css, notificationsDialogs.css): 6 px 2 px, 22 px lines. */
   .notification-list-item {
     display: flex;

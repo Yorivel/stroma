@@ -269,6 +269,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   extension: motion, place, order, every box and colour, rows, buttons, pointers, timeouts. Deliberate: VS Code's
   "More Actions..." toolbar button (it configures an extension's notifications; Stroma's are its own).
 
+- Hover: a toast is a row of the notifications list (`notificationsList.ts`, a WorkbenchList), so it takes
+  `list.hoverBackground` `#2A2D2E` at once, over the glass (checked live 2026-11-19: (43,45,46) in both).
+
 ## Hovers
 
 - 12px / 19px, padding `2px 8px` (compact and pointer hovers), border `rgba(204,204,204,.2)`, background `#252526`
