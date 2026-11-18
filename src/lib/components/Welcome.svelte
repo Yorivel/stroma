@@ -11,7 +11,12 @@
   let width = $state(1000);
 </script>
 
-<div class="gettingStartedContainer" class:width-constrained={width < 600} bind:clientWidth={width} use:scrollbar>
+<div
+  class="gettingStartedContainer"
+  class:width-constrained={width < 600}
+  bind:clientWidth={width}
+  use:scrollbar={{ hidden: true }}
+>
   <div class="gettingStartedCategoriesContainer">
     <div class="header">
       <h1 class="product-name">Stroma</h1>

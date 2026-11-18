@@ -321,8 +321,21 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
   radius 4 (roundedCorners.css), 3px in the tab strip and breadcrumbs; slider `#79797966`, hover `#646464B3`,
-  active `#BFBFBF66`; fade in 100ms, hide 500ms after the pointer leaves with an 800ms fade
-  (`base/browser/ui/scrollbar/*`).
+  active `#BFBFBF66`; fade in 100ms; the 800ms fade starts the moment the pointer leaves (or a slider drag ends off
+  it), and a scroll without the pointer over it shows the bar for 500ms (`scrollableElement.ts` `_hide` /
+  `_scheduleHide`; the old note "hide 500ms after the pointer leaves" was wrong) (`base/browser/ui/scrollbar/*`).
+- Shadow under the top edge while scrolled (`useShadows`, on by default): 3px tall from 3px in,
+  `var(--vscode-scrollbar-shadow) 0 6px 6px -6px inset` (`scrollbars.css`); off in the tab strip
+  (`multiEditorTabsControl.ts`) and breadcrumbs (`breadcrumbsWidget.ts`).
+- The wheel (`scrollableElement.ts` `_onMouseWheel`, `mouseEvent.ts` StandardWheelEvent): 50px per notch
+  (`wheelDelta / 120 * SCROLL_WHEEL_SENSITIVITY`, so Windows' lines-to-scroll setting doesn't apply; the browser's
+  native scroll was 100px), the stronger axis only, Shift sideways, Alt ×5 (`fastScrollSensitivity`), rounded away
+  from zero; the tab strip turns it sideways (`scrollYToX`). Lists jump (`smoothScrollDuration` 0); the side bar's
+  split view glides over 125ms, ease-out cubic from 10ms in (`splitview.ts`, `SmoothScrollingOperation`).
+- The welcome page scrolls with its vertical bar hidden (`gettingStarted.ts`, `ScrollbarVisibility.Hidden`).
+- Checked live 2026-11-19 (`tools/parity/checks/scrollbars_bg.py`, the mod list against the sandbox's Explorer, 120
+  rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
+  0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
 
 ## Progress
 

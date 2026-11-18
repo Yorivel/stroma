@@ -58,7 +58,7 @@
     </div>
   </div>
 
-  <div class="panes" use:scrollbar>
+  <div class="panes" use:scrollbar={{ smooth: 125 }}>
     <SideSection {...section('Profiles', true)}>
       {#snippet actions()}
         <button

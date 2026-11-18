@@ -18,14 +18,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
-ROWS = 120  # (files in the sandbox's folder; Stroma's Parity profile gets as many mods, see below)
+ROWS = 120  # (files in the sandbox's folder, and test mods in a temporary Stroma profile, see below)
 
 APPS = {
     'stroma': dict(area='.area', bar='.area .overlay-scrollbar.vertical', slider='.area .overlay-scrollbar.vertical > .slider',
-                   shadow='.area .shadow.top, .area .scroll-shadow'),
+                   shadow='.area .scroll-shadow', row='.area .monaco-list-row'),
     'code': dict(area='.explorer-folders-view', bar='.explorer-folders-view .monaco-scrollable-element > .scrollbar.vertical',
                  slider='.explorer-folders-view .monaco-scrollable-element > .scrollbar.vertical > .slider',
-                 shadow='.explorer-folders-view .monaco-scrollable-element > .shadow.top'),
+                 shadow='.explorer-folders-view .monaco-scrollable-element > .shadow.top',
+                 row='.explorer-folders-view .monaco-list-row'),
 }
 
 SNAPSHOT = r"""(sel => {
@@ -81,11 +82,16 @@ def run(name, page, sel):
     gone = next((t for t, o in samples if float(o) < 0.01), None)
     out['fade: starts / gone (s)'] = (first, gone)
 
-    # a wheel scroll: the bar shows; the top shadow
-    page.send('Input.dispatchMouseEvent', type='mouseWheel', x=inside[0], y=inside[1], deltaX=0, deltaY=300)
-    time.sleep(0.15)
+    # one wheel notch (deltaY 100 = wheelDelta 120): how far a row moves; the bar shows; the top shadow
+    ROW = "(sel => { const r = [...document.querySelectorAll(sel.row)].map(e => [e.textContent.trim(), e.getBoundingClientRect().top]); return r; })"
+    rows = lambda: dict(page.js(f'({ROW})({json.dumps(sel)})'))  # noqa: E731
+    before = rows()
+    page.send('Input.dispatchMouseEvent', type='mouseWheel', x=inside[0], y=inside[1], deltaX=0, deltaY=100)
+    time.sleep(0.4)
+    after = rows()
+    moved = sorted({round(before[t] - after[t], 1) for t in before if t in after})
     s = js()
-    out['after a wheel scroll: bar opacity, slider top'] = (s['bar']['opacity'], s['slider']['box'][1])
+    out['one wheel notch: rows moved (px), bar opacity'] = (moved, s['bar']['opacity'])
     out['top shadow once scrolled'] = s['shadow']
     shots.append(page.capture(ax, ay, aw, min(ah, 400)))
 
@@ -119,16 +125,51 @@ time.sleep(2.5)
 code = sandbox.page
 code.keys('Ctrl+Shift+E', settle=0.8)
 
+# Stroma: a temporary "Scroll" profile with ROWS empty test mods, made so the profiles in use never see them: the
+# profile first (the active one is read while no test mod exists), then the mods; afterwards the mods go before the
+# profile in use comes back, and the temporary profile is deleted.
 stroma = Page(DEVTOOLS_PORT)
+GAME = 'Crimson Desert'
+MODS = Path(__file__).resolve().parents[3] / 'src-tauri/target/debug/Stroma/Library' / GAME / 'Mods'
+invoke = lambda cmd, **args: stroma.js(  # noqa: E731
+    f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args)}).then(v => v?.game?.profile ?? true)", )
+was = stroma.js(f"window.__TAURI_INTERNALS__.invoke('game_view', {json.dumps({'game': GAME})}).then(v => v.game.profile)")
+test_mods = [MODS / f'Scroll test {i:03}' for i in range(ROWS)]
+
+
+def refresh():
+    stroma.js("document.querySelector('[aria-label=Refresh]').click()")
+    time.sleep(1.2)
+
+
+def clean_up():
+    import shutil
+    for m in test_mods:
+        shutil.rmtree(m, ignore_errors=True)
+    invoke('switch_profile', game=GAME, profile=was)
+    invoke('delete_profile', game=GAME, profile='Scroll')
+    refresh()
+
+
+invoke('create_profile', game=GAME, name='Scroll', copy_of=None)
+for m in test_mods:
+    m.mkdir(parents=True, exist_ok=True)
+invoke('game_view', game=GAME)
+refresh()
 rows = stroma.js("document.querySelectorAll('.area .monaco-list-row').length")
 overflow = stroma.js("(() => { const b = document.querySelector('.area .overlay-scrollbar.vertical'); return !!b && !b.hidden; })()")
-assert overflow, f"Stroma's mod list doesn't overflow ({rows} rows shown): pick a profile with more mods first"
+if not overflow:
+    clean_up()
+    sys.exit(f"Stroma's mod list doesn't overflow ({rows} rows shown)")
 
 results, images = {}, []
-for name, page in (('stroma', stroma), ('code', code)):
-    r, img = run(name, page, APPS[name])
-    results[name] = r
-    images.append(img)
+try:
+    for name, page in (('stroma', stroma), ('code', code)):
+        r, img = run(name, page, APPS[name])
+        results[name] = r
+        images.append(img)
+finally:
+    clean_up()
 
 for key in results['stroma']:
     print(f'== {key}')

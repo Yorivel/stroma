@@ -48,6 +48,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Scrollbars behave as VS Code's (checked live against it): the bar starts fading the moment the pointer leaves
+  instead of half a second later; a scrolled list, the side bar and the command palette show VS Code's shadow under
+  their top edge; the wheel moves 50 px per notch as in VS Code (it was the browser's 100 px), with Shift for
+  sideways and Alt for five times as far; the side bar glides when scrolled with the wheel, as VS Code's does; the
+  welcome page scrolls without a visible bar, as VS Code's.
+
 - Frosted glass (menus, quick input, hovers, notifications) is VS Code's (80 %, the default of its opacity setting), and turns solid
   when Windows' transparency effects are off, as in VS Code.
 - The command palette's size as VS Code's: 602 px wide with its border, a 2 px strip above the list, and a list as

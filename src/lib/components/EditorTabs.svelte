@@ -78,7 +78,7 @@
     class="tabs-scroller"
     bind:this={scroller}
     onwheel={wheel}
-    use:scrollbar={{ horizontal: true, size: 3, top: true }}
+    use:scrollbar={{ horizontal: true, size: 3, top: true, shadow: false }}
   >
     <div class="tabs-container" role="tablist" aria-label="Open editors">
       {#each tabs as t, i (t.id)}

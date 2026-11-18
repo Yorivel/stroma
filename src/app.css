@@ -309,6 +309,18 @@ input {
 .overlay-scrollbar > .slider.active {
   background: var(--scrollbar-active);
 }
+/* The shadow under a scrolled area's top edge (scrollbars.css `.shadow.top`: from 3 px in, 3 px tall). */
+.scroll-shadow {
+  position: absolute;
+  z-index: 10;
+  display: none;
+  pointer-events: none;
+}
+.scroll-shadow.top {
+  display: block;
+  height: 3px;
+  box-shadow: var(--scrollbar-shadow) 0 6px 6px -6px inset;
+}
 
 /* Frosted glass (modernUI/frostedGlass.css, menu.ts:1389-1450): the background at 80 % over a 12 px blur, drawn
    under the content. As in VS Code, only while Windows' transparency effects are on (and not in high contrast);
