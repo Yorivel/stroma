@@ -506,21 +506,22 @@
       label="side bar"
     />
     <main class="editor">
-      <EditorTabs bind:tabs bind:active={activeTab}>
-        {#snippet actions()}
-          {#if current}
-            <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
-            <button
-              class="icon-button"
-              aria-label="Launch {current.game.name}"
-              use:hover={{ text: `Launch ${current.game.name}` }}
-              onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
-            >
-              <span class="codicon codicon-play"></span>
-            </button>
-          {/if}
-        {/snippet}
-      </EditorTabs>
+      <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
+      {#if tabs.length}<EditorTabs bind:tabs bind:active={activeTab}>
+          {#snippet actions()}
+            {#if current}
+              <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
+              <button
+                class="icon-button"
+                aria-label="Launch {current.game.name}"
+                use:hover={{ text: `Launch ${current.game.name}` }}
+                onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
+              >
+                <span class="codicon codicon-play"></span>
+              </button>
+            {/if}
+          {/snippet}
+        </EditorTabs>{/if}
       {#if current && activeTab === MOD_LIST.id}
         <Breadcrumbs
           items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}

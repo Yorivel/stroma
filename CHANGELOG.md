@@ -13,7 +13,8 @@ All notable changes to Stroma are recorded here. The format follows
   game's profiles: picking one opens it. Before, it only showed while no game was set up.
 - An editor area with no tab open shows VS Code's watermark (#33): Stroma's logo pressed into the background and
   the shortcuts below it (Show All Commands, Toggle Primary Side Bar: the commands that have a shortcut), each a click
-  away. The command palette's own command is now called Show All Commands, as in VS Code (its menu entry stays
+  away; with no tab there is no tab row either (nor its Launch button), as in VS Code. The command palette's own
+  command is now called Show All Commands, as in VS Code (its menu entry stays
   Command Palette...).
 
 - The Nexus Mods framework in the core (#10, #32), ahead of Nexus registering Stroma: signing in through Nexus's own
