@@ -78,4 +78,4 @@ Write them with `files::write_toml(path, value, header, notes)`, which adds the 
   `warn`: something unexpected that we worked around. `info`: what the user did and its outcome (profile switched,
   mod installed). `debug`: details for tracing a problem.
 - Say what happened and with what: `"profile switched: Default -> Testing (41 mods)"`, not `"switching profile"`.
-- Never log the user's name, account details or API keys. Prefer paths relative to the folder they belong to.
+- Never log the user's name, account details or sign-in tokens. Prefer paths relative to the folder they belong to.

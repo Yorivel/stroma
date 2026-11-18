@@ -9,7 +9,7 @@
 //!   [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files.
 //!
 //! Rules (also in `CONTRIBUTING.md`): log what happened and with what, not that a function ran; never log the user's
-//! name, account details or API keys; log paths relative to the folder they belong to where possible.
+//! name, account details or sign-in tokens; log paths relative to the folder they belong to where possible.
 
 use std::path::PathBuf;
 

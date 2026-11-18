@@ -3,7 +3,7 @@
  * log folder), tagged `[ui]` so the two sides are easy to tell apart.
  *
  * Use these instead of `console.*`. The rules are in CONTRIBUTING.md: log what happened and with what; never log
- * the user's name, account details or API keys.
+ * the user's name, account details or sign-in tokens.
  */
 import * as plugin from '@tauri-apps/plugin-log';
 

@@ -33,4 +33,4 @@ Logs: `%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log`.
 
 Conventional Commits, a Keep a Changelog [CHANGELOG.md](CHANGELOG.md), Semantic Versioning (`0.x` until the first
 public release). Details in [CONTRIBUTING.md](CONTRIBUTING.md). Never commit game files, anything extracted from
-them, mod archives or personal setups (profiles, API keys).
+them, mod archives or personal setups (profiles, sign-in tokens).
