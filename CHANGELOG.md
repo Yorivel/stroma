@@ -35,7 +35,8 @@ All notable changes to Stroma are recorded here. The format follows
     indent guides, drop feedback.
   - Find box, status bar (purple until a game is set up), notifications (glass, newest on top, timeouts), hovers,
     quick input (VS Code's matcher), welcome page, overlay scrollbars everywhere.
-  - Codicons at VS Code 1.146's own version.
+  - Codicons at VS Code's own version (0.0.46-51, as VS Code 1.147 ships; reviewed against 1.147: nothing else Stroma
+    shows changed).
 - The core, audited and tidied: names from the interface or a hand-edited file are checked before they become paths
   (a profile named `..\..\x` or `C:\Windows` is refused) and matched to folders without regard to case, as Windows
   does. Each kind of file is read and written one way (with its comments), Steam is read once instead of on every

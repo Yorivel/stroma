@@ -24,7 +24,7 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-log": "^2.10.2",
     "@tauri-apps/plugin-opener": "^2",
-    "@vscode/codicons": "0.0.46-49"
+    "@vscode/codicons": "0.0.46-51"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",

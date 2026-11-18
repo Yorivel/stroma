@@ -12,9 +12,20 @@ large 8, stroke 1. VS Code's code is MIT licensed; rules taken from it are credi
 
 Method for every part: read the source, port its rules and logic, then check against a capture of the running VS Code.
 
+**VS Code 1.147.0** (commit `8a14f0cc`, the reference machine's version since 2026-11-19) was reviewed against 1.146
+for every part listed here (Modern UI, floating panels, menus, menu bar, quick input, lists, scrollbars, hovers,
+notifications, find, sash, status bar, title bar, welcome page, the colour and size registries, `filters.ts`): nothing
+changes what Stroma shows with these defaults. 1.147's changes there are horizontal pane tab strips (Panel and side
+bar headers with several views; Stroma's activity bar is vertical, which 1.147 leaves as it was), per-area corner
+radius and `panels.spacing` settings whose defaults are the old values, high-contrast menu outlines, an open menu
+lifted above the quick input (z-index 2575), status bar items keeping Enter / Space from other keybindings, an empty
+query matching as `{0,0}` in `filters.ts` (no visible difference), and codicons 0.0.46-51 (below). The values in
+this file still cite 1.146's lines; they hold for 1.147.
+
 ## Icons
 
-- Codicons at VS Code 1.146's own version, `@vscode/codicons` **0.0.46-49** (its `package.json`); the font file is
+- Codicons at VS Code's own version, `@vscode/codicons` **0.0.46-51** (1.147's `package.json`; 1.146 had -49, and
+  only the VS Code and Insiders logo glyphs changed); the font file is
   byte-identical to the one VS Code ships. An older font draws some glyphs smaller (the close icon at 8 px instead of 12) and others differently (regex): keep the version in step with VS Code.
 
 ## Shared tokens
