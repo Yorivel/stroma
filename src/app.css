@@ -313,6 +313,28 @@ input {
 .overlay-scrollbar > .slider.active {
   background: var(--scrollbar-active);
 }
+/* VS Code's checkbox (base/browser/ui/toggle/toggle.css, checkbox.ts): one look, sized where it is used with
+   --checkbox-size (the tree's 15, the welcome page's 18) and --checkbox-tick (its tick: 13 / 16). */
+.monaco-checkbox {
+  box-sizing: border-box;
+  width: var(--checkbox-size, 18px);
+  height: var(--checkbox-size, 18px);
+  flex-shrink: 0;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  text-align: center;
+  border: 1px solid var(--checkbox-border);
+  border-radius: 3px;
+  background: var(--checkbox-bg);
+  color: var(--checkbox-fg);
+  cursor: pointer;
+}
+.monaco-checkbox .codicon {
+  display: block;
+  font-size: var(--checkbox-tick, 16px);
+  line-height: calc(var(--checkbox-size, 18px) - 2px);
+}
 /* The shadow under a scrolled area's top edge (scrollbars.css `.shadow.top`: from 3 px in, 3 px tall). */
 .scroll-shadow {
   position: absolute;

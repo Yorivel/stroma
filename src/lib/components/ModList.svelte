@@ -422,7 +422,7 @@
             </span>
             {#if !entry.isSeparator}
               <button
-                class="checkbox"
+                class="checkbox monaco-checkbox"
                 tabindex="-1"
                 role="checkbox"
                 aria-checked={entry.enabled}
@@ -618,24 +618,12 @@
   /* The checkbox (toggle.css:54-64, views.css:168-182, checkbox.ts: size 15), at the top of its margin, not centred.
      A selected row doesn't change it: views.css:164's select colours lose to the widget's inline ones (checked live). */
   .checkbox {
-    width: 15px;
-    height: 15px;
-    flex-shrink: 0;
+    --checkbox-size: 15px;
+    --checkbox-tick: 13px; /* (on a 15 px line from the top of the box's inside, views.css:184-187) */
     align-self: flex-start;
     margin: 3px 6px 3px 0;
-    display: block;
-    padding: 0;
-    overflow: hidden;
-    text-align: center;
-    border: 1px solid var(--checkbox-border);
-    border-radius: 3px;
-    background: var(--checkbox-bg);
-    color: var(--checkbox-fg);
   }
-  /* (the tick as VS Code sets it: 13 px on a 15 px line from the top of the box's inside, views.css:184-187) */
   .checkbox .codicon {
-    display: block;
-    font-size: 13px;
     line-height: 15px;
   }
   .name {

@@ -11,6 +11,7 @@
    * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group).
    */
+  import Logo from './Logo.svelte';
   import { navigate } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
   import { tick, type Snippet } from 'svelte';
@@ -85,7 +86,7 @@
         <div
           class="tab"
           class:active={t.id === active}
-          class:has-icon={!!t.icon}
+          class:has-icon={!!t.icon || t.logo}
           role="tab"
           tabindex="0"
           aria-selected={t.id === active}
@@ -96,7 +97,8 @@
           <span class="tab-fill"></span>
           <span class="tab-connected-edge"></span>
           <span class="tab-divider"></span>
-          {#if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
+          {#if t.logo}<span class="icon logo"><Logo /></span>
+          {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
           <span class="label">{t.label}</span>
           <span class="tab-actions">
             <button class="icon-button small" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
@@ -184,6 +186,9 @@
     font-size: 16px;
     padding-right: 6px;
     color: var(--fg-icon);
+  }
+  .icon.logo {
+    display: inline-flex;
   }
   /* The fill: a 24 px pill inset in the row, the strip's colour at rest (connectedEditorTabs.css:238-259). */
   .tab-fill {

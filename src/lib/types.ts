@@ -108,6 +108,8 @@ export interface Tab {
   label: string;
   /** A codicon name shown before the label. */
   icon?: string;
+  /** Stroma's logo before the label instead (the Welcome page, as VS Code's shows its product logo). */
+  logo?: boolean;
 }
 
 /** One step of the path above the editor; the last one is what the editor shows. */

@@ -18,7 +18,7 @@ use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::nexus::{AccountView, Nexus};
 use crate::workspace::placement::{self, Notice};
-use crate::workspace::settings::Settings;
+use crate::workspace::settings::{Settings, StartupEditor};
 use crate::workspace::ui_state::UiState;
 use crate::workspace::Workspace;
 
@@ -111,6 +111,31 @@ pub fn save_ui_state(state: State, ui: UiState) -> Answer<()> {
     answer(state.workspace().and_then(|ws| ui.tidied().write(&ws.state_file())))
 }
 
+/// What opens at start-up when no tab was left open (Settings.toml `startup-editor`).
+#[tauri::command]
+pub fn startup_editor(state: State) -> StartupEditor {
+    state.settings().startup_editor
+}
+
+/// The Welcome page's "Show welcome page on startup": remembered in Settings.toml.
+#[tauri::command]
+pub fn set_startup_editor(state: State, value: StartupEditor) -> Answer<()> {
+    answer(change_settings(&state, |s| s.startup_editor = value))
+}
+
+/// Changes the settings and writes them; on a copy, so a failed write leaves them as the file has them.
+fn change_settings(state: &AppState, change: impl FnOnce(&mut Settings)) -> Result<()> {
+    let ws = state.workspace()?;
+    let mut settings = state.settings();
+    let mut changed = settings.clone();
+    change(&mut changed);
+    if changed != *settings {
+        changed.write(&ws.settings_file())?;
+        *settings = changed;
+    }
+    Ok(())
+}
+
 /// "Don't Show Again" on a notice: remembered in Settings.toml.
 #[tauri::command]
 pub fn dismiss_notice(state: State, id: String) -> Answer<()> {
@@ -118,19 +143,15 @@ pub fn dismiss_notice(state: State, id: String) -> Answer<()> {
 }
 
 fn dismiss(state: &AppState, id: String) -> Result<()> {
-    let ws = state.workspace()?;
+    state.workspace()?;
     if !placement::IDS.contains(&id.as_str()) {
         return Err(Error::not_found("notice", id));
     }
-    let mut settings = state.settings();
-    if settings.dismissed_notices.contains(&id) {
-        return Ok(());
-    }
-    // (Changed on a copy: if writing fails, the settings stay as the file has them.)
-    let mut changed = settings.clone();
-    changed.dismissed_notices.push(id);
-    changed.write(&ws.settings_file())?;
-    *settings = changed;
+    change_settings(state, |s| {
+        if !s.dismissed_notices.contains(&id) {
+            s.dismissed_notices.push(id);
+        }
+    })?;
     log::info!("notice dismissed");
     Ok(())
 }

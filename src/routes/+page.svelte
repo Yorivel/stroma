@@ -253,6 +253,8 @@
   let savedTabs: { tabs: string[]; active: string } | null = null;
   /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
   let restored = $state(false);
+  /** What opens at start-up when no tab was left open (Settings.toml `startup-editor`). */
+  let startupEditor = $state<'welcome-page' | 'none'>('welcome-page');
   /** Bumped when the find history changes (it isn't reactive itself). */
   let searches = $state(0);
   /** Writes are this long after the last change: a drag doesn't write on every frame. */
@@ -268,6 +270,7 @@
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
     }
+    startupEditor = (await call<'welcome-page' | 'none'>('startup_editor')) ?? 'welcome-page';
     findHistory.onchange = () => searches++;
     restored = true;
   }
@@ -290,27 +293,33 @@
 
   // --- Editor tabs
   const MOD_LIST: Tab = { id: 'modlist', label: 'Mod List', icon: 'layers' };
-  const WELCOME: Tab = { id: 'welcome', label: 'Welcome', icon: 'home' };
+  const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
+  const KNOWN_TABS = [MOD_LIST, WELCOME];
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
   let modList = $state<ModList>();
 
-  // A game set up, or the last one gone: its tab replaces the other (edits don't touch the tabs). At start, once the
-  // games are known, the tabs as they were left instead, if they still fit (the mod list needs a game).
+  // At start, once the games and the saved state are known: the tabs as they were left (those that still fit: the mod
+  // list needs a game); with none, the Welcome page when the setting says so (VS Code's startupPage.ts: only when no
+  // editor was restored), else the empty editor area.
+  let startedUp = false;
   $effect(() => {
-    if (loading) return;
-    const tab = hasGame ? MOD_LIST : WELCOME;
+    if (loading || !restored) return;
     untrack(() => {
+      if (startedUp) return;
+      startedUp = true;
+      const fits = (id: string) => id === WELCOME.id || (id === MOD_LIST.id && hasGame);
       const saved = savedTabs;
       savedTabs = null;
-      if (saved && saved.tabs.every((id) => id === tab.id)) {
-        tabs = saved.tabs.length ? [tab] : [];
-        activeTab = saved.tabs.includes(saved.active) ? saved.active : (tabs[0]?.id ?? '');
-      } else {
-        tabs = [tab];
-        activeTab = tab.id;
-      }
+      tabs = (saved?.tabs ?? []).filter(fits).flatMap((id) => KNOWN_TABS.filter((t) => t.id === id));
+      activeTab = saved && tabs.some((t) => t.id === saved.active) ? saved.active : (tabs[0]?.id ?? '');
+      if (!tabs.length && startupEditor === 'welcome-page') openTab(WELCOME);
     });
+  });
+
+  // The last game gone: its mod list closes (a game set up opens it: addGame).
+  $effect(() => {
+    if (!hasGame && !loading) untrack(() => closeTab(MOD_LIST.id));
   });
 
   /** Shows a tab, opening it again if it was closed. */
@@ -318,6 +327,29 @@
     if (!tabs.some((t) => t.id === tab.id)) tabs = [...tabs, tab];
     activeTab = tab.id;
   }
+
+  function closeTab(id: string) {
+    if (!tabs.some((t) => t.id === id)) return;
+    tabs = tabs.filter((t) => t.id !== id);
+    if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
+  }
+
+  /** The Welcome page's "Show welcome page on startup". */
+  function setShowWelcome(show: boolean) {
+    startupEditor = show ? 'welcome-page' : 'none';
+    call('set_startup_editor', { value: startupEditor });
+  }
+
+  /** The Welcome page's Recent: the open game's profiles, as VS Code lists recent folders (picking one opens it). */
+  const recent = $derived(
+    current
+      ? current.profiles.map((p) => ({
+          name: p.name,
+          detail: `${current!.game.name}${p.enabledCount === null ? '' : ` · ${p.enabledCount} enabled`}`,
+          open: () => switchProfile(p.name),
+        }))
+      : [],
+  );
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
@@ -332,15 +364,17 @@
 
   // --- Commands
   const commands: Command[] = [
-    { id: 'add-game', label: 'Add a Game...', run: addGame },
-    { id: 'new-profile', label: 'New Profile...', enabled: () => hasGame, run: newProfile },
+    { id: 'add-game', label: 'Add a Game...', icon: 'add', run: addGame },
+    { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: newProfile },
     {
       id: 'open-mod-list',
       label: 'Open Mod List',
       menuLabel: 'Mod List',
+      icon: 'layers',
       enabled: () => hasGame,
       run: () => openTab(MOD_LIST),
     },
+    { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME) },
     { id: 'refresh', label: 'Refresh', run: refresh },
     {
       id: 'find',
@@ -349,7 +383,13 @@
       enabled: () => hasGame && activeTab === MOD_LIST.id,
       run: () => modList?.openFind(),
     },
-    { id: 'command-palette', label: 'Command Palette...', keys: ['Ctrl+Shift+P', 'F1'], run: openPalette },
+    {
+      id: 'command-palette',
+      label: 'Command Palette...',
+      icon: 'list-selection', // (the watermark's Show All Commands, editorGroupWatermark.ts)
+      keys: ['Ctrl+Shift+P', 'F1'],
+      run: openPalette,
+    },
     {
       id: 'toggle-sidebar',
       label: 'Toggle Primary Side Bar',
@@ -407,7 +447,7 @@
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', 'refresh']),
     menu('View', ['command-palette', '-', 'toggle-sidebar']),
-    menu('Help', ['about']),
+    menu('Help', ['welcome', '-', 'about']),
   ]);
 
   // --- The status bar
@@ -488,8 +528,13 @@
           ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
           onmove={(from, to) => edit('move_entry', { from, to })}
         />
-      {:else if !current && !loading && activeTab === WELCOME.id}
-        <Welcome onaddgame={addGame} />
+      {:else if !loading && activeTab === WELCOME.id}
+        <Welcome
+          start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
+          {recent}
+          showOnStartup={startupEditor === 'welcome-page'}
+          onshowonstartup={setShowWelcome}
+        />
       {/if}
     </main>
   </div>

@@ -60,6 +60,8 @@ pub fn run() {
             commands::delete_profile,
             commands::ui_state,
             commands::save_ui_state,
+            commands::startup_editor,
+            commands::set_startup_editor,
             commands::nexus_account,
             commands::nexus_sign_in,
             commands::nexus_cancel_sign_in,

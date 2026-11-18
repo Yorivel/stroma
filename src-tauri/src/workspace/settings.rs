@@ -11,17 +11,37 @@ use crate::files::Document;
 pub struct Settings {
     /// Notices the user chose not to see again (their ids, e.g. "drive-root").
     pub dismissed_notices: Vec<String>,
+    /// What the editor area shows at start-up when no tab was left open (VS Code's `workbench.startupEditor`).
+    pub startup_editor: StartupEditor,
+}
+
+/// What opens at start-up when no tab was left open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartupEditor {
+    /// The Welcome page (VS Code's default).
+    #[default]
+    WelcomePage,
+    /// Nothing: the empty editor area.
+    None,
 }
 
 impl Document for Settings {
     const HEADER: &'static str =
         "Stroma's settings. You can edit this file while Stroma is closed; Stroma rewrites it when a
 setting changes in the app (unknown keys are dropped then). A missing key means its default.";
-    const NOTES: &'static [(&'static str, &'static str)] = &[(
-        "dismissed-notices",
-        "Notices you chose not to see again, by id. Delete an id to see its notice again.
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        (
+            "dismissed-notices",
+            "Notices you chose not to see again, by id. Delete an id to see its notice again.
 Ids: drive-root, program-files, windows-folder, cloud-sync, desktop, downloads, temp, network-drive, inside-game.",
-    )];
+        ),
+        (
+            "startup-editor",
+            "What opens at start-up when no tab was left open: \"welcome-page\" (the default) or \"none\".
+The Welcome page's \"Show welcome page on startup\" sets it.",
+        ),
+    ];
 }
 
 #[cfg(test)]
@@ -35,11 +55,12 @@ mod tests {
         let path = dir.path().join("Settings.toml");
         assert_eq!(Settings::read_or_default(&path), Settings::default());
 
-        let settings = Settings { dismissed_notices: vec!["drive-root".into()] };
+        let settings = Settings { dismissed_notices: vec!["drive-root".into()], startup_editor: StartupEditor::None };
         settings.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# Stroma's settings."));
         assert!(text.contains("# Notices you chose not to see again"));
+        assert!(text.contains("startup-editor = \"none\""), "{text}");
         assert_eq!(Settings::read_or_default(&path), settings);
 
         std::fs::write(&path, "dismissed-notices = 5").unwrap();
