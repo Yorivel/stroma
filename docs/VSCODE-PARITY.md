@@ -380,6 +380,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
   0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
 
+## Behaviour audit (#17)
+
+- Every part's pointers, hovers, clicks, keys, drags and focus are checked live by the checks in `tools/parity/checks/`
+  (each part's section says which). Right-clicks everywhere: `contextmenus_bg.py` (2026-11-19). VS Code opens a
+  context menu on tabs, the tab strip, list rows, the activity bar, the side bar title, section headers and the
+  status bar; Stroma only on the title bar: #34 (with VS Code's entries per part).
+- Not yet in Stroma, tracked with the work they belong to: dragging tabs to reorder (#29, tabs per profile); moving
+  focus with Tab through the Welcome page and the watermark (#25, accessibility).
+
 ## Progress
 
 - [x] Shared tokens and cards
