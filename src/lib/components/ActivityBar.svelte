@@ -131,10 +131,12 @@
     position: relative; /* (above the indicator) */
     font-size: 24px;
   }
-  /* The indicator (modernUI/activityBar.css:17-45): a 32 px box at the item's top, 2 px in. */
+  /* The indicator (modernUI/activityBar.css:17-45): a 32 px box 2 px in from the item's left and top, so it is
+     centred on the icon. The CSS rule says top 0, but VS Code draws it 2 px down (measured live 2026-11-19,
+     tools/parity/checks/activity_centre_bg.py: box 2..33 in the 36 px item, its centre on the icon's). */
   .indicator {
     position: absolute;
-    top: 0;
+    top: 2px;
     left: 2px;
     width: 32px;
     height: 32px;

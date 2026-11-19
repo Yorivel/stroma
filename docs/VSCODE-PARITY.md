@@ -138,6 +138,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Activity bar
 
+- The highlight box: 32px, 2px in from the left AND the top (activityBar.css says `top: 0`, but VS Code draws it 2px down: box 2..33 in the 36px item, centred on the icon; measured live 2026-11-19, `tools/parity/checks/activity_centre_bg.py`).
+
 - Items 36×36, 8 apart, icon 24px; content shifted 3px left, 3px top margin (`activitybarPart.ts:55-71`,
   `floatingPanels.css:326-346`).
 - Indicator box 32×32 at the top of the item, left 2, radius 4; checked `#1E1E1E` with icon `#CCCCCC`; hover on an

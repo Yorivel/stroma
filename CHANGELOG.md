@@ -58,6 +58,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The activity bar's highlight (the selected view and the hovered items, the Settings gear included) is centred on its icon, as VS Code draws it: it sat 2 px too high.
+
 - A notification under the pointer takes VS Code's list hover fill, as VS Code's toasts do (they are rows of its
   notifications list).
 
