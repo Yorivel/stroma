@@ -6,7 +6,8 @@
  * size; `size` overrides it, e.g. 3 for the tab strip), a slider with 4 px corners in the scrollbar slider colours.
  * As in scrollableElement.ts: it shows while the pointer is over the element (fading in over 100 ms) and starts
  * fading out (800 ms) the moment the pointer leaves; a scroll without the pointer over it shows it for
- * {@link HIDE_AFTER} ms. The slider can be dragged; a click on the track moves the slider there. While scrolled away
+ * {@link HIDE_AFTER} ms, and so does a change of what scrolls, the element's size or its content's (`_onDidScroll`
+ * runs on scroll dimension changes too: the palette opening, a side bar section folding). The slider can be dragged; a click on the track moves the slider there. While scrolled away
  * from the top, a 3 px shadow lies under the top edge (`shadow: false` drops it, as the tab strip and breadcrumbs do).
  *
  * The wheel scrolls as VS Code's does, not as the browser's: {@link WHEEL_STEP} px per notch (Windows' "lines to
@@ -109,10 +110,16 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
     if (!hovering && !dragging) hideTimer = window.setTimeout(hide, HIDE_AFTER);
   }
 
-  /** Places the bar over the element's edge and sizes the slider; no bar when nothing overflows. */
+  /** The scroll dimensions at the last layout (visible size, content size): a change reveals the bar. */
+  let dims = '';
+  /** Places the bar over the element's edge and sizes the slider; no bar when nothing overflows. A change of the
+   *  scroll dimensions shows it for {@link HIDE_AFTER} ms, as a scroll does. */
   function layout() {
     const view = horizontal ? node.clientWidth : node.clientHeight;
     const full = horizontal ? node.scrollWidth : node.scrollHeight;
+    const now = `${view}x${full}`;
+    const resized = now !== dims;
+    dims = now;
     const pos = horizontal ? node.scrollLeft : node.scrollTop;
     const top = node.offsetTop;
     const left = node.offsetLeft;
@@ -132,6 +139,10 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
     slider.style.cssText = horizontal
       ? `left:${at}px; width:${length}px; height:100%`
       : `top:${at}px; height:${length}px; width:100%`;
+    if (resized) {
+      show();
+      hideLater();
+    }
   }
 
   const onScroll = () => {

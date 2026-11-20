@@ -58,6 +58,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- A list's scrollbar shows for half a second whenever what it scrolls changes size, as VS Code's does (the command
+  palette opening, a filter narrowing it, a side bar section folding), not only on a scroll or with the pointer over it
+  (#18).
+
 - The activity bar's highlight (the selected view and the hovered items, the Settings gear included) is centred on its icon, as VS Code draws it: it sat 2 px too high.
 
 - A notification under the pointer takes VS Code's list hover fill, as VS Code's toasts do (they are rows of its
