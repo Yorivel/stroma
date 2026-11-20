@@ -26,6 +26,10 @@ pub enum ColorTheme {
     DarkPlus,
     /// Light+.
     LightPlus,
+    /// Dark High Contrast.
+    DarkHc,
+    /// Light High Contrast.
+    LightHc,
 }
 
 /// What opens at start-up when no tab was left open.
@@ -56,7 +60,8 @@ The Welcome page's \"Show welcome page on startup\" sets it.",
         ),
         (
             "color-theme",
-            "The colour theme: \"dark-plus\" (Dark+, the default) or \"light-plus\" (Light+).
+            "The colour theme: \"dark-plus\" (Dark+, the default), \"light-plus\" (Light+), \"dark-hc\" (Dark High
+Contrast) or \"light-hc\" (Light High Contrast).
 The command palette's \"Preferences: Color Theme\" sets it.",
         ),
     ];

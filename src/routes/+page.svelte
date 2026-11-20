@@ -146,7 +146,7 @@
   let quick = $state.raw<QuickRequest | null>(null);
 
   // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
-  type ColorTheme = 'dark-plus' | 'light-plus';
+  type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
   let colorTheme = $state<ColorTheme>('dark-plus');
   function showTheme(theme: ColorTheme) {
     if (theme === 'dark-plus') delete document.documentElement.dataset.theme;
@@ -164,6 +164,8 @@
       items: [
         { id: 'light-plus', label: 'Light+', separator: 'light themes' },
         { id: 'dark-plus', label: 'Dark+', separator: 'dark themes' },
+        { id: 'dark-hc', label: 'Dark High Contrast', separator: 'high contrast themes' },
+        { id: 'light-hc', label: 'Light High Contrast' },
       ],
       onactive: (item) => showTheme(item.id as ColorTheme),
       onpick: (item) => {

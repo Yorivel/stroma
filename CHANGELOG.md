@@ -69,6 +69,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The matched letters in the command palette's selected row take VS Code's `list.focusHighlightForeground`: in Light+
+  they were dark blue on the blue selection.
+
 - With reduced motion (Windows' animation effects off) neither the sash's highlight nor its grip fades, as in VS Code
   (#18).
 

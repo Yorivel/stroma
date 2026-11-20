@@ -52,6 +52,7 @@
   --list-drop: #383b3d; /* list.dropBackground (Dark+) */
   --list-drop-between: #c5c5c5; /* list.dropBetweenBackground = icon.foreground */
   --list-highlight: #2aaaff; /* list.highlightForeground: matched letters */
+  --list-focus-highlight: #2aaaff; /* list.focusHighlightForeground: matched letters in the focused row (Light+: light) */
   --tree-indent-guide: #585858;
   --picker-group-border: #3f3f46; /* pickerGroup.border: the line over a quick pick group */
   --section-border: #cccccc33; /* sideBarSectionHeader.border */
@@ -123,6 +124,8 @@
   --focus: #007fd4; /* focusBorder: keyboard focus, the sash's highlight */
   --sash-grip: #cccccc66; /* modernSash.gripForeground: the side bar sash's three dots */
   --activity-focus-fg: #ffffff; /* an activity bar item with keyboard focus (activityaction.css:68-100) */
+  --contrast-border: transparent; /* contrastBorder: High Contrast's outlines around parts (none in Dark+) */
+  --contrast-active-border: transparent; /* contrastActiveBorder: High Contrast's outline of the active / hovered */
 
   /* --- Windows' own window buttons (VS Code shows the native ones) */
   /* (as VS Code's: Windows' own caption buttons through Chromium; measured live 2026-11-15: hover 86 and pressed 110

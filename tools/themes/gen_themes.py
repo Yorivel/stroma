@@ -22,7 +22,7 @@ DUMPS = ROOT / 'tools' / 'parity' / 'out' / 'themes'
 OUT = ROOT / 'src' / 'lib' / 'themes.generated.css'
 
 # The themes Stroma ships (decided in #28) besides Dark+, which is app.css's :root.
-THEMES = ['light-plus']
+THEMES = ['light-plus', 'dark-hc', 'light-hc']
 
 # Token -> VS Code theme colour id.
 TOKENS = {
@@ -59,6 +59,7 @@ TOKENS = {
     '--list-drop': 'list.dropBackground',
     '--list-drop-between': 'list.dropBetweenBackground',
     '--list-highlight': 'list.highlightForeground',
+    '--list-focus-highlight': 'list.focusHighlightForeground',
     '--tree-indent-guide': 'tree.indentGuidesStroke',
     '--picker-group-border': 'pickerGroup.border',
     '--section-border': 'sideBarSectionHeader.border',
@@ -110,7 +111,19 @@ TOKENS = {
     '--focus': 'focusBorder',
     '--sash-grip': 'modernSash.gripForeground',
     '--activity-focus-fg': 'activityBar.foreground',
+    # (High Contrast's outlines: none in Dark+ and Light+)
+    '--contrast-border': 'contrastBorder',
+    '--contrast-active-border': 'contrastActiveBorder',
 }
+
+# A colour a theme leaves unset (High Contrast leaves fills empty and outlines instead): VS Code draws nothing there,
+# so it is transparent - except these text colours, which fall back to another token's (the text keeps its colour).
+UNSET_FALLBACK = {
+    '--fg-side-title': '--fg',
+    '--list-selected-fg': '--fg',
+    '--title-fg': '--title-fg',  # (window-inactive: the title stays as it is)
+}
+TRANSPARENT = (0, 0, 0, 0.0)
 
 
 def rgba(v: str) -> tuple[int, int, int, float] | None:
@@ -184,13 +197,14 @@ def app_tokens() -> dict[str, str]:
     return block(':root')
 
 
-def state(name: str, cls: str) -> tuple[dict[str, tuple], list[str]]:
+def state(name: str, cls: str, base: dict[str, tuple] | None = None) -> tuple[dict[str, tuple], list[str]]:
     dump = json.loads((DUMPS / f'{name}.json').read_text(encoding='utf-8'))
     out, missing = {}, []
     for tok, vid in STATES[cls].items():
         v = dump.get('--vscode-' + vid.replace('.', '-'))
         if v is None:
             missing.append(f'{cls} {tok} ({vid})')
+            out[tok] = base[UNSET_FALLBACK[tok]] if base and tok in UNSET_FALLBACK else TRANSPARENT
         else:
             out[tok] = rgba(v)
     return out, missing
@@ -203,8 +217,10 @@ def theme(name: str, app: dict[str, str]) -> tuple[dict[str, tuple], list[str]]:
         v = dump.get('--vscode-' + vid.replace('.', '-'))
         if v is None:
             missing.append(f'{tok} ({vid})')
-            continue
-        out[tok] = rgba(v)
+        out[tok] = rgba(v) if v is not None else TRANSPARENT
+    for tok, vid in TOKENS.items():  # (unset text colours: another token's)
+        if dump.get('--vscode-' + vid.replace('.', '-')) is None and tok in UNSET_FALLBACK:
+            out[tok] = out[UNSET_FALLBACK[tok]]
     for tok, (f, _) in DERIVED.items():
         out[tok] = f({**{k: rgba(v) for k, v in app.items() if rgba(v)}, **out})
     return out, missing
@@ -222,8 +238,8 @@ diffs = [(k, app[k], css(dark[k])) for k in dark if k in colours and not close(r
 print(f'{len(colours)} colour tokens in app.css; {len(TOKENS)} mapped to VS Code, {len(DERIVED)} derived')
 for k in unmapped:
     print(f'  NOT MAPPED   {k}: {app[k]}')
-for m in missing:
-    print(f'  NOT IN DARK+ {m}')
+for m in missing:  # (unset in Dark+: app.css must say transparent / the fallback, which the comparison checks)
+    print(f'  (unset in Dark+: {m})')
 for k, a, g in diffs:
     print(f'  DIFFERS      {k}: app.css {a}, from VS Code {g}')
 for cls in STATES:  # (the state blocks too)
@@ -234,7 +250,7 @@ for cls in STATES:  # (the state blocks too)
         if not close(rgba(have.get(k, '')), v):
             diffs.append((f':root.{cls} {k}', have.get(k), css(v)))
             print(f'  DIFFERS      :root.{cls} {k}: app.css {have.get(k)}, from VS Code {css(v)}')
-if unmapped or missing or diffs:
+if unmapped or diffs:
     print('Dark+ does not reproduce app.css: nothing written.')
     sys.exit(1)
 print('Dark+ reproduces app.css.')
@@ -245,13 +261,13 @@ blocks = []
 for name in THEMES:
     t, miss = theme(name, app)
     if miss:
-        print(f'{name}: not in VS Code\'s colours (left as Dark+): {", ".join(miss)}')
+        print(f'{name}: unset in VS Code (transparent or its fallback): {", ".join(m.split(" ")[0] for m in miss)}')
     lines = '\n'.join(f'  {k}: {css(v)};' for k, v in t.items())
     blocks.append(f":root[data-theme='{name}'] {{\n{lines}\n}}")
     for cls in STATES:  # (after the theme's block, more specific: they win in their state)
-        got, miss = state(name, cls)
+        got, miss = state(name, cls, t)
         if miss:
-            print(f'{name}: not in VS Code\'s colours (left as Dark+): {", ".join(miss)}')
+            print(f'{name}: unset in VS Code (transparent or its fallback): {", ".join(miss)}')
         if got:
             lines = '\n'.join(f'  {k}: {css(v)};' for k, v in got.items())
             blocks.append(f":root[data-theme='{name}'].{cls} {{\n{lines}\n}}")

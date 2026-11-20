@@ -367,6 +367,10 @@
     font-weight: bold;
     color: var(--list-highlight);
   }
+  /* (on the focused row's selection colour: list.focusHighlightForeground, which Light+ makes light - checked live) */
+  .row.focused .highlight {
+    color: var(--list-focus-highlight);
+  }
   .description {
     overflow: hidden;
     text-overflow: ellipsis;
