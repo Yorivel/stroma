@@ -111,10 +111,16 @@
     box-shadow:
       0 -5px var(--sash-grip),
       0 5px var(--sash-grip);
-    transition: opacity 0.3s ease-out; /* (VS Code 1.147, measured live 2026-11-20: 0.3 s) */
+    transition: opacity 0.15s ease-out;
   }
   .sash:global(.hover)::after {
     opacity: 0;
+  }
+  /* Hidden while the pointer rests (lib/sash.ts), fading out over 0.3 s (modernUI's sashGrippers rule:
+     --sash-grip-opacity 0, --sash-grip-transition-duration .3s). */
+  :global(:root[data-sash-grippers-hidden]) .sash::after {
+    opacity: 0;
+    transition-duration: 0.3s;
   }
   @media (prefers-reduced-motion: reduce) {
     .sash::before,

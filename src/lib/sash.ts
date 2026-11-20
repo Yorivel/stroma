@@ -4,12 +4,40 @@
  * {@link SASH_HOVER_DELAY} ms and at once while it is dragged (its highlight); a drag reports how far the pointer
  * moved since the press, and while it lasts its cursor holds over the whole window (app.css, `html.resizing`).
  * A double-click calls `onreset`. Used by the side bar's sash and the find box's resize edge.
+ *
+ * While a sash is on screen, the grips (Sash.svelte) hide {@link GRIP_HIDE_AFTER} ms after the pointer last moved and
+ * come back on its next move: the root gets `data-sash-grippers-hidden`, as VS Code's workbench does (measured live
+ * 2026-11-20, VS Code 1.147: set 2 s after the last pointer move, cleared at the next; typing doesn't clear it).
  */
 import type { Action } from 'svelte/action';
 import { trackPointer } from './pointer';
 
 /** How long the pointer rests on a sash before it lights up (sash.ts, workbench.sash.hoverDelay's default). */
 export const SASH_HOVER_DELAY = 300;
+
+/** How long the pointer stays still before the grips hide (VS Code: 2 s, measured live). */
+export const GRIP_HIDE_AFTER = 2000;
+
+/** The grips' idle watch, shared by every sash on screen: the first one mounted starts it, the last one stops it. */
+let gripUsers = 0;
+let gripTimer = 0;
+const GRIP_ATTR = 'data-sash-grippers-hidden';
+function gripMoved() {
+  document.documentElement.removeAttribute(GRIP_ATTR);
+  clearTimeout(gripTimer);
+  gripTimer = window.setTimeout(() => document.documentElement.setAttribute(GRIP_ATTR, ''), GRIP_HIDE_AFTER);
+}
+function gripWatch(on: boolean) {
+  gripUsers += on ? 1 : -1;
+  if (on && gripUsers === 1) {
+    window.addEventListener('pointermove', gripMoved, { passive: true });
+    gripMoved();
+  } else if (!on && gripUsers === 0) {
+    window.removeEventListener('pointermove', gripMoved);
+    clearTimeout(gripTimer);
+    document.documentElement.removeAttribute(GRIP_ATTR);
+  }
+}
 
 /** What a sash does. */
 export interface SashOptions {
@@ -82,6 +110,7 @@ export const sash: Action<HTMLElement, SashOptions> = (node, initial) => {
   node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerdown', down);
   node.addEventListener('dblclick', reset);
+  gripWatch(true);
   return {
     update(next) {
       options = next;
@@ -93,6 +122,7 @@ export const sash: Action<HTMLElement, SashOptions> = (node, initial) => {
       node.removeEventListener('pointerleave', leave);
       node.removeEventListener('pointerdown', down);
       node.removeEventListener('dblclick', reset);
+      gripWatch(false);
     },
   };
 };

@@ -49,16 +49,21 @@ TAKE = r"""(() => { const out = (window.__motion || []).splice(0);
 
 SEL = {
     'stroma': dict(menu='nav.menubar .menu', section='aside.sidebar .pane-header', activity='nav.activity .items button',
-                   tab='.tabs-container .tab', status='footer.status .item', sash='.sash', title_button='header.titlebar .icon-button'),
+                   tab='.tabs-container .tab', status='footer.status .item', sash='.sash',
+                   title_button='header.titlebar .icon-button[aria-label="Hide the side bar"]'),
     'code': dict(menu='.menubar-menu-button', section='.part.sidebar .pane-header', activity='.part.activitybar .action-item',
-                 tab='.tabs-container .tab', status='.part.statusbar .statusbar-item', sash='.monaco-sash.vertical',
-                 title_button='.part.titlebar .titlebar-right .action-item'),
+                 tab='.tabs-container .tab', status='.part.statusbar .statusbar-item',
+                 sash='.monaco-sash.vertical:not(.disabled)',
+                 # (the side bar toggle, as Stroma's; "No Folder Opened": a section with one below it to move - folding
+                 # "Open Editors" animates nothing, 2026-11-20)
+                 title_button='.part.titlebar .action-item [aria-label^="Toggle Primary Side Bar"]',
+                 section_text='No Folder Opened'),
 }
 TOASTS = {'stroma': 'Developer: Show Test Notifications', 'code': '>Parity: Show Test Notifications'}
 
 
-def at(page, sel, fx=0.5, fy=0.5):
-    return page.js(f"(() => {{ const e = [...document.querySelectorAll({json.dumps(sel)})].find(e => e.getBoundingClientRect().width > 2); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width * {fx}, b.top + b.height * {fy}]; }})()")
+def at(page, sel, fx=0.5, fy=0.5, text=''):
+    return page.js(f"(() => {{ const e = [...document.querySelectorAll({json.dumps(sel)})].find(e => e.getBoundingClientRect().width > 2 && e.textContent.includes({json.dumps(text)})); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width * {fx}, b.top + b.height * {fy}]; }})()")
 
 
 def palette_run(page, name, text):
@@ -89,11 +94,13 @@ def run(name, page, sel):
     p = at(page, sel['menu'])
     step('menu opens', lambda: page.click(*p, settle=0))
     step('menu closes', lambda: page.keys('Escape', settle=0))
+    page.keys('Escape', settle=0.3)  # (VS Code's menu bar keeps the focus after its menu closes: the next key reopens it)
+    page.move(5, 5, 0.3)
     step('palette opens', lambda: page.keys('Ctrl+Shift+P', settle=0))
     step('palette closes', lambda: page.keys('Escape', settle=0))
     step('toasts appear', lambda: palette_run(page, name, TOASTS[name]), 1.2)
     step('toasts close', lambda: [page.keys('Escape', settle=0.1) for _ in range(3)], 1.0)
-    p = at(page, sel['section'], 0.3)
+    p = at(page, sel['section'], 0.3, text=sel.get('section_text', ''))
     step('section folds', lambda: page.click(*p, settle=0), 0.5)
     step('section opens', lambda: page.click(*p, settle=0), 0.5)
     page.move(5, 5, 0.3)

@@ -7,6 +7,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The sash grips (the three dots) hide 2 s after the pointer last moved and come back when it moves, fading out over
+  0.3 s, as VS Code's do (it marks its workbench `data-sash-grippers-hidden`; typing doesn't bring them back) (#18).
+
 - The Welcome page is a tab of its own, as in VS Code (#33): Help > Welcome opens it at any time, and it opens at
   start-up when no tab was left open (Settings.toml `startup-editor`, set by its "Show welcome page on startup"
   checkbox). Its Start list has Add a Game, Open Mod List and New Profile (the ones that apply), and Recent lists the
@@ -58,8 +61,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
-- The sash's grip fades over 0.3 s as VS Code's does (it took 0.15 s), and with reduced motion (Windows' animation
-  effects off) neither the sash's highlight nor its grip fades, as in VS Code (#18).
+- With reduced motion (Windows' animation effects off) neither the sash's highlight nor its grip fades, as in VS Code
+  (#18).
 
 - A list's scrollbar shows for half a second whenever what it scrolls changes size, as VS Code's does (the command
   palette opening, a filter narrowing it, a side bar section folding), not only on a scroll or with the pointer over it
