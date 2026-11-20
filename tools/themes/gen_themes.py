@@ -1,0 +1,261 @@
+"""Stroma's colour themes from VS Code's own colours (issue #28).
+
+Every colour token in src/app.css's :root (the Dark+ values, written by hand with their sources) is mapped here to
+the VS Code theme colour it stands for (TOKENS), or to a formula over other tokens (DERIVED). The colours themselves
+come from VS Code, read live per theme by tools/parity/checks/theme_dump_bg.py (tools/parity/out/themes/*.json):
+the resolved values VS Code draws, defaults and derived colours included.
+
+    python tools/themes/gen_themes.py            # check Dark+ against app.css, write src/lib/themes.generated.css
+    python tools/themes/gen_themes.py --check    # only the check
+
+The check is the proof of the mapping: Dark+ generated from it must give app.css's values exactly (within rounding);
+any difference is listed and nothing is written. The other themes come out of the same table.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+APP_CSS = ROOT / 'src' / 'app.css'
+DUMPS = ROOT / 'tools' / 'parity' / 'out' / 'themes'
+OUT = ROOT / 'src' / 'lib' / 'themes.generated.css'
+
+# The themes Stroma ships (decided in #28) besides Dark+, which is app.css's :root.
+THEMES = ['light-plus']
+
+# Token -> VS Code theme colour id.
+TOKENS = {
+    '--shell': 'modernUI.shellBackground',
+    '--title-fg': 'titleBar.activeForeground',
+    '--surface': 'surface.background',
+    '--surface-border': 'surface.border',
+    '--editor-bg': 'editor.background',
+    '--activity-bg': 'activityBar.background',
+    '--activity-fg': 'activityBar.inactiveForeground',
+    '--activity-active-bg': 'modernActivityBarItem.activeBackground',
+    '--activity-hover-bg': 'modernActivityBarItem.hoverBackground',
+    '--activity-active-fg': 'modernActivityBarItem.activeForeground',
+    '--fg': 'foreground',
+    '--fg-description': 'descriptionForeground',
+    '--fg-disabled': 'disabledForeground',
+    '--fg-icon': 'icon.foreground',
+    '--fg-side-title': 'sideBarTitle.foreground',
+    '--fg-deemphasized': 'list.deemphasizedForeground',
+    '--fg-link': 'textLink.foreground',
+    '--fg-error': 'errorForeground',
+    '--toolbar-hover': 'toolbar.hoverBackground',
+    '--toolbar-active': 'toolbar.activeBackground',
+    '--button-bg': 'button.background',
+    '--button-hover': 'button.hoverBackground',
+    '--button-fg': 'button.foreground',
+    '--progress': 'progressBar.background',
+    '--cc-border': 'commandCenter.border',
+    '--cc-fg': 'commandCenter.foreground',
+    '--list-hover': 'list.hoverBackground',
+    '--list-selected': 'list.activeSelectionBackground',
+    '--list-selected-fg': 'list.activeSelectionForeground',
+    '--list-selected-inactive': 'list.inactiveSelectionBackground',
+    '--list-drop': 'list.dropBackground',
+    '--list-drop-between': 'list.dropBetweenBackground',
+    '--list-highlight': 'list.highlightForeground',
+    '--tree-indent-guide': 'tree.indentGuidesStroke',
+    '--picker-group-border': 'pickerGroup.border',
+    '--section-border': 'sideBarSectionHeader.border',
+    '--input-bg': 'input.background',
+    '--input-placeholder': 'input.placeholderForeground',
+    '--input-selection': 'editor.selectionBackground',
+    '--checkbox-bg': 'checkbox.background',
+    '--checkbox-border': 'checkbox.border',
+    '--checkbox-fg': 'checkbox.foreground',
+    '--toggle-hover': 'inputOption.hoverBackground',
+    '--toggle-on-bg': 'inputOption.activeBackground',
+    '--toggle-on-border': 'inputOption.activeBorder',
+    '--toggle-on-fg': 'inputOption.activeForeground',
+    '--validation-error-bg': 'inputValidation.errorBackground',
+    '--validation-error-border': 'inputValidation.errorBorder',
+    '--keybinding-bg': 'keybindingLabel.background',
+    '--keybinding-fg': 'keybindingLabel.foreground',
+    '--keybinding-border': 'keybindingLabel.border',
+    '--keybinding-bottom-border': 'keybindingLabel.bottomBorder',
+    '--widget-shadow': 'widget.shadow',
+    '--widget-bg': 'editorWidget.background',
+    '--widget-border': 'widget.border',
+    '--widget-resize': 'editorWidget.border',
+    '--hover-border': 'editorHoverWidget.border',
+    '--quick-title-bg': 'quickInputTitle.background',
+    '--match-bg': 'editor.findMatchHighlightBackground',
+    '--match-current-bg': 'editor.findMatchBackground',
+    '--info': 'notificationsInfoIcon.foreground',
+    '--warning': 'notificationsWarningIcon.foreground',
+    '--error': 'notificationsErrorIcon.foreground',
+    '--tabs-strip': 'editorGroupHeader.connectedTabsBackground',
+    '--tabs-border': 'editorGroupHeader.tabsBorder',
+    '--tab-fg': 'tab.inactiveForeground',
+    '--tab-active-fg': 'modernEditorTab.activeForeground',  # (Modern UI draws the active tab with it: Dark+ #cccccc)
+    '--tab-divider': 'tab.border',
+    '--breadcrumb-fg': 'breadcrumb.foreground',
+    '--breadcrumb-focus-fg': 'breadcrumb.focusForeground',
+    '--status-bg': 'statusBar.noFolderBackground',
+    '--status-fg': 'statusBar.noFolderForeground',
+    '--status-item-hover': 'statusBarItem.hoverBackground',
+    '--status-item-active': 'statusBarItem.activeBackground',
+    '--scrollbar': 'scrollbarSlider.background',
+    '--scrollbar-hover': 'scrollbarSlider.hoverBackground',
+    '--scrollbar-active': 'scrollbarSlider.activeBackground',
+    '--scrollbar-shadow': 'scrollbar.shadow',
+    '--menu-bg': 'menu.background',
+    '--menu-border': 'menu.border',
+    '--menu-separator': 'menu.separatorBackground',
+    '--focus': 'focusBorder',
+    '--sash-grip': 'modernSash.gripForeground',
+    '--activity-focus-fg': 'activityBar.foreground',
+}
+
+
+def rgba(v: str) -> tuple[int, int, int, float] | None:
+    """A CSS colour as (r, g, b, a), or None (not a colour)."""
+    v = ' '.join(v.split()).lower()
+    if v == 'transparent':
+        return (0, 0, 0, 0.0)
+    m = re.fullmatch(r'#([0-9a-f]{3,8})', v)
+    if m:
+        h = m.group(1)
+        if len(h) in (3, 4):
+            h = ''.join(c * 2 for c in h)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        a = int(h[6:8], 16) / 255 if len(h) == 8 else 1.0
+        return (r, g, b, a)
+    m = re.fullmatch(r'rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)', v)
+    if m:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(4)) if m.group(4) else 1.0)
+    return None
+
+
+def css(c: tuple[int, int, int, float]) -> str:
+    r, g, b, a = c
+    return f'#{r:02x}{g:02x}{b:02x}' if a >= 0.999 else f'rgba({r}, {g}, {b}, {round(a, 3)})'
+
+
+def mix(fg, bg, amount: float):
+    """`amount` of fg over an opaque bg (VS Code's Color.blend for an opaque result)."""
+    return tuple(round(fg[i] * amount + bg[i] * (1 - amount)) for i in range(3)) + (1.0,)
+
+
+# Tokens computed from others (their formula holds in every theme): name -> (formula, its source).
+def toward_contrast(bg, amount: float):
+    """Chromium's BlendTowardMaxContrast as a translucent layer: white over a dark colour, black over a light one."""
+    lum = sum(c * w for c, w in zip(bg[:3], (0.2126, 0.7152, 0.0722))) / 255
+    return (255, 255, 255, amount) if lum < 0.5 else (0, 0, 0, amount)
+
+
+DERIVED = {
+    # (the editor tab hovered: 6 % of the foreground over the strip; measured live in Dark+, see app.css)
+    '--tab-hover-bg': (lambda t: mix(t['--fg'], t['--tabs-strip'], 0.06), 'mix(--fg 6 %, --tabs-strip)'),
+    # Windows' caption buttons, drawn by Chromium (app.css: measured 2026-11-15): the title bar blended toward the
+    # most contrast by 34/255 hovered and 65/255 pressed; the close button's red is Windows' own.
+    '--window-button-hover': (lambda t: toward_contrast(t['--shell'], 0.133), 'toward contrast 34/255 over --shell'),
+    '--window-button-pressed': (lambda t: toward_contrast(t['--shell'], 0.255), 'toward contrast 65/255 over --shell'),
+    '--close-hover': (lambda t: (232, 17, 35, 1.0), "Windows' #E81123"),
+    '--close-pressed': (lambda t: (232, 17, 35, 0.6), "Windows' #E81123 at 60 %"),
+    '--close-hover-fg': (lambda t: (255, 255, 255, 1.0), 'white'),
+}
+
+
+# The app's states with colours of their own (app.css's `:root.<state>` blocks): state classes -> token -> VS Code id.
+# (`window-inactive`: the window lost focus, the frame dims; `has-game`: a game is set up, the status bar turns from
+# VS Code's "no folder" purple to its blue.)
+STATES = {
+    'window-inactive': {'--shell': 'modernUI.inactiveShellBackground', '--title-fg': 'titleBar.inactiveForeground'},
+    'has-game': {'--status-bg': 'statusBar.background'},
+    'window-inactive.has-game': {'--status-bg': 'statusBar.inactiveBackground'},
+}
+
+
+def block(selector: str) -> dict[str, str]:
+    """The custom properties of one of app.css's rule blocks (`:root {`, `:root.has-game {`)."""
+    s = APP_CSS.read_text(encoding='utf-8')
+    at = s.index('\n' + selector + ' {') + 1
+    body = s[at:s.index('\n}\n', at)]
+    return {n: ' '.join(v.split()) for n, v in re.findall(r'(--[\w-]+):\s*([^;]+);', body, re.S)}
+
+
+def app_tokens() -> dict[str, str]:
+    return block(':root')
+
+
+def state(name: str, cls: str) -> tuple[dict[str, tuple], list[str]]:
+    dump = json.loads((DUMPS / f'{name}.json').read_text(encoding='utf-8'))
+    out, missing = {}, []
+    for tok, vid in STATES[cls].items():
+        v = dump.get('--vscode-' + vid.replace('.', '-'))
+        if v is None:
+            missing.append(f'{cls} {tok} ({vid})')
+        else:
+            out[tok] = rgba(v)
+    return out, missing
+
+
+def theme(name: str, app: dict[str, str]) -> tuple[dict[str, tuple], list[str]]:
+    dump = json.loads((DUMPS / f'{name}.json').read_text(encoding='utf-8'))
+    out, missing = {}, []
+    for tok, vid in TOKENS.items():
+        v = dump.get('--vscode-' + vid.replace('.', '-'))
+        if v is None:
+            missing.append(f'{tok} ({vid})')
+            continue
+        out[tok] = rgba(v)
+    for tok, (f, _) in DERIVED.items():
+        out[tok] = f({**{k: rgba(v) for k, v in app.items() if rgba(v)}, **out})
+    return out, missing
+
+
+def close(a, b) -> bool:
+    return a is not None and b is not None and all(abs(a[i] - b[i]) <= 1 for i in range(3)) and abs(a[3] - b[3]) <= 0.012
+
+
+app = app_tokens()
+colours = {k: v for k, v in app.items() if rgba(v) is not None}
+unmapped = [k for k in colours if k not in TOKENS and k not in DERIVED]
+dark, missing = theme('dark-plus', app)
+diffs = [(k, app[k], css(dark[k])) for k in dark if k in colours and not close(rgba(app[k]), dark[k])]
+print(f'{len(colours)} colour tokens in app.css; {len(TOKENS)} mapped to VS Code, {len(DERIVED)} derived')
+for k in unmapped:
+    print(f'  NOT MAPPED   {k}: {app[k]}')
+for m in missing:
+    print(f'  NOT IN DARK+ {m}')
+for k, a, g in diffs:
+    print(f'  DIFFERS      {k}: app.css {a}, from VS Code {g}')
+for cls in STATES:  # (the state blocks too)
+    have = block(':root.' + cls)
+    got, miss = state('dark-plus', cls)
+    missing += miss
+    for k, v in got.items():
+        if not close(rgba(have.get(k, '')), v):
+            diffs.append((f':root.{cls} {k}', have.get(k), css(v)))
+            print(f'  DIFFERS      :root.{cls} {k}: app.css {have.get(k)}, from VS Code {css(v)}')
+if unmapped or missing or diffs:
+    print('Dark+ does not reproduce app.css: nothing written.')
+    sys.exit(1)
+print('Dark+ reproduces app.css.')
+if '--check' in sys.argv:
+    sys.exit(0)
+
+blocks = []
+for name in THEMES:
+    t, miss = theme(name, app)
+    if miss:
+        print(f'{name}: not in VS Code\'s colours (left as Dark+): {", ".join(miss)}')
+    lines = '\n'.join(f'  {k}: {css(v)};' for k, v in t.items())
+    blocks.append(f":root[data-theme='{name}'] {{\n{lines}\n}}")
+    for cls in STATES:  # (after the theme's block, more specific: they win in their state)
+        got, miss = state(name, cls)
+        if miss:
+            print(f'{name}: not in VS Code\'s colours (left as Dark+): {", ".join(miss)}')
+        if got:
+            lines = '\n'.join(f'  {k}: {css(v)};' for k, v in got.items())
+            blocks.append(f":root[data-theme='{name}'].{cls} {{\n{lines}\n}}")
+OUT.write_text('/* Generated by tools/themes/gen_themes.py from VS Code\'s own colours (tools/parity/out/themes): do not edit.\n'
+               '   Dark+ is app.css\'s :root; each theme here sets the same tokens. */\n' + '\n'.join(blocks) + '\n',
+               encoding='utf-8')
+print(f'wrote {OUT.relative_to(ROOT)} ({", ".join(THEMES)})')

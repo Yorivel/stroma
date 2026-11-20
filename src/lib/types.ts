@@ -129,6 +129,9 @@ export interface PickItem {
   keybinding?: string;
   /** Shown but not choosable. */
   disabled?: boolean;
+  /** Starts a group: a line above the row and this label at its right end (quickInputList.ts separators; only while
+   *  nothing is typed). */
+  separator?: string;
 }
 
 /** What the quick input is asked for: a pick from a list (`items`) or a typed value (without them). */
@@ -142,8 +145,14 @@ export interface QuickRequest {
   value?: string;
   /** For a typed value: a message when it can't be used, else null. */
   validate?: (value: string) => string | null;
+  /** The item that is active when the list opens (its id); default the first. */
+  active?: string;
   /** An item was picked. */
   onpick?: (item: PickItem) => void;
+  /** The active item changed (the arrows, typing): VS Code's onDidChangeActive, for a live preview. */
+  onactive?: (item: PickItem) => void;
+  /** It closed without a pick or a value (Escape, a click outside): undo a preview. */
+  oncancel?: () => void;
   /** A value was entered (trimmed). */
   onsubmit?: (value: string) => void;
 }

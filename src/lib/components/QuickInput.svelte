@@ -61,11 +61,11 @@
   /** The active row as last moved to; `active` keeps it within the matches. */
   let wanted = $state(0);
 
-  // A new request: its starting text (selected), the first row active.
+  // A new request: its starting text (selected), its starting row active (default the first).
   $effect(() => {
     if (!request) return;
     value = request.value ?? '';
-    wanted = 0;
+    wanted = Math.max(0, request.items?.findIndex((it) => it.id === request?.active) ?? 0);
     tick().then(() => {
       input?.focus();
       input?.select();
@@ -89,9 +89,26 @@
   const problem = $derived(request && !request.items && request.validate ? request.validate(value) : null);
   const rowId = (i: number) => `quick-input-row-${i}`;
 
-  function close() {
+  /** Closes it; `cancelled` (Escape, a click outside) tells the request, a pick or a value doesn't. */
+  function close(cancelled = true) {
+    const { oncancel } = request ?? {};
     request = null;
+    if (cancelled) oncancel?.();
   }
+
+  // The active item, as it changes: the request's live preview (VS Code's onDidChangeActive).
+  let lastActive: PickItem | null = null;
+  $effect(() => {
+    const item = request ? (matches[active]?.item ?? null) : null;
+    if (!item) {
+      lastActive = null;
+      return;
+    }
+    if (item !== lastActive) {
+      lastActive = item;
+      request?.onactive?.(item);
+    }
+  });
 
   function moveTo(i: number) {
     wanted = i;
@@ -102,14 +119,14 @@
     const m = matches[i];
     if (!request || !m || m.item.disabled) return;
     const { onpick } = request;
-    close();
+    close(false);
     onpick?.(m.item);
   }
 
   function submit() {
     if (!request || problem || !value.trim()) return;
     const { onsubmit } = request;
-    close();
+    close(false);
     onsubmit?.(value.trim());
   }
 
@@ -169,7 +186,7 @@
 {#if request}
   {@const { title, placeholder, items } = request}
   <!-- A click outside closes it, as in VS Code (it closes when it loses focus). -->
-  <div class="backdrop" role="presentation" onpointerdown={close}></div>
+  <div class="backdrop" role="presentation" onpointerdown={() => close()}></div>
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
   <div
     class="quick-input-widget glass"
@@ -222,6 +239,7 @@
             class="row"
             class:focused={i === active}
             class:disabled={item.disabled}
+            class:separated={item.separator && !value.trim()}
             role="option"
             tabindex="-1"
             aria-selected={i === active}
@@ -236,6 +254,7 @@
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}
+            {#if item.separator && !value.trim()}<span class="separator">{item.separator}</span>{/if}
           </div>
         {/each}
       </div>
@@ -326,6 +345,18 @@
   .row.disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  /* A group's first row: a line above it, its label 4 px from the right end in 11 px description colour
+     (quickInput.css .quick-input-list-separator(-border), pickerGroup.border; measured live 2026-11-20). */
+  .row.separated {
+    box-sizing: border-box;
+    border-top: 1px solid var(--picker-group-border);
+  }
+  .separator {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--fg-description);
   }
   .label {
     margin-left: 5px;

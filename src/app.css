@@ -53,6 +53,7 @@
   --list-drop-between: #c5c5c5; /* list.dropBetweenBackground = icon.foreground */
   --list-highlight: #2aaaff; /* list.highlightForeground: matched letters */
   --tree-indent-guide: #585858;
+  --picker-group-border: #3f3f46; /* pickerGroup.border: the line over a quick pick group */
   --section-border: #cccccc33; /* sideBarSectionHeader.border */
 
   /* --- Inputs and toggles (inputColors.ts) */

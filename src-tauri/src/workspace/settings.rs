@@ -13,6 +13,19 @@ pub struct Settings {
     pub dismissed_notices: Vec<String>,
     /// What the editor area shows at start-up when no tab was left open (VS Code's `workbench.startupEditor`).
     pub startup_editor: StartupEditor,
+    /// The colour theme (VS Code's `workbench.colorTheme`).
+    pub color_theme: ColorTheme,
+}
+
+/// Stroma's colour themes: VS Code's, their colours read from VS Code itself (`tools/themes/gen_themes.py`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ColorTheme {
+    /// Dark+ (the default).
+    #[default]
+    DarkPlus,
+    /// Light+.
+    LightPlus,
 }
 
 /// What opens at start-up when no tab was left open.
@@ -41,6 +54,11 @@ Ids: drive-root, program-files, windows-folder, cloud-sync, desktop, downloads, 
             "What opens at start-up when no tab was left open: \"welcome-page\" (the default) or \"none\".
 The Welcome page's \"Show welcome page on startup\" sets it.",
         ),
+        (
+            "color-theme",
+            "The colour theme: \"dark-plus\" (Dark+, the default) or \"light-plus\" (Light+).
+The command palette's \"Preferences: Color Theme\" sets it.",
+        ),
     ];
 }
 
@@ -55,7 +73,11 @@ mod tests {
         let path = dir.path().join("Settings.toml");
         assert_eq!(Settings::read_or_default(&path), Settings::default());
 
-        let settings = Settings { dismissed_notices: vec!["drive-root".into()], startup_editor: StartupEditor::None };
+        let settings = Settings {
+            dismissed_notices: vec!["drive-root".into()],
+            startup_editor: StartupEditor::None,
+            color_theme: ColorTheme::LightPlus,
+        };
         settings.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# Stroma's settings."));

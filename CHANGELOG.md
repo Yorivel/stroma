@@ -7,6 +7,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The Light+ colour theme, and the command palette's "Preferences: Color Theme" to choose it, as VS Code's: grouped
+  ("light themes", "dark themes"), the current theme active, each theme previewed as the arrows reach it, the old one
+  back on Escape; the choice is kept in Settings.toml (`color-theme`). Every colour comes from VS Code itself, read live
+  per theme (`tools/parity/checks/theme_dump_bg.py`) and mapped token by token (`tools/themes/gen_themes.py`, which
+  proves the mapping by reproducing Dark+ exactly); High Contrast follows (#28).
+- Quick picks can start on a chosen item, preview the active one as it changes, undo it when cancelled, and show
+  VS Code's group separators (a line and the group's name at the row's right end).
+
 - The sash grips (the three dots) hide 2 s after the pointer last moved and come back when it moves, fading out over
   0.3 s, as VS Code's do (it marks its workbench `data-sash-grippers-hidden`; typing doesn't bring them back) (#18).
 

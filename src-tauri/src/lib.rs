@@ -62,6 +62,8 @@ pub fn run() {
             commands::save_ui_state,
             commands::startup_editor,
             commands::set_startup_editor,
+            commands::color_theme,
+            commands::set_color_theme,
             commands::nexus_account,
             commands::nexus_sign_in,
             commands::nexus_cancel_sign_in,

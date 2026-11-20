@@ -18,7 +18,7 @@ use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::nexus::{AccountView, Nexus};
 use crate::workspace::placement::{self, Notice};
-use crate::workspace::settings::{Settings, StartupEditor};
+use crate::workspace::settings::{ColorTheme, Settings, StartupEditor};
 use crate::workspace::ui_state::UiState;
 use crate::workspace::Workspace;
 
@@ -121,6 +121,18 @@ pub fn startup_editor(state: State) -> StartupEditor {
 #[tauri::command]
 pub fn set_startup_editor(state: State, value: StartupEditor) -> Answer<()> {
     answer(change_settings(&state, |s| s.startup_editor = value))
+}
+
+/// The colour theme (Settings.toml `color-theme`).
+#[tauri::command]
+pub fn color_theme(state: State) -> ColorTheme {
+    state.settings().color_theme
+}
+
+/// The command palette's "Preferences: Color Theme": remembered in Settings.toml.
+#[tauri::command]
+pub fn set_color_theme(state: State, value: ColorTheme) -> Answer<()> {
+    answer(change_settings(&state, |s| s.color_theme = value))
 }
 
 /// Changes the settings and writes them; on a copy, so a failed write leaves them as the file has them.

@@ -145,6 +145,36 @@
   // --- Quick input: adding a game, naming and deleting profiles, the command palette
   let quick = $state.raw<QuickRequest | null>(null);
 
+  // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
+  type ColorTheme = 'dark-plus' | 'light-plus';
+  let colorTheme = $state<ColorTheme>('dark-plus');
+  function showTheme(theme: ColorTheme) {
+    if (theme === 'dark-plus') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+  }
+  $effect(() => showTheme(colorTheme));
+
+  /** VS Code's "Preferences: Color Theme" (themes.ts SelectColorThemeAction): its groups, the current theme active,
+   *  each theme previewed as it becomes active, the old one back on Escape; a pick is remembered. */
+  function pickColorTheme() {
+    const was = colorTheme;
+    quick = {
+      placeholder: 'Select Color Theme',
+      active: was,
+      items: [
+        { id: 'light-plus', label: 'Light+', separator: 'light themes' },
+        { id: 'dark-plus', label: 'Dark+', separator: 'dark themes' },
+      ],
+      onactive: (item) => showTheme(item.id as ColorTheme),
+      onpick: (item) => {
+        colorTheme = item.id as ColorTheme;
+        showTheme(colorTheme);
+        call('set_color_theme', { value: colorTheme });
+      },
+      oncancel: () => showTheme(was),
+    };
+  }
+
   async function addGame() {
     const found = await call<Candidate[]>('game_candidates');
     if (!found) return;
@@ -272,6 +302,7 @@
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
     }
     startupEditor = (await call<'welcome-page' | 'none'>('startup_editor')) ?? 'welcome-page';
+    colorTheme = (await call<ColorTheme>('color_theme')) ?? 'dark-plus';
     findHistory.onchange = () => searches++;
     restored = true;
   }
@@ -402,6 +433,7 @@
       checked: () => sidebarVisible,
       run: () => (sidebarVisible = !sidebarVisible),
     },
+    { id: 'color-theme', label: 'Preferences: Color Theme', run: pickColorTheme },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
