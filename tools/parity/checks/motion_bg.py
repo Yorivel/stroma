@@ -8,6 +8,11 @@ side bar section folding, a tooltip, the find box, a tab and an activity item ho
 sash hovered.
 
     python tools/parity/checks/motion_bg.py
+    python tools/parity/checks/motion_bg.py --reduced
+
+--reduced: the same with reduced motion on in both, as Windows' "Animation effects" off would set it: the pages' media
+emulates `prefers-reduced-motion: reduce`, which VS Code's `workbench.reduceMotion` "auto" (its default) follows by
+putting `.monaco-reduce-motion` on the workbench, and which Stroma's components read.
 """
 import json
 import sys
@@ -116,6 +121,11 @@ def run(name, page, sel):
 stroma = Page(DEVTOOLS_PORT)
 sandbox = CodeSandbox()
 sandbox.start()
+REDUCED = '--reduced' in sys.argv
+for page in (stroma, sandbox.page):
+    page.send('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce' if REDUCED else ''}])
+time.sleep(0.5)
+print('reduced motion:', REDUCED, '- VS Code has .monaco-reduce-motion:', sandbox.page.js("document.querySelector('.monaco-workbench').classList.contains('monaco-reduce-motion')"))
 results = {}
 for name, page in (('stroma', stroma), ('code', sandbox.page)):
     results[name] = run(name, page, SEL[name])

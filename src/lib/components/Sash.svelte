@@ -84,7 +84,8 @@
     flex-shrink: 0;
     touch-action: none;
   }
-  /* The highlight (sash.css:105-131, roundedCorners.css:235-237); lib/sash.ts sets `hover`. */
+  /* The highlight (sash.css:105-131, roundedCorners.css:235-237); lib/sash.ts sets `hover`. Its fade and the grip's
+     run only with motion (VS Code puts them under `.monaco-enable-motion`: none with reduced motion, checked live). */
   .sash::before {
     content: '';
     position: absolute;
@@ -110,9 +111,15 @@
     box-shadow:
       0 -5px var(--sash-grip),
       0 5px var(--sash-grip);
-    transition: opacity 0.15s ease-out;
+    transition: opacity 0.3s ease-out; /* (VS Code 1.147, measured live 2026-11-20: 0.3 s) */
   }
   .sash:global(.hover)::after {
     opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sash::before,
+    .sash::after {
+      transition: none;
+    }
   }
 </style>

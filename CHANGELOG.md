@@ -58,6 +58,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The sash's grip fades over 0.3 s as VS Code's does (it took 0.15 s), and with reduced motion (Windows' animation
+  effects off) neither the sash's highlight nor its grip fades, as in VS Code (#18).
+
 - A list's scrollbar shows for half a second whenever what it scrolls changes size, as VS Code's does (the command
   palette opening, a filter narrowing it, a side bar section folding), not only on a scroll or with the pointer over it
   (#18).
