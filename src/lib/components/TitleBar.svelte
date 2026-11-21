@@ -298,6 +298,13 @@
     display: flex;
     height: 100%;
   }
+  /* While a modal is open (Modal.svelte), the window's buttons stay usable above its backdrop, dimmed as VS Code dims
+     the native ones (hostService.setWindowDimmed -> dimColor: every colour halved). */
+  :global(:root[data-modal]) .controls {
+    position: relative;
+    z-index: 945;
+    filter: brightness(0.5);
+  }
   /* Windows' own caption buttons as VS Code shows them (measured live): 46 x 33 px from the window's top edge; the
      hover fades in over 150 ms and goes at once; pressed is lighter still; the glyph doesn't change (white on red). */
   .controls button {

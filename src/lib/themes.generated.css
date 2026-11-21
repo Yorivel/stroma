@@ -3,6 +3,9 @@
 :root[data-theme='light-plus'] {
   --shell: #dddddd;
   --title-fg: #333333;
+  --title-border: rgba(0, 0, 0, 0.0);
+  --title-active-bg: #dddddd;
+  --title-active-fg: #333333;
   --surface: #ffffff;
   --surface-border: #f3f3f3;
   --editor-bg: #ffffff;
@@ -110,6 +113,9 @@
 :root[data-theme='dark-hc'] {
   --shell: #000000;
   --title-fg: #ffffff;
+  --title-border: #6fc3df;
+  --title-active-bg: #000000;
+  --title-active-fg: #ffffff;
   --surface: #000000;
   --surface-border: #6fc3df;
   --editor-bg: #000000;
@@ -217,6 +223,9 @@
 :root[data-theme='light-hc'] {
   --shell: #ffffff;
   --title-fg: #292929;
+  --title-border: #0f4a85;
+  --title-active-bg: #ffffff;
+  --title-active-fg: #292929;
   --surface: #ffffff;
   --surface-border: #0f4a85;
   --editor-bg: #ffffff;

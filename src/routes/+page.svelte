@@ -12,6 +12,7 @@
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
+  import Modal from '$lib/components/Modal.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
@@ -396,6 +397,9 @@
     if (id) activeTab = id;
   }
 
+  // --- The Settings editor (#21): VS Code 1.147's modal
+  let settingsOpen = $state(false);
+
   // --- Commands
   const commands: Command[] = [
     { id: 'add-game', label: 'Add a Game...', icon: 'add', run: addGame },
@@ -434,6 +438,18 @@
       inTextFields: true,
       checked: () => sidebarVisible,
       run: () => (sidebarVisible = !sidebarVisible),
+    },
+    {
+      id: 'settings',
+      label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
+      keys: ['Ctrl+,'],
+      inTextFields: true,
+      run: () => (settingsOpen = true),
+    },
+    {
+      id: 'settings-file',
+      label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)"; Settings.toml in its own app)
+      run: () => call('open_settings_file'),
     },
     { id: 'color-theme', label: 'Preferences: Color Theme', run: pickColorTheme },
     { id: 'about', label: 'About Stroma', run: about },
@@ -499,6 +515,16 @@
 
 <Notifications bind:notices />
 <QuickInput bind:request={quick} bind:place={palettePlace} />
+{#if settingsOpen}
+  <Modal
+    title="Settings"
+    icon="settings"
+    actions={[{ icon: 'go-to-file', label: 'Open Settings (TOML)', run: () => call('open_settings_file') }]}
+    onclose={() => (settingsOpen = false)}
+  >
+    <!-- (the Settings editor comes in the next steps of #21) -->
+  </Modal>
+{/if}
 
 <div class="app">
   <TitleBar

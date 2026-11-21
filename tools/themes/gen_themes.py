@@ -28,6 +28,9 @@ THEMES = ['light-plus', 'dark-hc', 'light-hc']
 TOKENS = {
     '--shell': 'modernUI.shellBackground',
     '--title-fg': 'titleBar.activeForeground',
+    '--title-border': 'titleBar.border',
+    '--title-active-bg': 'titleBar.activeBackground',  # (the modal header: active even in a background window)
+    '--title-active-fg': 'titleBar.activeForeground',
     '--surface': 'surface.background',
     '--surface-border': 'surface.border',
     '--editor-bg': 'editor.background',

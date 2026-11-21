@@ -135,6 +135,24 @@ pub fn set_color_theme(state: State, value: ColorTheme) -> Answer<()> {
     answer(change_settings(&state, |s| s.color_theme = value))
 }
 
+/// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with. Written
+/// first when it doesn't exist yet, so it opens with its notes.
+#[tauri::command]
+pub fn open_settings_file(app: tauri::AppHandle, state: State) -> Answer<()> {
+    answer(open_settings(&app, &state))
+}
+
+fn open_settings(app: &tauri::AppHandle, state: &AppState) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt as _;
+    let path = state.workspace()?.settings_file();
+    if !path.exists() {
+        state.settings().write(&path)?;
+    }
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| crate::error::io("opening", &path)(std::io::Error::other(e.to_string())))
+}
+
 /// Changes the settings and writes them; on a copy, so a failed write leaves them as the file has them.
 fn change_settings(state: &AppState, change: impl FnOnce(&mut Settings)) -> Result<()> {
     let ws = state.workspace()?;

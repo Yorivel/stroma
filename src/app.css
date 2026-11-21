@@ -6,6 +6,9 @@
   /* --- Shell and cards (workbench/common/theme.ts, dark_vs.json, browser/media/floatingPanels.css) */
   --shell: #3c3c3c; /* modernUI.shellBackground = titleBar.activeBackground: the frame between the cards */
   --title-fg: #cccccc; /* titleBar.activeForeground */
+  --title-border: transparent; /* titleBar.border: High Contrast only (the modal header's bottom edge) */
+  --title-active-bg: #3c3c3c; /* titleBar.activeBackground: the modal header (unlike --shell, not dimmed when the window is inactive) */
+  --title-active-fg: #cccccc; /* titleBar.activeForeground: the same */
   --title-dim: 1; /* the title bar's contents dim to .6 when the window loses focus (titlebarpart.css:150) */
   --surface: #252526; /* surface.background: the side bar */
   --surface-border: #252526; /* surface.border, editor.border, modernActivityBar.border */
