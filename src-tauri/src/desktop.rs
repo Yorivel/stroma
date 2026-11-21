@@ -158,6 +158,23 @@ pub fn show_window_menu<R: Runtime>(window: WebviewWindow<R>, at: Option<(i32, i
     let _ = (window, at);
 }
 
+/// Opens `path` as Explorer does on a double-click: in the app Windows has for its type, or - when it has none - with
+/// Windows' "How do you want to open this file?" (owned by `window`; the choice can be made the default there).
+/// Cancelling that dialog is no error. Blocks until the app is started or the dialog closes: call it off the main
+/// thread.
+pub fn open_file<R: Runtime>(window: &WebviewWindow<R>, path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let hwnd = window.hwnd().map_err(std::io::Error::other)?.0 as isize;
+        win32::open_file(hwnd, path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, path);
+        Err(std::io::Error::other("not supported"))
+    }
+}
+
 /// Whether `path` is on a network drive: a network share (`\\server\share`) or a drive letter mapped to one.
 pub fn is_network_path(path: &Path) -> bool {
     match path.components().next() {
@@ -230,6 +247,56 @@ mod win32 {
     /// `s` as a NUL-terminated UTF-16 string, as Win32 calls take text.
     fn wide(s: &OsStr) -> Vec<u16> {
         s.encode_wide().chain([0]).collect()
+    }
+
+    /// See [`super::open_file`]. (`hwnd` as a number: the handle crosses to the thread this runs on.)
+    pub fn open_file(hwnd: isize, path: &std::path::Path) -> std::io::Result<()> {
+        use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, HWND};
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::{
+            SHOpenWithDialog, ShellExecuteExW, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO,
+            SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let file = wide(path.as_os_str());
+        let is =
+            |e: &windows::core::Error, code: windows::Win32::Foundation::WIN32_ERROR| e.code() == code.to_hresult();
+        // SAFETY: COM is set up for this thread (as the shell asks of ShellExecuteEx callers) and torn down after;
+        // `file` is a NUL-terminated string that outlives both calls; the structs are fully initialised locals;
+        // `hwnd` is the app's own window (a dialog may be owned by a window of another thread).
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                hwnd,
+                lpFile: PCWSTR(file.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            let result = match ShellExecuteExW(&raw mut info) {
+                Err(e) if is(&e, ERROR_NO_ASSOCIATION) => {
+                    let ask = OPENASINFO {
+                        pcszFile: PCWSTR(file.as_ptr()),
+                        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+                        ..Default::default()
+                    };
+                    match SHOpenWithDialog(Some(hwnd), &raw const ask) {
+                        Err(e) if is(&e, ERROR_CANCELLED) => Ok(()),
+                        other => other,
+                    }
+                }
+                other => other,
+            };
+            if com {
+                CoUninitialize();
+            }
+            result.map_err(std::io::Error::other)
+        }
     }
 
     /// See [`super::show_window_menu`].

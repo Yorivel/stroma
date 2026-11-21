@@ -10,7 +10,7 @@ All notable changes to Stroma are recorded here. The format follows
 - "Preferences: Open Settings" (Ctrl+,) opens Settings in a modal over the window, as VS Code 1.147 does: 80% of the
   window (at most 1400 x 900), centred below the title bar, on a backdrop that dims everything else; the window's own
   buttons stay usable, dimmed. Its header has the title, "Open Settings (TOML)" (Settings.toml in the app Windows opens
-  it with; also in the command palette as "Preferences: Open User Settings (TOML)") and Close; Escape or a press on
+  it with, or Windows' "How do you want to open this file?" when .toml has none, as Explorer does; also in the command palette as "Preferences: Open User Settings (TOML)") and Close; Escape or a press on
   the backdrop closes it too. The settings themselves come next (#21).
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its

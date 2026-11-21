@@ -135,22 +135,31 @@ pub fn set_color_theme(state: State, value: ColorTheme) -> Answer<()> {
     answer(change_settings(&state, |s| s.color_theme = value))
 }
 
-/// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with. Written
-/// first when it doesn't exist yet, so it opens with its notes.
+/// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
+/// Windows' "How do you want to open this file?" when there is none (as Explorer does). Written first when it doesn't
+/// exist yet, so it opens with its notes.
 #[tauri::command]
-pub fn open_settings_file(app: tauri::AppHandle, state: State) -> Answer<()> {
-    answer(open_settings(&app, &state))
+pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    let path = match settings_file_written(&state) {
+        Ok(path) => path,
+        Err(e) => return answer(Err(e)),
+    };
+    let opened = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || crate::desktop::open_file(&window, &path)
+    })
+    .await
+    .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+    answer(opened.map_err(crate::error::io("opening", path)))
 }
 
-fn open_settings(app: &tauri::AppHandle, state: &AppState) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt as _;
+/// Settings.toml's path, the file written first when missing.
+fn settings_file_written(state: &AppState) -> Result<std::path::PathBuf> {
     let path = state.workspace()?.settings_file();
     if !path.exists() {
         state.settings().write(&path)?;
     }
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|e| crate::error::io("opening", &path)(std::io::Error::other(e.to_string())))
+    Ok(path)
 }
 
 /// Changes the settings and writes them; on a copy, so a failed write leaves them as the file has them.
