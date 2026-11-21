@@ -78,8 +78,9 @@ def run(name, page):
     print(f'   Escape closes: {esc}; a press on the backdrop closes: {backdrop}')
 
 
-stroma = Page(DEVTOOLS_PORT)
-sb = CodeSandbox()
-sb.start()
-for name, page in (('stroma', stroma), ('code', sb.page)):
-    run(name, page)
+if __name__ == '__main__':
+    stroma = Page(DEVTOOLS_PORT)
+    sb = CodeSandbox()
+    sb.start()
+    for name, page in (('stroma', stroma), ('code', sb.page)):
+        run(name, page)

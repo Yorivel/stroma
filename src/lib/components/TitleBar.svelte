@@ -299,11 +299,13 @@
     height: 100%;
   }
   /* While a modal is open (Modal.svelte), the window's buttons stay usable above its backdrop, dimmed as VS Code dims
-     the native ones (hostService.setWindowDimmed -> dimColor: every colour halved). */
+     the native ones (hostService.setWindowDimmed -> dimColor): only the base colours are halved - the glyph here, the
+     title bar through the backdrop below - while Windows' hover layers and the close button's red and white glyph
+     stay as they are (measured on screen: tools/parity/checks/modal_window_buttons.py). */
   :global(:root[data-modal]) .controls {
     position: relative;
     z-index: 945;
-    filter: brightness(0.5);
+    --controls-fg: color-mix(in srgb, var(--title-fg) 50%, black);
   }
   /* Windows' own caption buttons as VS Code shows them (measured live): 46 x 33 px from the window's top edge; the
      hover fades in over 150 ms and goes at once; pressed is lighter still; the glyph doesn't change (white on red). */
@@ -314,7 +316,7 @@
     align-self: flex-start;
     font-family: var(--font-window-icons);
     font-size: 10px;
-    color: var(--title-fg);
+    color: var(--controls-fg, var(--title-fg));
   }
   .controls button:hover {
     background: var(--window-button-hover);
