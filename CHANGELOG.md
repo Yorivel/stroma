@@ -79,6 +79,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Started from a VS Code terminal, Stroma no longer passes VS Code's `ELECTRON_RUN_AS_NODE` on to the apps it opens:
+  VS Code itself then started as plain Node and quit, so files meant for it (Settings.toml) never opened.
 - The matched letters in the command palette's selected row take VS Code's `list.focusHighlightForeground`: in Light+
   they were dark blue on the blue selection.
 

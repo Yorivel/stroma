@@ -150,6 +150,7 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
     })
     .await
     .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+    log::debug!("opened {}: {opened:?}", path.display());
     answer(opened.map_err(crate::error::io("opening", path)))
 }
 
