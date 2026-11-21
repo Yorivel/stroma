@@ -65,6 +65,7 @@ pub fn run() {
             commands::color_theme,
             commands::set_color_theme,
             commands::open_settings_file,
+            commands::settings_problems,
             commands::nexus_account,
             commands::nexus_sign_in,
             commands::nexus_cancel_sign_in,

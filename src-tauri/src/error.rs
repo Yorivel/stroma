@@ -27,6 +27,16 @@ pub enum Error {
         message: String,
     },
 
+    /// A file the user edits (Settings.toml) has a mistake: Stroma won't write over it until it is fixed (VS Code's
+    /// "Unable to write into user settings").
+    #[error("{path} has a mistake ({message}), so Stroma leaves it as it is: fix it, then try again")]
+    Broken {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong, from the TOML reader.
+        message: String,
+    },
+
     /// A value couldn't be turned into its file's text (a bug: every value Stroma writes has a TOML form).
     #[error("{path} can't be written: {message}")]
     Serialize {

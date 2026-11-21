@@ -108,8 +108,11 @@ export interface Notice {
   message: string;
   /** What to do (shown after the message). */
   suggestion: string;
-  /** Missing means a warning, as the core's notices are. Only warnings offer "Don't Show Again". */
+  /** Missing means a warning, as the core's notices are. A warning without an action offers "Don't Show Again". */
   severity?: Severity;
+  /** The interface's own notices: a button that does what fixes it ("Open Settings (TOML)"), instead of "Don't Show
+   *  Again". */
+  action?: { label: string; run: () => void };
 }
 
 // --- The interface's own

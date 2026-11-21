@@ -125,7 +125,7 @@ fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str
 }
 
 /// Appends `comment` as `# ` lines with the given indent.
-fn push_comment(text: &mut String, comment: &str, indent: &str) {
+pub(crate) fn push_comment(text: &mut String, comment: &str, indent: &str) {
     for line in comment.lines() {
         text.push_str(indent);
         text.push_str(if line.is_empty() { "#" } else { "# " });

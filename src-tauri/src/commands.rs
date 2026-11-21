@@ -28,6 +28,8 @@ pub struct AppState {
     workspace: std::result::Result<Workspace, String>,
     /// Stroma's settings, written back whenever a command changes them.
     settings: Mutex<Settings>,
+    /// What didn't fit in Settings.toml when it was read (one line each), for the interface to show once.
+    settings_problems: Vec<String>,
     /// The installed Steam games, read on first use and again when the "Add a Game" list opens.
     steam: Mutex<Option<Arc<[SteamApp]>>>,
 }
@@ -35,10 +37,14 @@ pub struct AppState {
 impl AppState {
     /// The state for this run's workspace (its settings read now).
     pub fn new(workspace: Result<Workspace>) -> Self {
-        let settings = workspace.as_ref().map_or_default(|ws| Settings::read_or_default(&ws.settings_file()));
+        let (settings, settings_problems) = workspace.as_ref().map_or_default(|ws| Settings::load(&ws.settings_file()));
+        for problem in &settings_problems {
+            log::warn!("{problem}");
+        }
         Self {
             workspace: workspace.map_err(|e| e.to_string()),
             settings: Mutex::new(settings),
+            settings_problems,
             steam: Mutex::default(),
         }
     }
@@ -111,6 +117,12 @@ pub fn save_ui_state(state: State, ui: UiState) -> Answer<()> {
     answer(state.workspace().and_then(|ws| ui.tidied().write(&ws.state_file())))
 }
 
+/// What didn't fit in Settings.toml at start-up (one line each; its default is used for each).
+#[tauri::command]
+pub fn settings_problems(state: State) -> Vec<String> {
+    state.settings_problems.clone()
+}
+
 /// What opens at start-up when no tab was left open (Settings.toml `startup-editor`).
 #[tauri::command]
 pub fn startup_editor(state: State) -> StartupEditor {
@@ -163,14 +175,15 @@ fn settings_file_written(state: &AppState) -> Result<std::path::PathBuf> {
     Ok(path)
 }
 
-/// Changes the settings and writes them; on a copy, so a failed write leaves them as the file has them.
+/// Changes the settings and writes what changed (only that, in place); on a copy, so a failed write leaves them as
+/// they were.
 fn change_settings(state: &AppState, change: impl FnOnce(&mut Settings)) -> Result<()> {
     let ws = state.workspace()?;
     let mut settings = state.settings();
     let mut changed = settings.clone();
     change(&mut changed);
     if changed != *settings {
-        changed.write(&ws.settings_file())?;
+        changed.save_changes(&settings, &ws.settings_file())?;
         *settings = changed;
     }
     Ok(())

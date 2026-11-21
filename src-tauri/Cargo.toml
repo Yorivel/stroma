@@ -28,6 +28,8 @@ tauri-plugin-log = "2"
 log = "0.4"
 thiserror = "2"
 toml = "1"
+# (Settings.toml is changed in place: the user's comments and other lines stay)
+toml_edit = "0.25"
 dirs = "6"
 # Nexus Mods (nexus/): HTTPS requests, the sign-in tokens in Windows' credential store, PKCE, the loopback redirect.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }

@@ -4,8 +4,8 @@
    * notificationsViewer.ts, contrib/modernUI/.../notificationsDialogs.css, frostedGlass.css). Bottom right, the visible
    * toast 8 px from the window's right edge and 8 px above the status bar; the newest on top, at most three, 4 px apart;
    * each slides up while fading in (300 ms, CSS ease-out), then turns to frosted glass. A toast without buttons is one
-   * row whose toolbar shows while it is hovered or focused; one with buttons (only warnings: Don't Show Again, as the
-   * first button the primary one) has a row for them and always shows its toolbar. After 10 / 12 / 15 s (info /
+   * row whose toolbar shows while it is hovered or focused; one with buttons (an action of its own, or else for
+   * warnings Don't Show Again; the first button the primary one) has a row for them and always shows its toolbar. After 10 / 12 / 15 s (info /
    * warning / error) a toast hides, unless the pointer is on it or it has focus right then: its time starts over (and
    * in a background window it starts over once the window has focus again); an error with buttons never hides by
    * itself (notificationsToasts.ts:372-412, notifications.ts:636-651; checked live). Escape or Delete clears the
@@ -33,8 +33,8 @@
 
   const severity = (n: Notice): Severity => n.severity ?? 'warning';
   const shown = $derived(notices.slice(-MAX_VISIBLE).reverse());
-  /** Warnings offer "Don't Show Again"; no other toast has buttons. */
-  const hasButtons = (n: Notice) => severity(n) === 'warning';
+  /** A toast's own action is its button; else warnings offer "Don't Show Again"; no other toast has buttons. */
+  const hasButtons = (n: Notice) => !!n.action || severity(n) === 'warning';
   let faded = $state<Record<string, boolean>>({});
   /** The pointer is on it or it has focus. */
   const held: Record<string, boolean> = {};
@@ -118,7 +118,18 @@
           <div class="details-row">
             <span class="source">Source: Stroma</span>
             <div class="buttons">
-              <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+              {#if n.action}
+                {@const action = n.action}
+                <button
+                  class="monaco-button primary"
+                  onclick={() => {
+                    close(n.id);
+                    action.run();
+                  }}>{action.label}</button
+                >
+              {:else}
+                <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+              {/if}
             </div>
           </div>
         {/if}

@@ -87,6 +87,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Settings.toml is treated as your own file, as VS Code treats settings.json: a value that doesn't fit (a theme name
+  mistyped) falls back to its default by itself, with a notification naming it and "Open Settings (TOML)", instead of
+  every setting going back to its default; a change made in the app changes only its own line, so your comments and
+  other lines stay (they used to be dropped); and a file with a mistake is never written over (a change made in the
+  app is refused with the line to fix, and shows as it was again). Before, the next change in the app replaced a
+  mistyped file with the defaults.
 - Pressing a sash (the side bar's, the find box's edge) no longer takes the keyboard focus away from where it was,
   as in VS Code.
 - Started from a VS Code terminal, Stroma no longer passes VS Code's `ELECTRON_RUN_AS_NODE` on to the apps it opens:

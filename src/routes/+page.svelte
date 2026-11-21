@@ -46,8 +46,8 @@
   let noticeCount = 0;
 
   /** Shows a notification of the interface's own. */
-  function notify(severity: Severity, message: string, suggestion = '') {
-    notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity }];
+  function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action']) {
+    notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity, action }];
   }
 
   // --- Updates (VS Code's title bar update button; the real checks come with distribution, #27)
@@ -95,6 +95,17 @@
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;
 
+  /** Saves a setting the interface already shows changed; if Settings.toml can't take it (a mistake in the file),
+   *  `undo` shows it as it was again, as VS Code shows what the file has. */
+  async function saveSetting(command: string, value: string, undo: () => void) {
+    try {
+      await invoke(command, { value });
+    } catch (e) {
+      undo();
+      notify('error', String(e));
+    }
+  }
+
   /** Shows the core's answer with a game's view; a failure (already notified) keeps what shows. */
   async function showView(answer: Promise<GameView | null>) {
     const asked = ++viewsAsked;
@@ -126,6 +137,14 @@
     invoke<Notice[]>('workspace_notices')
       .then((found) => (notices = [...notices, ...found]))
       .catch((e) => log.warn(`workspace notices: ${e}`));
+    // (what didn't fit in Settings.toml: its default is used meanwhile)
+    invoke<string[]>('settings_problems')
+      .then((found) =>
+        found.forEach((p) =>
+          notify('warning', p, '', { label: 'Open Settings (TOML)', run: () => call('open_settings_file') }),
+        ),
+      )
+      .catch((e) => log.warn(`settings problems: ${e}`));
     restoreUiState();
     refresh();
   });
@@ -173,7 +192,7 @@
       onpick: (item) => {
         colorTheme = item.id as ColorTheme;
         showTheme(colorTheme);
-        call('set_color_theme', { value: colorTheme });
+        saveSetting('set_color_theme', colorTheme, () => showTheme((colorTheme = was)));
       },
       oncancel: () => showTheme(was),
     };
@@ -375,8 +394,9 @@
 
   /** The Welcome page's "Show welcome page on startup". */
   function setShowWelcome(show: boolean) {
+    const was = startupEditor;
     startupEditor = show ? 'welcome-page' : 'none';
-    call('set_startup_editor', { value: startupEditor });
+    saveSetting('set_startup_editor', startupEditor, () => (startupEditor = was));
   }
 
   /** The Welcome page's Recent: the open game's profiles, as VS Code lists recent folders (picking one opens it). */
