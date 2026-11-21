@@ -10,7 +10,8 @@
    * UI's card border, `--surface-border`), the large shadow. Its header is 32 px in the title bar's colours: the icon
    * and the title (12 px semibold), the content's own actions, a separator, then the modal's (Close).
    * Escape (unless the content used it) or a press on the backdrop closes it.
-   * (Later pieces: focus kept inside and the workbench's shortcuts held back, dragging, resizing, maximize.)
+   * Tab stays inside; the window's shortcuts are held back meanwhile (Command.inModal); focus goes back on closing.
+   * (Later pieces: dragging, resizing, maximize.)
    */
   import type { Snippet } from 'svelte';
   import { hover } from '$lib/hover';
@@ -45,6 +46,9 @@
   const SHARE = 0.8;
   const MAX_WIDTH = 1400;
   const MAX_HEIGHT = 900;
+  /** What can take focus (modalEditorPart.ts' MODAL_FOCUSABLE_SELECTOR). */
+  const FOCUSABLE =
+    'a[href], area[href], button, input, select, textarea, iframe, object, embed, [contenteditable="true"], [tabindex]';
 
   let windowWidth = $state(window.innerWidth);
   let windowHeight = $state(window.innerHeight);
@@ -63,17 +67,54 @@
     return { width, height, left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
   });
 
-  // The window's buttons dim while a modal is open (TitleBar reads this).
+  // The window's buttons dim while a modal is open (TitleBar reads this). Focus moves in, and on closing goes back to
+  // where it was (if that is still there; VS Code then focuses its editor area).
   $effect(() => {
+    const before = document.activeElement;
     document.documentElement.dataset.modal = '';
     part.focus();
-    return () => delete document.documentElement.dataset.modal;
+    return () => {
+      delete document.documentElement.dataset.modal;
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
   });
 
+  /** What Tab stops at in the modal, in Tab order (modalEditorPart.ts' getModalTabbableElements). */
+  function tabbable(): HTMLElement[] {
+    const visible = (e: HTMLElement) => {
+      for (let at: HTMLElement | null = e; at && at !== part; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (at.hidden || at.ariaHidden === 'true' || style.display === 'none' || style.visibility === 'hidden')
+          return false;
+      }
+      return true;
+    };
+    const all = [...part.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (e) => e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && visible(e),
+    );
+    // (positive tabindex first, in its order; then the rest in document order)
+    return [
+      ...all.filter((e) => e.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex),
+      ...all.filter((e) => !e.tabIndex),
+    ];
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !e.defaultPrevented) {
+    if (e.defaultPrevented) return;
+    if (e.key === 'Escape') {
       e.preventDefault();
       onclose();
+    } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Tab stays in the modal: past the last stop to the first, Shift+Tab before the first to the last. (Also from
+      // the card itself, focused on opening: Shift+Tab there would leave.)
+      const stops = tabbable();
+      const target = e.shiftKey ? stops.at(-1) : stops[0];
+      const boundary = e.shiftKey ? stops[0] : stops.at(-1);
+      const at = document.activeElement as HTMLElement | null;
+      if (target && (at === boundary || !at || !stops.includes(at))) {
+        e.preventDefault();
+        target.focus();
+      }
     }
   }
 </script>
@@ -98,7 +139,14 @@
     style:width="{box.width}px"
     style:height="{box.height}px"
   >
-    <div class="modal-part" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1" bind:this={part}>
+    <div
+      class="modal-part"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+      tabindex="-1"
+      bind:this={part}
+    >
       <div class="modal-header">
         <div class="modal-title" id="modal-title">
           <span class="codicon codicon-{icon}"></span>{title}

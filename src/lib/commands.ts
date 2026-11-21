@@ -21,6 +21,9 @@ export interface Command {
   systemKey?: string;
   /** Its shortcuts work while typing in a text field too (VS Code's global ones, like Ctrl+B). */
   inTextFields?: boolean;
+  /** Its shortcuts still work while a modal is open (Settings). VS Code holds back the rest there
+   *  (modalEditorPart.ts' defaultModalEditorAllowableCommands: settings, quit, zoom and the like). */
+  inModal?: boolean;
   /** Whether it can run now; default always. A command that can't is greyed in menus and left out of the palette. */
   enabled?: () => boolean;
   /** A codicon, where it is offered with one (the Welcome page's Start list, the empty editor's shortcuts). */
@@ -46,12 +49,14 @@ export function matchesKey(e: KeyboardEvent, key: string): boolean {
 
 const isEnabled = (c: Command) => c.enabled?.() ?? true;
 
-/** Runs the command whose shortcut `e` is (if it can run now); answers whether one ran. The key is used up then. */
-export function runShortcut(e: KeyboardEvent, commands: Command[]): boolean {
+/** Runs the command whose shortcut `e` is (if it can run now); answers whether one ran. The key is used up then.
+ *  While a modal is open (`inModal`), only the commands marked for it. */
+export function runShortcut(e: KeyboardEvent, commands: Command[], inModal = false): boolean {
   if (e.defaultPrevented) return false;
   const typing = fromTextField(e);
   const command = commands.find(
-    (c) => (c.inTextFields || !typing) && c.keys?.some((k) => matchesKey(e, k)) && isEnabled(c),
+    (c) =>
+      (c.inTextFields || !typing) && (c.inModal || !inModal) && c.keys?.some((k) => matchesKey(e, k)) && isEnabled(c),
   );
   if (!command) return false;
   e.preventDefault();

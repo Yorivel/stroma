@@ -3,7 +3,7 @@
 :root[data-theme='light-plus'] {
   --shell: #dddddd;
   --title-fg: #333333;
-  --title-border: rgba(0, 0, 0, 0.0);
+  --title-border: rgba(0, 0, 0, 0);
   --title-active-bg: #dddddd;
   --title-active-fg: #333333;
   --surface: #ffffff;
@@ -42,8 +42,8 @@
   --picker-group-border: #cccedb;
   --section-border: rgba(97, 97, 97, 0.19);
   --input-bg: #ffffff;
-  --input-border: rgba(0, 0, 0, 0.0);
-  --button-border: rgba(0, 0, 0, 0.0);
+  --input-border: rgba(0, 0, 0, 0);
+  --button-border: rgba(0, 0, 0, 0);
   --input-placeholder: #767676;
   --input-selection: #add6ff;
   --checkbox-bg: #ffffff;
@@ -91,8 +91,8 @@
   --focus: #0090f1;
   --sash-grip: rgba(97, 97, 97, 0.4);
   --activity-focus-fg: #ffffff;
-  --contrast-border: rgba(0, 0, 0, 0.0);
-  --contrast-active-border: rgba(0, 0, 0, 0.0);
+  --contrast-border: rgba(0, 0, 0, 0);
+  --contrast-active-border: rgba(0, 0, 0, 0);
   --tab-hover-bg: #e0e0e0;
   --window-button-hover: rgba(0, 0, 0, 0.133);
   --window-button-pressed: rgba(0, 0, 0, 0.255);
@@ -121,7 +121,7 @@
   --editor-bg: #000000;
   --activity-bg: #000000;
   --activity-fg: #ffffff;
-  --activity-active-bg: rgba(0, 0, 0, 0.0);
+  --activity-active-bg: rgba(0, 0, 0, 0);
   --activity-hover-bg: rgba(255, 255, 255, 0.1);
   --activity-active-fg: #ffffff;
   --fg: #ffffff;
@@ -132,8 +132,8 @@
   --fg-deemphasized: #a7a8a9;
   --fg-link: #21a6ff;
   --fg-error: #f48771;
-  --toolbar-hover: rgba(0, 0, 0, 0.0);
-  --toolbar-active: rgba(0, 0, 0, 0.0);
+  --toolbar-hover: rgba(0, 0, 0, 0);
+  --toolbar-active: rgba(0, 0, 0, 0);
   --button-bg: #000000;
   --button-hover: #000000;
   --button-fg: #ffffff;
@@ -141,11 +141,11 @@
   --cc-border: #6fc3df;
   --cc-fg: #ffffff;
   --list-hover: rgba(255, 255, 255, 0.1);
-  --list-selected: rgba(0, 0, 0, 0.0);
+  --list-selected: rgba(0, 0, 0, 0);
   --list-selected-fg: #ffffff;
-  --list-selected-inactive: rgba(0, 0, 0, 0.0);
-  --list-drop: rgba(0, 0, 0, 0.0);
-  --list-drop-between: rgba(0, 0, 0, 0.0);
+  --list-selected-inactive: rgba(0, 0, 0, 0);
+  --list-drop: rgba(0, 0, 0, 0);
+  --list-drop-between: rgba(0, 0, 0, 0);
   --list-highlight: #f38518;
   --list-focus-highlight: #f38518;
   --tree-indent-guide: #a9a9a9;
@@ -159,42 +159,42 @@
   --checkbox-bg: #000000;
   --checkbox-border: #6fc3df;
   --checkbox-fg: #ffffff;
-  --toggle-hover: rgba(0, 0, 0, 0.0);
-  --toggle-on-bg: rgba(0, 0, 0, 0.0);
+  --toggle-hover: rgba(0, 0, 0, 0);
+  --toggle-on-bg: rgba(0, 0, 0, 0);
   --toggle-on-border: #6fc3df;
   --toggle-on-fg: #ffffff;
   --validation-error-bg: #000000;
   --validation-error-border: #6fc3df;
-  --keybinding-bg: rgba(0, 0, 0, 0.0);
+  --keybinding-bg: rgba(0, 0, 0, 0);
   --keybinding-fg: #ffffff;
   --keybinding-border: #6fc3df;
   --keybinding-bottom-border: #6fc3df;
-  --widget-shadow: rgba(0, 0, 0, 0.0);
+  --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
   --widget-resize: #6fc3df;
   --hover-border: #6fc3df;
   --quick-title-bg: #000000;
-  --match-bg: rgba(0, 0, 0, 0.0);
-  --match-current-bg: rgba(0, 0, 0, 0.0);
+  --match-bg: rgba(0, 0, 0, 0);
+  --match-current-bg: rgba(0, 0, 0, 0);
   --info: #59a4f9;
   --warning: #ffd370;
   --error: #f48771;
-  --tabs-strip: rgba(0, 0, 0, 0.0);
-  --tabs-border: rgba(0, 0, 0, 0.0);
+  --tabs-strip: rgba(0, 0, 0, 0);
+  --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #ffffff;
   --tab-active-fg: #ffffff;
   --tab-divider: #6fc3df;
   --breadcrumb-fg: rgba(255, 255, 255, 0.8);
   --breadcrumb-focus-fg: #ffffff;
-  --status-bg: rgba(0, 0, 0, 0.0);
+  --status-bg: rgba(0, 0, 0, 0);
   --status-fg: #ffffff;
   --status-item-hover: #000000;
   --status-item-active: rgba(255, 255, 255, 0.18);
   --scrollbar: rgba(111, 195, 223, 0.6);
   --scrollbar-hover: rgba(111, 195, 223, 0.8);
   --scrollbar-active: #6fc3df;
-  --scrollbar-shadow: rgba(0, 0, 0, 0.0);
+  --scrollbar-shadow: rgba(0, 0, 0, 0);
   --menu-bg: #000000;
   --menu-border: #6fc3df;
   --menu-separator: #6fc3df;
@@ -215,7 +215,7 @@
   --title-fg: #ffffff;
 }
 :root[data-theme='dark-hc'].has-game {
-  --status-bg: rgba(0, 0, 0, 0.0);
+  --status-bg: rgba(0, 0, 0, 0);
 }
 :root[data-theme='dark-hc'].window-inactive.has-game {
   --status-bg: #000000;
@@ -242,8 +242,8 @@
   --fg-deemphasized: #666666;
   --fg-link: #0f4a85;
   --fg-error: #b5200d;
-  --toolbar-hover: rgba(0, 0, 0, 0.0);
-  --toolbar-active: rgba(0, 0, 0, 0.0);
+  --toolbar-hover: rgba(0, 0, 0, 0);
+  --toolbar-active: rgba(0, 0, 0, 0);
   --button-bg: #0f4a85;
   --button-hover: #0f4a85;
   --button-fg: #ffffff;
@@ -254,8 +254,8 @@
   --list-selected: rgba(15, 74, 133, 0.1);
   --list-selected-fg: #292929;
   --list-selected-inactive: rgba(15, 74, 133, 0.1);
-  --list-drop: rgba(0, 0, 0, 0.0);
-  --list-drop-between: rgba(0, 0, 0, 0.0);
+  --list-drop: rgba(0, 0, 0, 0);
+  --list-drop-between: rgba(0, 0, 0, 0);
   --list-highlight: #006bbd;
   --list-focus-highlight: #006bbd;
   --tree-indent-guide: #a5a5a5;
@@ -269,42 +269,42 @@
   --checkbox-bg: #ffffff;
   --checkbox-border: #0f4a85;
   --checkbox-fg: #292929;
-  --toggle-hover: rgba(0, 0, 0, 0.0);
-  --toggle-on-bg: rgba(0, 0, 0, 0.0);
+  --toggle-hover: rgba(0, 0, 0, 0);
+  --toggle-on-bg: rgba(0, 0, 0, 0);
   --toggle-on-border: #0f4a85;
   --toggle-on-fg: #292929;
   --validation-error-bg: #ffffff;
   --validation-error-border: #0f4a85;
-  --keybinding-bg: rgba(0, 0, 0, 0.0);
+  --keybinding-bg: rgba(0, 0, 0, 0);
   --keybinding-fg: #292929;
   --keybinding-border: #0f4a85;
   --keybinding-bottom-border: #292929;
-  --widget-shadow: rgba(0, 0, 0, 0.0);
+  --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;
   --widget-resize: #0f4a85;
   --hover-border: #0f4a85;
   --quick-title-bg: #ffffff;
-  --match-bg: rgba(0, 0, 0, 0.0);
-  --match-current-bg: rgba(0, 0, 0, 0.0);
+  --match-bg: rgba(0, 0, 0, 0);
+  --match-current-bg: rgba(0, 0, 0, 0);
   --info: #0063d3;
   --warning: #895503;
   --error: #b5200d;
-  --tabs-strip: rgba(0, 0, 0, 0.0);
-  --tabs-border: rgba(0, 0, 0, 0.0);
+  --tabs-strip: rgba(0, 0, 0, 0);
+  --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #292929;
   --tab-active-fg: #292929;
   --tab-divider: #0f4a85;
   --breadcrumb-fg: rgba(41, 41, 41, 0.8);
   --breadcrumb-focus-fg: #2d2d2d;
-  --status-bg: rgba(0, 0, 0, 0.0);
+  --status-bg: rgba(0, 0, 0, 0);
   --status-fg: #292929;
   --status-item-hover: #ffffff;
   --status-item-active: rgba(0, 0, 0, 0.18);
   --scrollbar: rgba(15, 74, 133, 0.4);
   --scrollbar-hover: rgba(15, 74, 133, 0.8);
   --scrollbar-active: #0f4a85;
-  --scrollbar-shadow: rgba(0, 0, 0, 0.0);
+  --scrollbar-shadow: rgba(0, 0, 0, 0);
   --menu-bg: #ffffff;
   --menu-border: #0f4a85;
   --menu-separator: #0f4a85;
@@ -325,7 +325,7 @@
   --title-fg: #292929;
 }
 :root[data-theme='light-hc'].has-game {
-  --status-bg: rgba(0, 0, 0, 0.0);
+  --status-bg: rgba(0, 0, 0, 0);
 }
 :root[data-theme='light-hc'].window-inactive.has-game {
   --status-bg: #ffffff;

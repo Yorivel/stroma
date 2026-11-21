@@ -444,6 +444,7 @@
       label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
       keys: ['Ctrl+,'],
       inTextFields: true,
+      inModal: true,
       run: () => (settingsOpen = true),
     },
     {
@@ -460,6 +461,7 @@
       label: 'Toggle Developer Tools',
       keys: ['F12', 'Ctrl+Shift+I'],
       inTextFields: true,
+      inModal: true, // (VS Code holds it back there; kept for looking into a modal while building it)
       enabled: () => import.meta.env.DEV,
       run: () => invoke('open_devtools'),
     },
@@ -511,7 +513,7 @@
   );
 </script>
 
-<svelte:window onkeydown={(e) => runShortcut(e, commands)} bind:innerWidth={windowWidth} />
+<svelte:window onkeydown={(e) => runShortcut(e, commands, settingsOpen)} bind:innerWidth={windowWidth} />
 
 <Notifications bind:notices />
 <QuickInput bind:request={quick} bind:place={palettePlace} />

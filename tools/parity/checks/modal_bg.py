@@ -1,6 +1,7 @@
 """The modal around Settings (issue #21, piece 1), in Stroma and the sandbox VS Code, in the background: the backdrop,
 the card's place and size against the window's, its frame, the header (height, colours, title, buttons, separator),
-and what closes it (Escape, a press on the backdrop).
+what closes it (Escape, a press on the backdrop), and the keyboard while it is open (the command palette held back,
+Tab kept inside).
 
     python tools/parity/checks/modal_bg.py
 -> tools/parity/out/modal_<name>.png
@@ -76,6 +77,18 @@ def run(name, page):
     page.click(5, h - 5, settle=0.4)  # (the backdrop, bottom left)
     backdrop = not is_open(page, name)
     print(f'   Escape closes: {esc}; a press on the backdrop closes: {backdrop}')
+    # the keyboard while it is open (piece 2): the window's shortcuts held back, Tab kept inside
+    open_modal(page, name)
+    held = {}
+    for combo in ('Ctrl+Shift+P', 'F1'):
+        page.keys(combo, settle=0.5)
+        held[combo] = not page.js("!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"])')")
+    inside = []
+    for _ in range(12):
+        page.keys('Tab', settle=0.08)
+        inside.append(page.js(f"!!document.activeElement?.closest({json.dumps(SEL[name]['block'])})"))
+    print(f'   the command palette held back: {held}; Tab x12 stays inside: {all(inside)}')
+    page.keys('Escape', settle=0.4)
 
 
 if __name__ == '__main__':
