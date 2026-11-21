@@ -1,7 +1,7 @@
 """The modal around Settings (issue #21, piece 1), in Stroma and the sandbox VS Code, in the background: the backdrop,
 the card's place and size against the window's, its frame, the header (height, colours, title, buttons, separator),
-what closes it (Escape, a press on the backdrop), and the keyboard while it is open (the command palette held back,
-Tab kept inside).
+what closes it (Escape, a press on the backdrop), the keyboard while it is open (the command palette held back, Tab
+kept inside), and dragging it by its header (follows the pointer, the grabbing cursor, the snap back to the centre).
 
     python tools/parity/checks/modal_bg.py
 -> tools/parity/out/modal_<name>.png
@@ -88,6 +88,19 @@ def run(name, page):
         page.keys('Tab', settle=0.08)
         inside.append(page.js(f"!!document.activeElement?.closest({json.dumps(SEL[name]['block'])})"))
     print(f'   the command palette held back: {held}; Tab x12 stays inside: {all(inside)}')
+    # dragging by the header (piece 3): moves with the pointer, the grabbing cursor meanwhile, snaps back to the centre
+    centre = page.box(SEL[name]['box'])[:2]
+    hx, hy = centre[0] + 300, centre[1] + 16
+    page.move(hx, hy)
+    page.down()
+    for i in range(1, 11):
+        page.move(hx + 10 * i, hy + 6 * i, settle=0.02, buttons=1)
+    cursor = page.js(f"getComputedStyle(document.querySelector({json.dumps(SEL[name]['header'])})).cursor")
+    page.up()
+    moved = [round(a - b) for a, b in zip(page.box(SEL[name]['box'])[:2], centre)]
+    page.drag([(hx + 100, hy + 60), (hx + 50, hy + 30), (hx + 12, hy + 10)])
+    snapped = [round(a - b) for a, b in zip(page.box(SEL[name]['box'])[:2], centre)]
+    print(f'   header drag by 100,60: moved {moved}, cursor meanwhile {cursor}; dropped 12,10 off centre: {snapped}')
     page.keys('Escape', settle=0.4)
 
 

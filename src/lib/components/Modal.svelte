@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Where the last modal was dragged to, for the next one (VS Code keeps it with its window state). */
+  let moved: { left: number; top: number } | undefined;
+</script>
+
 <script lang="ts">
   /*
    * VS Code's modal editor (workbench/browser/parts/editor/modalEditorPart.ts, media/modalEditorPart.css, VS Code
@@ -11,10 +16,13 @@
    * and the title (12 px semibold), the content's own actions, a separator, then the modal's (Close).
    * Escape (unless the content used it) or a press on the backdrop closes it.
    * Tab stays inside; the window's shortcuts are held back meanwhile (Command.inModal); focus goes back on closing.
-   * (Later pieces: dragging, resizing, maximize.)
+   * The header drags the card (the grabbing cursor meanwhile); where it was left is kept for the next opening.
+   * (Later pieces: resizing, maximize.)
    */
   import type { Snippet } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
+  import { trackPointer } from '$lib/pointer';
 
   /** A button in the modal's header. */
   export interface ModalAction {
@@ -46,6 +54,8 @@
   const SHARE = 0.8;
   const MAX_WIDTH = 1400;
   const MAX_HEIGHT = 900;
+  /** A dragged card snaps to the centre within this many px (MODAL_SNAP_THRESHOLD). */
+  const SNAP = 20;
   /** What can take focus (modalEditorPart.ts' MODAL_FOCUSABLE_SELECTOR). */
   const FOCUSABLE =
     'a[href], area[href], button, input, select, textarea, iframe, object, embed, [contenteditable="true"], [tabindex]';
@@ -60,12 +70,66 @@
     titleHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--title-height')) || 0;
   });
 
+  /** Where the card was dragged to (its top-left corner); centred while unset. */
+  let position = $state(moved);
+  let dragging = $state(false);
+
   const box = $derived.by(() => {
     const below = Math.max(windowHeight - titleHeight, 0);
     const width = Math.min(windowWidth * SHARE, MAX_WIDTH, windowWidth);
     const height = Math.min(below * SHARE, MAX_HEIGHT, below);
-    return { width, height, left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
+    const centre = { left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
+    // (a dragged card stays inside the window and below the title bar, also when the window gets smaller)
+    const at = position && {
+      left: clamp(position.left, 0, windowWidth - width),
+      top: clamp(position.top, titleHeight, titleHeight + below - height),
+    };
+    return { width, height, centre, ...(at ?? centre) };
   });
+
+  /** `v` kept between `min` and `max` (`min` wins when there is no room). */
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(Math.max(min, max), v));
+
+  /** Dragging the header moves the card (modalEditorPart.ts): left button, not on its buttons; within 20 px of the
+   *  centre it snaps there, and a card left there is centred again from then on. */
+  function drag(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as Element).closest('button')) return;
+    e.preventDefault(); // (no text selection)
+    const start = { x: e.clientX, y: e.clientY, left: box.left, top: box.top };
+    dragging = true;
+    trackPointer(
+      e,
+      {
+        move: (ev) => {
+          const { width, height, centre } = box;
+          let left = clamp(start.left + ev.clientX - start.x, 0, windowWidth - width);
+          let top = clamp(start.top + ev.clientY - start.y, titleHeight, windowHeight - height);
+          if (Math.abs(left - centre.left) < SNAP && Math.abs(top - centre.top) < SNAP)
+            [left, top] = [centre.left, centre.top];
+          position = { left, top };
+        },
+        end: () => {
+          dragging = false;
+          if (position && position.left === box.centre.left && position.top === box.centre.top) position = undefined;
+          moved = position;
+        },
+      },
+      e.currentTarget as Element,
+    );
+  }
+
+  /** A press on the backdrop closes the modal; on the title bar's empty space (which VS Code leaves to Windows, under
+   *  its backdrop) it moves the window instead, or maximises it on a double press, as the title bar itself does.
+   *  (mousedown, as VS Code's and Tauri's drag regions: a pointerdown's `detail` doesn't count presses.) */
+  function backdropPress(e: MouseEvent) {
+    if (e.target !== e.currentTarget) return;
+    e.preventDefault();
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el !== e.currentTarget);
+    if (e.button === 0 && under?.hasAttribute('data-tauri-drag-region')) {
+      const win = getCurrentWindow();
+      void (e.detail === 2 ? win.toggleMaximize() : win.startDragging());
+    } else onclose();
+  }
 
   // The window's buttons dim while a modal is open (TitleBar reads this). Focus moves in, and on closing goes back to
   // where it was (if that is still there; VS Code then focuses its editor area).
@@ -122,16 +186,7 @@
 <svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions (the backdrop: a press outside the card closes it, as VS Code's) -->
-<div
-  class="modal-block"
-  onpointerdown={(e) => {
-    if (e.target === e.currentTarget) {
-      e.preventDefault();
-      onclose();
-    }
-  }}
-  {onkeydown}
->
+<div class="modal-block" onmousedown={backdropPress} {onkeydown}>
   <div
     class="modal-box"
     style:left="{box.left}px"
@@ -147,7 +202,8 @@
       tabindex="-1"
       bind:this={part}
     >
-      <div class="modal-header">
+      <!-- svelte-ignore a11y_no_static_element_interactions (dragging the card: a pointer gesture, as VS Code's) -->
+      <div class="modal-header" class:dragging onpointerdown={drag}>
         <div class="modal-title" id="modal-title">
           <span class="codicon codicon-{icon}"></span>{title}
         </div>
@@ -211,6 +267,9 @@
     color: var(--title-active-fg);
     background: var(--title-active-bg);
     border-bottom: 1px solid var(--title-border);
+  }
+  .modal-header.dragging {
+    cursor: grabbing;
   }
   .modal-title {
     display: flex;

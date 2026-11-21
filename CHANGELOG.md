@@ -13,7 +13,9 @@ All notable changes to Stroma are recorded here. The format follows
   it with, or Windows' "How do you want to open this file?" when .toml has none, as Explorer does; also in the command palette as "Preferences: Open User Settings (TOML)") and Close; Escape or a press on
   the backdrop closes it too. While it is open, Tab stays inside it, the window's shortcuts are held back as in VS Code
   (the command palette, Ctrl+B, Find; Ctrl+, and the menus' Alt keys still work), and closing it puts the focus back
-  where it was. The settings themselves come next (#21).
+  where it was. Its header drags it around the window (snapping back to the centre within 20 px; the next opening
+  finds it where it was left), and the title bar's empty space still moves or maximises the window under it. The
+  settings themselves come next (#21).
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its
