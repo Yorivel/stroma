@@ -533,6 +533,16 @@
     background: var(--list-selected);
     color: var(--list-selected-fg);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .monaco-list:not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) .monaco-list-row.selected {
+    outline: 1px dotted var(--contrast-active-border);
+    outline-offset: -1px;
+  }
   .monaco-list:focus .monaco-list-row.focused {
     outline: 1px solid var(--focus);
     outline-offset: -1px;

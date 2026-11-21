@@ -59,6 +59,8 @@
 
   /* --- Inputs and toggles (inputColors.ts) */
   --input-bg: #3c3c3c; /* input.background */
+  --input-border: transparent; /* input.border (High Contrast only) */
+  --button-border: transparent; /* button.border (High Contrast only) */
   --input-placeholder: #a6a6a6;
   --input-selection: #264f78;
   --checkbox-bg: #3c3c3c; /* checkbox.background */
@@ -240,6 +242,10 @@ input {
 .icon-button:hover:enabled {
   background: var(--toolbar-hover);
 }
+:root[data-theme$='-hc'] .icon-button:hover:enabled {
+  outline: 1px dashed var(--contrast-active-border); /* (High Contrast: an outline, no fill) */
+  outline-offset: -1px;
+}
 .icon-button:disabled {
   color: var(--fg-disabled);
 }
@@ -250,6 +256,8 @@ input {
   display: flex;
   background: var(--input-bg);
   border-radius: var(--radius-s);
+  /* (VS Code's 1 px input.border - transparent but in High Contrast - drawn inside: it adds no size) */
+  box-shadow: inset 0 0 0 1px var(--input-border);
 }
 .monaco-inputbox:focus-within {
   outline: 1px solid var(--focus);

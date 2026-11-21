@@ -348,6 +348,16 @@
   .button:hover:enabled {
     background: var(--toolbar-hover);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .button:hover:enabled {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) .monaco-custom-toggle:hover {
+    outline: 1px dashed var(--focus);
+    outline-offset: -1px;
+  }
   .button:disabled {
     color: var(--fg-disabled);
   }

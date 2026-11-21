@@ -194,6 +194,12 @@
     background: var(--list-hover);
     outline: none;
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .action-menu-item:focus {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
   .action-menu-item:focus-visible {
     outline: none;
   }

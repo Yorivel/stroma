@@ -183,6 +183,16 @@
     background: var(--list-selected);
     color: var(--list-selected-fg);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .row:hover:not(.selected) {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) .row.selected {
+    outline: 1px dotted var(--contrast-active-border);
+    outline-offset: -1px;
+  }
   .pick {
     flex: 1;
     min-width: 0;

@@ -7,6 +7,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
+  outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its
+  contrast colour; parts, fields and buttons framed. Measured part by part against VS Code live (#28).
+
 - The Light+ colour theme, and the command palette's "Preferences: Color Theme" to choose it, as VS Code's: grouped
   ("light themes", "dark themes"), the current theme active, each theme previewed as the arrows reach it, the old one
   back on Escape; the choice is kept in Settings.toml (`color-theme`). Every colour comes from VS Code itself, read live

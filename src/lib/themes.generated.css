@@ -39,6 +39,8 @@
   --picker-group-border: #cccedb;
   --section-border: rgba(97, 97, 97, 0.19);
   --input-bg: #ffffff;
+  --input-border: rgba(0, 0, 0, 0.0);
+  --button-border: rgba(0, 0, 0, 0.0);
   --input-placeholder: #767676;
   --input-selection: #add6ff;
   --checkbox-bg: #ffffff;
@@ -144,6 +146,8 @@
   --picker-group-border: #ffffff;
   --section-border: #6fc3df;
   --input-bg: #000000;
+  --input-border: #6fc3df;
+  --button-border: #6fc3df;
   --input-placeholder: rgba(255, 255, 255, 0.7);
   --input-selection: #ffffff;
   --checkbox-bg: #000000;
@@ -249,6 +253,8 @@
   --picker-group-border: #0f4a85;
   --section-border: #0f4a85;
   --input-bg: #ffffff;
+  --input-border: #0f4a85;
+  --button-border: #0f4a85;
   --input-placeholder: rgba(41, 41, 41, 0.7);
   --input-selection: #0f4a85;
   --checkbox-bg: #ffffff;

@@ -155,6 +155,12 @@
   .notification-toast:hover .notification-list-item {
     background: var(--list-hover);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .notification-toast:hover .notification-list-item {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
   /* An item (notificationsList.css, notificationsDialogs.css): 6 px 2 px, 22 px lines. */
   .notification-list-item {
     display: flex;
@@ -230,6 +236,7 @@
     line-height: 16px;
     font-size: 12px;
     border: 0; /* (the primary has none: 24 px tall) */
+    box-shadow: inset 0 0 0 1px var(--button-border); /* (button.border, High Contrast only: drawn inside) */
     border-radius: var(--radius-s);
     white-space: nowrap;
   }

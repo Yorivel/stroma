@@ -154,6 +154,17 @@
   button:not(.checked):hover .indicator {
     background: var(--activity-hover-bg);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) button.checked .indicator {
+    outline: 1px solid var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) button:not(.checked):hover .indicator {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+    background: none; /* (its hover fill isn't drawn there: checked live) */
+  }
   /* Keyboard focus (activityaction.css:68-100): a white icon and a 2 px bar on the left; on the open view a 1 px
      ring. */
   button:focus-visible {

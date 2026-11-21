@@ -202,6 +202,12 @@
     inset: 0 2px -1px;
     background: var(--tab-hover-bg);
   }
+  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+  :global(:root[data-theme$='-hc']) .tab:not(.active):hover > .tab-fill {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
   /* The active tab: the editor's colour from 1 px above to 1 px below the row, 7 px top corners
      (connectedEditorTabs.css:357-370), its outline (437-452) and shoulders (404-435). */
   .tab.active > .tab-fill {

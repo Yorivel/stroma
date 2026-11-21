@@ -64,6 +64,8 @@ TOKENS = {
     '--picker-group-border': 'pickerGroup.border',
     '--section-border': 'sideBarSectionHeader.border',
     '--input-bg': 'input.background',
+    '--input-border': 'input.border',
+    '--button-border': 'button.border',
     '--input-placeholder': 'input.placeholderForeground',
     '--input-selection': 'editor.selectionBackground',
     '--checkbox-bg': 'checkbox.background',
