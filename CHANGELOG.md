@@ -14,8 +14,10 @@ All notable changes to Stroma are recorded here. The format follows
   the backdrop closes it too. While it is open, Tab stays inside it, the window's shortcuts are held back as in VS Code
   (the command palette, Ctrl+B, Find; Ctrl+, and the menus' Alt keys still work), and closing it puts the focus back
   where it was. Its header drags it around the window (snapping back to the centre within 20 px; the next opening
-  finds it where it was left), and the title bar's empty space still moves or maximises the window under it. The
-  settings themselves come next (#21).
+  finds it where it was left), and the title bar's empty space still moves or maximises the window under it. Its
+  edges and corners resize it, as VS Code's (at least 400 x 300, kept inside the window; a double-click on an edge
+  puts that side back to the default size), and its place and size are kept in State.toml (`[modal]`). The settings
+  themselves come next (#21).
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its
@@ -83,6 +85,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Pressing a sash (the side bar's, the find box's edge) no longer takes the keyboard focus away from where it was,
+  as in VS Code.
 - Started from a VS Code terminal, Stroma no longer passes VS Code's `ELECTRON_RUN_AS_NODE` on to the apps it opens:
   VS Code itself then started as plain Node and quit, so files meant for it (Settings.toml) never opened.
 - The matched letters in the command palette's selected row take VS Code's `list.focusHighlightForeground`: in Light+

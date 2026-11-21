@@ -32,6 +32,7 @@
     Game,
     GameView,
     MenuBarMenu,
+    ModalPlace,
     Notice,
     QuickRequest,
     Severity,
@@ -283,6 +284,7 @@
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
   let sections = $state<Record<string, boolean>>({});
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
+  let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
   let savedTabs: { tabs: string[]; active: string } | null = null;
   /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
@@ -301,6 +303,7 @@
       sidebarVisible = ui['side-bar-visible'];
       sections = ui.sections;
       palettePlace = ui.palette ?? null;
+      modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
     }
@@ -319,6 +322,7 @@
       tabs: tabs.map((t) => t.id),
       'active-tab': activeTab,
       ...(palettePlace ? { palette: palettePlace } : {}),
+      ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
     };
     if (!restored || loading) return;
@@ -522,6 +526,7 @@
     title="Settings"
     icon="settings"
     actions={[{ icon: 'go-to-file', label: 'Open Settings (TOML)', run: () => call('open_settings_file') }]}
+    bind:place={modalPlace}
     onclose={() => (settingsOpen = false)}
   >
     <!-- (the Settings editor comes in the next steps of #21) -->

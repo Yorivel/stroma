@@ -35,6 +35,9 @@ pub struct UiState {
     /// Where the command palette was dragged; None when it is in its default (docked) place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub palette: Option<PalettePlace>,
+    /// Where the modal (Settings) was dragged and the size it was given; None when centred at the default size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
 }
@@ -48,6 +51,7 @@ impl Default for UiState {
             tabs: None,
             active_tab: None,
             palette: None,
+            modal: None,
             find_history: Vec::new(),
         }
     }
@@ -63,6 +67,23 @@ pub struct PalettePlace {
     pub centre: f64,
 }
 
+/// The modal's place and size in pixels, as VS Code keeps its modal editor's (editorParts.ts modalEditorState): each
+/// pair is missing while it is at its default (centred; 80% of the window). The interface keeps it inside the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModalPlace {
+    /// Its left and top edges in the window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<u32>,
+    /// Its size (VS Code's smallest: 400 x 300).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
 impl UiState {
     /// Keeps what the interface sent within sensible bounds (a hand edit or a bug can't make the app unusable).
     #[must_use]
@@ -75,6 +96,20 @@ impl UiState {
         if let Some(p) = &mut self.palette {
             p.top = fraction(p.top);
             p.centre = fraction(p.centre);
+        }
+        if let Some(m) = &mut self.modal {
+            // (a place needs both edges and a size both sides; the smallest size is VS Code's)
+            if m.left.is_none() || m.top.is_none() {
+                (m.left, m.top) = (None, None);
+            }
+            if m.width.is_none() || m.height.is_none() {
+                (m.width, m.height) = (None, None);
+            }
+            m.width = m.width.map(|w| w.max(400));
+            m.height = m.height.map(|h| h.max(300));
+        }
+        if self.modal == Some(ModalPlace::default()) {
+            self.modal = None;
         }
         self
     }
@@ -92,6 +127,11 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
         ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
+        (
+            "modal",
+            "Where Settings was dragged (left, top) and the size it was given (width, height), in pixels;
+missing: centred, at 80% of the window.",
+        ),
     ];
 }
 
@@ -219,6 +259,7 @@ mod tests {
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),
             palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),
+            modal: Some(ModalPlace { left: Some(40), top: Some(60), width: Some(900), height: Some(600) }),
             find_history: vec!["walk".into()],
         };
         state.write(&path).unwrap();
@@ -249,5 +290,12 @@ mod tests {
         assert_eq!(state.find_history.len(), FIND_HISTORY_LIMIT);
         assert_eq!(state.find_history[0], "50");
         assert_eq!(state.palette, Some(PalettePlace { top: 1.0, centre: 0.0 }));
+        // a modal place needs both halves of each pair, and VS Code's smallest size
+        let modal = |m: ModalPlace| UiState { modal: Some(m), ..UiState::default() }.tidied().modal;
+        assert_eq!(modal(ModalPlace { left: Some(5), ..ModalPlace::default() }), None);
+        assert_eq!(
+            modal(ModalPlace { left: Some(5), top: Some(40), width: Some(100), height: Some(1000) }),
+            Some(ModalPlace { left: Some(5), top: Some(40), width: Some(400), height: Some(1000) })
+        );
     }
 }

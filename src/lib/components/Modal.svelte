@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** Where the last modal was dragged to, for the next one (VS Code keeps it with its window state). */
-  let moved: { left: number; top: number } | undefined;
-</script>
-
 <script lang="ts">
   /*
    * VS Code's modal editor (workbench/browser/parts/editor/modalEditorPart.ts, media/modalEditorPart.css, VS Code
@@ -16,13 +11,17 @@
    * and the title (12 px semibold), the content's own actions, a separator, then the modal's (Close).
    * Escape (unless the content used it) or a press on the backdrop closes it.
    * Tab stays inside; the window's shortcuts are held back meanwhile (Command.inModal); focus goes back on closing.
-   * The header drags the card (the grabbing cursor meanwhile); where it was left is kept for the next opening.
-   * (Later pieces: resizing, maximize.)
+   * The header drags the card (the grabbing cursor meanwhile); its edges and corners resize it (VS Code's sashes:
+   * 4 px, lit after resting on them; a double-click puts that side's size back). Where it was left and its size are
+   * kept for the next opening (`place`, saved in State.toml as VS Code keeps them).
+   * (Later piece: maximize.)
    */
   import type { Snippet } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
   import { trackPointer } from '$lib/pointer';
+  import { sash } from '$lib/sash';
+  import type { ModalPlace } from '$lib/types';
 
   /** A button in the modal's header. */
   export interface ModalAction {
@@ -37,6 +36,7 @@
     title,
     icon,
     actions = [],
+    place = $bindable(),
     onclose,
     children,
   }: {
@@ -46,6 +46,8 @@
     icon: string;
     /** The content's own header buttons (Settings: Open Settings (TOML)), left of the separator. */
     actions?: ModalAction[];
+    /** Where it was dragged and the size it was given; missing (or a pair missing): centred, the default size. */
+    place?: ModalPlace;
     onclose: () => void;
     children?: Snippet;
   } = $props();
@@ -54,6 +56,9 @@
   const SHARE = 0.8;
   const MAX_WIDTH = 1400;
   const MAX_HEIGHT = 900;
+  /** The smallest size a resize leaves (MODAL_MIN_WIDTH / HEIGHT). */
+  const MIN_WIDTH = 400;
+  const MIN_HEIGHT = 300;
   /** A dragged card snaps to the centre within this many px (MODAL_SNAP_THRESHOLD). */
   const SNAP = 20;
   /** What can take focus (modalEditorPart.ts' MODAL_FOCUSABLE_SELECTOR). */
@@ -70,22 +75,37 @@
     titleHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--title-height')) || 0;
   });
 
-  /** Where the card was dragged to (its top-left corner); centred while unset. */
-  let position = $state(moved);
   let dragging = $state(false);
 
+  // (layoutModal: a saved size and place are kept inside the window and below the title bar, also when the window
+  // gets smaller; the saved values stay as they were)
   const box = $derived.by(() => {
     const below = Math.max(windowHeight - titleHeight, 0);
-    const width = Math.min(windowWidth * SHARE, MAX_WIDTH, windowWidth);
-    const height = Math.min(below * SHARE, MAX_HEIGHT, below);
-    const centre = { left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
-    // (a dragged card stays inside the window and below the title bar, also when the window gets smaller)
-    const at = position && {
-      left: clamp(position.left, 0, windowWidth - width),
-      top: clamp(position.top, titleHeight, titleHeight + below - height),
+    const standard = {
+      width: Math.min(windowWidth * SHARE, MAX_WIDTH, windowWidth),
+      height: Math.min(below * SHARE, MAX_HEIGHT, below),
     };
-    return { width, height, centre, ...(at ?? centre) };
+    const width = place?.width ? clamp(Math.min(place.width, windowWidth), MIN_WIDTH, windowWidth) : standard.width;
+    const height = place?.height ? clamp(Math.min(place.height, below), MIN_HEIGHT, below) : standard.height;
+    const centre = { left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
+    const at = place?.left !== undefined &&
+      place.top !== undefined && {
+        left: clamp(place.left, 0, windowWidth - width),
+        top: clamp(place.top, titleHeight, titleHeight + below - height),
+      };
+    return { width, height, below, standard, centre, ...(at || centre) };
   });
+
+  /** `place` with its place or size given or (undefined) taken back to the default; nothing left: undefined. */
+  function placed(at?: { left: number; top: number }, size?: { width: number; height: number }) {
+    // (whole pixels, as State.toml keeps them)
+    const next = Object.fromEntries(Object.entries({ ...at, ...size }).map(([k, v]) => [k, Math.round(v)]));
+    return Object.keys(next).length ? next : undefined;
+  }
+  /** Within a pixel (the saved values are whole, the default place and size need not be). */
+  const near = (a: number, b: number) => Math.abs(a - b) < 1;
+  const sizeOf = (p?: ModalPlace) => (p?.width ? { width: p.width, height: p.height ?? 0 } : undefined);
+  const atOf = (p?: ModalPlace) => (p?.left !== undefined ? { left: p.left, top: p.top ?? 0 } : undefined);
 
   /** `v` kept between `min` and `max` (`min` wins when there is no room). */
   const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(Math.max(min, max), v));
@@ -106,16 +126,60 @@
           let top = clamp(start.top + ev.clientY - start.y, titleHeight, windowHeight - height);
           if (Math.abs(left - centre.left) < SNAP && Math.abs(top - centre.top) < SNAP)
             [left, top] = [centre.left, centre.top];
-          position = { left, top };
+          place = placed({ left, top }, sizeOf(place));
         },
         end: () => {
           dragging = false;
-          if (position && position.left === box.centre.left && position.top === box.centre.top) position = undefined;
-          moved = position;
+          if (near(box.left, box.centre.left) && near(box.top, box.centre.top))
+            place = placed(undefined, sizeOf(place));
         },
       },
       e.currentTarget as Element,
     );
+  }
+
+  /** Which edges a handle moves: n, e, s, w, or two of them at a corner. */
+  type Edges = { n?: boolean; e?: boolean; s?: boolean; w?: boolean };
+  const EDGES: { name: string; edges: Edges; cursor: string }[] = [
+    { name: 'n', edges: { n: true }, cursor: 'ns-resize' },
+    { name: 'e', edges: { e: true }, cursor: 'ew-resize' },
+    { name: 's', edges: { s: true }, cursor: 'ns-resize' },
+    { name: 'w', edges: { w: true }, cursor: 'ew-resize' },
+  ];
+  const CORNERS: { name: string; edges: Edges; cursor: string }[] = [
+    { name: 'nw', edges: { n: true, w: true }, cursor: 'nwse-resize' },
+    { name: 'ne', edges: { n: true, e: true }, cursor: 'nesw-resize' },
+    { name: 'se', edges: { s: true, e: true }, cursor: 'nwse-resize' },
+    { name: 'sw', edges: { s: true, w: true }, cursor: 'nesw-resize' },
+  ];
+
+  /** The card as a resize started. */
+  let resizeFrom = { left: 0, top: 0, width: 0, height: 0 };
+
+  /** Resizing by `edges` (ResizableHTMLElement and modalEditorPart.ts onDidResize): the opposite edges stay, the size
+   *  stays between the smallest and what the window has room for, and the card inside the window. */
+  function resize(edges: Edges, dx: number, dy: number) {
+    const from = resizeFrom;
+    let width = clamp(from.width + (edges.e ? dx : edges.w ? -dx : 0), MIN_WIDTH, windowWidth);
+    let height = clamp(from.height + (edges.s ? dy : edges.n ? -dy : 0), MIN_HEIGHT, box.below);
+    let left = edges.w ? from.left + from.width - width : from.left;
+    let top = edges.n ? from.top + from.height - height : from.top;
+    if (left < 0) [width, left] = [width + left, 0];
+    if (top < titleHeight) [height, top] = [height + top - titleHeight, titleHeight];
+    width = Math.min(width, windowWidth - left);
+    height = Math.min(height, windowHeight - top);
+    place = placed({ left, top }, { width, height });
+  }
+
+  /** A double-click puts the size across (e, w) or down (n, s) back to the default; with both back, the card is
+   *  centred again too. */
+  function resetSize(edges: Edges) {
+    const width = edges.e || edges.w ? box.standard.width : box.width;
+    const height = edges.n || edges.s ? box.standard.height : box.height;
+    place =
+      near(width, box.standard.width) && near(height, box.standard.height)
+        ? undefined
+        : placed(atOf(place) ?? { left: box.left, top: box.top }, { width, height });
   }
 
   /** A press on the backdrop closes the modal; on the title bar's empty space (which VS Code leaves to Windows, under
@@ -223,6 +287,23 @@
         {@render children?.()}
       </div>
     </div>
+    {#each [...EDGES, ...CORNERS] as h (h.name)}
+      <div
+        class="modal-sash {h.name}"
+        class:corner={h.name.length === 2}
+        aria-hidden="true"
+        use:sash={{
+          onstart: () => (resizeFrom = { left: box.left, top: box.top, width: box.width, height: box.height }),
+          onmove: (dx, dy) => resize(h.edges, dx, dy),
+          // (back at the default size: centred again, as VS Code's)
+          onend: () => {
+            if (near(box.width, box.standard.width) && near(box.height, box.standard.height)) place = undefined;
+          },
+          onreset: () => resetSize(h.edges),
+          cursor: () => h.cursor,
+        }}
+      ></div>
+    {/each}
   </div>
 </div>
 
@@ -239,7 +320,94 @@
     position: absolute;
     border-radius: var(--radius-l);
     box-shadow: var(--shadow-xl);
-    overflow: hidden;
+  }
+  /* The edges (sash.css, measured live): 4 px, across the card's edge. Modern UI's floating-panels rule nudges VS Code's
+     side sashes 2 px right and stops their highlight 4 px above the bottom; it reaches the modal's too, so here as
+     well. The highlight is the focus colour (2 px corners) after resting on one (lib/sash.ts sets `hover`). */
+  .modal-sash {
+    position: absolute;
+    z-index: 35;
+    touch-action: none;
+  }
+  .modal-sash.e,
+  .modal-sash.w {
+    top: 0;
+    width: 4px;
+    height: 100%;
+    cursor: ew-resize;
+  }
+  .modal-sash.e {
+    left: 100%;
+  }
+  .modal-sash.w {
+    left: 0;
+  }
+  .modal-sash.n,
+  .modal-sash.s {
+    left: 0;
+    width: 100%;
+    height: 4px;
+    cursor: ns-resize;
+  }
+  .modal-sash.n {
+    top: -2px;
+  }
+  .modal-sash.s {
+    top: calc(100% - 2px);
+  }
+  .modal-sash:not(.corner)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    transition: background-color 0.1s ease-out;
+  }
+  .modal-sash.e::before,
+  .modal-sash.w::before {
+    bottom: 4px;
+  }
+  /* The corners (orthogonal-drag-handle): 8 px squares on the card's corners, over the edges; resting on one lights
+     both edges that meet there. */
+  .modal-sash.corner {
+    z-index: 100;
+    width: 8px;
+    height: 8px;
+  }
+  .modal-sash.nw,
+  .modal-sash.se {
+    cursor: nwse-resize;
+  }
+  .modal-sash.ne,
+  .modal-sash.sw {
+    cursor: nesw-resize;
+  }
+  .modal-sash.nw,
+  .modal-sash.ne {
+    top: -4px;
+  }
+  .modal-sash.sw,
+  .modal-sash.se {
+    top: calc(100% - 4px);
+  }
+  .modal-sash.nw,
+  .modal-sash.sw {
+    left: -4px;
+  }
+  .modal-sash.ne,
+  .modal-sash.se {
+    left: calc(100% - 4px);
+  }
+  .modal-sash:not(.corner):global(.hover)::before,
+  .modal-box:has(> .nw:global(.hover)) > :is(.n, .w)::before,
+  .modal-box:has(> .ne:global(.hover)) > :is(.n, .e)::before,
+  .modal-box:has(> .se:global(.hover)) > :is(.s, .e)::before,
+  .modal-box:has(> .sw:global(.hover)) > :is(.s, .w)::before {
+    background: var(--focus);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .modal-sash::before {
+      transition: none;
+    }
   }
   .modal-part {
     display: grid;

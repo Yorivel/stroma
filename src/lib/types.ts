@@ -77,7 +77,17 @@ export interface UiState {
   'active-tab'?: string;
   /** Where the command palette was dragged (fractions of the window); missing: its default place. */
   palette?: { top: number; centre: number };
+  /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
+  modal?: ModalPlace;
   'find-history': string[];
+}
+
+/** The modal's place and size in pixels (ui_state.rs ModalPlace): each pair missing while at its default. */
+export interface ModalPlace {
+  left?: number;
+  top?: number;
+  width?: number;
+  height?: number;
 }
 
 /** Where an update of Stroma stands, as VS Code's update states (platform/update/common/update.ts), shown by the title

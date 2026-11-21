@@ -2,8 +2,8 @@
  * VS Code's sash behaviour as a Svelte action: `<div class="sash" use:sash={{ onmove: (dx) => ... }}>`
  * (base/browser/ui/sash/sash.ts). The element gets the class `hover` after the pointer rests on it for
  * {@link SASH_HOVER_DELAY} ms and at once while it is dragged (its highlight); a drag reports how far the pointer
- * moved since the press, and while it lasts its cursor holds over the whole window (app.css, `html.resizing`).
- * A double-click calls `onreset`. Used by the side bar's sash and the find box's resize edge.
+ * moved since the press (across and down: a sash on a top or bottom edge uses the second), and while it lasts its cursor holds over the whole window (app.css, `html.resizing`).
+ * A double-click calls `onreset`. Used by the side bar's sash, the find box's resize edge and the modal's edges.
  *
  * While a sash is on screen, the grips (Sash.svelte) hide {@link GRIP_HIDE_AFTER} ms after the pointer last moved and
  * come back on its next move: the root gets `data-sash-grippers-hidden`, as VS Code's workbench does (measured live
@@ -43,8 +43,8 @@ function gripWatch(on: boolean) {
 export interface SashOptions {
   /** A drag started. */
   onstart?: () => void;
-  /** The pointer is `dx` px right (negative: left) of where the drag started. */
-  onmove: (dx: number) => void;
+  /** The pointer is `dx` px right (negative: left) and `dy` px down (negative: up) of where the drag started. */
+  onmove: (dx: number, dy: number) => void;
   /** The drag ended. */
   onend?: () => void;
   /** A double-click: back to the default size. */
@@ -84,12 +84,13 @@ export const sash: Action<HTMLElement, SashOptions> = (node, initial) => {
   }
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
-    const from = e.clientX;
+    e.preventDefault(); // (focus stays where it was, as sash.ts' EventHelper.stop: Escape still reaches a modal)
+    const from = { x: e.clientX, y: e.clientY };
     stopDrag = trackPointer(
       e,
       {
         move: (ev) => {
-          options.onmove(ev.clientX - from);
+          options.onmove(ev.clientX - from.x, ev.clientY - from.y);
           setCursor();
         },
         end: () => {
