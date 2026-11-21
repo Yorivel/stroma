@@ -49,6 +49,7 @@ TOKENS = {
     '--fg-error': 'errorForeground',
     '--toolbar-hover': 'toolbar.hoverBackground',
     '--toolbar-active': 'toolbar.activeBackground',
+    '--toolbar-toggled': 'actionBar.toggledBackground',  # (a pressed toggle button: the modal's Maximize)
     '--button-bg': 'button.background',
     '--button-hover': 'button.hoverBackground',
     '--button-fg': 'button.foreground',

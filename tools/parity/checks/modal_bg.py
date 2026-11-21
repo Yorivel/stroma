@@ -2,7 +2,7 @@
 the card's place and size against the window's, its frame, the header (height, colours, title, buttons, separator),
 what closes it (Escape, a press on the backdrop), the keyboard while it is open (the command palette held back, Tab
 kept inside), dragging it by its header (follows the pointer, the grabbing cursor, the snap back to the centre) and
-resizing it (an edge, a corner down to the smallest size, double-clicks back to the default).
+resizing it (an edge, a corner down to the smallest size, double-clicks back to the default) and maximising it.
 
     python tools/parity/checks/modal_bg.py
 -> tools/parity/out/modal_<name>.png
@@ -18,11 +18,12 @@ from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page  # noqa: E402
 SEL = {
     'stroma': dict(block='.modal-block', box='.modal-box', part='.modal-part', header='.modal-header',
                    title='.modal-title', buttons='.modal-actions .icon-button', sep='.modal-actions .separator',
-                   east='.modal-sash.e', south='.modal-sash.s'),
+                   east='.modal-sash.e', south='.modal-sash.s', maximize='.modal-actions [aria-pressed]'),
     'code': dict(block='.monaco-modal-editor-block', box='.modal-editor-resizable', part='.modal-editor-part',
                  header='.modal-editor-header', title='.modal-editor-title',
                  buttons='.modal-editor-action-container .action-label', sep='.modal-editor-action-separator',
-                 east='.modal-editor-resizable > .monaco-sash.vertical', south='.monaco-sash.orthogonal-edge-south'),
+                 east='.modal-editor-resizable > .monaco-sash.vertical', south='.monaco-sash.orthogonal-edge-south',
+                 maximize='.modal-editor-action-container .codicon-screen-full'),
 }
 MEASURE = r"""((S) => {
   const q = (s) => document.querySelector(s), st = (e) => getComputedStyle(e);
@@ -124,6 +125,18 @@ def run(name, page):
         time.sleep(0.3)
     back = [round(a - b) for a, b in zip(page.box(SEL[name]['box']), (x, y, w, h))]
     print(f'   east edge +100: {wider} wider; corner pulled in: {smallest}; double-clicks on east and south: {back} off')
+    # maximise (piece 5): its margins in the window, the button pressed, and back
+    button = f"document.querySelector({json.dumps(SEL[name]['maximize'])})"
+    page.js(button + '.click()')
+    time.sleep(0.4)
+    mx, my, mw, mh = page.box(SEL[name]['box'])
+    ww, wh = page.js('[innerWidth, innerHeight]')
+    pressed = page.js(f"[{button}.getAttribute('aria-label'), {button}.getAttribute('aria-pressed'), getComputedStyle({button}).backgroundColor]")
+    page.js(button + '.click()')
+    time.sleep(0.4)
+    restored = [round(a - b) for a, b in zip(page.box(SEL[name]['box']), (x, y, w, h))]
+    print(f'   maximised: margins left {round(mx)}, right {round(ww - mx - mw)}, bottom {round(wh - my - mh)} (top = title bar:'
+          f' {round(my)}); button {pressed}; restored: {restored} off')
     page.keys('Escape', settle=0.4)
 
 

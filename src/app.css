@@ -37,6 +37,7 @@
     104,
     0.314
   ); /* toolbar.activeBackground: the hover colour lightened by .1, same alpha (72 over #3C3C3C, checked live) */
+  --toolbar-toggled: #383a49; /* actionBar.toggledBackground: a pressed toggle button (the modal's Maximize) */
   --button-bg: #0e639c; /* button.background */
   --button-hover: #1177bb;
   --button-fg: #ffffff;

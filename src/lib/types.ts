@@ -88,6 +88,8 @@ export interface ModalPlace {
   top?: number;
   width?: number;
   height?: number;
+  /** Maximised (the place and size above are what it goes back to). */
+  maximized?: boolean;
 }
 
 /** Where an update of Stroma stands, as VS Code's update states (platform/update/common/update.ts), shown by the title

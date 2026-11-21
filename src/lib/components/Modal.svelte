@@ -14,7 +14,8 @@
    * The header drags the card (the grabbing cursor meanwhile); its edges and corners resize it (VS Code's sashes:
    * 4 px, lit after resting on them; a double-click puts that side's size back). Where it was left and its size are
    * kept for the next opening (`place`, saved in State.toml as VS Code keeps them).
-   * (Later piece: maximize.)
+   * Maximize (its button, or a double-click on the header) fills the window but for 8 px each side, below the title
+   * bar; it can't be dragged or resized then, and putting it back brings back its place and size.
    */
   import type { Snippet } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -56,6 +57,8 @@
   const SHARE = 0.8;
   const MAX_WIDTH = 1400;
   const MAX_HEIGHT = 900;
+  /** Maximised, the card leaves this much of the window free across (MODAL_MAXIMIZED_PADDING). */
+  const MAXIMIZED_PADDING = 16;
   /** The smallest size a resize leaves (MODAL_MIN_WIDTH / HEIGHT). */
   const MIN_WIDTH = 400;
   const MIN_HEIGHT = 300;
@@ -79,16 +82,28 @@
 
   // (layoutModal: a saved size and place are kept inside the window and below the title bar, also when the window
   // gets smaller; the saved values stay as they were)
+  const maximized = $derived(!!place?.maximized);
+
   const box = $derived.by(() => {
     const below = Math.max(windowHeight - titleHeight, 0);
     const standard = {
       width: Math.min(windowWidth * SHARE, MAX_WIDTH, windowWidth),
       height: Math.min(below * SHARE, MAX_HEIGHT, below),
     };
-    const width = place?.width ? clamp(Math.min(place.width, windowWidth), MIN_WIDTH, windowWidth) : standard.width;
-    const height = place?.height ? clamp(Math.min(place.height, below), MIN_HEIGHT, below) : standard.height;
+    // (maximised: the window less 8 px each side, below the title bar and as far from the bottom)
+    const width = maximized
+      ? Math.max(windowWidth - MAXIMIZED_PADDING, 0)
+      : place?.width
+        ? clamp(Math.min(place.width, windowWidth), MIN_WIDTH, windowWidth)
+        : standard.width;
+    const height = maximized
+      ? Math.max(below - Math.max(titleHeight, MAXIMIZED_PADDING), 0)
+      : place?.height
+        ? clamp(Math.min(place.height, below), MIN_HEIGHT, below)
+        : standard.height;
     const centre = { left: (windowWidth - width) / 2, top: Math.max(titleHeight, (windowHeight - height) / 2) };
-    const at = place?.left !== undefined &&
+    const at = !maximized &&
+      place?.left !== undefined &&
       place.top !== undefined && {
         left: clamp(place.left, 0, windowWidth - width),
         top: clamp(place.top, titleHeight, titleHeight + below - height),
@@ -96,10 +111,16 @@
     return { width, height, below, standard, centre, ...(at || centre) };
   });
 
-  /** `place` with its place or size given or (undefined) taken back to the default; nothing left: undefined. */
-  function placed(at?: { left: number; top: number }, size?: { width: number; height: number }) {
+  /** A place from its place, size and maximised state, each left out (undefined) when at its default; nothing left:
+   *  undefined. */
+  function placed(
+    at?: { left: number; top: number },
+    size?: { width: number; height: number },
+    maximized = false,
+  ): ModalPlace | undefined {
     // (whole pixels, as State.toml keeps them)
-    const next = Object.fromEntries(Object.entries({ ...at, ...size }).map(([k, v]) => [k, Math.round(v)]));
+    const next: ModalPlace = Object.fromEntries(Object.entries({ ...at, ...size }).map(([k, v]) => [k, Math.round(v)]));
+    if (maximized) next.maximized = true;
     return Object.keys(next).length ? next : undefined;
   }
   /** Within a pixel (the saved values are whole, the default place and size need not be). */
@@ -113,7 +134,7 @@
   /** Dragging the header moves the card (modalEditorPart.ts): left button, not on its buttons; within 20 px of the
    *  centre it snaps there, and a card left there is centred again from then on. */
   function drag(e: PointerEvent) {
-    if (e.button !== 0 || (e.target as Element).closest('button')) return;
+    if (maximized || e.button !== 0 || (e.target as Element).closest('button')) return;
     e.preventDefault(); // (no text selection)
     const start = { x: e.clientX, y: e.clientY, left: box.left, top: box.top };
     dragging = true;
@@ -153,21 +174,35 @@
     { name: 'sw', edges: { s: true, w: true }, cursor: 'nesw-resize' },
   ];
 
-  /** The card as a resize started. */
+  /** The card as a resize started, and as it is now. */
   let resizeFrom = { left: 0, top: 0, width: 0, height: 0 };
+  let resizeNow = { ...resizeFrom };
 
-  /** Resizing by `edges` (ResizableHTMLElement and modalEditorPart.ts onDidResize): the opposite edges stay, the size
-   *  stays between the smallest and what the window has room for, and the card inside the window. */
+  /** Resizing by `edges` (ResizableHTMLElement and modalEditorPart.ts onDidResize): the size stays between the
+   *  smallest and what the window has room for, the card inside the window, the opposite edges where they were.
+   *  A corner moves its two edges one after the other, as VS Code's two sashes report: the side one first, then the
+   *  top or bottom one, which takes the left edge as it was at the start. So a corner pulled past the window's left
+   *  edge also pushes the right one out, as in VS Code. */
   function resize(edges: Edges, dx: number, dy: number) {
-    const from = resizeFrom;
-    let width = clamp(from.width + (edges.e ? dx : edges.w ? -dx : 0), MIN_WIDTH, windowWidth);
-    let height = clamp(from.height + (edges.s ? dy : edges.n ? -dy : 0), MIN_HEIGHT, box.below);
-    let left = edges.w ? from.left + from.width - width : from.left;
-    let top = edges.n ? from.top + from.height - height : from.top;
-    if (left < 0) [width, left] = [width + left, 0];
-    if (top < titleHeight) [height, top] = [height + top - titleHeight, titleHeight];
-    width = Math.min(width, windowWidth - left);
-    height = Math.min(height, windowHeight - top);
+    const across = edges.e ? dx : edges.w ? -dx : 0;
+    const down = edges.s ? dy : edges.n ? -dy : 0;
+    const sides: Edges[] = [
+      { e: edges.e, w: edges.w },
+      { n: edges.n, s: edges.s },
+    ].filter((one) => Object.values(one).some(Boolean));
+    for (const one of sides) {
+      const from = resizeFrom;
+      let width = clamp(from.width + across, MIN_WIDTH, windowWidth);
+      let height = clamp(from.height + down, MIN_HEIGHT, box.below);
+      let left = one.w ? from.left - (width - from.width) : from.left;
+      let top = one.n ? from.top - (height - from.height) : from.top;
+      if (left < 0) [width, left] = [width + left, 0];
+      if (top < titleHeight) [height, top] = [height + top - titleHeight, titleHeight];
+      width = Math.min(width, windowWidth - left);
+      height = Math.min(height, windowHeight - top);
+      resizeNow = { ...resizeNow, width, height, ...(one.w && { left }), ...(one.n && { top }) };
+    }
+    const { left, top, width, height } = resizeNow;
     place = placed({ left, top }, { width, height });
   }
 
@@ -180,6 +215,19 @@
       near(width, box.standard.width) && near(height, box.standard.height)
         ? undefined
         : placed(atOf(place) ?? { left: box.left, top: box.top }, { width, height });
+  }
+
+  /** Maximise or put back (the Maximize button): back, it has the place and size it had before. */
+  function toggleMaximized() {
+    place = placed(atOf(place), sizeOf(place), !maximized);
+  }
+
+  /** A double-click on the header (handleHeaderDoubleClick): maximised, or given a size, back to the default; else
+   *  maximised. */
+  function headerDoubleClick(e: MouseEvent) {
+    e.preventDefault();
+    if (maximized || place?.width) place = undefined;
+    else place = placed(atOf(place), undefined, true);
   }
 
   /** A press on the backdrop closes the modal; on the title bar's empty space (which VS Code leaves to Windows, under
@@ -267,7 +315,7 @@
       bind:this={part}
     >
       <!-- svelte-ignore a11y_no_static_element_interactions (dragging the card: a pointer gesture, as VS Code's) -->
-      <div class="modal-header" class:dragging onpointerdown={drag}>
+      <div class="modal-header" class:dragging onpointerdown={drag} ondblclick={headerDoubleClick}>
         <div class="modal-title" id="modal-title">
           <span class="codicon codicon-{icon}"></span>{title}
         </div>
@@ -278,6 +326,17 @@
             </button>
           {/each}
           {#if actions.length}<div class="separator"></div>{/if}
+          <!-- (VS Code's "Maximize Modal Editor" / "Restore Modal Editor", a toggle: pressed while maximised) -->
+          <button
+            class="icon-button"
+            class:checked={maximized}
+            aria-label={maximized ? 'Restore' : 'Maximize'}
+            aria-pressed={maximized}
+            use:hover={{ text: maximized ? 'Restore' : 'Maximize' }}
+            onclick={toggleMaximized}
+          >
+            <span class="codicon codicon-screen-full"></span>
+          </button>
           <button class="icon-button" aria-label="Close" use:hover={{ text: 'Close (Escape)' }} onclick={onclose}>
             <span class="codicon codicon-close"></span>
           </button>
@@ -287,13 +346,16 @@
         {@render children?.()}
       </div>
     </div>
-    {#each [...EDGES, ...CORNERS] as h (h.name)}
+    {#each maximized ? [] : [...EDGES, ...CORNERS] as h (h.name)}
       <div
         class="modal-sash {h.name}"
         class:corner={h.name.length === 2}
         aria-hidden="true"
         use:sash={{
-          onstart: () => (resizeFrom = { left: box.left, top: box.top, width: box.width, height: box.height }),
+          onstart: () => {
+            resizeFrom = { left: box.left, top: box.top, width: box.width, height: box.height };
+            resizeNow = { ...resizeFrom };
+          },
           onmove: (dx, dy) => resize(h.edges, dx, dy),
           // (back at the default size: centred again, as VS Code's)
           onend: () => {
@@ -455,6 +517,10 @@
   }
   .modal-actions .icon-button {
     color: inherit;
+  }
+  /* Pressed (maximised): actionBar.toggledBackground, also under the pointer (VS Code's rule is !important). */
+  .modal-actions .icon-button.checked {
+    background: var(--toolbar-toggled);
   }
   /* (4 px each side: the actions' gap; VS Code's margin: 0 4px sits between toolbars without one) */
   .separator {

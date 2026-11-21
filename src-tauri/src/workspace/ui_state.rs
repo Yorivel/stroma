@@ -82,6 +82,9 @@ pub struct ModalPlace {
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Maximised (the place and size above are what it goes back to).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 impl UiState {
@@ -129,8 +132,9 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
             "modal",
-            "Where Settings was dragged (left, top) and the size it was given (width, height), in pixels;
-missing: centred, at 80% of the window.",
+            "Where Settings was dragged (left, top) and the size it was given (width, height), in pixels,
+and whether it is maximised (then those are what it goes back to); missing: centred, at 80%
+of the window.",
         ),
     ];
 }
@@ -259,7 +263,13 @@ mod tests {
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),
             palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),
-            modal: Some(ModalPlace { left: Some(40), top: Some(60), width: Some(900), height: Some(600) }),
+            modal: Some(ModalPlace {
+                left: Some(40),
+                top: Some(60),
+                width: Some(900),
+                height: Some(600),
+                maximized: true,
+            }),
             find_history: vec!["walk".into()],
         };
         state.write(&path).unwrap();
@@ -294,8 +304,8 @@ mod tests {
         let modal = |m: ModalPlace| UiState { modal: Some(m), ..UiState::default() }.tidied().modal;
         assert_eq!(modal(ModalPlace { left: Some(5), ..ModalPlace::default() }), None);
         assert_eq!(
-            modal(ModalPlace { left: Some(5), top: Some(40), width: Some(100), height: Some(1000) }),
-            Some(ModalPlace { left: Some(5), top: Some(40), width: Some(400), height: Some(1000) })
+            modal(ModalPlace { left: Some(5), top: Some(40), width: Some(100), height: Some(1000), maximized: false }),
+            Some(ModalPlace { left: Some(5), top: Some(40), width: Some(400), height: Some(1000), maximized: false })
         );
     }
 }

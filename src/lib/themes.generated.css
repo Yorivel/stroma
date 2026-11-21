@@ -24,6 +24,7 @@
   --fg-error: #a1260d;
   --toolbar-hover: rgba(184, 184, 184, 0.31);
   --toolbar-active: rgba(166, 166, 166, 0.31);
+  --toolbar-toggled: #dddddd;
   --button-bg: #007acc;
   --button-hover: #0062a3;
   --button-fg: #ffffff;
@@ -134,6 +135,7 @@
   --fg-error: #f48771;
   --toolbar-hover: rgba(0, 0, 0, 0);
   --toolbar-active: rgba(0, 0, 0, 0);
+  --toolbar-toggled: #383a49;
   --button-bg: #000000;
   --button-hover: #000000;
   --button-fg: #ffffff;
@@ -244,6 +246,7 @@
   --fg-error: #b5200d;
   --toolbar-hover: rgba(0, 0, 0, 0);
   --toolbar-active: rgba(0, 0, 0, 0);
+  --toolbar-toggled: #dddddd;
   --button-bg: #0f4a85;
   --button-hover: #0f4a85;
   --button-fg: #ffffff;
