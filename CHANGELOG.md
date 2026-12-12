@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-12
+
 ### Added
 
 - Customize Layout, as VS Code's (#32): the title bar's first layout button (or "Customize Layout..." in the command
