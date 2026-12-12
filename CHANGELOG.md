@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-12
+
 ### Added
 
 - Installing mods from 7z archives, as from zip ones (#5).
