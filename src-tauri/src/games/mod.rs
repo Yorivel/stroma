@@ -365,8 +365,10 @@ pub fn add_steam_game(ws: &Workspace, apps: &[SteamApp], app_id: u32) -> Result<
         n += 1;
     }
     let dir = ws.library().join(&name);
-    GameSetup::at(&dir).create_folders()?;
+    // (Game.toml first: cut short after it, the game opens next time and makes its folders then, ManagedGame::open;
+    // cut short before, there is no game folder to leave out)
     GameFile { store: Store::Steam, app_id, profile: FIRST_PROFILE.into() }.write(&dir.join(GAME_FILE))?;
+    GameSetup::at(&dir).create_folders()?;
     let mut this_pc = ThisPc::load(ws);
     this_pc.record(&name, app.folder.clone());
     this_pc.save_if_changed(ws)?;
