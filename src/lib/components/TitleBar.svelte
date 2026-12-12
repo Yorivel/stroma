@@ -16,11 +16,18 @@
   import { toolbar } from '$lib/keys';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
-  import type { LayoutToggle, MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
+  import type { LayoutToggle, MenuBarMenu, MenuEntry, TitleBarShown, UpdateState } from '$lib/types';
   import Logo from './Logo.svelte';
   import MenuBar from './MenuBar.svelte';
 
   let {
+    shown = $bindable({
+      'menu-bar': true,
+      'command-center': true,
+      navigation: true,
+      'layout-controls': true,
+      'hidden-layout-controls': [],
+    }),
     layout = [],
     bare = false,
     canGoBack = false,
@@ -36,7 +43,10 @@
   }: {
     /** Only the logo and the window's buttons (the first run's setup page: nothing else works yet). */
     bare?: boolean;
-    /** The layout toggles, in VS Code's order (Primary Side Bar, Panel, Secondary Side Bar). */
+    /** What it shows (its right-click menu's toggles; the menu bar also from Customize Layout). */
+    shown?: TitleBarShown;
+    /** The layout controls, in VS Code's order (Customize Layout..., then the toggles: Primary Side Bar, Panel,
+     *  Secondary Side Bar). */
     layout?: LayoutToggle[];
     canGoBack?: boolean;
     canGoForward?: boolean;
@@ -62,24 +72,24 @@
   );
 
   /** A right-click menu of the title bar, where it was opened, or null. */
-  // What the title bar shows (its right-click menu's toggles).
-  let showMenubar = $state(true);
-  let showCommandCenter = $state(true);
-  let showNavigation = $state(true);
-  let showLayout = $state(true);
-  /** Layout toggles hidden one by one (their own menu's Hide '...'), by label. */
-  let hiddenToggles = $state<string[]>([]);
-
+  /** One of the right-click menu's toggles. */
+  const flip = (key: 'menu-bar' | 'command-center' | 'navigation' | 'layout-controls') => ({
+    checked: shown[key],
+    run: () => (shown = { ...shown, [key]: !shown[key] }),
+  });
   /** VS Code's title bar menu (MenuId.TitleBarContext; its agent and browser items are VS Code's own features). */
   const titleBarEntries = (): MenuEntry[] => [
-    { label: 'Menu Bar', checked: showMenubar, run: () => (showMenubar = !showMenubar) },
-    { label: 'Command Center', checked: showCommandCenter, run: () => (showCommandCenter = !showCommandCenter) },
-    { label: 'Navigation Controls', checked: showNavigation, run: () => (showNavigation = !showNavigation) },
-    { label: 'Layout Controls', checked: showLayout, run: () => (showLayout = !showLayout) },
+    { label: 'Menu Bar', ...flip('menu-bar') },
+    { label: 'Command Center', ...flip('command-center') },
+    { label: 'Navigation Controls', ...flip('navigation') },
+    { label: 'Layout Controls', ...flip('layout-controls') },
   ];
   /** A layout button's own menu (its action's context menu: Hide '<it>', then the action itself). */
   const layoutEntries = (toggle: LayoutToggle): MenuEntry[] => [
-    { label: `Hide '${toggle.label}'`, run: () => (hiddenToggles = [...hiddenToggles, toggle.label]) },
+    {
+      label: `Hide '${toggle.label}'`,
+      run: () => (shown = { ...shown, 'hidden-layout-controls': [...shown['hidden-layout-controls'], toggle.label] }),
+    },
     'separator',
     { label: toggle.label, run: toggle.run },
   ];
@@ -118,15 +128,15 @@
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
-    {#if !bare}<MenuBar {menus} hidden={!showMenubar} />{/if}
+    {#if !bare}<MenuBar {menus} hidden={!shown['menu-bar']} />{/if}
   </div>
 
   <div class="center">
-    <div class="command-center" class:hidden={bare || !showCommandCenter}>
+    <div class="command-center" class:hidden={bare || !shown['command-center']}>
       <span class="contents" use:toolbar>
         <button
           class="icon-button action"
-          class:hidden={!showNavigation}
+          class:hidden={!shown.navigation}
           aria-label="Go back"
           use:hover={{ text: 'Go Back' }}
           disabled={!canGoBack}
@@ -136,7 +146,7 @@
         </button>
         <button
           class="icon-button action"
-          class:hidden={!showNavigation}
+          class:hidden={!shown.navigation}
           aria-label="Go forward"
           use:hover={{ text: 'Go Forward' }}
           disabled={!canGoForward}
@@ -168,8 +178,8 @@
         </button>
       </div>
     {/if}
-    <div class="layout" class:hidden={bare || !showLayout} use:toolbar={{ label: 'Title actions' }}>
-      {#each layout.filter((t) => !hiddenToggles.includes(t.label)) as toggle (toggle.label)}
+    <div class="layout" class:hidden={bare || !shown['layout-controls']} use:toolbar={{ label: 'Title actions' }}>
+      {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
         {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
         <button
           class="icon-button action"
@@ -179,7 +189,7 @@
           use:hover={{ text: title }}
           onclick={toggle.run}
         >
-          <span class="codicon codicon-{toggle.icon}{toggle.on ? '' : '-off'}"></span>
+          <span class="codicon codicon-{toggle.icon}{toggle.on === false ? '-off' : ''}"></span>
         </button>
       {/each}
       {#if bell}

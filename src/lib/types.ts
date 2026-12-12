@@ -122,10 +122,22 @@ export type Severity = 'info' | 'warning' | 'error';
 
 /** A notification: a notice from the core (workspace/placement.rs) or one of the interface's own. */
 /** How the app was left, as the core keeps it in State.toml (workspace/ui_state.rs: the file's own key names). */
+/** What the title bar shows (its right-click menu), as State.toml's [title-bar] keeps it. */
+export interface TitleBarShown {
+  'menu-bar': boolean;
+  'command-center': boolean;
+  navigation: boolean;
+  'layout-controls': boolean;
+  /** Layout controls hidden one by one, by label. */
+  'hidden-layout-controls': string[];
+}
+
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
   'secondary-side-bar': { visible: boolean; width: number };
+  'title-bar': TitleBarShown;
+  'activity-bar': { visible: boolean };
   /** The panel (Output): shown, its height, filling the editor area. */
   'panel-visible': boolean;
   'panel-height': number;
@@ -235,12 +247,28 @@ export interface PickItem {
   /** Starts a group: a line above the row and this label at its right end (quickInputList.ts separators; only while
    *  nothing is typed). */
   separator?: string;
+  /** A codicon before the label (VS Code's `$(icon) label`). */
+  icon?: string;
+  /** A tick after the label: the option in force (Customize Layout's `$(check)`). */
+  checked?: boolean;
+  /** For screen readers, when the label alone doesn't say it (VS Code's ariaLabel: "Panel (Select to Hide)"). */
+  ariaLabel?: string;
+  /** A button at the row's right end, shown on the active or hovered row (VS Code's item buttons). */
+  button?: { icon: string; tooltip: string };
 }
 
 /** What the quick input is asked for: a pick from a list (`items`) or a typed value (without them). */
 export interface QuickRequest {
   /** A title bar above the box (VS Code shows one for input boxes with a title). */
   title?: string;
+  /** Buttons at the title bar's right end (VS Code's quickPick.buttons). */
+  buttons?: { icon: string; tooltip: string; run: () => void }[];
+  /** No field: the list alone, which takes the focus (VS Code's hideInput). */
+  hideInput?: boolean;
+  /** A pick doesn't close it (VS Code's createQuickPick, whose owner hides it: Customize Layout). */
+  keepOpen?: boolean;
+  /** An item's button was pressed. */
+  onbutton?: (item: PickItem) => void;
   placeholder: string;
   /** A list to pick from; without one the box takes a typed value. */
   items?: PickItem[];
@@ -334,7 +362,8 @@ export interface LayoutToggle {
   label: string;
   /** The codicon while the part shows; `-off` is added while it doesn't. */
   icon: string;
-  on: boolean;
+  /** Whether its part shows; undefined for a plain button (Customize Layout...). */
+  on?: boolean;
   /** Its shortcut in force, for the hover. */
   key?: string;
   run: () => void;

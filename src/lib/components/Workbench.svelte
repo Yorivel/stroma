@@ -60,12 +60,14 @@
     ModalPlace,
     Notice,
     PendingInstall,
+    PickItem,
     QuickRequest,
     Severity,
     SettingInfo,
     SettingsView,
     SettingValues,
     Tab,
+    TitleBarShown,
     UiState,
     UpdateState,
   } from '$lib/types';
@@ -407,6 +409,120 @@
   // --- Quick input: adding a game, naming and deleting profiles, the command palette
   let quick = $state.raw<QuickRequest | null>(null);
 
+  // --- Customize Layout (layoutActions.ts CustomizeLayoutAction): a quick pick of the layout's switches without a
+  // field, open until closed (Escape, its Close button, the command again). A row or its eye runs the switch; the list
+  // follows the layout while open, the row last picked staying active. Restore Defaults resets what VS Code's does
+  // (menu bar, activity bar, status bar, the quick input's place), not the parts shown.
+  const CUSTOMIZE_LAYOUT = 'Customize Layout';
+  /** The gap between the cards and the window's edges (app.css --gutter). A card on the window's outer edge takes it
+   *  out of its own size, as VS Code's (paneCompositePart.ts getFloatingInset: the secondary side bar; the side bar
+   *  with the activity bar hidden). */
+  const GUTTER = 4;
+  /** The row last picked: active again when the list is redrawn. */
+  let layoutPicked: string | undefined;
+  /** The quick input's Center place: a quarter down the window, centred (quickInputController.ts setAlignment). */
+  const quickInputCentre = () => ({ top: Math.round(window.innerHeight * 0.25) / window.innerHeight, centre: 0.5 });
+  const isQuickInputCentre = (p: typeof palettePlace) =>
+    !!p &&
+    Math.abs(p.top - quickInputCentre().top) * window.innerHeight < 1 &&
+    Math.abs(p.centre - 0.5) * window.innerWidth < 1;
+  /** The switches: a visibility toggle (an eye) or an option of a group (a tick when in force). */
+  type LayoutRow = { id: string; label: string; icon: string; on: boolean; run: () => void; group?: string };
+  const layoutRows = (): (LayoutRow & { toggle?: boolean })[] => {
+    const toggle = (id: string, label: string, icon: string, on: boolean, group?: string) => ({
+      id,
+      label,
+      icon,
+      on,
+      group,
+      toggle: true,
+      run: command(id).run,
+    });
+    return [
+      toggle('toggle-menu-bar', 'Menu Bar', 'layout-menubar', titleBar['menu-bar'], 'Visibility'),
+      {
+        ...toggle('activity-bar-hide', 'Activity Bar', 'layout-activitybar-left', activityBarVisible),
+        id: 'toggle-activity-bar', // (workbench.action.toggleActivityBarVisibility: not in the palette)
+        run: () => (activityBarVisible = !activityBarVisible),
+      },
+      toggle('toggle-sidebar', 'Primary Side Bar', 'layout-sidebar-left', sidebarVisible),
+      toggle('toggle-secondary-side-bar', 'Secondary Side Bar', 'layout-sidebar-right', secondaryVisible),
+      toggle('toggle-panel', 'Panel', 'layout-panel', panelVisible),
+      toggle('toggle-statusbar', 'Status Bar', 'layout-statusbar', statusBarVisible),
+      {
+        id: 'quick-input-top',
+        group: 'Quick Input Position',
+        label: 'Top',
+        icon: 'arrow-up',
+        on: !palettePlace,
+        run: () => (palettePlace = null),
+      },
+      {
+        id: 'quick-input-center',
+        label: 'Center',
+        icon: 'circle',
+        on: isQuickInputCentre(palettePlace),
+        run: () => (palettePlace = quickInputCentre()),
+      },
+    ];
+  };
+  const layoutItems = (): PickItem[] =>
+    layoutRows().map((r) => {
+      const ariaLabel = r.toggle
+        ? `${r.label} (${r.on ? 'Select to Hide' : 'Select to Show'})`
+        : `${r.label}${r.on ? ' (Active)' : ''}`;
+      return {
+        id: r.id,
+        label: r.label,
+        icon: r.icon,
+        keybinding: keyOf(r.id),
+        separator: r.group,
+        checked: !r.toggle && r.on,
+        ariaLabel,
+        button: r.toggle ? { icon: r.on ? 'eye' : 'eye-closed', tooltip: ariaLabel } : undefined,
+      };
+    });
+  function pickLayout(item: PickItem) {
+    layoutPicked = item.id;
+    layoutRows()
+      .find((r) => r.id === item.id)
+      ?.run();
+  }
+  const layoutRequest = (): QuickRequest => ({
+    title: CUSTOMIZE_LAYOUT,
+    placeholder: '',
+    hideInput: true,
+    keepOpen: true,
+    ignoreFocusOut: true,
+    items: layoutItems(),
+    active: layoutPicked,
+    buttons: [
+      { icon: 'discard', tooltip: 'Restore Defaults', run: restoreLayoutDefaults },
+      { icon: 'close', tooltip: 'Close', run: () => (quick = null) },
+    ],
+    onpick: pickLayout,
+    onbutton: pickLayout,
+  });
+  function customizeLayout() {
+    if (quick?.title === CUSTOMIZE_LAYOUT) {
+      quick = null;
+      return;
+    }
+    layoutPicked = undefined;
+    quick = layoutRequest();
+  }
+  function restoreLayoutDefaults() {
+    titleBar = { ...titleBar, 'menu-bar': true };
+    activityBarVisible = true;
+    statusBarVisible = true;
+    palettePlace = null;
+  }
+  // Open, it follows the layout (VS Code redraws it when a layout context key changes).
+  $effect(() => {
+    layoutItems();
+    untrack(() => quick?.title === CUSTOMIZE_LAYOUT && (quick = layoutRequest()));
+  });
+
   // --- The Nexus Mods account (#32): VS Code's Accounts item and menu (globalCompositeBar.ts). Without Nexus's sign-in
   // (until Nexus registers Stroma) signing in takes a personal API key instead, as VS Code's GitHub sign-in falls back
   // to a personal access token (github-authentication flows.ts PatFlow): a modal, Nexus's page in the browser, then
@@ -624,6 +740,14 @@
   let hiddenSections = $state<string[]>([]);
   let statusBarVisible = $state(true);
   let hiddenStatusItems = $state<string[]>([]);
+  let titleBar = $state<TitleBarShown>({
+    'menu-bar': true,
+    'command-center': true,
+    navigation: true,
+    'layout-controls': true,
+    'hidden-layout-controls': [],
+  });
+  let activityBarVisible = $state(true);
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
   let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
@@ -650,6 +774,8 @@
       panelMaximized = ui['panel-maximized'];
       secondaryVisible = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
+      titleBar = ui['title-bar'];
+      activityBarVisible = ui['activity-bar'].visible;
       sections = ui.sections;
       hiddenSections = ui['hidden-sections'];
       statusBarVisible = ui['status-bar'].visible;
@@ -675,6 +801,8 @@
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
       'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
+      'title-bar': titleBar,
+      'activity-bar': { visible: activityBarVisible },
       sections,
       'hidden-sections': hiddenSections,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
@@ -886,6 +1014,33 @@
       run: () => (secondaryVisible = !secondaryVisible),
     },
     {
+      id: 'toggle-menu-bar',
+      label: 'View: Toggle Menu Bar', // (workbench.action.toggleMenuBar)
+      menuLabel: 'Menu Bar',
+      checked: () => titleBar['menu-bar'],
+      run: () => (titleBar = { ...titleBar, 'menu-bar': !titleBar['menu-bar'] }),
+    },
+    {
+      id: 'activity-bar-default',
+      label: 'View: Move Activity Bar to Side', // (workbench.action.activityBarLocation.default)
+      menuLabel: 'Default',
+      checked: () => activityBarVisible,
+      run: () => (activityBarVisible = true),
+    },
+    {
+      id: 'activity-bar-hide',
+      label: 'View: Hide Activity Bar', // (workbench.action.activityBarLocation.hide)
+      menuLabel: 'Hidden',
+      checked: () => !activityBarVisible,
+      run: () => (activityBarVisible = false),
+    },
+    {
+      id: 'customize-layout',
+      label: 'Customize Layout...', // (workbench.action.customizeLayout)
+      icon: 'layout',
+      run: () => customizeLayout(),
+    },
+    {
       id: 'toggle-statusbar',
       label: 'View: Toggle Status Bar Visibility', // (workbench.action.toggleStatusbarVisibility)
       menuLabel: 'Status Bar',
@@ -1035,21 +1190,33 @@
   }
 
   /** A menu bar menu from command ids ('-' is a separator line). */
-  const menu = (label: string, ids: string[]): MenuBarMenu => ({
+  const entries = (ids: (string | MenuEntry)[]): MenuEntry[] =>
+    ids.map((id) => (typeof id !== 'string' ? id : id === '-' ? 'separator' : menuEntry(command(id), bindings)));
+  const menu = (label: string, ids: (string | MenuEntry)[]): MenuBarMenu => ({ label, entries: entries(ids) });
+  /** A submenu entry from command ids (VS Code's SubmenuItemAction: View > Appearance). */
+  const submenu = (label: string, ids: (string | MenuEntry)[]): MenuEntry => ({
     label,
-    entries: ids.map((id) => (id === '-' ? 'separator' : menuEntry(command(id), bindings))),
+    run: () => {},
+    submenu: entries(ids),
   });
   const menus = $derived([
     menu('File', ['add-game', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
+    // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
+    // and zoom items are left out)
     menu('View', [
       'command-palette',
       '-',
-      'toggle-sidebar',
-      'toggle-secondary-side-bar',
-      'toggle-panel',
-      'toggle-statusbar',
+      submenu('Appearance', [
+        'toggle-menu-bar',
+        'toggle-sidebar',
+        'toggle-secondary-side-bar',
+        'toggle-statusbar',
+        'toggle-panel',
+        '-',
+        submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
+      ]),
       '-',
       'output',
     ]),
@@ -1149,7 +1316,9 @@
     update={titleUpdate}
     {onupdate}
     bell={settings['notifications-position'] === 'top-right' ? () => notifications.toggle() : undefined}
+    bind:shown={titleBar}
     layout={[
+      { label: 'Customize Layout...', icon: 'layout', run: customizeLayout },
       {
         label: 'Toggle Primary Side Bar',
         icon: 'layout-sidebar-left',
@@ -1174,25 +1343,25 @@
     ]}
   />
   <div class="body">
-    <ActivityBar
-      bind:sidebarVisible
-      manage={[
-        menuEntry(command('command-palette'), bindings),
-        'separator',
-        menuEntry(command('settings'), bindings, 'Settings'),
-        menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
-        menuEntry(command('color-theme'), bindings, 'Color Theme'),
-        ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
-      ]}
-      badge={updateBadge}
-      accounts={accountsMenu}
-      avatar={account?.account?.avatar ?? null}
-    />
+    {#if activityBarVisible}<ActivityBar
+        bind:sidebarVisible
+        manage={[
+          menuEntry(command('command-palette'), bindings),
+          'separator',
+          menuEntry(command('settings'), bindings, 'Settings'),
+          menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
+          menuEntry(command('color-theme'), bindings, 'Color Theme'),
+          ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
+        ]}
+        badge={updateBadge}
+        accounts={accountsMenu}
+        avatar={account?.account?.avatar ?? null}
+      />{/if}
     {#if sidebarVisible}
       <SideBar
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
-        width={sidebarWidth}
+        width={sidebarWidth - (activityBarVisible ? 0 : GUTTER)}
         onswitch={switchProfile}
         onnewprofile={newProfile}
         onrenameprofile={renameProfile}
@@ -1308,7 +1477,7 @@
         defaultSize={SECONDARY_DEFAULT}
         label="secondary side bar"
       />
-      <div class="secondary-place" style:width="{secondaryWidth}px">
+      <div class="secondary-place" style:width="{secondaryWidth - GUTTER}px">
         <Panel
           name="Secondary Side Bar"
           views={[]}

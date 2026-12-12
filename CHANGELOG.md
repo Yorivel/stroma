@@ -5,6 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Customize Layout, as VS Code's (#32): the title bar's first layout button (or "Customize Layout..." in the command
+  palette) lists what can be shown or hidden (menu bar, activity bar, both side bars, panel, status bar) and where the
+  command palette opens (top or centre), with Restore Defaults.
+- View > Appearance, as VS Code's: the menu bar, side bars, status bar and panel toggles, and Activity Bar Position
+  (Default or Hidden).
+- The title bar's right-click choices (menu bar, command center, navigation, layout controls, and layout buttons
+  hidden one by one) are remembered between starts.
+
+### Fixed
+
+- An entry in a submenu's submenu did nothing when clicked.
+- The secondary side bar is 4 pixels narrower, as VS Code's: the gap to the window's edge comes out of its width.
+
 ## [0.1.19] - 2026-12-12
 
 ### Added

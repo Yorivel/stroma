@@ -33,6 +33,10 @@ pub struct UiState {
     pub panel_maximized: bool,
     /// The secondary side bar (VS Code's auxiliary bar, right of the editor).
     pub secondary_side_bar: SecondarySideBarState,
+    /// What the title bar shows.
+    pub title_bar: TitleBarState,
+    /// The activity bar.
+    pub activity_bar: ActivityBarState,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -68,6 +72,8 @@ impl Default for UiState {
             panel_height: 300,
             panel_maximized: false,
             secondary_side_bar: SecondarySideBarState::default(),
+            title_bar: TitleBarState::default(),
+            activity_bar: ActivityBarState::default(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             status_bar: StatusBarState::default(),
@@ -95,6 +101,51 @@ pub struct SecondarySideBarState {
 impl Default for SecondarySideBarState {
     fn default() -> Self {
         Self { visible: false, width: 300 }
+    }
+}
+
+/// What the title bar shows (its right-click menu; Customize Layout's Menu Bar), as VS Code keeps it in its settings
+/// (`window.menuBarVisibility`, `window.commandCenter`, `workbench.navigationControl.enabled`,
+/// `workbench.layoutControl.enabled`) and its hidden title bar actions in its storage.
+#[allow(clippy::struct_excessive_bools)] // (four separate switches, as VS Code's four settings)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct TitleBarState {
+    /// The menu bar (hidden: Alt shows it).
+    pub menu_bar: bool,
+    /// The command center (the search box with the game's name).
+    pub command_center: bool,
+    /// The back and forward arrows.
+    pub navigation: bool,
+    /// The layout controls (Customize Layout and the toggles).
+    pub layout_controls: bool,
+    /// Layout controls hidden one by one (their own menu's Hide), by label.
+    pub hidden_layout_controls: Vec<String>,
+}
+
+impl Default for TitleBarState {
+    fn default() -> Self {
+        Self {
+            menu_bar: true,
+            command_center: true,
+            navigation: true,
+            layout_controls: true,
+            hidden_layout_controls: Vec::new(),
+        }
+    }
+}
+
+/// The activity bar as it was left (VS Code's `workbench.activityBar.location`: shown or hidden).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ActivityBarState {
+    /// Whether it shows.
+    pub visible: bool,
+}
+
+impl Default for ActivityBarState {
+    fn default() -> Self {
+        Self { visible: true }
     }
 }
 
@@ -159,6 +210,7 @@ impl UiState {
     pub fn tidied(mut self) -> Self {
         self.side_bar_width = self.side_bar_width.clamp(170, 2000);
         self.panel_height = self.panel_height.clamp(77, 2000);
+        self.secondary_side_bar.width = self.secondary_side_bar.width.clamp(170, 2000);
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
         // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
@@ -201,6 +253,13 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
             "The secondary side bar, right of the editor: whether it shows (visible; Ctrl+Alt+B toggles it)
 and its width in pixels (width: 170 or more; 300 is the default).",
         ),
+        (
+            "title-bar",
+            "What the title bar shows (its right-click menu): the menu bar (hidden, Alt shows it), the
+command center, the back / forward arrows and the layout controls; and the layout controls
+hidden one by one (hidden-layout-controls), by label.",
+        ),
+        ("activity-bar", "Whether the activity bar shows (Customize Layout, View > Appearance)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
@@ -350,6 +409,12 @@ mod tests {
             panel_height: 240,
             panel_maximized: true,
             secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
+            title_bar: TitleBarState {
+                menu_bar: false,
+                hidden_layout_controls: vec!["Toggle Panel".into()],
+                ..TitleBarState::default()
+            },
+            activity_bar: ActivityBarState { visible: false },
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },

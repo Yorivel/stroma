@@ -71,12 +71,63 @@ def measure(page, name):
     return out
 
 
+PICK = {
+    'stroma': dict(open=".titlebar [data-toggle='Customize Layout...']", widget='.quick-input-widget',
+                   titlebar='.quick-input-titlebar', buttons='.quick-input-titlebar .action-bar.right button',
+                   list='.quick-input-list', row='.quick-input-list .row', focused='.quick-input-list .row.focused',
+                   icon='.label .codicon', button='.item-actions button', sep='.separator', keys='.keys',
+                   sidebar='aside.sidebar, .sidebar'),
+    'code': dict(open=".titlebar-right .action-label[aria-label^='Customize Layout']", widget='.quick-input-widget',
+                 titlebar='.quick-input-titlebar', buttons='.quick-input-right-action-bar .action-label',
+                 list='.quick-input-list', row='.quick-input-list .monaco-list-row',
+                 focused='.quick-input-list .monaco-list-row.focused', icon='.label-name .codicon',
+                 button='.quick-input-list-entry-action-bar .action-label', sep='.quick-input-list-separator',
+                 keys='.quick-input-list-entry-keybinding', sidebar='.part.sidebar'),
+}
+
+
+def picker(page, name):
+    s = PICK[name]
+    rel = "((e, r) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left - r.left), Math.round(b.top - r.top), Math.round(r.right - b.right), Math.round(b.width), Math.round(b.height)]; })"
+    rows = f"[...document.querySelectorAll(\"{s['row']}\")]"
+    out = {}
+    hidden = not (page.box(s['sidebar']) or [0, 0, 0])[2]
+    if hidden:
+        page.keys('Ctrl+B', settle=0.6)
+    page.click(*page.centre(s['open']), settle=1.0)
+    out['open'] = page.js(f"!!document.querySelector('{s['widget']}') && document.querySelector('{s['widget']}').getBoundingClientRect().height > 0")
+    out['frame'] = page.js(f"""(w => {{ const r = w.getBoundingClientRect(); return {{
+        titlebar: {rel}(w.querySelector('{s['titlebar']}'), r), buttons: [...w.querySelectorAll("{s['buttons']}")].map(e => [e.getAttribute('aria-label'), {rel}(e, r)]),
+        listTop: Math.round(w.querySelector("{s['row']}").getBoundingClientRect().top - w.querySelector('{s['titlebar']}').getBoundingClientRect().bottom),
+        bottom: Math.round(r.bottom - w.querySelector('{s['list']}').getBoundingClientRect().bottom) }}; }})(document.querySelector('{s['widget']}'))""")
+    out['rows'] = page.js(f"{rows}.map(r => r.getAttribute('aria-label'))")
+    out['row parts'] = page.js(f"""{rows}.slice(0, 7).map(r => {{ const b = r.getBoundingClientRect();
+        return {{ icons: [...r.querySelectorAll("{s['icon']}")].map(e => {rel}(e, b)), sep: {rel}(r.querySelector("{s['sep']}"), b),
+                  keys: {rel}(r.querySelector("{s['keys']}") && r.querySelector("{s['keys']}").getBoundingClientRect().width ? r.querySelector("{s['keys']}") : null, b),
+                  button: {rel}(r.querySelector("{s['button']}") && r.querySelector("{s['button']}").getBoundingClientRect().width ? r.querySelector("{s['button']}") : null, b),
+                  focused: r.matches("{s['focused']}") }}; }})""")
+    eye = f"{rows}.find(r => (r.getAttribute('aria-label') || '').startsWith('Activity Bar'))"
+    page.move(*page.js(f"(b => [b.left + 60, b.top + b.height / 2])({eye}.getBoundingClientRect())"), settle=0.4)
+    out['hovered row button'] = page.js(f"(e => e && e.getBoundingClientRect().width > 0)({eye}.querySelector(\"{s['button']}\"))")
+    page.click(*page.js(f"(b => [b.left + b.width / 2, b.top + b.height / 2])({eye}.querySelector(\"{s['button']}\").getBoundingClientRect())"), settle=1.0)
+    out['after eye: rows'] = page.js(f"{rows}.slice(0, 3).map(r => [r.getAttribute('aria-label'), r.matches(\"{s['focused']}\")])")
+    out['after eye: side bar'] = page.box(s['sidebar'])
+    page.keys('Enter', settle=1.0)
+    out['after Enter: rows'] = page.js(f"{rows}.slice(0, 3).map(r => [r.getAttribute('aria-label'), r.matches(\"{s['focused']}\")])")
+    page.keys('Escape', settle=0.6)
+    out['closed by Escape'] = not page.js(f"!!document.querySelector('{s['widget']}') && document.querySelector('{s['widget']}').getBoundingClientRect().height > 0")
+    if hidden:
+        page.keys('Ctrl+B', settle=0.6)
+    return out
+
+
 def main() -> None:
-    results = {'stroma': measure(Page(DEVTOOLS_PORT), 'stroma')}
+    stroma = Page(DEVTOOLS_PORT)
+    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma')}
     code = CodeSandbox()
     code.start()
     time.sleep(1)
-    results['code'] = measure(code.page, 'code')
+    results['code'] = measure(code.page, 'code') | picker(code.page, 'code')
     print(json.dumps(results, indent=1))
 
 

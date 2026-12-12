@@ -106,7 +106,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   search box and the window buttons, nothing.
 - Layout controls (checked by `layout_bg.py`, 1.146): Toggle Primary Side Bar (Ctrl+B), Toggle Panel (Ctrl+J), Toggle
   Secondary Side Bar (Ctrl+Alt+B), in VS Code's order and places from the window's right edge, 22x22, 26px apart; each
-  icon its `-off` glyph while its part is hidden, `aria-pressed` while shown. Not yet: Customize Layout... before them.
+  icon its `-off` glyph while its part is hidden, `aria-pressed` while shown; Customize Layout... before them.
 - Inactive window (checked live): only the title bar's 0.6 opacity dims; the search box keeps its active border
   (`rgba(204,204,204,.2)`) and label colour (`#CCCCCC` at .6), so it reads border 69, label 105 over `#323233`.
 - Pressed toolbar button: `toolbar.activeBackground` = the hover colour lightened by 10%, same alpha
@@ -146,7 +146,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Enter at once (from the keyboard with its first item highlighted); Left / Escape close it back to its item, and the
   focus staying out of it closes it after 750ms. It opens at the menu's inner edge (4px right of the item), its top
   4px above the item's; left of it / bottom-aligned when it doesn't fit (`calculateSubmenuMenuLayout`). The item whose
-  submenu is open stays highlighted.
+  submenu is open stays highlighted. Submenus nest (View > Appearance > Activity Bar Position): a press anywhere in
+  the open menus is inside them.
+- View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Menu Bar, Primary Side Bar, Secondary Side Bar,
+  Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden). VS Code's
+  Full Screen, Zen Mode, Centered Layout, Move Primary Side Bar Right, Panel Position, Align Panel, its editor items
+  and zoom aren't there yet (side bar position and the panel's place come next).
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -194,7 +199,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - VS Code's auxiliary bar (`browser/parts/auxiliarybar/auxiliaryBarPart.ts`, `auxiliaryBarPart.css`; Stroma's
   `Panel.svelte` in the `secondary-place` after the editor, checked by `layout_bg.py` against 1.146, 2026-12-12): a
   card right of the editor, 4px from the window's edge and the status bar, right under the title bar; 1px border,
-  8px corners, `sideBar.background` (`#252526`, card and border alike); hidden at first, 300px by default
+  8px corners, `sideBar.background` (`#252526`, card and border alike); hidden at first, 300px by default (the card
+  296: it takes the window-edge gap, see Customize Layout)
   (`auxiliaryBar.size`), at least 170 (`minimumWidth`), dragged under half that it closes; its sash on its left edge
   (w-resize while it can only grow). Title strip 32px, kept with no views; actions: Hide Secondary Side Bar (codicon
   close, "Hide Secondary Side Bar (Ctrl+Alt+B)"). With no views it shows VS Code's empty-part message "Drag a view
@@ -419,6 +425,28 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Matching: `matchesFuzzy` (contiguous with `*` wildcards, else prefix, camel case, contiguous substring), sorted by
   match (`base/common/filters.ts`, `comparers.ts`). Keys: Up/Down wrap, PageUp/PageDown, Ctrl+Home/End, Enter, Escape;
   closes on blur.
+
+## Customize Layout (#32)
+
+- `layoutActions.ts` CustomizeLayoutAction, checked live with `layout_bg.py` (1.146, 2026-12-12): the title bar's first
+  layout control ("Customize Layout...", codicon `layout`) and the palette's "Customize Layout..." open (or close) a
+  quick pick titled "Customize Layout" with no field: the list takes the focus and the keys, open until Escape, its
+  Close button or the command again (`ignoreFocusOut`). Title bar buttons Restore Defaults (`discard`) and Close,
+  20x20, 4px apart and from the end. Rows: "Visibility" - Menu Bar, Activity Bar, Primary Side Bar, Secondary Side
+  Bar, Panel, Status Bar, each with its icon (`layout-menubar`, `layout-activitybar-left`, ...), keys, and an eye
+  (`eye` / `eye-closed`, "<name> (Select to Hide|Show)") on the active or hovered row; "Quick Input Position" - Top /
+  Center (`arrow-up` / `circle`), a tick after the one in force (Center: a quarter down the window, the drag's snap
+  place). A row or its eye runs the switch; the list follows any layout change, the row last picked staying active.
+  Restore Defaults puts back the menu bar, the activity bar, the status bar and the quick input's place (not the parts
+  shown). Group lines as VS Code's: none on the first row, none on the active row while the list has the focus. Not
+  yet: Primary Side Bar Position, Panel Alignment (next), Layout Density and Modes.
+- Hiding the activity bar (Customize Layout, View > Appearance > Activity Bar Position > Hidden) hides Accounts and
+  Manage with it, as VS Code does. A card on the window's outer edge takes the 4px gap out of its own size
+  (`paneCompositePart.ts` getFloatingInset): the secondary side bar always (296px for the default 300), the side bar
+  with the activity bar hidden.
+- The title bar's right-click toggles (Menu Bar, Command Center, Navigation Controls, Layout Controls) and the layout
+  controls hidden one by one are kept in `State.toml` (`[title-bar]`), as VS Code keeps those settings; the activity
+  bar in `[activity-bar]`.
 
 ## Welcome page
 

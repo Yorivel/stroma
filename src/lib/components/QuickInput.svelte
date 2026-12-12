@@ -14,6 +14,7 @@
    * top and the centre at once it is docked: the title bar's command center hides while it is open there
    * (commandCenterControl.ts).
    */
+  import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
   import Keybinding from './Keybinding.svelte';
   import { tick } from 'svelte';
@@ -66,9 +67,13 @@
     if (!request) return;
     value = request.value ?? '';
     wanted = Math.max(0, request.items?.findIndex((it) => it.id === request?.active) ?? 0);
+    const hidden = request.hideInput;
     tick().then(() => {
-      input?.focus();
-      input?.select();
+      if (hidden) list?.focus();
+      else {
+        input?.focus();
+        input?.select();
+      }
     });
   });
 
@@ -126,9 +131,18 @@
   function choose(i: number) {
     const m = matches[i];
     if (!request || !m || m.item.disabled) return;
-    const { onpick } = request;
-    close(false);
+    const { onpick, keepOpen } = request;
+    wanted = i;
+    if (!keepOpen) close(false);
     onpick?.(m.item);
+  }
+
+  /** An item's button: the request's, and the row becomes the active one. */
+  function pressButton(i: number) {
+    const m = matches[i];
+    if (!request || !m) return;
+    wanted = i;
+    request.onbutton?.(m.item);
   }
 
   function submit() {
@@ -216,32 +230,56 @@
     onpointerdown={drag}
     ondblclick={(e) => onDragArea(e.target) && (place = null)}
   >
-    {#if title}<div class="quick-input-titlebar"><div class="quick-input-title">{title}</div></div>{/if}
-    <div class="quick-input-header">
-      <div class="quick-input-box monaco-inputbox" class:invalid={problem}>
-        <input
-          bind:this={input}
-          bind:value
-          type={request.password ? 'password' : 'text'}
-          {placeholder}
-          aria-label={placeholder}
-          spellcheck="false"
-          onkeydown={keydown}
-          role="combobox"
-          aria-expanded={!!items}
-          aria-controls="quick-input-list"
-          aria-activedescendant={items && matches.length ? rowId(active) : undefined}
-        />
+    {#if title}
+      <!-- (VS Code's left and right action bars either side of the title; Stroma has no left buttons) -->
+      <div class="quick-input-titlebar">
+        <div class="action-bar left"></div>
+        <div class="quick-input-title">{title}</div>
+        <div class="action-bar right">
+          {#each request.buttons ?? [] as button (button.tooltip)}
+            <button
+              class="icon-button small"
+              aria-label={button.tooltip}
+              use:hover={{ text: button.tooltip }}
+              onclick={button.run}
+            >
+              <span class="codicon codicon-{button.icon}"></span>
+            </button>
+          {/each}
+        </div>
       </div>
+    {/if}
+    <div class="quick-input-header" class:no-input={request.hideInput}>
+      {#if !request.hideInput}<div class="quick-input-box monaco-inputbox" class:invalid={problem}>
+          <input
+            bind:this={input}
+            bind:value
+            type={request.password ? 'password' : 'text'}
+            {placeholder}
+            aria-label={placeholder}
+            spellcheck="false"
+            onkeydown={keydown}
+            role="combobox"
+            aria-expanded={!!items}
+            aria-controls="quick-input-list"
+            aria-activedescendant={items && matches.length ? rowId(active) : undefined}
+          />
+        </div>{/if}
       {#if !items}<div class="quick-input-message" class:invalid={problem}>{message}</div>{/if}
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
     <div class="quick-input-progress"></div>
     {#if items && matches.length}
+      <!-- (Without a field the list takes the focus and the keys, as VS Code's: hideInput.) -->
       <div
         class="quick-input-list"
+        class:no-input={request.hideInput}
         id="quick-input-list"
         role="listbox"
+        aria-label={request.hideInput ? title : undefined}
+        tabindex={request.hideInput ? 0 : -1}
+        aria-activedescendant={request.hideInput && matches.length ? rowId(active) : undefined}
+        onkeydown={request.hideInput ? keydown : undefined}
         style:max-height="{listHeight + 7}px"
         bind:this={list}
         use:scrollbar
@@ -259,17 +297,38 @@
             tabindex="-1"
             aria-selected={i === active}
             aria-disabled={item.disabled}
+            aria-label={item.ariaLabel &&
+              `${item.ariaLabel}${item.separator && !value.trim() ? `, ${item.separator}` : ''}`}
             onclick={() => choose(i)}
           >
             <span class="label">
-              {#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight">{piece.text}</span
-                  >{:else}{piece.text}{/if}{/each}</span
+              {#if item.icon}<span class="codicon codicon-{item.icon}"
+                ></span>{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight"
+                    >{piece.text}</span
+                  >{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
+                ></span>{/if}</span
             >
             {#if item.description}<span class="label-description description">{item.description}</span>{/if}
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}
             {#if item.separator && !value.trim()}<span class="separator">{item.separator}</span>{/if}
+            {#if item.button}
+              <span class="item-actions">
+                <button
+                  class="icon-button small"
+                  tabindex="-1"
+                  aria-label={item.button.tooltip}
+                  use:hover={{ text: item.button.tooltip }}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    pressButton(i);
+                  }}
+                >
+                  <span class="codicon codicon-{item.button.icon}"></span>
+                </button>
+              </span>
+            {/if}
           </div>
         {/each}
       </div>
@@ -303,10 +362,30 @@
     cursor: grab;
   }
   .quick-input-titlebar {
+    display: flex;
     padding-top: 2px;
     background: var(--quick-title-bg);
   }
+  /* Its buttons, 20 px, 4 px apart and from the ends (quickInput.css .quick-input-*-action-bar; measured live, 1.146). */
+  .action-bar {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    cursor: default;
+  }
+  .action-bar.left {
+    margin-left: 4px;
+  }
+  .action-bar.right {
+    margin-right: 4px;
+  }
+  .action-bar .icon-button {
+    margin-left: 4px;
+    color: var(--fg-icon);
+  }
   .quick-input-title {
+    flex: 1;
+    min-width: 0;
     padding: 3px 0;
     text-align: center;
     overflow: hidden;
@@ -315,6 +394,9 @@
   }
   .quick-input-header {
     padding: 6px 6px 4px;
+  }
+  .quick-input-header.no-input {
+    padding: 0;
   }
   /* The input (app.css .monaco-inputbox). */
   .quick-input-box {
@@ -344,6 +426,10 @@
     overflow-y: auto;
     padding: 0 6px 7px;
     line-height: 22px;
+  }
+  .quick-input-list.no-input {
+    margin-top: 2px;
+    outline: none; /* (the active row shows where the focus is) */
   }
   .row {
     height: 22px;
@@ -381,6 +467,13 @@
     box-sizing: border-box;
     border-top: 1px solid var(--picker-group-border);
   }
+  /* (none on the first row; on the active row none while the list has the focus: quickInput.css:290, 440) */
+  .row.separated:first-child {
+    border-top-style: none;
+  }
+  .quick-input-list:focus .row.focused.separated {
+    border-top-color: transparent;
+  }
   .separator {
     margin-left: auto;
     flex-shrink: 0;
@@ -391,6 +484,32 @@
     margin-left: 5px;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A label's icons (iconlabel.css: 16 px, text-bottom; icon.foreground, the row's colour while it is active). */
+  .label .codicon {
+    vertical-align: text-bottom;
+    color: var(--fg-icon);
+  }
+  .row.focused .label .codicon {
+    color: inherit;
+  }
+  /* An item's button at the row's right end, on the active or hovered row (quickInput.css
+     .quick-input-list-entry-action-bar: 1 px down; its button 4 px after what precedes it). */
+  .item-actions {
+    display: none;
+    margin-top: 1px;
+    margin-left: auto;
+  }
+  .keys ~ .item-actions,
+  .separator ~ .item-actions {
+    margin-left: 0;
+  }
+  .row.focused .item-actions,
+  .row:hover .item-actions {
+    display: flex;
+  }
+  .item-actions .icon-button {
+    margin-left: 4px;
   }
   .highlight {
     font-weight: bold;

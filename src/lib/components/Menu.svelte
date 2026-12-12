@@ -39,6 +39,7 @@
     passEscape = false,
     beside,
     element = $bindable(),
+    tree = `menu-${Math.random().toString(36).slice(2)}`,
   }: {
     entries: MenuEntry[];
     /** Where its top left corner goes. */
@@ -64,6 +65,8 @@
     above?: number;
     /** A press inside this element doesn't close it (the menu bar handles its own titles). */
     keep?: HTMLElement;
+    /** The menu and its open submenus, at any depth, share it: a press in any of them is inside. */
+    tree?: string;
     /** A menu bar's drop-down: no shadow (VS Code builds those outside a context view, menubar.ts:1021; only context
      *  menus get one, menu.ts:1376-1381). */
     menubar?: boolean;
@@ -157,8 +160,8 @@
   /** A press outside closes it (except on `keep`). */
   function pressOutside(e: PointerEvent) {
     const target = e.target;
-    if (target instanceof Node && !menu?.contains(target) && !subElement?.contains(target) && !keep?.contains(target))
-      onclose();
+    const inTree = target instanceof Element && target.closest(`[data-menu-tree="${tree}"]`) !== null;
+    if (target instanceof Node && !inTree && !keep?.contains(target)) onclose();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -203,6 +206,7 @@
   style:top="{top}px"
   role="menu"
   tabindex="-1"
+  data-menu-tree={tree}
   bind:this={menu}
   onkeydown={keydown}
   onpointerleave={() => menu?.contains(document.activeElement) && menu?.focus()}
@@ -252,6 +256,7 @@
     }}
     selectFirst={sub.keyboard}
     keep={menu}
+    {tree}
     bind:element={subElement}
     onclose={() => {
       sub = null;
