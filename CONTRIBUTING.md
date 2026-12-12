@@ -71,6 +71,39 @@ Every file Stroma writes for people to see (settings, load orders, mod info) is 
 
 Write them with `files::write_toml(path, value, header, notes)`, which adds the comments.
 
+## Errors and feedback
+
+What the user is told, and how, written once (#23). VS Code is the model: it tells little, and what it tells can be
+acted on.
+
+- **Nothing, when the change shows itself.** A profile switched, a mod turned on, a setting changed: the screen is the
+  answer. No "Saved" or "Done" notifications.
+- **A notification** (`notify`, the toasts) for what the user should know and can't see:
+  - _error_: what they asked for didn't happen (a file couldn't be written, a launch failed). Every failed command
+    becomes one by itself (`call` in `+page.svelte`); the core's error is the message.
+  - _warning_: it happened, but with a problem, or something needs their attention (a setting fell back to its
+    default, Stroma sits somewhere it shouldn't). It carries the button that fixes it ("Open Settings (TOML)"), or
+    Don't Show Again when nothing in the app can.
+  - _info_: only what they asked to know (About), or the end of something long they started and may have looked away
+    from.
+- **Under the input, not after it:** a name or value typed into the quick input is checked as it is typed and its
+  problem shows there (`validate`); the core's refusal is the backstop, not the way to say it.
+- **The log only:** what happens without the user asking (start-up scans, folders read, a file read again), and the
+  detail behind every notification. The Output view (#24) is where a user finds it.
+- **A blocking dialog only to confirm** what can't simply be undone (deleting a profile): Windows' own dialog, as VS
+  Code's native ones (`confirm` in `$lib/tauri`): the question as the message, a detail when it helps, the button
+  named for what it does (`&Delete`) and Cancel. Never to report an error; nothing else blocks.
+- **The status bar** shows lasting states (the vanilla check's shield, signed in to Nexus Mods), never events.
+- **How errors read:** the core's errors (`error.rs`) are phrases in lower case that say what failed and with what:
+  "couldn't write Stroma\System\Settings.toml: access is denied"; files named from the folder Stroma.exe is in, the
+  system's reason without its error number (the log keeps it: `Error::log_line`); never a token or an account detail.
+  The interface capitalises the first letter when it shows one. A failed command is logged at the error's level
+  (`Error::level`).
+- **Crash safety:** a file is written whole or not at all (`write_atomic`, `write_toml`); a folder operation is done
+  aside and moved into place (a profile copy), or handed to Windows whole (a profile delete goes to the Recycle Bin).
+  Several files in a row are written in the order that, cut short anywhere, still opens (a new game's `Game.toml`
+  before its folders, which are made again when missing).
+
 ## Logging
 
 - Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `$lib/log`, never `console.*`.
