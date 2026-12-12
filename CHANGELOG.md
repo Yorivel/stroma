@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-12
+
 ### Added
 
 - Installing shows in the status bar as background work (#5), as VS Code shows an extension installing:
