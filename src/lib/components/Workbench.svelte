@@ -16,6 +16,7 @@
   import EditorTabs from '$lib/components/EditorTabs.svelte';
   import KeyboardShortcutsEditor from '$lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '$lib/components/Modal.svelte';
+  import InstallDialog from '$lib/components/InstallDialog.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
@@ -46,13 +47,17 @@
   import type {
     ActivityBadge,
     Candidate,
+    Choice,
     ColorTheme,
+    Entry,
     Game,
     GameView,
+    InstallReport,
     MenuBarMenu,
     MenuEntry,
     ModalPlace,
     Notice,
+    PendingInstall,
     QuickRequest,
     Severity,
     SettingInfo,
@@ -297,10 +302,54 @@
    *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
   async function installMods(files?: string[]) {
     if (!current) return;
-    const done = await call<{ view: GameView; installed: number }>('install_mods', { game: current.game.name, files });
+    const game = current.game.name;
+    const done = await call<InstallReport>('install_mods', { game, files });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
-    if (done.installed) notify('info', `Completed installing mod${done.installed > 1 ? 's' : ''}.`);
+    let installed = done.installed;
+    // Mods with parts wait for the install dialog, one after the other (Cancel drops that one's unpacked files).
+    for (const pending of done.pending) {
+      const choice = await ask({ ...pending, verb: 'Install' });
+      if (!choice) {
+        await call('cancel_install', { id: pending.id });
+        continue;
+      }
+      const placed = await call<InstallReport>('finish_install', { game, id: pending.id, choice });
+      if (!placed) return refresh();
+      await showView(Promise.resolve(placed.view));
+      installed += placed.installed;
+    }
+    if (installed) notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
+  }
+
+  /** The install dialog's question, while it is open; `answer` closes it. */
+  type DialogQuestion = Omit<PendingInstall, 'id' | 'archive'> & { verb: 'Install' | 'Save' };
+  let dialog = $state<(DialogQuestion & { answer: (c: Choice | null) => void }) | null>(null);
+  /** Opens the install dialog and waits for its answer. */
+  function ask(question: DialogQuestion): Promise<Choice | null> {
+    return new Promise((resolve) => {
+      dialog = {
+        ...question,
+        answer: (choice) => {
+          dialog = null;
+          resolve(choice);
+        },
+      };
+    });
+  }
+
+  /** The ⚙ on a mod with parts: the dialog again, with this profile's choice, and Save. */
+  async function configureParts(entry: Entry) {
+    if (!entry.parts) return;
+    const choice = await ask({
+      title: entry.name,
+      version: entry.version,
+      author: null,
+      description: null,
+      parts: entry.parts,
+      verb: 'Save',
+    });
+    if (choice) await edit('choose_parts', { name: entry.name, choice });
   }
 
   /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
@@ -924,7 +973,7 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null)}
+  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null || dialog !== null)}
   bind:innerWidth={windowWidth}
 />
 
@@ -945,6 +994,17 @@
   />
 {/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
+{#if dialog}
+  <InstallDialog
+    title={dialog.title}
+    author={dialog.author}
+    version={dialog.version}
+    description={dialog.description}
+    parts={dialog.parts}
+    verb={dialog.verb}
+    onanswer={dialog.answer}
+  />
+{/if}
 {#if modal === 'settings'}
   <Modal
     title="Settings"
@@ -1070,6 +1130,8 @@
             entries={current.entries}
             ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
             onmove={(from, to) => edit('move_entry', { from, to })}
+            onparts={(name, choice) => edit('choose_parts', { name, choice })}
+            onconfigure={configureParts}
           />
         {:else if !loading && activeTab === WELCOME.id}
           <Welcome

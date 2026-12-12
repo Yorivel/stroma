@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{Error, Result};
 use crate::files::Document;
+use crate::library::load_order::Choice;
 
 /// The file's name inside a mod's folder.
 pub const FILE: &str = "Mod.toml";
@@ -29,12 +31,104 @@ pub struct ModInfo {
     /// When it was installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed: Option<toml::value::Datetime>,
+    /// Whether its parts ([`Self::part`]) are modules or variants; none: the mod is one whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<PartsKind>,
+    /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub part: Vec<Part>,
+}
+
+/// What a mod's parts are to each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PartsKind {
+    /// Each is switched on and off by itself (a DMM pack's modules).
+    Modules,
+    /// They replace each other: one is used.
+    Variants,
+}
+
+/// One module or variant of a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Part {
+    /// Its folder, next to `Mod.toml`; also its name.
+    pub folder: String,
+    /// What it does, in its author's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A module that is always on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+}
+
+/// A mod's parts and what they are, as an archive brings them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parts {
+    pub kind: PartsKind,
+    pub list: Vec<Part>,
+}
+
+impl Parts {
+    /// What a profile uses when it hasn't chosen: every module, or the first variant.
+    pub fn default_choice(&self) -> Choice {
+        match self.kind {
+            PartsKind::Modules => Choice::Modules(self.list.iter().map(|p| p.folder.clone()).collect()),
+            PartsKind::Variants => Choice::Variant(self.list.first().map_or_default(|p| p.folder.clone())),
+        }
+    }
+
+    /// `choice` checked against these parts, in their order, required modules on: a part that isn't one of them, or
+    /// a choice of the other kind, is refused.
+    pub fn check(&self, choice: Choice) -> Result<Choice> {
+        let known = |folder: &str| self.list.iter().find(|p| p.folder.eq_ignore_ascii_case(folder));
+        match (self.kind, choice) {
+            (PartsKind::Modules, Choice::Modules(on)) => {
+                if let Some(bad) = on.iter().find(|f| known(f).is_none()) {
+                    return Err(Error::not_found("module", bad));
+                }
+                let on = self
+                    .list
+                    .iter()
+                    .filter(|p| p.required || on.iter().any(|f| f.eq_ignore_ascii_case(&p.folder)))
+                    .map(|p| p.folder.clone())
+                    .collect();
+                Ok(Choice::Modules(on))
+            }
+            (PartsKind::Variants, Choice::Variant(v)) => {
+                known(&v).map(|p| Choice::Variant(p.folder.clone())).ok_or_else(|| Error::not_found("variant", &v))
+            }
+            (PartsKind::Modules, Choice::Variant(v)) => Err(Error::refused("Variant", v, "the mod has modules")),
+            (PartsKind::Variants, Choice::Modules(_)) => {
+                Err(Error::refused("Modules", String::new(), "the mod has variants"))
+            }
+        }
+    }
+
+    /// What a profile's `choice` comes to: checked, or the default when there is none or it no longer fits.
+    pub fn resolve(&self, choice: Option<&Choice>) -> Choice {
+        choice.and_then(|c| self.check(c.clone()).ok()).unwrap_or_else(|| self.default_choice())
+    }
+}
+
+impl ModInfo {
+    /// Its parts, if it has any.
+    pub fn parts(&self) -> Option<Parts> {
+        self.parts.filter(|_| !self.part.is_empty()).map(|kind| Parts { kind, list: self.part.clone() })
+    }
+
+    /// Gives it `parts` (or none).
+    pub fn set_parts(&mut self, parts: Option<Parts>) {
+        (self.parts, self.part) = parts.map_or((None, Vec::new()), |p| (Some(p.kind), p.list));
+    }
 }
 
 impl Document for ModInfo {
     const HEADER: &'static str =
         "What Stroma knows about this mod. You can edit it while Stroma is closed; every line is optional.
-The mod's own files sit next to this one, as the game will see them.";
+The mod's own files sit next to this one, as the game will see them; a mod with parts (modules or variants) has
+each part's files in its own folder, and the profiles say which parts are used.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("version", "The mod's version, as its author writes it."),
         ("author", "Who made it."),
@@ -42,6 +136,12 @@ The mod's own files sit next to this one, as the game will see them.";
         ("nexus-id", "The mod's page on Nexus Mods: the number in its address (nexusmods.com/<game>/mods/<number>)."),
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("installed", "When it was installed."),
+        (
+            "parts",
+            "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
+             on). \"variants\": the parts replace each other, and each profile uses one.",
+        ),
+        ("part", "A part: its folder next to this file, what it does, and whether it is required."),
     ];
 }
 
@@ -61,10 +161,16 @@ mod tests {
             nexus_id: Some(4029),
             source: Some("OutfitManager-0.7.1.zip".into()),
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
+            parts: Some(PartsKind::Modules),
+            part: vec![
+                Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
+                Part { folder: "Kliff".into(), description: None, required: false },
+            ],
         };
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
+        assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));
     }
 }

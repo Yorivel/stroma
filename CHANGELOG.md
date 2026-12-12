@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mods with parts install as one mod (#5): a DMM pack's modules (True Double-Jump's toggles, Arc HUD Reforged's
+  pieces) and variants (folders that replace the same files, as DamiElf's six bodies) stay in their own folders inside
+  it. An install dialog over the window asks which to use, with checkboxes for modules (a required one stays on) or
+  radios for variants. In the mod list such a mod opens like a folder to show its parts, ticked per profile, and its ⚙
+  opens the dialog again.
+
 ## [0.1.12] - 2026-12-12
 
 ### Added

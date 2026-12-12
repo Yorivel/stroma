@@ -9,15 +9,30 @@
 //!   a prebuilt pack and stays as it is.
 //! - **Metadata:** `manifest.json`, `mod.json` or `modinfo.json` at the mod's top: title, version, author,
 //!   description. Read into `Mod.toml`, then dropped (every DMM mod has one: kept, they would all collide).
+//! - **Packs:** `dmm_pack.json` (the same facts) at the top, each folder beside it a module: a mod of its own, with its
+//!   own metadata and wrappers, switched on and off by itself; "(required)" in a module's name keeps it on.
+//! - **Variants:** without a pack file, folders at the top that hold the same game paths replace each other (a body
+//!   in six looks): one of them is used.
+//!
+//! Modules and variants stay in their folders inside the one mod ([`Parts`]); which are used is each profile's choice.
 //!
 //! Everything else (readmes, JSON patches, `.merge` / `.patch` partial files) stays where it is, wrappers removed.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::error::{io, Error, Result};
+use crate::files;
+use crate::library::mod_info::{Part, Parts, PartsKind};
 
-/// DMM's metadata files, as mods name them.
-const METADATA: &[&str] = &["manifest.json", "mod.json", "modinfo.json"];
+/// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
+const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
+
+/// A pack's metadata file: the folders beside it are its modules.
+const PACK: &str = "dmm_pack.json";
+
+/// A module that is always on says so in its folder name.
+const REQUIRED: &str = "(required)";
 
 /// Folders that only wrap game paths.
 const WRAPPERS: &[&str] = &["files", "raw"];
@@ -29,29 +44,102 @@ pub struct Metadata {
     pub version: Option<String>,
     pub author: Option<String>,
     pub description: Option<String>,
+    /// Its modules or variants, each in its own folder at the top.
+    pub parts: Option<Parts>,
 }
 
-/// Prepares an unpacked DMM mod at `root`: its metadata read and removed, its wrapper folders flattened.
+/// Prepares an unpacked DMM mod at `root`: its metadata read and removed, its wrapper folders flattened (in each
+/// module or variant, when it has them).
 pub fn prepare(root: &Path) -> Result<Metadata> {
-    let metadata = take_metadata(root)?;
+    let is_pack = root.join(PACK).is_file();
+    let mut metadata = take_metadata(root)?;
+    // (wrapper folders are never parts: a pack's are joined into it as anywhere)
+    let folders: Vec<String> =
+        files::subfolders(root)?.into_iter().filter(|f| !is_wrapper_name(&f.to_ascii_lowercase())).collect();
+    let kind = if is_pack && !folders.is_empty() {
+        PartsKind::Modules
+    } else if variants(root, &folders)? {
+        PartsKind::Variants
+    } else {
+        flatten(root)?;
+        return Ok(metadata);
+    };
+    let mut list = Vec::new();
+    for folder in folders {
+        let part = prepare_part(&root.join(&folder))?;
+        let required = kind == PartsKind::Modules && folder.to_lowercase().contains(REQUIRED);
+        list.push(Part { folder, description: part.description, required });
+    }
     flatten(root)?;
+    metadata.parts = Some(Parts { kind, list });
     Ok(metadata)
 }
 
-/// Reads the first metadata file at `root` (unreadable ones are skipped) and removes them all.
-fn take_metadata(root: &Path) -> Result<Metadata> {
-    let mut found = None;
-    for entry in std::fs::read_dir(root).map_err(io("read", root))?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if !METADATA.contains(&name.as_str()) || !entry.path().is_file() {
-            continue;
-        }
-        if found.is_none() {
-            found = std::fs::read(entry.path()).ok().and_then(|bytes| parse(&bytes));
-        }
-        std::fs::remove_file(entry.path()).map_err(io("remove", entry.path()))?;
+/// One module or variant: its own metadata read and removed, its wrappers flattened.
+fn prepare_part(dir: &Path) -> Result<Metadata> {
+    let metadata = take_metadata(dir)?;
+    flatten(dir)?;
+    Ok(metadata)
+}
+
+/// Whether `folders` (at least two, at `root`) are variants: each holds a game path another one holds too. (Game
+/// folders side by side, `character\` and `ui\`, hold different paths.) Readmes and metadata don't count;
+/// with a wrapper folder among them (`0009\` and `0012\`) the mod is laid out in groups, not variants.
+fn variants(root: &Path, folders: &[String]) -> Result<bool> {
+    if folders.len() < 2 || files::subfolders(root)?.len() != folders.len() {
+        return Ok(false);
     }
-    Ok(found.unwrap_or_default())
+    let paths: Vec<HashSet<String>> = folders.iter().map(|f| game_paths(&root.join(f))).collect::<Result<_>>()?;
+    Ok((0..paths.len()).all(|i| (0..paths.len()).any(|j| i != j && !paths[i].is_disjoint(&paths[j]))))
+}
+
+/// The game paths of the files under `dir`, lower case, as they will be once flattened (leading wrappers left out).
+fn game_paths(dir: &Path) -> Result<HashSet<String>> {
+    let mut out = HashSet::new();
+    let mut stack = vec![dir.to_owned()];
+    while let Some(at) = stack.pop() {
+        for entry in std::fs::read_dir(&at).map_err(io("read", &at))?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let doc = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt") || x.eq_ignore_ascii_case("md"));
+            if doc || METADATA.contains(&name.as_str()) {
+                continue;
+            }
+            let parts: Vec<String> = path
+                .strip_prefix(dir)
+                .unwrap_or(&path)
+                .iter()
+                .map(|c| c.to_string_lossy().to_lowercase())
+                .skip_while(|c| is_wrapper_name(c))
+                .collect();
+            out.insert(parts.join("/"));
+        }
+    }
+    Ok(out)
+}
+
+/// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
+/// them all.
+fn take_metadata(root: &Path) -> Result<Metadata> {
+    let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(root)
+        .map_err(io("read", root))?
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            METADATA.iter().position(|m| *m == name).map(|rank| (rank, e.path()))
+        })
+        .collect();
+    found.sort();
+    let metadata = found.iter().find_map(|(_, path)| std::fs::read(path).ok().and_then(|b| parse(&b)));
+    for (_, path) in &found {
+        std::fs::remove_file(path).map_err(io("remove", path))?;
+    }
+    Ok(metadata.unwrap_or_default())
 }
 
 /// A metadata file's facts (JSON, perhaps with a byte order mark; `title`, else `name`).
@@ -70,6 +158,7 @@ fn parse(bytes: &[u8]) -> Option<Metadata> {
         version: text_of("version"),
         author: text_of("author"),
         description: text_of("description"),
+        parts: None,
     })
 }
 
@@ -95,9 +184,12 @@ fn flatten(root: &Path) -> Result<()> {
 
 /// Whether `dir` is a wrapper: `files`, `raw` or a 4-digit group, unless it holds packed archives.
 fn is_wrapper(dir: &Path) -> bool {
-    let name = dir.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase());
-    let named = WRAPPERS.contains(&name.as_str()) || (name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit()));
-    named && !holds_packs(dir)
+    is_wrapper_name(&dir.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase())) && !holds_packs(dir)
+}
+
+/// Whether a folder's name (lower case) is a wrapper's.
+fn is_wrapper_name(name: &str) -> bool {
+    WRAPPERS.contains(&name) || (name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn holds_packs(dir: &Path) -> bool {
@@ -197,6 +289,7 @@ mod tests {
                 version: Some("2.4".into()),
                 author: None,
                 description: Some("Body".into()),
+                parts: None,
             }
         );
         assert_eq!(tree(dir.path()), ["0036/0.pamt", "0036/0.paz", "Kliff.json", "character/model/x.pac"]);
@@ -213,5 +306,67 @@ mod tests {
         write(dir.path(), &[("0009/ui/a.css", "a"), ("0012/ui/a.css", "b")]);
         let e = prepare(dir.path()).unwrap_err();
         assert_eq!(e.to_string(), "File \"ui\\a.css\": two of the archive's DMM folders hold it");
+    }
+
+    #[test]
+    fn a_pack_keeps_its_modules_in_their_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                ("dmm_pack.json", r#"{"title":"True Double-Jump","version":"1.0.9c"}"#),
+                ("README.txt", "read me"),
+                ("Main (required)/modinfo.json", r#"{"name":"Main","description":"Shared files"}"#),
+                ("Main (required)/files/0010/actionchart/a.xml", "a"),
+                ("Toggle - Kliff/Kliff.json", "{}"),
+            ],
+        );
+        let meta = prepare(dir.path()).unwrap();
+        assert_eq!(meta.title.as_deref(), Some("True Double-Jump"));
+        let parts = meta.parts.unwrap();
+        assert_eq!(parts.kind, PartsKind::Modules);
+        assert_eq!(
+            parts.list,
+            [
+                Part { folder: "Main (required)".into(), description: Some("Shared files".into()), required: true },
+                Part { folder: "Toggle - Kliff".into(), description: None, required: false },
+            ]
+        );
+        assert_eq!(tree(dir.path()), ["Main (required)/actionchart/a.xml", "README.txt", "Toggle - Kliff/Kliff.json"]);
+    }
+
+    #[test]
+    fn folders_holding_the_same_paths_are_variants_and_game_folders_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                ("modinfo.json", r#"{"title":"Body"}"#),
+                ("01 - Elf/files/0009/character/body.pac", "elf"),
+                ("01 - Elf/readme.txt", "elf"),
+                ("02 - Human/character/body.pac", "human"),
+                ("02 - Human/character/human.dds", "human"),
+            ],
+        );
+        let meta = prepare(dir.path()).unwrap();
+        let parts = meta.parts.unwrap();
+        assert_eq!(parts.kind, PartsKind::Variants);
+        assert_eq!(parts.list.iter().map(|p| p.folder.as_str()).collect::<Vec<_>>(), ["01 - Elf", "02 - Human"]);
+        assert_eq!(
+            tree(dir.path()),
+            [
+                "01 - Elf/character/body.pac",
+                "01 - Elf/readme.txt",
+                "02 - Human/character/body.pac",
+                "02 - Human/character/human.dds"
+            ]
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &[("character/body.pac", "a"), ("ui/hud.css", "b"), ("dmm_pack.json", "{}")]);
+        assert!(prepare(dir.path()).unwrap().parts.is_some(), "a pack's folders are modules");
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &[("character/body.pac", "a"), ("ui/hud.css", "b")]);
+        assert_eq!(prepare(dir.path()).unwrap().parts, None);
     }
 }

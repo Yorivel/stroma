@@ -10,7 +10,8 @@
 //! they read it: at the bottom, off (`LoadOrder::sync`).
 //!
 //! zip and 7z archives are unpacked by Stroma itself (the `zip` and `sevenz-rust2` crates), rar archives by 7-Zip
-//! (fetched into `Stroma\System\Tools\`, `tools.rs`). Variants and ASIs come next (#5).
+//! (fetched into `Stroma\System\Tools\`, `tools.rs`). A mod with parts (a DMM pack's modules, variants) is
+//! installed whole, each part in its folder; which parts each profile uses is kept in its load order.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,6 +60,16 @@ impl Staged {
             Some(Ok(name)) => Ok(name),
             _ => mod_name(&self.archive),
         }
+    }
+
+    /// Its title as the archive gives it, else its name.
+    pub fn title(&self) -> String {
+        self.title.clone().unwrap_or_else(|| self.name().map_or_default(String::from))
+    }
+
+    /// The archive it comes from.
+    pub fn archive(&self) -> &Path {
+        &self.archive
     }
 }
 
@@ -156,6 +167,7 @@ impl GameSetup {
             staged.info.version = meta.version;
             staged.info.author = meta.author;
             staged.info.description = meta.description;
+            staged.info.set_parts(meta.parts);
         }
         Ok(staged)
     }

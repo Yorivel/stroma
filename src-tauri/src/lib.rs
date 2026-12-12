@@ -66,6 +66,7 @@ pub fn run() {
         .manage(pending)
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
+        .manage(commands::PendingInstalls::default())
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
             desktop::show_window_menu,
@@ -85,6 +86,9 @@ pub fn run() {
             commands::rename_profile,
             commands::delete_profile,
             commands::install_mods,
+            commands::finish_install,
+            commands::cancel_install,
+            commands::choose_parts,
             commands::progress_tasks,
             commands::ui_state,
             commands::save_ui_state,

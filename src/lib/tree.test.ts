@@ -9,6 +9,7 @@ const mod = (name: string): Entry => ({
   priority: 1,
   version: null,
   missing: false,
+  parts: null,
 });
 const sep = (name: string): Entry => ({ ...mod(name), isSeparator: true, priority: null });
 
@@ -37,6 +38,27 @@ describe('buildRows', () => {
       'Loose:0:0',
       'Core:0:1',
       'B:1:0',
+    ]);
+  });
+
+  it("shows an open mod's parts under it, at its position", () => {
+    const pack: Entry = {
+      ...mod('Pack'),
+      parts: {
+        kind: 'modules',
+        list: [{ folder: 'Main', required: true }, { folder: 'Kliff' }],
+        choice: { modules: ['Main'] },
+      },
+    };
+    const list = [sep('Core'), pack, mod('B')];
+    expect(shown(buildRows(list, {}, null))).toEqual(['Core:0:2', 'Pack:1:0', 'B:1:0']);
+    const open = buildRows(list, {}, null, { Pack: true });
+    expect(open.map((r) => `${r.key}:${r.depth}:${r.index}`)).toEqual([
+      's:Core:0:0',
+      'm:Pack:1:1',
+      'p:Pack/Main:2:1',
+      'p:Pack/Kliff:2:1',
+      'm:B:1:2',
     ]);
   });
 

@@ -32,10 +32,23 @@ pub enum Entry {
         name: FolderName,
         /// Whether the game gets it.
         enabled: bool,
+        /// For a mod with parts (`Mod.toml`), which of them this profile uses; none: what it was installed with.
+        choice: Option<Choice>,
     },
 }
 
-/// An entry as the file has it: `separator = "..."`, or `mod = "..."` with `enabled = true / false`.
+/// Which parts of a mod with parts a profile uses (their folder names).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Choice {
+    /// The modules that are on.
+    Modules(Vec<String>),
+    /// The variant used.
+    Variant(String),
+}
+
+/// An entry as the file has it: `separator = "..."`, or `mod = "..."` with `enabled = true / false` (and for a mod
+/// with parts `modules = [...]` or `variant = "..."`).
 #[derive(Serialize, Deserialize)]
 struct RawEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +57,10 @@ struct RawEntry {
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    modules: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    variant: Option<String>,
 }
 
 impl TryFrom<RawEntry> for Entry {
@@ -56,6 +73,12 @@ impl TryFrom<RawEntry> for Entry {
             (None, Some(name)) => Ok(Self::Mod {
                 name: FolderName::new(&name).map_err(|e| e.to_string())?,
                 enabled: raw.enabled.unwrap_or(false),
+                choice: match (raw.modules, raw.variant) {
+                    (None, None) => None,
+                    (Some(on), None) => Some(Choice::Modules(on)),
+                    (None, Some(variant)) => Some(Choice::Variant(variant)),
+                    (Some(_), Some(_)) => return Err("a mod has modules or a variant, not both".into()),
+                },
             }),
             (Some(_), Some(_)) => Err("an entry is a separator or a mod, not both".into()),
             (None, None) => Err("an entry needs separator = \"...\" or mod = \"...\"".into()),
@@ -66,8 +89,17 @@ impl TryFrom<RawEntry> for Entry {
 impl From<Entry> for RawEntry {
     fn from(entry: Entry) -> Self {
         match entry {
-            Entry::Separator { label } => Self { separator: Some(label), name: None, enabled: None },
-            Entry::Mod { name, enabled } => Self { separator: None, name: Some(name.into()), enabled: Some(enabled) },
+            Entry::Separator { label } => {
+                Self { separator: Some(label), name: None, enabled: None, modules: None, variant: None }
+            }
+            Entry::Mod { name, enabled, choice } => {
+                let (modules, variant) = match choice {
+                    None => (None, None),
+                    Some(Choice::Modules(on)) => (Some(on), None),
+                    Some(Choice::Variant(v)) => (None, Some(v)),
+                };
+                Self { separator: None, name: Some(name.into()), enabled: Some(enabled), modules, variant }
+            }
         }
     }
 }
@@ -143,16 +175,25 @@ impl LoadOrder {
 
     /// Turns a mod on or off.
     pub fn set_enabled(&mut self, name: &str, on: bool) -> Result<()> {
-        let enabled = self
-            .entries
+        *self.mod_entry(name)?.0 = on;
+        Ok(())
+    }
+
+    /// Sets which parts of a mod this profile uses.
+    pub fn set_choice(&mut self, name: &str, choice: Choice) -> Result<()> {
+        *self.mod_entry(name)?.1 = Some(choice);
+        Ok(())
+    }
+
+    /// A mod's entry: whether it is on and its choice of parts.
+    fn mod_entry(&mut self, name: &str) -> Result<(&mut bool, &mut Option<Choice>)> {
+        self.entries
             .iter_mut()
             .find_map(|e| match e {
-                Entry::Mod { name: n, enabled } if same_name(n, name) => Some(enabled),
+                Entry::Mod { name: n, enabled, choice } if same_name(n, name) => Some((enabled, choice)),
                 _ => None,
             })
-            .ok_or_else(|| Error::not_found("mod", name))?;
-        *enabled = on;
-        Ok(())
+            .ok_or_else(|| Error::not_found("mod", name))
     }
 
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
@@ -214,7 +255,7 @@ impl LoadOrder {
         });
         for name in mod_folders {
             if seen.insert((false, name_key(name))) {
-                self.entries.push(Entry::Mod { name: name.clone(), enabled: false });
+                self.entries.push(Entry::Mod { name: name.clone(), enabled: false, choice: None });
                 report.added.push(name.to_string());
             }
         }
@@ -261,7 +302,7 @@ mod tests {
     }
 
     fn a_mod(name: &str, enabled: bool) -> Entry {
-        Entry::Mod { name: folder(name), enabled }
+        Entry::Mod { name: folder(name), enabled, choice: None }
     }
 
     fn separator(label: &str) -> Entry {
@@ -274,7 +315,7 @@ mod tests {
             .iter()
             .map(|e| match e {
                 Entry::Separator { label } => format!("[{label}]"),
-                Entry::Mod { name, enabled } => format!("{name}{}", if *enabled { "" } else { "(off)" }),
+                Entry::Mod { name, enabled, .. } => format!("{name}{}", if *enabled { "" } else { "(off)" }),
             })
             .collect()
     }
@@ -282,16 +323,30 @@ mod tests {
     #[test]
     fn readable_round_trip() {
         let dir = tempfile::tempdir().unwrap();
-        let order = LoadOrder {
-            entries: vec![separator("Core"), a_mod("Outfit Manager", true), a_mod("Splash Screen Swap", false)],
+        let mut order = LoadOrder {
+            entries: vec![
+                separator("Core"),
+                a_mod("Outfit Manager", true),
+                a_mod("Splash Screen Swap", false),
+                a_mod("Double Jump", true),
+                a_mod("Body", true),
+            ],
         };
+        order.set_choice("double jump", Choice::Modules(vec!["Main".into(), "Kliff".into()])).unwrap();
+        order.set_choice("Body", Choice::Variant("02 - Human".into())).unwrap();
         order.save(dir.path()).unwrap();
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(
+            text.contains("modules = [\n    \"Main\",\n    \"Kliff\",\n]")
+                || text.contains("modules = [\"Main\", \"Kliff\"]"),
+            "{text}"
+        );
+        assert!(text.contains("variant = \"02 - Human\""), "{text}");
         assert!(text.contains("[[entry]]\nseparator = \"Core\""), "{text}");
         assert!(text.contains("mod = \"Outfit Manager\"\nenabled = true"), "{text}");
         assert_eq!(LoadOrder::load(dir.path()).unwrap(), order);
         assert_eq!(order.position_of_separator("core"), Some(0));
-        assert_eq!(order.enabled_count(), 1);
+        assert_eq!(order.enabled_count(), 3);
     }
 
     #[test]
@@ -304,6 +359,7 @@ mod tests {
             ("[[entry]]\nenabled = true", "needs separator"),
             ("[[entry]]\nmod = '..\\..\\Windows'", "slash"),
             ("[[entry]]\nseparator = \"  \"", "empty"),
+            ("[[entry]]\nmod = \"A\"\nmodules = []\nvariant = \"B\"", "modules or a variant"),
         ] {
             let e = read(bad).unwrap_err().to_string();
             assert!(e.contains(says), "{bad:?}: {e}");

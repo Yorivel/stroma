@@ -106,7 +106,7 @@ fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 /// Writes `value` as TOML with `header` as comment lines at the top and each note above the first line that sets its
-/// key (`key = ...`, or a table's `[key]` header).
+/// key (`key = ...`, or a table's `[key]` or `[[key]]` header).
 pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
     let body = toml::to_string_pretty(value)
         .map_err(|e| Error::Serialize { path: path.to_owned(), message: e.to_string() })?;
@@ -118,7 +118,11 @@ pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, not
     let mut done = vec![false; notes.len()];
     for line in body.lines() {
         let indent = &line[..line.len() - line.trim_start().len()];
-        let table = line.trim_start().strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+        let trimmed = line.trim_start();
+        let table = trimmed
+            .strip_prefix("[[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+            .or_else(|| trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')));
         let key = table.unwrap_or_else(|| line.trim_start().split(['=', ' ']).next().unwrap_or(""));
         if let Some(i) = notes.iter().position(|(k, _)| *k == key) {
             if !done[i] && (table.is_some() || line.contains('=')) {

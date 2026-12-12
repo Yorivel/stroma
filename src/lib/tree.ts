@@ -2,7 +2,7 @@
  * The mod list as a tree (components/ModList.svelte): which rows show for a load order, and where a dragged row lands.
  * Pure functions of the entries, so they are tested without a window (tree.test.ts).
  */
-import type { Entry } from './types';
+import type { Entry, Part } from './types';
 
 /** A row of the mod list: an entry, where it shows. */
 export interface Row {
@@ -15,10 +15,15 @@ export interface Row {
   depth: number;
   /** For a separator: how many of its mods show. */
   groupSize: number;
+  /** For a mod's module or variant (a row under the mod; `entry` is the mod's): which part. */
+  part?: Part;
 }
 
 /** A row's key: separators and mods may share a name (the core keeps each kind's names unique). */
 export const keyOf = (e: Entry): string => (e.isSeparator ? 's:' : 'm:') + e.name;
+
+/** A part row's key: its mod's name and its folder. */
+export const partKey = (mod: string, folder: string): string => `p:${mod}/${folder}`;
 
 /** The separator a mod sits under, if any. */
 export function groupOf(entries: Entry[], name: string): string | null {
@@ -32,12 +37,14 @@ export function groupOf(entries: Entry[], name: string): string | null {
 
 /**
  * The rows to show. Separators carry their group's (visible) size; mods in a folded group are left out; with
- * `matches` (a filter: "show only matches"), so are mods it doesn't take and groups it leaves empty.
+ * `matches` (a filter: "show only matches"), so are mods it doesn't take and groups it leaves empty. A mod with parts
+ * that is `open` has its modules or variants under it.
  */
 export function buildRows(
   entries: Entry[],
   folded: Record<string, boolean>,
   matches: ((name: string) => boolean) | null,
+  open: Record<string, boolean> = {},
 ): Row[] {
   const out: Row[] = [];
   let group: Row | null = null;
@@ -52,7 +59,12 @@ export function buildRows(
     const shown = !matches || matches(entry.name);
     if (!shown) return;
     if (group) group.groupSize++;
-    if (!(group && groupFolded)) out.push({ entry, key: keyOf(entry), index, depth: group ? 1 : 0, groupSize: 0 });
+    if (group && groupFolded) return;
+    const depth = group ? 1 : 0;
+    out.push({ entry, key: keyOf(entry), index, depth, groupSize: 0 });
+    if (entry.parts && open[entry.name])
+      for (const part of entry.parts.list)
+        out.push({ entry, key: partKey(entry.name, part.folder), index, depth: depth + 1, groupSize: 0, part });
   });
   return matches ? out.filter((r) => !(r.entry.isSeparator && r.groupSize === 0)) : out;
 }

@@ -53,6 +53,46 @@ export interface Entry {
   version: string | null;
   /** The mod's folder is gone. */
   missing: boolean;
+  /** A mod's modules or variants, and which this profile uses. */
+  parts: PartsView | null;
+}
+
+/** One module or variant of a mod (core: mod_info::Part): its folder in the mod is also its name. */
+export interface Part {
+  folder: string;
+  description?: string;
+  /** A module that is always on. */
+  required?: boolean;
+}
+
+/** Which parts are used (core: load_order::Choice): the modules that are on, or the one variant. */
+export type Choice = { modules: string[] } | { variant: string };
+
+/** A mod's parts and which are used (core: commands::PartsView). Modules are switched one by one; variants replace
+ *  each other. */
+export interface PartsView {
+  kind: 'modules' | 'variants';
+  list: Part[];
+  choice: Choice;
+}
+
+/** An archive unpacked and waiting for the install dialog (core: commands::PendingView). */
+export interface PendingInstall {
+  id: number;
+  title: string;
+  version: string | null;
+  author: string | null;
+  description: string | null;
+  /** The archive's full path. */
+  archive: string;
+  parts: PartsView;
+}
+
+/** What an install did (core: commands::InstallReport). */
+export interface InstallReport {
+  view: GameView;
+  installed: number;
+  pending: PendingInstall[];
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */

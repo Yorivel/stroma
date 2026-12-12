@@ -656,6 +656,19 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   two steps (`install.rs`): stage (unpack into `Mods\.installing\<n>`, find the root, prepare) and finish (Mod.toml,
   move in). Tested 2026-12-12 on a hidden desktop with the 137 archives in the user's downloads: none left a wrapper
   folder or manifest.
+- Mods with parts (`dmm_pack.json` modules; variants: top folders holding the same game paths) wait for the install
+  dialog (`InstallDialog.svelte`), VS Code's custom dialog (`base/browser/ui/dialog/dialog.css` with Modern UI's rules,
+  read from VS Code 1.146's workbench CSS): the block over the window at 50% black, the box in the dialog's frosted
+  glass (editorWidget.background), 8 px corners, shadow-xl, 4 px padding, min 440 px; close at 8 px from the top right;
+  the message row 16 px 8 px 0, the icon's place holding the mod's picture (128 x 72), the message 13 px semibold
+  (fontSize.heading3) 2 px above and 12 px below, the detail in descriptionForeground on 20 px lines; buttons at the
+  bottom right, 16 px above, 4 px apart, 67 px kept free on the left; Escape cancels, Tab stays inside, Left / Right
+  move between buttons, the first one focused. Its content is Stroma's own (the approved preview): parts as rows,
+  checkboxes or radios (VS Code's checkbox, round), a count line. Several archives: plain ones install at once, the
+  rest ask one after another. In the mod list a mod with parts is a collapsible tree item (closed at first, a single
+  click folds, Left / Right as for folders) with its parts as rows under it; its ⚙ is a tree item action, shown on
+  hover, selection or focus. The choice is the profile's (`Load order.toml`: `modules = [...]` / `variant = "..."`).
+  Tested 2026-12-12 on a hidden desktop with True Double-Jump 1.0.9c, DamiElf Body 2.5.1 and Smaller Crosshair.
 
 ## Progress
 

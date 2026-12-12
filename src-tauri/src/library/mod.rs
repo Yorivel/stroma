@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
-use load_order::{LoadOrder, SyncReport};
+use load_order::{Choice, LoadOrder, SyncReport};
 use mod_info::ModInfo;
 
 /// The profile a new game setup starts with.
@@ -212,6 +212,24 @@ impl GameSetup {
         order.save(&self.existing_dir(profile)?)
     }
 
+    /// Sets which parts of the mod `name` (`Mod.toml`'s) are used: in `profile`, or in every profile (installing). The
+    /// choice is checked against the mod's parts first (required modules stay on).
+    pub fn choose_parts(&self, name: &FolderName, profile: Option<&FolderName>, choice: Choice) -> Result<()> {
+        let parts =
+            self.mod_info(name).parts().ok_or_else(|| Error::refused("Mod", name.as_str(), "it has no parts"))?;
+        let choice = parts.check(choice)?;
+        let profiles = match profile {
+            Some(p) => vec![p.clone()],
+            None => self.profile_names()?,
+        };
+        for p in &profiles {
+            let (mut order, _) = self.load_order(p)?;
+            order.set_choice(name.as_str(), choice.clone())?;
+            self.save_load_order(p, &order)?;
+        }
+        Ok(())
+    }
+
     /// A profile's folder, which must be there (a profile deleted outside Stroma isn't made again by saving).
     fn existing_dir(&self, profile: &FolderName) -> Result<PathBuf> {
         let dir = self.profile_dir(profile);
@@ -285,7 +303,7 @@ mod tests {
 
         let (again, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty());
-        assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true });
+        assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None });
     }
 
     #[test]

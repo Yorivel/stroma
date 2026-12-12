@@ -19,6 +19,11 @@
    * the top of its group. Escape cancels.
    *
    * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them.
+   *
+   * A mod with parts (#5: a DMM pack's modules, or variants) is a collapsible item, closed at first, as a folder is:
+   * its modules (checkboxes, a required one locked on) or variants (radios) are rows under it, chosen per profile
+   * through `onparts`; the row shows how many modules are on or which variant is used, and on hover a ⚙ that opens
+   * the install dialog again (`onconfigure`). Part rows can't be dragged or selected.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
@@ -29,17 +34,24 @@
   import { navigate } from '$lib/keys';
   import { trackPointer } from '$lib/pointer';
   import { buildRows, dropTarget, groupOf, keyOf, movesAnything, type DropTarget, type Row } from '$lib/tree';
-  import type { Entry } from '$lib/types';
+  import type { Choice, Entry, Part } from '$lib/types';
+  import { hover } from '$lib/hover';
 
   let {
     entries,
     ontoggle,
     onmove,
+    onparts,
+    onconfigure,
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
     /** Move the entry at `from` so it lands at `to` (positions in `entries`; `to` may be its length). */
     onmove: (from: number, to: number) => void;
+    /** A mod's parts chosen anew in this profile. */
+    onparts: (name: string, choice: Choice) => void;
+    /** The ⚙ of a mod with parts: the install dialog again. */
+    onconfigure: (entry: Entry) => void;
   } = $props();
 
   /** A row's height (list.css), for paging. */
@@ -54,6 +66,8 @@
   const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
 
   let collapsed = $state<Record<string, boolean>>({});
+  /** Mods with parts that are open (closed at first). */
+  let openParts = $state<Record<string, boolean>>({});
   let focused = $state<string | null>(null);
   let selection = $state<Set<string>>(new Set());
   let anchor: string | null = null;
@@ -122,7 +136,9 @@
   }
 
   // --- Rows
-  const rows = $derived(buildRows(entries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null));
+  const rows = $derived(
+    buildRows(entries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null, openParts),
+  );
 
   // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
   // show again with it, as in VS Code's trees). The focus must be a shown row (the screen reader's active row): a
@@ -132,8 +148,11 @@
     const keys = new Set(entries.map(keyOf));
     untrack(() => {
       if (focused && !shown.has(focused)) {
-        const group = keys.has(focused) && focused.startsWith('m:') ? groupOf(entries, focused.slice(2)) : null;
-        focused = group && shown.has('s:' + group) ? 's:' + group : null;
+        // (a hidden part passes the focus to its mod, a hidden mod to its separator)
+        const mod = focused.startsWith('p:') ? rows.find((r) => r.part && r.key === focused)?.entry.name : undefined;
+        const name = mod ?? (keys.has(focused) && focused.startsWith('m:') ? focused.slice(2) : null);
+        const group = name ? groupOf(entries, name) : null;
+        focused = name && shown.has('m:' + name) ? 'm:' + name : group && shown.has('s:' + group) ? 's:' + group : null;
       }
       if (anchor && !keys.has(anchor)) anchor = null;
       if ([...selection].some((k) => !keys.has(k))) selection = new Set([...selection].filter((k) => keys.has(k)));
@@ -161,13 +180,49 @@
   }
 
   function fold(entry: Entry, open?: boolean) {
-    collapsed[entry.name] = open === undefined ? !collapsed[entry.name] : !open;
+    if (!entry.isSeparator) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
+    else collapsed[entry.name] = open === undefined ? !collapsed[entry.name] : !open;
+  }
+
+  /** Whether a row can fold (a separator, a mod with parts) and is folded. */
+  const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.entry.parts);
+  const folded = (row: Row) => (row.entry.isSeparator ? !!collapsed[row.entry.name] : !openParts[row.entry.name]);
+
+  /** Whether a part is used in this profile. */
+  function isChosen(entry: Entry, part: Part): boolean {
+    const c = entry.parts?.choice;
+    return !!c && ('modules' in c ? c.modules.includes(part.folder) : c.variant === part.folder);
+  }
+
+  /** Ticks a module on or off, or uses a variant (a required module stays on). */
+  function choosePart(entry: Entry, part: Part) {
+    const parts = entry.parts;
+    if (!parts || part.required) return;
+    if (parts.kind === 'variants') {
+      if (!isChosen(entry, part)) onparts(entry.name, { variant: part.folder });
+      return;
+    }
+    const on = 'modules' in parts.choice ? parts.choice.modules : [];
+    onparts(entry.name, {
+      modules: on.includes(part.folder) ? on.filter((f) => f !== part.folder) : [...on, part.folder],
+    });
+  }
+
+  /** What a mod with parts shows after its name: "3/6" modules on, or the variant used. */
+  function partsLabel(entry: Entry): string {
+    const c = entry.parts?.choice;
+    if (!c || !entry.parts) return '';
+    return 'modules' in c ? `${c.modules.length}/${entry.parts.list.length}` : c.variant;
   }
 
   /** Mouse selection (listWidget.ts MouseController): click, Ctrl+click, Shift+click. */
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
     tree?.focus();
+    if (row.part) {
+      focused = row.key;
+      return;
+    }
     if (e.shiftKey && anchor) {
       setFocus(row.key, false, true);
     } else if (e.ctrlKey) {
@@ -179,8 +234,9 @@
       anchor = row.key;
     } else {
       setFocus(row.key, true);
-      // (a separator folds with a single click, as folders do with workbench.tree.expandMode "singleClick")
-      if (row.entry.isSeparator) fold(row.entry);
+      // (a separator or a mod with parts folds with a single click, as folders do with workbench.tree.expandMode
+      // "singleClick")
+      if (foldable(row)) fold(row.entry);
     }
   }
 
@@ -228,14 +284,14 @@
       for (const r of rows) if (r.entry.isSeparator) fold(r.entry, false);
       if (row && row.depth > 0) setFocus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key, false);
     } else if (e.key === 'ArrowLeft' && row) {
-      if (row.entry.isSeparator && !collapsed[row.entry.name]) fold(row.entry, false);
+      if (foldable(row) && !folded(row)) fold(row.entry, false);
       else if (row.depth > 0) {
-        const parent = rows.slice(0, at).findLast((r) => r.entry.isSeparator);
+        const parent = rows.slice(0, at).findLast((r) => r.depth < row.depth);
         if (parent) setFocus(parent.key, false);
       }
     } else if (e.key === 'ArrowRight' && row) {
-      if (row.entry.isSeparator && collapsed[row.entry.name]) fold(row.entry, true);
-      else if (row.entry.isSeparator && rows[at + 1]?.depth === 1) setFocus(rows[at + 1].key, false);
+      if (foldable(row) && folded(row)) fold(row.entry, true);
+      else if (foldable(row) && rows[at + 1]?.depth === row.depth + 1) setFocus(rows[at + 1].key, false);
     } else if (e.key === 'Enter' && e.ctrlKey && e.shiftKey && row) {
       const next = new Set(selection);
       if (next.has(row.key)) next.delete(row.key);
@@ -243,7 +299,8 @@
       selection = next;
     } else if (e.key === 'Enter' && row) setFocus(row.key, true);
     else if (e.key === ' ' && row) {
-      if (row.entry.isSeparator) fold(row.entry);
+      if (row.part) choosePart(row.entry, row.part);
+      else if (row.entry.isSeparator) fold(row.entry);
       else toggleEntry(row.entry);
     } else if (e.key === 'a' && e.ctrlKey) {
       selection = new Set(rows.map((r) => r.key));
@@ -275,7 +332,7 @@
   let justDragged = false;
 
   function pointerDown(e: PointerEvent, row: Row) {
-    if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.checkbox'))) return;
+    if (row.part || e.button !== 0 || (e.target instanceof Element && e.target.closest('.checkbox, .actions'))) return;
     drag = {
       from: row.index,
       label: row.entry.name,
@@ -389,24 +446,26 @@
         {#each rows as row, i (row.key)}
           {@const entry = row.entry}
           {@const edge = dropEdge(row, i)}
-          {@const found = entry.isSeparator ? undefined : hits.get(entry.name)}
+          {@const part = row.part}
+          {@const found = entry.isSeparator || part ? undefined : hits.get(entry.name)}
           <div
             id="row-{row.key}"
             class="monaco-list-row"
             class:selected={selection.has(row.key)}
             class:focused={focused === row.key}
-            class:off={!entry.isSeparator && !entry.enabled}
+            class:off={part ? !isChosen(entry, part) : !entry.isSeparator && !entry.enabled}
+            class:part={!!part}
             class:drop-target={drag?.into === entry.name && entry.isSeparator}
             class:drop-target-before={edge === 'before'}
             class:drop-target-after={edge === 'after'}
             role="treeitem"
             tabindex="-1"
-            aria-selected={selection.has(row.key)}
-            aria-expanded={entry.isSeparator ? !collapsed[entry.name] : undefined}
+            aria-selected={part ? undefined : selection.has(row.key)}
+            aria-expanded={foldable(row) ? !folded(row) : undefined}
             aria-level={row.depth + 1}
             data-key={row.key}
-            data-index={row.index}
-            data-name={entry.name}
+            data-index={part ? undefined : row.index}
+            data-name={part ? undefined : entry.name}
             data-separator={entry.isSeparator}
             onpointerdown={(e) => pointerDown(e, row)}
             onclick={(e) => rowClick(e, row)}
@@ -415,12 +474,32 @@
             <span
               style:padding-left="{INDENT + row.depth * INDENT}px"
               class="twistie"
-              class:collapsible={entry.isSeparator}
-              class:collapsed={entry.isSeparator && collapsed[entry.name]}
+              class:collapsible={foldable(row)}
+              class:collapsed={foldable(row) && folded(row)}
             >
-              {#if entry.isSeparator}<span class="codicon codicon-chevron-down"></span>{/if}
+              {#if foldable(row)}<span class="codicon codicon-chevron-down"></span>{/if}
             </span>
-            {#if !entry.isSeparator}
+            {#if part}
+              {@const chosen = isChosen(entry, part)}
+              {@const radio = entry.parts?.kind === 'variants'}
+              <button
+                class="checkbox monaco-checkbox"
+                class:radio
+                class:checked={chosen}
+                class:locked={part.required}
+                tabindex="-1"
+                role={radio ? 'radio' : 'checkbox'}
+                aria-checked={chosen}
+                aria-disabled={part.required}
+                aria-label="{part.folder}{part.required ? ' (always on)' : ''}"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  choosePart(entry, part);
+                }}
+              >
+                {#if chosen && !radio}<span class="codicon codicon-check"></span>{/if}
+              </button>
+            {:else if !entry.isSeparator}
               <button
                 class="checkbox monaco-checkbox"
                 tabindex="-1"
@@ -436,7 +515,9 @@
               </button>
             {/if}
             <span class="name">
-              {#if found}
+              {#if part}
+                {part.folder}
+              {:else if found}
                 {@const isCurrent = hitNames[current] === entry.name}
                 {#each pieces(entry.name, found) as piece}
                   {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
@@ -446,12 +527,30 @@
               {/if}
             </span>
             {#if entry.isSeparator}<span class="label-description">{row.groupSize}</span>{/if}
-            {#if entry.version}<span class="label-description">{entry.version}</span>{/if}
+            {#if entry.version && !part}<span class="label-description">{entry.version}</span>{/if}
+            {#if entry.parts && !part}<span class="label-description">{partsLabel(entry)}</span>{/if}
+            {#if part?.required}<span class="label-description">always on</span>{/if}
             <span class="spacer"></span>
+            {#if entry.parts && !part}
+              <span class="actions">
+                <button
+                  class="icon-button"
+                  tabindex="-1"
+                  aria-label="Configure..."
+                  use:hover={{ text: 'Configure...' }}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    onconfigure(entry);
+                  }}
+                >
+                  <span class="codicon codicon-gear"></span>
+                </button>
+              </span>
+            {/if}
             {#if entry.missing}
               <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
             {/if}
-            {#if !entry.isSeparator}<span class="prio">{entry.priority}</span>{/if}
+            {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
           </div>
         {/each}
       </div>
@@ -668,6 +767,17 @@
   }
   .note.warn {
     color: var(--warning);
+  }
+  /* A mod with parts: its ⚙ shows on hover, or while the row is selected or focused (VS Code's tree item actions). */
+  .actions {
+    display: none;
+    margin-right: 4px;
+  }
+  .monaco-list-row:is(:hover, .selected, .focused) .actions {
+    display: flex;
+  }
+  .actions .icon-button {
+    color: inherit;
   }
   .prio {
     width: 28px;

@@ -7,6 +7,8 @@
 
 #![expect(clippy::needless_pass_by_value, reason = "Tauri hands commands their state and arguments by value")]
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
@@ -15,7 +17,8 @@ use crate::error::{Error, Result};
 use crate::files::{Document, FolderName};
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
-use crate::library::load_order::{Entry, LoadOrder, SyncReport};
+use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
+use crate::library::mod_info::{ModInfo, Part, Parts, PartsKind};
 use crate::nexus::{AccountView, Nexus};
 use crate::workspace::keybindings::{self, Keybinding};
 use crate::workspace::placement::{self, Notice};
@@ -438,6 +441,25 @@ pub struct EntryView {
     version: Option<String>,
     /// The mod's folder is gone.
     missing: bool,
+    /// A mod's modules or variants, and which of them this profile uses.
+    parts: Option<PartsView>,
+}
+
+/// A mod's parts for the mod list and the install dialog.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartsView {
+    kind: PartsKind,
+    list: Vec<Part>,
+    /// What is used (in this profile; installing, the starting choice).
+    choice: Choice,
+}
+
+impl PartsView {
+    fn of(parts: Parts, choice: Option<&Choice>) -> Self {
+        let choice = parts.resolve(choice);
+        Self { kind: parts.kind, list: parts.list, choice }
+    }
 }
 
 /// Everything the mod list shows for a game.
@@ -449,12 +471,8 @@ pub struct GameView {
     entries: Vec<EntryView>,
 }
 
-/// The mod list's lines for a load order; `version_of` says a mod's version (only asked for mods that are there).
-fn entry_views(
-    order: &LoadOrder,
-    report: &SyncReport,
-    version_of: impl Fn(&FolderName) -> Option<String>,
-) -> Vec<EntryView> {
+/// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there).
+fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderName) -> ModInfo) -> Vec<EntryView> {
     let mut priority = 0;
     order
         .entries
@@ -467,16 +485,19 @@ fn entry_views(
                 priority: None,
                 version: None,
                 missing: false,
+                parts: None,
             },
-            Entry::Mod { name, enabled } => {
+            Entry::Mod { name, enabled, choice } => {
                 priority += 1;
                 let missing = report.missing.iter().any(|m| m == name.as_str());
+                let info = if missing { ModInfo::default() } else { info_of(name) };
                 EntryView {
                     name: name.to_string(),
                     is_separator: false,
                     enabled: *enabled,
                     priority: Some(priority),
-                    version: if missing { None } else { version_of(name) },
+                    parts: info.parts().map(|p| PartsView::of(p, choice.as_ref())),
+                    version: info.version,
                     missing,
                 }
             }
@@ -488,7 +509,7 @@ fn entry_views(
 fn view(ws: &Workspace, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
     // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
     let (order, report) = game.load_order()?;
-    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name).version);
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name));
     let profiles = game
         .setup
         .profile_names()?
@@ -593,11 +614,56 @@ pub fn delete_profile(state: State, game: String, profile: String) -> Answer<Gam
     change_game(&state, &game, |g| g.delete_profile(&profile))
 }
 
-/// What an install did: the game's view afterwards, and how many mods were installed.
+/// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for the
+/// install dialog (mods with parts: which to use is asked first).
 #[derive(Debug, Serialize)]
-pub struct Installed {
+pub struct InstallReport {
     view: GameView,
     installed: usize,
+    pending: Vec<PendingView>,
+}
+
+/// An archive unpacked and waiting for the install dialog (`finish_install` / `cancel_install`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    id: u64,
+    title: String,
+    version: Option<String>,
+    author: Option<String>,
+    description: Option<String>,
+    /// The archive's full path.
+    archive: String,
+    parts: PartsView,
+}
+
+/// The archives waiting for the install dialog, by id; a dropped one removes its staging folder.
+#[derive(Default)]
+pub struct PendingInstalls {
+    staged: Mutex<HashMap<u64, crate::library::install::Staged>>,
+    next: AtomicU64,
+}
+
+impl PendingInstalls {
+    fn add(&self, staged: crate::library::install::Staged) -> PendingView {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let parts = staged.info.parts().expect("only mods with parts wait");
+        let view = PendingView {
+            id,
+            title: staged.title(),
+            version: staged.info.version.clone(),
+            author: staged.info.author.clone(),
+            description: staged.info.description.clone(),
+            archive: staged.archive().display().to_string(),
+            parts: PartsView::of(parts, None),
+        };
+        self.staged.lock().unwrap_or_else(PoisonError::into_inner).insert(id, staged);
+        view
+    }
+
+    fn take(&self, id: u64) -> Option<crate::library::install::Staged> {
+        self.staged.lock().unwrap_or_else(PoisonError::into_inner).remove(&id)
+    }
 }
 
 /// Installs mods (#5): archives dropped on the window (`files`), or, without `files`, those picked in Windows' file
@@ -610,7 +676,7 @@ pub async fn install_mods(
     window: tauri::WebviewWindow,
     game: String,
     files: Option<Vec<String>>,
-) -> Answer<Installed> {
+) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let archives: Vec<std::path::PathBuf> = match files {
@@ -632,35 +698,93 @@ pub async fn install_mods(
         None
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let mut installed = 0;
+        let (mut installed, mut pending) = (0, Vec::new());
+        let waiting = app.state::<PendingInstalls>();
         let view = change_game(&app.state::<AppState>(), &game, |g| {
             for archive in &archives {
-                if install_one(hwnd, g, archive, seven_zip.as_deref())? {
+                let staged = stage_one(g, archive, seven_zip.as_deref())?;
+                if staged.info.parts().is_some() {
+                    pending.push(waiting.add(staged));
+                } else if place(hwnd, g, staged, None)? {
                     installed += 1;
                 }
             }
             Ok(())
         })?;
-        Ok(Installed { view, installed })
+        Ok(InstallReport { view, installed, pending })
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Installs one archive into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer
-/// asks before replacing a file). Whether it was installed (false: Cancel).
-fn install_one(
-    hwnd: isize,
+/// Installs an archive that waited for the install dialog, with the parts chosen there (every profile starts with
+/// them). An installed mod of its name asks Replace or Keep Both, as `install_mods`.
+#[tauri::command]
+pub async fn finish_install(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    game: String,
+    id: u64,
+    choice: Choice,
+) -> Answer<InstallReport> {
+    use tauri::Manager;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let staged = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
+        let mut installed = 0;
+        let view = change_game(&app.state::<AppState>(), &game, |g| {
+            if place(hwnd, g, staged?, Some(choice))? {
+                installed = 1;
+            }
+            Ok(())
+        })?;
+        Ok(InstallReport { view, installed, pending: Vec::new() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Drops an archive that waited for the install dialog (Cancel): its unpacked files are removed.
+#[tauri::command]
+pub fn cancel_install(pending: tauri::State<PendingInstalls>, id: u64) {
+    drop(pending.take(id));
+}
+
+/// Sets which parts of a mod the active profile uses (the mod list's checkboxes and radios, the dialog's Save).
+#[tauri::command]
+pub fn choose_parts(state: State, game: String, name: String, choice: Choice) -> Answer<GameView> {
+    change_game(&state, &game, |g| {
+        let name = FolderName::new(&name)?;
+        g.setup.choose_parts(&name, Some(g.profile()), choice)?;
+        log::info!("{}, {}: parts of {name} chosen", g.name, g.profile());
+        Ok(())
+    })
+}
+
+/// Unpacks and prepares one archive for `game` (refused unless it is an archive Stroma installs).
+fn stage_one(
     game: &ManagedGame,
     archive: &std::path::Path,
     seven_zip: Option<&std::path::Path>,
-) -> Result<bool> {
+) -> Result<crate::library::install::Staged> {
     use crate::library::install;
     let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    let staged = game.setup.stage(archive, game.mod_format(), seven_zip)?;
+    game.setup.stage(archive, game.mod_format(), seven_zip)
+}
+
+/// Puts a staged mod into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer
+/// asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
+/// Cancel).
+fn place(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: crate::library::install::Staged,
+    choice: Option<Choice>,
+) -> Result<bool> {
+    let archive = staged.archive().to_owned();
     let mut name = staged.name()?;
     if game.setup.has_mod(&name) {
         let other = game.setup.free_mod_name(&name)?;
@@ -682,6 +806,9 @@ fn install_one(
         }
     }
     game.setup.finish(staged, &name)?;
+    if let Some(choice) = choice {
+        game.setup.choose_parts(&name, None, choice)?;
+    }
     log::info!("{}: installed {name} from {}", game.name, archive.display());
     Ok(true)
 }
@@ -879,14 +1006,15 @@ mod tests {
         let name = |n: &str| FolderName::new(n).unwrap();
         let order = LoadOrder {
             entries: vec![
-                Entry::Mod { name: name("A"), enabled: true },
+                Entry::Mod { name: name("A"), enabled: true, choice: None },
                 Entry::Separator { label: "S".into() },
-                Entry::Mod { name: name("Gone"), enabled: false },
-                Entry::Mod { name: name("B"), enabled: false },
+                Entry::Mod { name: name("Gone"), enabled: false, choice: None },
+                Entry::Mod { name: name("B"), enabled: false, choice: None },
             ],
         };
         let report = SyncReport { missing: vec!["Gone".into()], ..SyncReport::default() };
-        let views = entry_views(&order, &report, |n| Some(format!("{n} 1.0")));
+        let views =
+            entry_views(&order, &report, |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() });
         let summary: Vec<_> =
             views.iter().map(|v| (v.name.as_str(), v.priority, v.version.as_deref(), v.missing)).collect();
         assert_eq!(
