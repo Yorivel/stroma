@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-12
+
 ### Changed
 
 - The setup page opens at VS Code's size for a window with no folder (1200 x 800); once set up, Stroma opens at VS
