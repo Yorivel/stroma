@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-12
+
 ### Added
 
 - ASI mods for Crimson Desert install into the mod's `bin64` folder, where the game loads them (#5): an `.asi`,
