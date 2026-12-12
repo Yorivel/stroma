@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-12
+
 ### Fixed
 
 - Stroma's window no longer flickers at start-up while its contents are still being built: it stays hidden until the
