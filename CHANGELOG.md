@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-12
+
 ### Fixed
 
 - An update whose download fails or whose signature doesn't match no longer leaves the Update button and the gear's
