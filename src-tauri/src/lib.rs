@@ -120,8 +120,10 @@ pub fn run() {
 /// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates and Nexus Mods.
 fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
     // The window first: it shows at once, where it was left; the rest of start-up comes after.
+    // (the setup page: VS Code's size for a window with no folder; the workbench after it opens at the default size)
     let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
-    match desktop::open_main_window(app.handle(), window_file) {
+    let setting_up = app.state::<Option<setup::Pending>>().is_some();
+    match desktop::open_main_window(app.handle(), window_file, setting_up) {
         Ok(window) => desktop::make_app_like(&window),
         Err(e) => log::error!("no main window: {e}"),
     }

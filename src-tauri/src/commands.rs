@@ -705,8 +705,10 @@ pub fn set_up_here(app: tauri::AppHandle, pending: SetupState) -> Answer<()> {
 /// A suggested folder was picked: Stroma is copied there and started, and this one quits.
 #[tauri::command]
 pub fn set_up_in(app: tauri::AppHandle, pending: SetupState, folder: String) -> Answer<()> {
-    let Some(pending) = pending.as_ref() else { return Ok(()) };
-    answer(pending.set_up_in(&folder))?;
+    if pending.is_none() {
+        return Ok(());
+    }
+    answer(crate::setup::set_up_in(&folder))?;
     log::info!("set up in a suggested folder: the copy takes over");
     app.exit(0);
     Ok(())

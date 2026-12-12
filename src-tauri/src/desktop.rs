@@ -52,12 +52,22 @@ pub fn make_app_like<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window;
 }
 
+/// VS Code's size for a window with no folder open (`DEFAULT_EMPTY_WINDOW_SIZE`, platform/window/common/window.ts),
+/// in logical pixels: the first run's setup page, before there is a workspace.
+pub const EMPTY_WINDOW_SIZE: (f64, f64) = (1200.0, 800.0);
+
 /// Opens the main window (tauri.conf.json's "main", which Tauri leaves to us: `"create": false`) where it was left:
 /// `file` (Window.toml), checked against today's screens by [`fit_window`]; with none, or one no screen shows any
-/// more, at the configured size in the middle of the screen. It is built at that place and visible from the start,
-/// so it shows at once and never flashes at the default place first. Then it remembers its size and place whenever it
-/// loses focus or closes, as VS Code does (a crash or a power cut loses nothing).
-pub fn open_main_window<R: Runtime>(app: &AppHandle<R>, file: Option<PathBuf>) -> tauri::Result<WebviewWindow<R>> {
+/// more, in the middle of the screen at VS Code's default size: 1440 x 900 (tauri.conf.json's, VS Code's window with a
+/// folder open), or with `empty` (the first run's setup page: no workspace yet) [`EMPTY_WINDOW_SIZE`]. It is built at
+/// that place and visible from the start, so it shows at once and never flashes at the default place first. Then it
+/// remembers its size and place whenever it loses focus or closes, as VS Code does (a crash or a power cut loses
+/// nothing).
+pub fn open_main_window<R: Runtime>(
+    app: &AppHandle<R>,
+    file: Option<PathBuf>,
+    empty: bool,
+) -> tauri::Result<WebviewWindow<R>> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().unwrap_or_default();
     let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(true);
     let monitors = app.available_monitors().unwrap_or_default();
@@ -93,6 +103,9 @@ pub fn open_main_window<R: Runtime>(app: &AppHandle<R>, file: Option<PathBuf>) -
     } else {
         if saved.is_some() {
             log::info!("the window's saved place is on no screen now: opening at the default size");
+        }
+        if empty {
+            builder = builder.inner_size(EMPTY_WINDOW_SIZE.0, EMPTY_WINDOW_SIZE.1);
         }
         builder = builder.center();
     }
@@ -285,6 +298,30 @@ pub fn is_network_path(path: &Path) -> bool {
         },
         _ => false,
     }
+}
+
+/// The PC's local hard drives (`D:\\`...), in letter order: no network, removable or optical drives.
+pub fn fixed_drives() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+        /// `GetDriveTypeW`'s answer for a local hard drive (`DRIVE_FIXED`).
+        const DRIVE_FIXED: u32 = 3;
+        // SAFETY: GetLogicalDrives takes nothing and answers a bit per drive letter.
+        let present = unsafe { GetLogicalDrives() };
+        (b'A'..=b'Z')
+            .filter(|letter| present & (1 << (letter - b'A')) != 0)
+            .map(|letter| format!("{}:\\", char::from(letter)))
+            .filter(|root| {
+                let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+                // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; the call only reads it.
+                unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) == DRIVE_FIXED }
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 #[cfg(windows)]

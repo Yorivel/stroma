@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The setup page opens at VS Code's size for a window with no folder (1200 x 800); once set up, Stroma opens at VS
+  Code's default size (1440 x 900).
+- The setup page never suggests a folder on Windows' drive: after the Steam libraries come Games\Stroma folders on the
+  PC's other local drives.
+
 ## [0.1.2] - 2026-12-12
 
 ### Added
