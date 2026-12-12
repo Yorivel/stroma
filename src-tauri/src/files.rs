@@ -184,6 +184,18 @@ pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete).
+pub fn recycle(path: &Path) -> Result<()> {
+    #[cfg(test)] // (the tests' folders don't go into the user's Recycle Bin)
+    return fs::remove_dir_all(path).map_err(io("delete", path));
+    #[cfg(not(test))]
+    trash::delete(path).map_err(|e| Error::Io {
+        action: "move to the Recycle Bin",
+        path: path.to_owned(),
+        source: std::io::Error::other(e.to_string()),
+    })
+}
+
 // --- Names
 
 /// Characters Windows refuses in a file or folder name.

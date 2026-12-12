@@ -41,6 +41,8 @@ url = "2"
 tokio = { version = "1", features = ["net", "io-util", "time", "macros", "sync"] }
 # (Settings.toml edited outside Stroma is read again at once)
 notify-debouncer-mini = "0.8"
+# (a deleted profile goes to the Recycle Bin, whole: files::recycle)
+trash = "5"
 
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]

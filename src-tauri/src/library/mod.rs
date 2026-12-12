@@ -139,18 +139,17 @@ impl GameSetup {
         Ok(name)
     }
 
-    /// Copies a profile (its load order and anything else in its folder) under a new name. A copy that fails half
-    /// way is removed again.
+    /// Copies a profile (its load order and anything else in its folder) under a new name. The copy is made in
+    /// `Generated\Copying` and renamed into place once whole, so a copy cut short (a failure, a crash) never shows as
+    /// a profile; what is left there is cleared by the next copy.
     pub fn copy_profile(&self, from: &str, to: &str) -> Result<FolderName> {
         let from = self.existing_profile(from)?;
         let to = self.free_profile(to, None)?;
-        let dst = self.profile_dir(&to);
-        if let Err(e) = files::copy_dir(&self.profile_dir(&from), &dst) {
-            if let Err(cleanup) = fs::remove_dir_all(&dst) {
-                log::warn!("profile copy {to}: the half-made copy stays: {cleanup}");
-            }
-            return Err(e);
-        }
+        let partial = self.generated_dir().join("Copying");
+        files::missing_ok(fs::remove_dir_all(&partial)).map_err(io("clear", &partial))?;
+        let part = partial.join(&to);
+        files::copy_dir(&self.profile_dir(&from), &part)?;
+        fs::rename(&part, self.profile_dir(&to)).map_err(io("move", &part))?;
         log::info!("profile copied: {from} -> {to}");
         Ok(to)
     }
@@ -161,21 +160,21 @@ impl GameSetup {
         let new = self.free_profile(new, Some(&old))?;
         if new != old {
             let src = self.profile_dir(&old);
-            fs::rename(&src, self.profile_dir(&new)).map_err(io("renaming", src))?;
+            fs::rename(&src, self.profile_dir(&new)).map_err(io("rename", src))?;
             log::info!("profile renamed: {old} -> {new}");
         }
         Ok(new)
     }
 
-    /// Deletes a profile. The last one can't be deleted: a game always has one.
+    /// Deletes a profile: its folder goes to the Recycle Bin, whole (so it can be restored, and a failure half way
+    /// can't leave half a profile). The last one can't be deleted: a game always has one.
     pub fn delete_profile(&self, name: &str) -> Result<()> {
         let name = self.existing_profile(name)?;
         if self.profile_names()?.len() <= 1 {
             return Err(Error::refused("profile", name, "it is the only one, and a game always has a profile"));
         }
-        let dir = self.profile_dir(&name);
-        fs::remove_dir_all(&dir).map_err(io("deleting", dir))?;
-        log::info!("profile deleted: {name}");
+        files::recycle(&self.profile_dir(&name))?;
+        log::info!("profile deleted (to the Recycle Bin): {name}");
         Ok(())
     }
 

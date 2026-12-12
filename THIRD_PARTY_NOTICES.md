@@ -6,6 +6,7 @@ Stroma's own code is not licensed for reuse. It includes or depends on the follo
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), code under MIT. https://github.com/microsoft/vscode-codicons
 - **Tauri** (MIT / Apache-2.0), **Svelte** and **SvelteKit** (MIT), **Vite** (MIT): build and runtime frameworks.
 - **notify** (CC0-1.0) and **notify-debouncer-mini** (MIT / Apache-2.0): watching Settings.toml for hand edits.
+- **trash** (MIT): moving a deleted profile to the Recycle Bin.
 
 The interface is rebuilt from Visual Studio Code 1.146 (Code - OSS, MIT licence, © Microsoft Corporation): the
 Dark+ theme's colours and the CSS rules, sizes and behaviour of its workbench and Modern UI, each credited where it
