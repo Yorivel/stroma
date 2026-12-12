@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-12
+
 ### Added
 
 - The side bar can move to the right of the editor, as in VS Code (#32): Customize Layout's Primary Side Bar Position,
