@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-12
+
 ### Added
 
 - The Accounts item above the Manage gear (#32), as VS Code's: "Sign in with Nexus Mods", then the account's picture
