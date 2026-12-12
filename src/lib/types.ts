@@ -137,6 +137,8 @@ export interface Notice {
 export interface SetupView {
   folder: string;
   notices: Notice[];
+  /** Better folders (only with notices): picking one sets Stroma up there. */
+  suggestions: { folder: string; detail: string }[];
 }
 
 // --- The interface's own

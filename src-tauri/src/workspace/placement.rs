@@ -274,7 +274,7 @@ fn is_in_steam_game(path: &Path) -> bool {
 }
 
 /// `D:\` for a path on drive D (or the path's first part for other kinds of paths).
-fn drive_of(path: &Path) -> String {
+pub fn drive_of(path: &Path) -> String {
     match path.components().next() {
         Some(Component::Prefix(p)) => format!("{}\\", p.as_os_str().to_string_lossy()),
         _ => String::new(),

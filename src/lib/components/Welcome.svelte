@@ -52,7 +52,7 @@
       {#if recent.length}
         <ul>
           {#each recent as r (r.name)}
-            <li>
+            <li class="link-row">
               <button class="button-link" onclick={r.open}>{r.name}</button><span class="path">{r.detail}</span>
             </li>
           {/each}
@@ -109,19 +109,5 @@
   }
   .index-list.recently-opened {
     margin-bottom: 8px; /* (spacing.size80) */
-  }
-  /* A Recent row: the name, then its details taking what is left (gettingStarted.css:240-255). */
-  .recently-opened li {
-    display: flex;
-  }
-  .recently-opened .button-link {
-    flex-shrink: 0;
-  }
-  .path {
-    flex: 1;
-    min-width: 0;
-    padding-left: 1em;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 </style>

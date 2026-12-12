@@ -99,6 +99,7 @@ pub fn run() {
             commands::setup_view,
             commands::set_up_here,
             commands::set_up_elsewhere,
+            commands::set_up_in,
         ])
         .setup(|app| {
             start(app, workspace);

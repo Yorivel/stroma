@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- When the folder is a bad place, the setup page suggests better ones, one click each: next to a Steam library with
+  games (most games first, so mods sit on the games' drive) and a Games\Stroma folder of its own. Picking one makes
+  the folder, copies Stroma there and starts it.
+
 ## [0.1.1] - 2026-12-12
 
 ### Changed

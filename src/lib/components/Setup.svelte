@@ -3,8 +3,9 @@
    * The first run's setup page (setup.rs, issue #27), on the Welcome page's layout: the folder Stroma.exe is in, what
    * the placement check finds wrong with it, and the two ways on: Set Up Here (the folders are made, Stroma starts
    * again in them) or Choose Another Folder... (Windows' folder picker; Stroma copies itself there and the copy takes
-   * over). The primary button is Set Up Here, or Choose Another Folder... when the folder is a bad place. Nothing is
-   * written before a button is pressed.
+   * over). The primary button is Set Up Here, or Choose Another Folder... when the folder is a bad place; then the
+   * page also suggests better folders (next to a Steam library, a Games\Stroma of its own), one click each: the
+   * folder is made and Stroma copied there. Nothing is written before a button or a suggestion is pressed.
    */
   import { invoke } from '@tauri-apps/api/core';
   import type { SetupView } from '$lib/types';
@@ -18,11 +19,11 @@
   let error = $state('');
   const warned = $derived(view.notices.length > 0);
 
-  async function run(command: 'set_up_here' | 'set_up_elsewhere') {
+  async function run(command: 'set_up_here' | 'set_up_elsewhere' | 'set_up_in', args?: { folder: string }) {
     busy = true;
     error = '';
     try {
-      await invoke(command);
+      await invoke(command, args);
     } catch (e) {
       error = String(e);
     } finally {
@@ -66,6 +67,20 @@
         <p class="notice error"><span class="codicon codicon-error"></span><span>{error}</span></p>
       {/if}
     </div>
+    {#if view.suggestions.length}
+      <div class="index-list">
+        <h2>Suggested folders</h2>
+        <ul>
+          {#each view.suggestions as s (s.folder)}
+            <li class="link-row">
+              <button class="button-link" disabled={busy} onclick={() => run('set_up_in', { folder: s.folder })}
+                ><span class="icon-widget codicon codicon-folder"></span>{s.folder}</button
+              ><span class="path description-small">{s.detail}</span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   {/snippet}
   {#snippet right()}
     <div class="index-list">

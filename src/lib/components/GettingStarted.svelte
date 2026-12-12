@@ -127,6 +127,21 @@
     color: var(--fg-link);
     line-height: 24px;
   }
+  /* A link and its details taking what is left, as a Recent row (gettingStarted.css:240-255). */
+  .categories-column :global(.link-row) {
+    display: flex;
+    align-items: baseline; /* (the details on the link's line, also beside an icon) */
+  }
+  .categories-column :global(.link-row .button-link) {
+    flex-shrink: 0;
+  }
+  .categories-column :global(.link-row .path) {
+    flex: 1;
+    min-width: 0;
+    padding-left: 1em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .categories-column :global(.icon-widget) {
     font-size: 20px;
     padding-right: 8px;

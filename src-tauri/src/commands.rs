@@ -702,6 +702,16 @@ pub fn set_up_here(app: tauri::AppHandle, pending: SetupState) -> Answer<()> {
     app.restart()
 }
 
+/// A suggested folder was picked: Stroma is copied there and started, and this one quits.
+#[tauri::command]
+pub fn set_up_in(app: tauri::AppHandle, pending: SetupState, folder: String) -> Answer<()> {
+    let Some(pending) = pending.as_ref() else { return Ok(()) };
+    answer(pending.set_up_in(&folder))?;
+    log::info!("set up in a suggested folder: the copy takes over");
+    app.exit(0);
+    Ok(())
+}
+
 /// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma
 /// started there while this one quits. Answers what happened (`cancelled` leaves the page as it is).
 #[tauri::command]

@@ -1,7 +1,8 @@
 //! The first run: Stroma.exe is its own installer (issue #27). Started in a folder that has no workspace yet, it writes
 //! nothing there and opens on its setup page (`Setup.svelte`): set up here, or choose another folder (Stroma copies
 //! itself there and starts from the copy). The placement check's findings are on the page, so a bad spot (Downloads,
-//! Documents, a synced folder...) is caught before a workspace exists there. Setting up restarts Stroma into the new
+//! Documents, a synced folder...) is caught before a workspace exists there; with them come suggested folders (next to
+//! a Steam library, or a `Games\Stroma` of its own), each one click away. Setting up restarts Stroma into the new
 //! workspace.
 //!
 //! Before that: without the WebView2 runtime the window can't open, so Stroma says so and offers Microsoft's download.
@@ -12,6 +13,7 @@ use serde::Serialize;
 
 use crate::desktop::{self, DialogKind};
 use crate::error::{io, Result};
+use crate::games::steam;
 use crate::workspace::placement::{self, Notice};
 use crate::workspace::{Workspace, OVERRIDE_VAR};
 
@@ -64,7 +66,21 @@ pub struct SetupView {
     pub folder: String,
     /// What the placement check found there.
     pub notices: Vec<Notice>,
+    /// Better folders, when there are notices.
+    pub suggestions: Vec<Suggestion>,
 }
+
+/// A better folder to set up in, offered when this one is a bad place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Suggestion {
+    /// The folder (made when picked).
+    pub folder: String,
+    /// Why it's a good place.
+    pub detail: String,
+}
+
+/// The most folders the page suggests.
+const MAX_SUGGESTIONS: usize = 3;
 
 /// What "Choose Another Folder..." did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -92,7 +108,41 @@ pub fn pending(ws: &Workspace) -> Option<Pending> {
 impl Pending {
     /// The page's content: the folder and what the placement check finds there.
     pub fn view(&self) -> SetupView {
-        SetupView { folder: self.root.display().to_string(), notices: placement::notices(&self.root, &[]) }
+        let notices = placement::notices(&self.root, &[]);
+        let suggestions = if notices.is_empty() { Vec::new() } else { self.suggestions() };
+        SetupView { folder: self.root.display().to_string(), notices, suggestions }
+    }
+
+    /// The suggested folders on this PC: Steam's libraries that have games, then this folder's drive and Windows'.
+    fn suggestions(&self) -> Vec<Suggestion> {
+        let libraries: Vec<(PathBuf, usize)> = steam::steam_folder()
+            .map_or_default(|s| steam::library_folders(&s))
+            .into_iter()
+            .map(|l| {
+                let games = steam::apps_in(&l).len();
+                (l, games)
+            })
+            .collect();
+        let windows = std::env::var("SystemDrive").map_or_default(|d| format!("{d}\\"));
+        let drives = [placement::drive_of(&self.root), windows];
+        suggest(&libraries, &drives, |dir| {
+            placement::notices(dir, &[]).is_empty()
+                && std::fs::read_dir(dir).map_or(true, |mut entries| entries.next().is_none())
+        })
+    }
+
+    /// A suggested folder was picked: made, and Stroma copied there. Only a folder the page suggests is accepted.
+    pub fn set_up_in(&self, folder: &str) -> Result<()> {
+        let Some(chosen) = self.suggestions().into_iter().find(|s| s.folder == folder) else {
+            return Err(crate::error::Error::Refused {
+                what: "Folder",
+                name: folder.to_owned(),
+                reason: "it isn't one of the suggested folders",
+            });
+        };
+        let dir = PathBuf::from(chosen.folder);
+        std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
+        copy_to(&dir)
     }
 
     /// "Set Up Here": the workspace's folders (the caller restarts Stroma into them).
@@ -114,6 +164,35 @@ impl Pending {
     }
 }
 
+/// The folders to suggest, best first: `Stroma` in each Steam library with games (most games first: mods then sit on
+/// the games' drive), then `Games\Stroma` on each of `drives`; those `fits` accepts (no placement notice, empty or
+/// missing), each once, at most [`MAX_SUGGESTIONS`].
+fn suggest(libraries: &[(PathBuf, usize)], drives: &[String], fits: impl Fn(&Path) -> bool) -> Vec<Suggestion> {
+    let mut libraries: Vec<_> = libraries.iter().filter(|(_, games)| *games > 0).collect();
+    libraries.sort_by_key(|(_, games)| std::cmp::Reverse(*games));
+    let plural = |n: usize| if n == 1 { "game" } else { "games" };
+    let candidates = libraries
+        .into_iter()
+        .map(|(library, games)| {
+            let detail = format!("next to your Steam library, with {games} {}", plural(*games));
+            (library.join("Stroma"), detail)
+        })
+        .chain(drives.iter().filter(|d| !d.is_empty()).map(|drive| {
+            (
+                Path::new(drive).join("Games").join("Stroma"),
+                format!("a folder of its own on {}", drive.trim_end_matches('\\')),
+            )
+        }));
+    let mut out: Vec<Suggestion> = Vec::new();
+    for (dir, detail) in candidates {
+        let folder = dir.display().to_string();
+        if out.len() < MAX_SUGGESTIONS && !out.iter().any(|s| same_folder(Path::new(&s.folder), &dir)) && fits(&dir) {
+            out.push(Suggestion { folder, detail });
+        }
+    }
+    out
+}
+
 /// Whether two paths name the same folder (Windows: letter case doesn't matter).
 fn same_folder(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
@@ -132,6 +211,28 @@ fn copy_to(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_put_libraries_with_games_first_then_a_games_folder() {
+        let libraries = [
+            (PathBuf::from(r"C:\Program Files (x86)\Steam"), 2),
+            (PathBuf::from(r"D:\SteamLibrary"), 12),
+            (PathBuf::from(r"E:\Empty"), 0),
+        ];
+        let drives = [r"C:\".to_owned(), r"c:\".to_owned()];
+        // (Program Files is a bad place: the check refuses it)
+        let found = suggest(&libraries, &drives, |dir| !dir.starts_with(r"C:\Program Files (x86)"));
+        let folders: Vec<_> = found.iter().map(|s| s.folder.as_str()).collect();
+        assert_eq!(folders, [r"D:\SteamLibrary\Stroma", r"C:\Games\Stroma"]);
+        assert_eq!(found[0].detail, "next to your Steam library, with 12 games");
+        assert_eq!(found[1].detail, "a folder of its own on C:");
+    }
+
+    #[test]
+    fn suggestions_stop_at_three() {
+        let libraries: Vec<_> = (0..5).map(|i| (PathBuf::from(format!(r"D:\Lib{i}")), 1)).collect();
+        assert_eq!(suggest(&libraries, &[], |_| true).len(), MAX_SUGGESTIONS);
+    }
 
     #[test]
     fn folders_compare_as_windows_does() {
