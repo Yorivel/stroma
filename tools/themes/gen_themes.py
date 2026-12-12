@@ -119,6 +119,9 @@ TOKENS = {
     '--tabs-border': 'editorGroupHeader.tabsBorder',
     '--tab-fg': 'tab.inactiveForeground',
     '--pane-tab-fg': 'panelTitle.inactiveForeground',
+    '--pane-tab-active-fg': 'panelTitle.activeForeground',
+    '--pane-tab-active-border': 'panelTitle.activeBorder',
+    '--panel-section-border': 'panelSection.border',
     '--pane-tabs-border': 'modernPanel.border',
     '--panel-bg': 'panel.background',
     '--tab-active-fg': 'modernEditorTab.activeForeground',  # (Modern UI draws the active tab with it: Dark+ #cccccc)

@@ -22,6 +22,7 @@
   import { NotificationsModel } from '$lib/notifications.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
+  import ModPage from '$lib/components/ModPage.svelte';
   import Panel from '$lib/components/Panel.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
@@ -370,19 +371,21 @@
   });
 
   const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
+  /** The download whose page the Secondary Side Bar shows: the selected one. */
+  const openDownload = $derived(downloads?.downloads.find((d) => d.key === selectedDownload) ?? null);
+  /** The page's Manage menu, while open (under its gear). */
+  let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  function openOnNexus(d: Download) {
+    if (d.modId !== null && downloads?.nexusDomain)
+      void call('open_link', { url: `https://www.nexusmods.com/${downloads.nexusDomain}/mods/${d.modId}` });
+  }
   /** A download's Manage menu: install it (again), and its Nexus page. */
   function downloadMenu(d: Download): MenuEntry[] {
     const page = d.modId !== null && downloads?.nexusDomain;
     return [
       { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
       'separator',
-      {
-        label: 'Open on Nexus Mods',
-        disabled: !page,
-        run: () => {
-          if (page) void call('open_link', { url: `https://www.nexusmods.com/${page}/mods/${d.modId}` });
-        },
-      },
+      { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
     ];
   }
   async function chooseDownloadsFolder() {
@@ -1603,6 +1606,7 @@
           menuEntry(command('install-mod'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.name })}
+        onopendownload={() => (secondaryVisible = true)}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
         width={sidebarWidth - (sidebarRight || !activityBarVisible ? GUTTER : 0)}
@@ -1745,11 +1749,45 @@
       <div class="secondary-place" style:width="{secondaryWidth - GUTTER}px">
         <Panel
           name="Secondary Side Bar"
-          views={[]}
-          active=""
+          views={openDownload ? [{ id: 'download', label: 'Download' }] : []}
+          active={openDownload ? 'download' : ''}
           onclose={() => (secondaryVisible = false)}
           closeKey={keyOf('toggle-secondary-side-bar')}
-        />
+        >
+          {#snippet actions()}
+            {#if openDownload}
+              <button
+                class="icon-button"
+                aria-label="Open on Nexus Mods"
+                use:hover={{ text: 'Open on Nexus Mods' }}
+                disabled={openDownload.modId === null || !downloads?.nexusDomain}
+                onclick={() => openDownload && openOnNexus(openDownload)}
+              >
+                <span class="codicon codicon-link-external"></span>
+              </button>
+            {/if}
+          {/snippet}
+          {#if openDownload}
+            <ModPage
+              download={openDownload}
+              page={openDownload.modId === null ? undefined : nexusPages[openDownload.modId]}
+              nexusDomain={downloads?.nexusDomain ?? null}
+              oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
+              onmanage={(at) => (pageMenu = at)}
+              onlink={(url) => void call('open_link', { url })}
+            />
+          {/if}
+        </Panel>
+        {#if pageMenu && openDownload}
+          <Menu
+            entries={downloadMenu(openDownload)}
+            x={pageMenu.x}
+            y={pageMenu.y}
+            alignRight
+            selectFirst={pageMenu.keyboard}
+            onclose={() => (pageMenu = null)}
+          />
+        {/if}
       </div>
     {/if}
   </div>

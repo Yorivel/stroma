@@ -47,6 +47,7 @@
     downloadMenu,
     downloadsMore = [],
     onopendownloads,
+    onopendownload,
   }: {
     /** The view it shows. */
     view?: 'mods' | 'downloads';
@@ -92,6 +93,8 @@
     downloadsMore?: MenuEntry[];
     /** Open Downloads Folder. */
     onopendownloads?: () => void;
+    /** A download's page was asked for (its row clicked, or Enter). */
+    onopendownload?: (download: Download) => void;
   } = $props();
 
   const SECTIONS = $derived(view === 'downloads' ? ['Not Installed', 'Installed'] : ['Profiles', 'Output', 'Saves']);
@@ -265,6 +268,7 @@
             bind:selected={selectedDownload}
             oninstall={(d) => oninstalldownload?.(d)}
             onmanage={(d, at) => (openMenu = { of: d.key, ...at })}
+            onopen={onopendownload}
           />
         </SideSection>
       {/each}

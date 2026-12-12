@@ -18,6 +18,7 @@
     selected = $bindable(null),
     oninstall,
     onmanage,
+    onopen,
   }: {
     /** The section's name, for screen readers. */
     label: string;
@@ -30,6 +31,8 @@
     oninstall: (download: Download) => void;
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
     onmanage: (download: Download, at: { x: number; y: number; keyboard: boolean }) => void;
+    /** A row was clicked or Enter pressed on it: its page opens. */
+    onopen?: (download: Download) => void;
   } = $props();
 
   /** Pictures that couldn't be loaded (the placeholder shows instead). */
@@ -48,7 +51,12 @@
 
   function keydown(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return; // (keys in the row's own buttons)
-    rove(e, list, '.row', { orientation: 'vertical', wrap: false, start: 'first' });
+    const key = (e.currentTarget as HTMLElement).dataset.download;
+    const download = rows.find((d) => d.key === key);
+    if (e.key === 'Enter' && download) {
+      e.preventDefault();
+      onopen?.(download);
+    } else rove(e, list, '.row', { orientation: 'vertical', wrap: false, start: 'first' });
   }
 </script>
 
@@ -64,7 +72,10 @@
       aria-label={page?.name ?? d.name}
       tabindex={i === tabStop ? 0 : -1}
       data-download={d.key}
-      onclick={() => (selected = d.key)}
+      onclick={(e) => {
+        selected = d.key;
+        if (!(e.target as Element).closest('button')) onopen?.(d);
+      }}
       onfocus={(e) => e.target === e.currentTarget && (selected = d.key)}
       onkeydown={keydown}
     >

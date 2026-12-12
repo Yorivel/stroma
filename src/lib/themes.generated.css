@@ -93,6 +93,9 @@
   --tabs-border: #d8d8d8;
   --tab-fg: #616161;
   --pane-tab-fg: rgba(66, 66, 66, 0.75);
+  --pane-tab-active-fg: #424242;
+  --pane-tab-active-border: #424242;
+  --panel-section-border: rgba(128, 128, 128, 0.35);
   --pane-tabs-border: #f3f3f3;
   --panel-bg: #ffffff;
   --tab-active-fg: #616161;
@@ -246,6 +249,9 @@
   --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #ffffff;
   --pane-tab-fg: #ffffff;
+  --pane-tab-active-fg: #ffffff;
+  --pane-tab-active-border: #6fc3df;
+  --panel-section-border: #6fc3df;
   --pane-tabs-border: #6fc3df;
   --panel-bg: #000000;
   --tab-active-fg: #ffffff;
@@ -399,6 +405,9 @@
   --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #292929;
   --pane-tab-fg: #292929;
+  --pane-tab-active-fg: #292929;
+  --pane-tab-active-border: #b5200d;
+  --panel-section-border: #0f4a85;
   --pane-tabs-border: #0f4a85;
   --panel-bg: #ffffff;
   --tab-active-fg: #292929;

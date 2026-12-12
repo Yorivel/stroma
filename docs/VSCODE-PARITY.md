@@ -800,8 +800,18 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   (`side-bar-view` in State.toml), as VS Code remembers the open viewlet.
 - Tested 2026-12-12 on a hidden desktop: five of the user's archives copied in, one installed from its row, the
   menus, search, then the user's CDDownloads (189 archives, read only) as the chosen folder: 55 rows, every page's
-  picture and name, Refresh 0.6 s; the view back after a restart. Not yet: the mod page in the Secondary Side Bar,
-  its Changelog, update checks.
+  picture and name, Refresh 0.6 s; the view back after a restart.
+- A row clicked (or Enter) opens its page in the Secondary Side Bar (shown if hidden), as one view "Download" with
+  Open on Nexus Mods in its title; the page follows the selection as Up / Down move. The page is VS Code's extension
+  page in a narrow editor (`extensionEditor.css`, measured live at 400 px): a header 20 px in, the name 26 px
+  semi-bold, a 14 px subtitle (author, endorsements, the Nexus page link) whose entries a 1 px rule separates 14 px
+  either side, the summary 10 px under it, then the 11 px label buttons (22 px; Install prominent, Reinstall
+  secondary), "Installed: <version>" and the Manage gear; the tabs on a 36 px bar (11 px capitals,
+  `panelTitle.*Foreground`, the open one underlined in `panelTitle.activeBorder`, `panelSection.border` under the
+  bar). Nexus's pictures are banners, so the picture runs across the top (the approved design) where VS Code puts a
+  128 px icon beside the name. Details lists the downloaded files as the page's additional details (a 120 % title,
+  90 % entries): name, version, size, date, installed, and Install / Reinstall each. Tested 2026-12-12 on a hidden
+  desktop. Not yet: the Changelog tab, update checks.
 
 ## Progress
 

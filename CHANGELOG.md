@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A download's page in the Secondary Side Bar (#10), as VS Code's extension page: click a row in the Downloads view
+  to see the mod's picture, author, endorsements and summary, install or reinstall it, and every file of it you have
+  downloaded, each with its own Install.
+
 ## [0.1.24] - 2026-12-12
 
 ### Added
