@@ -390,6 +390,16 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the focused value's description (`5px 6px`, 1px line above), none when it has none. Keys: closed, Up/Down/Home/End
   change the value at once (no wrap); Enter/Space/Alt+Up/Down open; open, the arrows move the focus, Enter/Tab/click
   choose, Escape/outside/blur close unchanged, the focus back on the box with its focus ring.
+- Modified bar and gear (`settingsEditor2.css:255-285, 415-428`): the bar 2px `settings.modifiedItemIndicator`, 5px
+  in, 15px from the top to 18px from the bottom (a 6px content box: 8px wide with the border). VS Code shows it for a
+  setting its file sets; Stroma's file always holds every setting, so it shows for a setting that isn't its default.
+  The gear (`codicon-gear`, VS Code's `settings-more-action` icon) 22px, 22px left of the row and 8px down, hidden but
+  on a hovered or focused row (or with its menu open), fading 0.3s. Its menu opens under it, left edges aligned
+  (measured live): Reset Setting (enabled even for a default), separator, Copy Setting ID, Copy Setting as JSON -
+  Stroma: as TOML, `key = value` as the file writes it. VS Code's "Copy Setting as URL" and "Apply Setting to all
+  Profiles" are left out (no settings URLs; Stroma's profiles are mod lists, not settings profiles). Shift+F9 on the
+  focused row and a right-click on a row open it too. Deliberate difference: Escape closes only the menu (in VS Code
+  1.150 it closed the modal as well, checked live).
 - Checked live 2026-12-12 (`tools/parity/checks/settings_bg.py`, VS Code's `workbench.startupEditor` found by search
   against Stroma's `startup-editor`): header places, the tab pill, every row offset and style, the select's size,
   colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus

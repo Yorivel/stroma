@@ -22,7 +22,8 @@ All notable changes to Stroma are recorded here. The format follows
 - The Settings editor in it, as VS Code's (#21): the search box and the "User" tab, then a row per setting with its
   title, description and control; Color Theme and Startup Editor as VS Code's dropdowns (the default value marked, the
   highlighted value's description under the list), applied at once and remembered in Settings.toml. The rows can be
-  walked with the arrow keys.
+  walked with the arrow keys. A setting that isn't its default has VS Code's modified bar; each row's gear (or a right-click on
+  the row, or Shift+F9) opens Reset Setting, Copy Setting ID and Copy Setting as TOML.
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its

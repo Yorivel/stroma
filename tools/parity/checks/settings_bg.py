@@ -1,6 +1,7 @@
 """The Settings editor (issue #21), in Stroma and the sandbox VS Code, in the background: the header (search box,
 the "User" tab) placed against the modal's content, then a choice row (VS Code's workbench.startupEditor found by
-search, Stroma's startup-editor) - its title, description and dropdown against the row - and the open dropdown
+search, Stroma's startup-editor) - its title, description, dropdown, gear and (once modified) modified bar against
+the row - and the open dropdown
 (rows, the "default" mark, the description pane). Every number is relative to the part it sits in, so the two
 windows needn't be the same size.
 
@@ -21,13 +22,15 @@ SEL = {
                    input='.settings-header input', tab='.settings-tabs-widget .action-label',
                    row='.setting-item[data-key="startup-editor"]', contents='.setting-item-contents',
                    select='.monaco-select-box', list='.monaco-select-box-dropdown-container',
-                   rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details'),
+                   rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details',
+                   gear='.setting-toolbar'),
     'code': dict(part='.modal-editor-part .settings-editor', search='.settings-header .suggest-input-container',
                  input='.settings-header .view-lines', tab='.settings-tabs-widget .action-label.checked',
                  row='.setting-item-contents[data-key="workbench.startupEditor"]', contents='.setting-item-contents',
                  select='.monaco-select-box', list='.monaco-select-box-dropdown-container.visible',
                  rows='.monaco-select-box-dropdown-container.visible .monaco-list-row',
-                 details='.monaco-select-box-dropdown-container.visible .select-box-details-pane'),
+                 details='.monaco-select-box-dropdown-container.visible .select-box-details-pane',
+                 gear='.setting-toolbar-container'),
 }
 PROPS = ['fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius', 'opacity']
 MEASURE = r"""((S, P, what) => {
@@ -44,10 +47,11 @@ MEASURE = r"""((S, P, what) => {
   if (what === 'row') {
     let row = q(S.row); if (!row) return null; const c = row.matches(S.contents) ? row : q(S.contents, row);
     const out = { contents: rel(c, part), contentsStyle: st(c) };
-    for (const k of ['.setting-item-title', '.setting-item-category', '.setting-item-label', '.setting-item-description', '.setting-item-value'])
+    for (const k of ['.setting-item-modified-indicator', S.gear, '.setting-item-title', '.setting-item-category', '.setting-item-label', '.setting-item-description', '.setting-item-value'])
       out[k] = [rel(q(k, c), c), st(q(k, c))];
     const sel = q(S.select, c);
     out.select = [rel(sel, c), st(sel), textX(sel)];
+    out.modified = [c.classList.contains('is-configured'), getComputedStyle(q('.setting-item-modified-indicator', c)).borderLeft];
     const chev = [...c.querySelectorAll('*')].find(e => (getComputedStyle(e).fontFamily.includes('codicon') && e !== sel) || getComputedStyle(e, '::after').content.includes(''));
     out.chevronRight = sel && chev ? (() => { const box = sel.getBoundingClientRect(); const after = getComputedStyle(chev, '::after').content !== 'none'; const r = chev.getBoundingClientRect(); return after ? 'pseudo right ' + getComputedStyle(chev, '::after').right : [Math.round(box.right - r.right), Math.round(r.top - box.top), Math.round(r.height)]; })() : null;
     return out;

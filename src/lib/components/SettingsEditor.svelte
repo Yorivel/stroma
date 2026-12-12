@@ -11,11 +11,20 @@
    * Each row: "Category: Title" in semibold, the description, the control under it. The row under the pointer gets
    * the row hover colour; a clicked or keyboard-focused row the focused colour, outlined while the list has the focus.
    * Up / Down / Home / End move between rows; Enter puts the focus into the row's control. A change applies at once.
+   *
+   * A setting that differs from its default has the modified bar on its left (2 px, settings.modifiedItemIndicator;
+   * VS Code marks what the file sets, but Stroma's file always holds every setting, so "modified" is "not the
+   * default"). Left of each row a gear ("More Actions...", Shift+F9) shows on the hovered or focused row; it and a
+   * right-click on the row open the row's menu: Reset Setting; Copy Setting ID, Copy Setting as TOML (VS Code's
+   * "... as JSON"; its "as URL" and "Apply Setting to all Profiles" have nothing to do here).
    */
+  import Menu from '$lib/components/Menu.svelte';
   import Select from '$lib/components/Select.svelte';
+  import { hover } from '$lib/hover';
   import { navigate } from '$lib/keys';
+  import { log } from '$lib/log';
   import { scrollbar } from '$lib/scrollbar';
-  import type { SettingInfo, SettingValues } from '$lib/types';
+  import type { MenuEntry, SettingInfo, SettingValues } from '$lib/types';
 
   let {
     list,
@@ -37,11 +46,52 @@
 
   const rows = $derived(list);
 
+  /** Not the default (compared as values: a list with the same ids is the same). */
+  const isModified = (key: keyof SettingValues) => JSON.stringify(values[key]) !== JSON.stringify(defaults[key]);
+
+  /** `key = value` as Settings.toml writes it (strings and lists of strings are all Stroma's settings take). */
+  function asToml(key: keyof SettingValues): string {
+    const value = values[key];
+    const text = (v: unknown) => JSON.stringify(v); // (a JSON string is a TOML basic string)
+    return `${key} = ${Array.isArray(value) ? `[${value.map(text).join(', ')}]` : text(value)}`;
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      log.warn(`copying a setting failed: ${e}`);
+    }
+  }
+
+  /** The row's menu (the gear's, Shift+F9's or a right-click's): where it opens and for which setting. */
+  let menu = $state<{ key: keyof SettingValues; x: number; y: number; atPointer: boolean } | null>(null);
+
+  function menuEntries(key: keyof SettingValues): MenuEntry[] {
+    return [
+      { label: 'Reset Setting', run: () => onchange(key, defaults[key]) },
+      'separator',
+      { label: 'Copy Setting ID', run: () => copy(key) },
+      { label: 'Copy Setting as TOML', run: () => copy(asToml(key)) },
+    ];
+  }
+
+  /** Opens the row's menu under its gear, its left edge on the gear's (as VS Code's, measured live). */
+  function openMenu(key: keyof SettingValues) {
+    const gear = tree?.querySelector(`[data-key="${key}"] .setting-toolbar`)?.getBoundingClientRect();
+    if (gear) menu = { key, x: gear.left, y: gear.bottom, atPointer: false };
+  }
+
   function treeKeydown(e: KeyboardEvent) {
-    if (e.target !== tree) return; // (keys in a control are the control's)
     const at = rows.findIndex((r) => r.key === focusedKey);
+    if (e.key === 'F9' && e.shiftKey && at >= 0) {
+      e.preventDefault();
+      openMenu(rows[at].key);
+      return;
+    }
+    if (e.target !== tree) return; // (keys in a control are the control's)
     if (e.key === 'Enter' && at >= 0) {
-      tree?.querySelector<HTMLElement>(`[data-key="${rows[at].key}"] .setting-control`)?.focus();
+      tree?.querySelector<HTMLElement>(`[data-key="${rows[at].key}"] .setting-control :is(button, input)`)?.focus();
       e.preventDefault();
       return;
     }
@@ -85,8 +135,22 @@
               tree?.focus();
             }
           }}
+          oncontextmenu={(e) => {
+            e.preventDefault();
+            menu = { key: setting.key, x: e.clientX, y: e.clientY, atPointer: true };
+          }}
         >
-          <div class="setting-item-contents">
+          <div class="setting-item-contents" class:is-configured={isModified(setting.key)}>
+            <div class="setting-item-modified-indicator"></div>
+            <button
+              class="setting-toolbar icon-button codicon codicon-gear"
+              class:active={menu?.key === setting.key}
+              tabindex="-1"
+              aria-label="More Actions... (Shift+F9)"
+              use:hover={{ text: 'More Actions... (Shift+F9)' }}
+              onpointerdown={(e) => e.preventDefault()}
+              onclick={() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key))}
+            ></button>
             <div class="setting-item-title">
               <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label"
                 >{setting.title}</span
@@ -112,6 +176,19 @@
     </div>
   </div>
 </div>
+
+{#if menu}
+  <Menu
+    entries={menuEntries(menu.key)}
+    x={menu.x}
+    y={menu.y}
+    atPointer={menu.atPointer}
+    onclose={() => {
+      menu = null;
+      tree?.focus();
+    }}
+  />
+{/if}
 
 <style>
   .settings-editor {
@@ -197,6 +274,39 @@
   }
   .settings-tree:focus-within .setting-item.focused .setting-item-contents {
     outline: 1px solid var(--settings-row-focus-border);
+  }
+  /* The modified bar (settingsEditor2.css:415-428): 2 px, 5 px in, from 15 px below the top to 18 px above the
+     bottom. */
+  .setting-item-modified-indicator {
+    display: none;
+  }
+  .is-configured > .setting-item-modified-indicator {
+    display: block;
+    position: absolute;
+    left: 5px;
+    top: 15px;
+    bottom: 18px;
+    box-sizing: content-box;
+    width: 6px;
+    border-left: 2px solid var(--settings-modified);
+  }
+  /* The gear (settingsEditor2.css:255-285): 22 px, 22 px left of the row, 8 px down; hidden but on the hovered or
+     focused row, over it, or while its menu is open; it fades in 0.3 s (with motion). */
+  .setting-toolbar {
+    position: absolute;
+    left: -22px;
+    top: 8px;
+    opacity: 0;
+  }
+  .setting-item:hover .setting-toolbar,
+  .setting-item.focused .setting-toolbar,
+  .setting-toolbar.active {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .setting-toolbar {
+      transition: opacity 0.3s;
+    }
   }
   .setting-item-title {
     display: inline-block; /* (sized to its text; its line box adds VS Code's 4 px under it) */
