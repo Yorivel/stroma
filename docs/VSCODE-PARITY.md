@@ -22,6 +22,11 @@ lifted above the quick input (z-index 2575), status bar items keeping Enter / Sp
 query matching as `{0,0}` in `filters.ts` (no visible difference), and codicons 0.0.46-51 (below). The values in
 this file still cite 1.146's lines; they hold for 1.147.
 
+**VS Code 1.150.0** (commit `c1c08d4b`, the reference machine's version by 2026-12-12; fetched into the same
+reference folder): every theme colour Stroma maps was read again from the sandbox (`theme_dump_bg.py`) and none
+changed. The Settings editor below was measured on 1.150. The rest of the parts haven't been reviewed against 1.150
+yet; its Modern UI folder changed (edge scrollbars, sidebar colours, tests), which is a review of its own.
+
 ## Icons
 
 - Codicons at VS Code's own version, `@vscode/codicons` **0.0.46-51** (1.147's `package.json`; 1.146 had -49, and
@@ -361,6 +366,34 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   filled from a pool). Each row's hover is the plain delayed hover: above, left edges aligned, touching, no pointer.
 - Checked live 2026-11-19 (both apps with every editor closed): every place, size, colour, cap, the hover fill and
   pointer, and the tooltip (0px above, 0px across, no pointer) match.
+
+## Settings editor (#21)
+
+- In VS Code 1.147+'s modal (`modalEditorPart.ts`; Stroma's `Modal.svelte`, checked by `modal_bg.py`).
+- Header (`preferences/browser/media/settingsEditor2.css:22-160`): 11px margin, 3px padding, 24px at the sides; the
+  search box 26px (a 1px border, `2px 6px`, a 20px line, 4px corners, `input.background`, placeholder "Search
+  settings"); 10px below it the tab row. Modern UI (`modernUI/browser/media/tabs.css:1198-1223`) draws the tabs as
+  pills: `2px 8px`, 13px semibold, 4px corners, the checked one in `modernTab.activeBackground`, no line under the row.
+  With no folder open VS Code shows "User" alone; Stroma has nothing else. Its "Backup and Sync Settings" button has
+  no counterpart (no settings sync).
+- Rows (`settingsEditor2.css:395-470`, `roundedCorners.css:185`): no table of contents yet (#21: until there are
+  enough settings), so VS Code's narrow layout: 33px left (room for the gear), 24px right; inside `12px 14px 18px`,
+  6px corners; "Category: " semibold at 90% and the title semibold in `settings.headerForeground`; the title is
+  `inline-block`, so its line box puts the description 4px lower than its own height would; description at 90%, -1px
+  margin; the control 9px under it. Hover `settings.rowHoverBackground`, focused `settings.focusedRowBackground` with a
+  1px `settings.focusedRowBorder` outline while the list holds the focus (also when the focus is in the row's control).
+- Choice rows: the custom-drawn select box (`base/browser/ui/selectBox/selectBoxCustom.ts/.css`; Stroma's
+  `Select.svelte`, the one dropdown for every place): 320px, 26px, `2px 6px`, `settings.dropdown*` colours, 4px
+  corners, codicon chevron-down 16px 4px from the right edge. Open: right under it, as wide, 1px border, 4px corners,
+  `shadow-lg`; rows 22px, label 8px in; focused row `quickInputList.focus*`, hovered `list.hoverBackground`; the
+  default value marked "default" right, in `pickerGroup.foreground` (10px from the edge); under the rows a pane with
+  the focused value's description (`5px 6px`, 1px line above), none when it has none. Keys: closed, Up/Down/Home/End
+  change the value at once (no wrap); Enter/Space/Alt+Up/Down open; open, the arrows move the focus, Enter/Tab/click
+  choose, Escape/outside/blur close unchanged, the focus back on the box with its focus ring.
+- Checked live 2026-12-12 (`tools/parity/checks/settings_bg.py`, VS Code's `workbench.startupEditor` found by search
+  against Stroma's `startup-editor`): header places, the tab pill, every row offset and style, the select's size,
+  colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus
+  after Escape match.
 
 ## Scrollbars
 

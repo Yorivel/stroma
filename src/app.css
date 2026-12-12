@@ -110,6 +110,21 @@
   --breadcrumb-fg: rgba(204, 204, 204, 0.8);
   --breadcrumb-focus-fg: #e0e0e0;
 
+  /* --- Settings editor (settingsEditorColorRegistry.ts, Modern UI's tabs.css) and its dropdowns (selectBoxCustom.ts) */
+  --settings-header-fg: #e7e7e7; /* settings.headerForeground: setting titles */
+  --settings-row-hover: rgba(42, 45, 46, 0.3); /* settings.rowHoverBackground */
+  --settings-row-focus: rgba(42, 45, 46, 0.6); /* settings.focusedRowBackground */
+  --settings-row-focus-border: #007fd4; /* settings.focusedRowBorder */
+  --settings-modified: #0c7d9d; /* settings.modifiedItemIndicator: the bar beside a changed setting */
+  --dropdown-bg: #3c3c3c; /* settings.dropdownBackground */
+  --dropdown-fg: #f0f0f0; /* settings.dropdownForeground */
+  --dropdown-border: #3c3c3c; /* settings.dropdownBorder */
+  --picker-group-fg: #3794ff; /* pickerGroup.foreground: a dropdown's "default" */
+  --pill-active-bg: #37373d; /* modernTab.activeBackground: the Settings editor's "User" tab */
+  --pill-active-fg: #cccccc; /* modernTab.activeForeground */
+  --pill-hover-bg: #2a2d2e; /* modernTab.hoverBackground */
+  --pill-hover-fg: #cccccc; /* modernTab.hoverForeground */
+
   /* --- Status bar (theme.ts:303-359) */
   --status-bg: #68217a; /* statusBar.noFolderBackground: no game set up */
   --status-fg: #ffffff;

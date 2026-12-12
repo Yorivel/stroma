@@ -17,6 +17,7 @@
   import Notifications from '$lib/components/Notifications.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
+  import SettingsEditor from '$lib/components/SettingsEditor.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
@@ -29,6 +30,7 @@
   import { unlisten } from '$lib/tauri';
   import type {
     Candidate,
+    ColorTheme,
     Game,
     GameView,
     MenuBarMenu,
@@ -36,6 +38,9 @@
     Notice,
     QuickRequest,
     Severity,
+    SettingInfo,
+    SettingsView,
+    SettingValues,
     Tab,
     UiState,
     UpdateState,
@@ -95,13 +100,35 @@
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;
 
-  /** Saves a setting the interface already shows changed; if Settings.toml can't take it (a mistake in the file),
-   *  `undo` shows it as it was again, as VS Code shows what the file has. */
-  async function saveSetting(command: string, value: string, undo: () => void) {
+  // --- Settings (Settings.toml): the values the interface follows, the defaults and the list the Settings page shows
+  /** Until the core answers: the defaults (as the core's own). */
+  const SETTINGS_BEFORE_READ: SettingValues = {
+    'color-theme': 'dark-plus',
+    'startup-editor': 'welcome-page',
+    'dismissed-notices': [],
+  };
+  let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
+  let settingDefaults = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
+  let settingList = $state.raw<SettingInfo[]>([]);
+
+  /** Reads the settings from the core (at start-up). */
+  async function loadSettings() {
+    const view = await call<SettingsView>('settings');
+    if (!view) return;
+    settings = view.values;
+    settingDefaults = view.defaults;
+    settingList = view.list;
+  }
+
+  /** Changes a setting: it shows at once and is remembered in Settings.toml (only its line). If the file can't take
+   *  it (a mistake in it), the setting shows as it was again, as VS Code shows what the file has. */
+  async function changeSetting<K extends keyof SettingValues>(key: K, value: SettingValues[K]) {
+    const was = settings[key];
+    settings[key] = value;
     try {
-      await invoke(command, { value });
+      settings = await invoke<SettingValues>('set_setting', { key, value });
     } catch (e) {
-      undo();
+      settings[key] = was;
       notify('error', String(e));
     }
   }
@@ -167,8 +194,7 @@
   let quick = $state.raw<QuickRequest | null>(null);
 
   // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
-  type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
-  let colorTheme = $state<ColorTheme>('dark-plus');
+  const colorTheme = $derived(settings['color-theme']);
   function showTheme(theme: ColorTheme) {
     if (theme === 'dark-plus') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
@@ -189,11 +215,7 @@
         { id: 'light-hc', label: 'Light High Contrast' },
       ],
       onactive: (item) => showTheme(item.id as ColorTheme),
-      onpick: (item) => {
-        colorTheme = item.id as ColorTheme;
-        showTheme(colorTheme);
-        saveSetting('set_color_theme', colorTheme, () => showTheme((colorTheme = was)));
-      },
+      onpick: (item) => changeSetting('color-theme', item.id as ColorTheme),
       oncancel: () => showTheme(was),
     };
   }
@@ -308,8 +330,6 @@
   let savedTabs: { tabs: string[]; active: string } | null = null;
   /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
   let restored = $state(false);
-  /** What opens at start-up when no tab was left open (Settings.toml `startup-editor`). */
-  let startupEditor = $state<'welcome-page' | 'none'>('welcome-page');
   /** Bumped when the find history changes (it isn't reactive itself). */
   let searches = $state(0);
   /** Writes are this long after the last change: a drag doesn't write on every frame. */
@@ -326,8 +346,7 @@
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
     }
-    startupEditor = (await call<'welcome-page' | 'none'>('startup_editor')) ?? 'welcome-page';
-    colorTheme = (await call<ColorTheme>('color_theme')) ?? 'dark-plus';
+    await loadSettings();
     findHistory.onchange = () => searches++;
     restored = true;
   }
@@ -371,7 +390,7 @@
       savedTabs = null;
       tabs = (saved?.tabs ?? []).filter(fits).flatMap((id) => KNOWN_TABS.filter((t) => t.id === id));
       activeTab = saved && tabs.some((t) => t.id === saved.active) ? saved.active : (tabs[0]?.id ?? '');
-      if (!tabs.length && startupEditor === 'welcome-page') openTab(WELCOME);
+      if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME);
     });
   });
 
@@ -393,11 +412,7 @@
   }
 
   /** The Welcome page's "Show welcome page on startup". */
-  function setShowWelcome(show: boolean) {
-    const was = startupEditor;
-    startupEditor = show ? 'welcome-page' : 'none';
-    saveSetting('set_startup_editor', startupEditor, () => (startupEditor = was));
-  }
+  const setShowWelcome = (show: boolean) => changeSetting('startup-editor', show ? 'welcome-page' : 'none');
 
   /** The Welcome page's Recent: the open game's profiles, as VS Code lists recent folders (picking one opens it). */
   const recent = $derived(
@@ -549,7 +564,12 @@
     bind:place={modalPlace}
     onclose={() => (settingsOpen = false)}
   >
-    <!-- (the Settings editor comes in the next steps of #21) -->
+    <SettingsEditor
+      list={settingList}
+      values={settings}
+      defaults={settingDefaults}
+      onchange={(key, value) => changeSetting(key, value as never)}
+    />
   </Modal>
 {/if}
 
@@ -623,7 +643,7 @@
         <Welcome
           start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
           {recent}
-          showOnStartup={startupEditor === 'welcome-page'}
+          showOnStartup={settings['startup-editor'] === 'welcome-page'}
           onshowonstartup={setShowWelcome}
         />
       {:else if !loading && !tabs.length}

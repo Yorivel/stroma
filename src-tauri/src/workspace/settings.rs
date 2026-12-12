@@ -179,6 +179,17 @@ means its default; a value that doesn't fit is reported and means its default to
 }
 
 impl Settings {
+    /// These settings with one changed: `key` set to `value`, as Settings.toml would have it (the Settings page's
+    /// rows send what they show). A key that isn't a setting, or a value it doesn't take, is an error.
+    pub fn with(&self, key: &str, value: toml::Value) -> Result<Self> {
+        let mut table = table_of(self, Path::new("Settings.toml"))?;
+        if !table.contains_key(key) {
+            return Err(Error::not_found("setting", key));
+        }
+        table.insert(key.to_owned(), value);
+        table.try_into().map_err(|_| Error::refused("setting", key, "it doesn't take that value"))
+    }
+
     /// Reads Settings.toml: each setting from the file if its value fits, else its default; with what didn't fit,
     /// one line each for the user. A missing file means the defaults; one that isn't TOML at all means the defaults
     /// and one line saying where its mistake is ([`Self::save_changes`] then leaves it alone).
@@ -375,6 +386,17 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         after.save_changes(&settings, &path).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Stroma's settings."));
+    }
+
+    #[test]
+    fn with_changes_one_setting_or_refuses() {
+        let settings = Settings::default();
+        let light = settings.with("color-theme", "light-plus".into()).unwrap();
+        assert_eq!(light, Settings { color_theme: ColorTheme::LightPlus, ..Settings::default() });
+        assert!(matches!(settings.with("color-theme", "monokai".into()), Err(Error::Refused { .. })));
+        assert!(matches!(settings.with("colour", "x".into()), Err(Error::NotFound { .. })));
+        let notices = toml::Value::Array(vec!["desktop".into()]);
+        assert_eq!(settings.with("dismissed-notices", notices).unwrap().dismissed_notices, ["desktop"]);
     }
 
     #[test]

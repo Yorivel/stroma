@@ -18,8 +18,11 @@ All notable changes to Stroma are recorded here. The format follows
   edges and corners resize it, as VS Code's (at least 400 x 300, kept inside the window; a double-click on an edge
   puts that side back to the default size), and its place and size are kept in State.toml (`[modal]`). Maximize (its
   header button, or a double-click on the header) fills the window but for 8 px each side; putting it back returns it
-  to where it was, and a double-click on a resized one puts it back to the default. The settings themselves come next
-  (#21).
+  to where it was, and a double-click on a resized one puts it back to the default.
+- The Settings editor in it, as VS Code's (#21): the search box and the "User" tab, then a row per setting with its
+  title, description and control; Color Theme and Startup Editor as VS Code's dropdowns (the default value marked, the
+  highlighted value's description under the list), applied at once and remembered in Settings.toml. The rows can be
+  walked with the arrow keys.
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its

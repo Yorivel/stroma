@@ -18,7 +18,7 @@ use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::nexus::{AccountView, Nexus};
 use crate::workspace::placement::{self, Notice};
-use crate::workspace::settings::{ColorTheme, Settings, StartupEditor};
+use crate::workspace::settings::{self, Settings};
 use crate::workspace::ui_state::UiState;
 use crate::workspace::Workspace;
 
@@ -123,28 +123,36 @@ pub fn settings_problems(state: State) -> Vec<String> {
     state.settings_problems.clone()
 }
 
-/// What opens at start-up when no tab was left open (Settings.toml `startup-editor`).
+/// The settings, their defaults and the list describing them: what the Settings page shows, and the values the rest
+/// of the interface follows (the colour theme, what opens at start-up).
 #[tauri::command]
-pub fn startup_editor(state: State) -> StartupEditor {
-    state.settings().startup_editor
+pub fn settings(state: State) -> SettingsView {
+    SettingsView { values: state.settings().clone(), defaults: Settings::default(), list: settings::LIST }
 }
 
-/// The Welcome page's "Show welcome page on startup": remembered in Settings.toml.
-#[tauri::command]
-pub fn set_startup_editor(state: State, value: StartupEditor) -> Answer<()> {
-    answer(change_settings(&state, |s| s.startup_editor = value))
+/// What [`settings`] answers.
+#[derive(Debug, Serialize)]
+pub struct SettingsView {
+    /// The settings as they are.
+    values: Settings,
+    /// Each setting's default (a row differing from it shows as modified).
+    defaults: Settings,
+    /// Every setting, in the page's order.
+    list: &'static [settings::SettingInfo],
 }
 
-/// The colour theme (Settings.toml `color-theme`).
+/// One setting changed (the Settings page, "Preferences: Color Theme", the Welcome page's checkbox): remembered in
+/// Settings.toml, only its own line. Answers with the settings as they are now.
 #[tauri::command]
-pub fn color_theme(state: State) -> ColorTheme {
-    state.settings().color_theme
+pub fn set_setting(state: State, key: String, value: toml::Value) -> Answer<Settings> {
+    answer(set_one(&state, &key, value))
 }
 
-/// The command palette's "Preferences: Color Theme": remembered in Settings.toml.
-#[tauri::command]
-pub fn set_color_theme(state: State, value: ColorTheme) -> Answer<()> {
-    answer(change_settings(&state, |s| s.color_theme = value))
+fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<Settings> {
+    let changed = state.settings().with(key, value)?;
+    change_settings(state, |s| *s = changed)?;
+    log::info!("setting changed: {key}");
+    Ok(state.settings().clone())
 }
 
 /// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or

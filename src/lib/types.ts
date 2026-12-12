@@ -192,3 +192,37 @@ export interface MenuBarMenu {
   mnemonic?: number;
   entries: MenuEntry[];
 }
+
+/** The colour themes (Settings.toml `color-theme`). */
+export type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
+
+/** Stroma's settings, keyed as in Settings.toml (the core's `Settings`). */
+export interface SettingValues {
+  'color-theme': ColorTheme;
+  'startup-editor': 'welcome-page' | 'none';
+  'dismissed-notices': string[];
+}
+
+/** One setting as the Settings page shows it (the core's `SettingInfo`, from its one list of settings). */
+export interface SettingInfo {
+  key: keyof SettingValues;
+  /** Shown before the title, as VS Code does ("Workbench: Color Theme"). */
+  category: string;
+  title: string;
+  description: string;
+  kind: { type: 'choice'; choices: SettingChoice[] } | { type: 'notices' };
+}
+
+/** A value of a choice setting: as written in Settings.toml, its name, what it does ("" for nothing to add). */
+export interface SettingChoice {
+  value: string;
+  label: string;
+  description: string;
+}
+
+/** What the core's `settings` answers: the values, their defaults and the list describing them. */
+export interface SettingsView {
+  values: SettingValues;
+  defaults: SettingValues;
+  list: SettingInfo[];
+}

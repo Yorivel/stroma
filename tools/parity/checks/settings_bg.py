@@ -1,0 +1,109 @@
+"""The Settings editor (issue #21), in Stroma and the sandbox VS Code, in the background: the header (search box,
+the "User" tab) placed against the modal's content, then a choice row (VS Code's workbench.startupEditor found by
+search, Stroma's startup-editor) - its title, description and dropdown against the row - and the open dropdown
+(rows, the "default" mark, the description pane). Every number is relative to the part it sits in, so the two
+windows needn't be the same size.
+
+    python tools/parity/checks/settings_bg.py
+-> tools/parity/out/settings_<name>.png, settings_<name>_dropdown.png
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page  # noqa: E402
+from modal_bg import open_modal  # noqa: E402
+
+SEL = {
+    'stroma': dict(part='.modal-part .settings-editor', search='.settings-header .search-container',
+                   input='.settings-header input', tab='.settings-tabs-widget .action-label',
+                   row='.setting-item[data-key="startup-editor"]', contents='.setting-item-contents',
+                   select='.monaco-select-box', list='.monaco-select-box-dropdown-container',
+                   rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details'),
+    'code': dict(part='.modal-editor-part .settings-editor', search='.settings-header .suggest-input-container',
+                 input='.settings-header .view-lines', tab='.settings-tabs-widget .action-label.checked',
+                 row='.setting-item-contents[data-key="workbench.startupEditor"]', contents='.setting-item-contents',
+                 select='.monaco-select-box', list='.monaco-select-box-dropdown-container.visible',
+                 rows='.monaco-select-box-dropdown-container.visible .monaco-list-row',
+                 details='.monaco-select-box-dropdown-container.visible .select-box-details-pane'),
+}
+PROPS = ['fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius', 'opacity']
+MEASURE = r"""((S, P, what) => {
+  const q = (s, root = document) => root.querySelector(s);
+  const rect = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
+  const rel = (e, to) => { if (!e || !to) return null; const a = rect(e), b = rect(to); return [a[0] - b[0], a[1] - b[1], a[2], a[3]].map(v => Math.round(v * 10) / 10); };
+  const st = (e) => { if (!e) return null; const s = getComputedStyle(e), o = {}; for (const k of P) o[k] = s[k]; return o; };
+  const textX = (el) => { if (!el) return null; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.textContent.trim()) { const r = document.createRange(); r.selectNodeContents(n); return Math.round(r.getBoundingClientRect().x - el.getBoundingClientRect().x); } return null; };
+  const part = q(S.part);
+  if (what === 'header') {
+    const tab = q(S.tab);
+    return { search: rel(q(S.search), part), searchStyle: st(q(S.search)), tab: rel(tab, part), tabStyle: st(tab), tabText: textX(tab) };
+  }
+  if (what === 'row') {
+    let row = q(S.row); if (!row) return null; const c = row.matches(S.contents) ? row : q(S.contents, row);
+    const out = { contents: rel(c, part), contentsStyle: st(c) };
+    for (const k of ['.setting-item-title', '.setting-item-category', '.setting-item-label', '.setting-item-description', '.setting-item-value'])
+      out[k] = [rel(q(k, c), c), st(q(k, c))];
+    const sel = q(S.select, c);
+    out.select = [rel(sel, c), st(sel), textX(sel)];
+    const chev = [...c.querySelectorAll('*')].find(e => (getComputedStyle(e).fontFamily.includes('codicon') && e !== sel) || getComputedStyle(e, '::after').content.includes(''));
+    out.chevronRight = sel && chev ? (() => { const box = sel.getBoundingClientRect(); const after = getComputedStyle(chev, '::after').content !== 'none'; const r = chev.getBoundingClientRect(); return after ? 'pseudo right ' + getComputedStyle(chev, '::after').right : [Math.round(box.right - r.right), Math.round(r.top - box.top), Math.round(r.height)]; })() : null;
+    return out;
+  }
+  if (what === 'dropdown') {
+    const list = q(S.list); if (!list) return null; const sel = q(S.row + ' ' + S.select);
+    const rows = [...document.querySelectorAll(S.rows)];
+    return { list: rel(list, sel), listStyle: st(list), border: getComputedStyle(list).border, shadow: getComputedStyle(list).boxShadow,
+      rows: rows.map(r => [r.innerText.replace(/\n/g, ' | '), rel(r, list), textX(r), getComputedStyle(r).backgroundColor, getComputedStyle(r).color]),
+      details: [rel(q(S.details), list), st(q(S.details)), q(S.details)?.innerText, q(S.details) && getComputedStyle(q(S.details)).borderTop] };
+  }
+})"""
+
+
+def show_settings(name: str, page) -> None:
+    if not page.js(f"!!document.querySelector({json.dumps(SEL[name]['part'])})"):
+        open_modal(page, name)
+
+
+def search(name: str, page, text: str) -> None:
+    """VS Code: type into its search box (Stroma has no search yet in this step: nothing to do)."""
+    if name != 'code':
+        return
+    page.click(*page.centre(SEL[name]['search']))
+    page.keys('Ctrl+A', settle=0.1)
+    if text:
+        page.send('Input.insertText', text=text)
+    else:
+        page.keys('Delete')
+    time.sleep(1.5)
+
+
+def measure(name: str, page, what: str):
+    return page.js(MEASURE + f'({json.dumps(SEL[name])}, {json.dumps(PROPS)}, {json.dumps(what)})')
+
+
+def run(name: str, page) -> None:
+    show_settings(name, page)
+    search(name, page, '')
+    print(f'== {name}')
+    for k, v in (measure(name, page, 'header') or {}).items():
+        print(f'   header {k}: {v}')
+    search(name, page, 'workbench.startupEditor')
+    page.capture().save(OUT / f'settings_{name}.png')
+    for k, v in (measure(name, page, 'row') or {}).items():
+        print(f'   row {k}: {v}')
+    page.click(*page.centre(f"{SEL[name]['row']} {SEL[name]['select']}"), settle=0.6)
+    for k, v in (measure(name, page, 'dropdown') or {}).items():
+        print(f'   dropdown {k}: {v}')
+    page.capture().save(OUT / f'settings_{name}_dropdown.png')
+    page.keys('Escape', settle=0.3)
+    search(name, page, '')
+
+
+if __name__ == '__main__':
+    sb = CodeSandbox()
+    sb.start()
+    for name, page in (('stroma', Page(DEVTOOLS_PORT)), ('code', sb.page)):
+        run(name, page)
