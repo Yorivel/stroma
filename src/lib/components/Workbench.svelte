@@ -50,12 +50,15 @@
     Candidate,
     Choice,
     ColorTheme,
+    Download,
+    DownloadsView,
     Entry,
     Game,
     GameView,
     InstallReport,
     MenuBarMenu,
     NexusFound,
+    NexusPage,
     MenuEntry,
     ModalPlace,
     Notice,
@@ -67,6 +70,7 @@
     SettingInfo,
     SettingsView,
     SettingValues,
+    SideView,
     Tab,
     TitleBarShown,
     UiState,
@@ -330,6 +334,63 @@
       installed += placed.installed;
     }
     if (installed) notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
+    if (downloads) await loadDownloads();
+  }
+
+  // --- Downloads (#10): the Downloads view's contents, read while it shows
+  let downloads = $state<DownloadsView | null>(null);
+  /** The Nexus pages of the downloads, by page id (kept by the core for the run; Refresh asks Nexus again). */
+  let nexusPages = $state<Record<number, NexusPage>>({});
+  let selectedDownload = $state<string | null>(null);
+  /** The game the Downloads view was read for. */
+  let downloadsGame = '';
+
+  /** Reads the game's downloads, then their Nexus pages (`fresh`: asked again). Nexus out of reach leaves the
+   *  names the downloads' notes give, and is only logged. */
+  async function loadDownloads(fresh = false) {
+    const game = current?.game.name;
+    if (!game) return;
+    downloadsGame = game;
+    const view = await call<DownloadsView>('downloads', { game });
+    if (!view || game !== current?.game.name) return;
+    downloads = view;
+    const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
+    if (!ids.length) return;
+    try {
+      const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
+      nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+    } catch (e) {
+      console.warn(`Nexus Mods pages: ${e}`);
+    }
+  }
+  // (read when the view opens, and again for another game)
+  $effect(() => {
+    if (sidebarVisible && sideView === 'downloads' && current && current.game.name !== downloadsGame)
+      void loadDownloads();
+  });
+
+  const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
+  /** A download's Manage menu: install it (again), and its Nexus page. */
+  function downloadMenu(d: Download): MenuEntry[] {
+    const page = d.modId !== null && downloads?.nexusDomain;
+    return [
+      { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
+      'separator',
+      {
+        label: 'Open on Nexus Mods',
+        disabled: !page,
+        run: () => {
+          if (page) void call('open_link', { url: `https://www.nexusmods.com/${page}/mods/${d.modId}` });
+        },
+      },
+    ];
+  }
+  async function chooseDownloadsFolder() {
+    const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.name });
+    if (view) {
+      downloads = view;
+      await loadDownloads();
+    }
   }
 
   /** The install dialog's question, while it is open; `answer` closes it. */
@@ -726,6 +787,8 @@
 
   // --- Layout
   let sidebarVisible = $state(true);
+  /** The side bar's view (the activity bar's open item). */
+  let sideView = $state<SideView>('mods');
   /** The side bar's width: VS Code's default 300 and minimum 170 (sidebarPart.ts, layout.ts). */
   const SIDEBAR_DEFAULT = 300;
   const SIDEBAR_MIN = 170;
@@ -854,6 +917,7 @@
       sidebarWidth = ui['side-bar-width'];
       sidebarVisible = ui['side-bar-visible'];
       sidebarRight = ui['side-bar-position'] === 'right';
+      sideView = ui['side-bar-view'];
       panelVisible = ui['panel-visible'];
       panelHeight = ui['panel-height'];
       panelAlignment = ui['panel-alignment'];
@@ -886,6 +950,7 @@
       'side-bar-width': sidebarWidth,
       'side-bar-visible': sidebarVisible,
       'side-bar-position': sidebarRight ? 'right' : 'left',
+      'side-bar-view': sideView,
       'panel-visible': panelVisible,
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
@@ -1059,6 +1124,19 @@
       label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
       enabled: () => hasGame,
       run: () => installMods(),
+    },
+    {
+      id: 'open-downloads-folder',
+      label: 'Downloads: Open Downloads Folder',
+      enabled: () => hasGame,
+      run: () => void call('open_downloads_folder', { game: current?.game.name }),
+    },
+    {
+      id: 'change-downloads-folder',
+      label: 'Downloads: Change Downloads Folder...',
+      menuLabel: 'Change Downloads Folder...',
+      enabled: () => hasGame,
+      run: chooseDownloadsFolder,
     },
     {
       id: 'find',
@@ -1497,6 +1575,7 @@
   >
     {#if activityBarVisible}<ActivityBar
         right={sidebarRight}
+        bind:active={sideView}
         bind:sidebarVisible
         manage={[
           menuEntry(command('command-palette'), bindings),
@@ -1512,6 +1591,18 @@
       />{/if}
     {#if sidebarVisible}
       <SideBar
+        view={sideView === 'downloads' ? 'downloads' : 'mods'}
+        {downloads}
+        pages={nexusPages}
+        bind:selectedDownload
+        oninstalldownload={(d) => installMods([archivePath(d)])}
+        {downloadMenu}
+        downloadsMore={[
+          menuEntry(command('change-downloads-folder'), bindings),
+          'separator',
+          menuEntry(command('install-mod'), bindings),
+        ]}
+        onopendownloads={() => void call('open_downloads_folder', { game: current?.game.name })}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
         width={sidebarWidth - (sidebarRight || !activityBarVisible ? GUTTER : 0)}
@@ -1527,7 +1618,7 @@
         onrenameprofile={renameProfile}
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
-        onrefresh={refresh}
+        onrefresh={sideView === 'downloads' ? () => loadDownloads(true) : refresh}
         more={[menuEntry(command('install-mod'), bindings)]}
         bind:sections
         bind:hiddenSections

@@ -1,0 +1,186 @@
+//! A game's downloads (#10): the archives in its downloads folder, grouped by the Nexus Mods page they come from (an
+//! archive Nexus doesn't name is a group of its own), each with what its notes or name say of its Nexus file
+//! (`nexus::lookup::offline`), and which installed mods came from them (`Mod.toml`'s source, file id or page id).
+//! Nothing here asks Nexus: the pages' names, pictures and summaries come separately (`nexus::pages`).
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::install::is_archive;
+use super::GameSetup;
+use crate::error::{io, Result};
+use crate::files::name_key;
+use crate::nexus::lookup;
+
+/// One archive in the downloads folder.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Archive {
+    /// Its file name.
+    pub file: String,
+    /// The file's own name, without the parts Nexus adds to a download's name (its id, version, date, key).
+    pub title: String,
+    pub size: u64,
+    /// When it was last written (downloaded), in seconds since 1970.
+    pub modified: u64,
+    /// Its Nexus Mods file id, when its notes say.
+    pub file_id: Option<u64>,
+    /// Its version, as its notes or name say (a label: never compared).
+    pub version: Option<String>,
+    /// The installed mods that came from this very archive (by their folder names).
+    pub installed: Vec<String>,
+}
+
+/// An installed mod that came from a download's page or archive.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Installed {
+    /// Its folder name in `Mods\`.
+    pub name: String,
+    pub version: Option<String>,
+    /// Its Nexus Mods file id, when `Mod.toml` has it.
+    pub file_id: Option<u64>,
+}
+
+/// A download: the archives of one Nexus Mods page (or one archive Nexus doesn't name).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    /// Tells downloads apart: `nexus:<page id>`, or `file:<archive name>`.
+    pub key: String,
+    /// The Nexus Mods page's id.
+    pub mod_id: Option<u64>,
+    /// Its name until Nexus gives the page's: the notes' page name, else the newest archive's own name.
+    pub name: String,
+    /// Its archives, newest first.
+    pub archives: Vec<Archive>,
+    /// The installed mods that came from it.
+    pub installed: Vec<Installed>,
+}
+
+/// The downloads in `dir` (none when it doesn't exist), sorted by name, with the mods of `setup` that came from them.
+pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(io("read", dir)(e)),
+    };
+    let mods: Vec<(String, super::mod_info::ModInfo)> =
+        setup.mod_names()?.into_iter().map(|name| (name.to_string(), setup.mod_info(&name))).collect();
+    let mut downloads: Vec<Download> = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(io("read", dir))?;
+        let path = entry.path();
+        let meta = entry.metadata().map_err(io("read", &path))?;
+        if !meta.is_file() || !is_archive(&path) {
+            continue;
+        }
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let found = lookup::offline(&path);
+        let stem = path.file_stem().map_or_else(|| file.clone(), |s| s.to_string_lossy().into_owned());
+        let archive = Archive {
+            title: found.as_ref().and_then(|f| f.file_name.clone()).unwrap_or(stem),
+            size: meta.len(),
+            modified: meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs()),
+            file_id: found.as_ref().and_then(|f| f.file_id),
+            version: found.as_ref().and_then(|f| f.file_version.clone()),
+            installed: mods
+                .iter()
+                .filter(|(_, info)| {
+                    info.source.as_deref().is_some_and(|s| Path::new(s).as_os_str().eq_ignore_ascii_case(&path))
+                })
+                .map(|(name, _)| name.clone())
+                .collect(),
+            file,
+        };
+        let mod_id = found.as_ref().map(|f| f.mod_id);
+        let key = mod_id.map_or_else(|| format!("file:{}", name_key(&archive.file)), |id| format!("nexus:{id}"));
+        let page_name = found.and_then(|f| f.mod_name);
+        match downloads.iter_mut().find(|d| d.key == key) {
+            Some(download) => {
+                if download.name.is_empty() {
+                    download.name = page_name.unwrap_or_default();
+                }
+                download.archives.push(archive);
+            }
+            None => downloads.push(Download {
+                key,
+                mod_id,
+                name: page_name.unwrap_or_default(),
+                archives: vec![archive],
+                installed: Vec::new(),
+            }),
+        }
+    }
+    for download in &mut downloads {
+        download.archives.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.file.cmp(&b.file)));
+        if download.name.is_empty() {
+            download.name.clone_from(&download.archives[0].title);
+        }
+        // (a mod came from it: one of its archives, one of its Nexus files, or (installed some other way) its page)
+        download.installed = mods
+            .iter()
+            .filter(|(name, info)| {
+                download.archives.iter().any(|a| a.installed.contains(name))
+                    || info.nexus_id.is_some() && info.nexus_id == download.mod_id
+            })
+            .map(|(name, info)| Installed {
+                name: name.clone(),
+                version: info.version.clone(),
+                file_id: info.nexus_file_id,
+            })
+            .collect();
+    }
+    downloads.sort_by_cached_key(|d| name_key(&d.name));
+    Ok(downloads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::{Document, FolderName};
+    use crate::library::mod_info::{ModInfo, FILE};
+
+    #[test]
+    fn groups_archives_by_page_and_finds_what_came_from_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let downloads = tmp.path().join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        for name in [
+            "DamiElf - 01 - Body 3364 2.4.3 2026-11-07T01-34Z LVZD4oP7W.zip",
+            "DamiElf - 03 - Shading 3364 2.4.3 2026-11-07T01-33Z ZarUP9LiI.zip",
+            "Smaller Crosshair.7z",
+            "notes.txt",
+        ] {
+            std::fs::write(downloads.join(name), "x").unwrap();
+        }
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        let installed = |name: &str, info: ModInfo| {
+            let dir = setup.mods_dir().join(FolderName::new(name).unwrap());
+            std::fs::create_dir_all(&dir).unwrap();
+            info.write(&dir.join(FILE)).unwrap();
+        };
+        let crosshair = downloads.join("Smaller Crosshair.7z").display().to_string();
+        installed("Crosshair", ModInfo { source: Some(crosshair.to_uppercase()), ..ModInfo::default() });
+        installed("Body", ModInfo { nexus_id: Some(3364), version: Some("2.4.2".into()), ..ModInfo::default() });
+
+        let found = list(&downloads, &setup).unwrap();
+        let keys: Vec<(&str, &str, usize)> =
+            found.iter().map(|d| (d.key.as_str(), d.name.as_str(), d.archives.len())).collect();
+        assert_eq!(
+            keys,
+            [("nexus:3364", "DamiElf - 01 - Body", 2), ("file:smaller crosshair.7z", "Smaller Crosshair", 1)]
+        );
+        assert_eq!(found[0].installed.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Body"]);
+        assert!(found[0].archives.iter().all(|a| a.installed.is_empty()), "installed from the page, not these files");
+        assert_eq!(found[1].archives[0].installed, ["Crosshair"], "the source path, whatever its case");
+        assert_eq!(found[1].installed[0].name, "Crosshair");
+        assert!(list(&tmp.path().join("missing"), &setup).unwrap().is_empty());
+    }
+}

@@ -42,6 +42,8 @@ pub struct Found {
     pub file_id: Option<u64>,
     /// The mod page's name.
     pub mod_name: Option<String>,
+    /// The file's own name, as its download is named before the mod's id (`DamiElf - 01 - Body`).
+    pub file_name: Option<String>,
     /// This file's version.
     pub file_version: Option<String>,
     /// The mod page's version now (a newer file may be there).
@@ -61,6 +63,7 @@ impl Found {
             mod_id,
             file_id: None,
             mod_name: None,
+            file_name: None,
             file_version: None,
             latest_version: None,
             endorsements: None,
@@ -109,6 +112,7 @@ pub async fn by_hash(client: &Client, md5: &str, game_domain: &str) -> Result<Op
             mod_id: page.get("modId")?.as_u64()?,
             file_id: file.get("fileId").and_then(serde_json::Value::as_u64),
             mod_name: text(page.get("name")),
+            file_name: None,
             file_version: text(file.get("version")),
             latest_version: text(page.get("version")),
             endorsements: page.get("endorsements").and_then(serde_json::Value::as_u64),
@@ -119,9 +123,17 @@ pub async fn by_hash(client: &Client, md5: &str, game_domain: &str) -> Result<Op
     }))
 }
 
-/// What the archive's `.meta` notes or its file name say, without asking Nexus.
+/// What the archive's `.meta` notes or its file name say, without asking Nexus. The notes win, but for the file's
+/// own name and version, which the file name gives as Nexus wrote them (MO2 writes versions out to four numbers).
 pub fn offline(archive: &Path) -> Option<Found> {
-    from_meta(archive).or_else(|| from_file_name(archive))
+    let named = from_file_name(archive);
+    match from_meta(archive) {
+        Some(found) => {
+            let (file_name, file_version) = named.map_or((None, None), |n| (n.file_name, n.file_version));
+            Some(Found { file_name, file_version: file_version.or(found.file_version.clone()), ..found })
+        }
+        None => named,
+    }
 }
 
 /// MO2's `<archive>.meta`: `modID=`, `fileID=`, `version=`, `name=` (nothing else is read).
@@ -154,6 +166,7 @@ fn from_file_name(archive: &Path) -> Option<Found> {
     let is_date = |w: &str| w.len() >= 17 && w.as_bytes()[4] == b'-' && w.as_bytes()[10] == b'T' && w.ends_with('Z');
     if let Some(i) = (1..words.len().saturating_sub(2)).find(|&i| is_id(words[i]) && is_date(words[i + 2])) {
         return Some(Found {
+            file_name: Some(words[..i].join(" ")),
             file_version: Some(words[i + 1].to_owned()),
             ..Found::offline(By::FileName, words[i].parse().ok()?)
         });
@@ -163,7 +176,11 @@ fn from_file_name(archive: &Path) -> Option<Found> {
     if parts.len() >= 4 && time.len() == 10 && time.bytes().all(|b| b.is_ascii_digit()) {
         let i = (1..parts.len() - 2).find(|&i| is_id(parts[i]))?;
         let version = parts[i + 1..parts.len() - 1].join(".");
-        return Some(Found { file_version: Some(version), ..Found::offline(By::FileName, parts[i].parse().ok()?) });
+        return Some(Found {
+            file_name: Some(parts[..i].join("-")),
+            file_version: Some(version),
+            ..Found::offline(By::FileName, parts[i].parse().ok()?)
+        });
     }
     None
 }
@@ -176,6 +193,15 @@ mod tests {
     fn reads_nexus_file_names_old_and_new() {
         let found =
             |name: &str| from_file_name(Path::new(name)).map(|f| (f.mod_id, f.file_version.unwrap_or_default()));
+        let named = |name: &str| from_file_name(Path::new(name)).and_then(|f| f.file_name);
+        assert_eq!(
+            named("1_DamiElf - 01 - Body 3364 2.4.3 2026-11-07T01-34Z LVZD4oP7W.zip").as_deref(),
+            Some("DamiElf - 01 - Body")
+        );
+        assert_eq!(
+            named("Kylus Dagger Sheath Standalone-2153-1-1-1778507168.zip").as_deref(),
+            Some("Kylus Dagger Sheath Standalone")
+        );
         assert_eq!(
             found("True Double Jump 4162 1.0.9c 2026-11-30T21-54Z IYBnKb3ZX.zip"),
             Some((4162, "1.0.9c".into()))
@@ -202,6 +228,16 @@ mod tests {
         let found = offline(&archive).unwrap();
         assert_eq!((found.by, found.mod_id, found.file_id), (By::Meta, 4029, Some(21000)));
         assert_eq!((found.mod_name.as_deref(), found.file_version.as_deref()), (Some("Outfit Manager"), Some("0.8.4")));
+        // (a Nexus file name beside notes: its own name and version as Nexus wrote them, the rest from the notes)
+        let archive = dir.path().join("Smaller Crosshair 719 1.2 2026-11-13T13-56Z yz2XUgbgZ.zip");
+        std::fs::write(
+            dir.path().join("Smaller Crosshair 719 1.2 2026-11-13T13-56Z yz2XUgbgZ.zip.meta"),
+            "modID=719\nfileID=21036\nversion=1.2.0.0\n",
+        )
+        .unwrap();
+        let found = offline(&archive).unwrap();
+        assert_eq!((found.by, found.file_id, found.file_version.as_deref()), (By::Meta, Some(21036), Some("1.2")));
+        assert_eq!(found.file_name.as_deref(), Some("Smaller Crosshair"));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //! - [`client`]: the HTTP client every request goes through: Nexus's application headers, rate limits, 429s.
 //! - [`nxm`]: "Mod Manager Download" links (`nxm://`), read into what they point at.
 //! - [`lookup`]: which Nexus Mods file an archive is (its MD5, or the notes and name a download left), no sign-in.
+//! - [`pages`]: mod pages' names, summaries and pictures for the Downloads view, no sign-in.
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
@@ -25,9 +26,11 @@ pub mod lookup;
 pub mod loopback;
 pub mod nxm;
 pub mod oauth;
+pub mod pages;
 pub mod pkce;
 pub mod tokens;
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -48,6 +51,8 @@ pub struct Nexus {
     session: Mutex<Option<Session>>,
     /// Ends the sign-in in progress, if any (the user closed the browser tab, or pressed Cancel).
     cancel: Mutex<Option<oneshot::Sender<()>>>,
+    /// The mod pages read this run, by game and page id.
+    pages: Mutex<HashMap<(String, u64), pages::Page>>,
 }
 
 /// What the interface shows about the account.
@@ -78,7 +83,12 @@ impl Nexus {
                 None
             }
         };
-        Ok(Self { client: Client::new()?, session: Mutex::new(session), cancel: Mutex::new(None) })
+        Ok(Self {
+            client: Client::new()?,
+            session: Mutex::new(session),
+            cancel: Mutex::new(None),
+            pages: Mutex::new(HashMap::new()),
+        })
     }
 
     /// What the interface shows.
@@ -212,6 +222,27 @@ impl Nexus {
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
         Ok(Credential::Bearer(access))
+    }
+
+    /// The pages of `ids` on `domain`'s game: those read this run as they were, the rest (all of them when `fresh`)
+    /// asked of Nexus. Pages Nexus doesn't know are left out.
+    ///
+    /// # Errors
+    ///
+    /// When Nexus can't be reached or refuses (the pages read before stay).
+    pub async fn pages(&self, domain: &str, ids: &[u64], fresh: bool) -> Result<Vec<pages::Page>> {
+        let key = |id: u64| (domain.to_owned(), id);
+        let wanted: Vec<u64> = {
+            let known = lock(&self.pages);
+            ids.iter().copied().filter(|&id| fresh || !known.contains_key(&key(id))).collect()
+        };
+        if !wanted.is_empty() {
+            let read = pages::fetch(&self.client, domain, &wanted).await?;
+            let mut known = lock(&self.pages);
+            known.extend(read.into_iter().map(|page| (key(page.mod_id), page)));
+        }
+        let known = lock(&self.pages);
+        Ok(ids.iter().filter_map(|&id| known.get(&key(id)).cloned()).collect())
     }
 
     /// The HTTP client (for API requests made with [`Nexus::credential`]).

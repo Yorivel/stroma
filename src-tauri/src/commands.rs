@@ -689,6 +689,87 @@ impl PendingInstalls {
     }
 }
 
+// --- Downloads (#10)
+
+/// The Downloads view's contents: the game's downloads folder and the downloads in it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsView {
+    /// The folder.
+    pub folder: String,
+    /// Whether the user chose it (else the game's own `Downloads\`).
+    pub chosen: bool,
+    /// The game's name on Nexus Mods, for its pages' addresses.
+    pub nexus_domain: Option<&'static str>,
+    pub downloads: Vec<crate::library::downloads::Download>,
+}
+
+fn downloads_view(ws: &Workspace, game: &ManagedGame) -> Result<DownloadsView> {
+    let (dir, chosen) = game.downloads_dir(ws);
+    let downloads = crate::library::downloads::list(&dir, &game.setup)?;
+    Ok(DownloadsView { folder: dir.display().to_string(), chosen, nexus_domain: game.nexus_domain(), downloads })
+}
+
+/// The game's downloads.
+#[tauri::command]
+pub async fn downloads(state: State<'_>, game: String) -> Answer<DownloadsView> {
+    let ws = answer(state.workspace())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&ws, &game).and_then(|g| downloads_view(&ws, &g)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The Nexus Mods pages of the game's downloads (`ids`): kept from earlier this run, or all asked again (`fresh`).
+#[tauri::command]
+pub async fn nexus_pages(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    ids: Vec<u64>,
+    fresh: bool,
+) -> Answer<Vec<crate::nexus::pages::Page>> {
+    let Some(domain) = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_domain() else {
+        return Ok(Vec::new());
+    };
+    answer(nexus.pages(domain, &ids, fresh).await)
+}
+
+/// "Change Downloads Folder...": Windows' folder picker, starting in the folder in use; the one picked becomes the
+/// game's downloads folder on this PC (its own `Downloads\` picked: back to that). Cancelled: nothing changes.
+#[tauri::command]
+pub async fn choose_downloads_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    game: String,
+) -> Answer<DownloadsView> {
+    let ws = answer(state.workspace())?.clone();
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&ws, &game).and_then(|g| {
+            let (start, _) = g.downloads_dir(&ws);
+            if let Some(dir) = crate::desktop::pick_folder(hwnd, "Change Downloads Folder", &start) {
+                g.set_downloads_dir(&ws, Some(dir))?;
+            }
+            downloads_view(&ws, &g)
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Open Downloads Folder": the game's downloads folder in Explorer (made first when it isn't there yet).
+#[tauri::command]
+pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<()> {
+    let dir = answer(state.workspace().and_then(|ws| {
+        let (dir, _) = ManagedGame::open(ws, &game)?.downloads_dir(ws);
+        crate::files::create_dirs([&dir])?;
+        Ok(dir)
+    }))?;
+    open_in_windows(window, dir).await
+}
+
 /// Which Nexus Mods file a waiting archive is (the install dialog asks as it opens): by its MD5 when Nexus can be
 /// reached and knows it, else what the download's notes or file name say (`nexus/lookup.rs`). None: nothing says.
 #[tauri::command]

@@ -774,6 +774,35 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   5)", one item for the whole run (ended once, so the 150 ms delay doesn't restart per archive). Tested 2026-12-12
   with 10 archives: every step seen, the item gone afterwards.
 
+## Downloads view (#10)
+
+- VS Code's Extensions view (`contrib/extensions/browser/*`, Modern UI's padding.css; measured live with the
+  sandbox's Extensions view, 2026-12-12), in the side bar card: the title "Downloads" with Refresh, Open Downloads
+  Folder and "..." (Change Downloads Folder..., Install Mod from File...); a 41 px header with the search box (26 px,
+  4 px 8 px in, "Search Downloads": name, author and file names, every word); sections Not Installed and Installed
+  with VS Code's count badge (a 19 px pill, 10 px text, `badge.background`, 6 px in from the header's end), hideable
+  as any side bar section.
+- Rows as the Extensions list's, every box equal to VS Code's: 72 px, 4 px in, 16 px before the 36 px picture (the
+  Nexus page's thumbnail; a package icon without one), the name semi-bold in a 20 px header 4.5 px down with the
+  version (11 px) where VS Code puts the install count, the summary dimmed (`descriptionForeground`, normal line
+  height), a 26 px footer with the author (11 px semi-bold, dimmed; "· n files" for a page with several) and the
+  action: Install (the prominent 11 px button, 18 px, 2 px down) or, once installed, the Manage gear (22 px). The
+  gear's menu is also the row's right-click menu: Install / Reinstall, Open on Nexus Mods. Up / Down / Home / End
+  move, one Tab stop per list. Sorted by name.
+- A download is the archives of one Nexus page (an archive Nexus doesn't name is one of its own; `library/
+downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win but for the file's own name and
+  version, as Nexus wrote them). It is installed when a mod's `Mod.toml` names one of its archives (`source`) or its
+  page (`nexus-id`). The pages' names, summaries, authors and pictures come from Nexus's GraphQL
+  `legacyModsByDomain` (no sign-in, 50 a request with `count`: the answer is paged by 20), kept for the run;
+  Refresh asks again. Nexus out of reach: the notes' names stay.
+- The folder: the game's `Downloads\` in the library, or one chosen with Change Downloads Folder... (Windows' folder
+  picker), kept for this PC in `System\This PC\Games.toml` (`downloads`, ROADMAP). The open view is remembered
+  (`side-bar-view` in State.toml), as VS Code remembers the open viewlet.
+- Tested 2026-12-12 on a hidden desktop: five of the user's archives copied in, one installed from its row, the
+  menus, search, then the user's CDDownloads (189 archives, read only) as the chosen folder: 55 rows, every page's
+  picture and name, Refresh 0.6 s; the view back after a restart. Not yet: the mod page in the Secondary Side Bar,
+  its Changelog, update checks.
+
 ## Progress
 
 - [x] Shared tokens and cards

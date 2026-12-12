@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Downloads view (#10), as VS Code's Extensions view: the game's downloaded archives by Nexus Mods page, with
+  each page's picture, name, summary and author, a search box, Not Installed and Installed sections, and Install
+  from a row. The downloads folder can be changed for this PC (Change Downloads Folder... in the view's "..." menu).
+
 ## [0.1.23] - 2026-12-12
 
 ### Added

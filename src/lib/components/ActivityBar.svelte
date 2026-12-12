@@ -12,12 +12,10 @@
   import Menu from './Menu.svelte';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
-  import type { ActivityBadge, MenuEntry } from '$lib/types';
-
-  /** The views (only Mods has a side bar yet; the others come with their milestones). */
-  type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
+  import type { ActivityBadge, MenuEntry, SideView } from '$lib/types';
 
   let {
+    active = $bindable('mods'),
     sidebarVisible = $bindable(true),
     manage,
     badge = null,
@@ -25,6 +23,8 @@
     avatar = null,
     right = false,
   }: {
+    /** The open view. */
+    active?: SideView;
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
     /** The Manage menu's entries (VS Code's: Command Palette, Settings, Keyboard Shortcuts, Themes...). */
@@ -63,11 +63,10 @@
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
   const DOUBLE_CLICK_MS = 300;
 
-  let active = $state<View>('mods');
   /** The item that takes the focus when Tab reaches the bar. */
   let tabStop = $state(0);
 
-  const items: { id: View; label: string; icon: string }[] = [
+  const items: { id: SideView; label: string; icon: string }[] = [
     { id: 'mods', label: 'Mods', icon: 'layers' },
     { id: 'downloads', label: 'Downloads', icon: 'cloud-download' },
     { id: 'conflicts', label: 'Conflicts', icon: 'git-compare' },
@@ -75,7 +74,7 @@
   ];
 
   let lastClick = 0;
-  function pick(id: View) {
+  function pick(id: SideView) {
     const now = performance.now();
     if (now - lastClick < DOUBLE_CLICK_MS) return; // (a double-click doesn't toggle twice)
     lastClick = now;

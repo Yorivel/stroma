@@ -16,7 +16,7 @@ pub mod steam;
 pub mod vdf;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -95,14 +95,23 @@ struct ThisPc {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct InstalledAt {
     install: PathBuf,
+    /// The downloads folder the user chose for it on this PC (none: the game's own `Downloads\`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    downloads: Option<PathBuf>,
 }
 
 impl Document for ThisPc {
     const HEADER: &'static str =
         "Where the managed games are installed on this PC (the only file with full paths: it stays
 with this PC). Stroma fills it in by asking each game's store, and again when a game moves.";
-    const NOTES: &'static [(&'static str, &'static str)] =
-        &[("install", "The game's install folder (the one its store installs it to).")];
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("install", "The game's install folder (the one its store installs it to)."),
+        (
+            "downloads",
+            "The folder its downloads are kept in on this PC, when not the game's own Downloads folder in the
+library (left out: that one).",
+        ),
+    ];
 }
 
 impl ThisPc {
@@ -137,7 +146,8 @@ impl ThisPc {
     }
 
     fn record(&mut self, game: &str, install: PathBuf) {
-        let at = InstalledAt { install };
+        let downloads = self.games.get(game).and_then(|r| r.downloads.clone());
+        let at = InstalledAt { install, downloads };
         if self.games.get(game) != Some(&at) {
             self.games.insert(game.to_owned(), at);
             self.changed = true;
@@ -275,6 +285,37 @@ impl ManagedGame {
         let game = self.describe(&mut this_pc, apps);
         this_pc.save_if_changed(ws)?;
         Ok(game)
+    }
+
+    /// Where the game's downloads are: the folder chosen on this PC while it is there, else `Downloads\` in its
+    /// setup. The second answer says whether it is a chosen one.
+    pub fn downloads_dir(&self, ws: &Workspace) -> (PathBuf, bool) {
+        let chosen = ThisPc::load(ws).games.get(self.name.as_str()).and_then(|r| r.downloads.clone());
+        match chosen.filter(|dir| dir.is_dir()) {
+            Some(dir) => (dir, true),
+            None => (self.setup.downloads_dir(), false),
+        }
+    }
+
+    /// Keeps `dir` as the game's downloads folder on this PC (the setup's own `Downloads\`, or none: back to that).
+    /// Needs the game's record there, which describing the game makes (`summary`, `managed`).
+    pub fn set_downloads_dir(&self, ws: &Workspace, dir: Option<PathBuf>) -> Result<()> {
+        let dir = dir.filter(|d| !d.as_os_str().eq_ignore_ascii_case(self.setup.downloads_dir()));
+        let mut this_pc = ThisPc::load(ws);
+        let record = this_pc
+            .games
+            .get_mut(self.name.as_str())
+            .ok_or_else(|| Error::not_found("game installed on this PC", self.name.as_str()))?;
+        if record.downloads != dir {
+            log::info!(
+                "{}: downloads folder {}",
+                self.name,
+                dir.as_deref().unwrap_or(Path::new("Downloads")).display()
+            );
+            record.downloads = dir;
+            this_pc.changed = true;
+        }
+        this_pc.save_if_changed(ws)
     }
 
     /// The active profile's load order, brought in step with the mod folders.

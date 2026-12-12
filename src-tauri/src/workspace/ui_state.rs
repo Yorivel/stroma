@@ -28,6 +28,8 @@ pub struct UiState {
     /// Which side of the editor the side bar (and the activity bar with it) is on; the secondary side bar takes the
     /// other (VS Code's `workbench.sideBar.location`).
     pub side_bar_position: SideBarPosition,
+    /// The view the side bar shows (the activity bar's open item).
+    pub side_bar_view: SideView,
     /// Whether the panel (Output) shows under the editor (VS Code's starts hidden).
     pub panel_visible: bool,
     /// The panel's height in pixels (VS Code's default 300).
@@ -78,6 +80,7 @@ impl Default for UiState {
             side_bar_width: 300,
             side_bar_visible: true,
             side_bar_position: SideBarPosition::Left,
+            side_bar_view: SideView::Mods,
             panel_visible: false,
             panel_height: 300,
             panel_maximized: false,
@@ -110,6 +113,21 @@ pub enum SideBarPosition {
     Left,
     /// Right of the editor (the activity bar at the window's right edge).
     Right,
+}
+
+/// The side bar's views (the activity bar's items).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SideView {
+    /// The game's profiles.
+    #[default]
+    Mods,
+    /// The archives in the game's downloads folder.
+    Downloads,
+    /// Which mod wins each file (to come).
+    Conflicts,
+    /// Saves per profile (to come).
+    Saves,
 }
 
 /// Where the panel is: under or above the editor, or a column beside it.
@@ -305,6 +323,7 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
             "Which side of the editor the side bar and the activity bar are on: left (the default) or
 right; the secondary side bar takes the other side.",
         ),
+        ("side-bar-view", "The view the side bar shows: mods (the default), downloads, conflicts or saves."),
         ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
         ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
@@ -473,6 +492,7 @@ mod tests {
             side_bar_width: 380,
             side_bar_visible: false,
             side_bar_position: SideBarPosition::Right,
+            side_bar_view: SideView::Downloads,
             panel_visible: true,
             panel_height: 240,
             panel_maximized: true,

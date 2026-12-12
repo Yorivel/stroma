@@ -139,6 +139,7 @@ export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
   'side-bar-position': 'left' | 'right';
+  'side-bar-view': SideView;
   'panel-alignment': PanelAlignment;
   'panel-position': 'bottom' | 'top' | 'left' | 'right';
   'panel-width': number;
@@ -385,4 +386,64 @@ export interface AccountView {
   signingIn: boolean;
   /** Signed in with a personal API key (the fallback until Nexus registers Stroma). */
   apiKey: boolean;
+}
+
+/** The side bar's views (the activity bar's items): Mods and Downloads have their own; the others come with their
+ *  milestones and show the Mods view until then. */
+export type SideView = 'mods' | 'downloads' | 'conflicts' | 'saves';
+
+/** An archive in the game's downloads folder (`library/downloads.rs`). */
+export interface DownloadArchive {
+  file: string;
+  /** The file's own name, without what Nexus adds to a download's name. */
+  title: string;
+  size: number;
+  /** When it was downloaded, in seconds since 1970. */
+  modified: number;
+  fileId: number | null;
+  /** A label: never compared. */
+  version: string | null;
+  /** The installed mods that came from this very archive. */
+  installed: string[];
+}
+
+/** An installed mod that came from a download. */
+export interface DownloadInstalled {
+  name: string;
+  version: string | null;
+  fileId: number | null;
+}
+
+/** A download: the archives of one Nexus Mods page, or one archive Nexus doesn't name. */
+export interface Download {
+  key: string;
+  modId: number | null;
+  /** Its name until Nexus gives the page's. */
+  name: string;
+  /** Newest first. */
+  archives: DownloadArchive[];
+  installed: DownloadInstalled[];
+}
+
+/** The Downloads view's contents. */
+export interface DownloadsView {
+  folder: string;
+  /** The user chose the folder (else the game's own Downloads). */
+  chosen: boolean;
+  /** The game's name on Nexus Mods, for its pages' addresses. */
+  nexusDomain: string | null;
+  downloads: Download[];
+}
+
+/** What a Nexus Mods page says of itself (`nexus/pages.rs`). */
+export interface NexusPage {
+  modId: number;
+  name: string;
+  summary: string | null;
+  author: string | null;
+  endorsements: number | null;
+  version: string | null;
+  pictureUrl: string | null;
+  thumbnailUrl: string | null;
+  status: string | null;
 }

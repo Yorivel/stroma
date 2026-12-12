@@ -1,0 +1,254 @@
+<script lang="ts">
+  /*
+   * One section's downloads in the Downloads view, as VS Code's Extensions list (contrib/extensions/browser/
+   * extensionsList.ts, media/extension.css, Modern UI's padding.css; measured live 2026-12-12): 72 px rows 4 px in
+   * from the sides, the mod page's 36 px picture, its name in semi-bold with the version at the right, its summary
+   * dimmed, and a footer with the author and the row's action: Install (the prominent text button) or, once
+   * installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
+   * move through the list, which is one Tab stop (listWidget.ts).
+   */
+  import { hover } from '$lib/hover';
+  import { rove } from '$lib/keys';
+  import type { Download, NexusPage } from '$lib/types';
+
+  let {
+    label,
+    rows,
+    pages,
+    selected = $bindable(null),
+    oninstall,
+    onmanage,
+  }: {
+    /** The section's name, for screen readers. */
+    label: string;
+    rows: Download[];
+    /** The Nexus pages read so far, by page id. */
+    pages: Record<number, NexusPage>;
+    /** The selected download's key. */
+    selected?: string | null;
+    /** Install was clicked. */
+    oninstall: (download: Download) => void;
+    /** The Manage gear was clicked (its menu opens under it, right-aligned). */
+    onmanage: (download: Download, at: { x: number; y: number; keyboard: boolean }) => void;
+  } = $props();
+
+  /** Pictures that couldn't be loaded (the placeholder shows instead). */
+  let broken = $state<Record<string, boolean>>({});
+  let list = $state<HTMLElement>();
+
+  const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
+  const version = (d: Download) => d.installed[0]?.version ?? d.archives[0]?.version ?? '';
+  /** The row that takes the focus when Tab reaches the list: the selected one, else the first. */
+  const tabStop = $derived(
+    Math.max(
+      0,
+      rows.findIndex((d) => d.key === selected),
+    ),
+  );
+
+  function keydown(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget) return; // (keys in the row's own buttons)
+    rove(e, list, '.row', { orientation: 'vertical', wrap: false, start: 'first' });
+  }
+</script>
+
+<div class="list" role="listbox" aria-label={label} bind:this={list}>
+  {#each rows as d, i (d.key)}
+    {@const page = pageOf(d)}
+    {@const picture = page?.thumbnailUrl && !broken[d.key] ? page.thumbnailUrl : null}
+    <div
+      class="row"
+      class:selected={d.key === selected}
+      role="option"
+      aria-selected={d.key === selected}
+      aria-label={page?.name ?? d.name}
+      tabindex={i === tabStop ? 0 : -1}
+      data-download={d.key}
+      onclick={() => (selected = d.key)}
+      onfocus={(e) => e.target === e.currentTarget && (selected = d.key)}
+      onkeydown={keydown}
+    >
+      <div class="icon-container">
+        {#if picture}
+          <img class="icon" src={picture} alt="" onerror={() => (broken = { ...broken, [d.key]: true })} />
+        {:else}
+          <span class="icon codicon codicon-package"></span>
+        {/if}
+      </div>
+      <div class="details">
+        <div class="header">
+          <span class="name">{page?.name ?? d.name}</span>
+          {#if version(d)}<span class="version">{version(d)}</span>{/if}
+        </div>
+        <div class="description">{page?.summary ?? d.archives[0]?.title ?? ''}</div>
+        <div class="footer">
+          <span class="publisher">
+            {page?.author ?? (d.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}{d.archives.length > 1
+              ? ` · ${d.archives.length} files`
+              : ''}
+          </span>
+          <span class="actions">
+            {#if d.installed.length}
+              <button
+                class="icon-button manage"
+                tabindex="-1"
+                aria-label="Manage"
+                use:hover={{ text: 'Manage' }}
+                onclick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  onmanage(d, { x: r.right, y: r.bottom, keyboard: e.detail === 0 });
+                }}
+              >
+                <span class="codicon codicon-gear"></span>
+              </button>
+            {:else}
+              <button class="install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
+            {/if}
+          </span>
+        </div>
+      </div>
+    </div>
+  {/each}
+</div>
+
+<style>
+  .list {
+    display: flex;
+    flex-direction: column;
+  }
+  /* The row (extension.css:13-20, list.css, roundedCorners.css): its colours as every list's. */
+  .row {
+    flex-shrink: 0;
+    height: 72px;
+    margin: 0 4px;
+    padding-left: 16px;
+    display: flex;
+    overflow: hidden;
+    border-radius: var(--radius-s);
+  }
+  .row:hover:not(.selected) {
+    background: var(--list-hover);
+  }
+  .row.selected {
+    background: var(--list-selected-inactive);
+  }
+  .list:focus-within .row.selected {
+    background: var(--list-selected);
+    color: var(--list-selected-fg);
+  }
+  .row:focus-visible {
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) .row:hover:not(.selected) {
+    outline: 1px dashed var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  :global(:root[data-theme$='-hc']) .row.selected {
+    outline: 1px dotted var(--contrast-active-border);
+    outline-offset: -1px;
+  }
+  /* The picture: 36 px, 2 px corners, 16 px before the text (extension.css:22-26, the icon's own rules). */
+  .icon-container {
+    flex-shrink: 0;
+    width: 52px;
+    display: flex;
+    align-items: center;
+  }
+  .icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 2px;
+    object-fit: cover;
+  }
+  .codicon.icon {
+    font-size: 36px;
+    color: var(--fg-icon);
+  }
+  .details {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+  }
+  /* (extension.css:54-81 and :116-119: the install count's place, 11 px, 6 px before the end) */
+  .header {
+    height: 20px;
+    display: flex;
+    align-items: center;
+    padding-right: 10px;
+    overflow: hidden;
+  }
+  .name {
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .version {
+    flex-shrink: 0;
+    margin: 0 6px 0 auto;
+    padding-left: 6px;
+    font-size: 11px;
+  }
+  /* (extension.css:172-178: dimmed but in a selected row) */
+  .description {
+    padding-right: 8px;
+    line-height: normal;
+    color: var(--fg-description);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .list:focus-within .row.selected .description {
+    color: inherit;
+  }
+  /* (extension.css:185-206: 24 px under 2 px; the author in 11 px semi-bold) */
+  .footer {
+    flex-shrink: 0;
+    height: 26px;
+    padding: 2px 2px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .publisher {
+    flex: 1;
+    min-width: 0;
+    padding-left: 1px;
+    line-height: 24px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fg-description);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .actions {
+    display: flex;
+    margin-right: 4px;
+  }
+  /* Install (extensionActions.css: .extension-action.label, prominent): 11 px on the button colours, 6 px after
+     what is before it, 2 px down. */
+  .install {
+    margin: 2px 0 0 6px;
+    padding: 0 5px;
+    line-height: 16px;
+    font-size: 11px;
+    border: 1px solid var(--button-border, transparent);
+    border-radius: var(--radius-s);
+    background: var(--button-bg);
+    color: var(--button-fg);
+    white-space: nowrap;
+  }
+  .install:hover {
+    background: var(--button-hover);
+  }
+  .manage {
+    margin: 2px 0 0 6px;
+    color: var(--fg-icon);
+  }
+</style>

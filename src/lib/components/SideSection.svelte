@@ -19,6 +19,7 @@
     ontoggle,
     children,
     actions,
+    badge,
   }: {
     title: string;
     open?: boolean;
@@ -27,6 +28,8 @@
     children?: Snippet;
     /** Buttons at the header's right end (VS Code's pane header actions). */
     actions?: Snippet;
+    /** A count after them (VS Code's view count badge: the Extensions view's sections). */
+    badge?: number;
   } = $props();
 
   /** Opening and closing take this long (paneview.css:121-136). */
@@ -80,6 +83,7 @@
         {@render actions()}
       </div>
     {/if}
+    {#if badge !== undefined}<span class="count-badge">{badge}</span>{/if}
   </div>
   {#if open && children}
     <div
@@ -159,6 +163,26 @@
   .pane.expanded:hover .actions,
   .pane.expanded:focus-within .actions {
     display: flex;
+  }
+  /* The count badge (countBadge.css, Modern UI's padding.css:336-344 and fontRamp.css:95): a 19 px pill 6 px in from
+     the header's end, in the badge colours. */
+  .count-badge {
+    flex-shrink: 0;
+    margin-left: auto;
+    margin-right: 6px;
+    min-width: 19px;
+    height: 19px;
+    padding: 4px 6px;
+    box-sizing: border-box;
+    border-radius: 9999px;
+    font-size: 10px;
+    line-height: 11px;
+    text-align: center;
+    background: var(--badge-bg);
+    color: var(--badge-fg);
+  }
+  .actions + .count-badge {
+    margin-left: 0;
   }
   .pane-body {
     display: flex;

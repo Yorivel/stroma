@@ -7,16 +7,22 @@
    * sections) and a profile's (as the explorer's row: New Profile..., Rename... F2, Delete). The last section shown
    * can't be hidden. The title's "..." (Views and More Actions...) holds what VS Code's Extensions view keeps there:
    * Install Mod from File... (its Install from VSIX...).
+   *
+   * The Downloads view (#10) is VS Code's Extensions view in the same card: a search box under the title (its
+   * header: 41 px, the box 26 px, 4 px 8 px in), then sections whose headers count their rows, each a DownloadList.
+   * A row's right-click menu is its Manage menu.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { rove, toolbar } from '$lib/keys';
-  import type { MenuEntry, Profile } from '$lib/types';
+  import type { Download, DownloadsView, MenuEntry, NexusPage, Profile } from '$lib/types';
+  import DownloadList from './DownloadList.svelte';
   import Menu from './Menu.svelte';
   import SideSection from './SideSection.svelte';
 
   let {
+    view = 'mods',
     profiles,
     activeProfile,
     width,
@@ -34,7 +40,16 @@
     layoutMenu = [],
     right = false,
     alone = false,
+    downloads = null,
+    pages = {},
+    selectedDownload = $bindable(null),
+    oninstalldownload,
+    downloadMenu,
+    downloadsMore = [],
+    onopendownloads,
   }: {
+    /** The view it shows. */
+    view?: 'mods' | 'downloads';
     /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
     activeProfile: string;
@@ -63,20 +78,59 @@
     right?: boolean;
     /** No activity bar beside it: a card of its own. */
     alone?: boolean;
+    /** The Downloads view's contents (none until read). */
+    downloads?: DownloadsView | null;
+    /** The Nexus pages read so far, by page id. */
+    pages?: Record<number, NexusPage>;
+    /** The selected download's key. */
+    selectedDownload?: string | null;
+    /** A download's Install. */
+    oninstalldownload?: (download: Download) => void;
+    /** A download's Manage menu (its gear's and its right-click menu). */
+    downloadMenu?: (download: Download) => MenuEntry[];
+    /** The Downloads view's "..." menu. */
+    downloadsMore?: MenuEntry[];
+    /** Open Downloads Folder. */
+    onopendownloads?: () => void;
   } = $props();
 
-  const SECTIONS = ['Profiles', 'Output', 'Saves'];
+  const SECTIONS = $derived(view === 'downloads' ? ['Not Installed', 'Installed'] : ['Profiles', 'Output', 'Saves']);
 
-  /** The "..." menu, open under its button (its right edge, as the Output view's "...": measured). */
-  let moreMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  /** The open menu: "..." under its button, or a download's Manage under its gear (right edges, as the Output view's
+   *  "...": measured). */
+  let openMenu = $state<{ of: 'more' | string; x: number; y: number; keyboard: boolean } | null>(null);
   function openMore(e: MouseEvent) {
-    if (moreMenu) {
-      moreMenu = null;
+    if (openMenu?.of === 'more') {
+      openMenu = null;
       return;
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    moreMenu = { x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+    openMenu = { of: 'more', x: r.right, y: r.bottom, keyboard: e.detail === 0 };
   }
+  const menuEntries = $derived.by((): MenuEntry[] => {
+    if (!openMenu) return [];
+    if (openMenu.of === 'more') return view === 'downloads' ? downloadsMore : more;
+    const download = downloads?.downloads.find((d) => d.key === openMenu?.of);
+    return download && downloadMenu ? downloadMenu(download) : [];
+  });
+
+  /** The Downloads view's search: rows whose name, author or file names have it. */
+  let query = $state('');
+  const sectionRows = $derived.by(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const name = (d: Download) => (d.modId === null ? undefined : pages[d.modId])?.name ?? d.name;
+    const rows = (downloads?.downloads ?? [])
+      .filter((d) => {
+        const author = (d.modId === null ? undefined : pages[d.modId])?.author ?? '';
+        const text = [name(d), author, ...d.archives.map((a) => a.file)].join(' ').toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
+      .sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }));
+    return {
+      'Not Installed': rows.filter((d) => !d.installed.length),
+      Installed: rows.filter((d) => d.installed.length),
+    } as Record<string, Download[]>;
+  });
   const shown = (title: string) => !hiddenSections.includes(title);
 
   /** Shows or hides a section; the last one shown stays. */
@@ -93,6 +147,12 @@
     }));
 
   function menu(target: Element): MenuEntry[] | null {
+    const key = (target.closest('[data-download]') as HTMLElement | null)?.dataset.download;
+    const download = key ? downloads?.downloads.find((d) => d.key === key) : undefined;
+    if (download && downloadMenu) {
+      selectedDownload = download.key;
+      return downloadMenu(download);
+    }
     const profile = (target.closest('.row') as HTMLElement | null)?.dataset.profile;
     if (profile !== undefined)
       return [
@@ -144,19 +204,38 @@
   }
 </script>
 
-<aside class="sidebar" class:right class:alone aria-label="Mods" style:width="{width}px" use:contextmenu={menu}>
+<aside
+  class="sidebar"
+  class:right
+  class:alone
+  aria-label={view === 'downloads' ? 'Downloads' : 'Mods'}
+  style:width="{width}px"
+  use:contextmenu={menu}
+>
   <div class="title">
-    <h2>Mods</h2>
-    <div class="title-actions" use:toolbar={{ label: 'Mods actions' }}>
-      <button class="icon-button" aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
-        <span class="codicon codicon-add"></span>
-      </button>
+    <h2>{view === 'downloads' ? 'Downloads' : 'Mods'}</h2>
+    <div class="title-actions" use:toolbar={{ label: `${view === 'downloads' ? 'Downloads' : 'Mods'} actions` }}>
+      {#if view === 'mods'}
+        <button class="icon-button" aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
+          <span class="codicon codicon-add"></span>
+        </button>
+      {/if}
       <button class="icon-button" aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
         <span class="codicon codicon-refresh"></span>
       </button>
+      {#if view === 'downloads'}
+        <button
+          class="icon-button"
+          aria-label="Open Downloads Folder"
+          use:hover={{ text: 'Open Downloads Folder' }}
+          onclick={onopendownloads}
+        >
+          <span class="codicon codicon-folder-opened"></span>
+        </button>
+      {/if}
       <button
         class="icon-button"
-        class:active={!!moreMenu}
+        class:active={openMenu?.of === 'more'}
         aria-label="Views and More Actions..."
         aria-haspopup="menu"
         use:hover={{ text: 'Views and More Actions...' }}
@@ -167,78 +246,101 @@
     </div>
   </div>
 
-  <div class="panes" use:scrollbar={{ smooth: 125 }}>
-    {#if shown('Profiles')}<SideSection {...section('Profiles', true)}>
-        {#snippet actions()}
-          <button
-            class="icon-button small"
-            aria-label="New profile"
-            use:hover={{ text: 'New Profile (a copy of the current one)' }}
-            onclick={onnewprofile}
-          >
-            <span class="codicon codicon-add"></span>
-          </button>
-        {/snippet}
-        <div class="list" role="list" aria-label="Profiles">
-          {#each profiles as p (p.name)}
-            <!-- A row with inline buttons on hover, as VS Code's trees have. -->
-            <div
-              class="row"
-              class:selected={p.name === activeProfile}
-              role="listitem"
-              data-profile={p.name}
-              aria-current={p.name === activeProfile ? 'true' : undefined}
+  {#if view === 'downloads'}
+    <div class="search">
+      <div class="monaco-inputbox">
+        <input placeholder="Search Downloads" aria-label="Search Downloads" spellcheck="false" bind:value={query} />
+      </div>
+    </div>
+    <div class="panes" use:scrollbar={{ smooth: 125 }}>
+      {#if downloads && !downloads.downloads.length}
+        <p class="message">There are no downloads in {downloads.folder}.</p>
+      {/if}
+      {#each SECTIONS.filter(shown) as title (title)}
+        <SideSection {...section(title, true)} badge={sectionRows[title]?.length ?? 0}>
+          <DownloadList
+            label={title}
+            rows={sectionRows[title] ?? []}
+            {pages}
+            bind:selected={selectedDownload}
+            oninstall={(d) => oninstalldownload?.(d)}
+            onmanage={(d, at) => (openMenu = { of: d.key, ...at })}
+          />
+        </SideSection>
+      {/each}
+    </div>
+  {:else}<div class="panes" use:scrollbar={{ smooth: 125 }}>
+      {#if shown('Profiles')}<SideSection {...section('Profiles', true)}>
+          {#snippet actions()}
+            <button
+              class="icon-button small"
+              aria-label="New profile"
+              use:hover={{ text: 'New Profile (a copy of the current one)' }}
+              onclick={onnewprofile}
             >
-              <button
-                class="pick"
-                tabindex={p.name === activeProfile ? 0 : -1}
-                onclick={() => onswitch(p.name)}
-                onkeydown={(e) => listKeydown(e, p.name)}
+              <span class="codicon codicon-add"></span>
+            </button>
+          {/snippet}
+          <div class="list" role="list" aria-label="Profiles">
+            {#each profiles as p (p.name)}
+              <!-- A row with inline buttons on hover, as VS Code's trees have. -->
+              <div
+                class="row"
+                class:selected={p.name === activeProfile}
+                role="listitem"
+                data-profile={p.name}
+                aria-current={p.name === activeProfile ? 'true' : undefined}
               >
-                <span class="name">{p.name}</span>
-              </button>
-              <span class="inline">
                 <button
-                  class="icon-button small"
-                  tabindex="-1"
-                  aria-label="Rename {p.name}"
-                  use:hover={{ text: 'Rename...' }}
-                  onclick={() => onrenameprofile(p.name)}
+                  class="pick"
+                  tabindex={p.name === activeProfile ? 0 : -1}
+                  onclick={() => onswitch(p.name)}
+                  onkeydown={(e) => listKeydown(e, p.name)}
                 >
-                  <span class="codicon codicon-edit"></span>
+                  <span class="name">{p.name}</span>
                 </button>
-                <button
-                  class="icon-button small"
-                  tabindex="-1"
-                  aria-label="Delete {p.name}"
-                  use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
-                  disabled={profiles.length <= 1}
-                  onclick={() => ondeleteprofile(p.name)}
-                >
-                  <span class="codicon codicon-trash"></span>
-                </button>
-              </span>
-              {#if p.enabledCount !== null}
-                <span class="count">{p.enabledCount}</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      </SideSection>{/if}
+                <span class="inline">
+                  <button
+                    class="icon-button small"
+                    tabindex="-1"
+                    aria-label="Rename {p.name}"
+                    use:hover={{ text: 'Rename...' }}
+                    onclick={() => onrenameprofile(p.name)}
+                  >
+                    <span class="codicon codicon-edit"></span>
+                  </button>
+                  <button
+                    class="icon-button small"
+                    tabindex="-1"
+                    aria-label="Delete {p.name}"
+                    use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+                    disabled={profiles.length <= 1}
+                    onclick={() => ondeleteprofile(p.name)}
+                  >
+                    <span class="codicon codicon-trash"></span>
+                  </button>
+                </span>
+                {#if p.enabledCount !== null}
+                  <span class="count">{p.enabledCount}</span>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </SideSection>{/if}
 
-    <div class="spacer"></div>
-    {#if shown('Output')}<SideSection {...section('Output', false)} />{/if}
-    {#if shown('Saves')}<SideSection {...section('Saves', false)} />{/if}
-  </div>
+      <div class="spacer"></div>
+      {#if shown('Output')}<SideSection {...section('Output', false)} />{/if}
+      {#if shown('Saves')}<SideSection {...section('Saves', false)} />{/if}
+    </div>{/if}
 </aside>
-{#if moreMenu}
+{#if openMenu}
   <Menu
-    entries={more}
-    x={moreMenu.x}
-    y={moreMenu.y}
+    entries={menuEntries}
+    x={openMenu.x}
+    y={openMenu.y}
     alignRight
-    selectFirst={moreMenu.keyboard}
-    onclose={() => (moreMenu = null)}
+    selectFirst={openMenu.keyboard}
+    onclose={() => (openMenu = null)}
   />
 {/if}
 
@@ -359,5 +461,24 @@
   }
   .spacer {
     flex: 1;
+  }
+  /* The Downloads view's search (extensionsViewlet.css:25-60 with Modern UI's padding.css:332-334): 41 px, the box
+     4 px 8 px in, 26 px high (2 px 6 px inside a 1 px border, as VS Code's suggest input). */
+  .search {
+    height: 41px;
+    flex-shrink: 0;
+    padding: 4px 8px;
+    box-sizing: border-box;
+  }
+  .search .monaco-inputbox {
+    height: 26px;
+    padding: 3px 7px;
+    box-sizing: border-box;
+  }
+  /* (VS Code's message container: extensionsViewlet.css:96-100) */
+  .message {
+    margin: 0;
+    padding: 5px 9px 5px 20px;
+    overflow-wrap: anywhere;
   }
 </style>
