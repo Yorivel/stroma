@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-12
+
 ### Added
 
 - A download's page in the Secondary Side Bar (#10), as VS Code's extension page: click a row in the Downloads view
