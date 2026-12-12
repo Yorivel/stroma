@@ -108,6 +108,8 @@
   /* --- Widgets: find box, quick input, hovers, notifications */
   --widget-bg: #252526; /* editorWidget.background, quickInput.background, notifications.background */
   --widget-border: #303031; /* widget.border */
+  --notifications-header-bg: #303031; /* notificationCenterHeader.background */
+  --notifications-border: #303031; /* notifications.border: between the centre's rows */
   --widget-resize: #cccccc33; /* editorWidget.border: the find box's resize edge */
   --hover-border: rgba(204, 204, 204, 0.2); /* editorHoverWidget.border */
   --quick-title-bg: rgba(255, 255, 255, 0.105); /* quickInputTitle.background */
@@ -302,6 +304,12 @@ input {
 .icon-button.checked,
 .icon-button.checked:hover:enabled {
   background: var(--toolbar-toggled);
+}
+
+/* A button whose drop-down menu is open (the Output filter, "...", the Settings filter, the notification centre's
+   configure buttons): actionBar.toggledBackground... as measured, --toolbar-active. */
+.icon-button.active {
+  background: var(--toolbar-active);
 }
 
 /* A toolbar (`use:toolbar`) around buttons laid out by their parent's own rules. */

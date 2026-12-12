@@ -53,6 +53,8 @@ pub struct UiState {
     /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
+    /// The notifications: Do Not Disturb.
+    pub notifications: NotificationsState,
 }
 
 impl Default for UiState {
@@ -72,6 +74,7 @@ impl Default for UiState {
             modal: None,
             find_history: Vec::new(),
             last_version: None,
+            notifications: NotificationsState::default(),
         }
     }
 }
@@ -90,6 +93,15 @@ impl Default for StatusBarState {
     fn default() -> Self {
         Self { visible: true, hidden_items: Vec::new() }
     }
+}
+
+/// The notifications as they were left. VS Code keeps Do Not Disturb in its storage, not its settings
+/// (notificationService.ts).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct NotificationsState {
+    /// Do Not Disturb: only errors show as toasts, everything still goes to the notification centre.
+    pub do_not_disturb: bool,
 }
 
 /// The command palette's place as fractions of the window (so it means the same in a resized window), as VS Code
@@ -173,6 +185,11 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
             "status-bar",
             "Whether the status bar shows (View > Status Bar), and the items hidden from its right-click
 menu (game, profile, conflicts, updates, enabled, version, notifications).",
+        ),
+        (
+            "notifications",
+            "Do Not Disturb (do-not-disturb): only errors show as toasts; every notification still goes
+to the notification centre (the bell).",
         ),
         ("last-version", "The Stroma version that ran last (a newer one opens its release notes once)."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
@@ -323,6 +340,7 @@ mod tests {
             }),
             find_history: vec!["walk".into()],
             last_version: Some("0.1.0".into()),
+            notifications: NotificationsState { do_not_disturb: true },
         };
         state.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

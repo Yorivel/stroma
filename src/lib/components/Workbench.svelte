@@ -17,6 +17,7 @@
   import Modal from '$lib/components/Modal.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
+  import { NotificationsModel } from '$lib/notifications.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import Panel from '$lib/components/Panel.svelte';
@@ -60,15 +61,17 @@
     UpdateState,
   } from '$lib/types';
 
-  // --- Notifications
-  let notices = $state<Notice[]>([]);
+  // --- Notifications (the toasts, the centre and the bell share one model)
+  const notifications = new NotificationsModel();
+  /** The bell's place by the notifications' position (notificationsStatus.ts: the title bar's at the top right). */
+  const BELL_SIDE = { 'bottom-right': 'right', 'bottom-left': 'left', 'top-right': null } as const;
   let noticeCount = 0;
 
   /** Shows a notification of the interface's own. The core's errors are phrases in lower case (they also go into
    *  log lines): shown, they start with a capital, as every notification does. */
   function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action']) {
     message = message.charAt(0).toUpperCase() + message.slice(1);
-    notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity, action }];
+    notifications.add({ id: `ui-${++noticeCount}`, message, suggestion, severity, action });
   }
 
   // --- Updates (the core's update.rs, VS Code's update service): the title bar's button, the Manage gear's badge and
@@ -210,6 +213,7 @@
     'startup-editor': 'welcome-page',
     'update-mode': 'default',
     'dismissed-notices': [],
+    'notifications-position': 'bottom-right',
   };
   let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
   /** The settings Settings.toml sets (the Settings page's modified ones). */
@@ -287,7 +291,7 @@
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   onMount(() => {
     invoke<Notice[]>('workspace_notices')
-      .then((found) => (notices = [...notices, ...found]))
+      .then((found) => notifications.add(...found))
       .catch((e) => log.warn(`workspace notices: ${e}`));
     // (what didn't fit in Settings.toml: its default is used meanwhile)
     invoke<string[]>('settings_problems')
@@ -495,6 +499,7 @@
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
+      notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
     await loadSettings();
     findHistory.onchange = () => searches++;
@@ -518,6 +523,7 @@
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
       ...(appVersion ? { 'last-version': appVersion } : {}),
+      notifications: { 'do-not-disturb': notifications.doNotDisturb },
     };
     if (!restored || loading) return;
     const timer = window.setTimeout(() => call('save_ui_state', { ui }), SAVE_DELAY_MS);
@@ -796,6 +802,26 @@
       enabled: () => import.meta.env.DEV,
       run: () => invoke('open_devtools'),
     },
+    // The notifications (notificationsCommands.ts: the palette's "Notifications: ..." commands).
+    {
+      id: 'show-notifications',
+      label: 'Notifications: Show Notifications',
+      keys: ['Ctrl+K Ctrl+Shift+N'],
+      run: () => notifications.show(),
+    },
+    {
+      id: 'hide-notifications',
+      label: 'Notifications: Hide Notifications',
+      enabled: () => notifications.centreVisible,
+      run: () => notifications.hide(),
+    },
+    { id: 'clear-notifications', label: 'Notifications: Clear All Notifications', run: () => notifications.clearAll() },
+    {
+      id: 'toggle-do-not-disturb',
+      label: 'Notifications: Toggle Do Not Disturb Mode',
+      checked: () => notifications.doNotDisturb,
+      run: () => notifications.setDoNotDisturb(!notifications.doNotDisturb),
+    },
     {
       // (for checking the toasts against VS Code's: tools/parity/checks/notifications_bg.py)
       id: 'developer-test-notifications',
@@ -857,7 +883,12 @@
   bind:innerWidth={windowWidth}
 />
 
-<Notifications bind:notices />
+<Notifications
+  model={notifications}
+  position={settings['notifications-position']}
+  statusBar={statusBarVisible}
+  onposition={(position) => changeSetting('notifications-position', position)}
+/>
 {#if contextMenu.open}
   <Menu
     entries={contextMenu.open.entries}
@@ -919,6 +950,7 @@
     {menus}
     update={titleUpdate}
     {onupdate}
+    bell={settings['notifications-position'] === 'top-right' ? () => notifications.toggle() : undefined}
     sidebarKey={keyOf('toggle-sidebar')}
   />
   <div class="body">
@@ -1047,6 +1079,12 @@
       {enabled}
       total={mods.length}
       message={statusMessage}
+      bell={{
+        icon: notifications.bellIcon,
+        tip: notifications.bellTip,
+        side: BELL_SIDE[settings['notifications-position']],
+        run: () => notifications.toggle(),
+      }}
       bind:hidden={hiddenStatusItems}
       onhide={() => (statusBarVisible = false)}
     />{/if}

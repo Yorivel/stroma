@@ -283,7 +283,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   buttons the message row is 32, then a 24px row with the source (12px, `#CCCCCCB3`) and the buttons (the first
   primary `#0E639C`, hover `#1177BB`, no border, 24 high, 12px), and the toolbar always shows (`notificationsList.css:78-88`).
   VS Code adds no button of its own: Stroma's only one is Don't Show Again on warnings. The close button is "Clear
-  Notification (Del)"; Delete and Escape clear the focused toast.
+  Notification (Del)"; Delete clears the focused toast, Escape hides every toast (`HIDE_NOTIFICATION_TOAST`; they
+  stay in the centre).
 - Timeouts 10 / 12 / 15 s. When one runs out the toast hides, unless hovered or focused right then (its time starts
   over); in a background window it starts over once the window has focus; errors with buttons never hide by
   themselves (`notificationsToasts.ts:372-412`, `notifications.ts:636-651`).
@@ -293,6 +294,40 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - Hover: a toast is a row of the notifications list (`notificationsList.ts`, a WorkbenchList), so it takes
   `list.hoverBackground` `#2A2D2E` at once, over the glass (checked live 2026-11-19: (43,45,46) in both).
+
+### Notification centre and bell (#30)
+
+- From the source (1.150: `notificationsCenter.ts`, `notificationsStatus.ts`, `notificationsActions.ts/.css`,
+  `notificationsCommands.ts`, Modern UI `notificationsDialogs.css`, `fontRamp.css`, `frostedGlass.css`), measured in
+  Stroma through DevTools on a hidden desktop (2026-12-12).
+- One model (`lib/notifications.svelte.ts`): a notification stays until cleared; a toast running out only hides the
+  toast. The centre lists all of them, newest first.
+- The bell: `bell-dot` while there are new ones (+1 per one added while the centre is closed, -1 per one cleared
+  then; showing or hiding the centre starts over); Do Not Disturb `bell-slash` / `bell-slash-dot`. Hover: No
+  Notifications / No New Notifications / 1 New Notification / {n} New Notifications / Hide Notifications / Do Not
+  Disturb Mode is Enabled. Click toggles the centre. Rightmost on the right; leftmost on the left at bottom left; at
+  top right it leaves the status bar for the title bar, after the layout controls ("Toggle Notifications", a plain
+  `bell`).
+- The centre: right 8, bottom 36 (32 without the status bar; top 36 at top right), 452 wide with its border, frosted
+  glass, radius 8, border `widget.border`, shadow-lg. Header 35 high, `notificationCenterHeader.background`,
+  padding `0 2px 0 8px`, title 12px semibold, "Notifications" or "No new notifications" (37 high in all when empty).
+  Actions 22px, 4px apart and 4px after the last: Clear All Notifications (`clear-all`, disabled when empty),
+  Configure Do Not Disturb... (`bell-slash`: Enable / Disable Do Not Disturb Mode), Configure Notifications
+  Position... (`arrow-swap`: Bottom Right / Bottom Left / Top Right, ticked), Hide Notifications (`chevron-down`,
+  `chevron-up` at top right). Their drop-downs hang under the button, above it when there's no room.
+- The list: the toasts' rows, `notifications.border` between them, at most 400px (less what the window leaves), then
+  it scrolls. Opening (and every Show Notifications) focuses the first row: outline `list.focusOutline`; Up / Down /
+  Home / End move (no wrap), Delete clears and keeps the place, Escape closes and hands the focus back. Clearing the
+  last one closes it; Clear All closes it first.
+- Toasts don't show while it is open, and opening hides them. Do Not Disturb: only errors toast; turning it on hides
+  the toasts and the centre. Kept in State.toml (VS Code: its storage, not a setting); the position is the
+  `notifications-position` setting (`workbench.notifications.position`).
+- Palette: Notifications: Show Notifications (Ctrl+K Ctrl+Shift+N), Hide Notifications, Clear All Notifications,
+  Toggle Do Not Disturb Mode.
+- Left out: Do Not Disturb by source (Stroma is the only source), `workbench.notifications.showInTitleBar` (no
+  setting for its own sake), the status item's beak while the centre shows, progress notifications (Stroma has none
+  yet). Escape outside the centre and the toasts only acts when nothing has the focus (Stroma's other Escape
+  handlers don't all mark the key as taken).
 
 ## Dialogs (#23)
 

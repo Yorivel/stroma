@@ -169,9 +169,6 @@
   .viewpane-filter-controls .icon-button {
     color: var(--fg-icon);
   }
-  .icon-button.active {
-    background: var(--toolbar-active);
-  }
   .viewpane-filter-controls .icon-button.checked {
     color: var(--toggle-on-fg);
     background: var(--toggle-on-bg);

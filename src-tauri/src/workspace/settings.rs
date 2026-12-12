@@ -27,6 +27,8 @@ pub struct Settings {
     pub color_theme: ColorTheme,
     /// How Stroma looks for updates (VS Code's `update.mode`).
     pub update_mode: UpdateMode,
+    /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
+    pub notifications_position: NotificationsPosition,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
     /// their defaults and have no line in the file. Not a setting itself.
     #[serde(skip)]
@@ -72,6 +74,19 @@ pub enum UpdateMode {
     /// Shortly after start-up, then every hour.
     #[default]
     Default,
+}
+
+/// Where notifications show (VS Code's `workbench.notifications.position`, with its values and default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotificationsPosition {
+    /// The bottom right corner, the bell at the status bar's right end.
+    #[default]
+    BottomRight,
+    /// The bottom left corner, the bell at the status bar's left end.
+    BottomLeft,
+    /// The top right corner, the bell in the title bar.
+    TopRight,
 }
 
 /// One setting, as the Settings page shows it and Settings.toml's note describes it. Every field of [`Settings`] has
@@ -154,6 +169,32 @@ pub const LIST: &[SettingInfo] = &[
             ],
         },
         set_by: "The Welcome page's \"Show welcome page on startup\" sets it.",
+    },
+    SettingInfo {
+        key: "notifications-position",
+        category: "Workbench › Notifications",
+        title: "Position",
+        description: "Controls the position of the notification toasts and notification center.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice {
+                    value: "bottom-right",
+                    label: "bottom-right",
+                    description: "Show notifications in the bottom right corner.",
+                },
+                Choice {
+                    value: "bottom-left",
+                    label: "bottom-left",
+                    description: "Show notifications in the bottom left corner.",
+                },
+                Choice {
+                    value: "top-right",
+                    label: "top-right",
+                    description: "Show notifications in the top right corner, similar to OS-level notifications.",
+                },
+            ],
+        },
+        set_by: "The notification centre's \"Configure Notifications Position...\" sets it.",
     },
     SettingInfo {
         key: "update-mode",

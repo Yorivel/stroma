@@ -77,6 +77,8 @@
   --widget-shadow: rgba(0, 0, 0, 0.16);
   --widget-bg: #f3f3f3;
   --widget-border: #d4d4d4;
+  --notifications-header-bg: #e7e7e7;
+  --notifications-border: #e7e7e7;
   --widget-resize: rgba(97, 97, 97, 0.2);
   --hover-border: rgba(97, 97, 97, 0.2);
   --quick-title-bg: rgba(0, 0, 0, 0.06);
@@ -227,6 +229,8 @@
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
+  --notifications-header-bg: #0c141f;
+  --notifications-border: #0c141f;
   --widget-resize: #6fc3df;
   --hover-border: #6fc3df;
   --quick-title-bg: #000000;
@@ -377,6 +381,8 @@
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;
+  --notifications-header-bg: #ffffff;
+  --notifications-border: #ffffff;
   --widget-resize: #0f4a85;
   --hover-border: #0f4a85;
   --quick-title-bg: #ffffff;

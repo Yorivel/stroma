@@ -464,9 +464,6 @@
     color: var(--fg-disabled);
     cursor: default;
   }
-  .search-container-widgets .icon-button.active {
-    background: var(--toolbar-active);
-  }
   /* "No Settings Found" (settingsEditor2.css:162-170, 207): 20 px down, 24 px in, the editor's text colour. */
   .no-results-message {
     margin-top: 20px;

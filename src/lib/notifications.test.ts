@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { NotificationsModel } from './notifications.svelte';
+import type { Notice, Severity } from './types';
+
+const notice = (id: string, severity: Severity = 'info'): Notice => ({ id, message: id, suggestion: '', severity });
+
+describe('NotificationsModel (VS Code notificationsStatus.ts, notificationsCenter.ts)', () => {
+  it('counts new ones while the centre is closed and starts over when it opens', () => {
+    const m = new NotificationsModel();
+    expect(m.bellIcon).toBe('bell');
+    expect(m.bellTip).toBe('No Notifications');
+    m.add(notice('a'), notice('b'));
+    expect(m.unseen).toBe(2);
+    expect(m.bellIcon).toBe('bell-dot');
+    expect(m.bellTip).toBe('2 New Notifications');
+    m.clear('a');
+    expect(m.bellTip).toBe('1 New Notification');
+    m.show();
+    expect(m.unseen).toBe(0);
+    expect(m.bellTip).toBe('Hide Notifications');
+    m.add(notice('c'));
+    expect(m.unseen).toBe(0); // (seen in the centre)
+    m.hide();
+    expect(m.bellTip).toBe('No New Notifications');
+  });
+
+  it('keeps a notification once its toast hides; the centre hides the toasts', () => {
+    const m = new NotificationsModel();
+    m.add(notice('a'), notice('b'));
+    m.hideToast('a');
+    expect(m.toasts).toEqual(['b']);
+    expect(m.all.map((n) => n.id)).toEqual(['a', 'b']);
+    m.show();
+    expect(m.toasts).toEqual([]);
+    m.add(notice('c'));
+    expect(m.toasts).toEqual([]); // (no toasts while the centre shows)
+  });
+
+  it('closes the centre once it is empty, and on Clear All', () => {
+    const m = new NotificationsModel();
+    m.add(notice('a'), notice('b'));
+    m.show();
+    m.clear('a');
+    expect(m.centreVisible).toBe(true);
+    m.clear('b');
+    expect(m.centreVisible).toBe(false);
+    m.add(notice('c'));
+    m.show();
+    m.clearAll();
+    expect(m.centreVisible).toBe(false);
+    expect(m.all).toEqual([]);
+  });
+
+  it('shows only errors as toasts in Do Not Disturb', () => {
+    const m = new NotificationsModel();
+    m.add(notice('a'));
+    m.setDoNotDisturb(true);
+    expect(m.toasts).toEqual([]);
+    m.add(notice('w', 'warning'), notice('e', 'error'));
+    expect(m.toasts).toEqual(['e']);
+    expect(m.all).toHaveLength(3);
+    expect(m.bellIcon).toBe('bell-slash-dot');
+    expect(m.bellTip).toBe('Do Not Disturb Mode is Enabled');
+  });
+
+  it('adds a notification only once by id', () => {
+    const m = new NotificationsModel();
+    m.add(notice('a'));
+    m.add(notice('a'));
+    expect(m.all).toHaveLength(1);
+    expect(m.unseen).toBe(1);
+  });
+});

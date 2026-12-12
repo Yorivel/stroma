@@ -9,18 +9,43 @@
    * warning / error) a toast hides, unless the pointer is on it or it has focus right then: its time starts over (and
    * in a background window it starts over once the window has focus again); an error with buttons never hides by
    * itself (notificationsToasts.ts:372-412, notifications.ts:636-651; checked live). Escape or Delete clears the
-   * focused one.
+   * focused one; Escape hides every toast (the notifications stay in the centre).
+   * The notification centre (notificationsCenter.ts, notificationsCenter.css, Modern UI's notificationsDialogs.css,
+   * fontRamp.css, frostedGlass.css): where the toasts show, 8 px from the side and 36 px from the bottom (32 without
+   * the status bar; 36 from the top at the top right), as wide as a toast, frosted glass with 8 px corners. A 35 px
+   * header (the title, then Clear All Notifications, Configure Do Not Disturb..., Configure Notifications
+   * Position... and Hide Notifications), then every notification, newest first, in the toasts' rows, 1 px apart, at
+   * most 400 px before it scrolls. Opening it hides the toasts and focuses the first row (Up / Down / Home / End move,
+   * Delete clears one, Escape closes it); it closes once it is empty. Do Not Disturb (State.toml): only errors show
+   * as toasts. The model is shared with the bell: $lib/notifications.svelte.ts.
    * They carry the workspace's placement notices (core: workspace/placement.rs), whose "Don't Show Again" is
    * remembered in Settings.toml, errors from core commands, and the interface's own messages.
    */
   import { invoke } from '@tauri-apps/api/core';
+  import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import Menu from './Menu.svelte';
   import { easeOut } from '$lib/easing';
   import { hover } from '$lib/hover';
+  import { rove, toolbar } from '$lib/keys';
   import { log } from '$lib/log';
-  import type { Notice, Severity } from '$lib/types';
+  import { severityOf, type NotificationsModel, type NotificationsPosition } from '$lib/notifications.svelte';
+  import { scrollbar } from '$lib/scrollbar';
+  import type { MenuEntry, Notice, Severity } from '$lib/types';
 
-  let { notices = $bindable() }: { notices: Notice[] } = $props();
+  let {
+    model,
+    position,
+    statusBar,
+    onposition,
+  }: {
+    model: NotificationsModel;
+    position: NotificationsPosition;
+    /** The status bar shows (the toasts and the centre sit above it). */
+    statusBar: boolean;
+    /** Configure Notifications Position...: one picked (the setting). */
+    onposition: (position: NotificationsPosition) => void;
+  } = $props();
 
   /** At most this many toasts show at once (notificationsToasts.ts). */
   const MAX_VISIBLE = 3;
@@ -30,36 +55,44 @@
   const ICONS: Record<Severity, string> = { info: 'codicon-info', warning: 'codicon-warning', error: 'codicon-error' };
   /** The slide-in's length (notificationsToasts.css). */
   const SLIDE_MS = 300;
+  /** The positions, as Configure Notifications Position... lists them (notificationsCommands.ts). */
+  const POSITIONS: [NotificationsPosition, string][] = [
+    ['bottom-right', 'Bottom Right'],
+    ['bottom-left', 'Bottom Left'],
+    ['top-right', 'Top Right'],
+  ];
 
-  const severity = (n: Notice): Severity => n.severity ?? 'warning';
-  const shown = $derived(notices.slice(-MAX_VISIBLE).reverse());
+  const byId = (id: string) => model.all.find((n) => n.id === id);
+  const shown = $derived(
+    model.toasts
+      .slice(-MAX_VISIBLE)
+      .reverse()
+      .map(byId)
+      .filter((n) => !!n),
+  );
+  /** The centre's rows: newest first (the model adds at the top). */
+  const rows = $derived(model.all.toReversed());
   /** A toast's own action is its button; else warnings offer "Don't Show Again"; no other toast has buttons. */
-  const hasButtons = (n: Notice) => !!n.action || severity(n) === 'warning';
+  const hasButtons = (n: Notice) => !!n.action || severityOf(n) === 'warning';
   let faded = $state<Record<string, boolean>>({});
   /** The pointer is on it or it has focus. */
   const held: Record<string, boolean> = {};
   /** Each shown toast's timer. */
   const timers = new Map<string, number>();
 
-  /** VS Code's toast motion: up from its own height below, fading in. */
+  /** VS Code's toast motion: up from its own height below (in from the right at the top right), fading in. */
   function toastIn(_node: Element) {
+    const slide = position === 'top-right' ? 'translateX' : 'translateY';
     return {
       duration: prefersReducedMotion.current ? 0 : SLIDE_MS,
       easing: easeOut,
-      css: (t: number) => `transform: translateY(${(1 - t) * 100}%); opacity: ${t}`,
+      css: (t: number) => `transform: ${slide}(${(1 - t) * 100}%); opacity: ${t}`,
     };
   }
 
-  function close(id: string) {
-    notices = notices.filter((n) => n.id !== id);
-    clearTimeout(timers.get(id));
-    timers.delete(id);
-    delete held[id];
-    delete faded[id];
-  }
-
+  /** A notification's own button ran, or Don't Show Again: it is cleared. */
   async function dontShowAgain(id: string) {
-    close(id);
+    model.clear(id);
     try {
       await invoke('dismiss_notice', { id });
     } catch (e) {
@@ -68,24 +101,153 @@
   }
 
   // Hiding by themselves (notificationsToasts.ts purgeNotification): each toast's time runs out, then it hides unless
-  // held or sticky (its time starts over), or the window is in the background (starts over once it has focus).
+  // held or sticky (its time starts over), or the window is in the background (starts over once it has focus). The
+  // notification stays in the centre.
   function expire(n: Notice) {
-    const wait = () => timers.set(n.id, window.setTimeout(check, STAY_MS[severity(n)]));
+    const wait = () => timers.set(n.id, window.setTimeout(check, STAY_MS[severityOf(n)]));
     const check = () => {
       if (!document.hasFocus()) window.addEventListener('focus', wait, { once: true });
-      else if (held[n.id] || (severity(n) === 'error' && hasButtons(n))) wait();
-      else close(n.id);
+      else if (held[n.id] || (severityOf(n) === 'error' && hasButtons(n))) wait();
+      else model.hideToast(n.id);
     };
     wait();
   }
   $effect(() => {
+    const ids = new Set(shown.map((n) => n.id));
     for (const n of shown) if (!timers.has(n.id)) expire(n);
+    for (const [id, timer] of timers)
+      if (!ids.has(id)) {
+        clearTimeout(timer);
+        timers.delete(id);
+        delete held[id];
+        delete faded[id];
+      }
   });
   $effect(() => () => timers.forEach((t) => clearTimeout(t)));
+
+  // --- The centre
+  let list = $state<HTMLElement>();
+  let centre = $state<HTMLElement>();
+  /** What had the focus before the centre opened: it gets it back when the centre closes with the focus in it. */
+  let before: HTMLElement | null = null;
+  const ROWS = '.notification-row';
+  /** The row that is the list's one Tab stop (the one focused last), as a list widget's. */
+  let current = $state(0);
+
+  // Showing focuses the first row, also when it already shows (notificationsCenter.ts show: focusFirst); closing
+  // hands the focus back to what had it.
+  $effect(() => {
+    void model.shown;
+    current = 0;
+    tick().then(() => list?.querySelector<HTMLElement>(ROWS)?.focus());
+  });
+  $effect(() => {
+    if (model.centreVisible) {
+      before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return () => {
+        if (centre?.contains(document.activeElement)) before?.focus();
+        menu = null;
+      };
+    }
+  });
+
+  /** Delete clears the focused row; the focus stays at its place in the list. */
+  async function clearRow(id: string) {
+    const at = rows.findIndex((n) => n.id === id);
+    model.clear(id);
+    await tick();
+    const left = [...(list?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
+    left[Math.min(at, left.length - 1)]?.focus();
+  }
+
+  function rowKeydown(e: KeyboardEvent, n: Notice) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Delete') clearRow(n.id);
+    else rove(e, list, ROWS, { orientation: 'vertical', wrap: false, start: 'first' });
+  }
+
+  function centreKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !menu) {
+      e.stopPropagation();
+      model.hide();
+    }
+  }
+
+  /** Escape with nothing focused (VS Code's Escape keybindings for the centre and the toasts; Stroma's other Escape
+   *  handlers don't all say they took it, so only when nothing else has the focus). */
+  function windowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.activeElement !== document.body) return;
+    if (model.centreVisible) model.hide();
+    else model.hideToasts();
+  }
+
+  // The header's drop-downs (DropdownMenuActionViewItem: under the button, above it when there's no room).
+  let menu = $state<{ entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean } | null>(null);
+  function openMenu(e: MouseEvent, entries: () => MenuEntry[]) {
+    if (menu) {
+      menu = null;
+      return;
+    }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { entries: entries(), x: r.left, y: r.bottom, above: r.top, keyboard: e.detail === 0 };
+  }
+  const doNotDisturbEntries = (): MenuEntry[] => [
+    {
+      label: model.doNotDisturb ? 'Disable Do Not Disturb Mode' : 'Enable Do Not Disturb Mode',
+      run: () => model.setDoNotDisturb(!model.doNotDisturb),
+    },
+  ];
+  const positionEntries = (): MenuEntry[] =>
+    POSITIONS.map(([value, label]) => ({ label, checked: position === value, run: () => onposition(value) }));
 </script>
 
+<svelte:window onkeydown={windowKeydown} />
+
+{#snippet item(n: Notice, clear: () => void)}
+  <div class="notification-list-item" class:expanded={hasButtons(n)}>
+    <div class="main-row">
+      <span class="icon codicon {ICONS[severityOf(n)]}"></span>
+      <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
+      <div class="toolbar">
+        <button
+          class="icon-button"
+          tabindex="-1"
+          aria-label="Clear Notification (Del)"
+          use:hover={{ text: 'Clear Notification (Del)' }}
+          onclick={clear}
+        >
+          <span class="codicon codicon-close"></span>
+        </button>
+      </div>
+    </div>
+    {#if hasButtons(n)}
+      <div class="details-row">
+        <span class="source">Source: Stroma</span>
+        <div class="buttons">
+          {#if n.action}
+            {@const action = n.action}
+            <button
+              class="monaco-button primary"
+              onclick={() => {
+                model.clear(n.id);
+                action.run();
+              }}>{action.label}</button
+            >
+          {:else}
+            <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <!-- (The live region announces each new toast once; the toasts themselves have no role of their own.) -->
-<div class="notifications-toasts" aria-live="polite">
+<div
+  class="notifications-toasts {position}"
+  style:--notifications-inset={statusBar ? '36px' : '32px'}
+  aria-live="polite"
+>
   {#each shown as n (n.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -97,57 +259,111 @@
       onpointerleave={() => (held[n.id] = false)}
       onfocusin={() => (held[n.id] = true)}
       onfocusout={() => (held[n.id] = false)}
-      onkeydown={(e) => (e.key === 'Escape' || e.key === 'Delete') && close(n.id)}
+      onkeydown={(e) => (e.key === 'Delete' ? model.clear(n.id) : e.key === 'Escape' && model.hideToasts())}
     >
-      <div class="notification-list-item" class:expanded={hasButtons(n)}>
-        <div class="main-row">
-          <span class="icon codicon {ICONS[severity(n)]}"></span>
-          <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
-          <div class="toolbar">
-            <button
-              class="icon-button"
-              aria-label="Clear Notification (Del)"
-              use:hover={{ text: 'Clear Notification (Del)' }}
-              onclick={() => close(n.id)}
-            >
-              <span class="codicon codicon-close"></span>
-            </button>
-          </div>
-        </div>
-        {#if hasButtons(n)}
-          <div class="details-row">
-            <span class="source">Source: Stroma</span>
-            <div class="buttons">
-              {#if n.action}
-                {@const action = n.action}
-                <button
-                  class="monaco-button primary"
-                  onclick={() => {
-                    close(n.id);
-                    action.run();
-                  }}>{action.label}</button
-                >
-              {:else}
-                <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
-              {/if}
-            </div>
-          </div>
-        {/if}
-      </div>
+      {@render item(n, () => model.clear(n.id))}
     </div>
   {/each}
 </div>
 
+{#if model.centreVisible}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="notifications-center glass {position}"
+    style:--notifications-inset={statusBar ? '36px' : '32px'}
+    bind:this={centre}
+    onkeydown={centreKeydown}
+  >
+    <div class="header">
+      <span class="title">{model.all.length ? 'Notifications' : 'No new notifications'}</span>
+      <div class="header-toolbar" use:toolbar={{ label: 'Notification Center Actions' }}>
+        <button
+          class="icon-button"
+          aria-label="Clear All Notifications"
+          use:hover={{ text: 'Clear All Notifications' }}
+          disabled={!model.all.length}
+          onclick={() => model.clearAll()}
+        >
+          <span class="codicon codicon-clear-all"></span>
+        </button>
+        <button
+          class="icon-button"
+          class:active={menu?.entries.length === 1}
+          aria-label="Configure Do Not Disturb..."
+          aria-haspopup="menu"
+          use:hover={{ text: 'Configure Do Not Disturb...' }}
+          onclick={(e) => openMenu(e, doNotDisturbEntries)}
+        >
+          <span class="codicon codicon-bell-slash"></span>
+        </button>
+        <button
+          class="icon-button"
+          class:active={menu?.entries.length === POSITIONS.length}
+          aria-label="Configure Notifications Position..."
+          aria-haspopup="menu"
+          use:hover={{ text: 'Configure Notifications Position...' }}
+          onclick={(e) => openMenu(e, positionEntries)}
+        >
+          <span class="codicon codicon-arrow-swap"></span>
+        </button>
+        <button
+          class="icon-button"
+          aria-label="Hide Notifications (Escape)"
+          use:hover={{ text: 'Hide Notifications (Escape)' }}
+          onclick={() => model.hide()}
+        >
+          <span class="codicon codicon-chevron-{position === 'top-right' ? 'up' : 'down'}"></span>
+        </button>
+      </div>
+    </div>
+    {#if rows.length}
+      <div class="list" role="list" aria-label="Notifications Center" bind:this={list} use:scrollbar>
+        {#each rows as n, i (n.id)}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <div
+            class="notification-row"
+            role="listitem"
+            tabindex={i === Math.min(current, rows.length - 1) ? 0 : -1}
+            onfocus={() => (current = i)}
+            onkeydown={(e) => rowKeydown(e, n)}
+          >
+            {@render item(n, () => model.clear(n.id))}
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+  {#if menu}
+    <Menu
+      entries={menu.entries}
+      x={menu.x}
+      y={menu.y}
+      above={menu.above}
+      selectFirst={menu.keyboard}
+      onclose={() => (menu = null)}
+    />
+  {/if}
+{/if}
+
 <style>
-  /* The container (notificationsDialogs.css): 4 px less than the toast's place, which each toast's margin adds back. */
+  /* The container (notificationsDialogs.css): 4 px less than the toast's place (8 px from the side, 36 px from the
+     bottom, 32 without the status bar; 36 px from the top at the top right), which each toast's margin adds back. */
   .notifications-toasts {
     position: fixed;
     right: 4px;
-    bottom: calc(var(--status-height) + 4px);
+    bottom: calc(var(--notifications-inset) - 4px);
     z-index: 900;
     display: flex;
     flex-direction: column;
     width: calc(min(450px, 100vw - 16px) + 10px); /* (the list's 450 px: MAX_WIDTH, notificationsToasts.ts:631-640) */
+  }
+  .notifications-toasts.bottom-left {
+    right: auto;
+    left: 4px;
+  }
+  .notifications-toasts.top-right {
+    bottom: auto;
+    top: 32px;
   }
   .notification-toast {
     position: relative;
@@ -163,12 +379,14 @@
   }
   /* A toast is a row of VS Code's notifications list, so it takes the list's hover fill, at once, over the glass
      (notificationsList.ts: a WorkbenchList; list.hoverBackground; checked live 2026-11-19). */
-  .notification-toast:hover .notification-list-item {
+  .notification-toast:hover .notification-list-item,
+  .notification-row:hover .notification-list-item {
     background: var(--list-hover);
   }
   /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
      solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
-  :global(:root[data-theme$='-hc']) .notification-toast:hover .notification-list-item {
+  :global(:root[data-theme$='-hc']) .notification-toast:hover .notification-list-item,
+  :global(:root[data-theme$='-hc']) .notification-row:hover .notification-list-item {
     outline: 1px dashed var(--contrast-active-border);
     outline-offset: -1px;
   }
@@ -214,6 +432,7 @@
   }
   .notification-list-item:hover .toolbar,
   .notification-toast:focus-within .toolbar,
+  .notification-row:focus-within .toolbar,
   .notification-list-item.expanded .toolbar {
     display: flex;
   }
@@ -243,5 +462,66 @@
      are secondary; Stroma's toasts have one at most). */
   .monaco-button {
     margin: 0 4px 0 0;
+  }
+
+  /* The centre (notificationsCenter.css, notificationsDialogs.css): where a toast shows, as wide as one (452 px with
+     its border), frosted glass, 8 px corners; above the toasts' layer, below menus. */
+  .notifications-center {
+    position: fixed;
+    right: 8px;
+    bottom: var(--notifications-inset);
+    z-index: 910;
+    width: calc(min(450px, 100vw - 16px) + 2px);
+    border: 1px solid var(--widget-border);
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .notifications-center.bottom-left {
+    right: auto;
+    left: 8px;
+  }
+  .notifications-center.top-right {
+    bottom: auto;
+    top: 36px;
+  }
+  /* The header: 35 px, padding 8 px / 2 px, its own background; the title 12 px semibold (fontRamp.css label1). */
+  .header {
+    display: flex;
+    align-items: center;
+    height: 35px;
+    padding: 0 2px 0 8px;
+    background: var(--notifications-header-bg);
+  }
+  .title {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .header-toolbar {
+    flex: 1;
+    display: flex;
+    justify-content: flex-end;
+  }
+  /* Its actions 4 px apart, 4 px after the last (notificationsActions.css), as the rows' toolbar. */
+  .header-toolbar .icon-button {
+    margin-right: 4px;
+  }
+  /* The list: at most 400 px (MAX_DIMENSIONS), less what the window leaves (layout: the header, both bars, 12 px above
+     and below); the rows 1 px apart (notifications.border); the focused one outlined (list.focusOutline). */
+  .list {
+    max-height: min(400px, 100vh - 35px - var(--title-height) - var(--status-height) - 24px);
+    overflow: hidden;
+    position: relative;
+  }
+  .notification-row:not(:last-child) {
+    border-bottom: 1px solid var(--notifications-border);
+  }
+  .notification-row:focus {
+    outline: none;
+  }
+  .notification-row:focus-visible .notification-list-item,
+  .notification-row:focus .notification-list-item {
+    outline: 1px solid var(--focus);
+    outline-offset: -1px;
   }
 </style>

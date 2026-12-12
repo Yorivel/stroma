@@ -22,6 +22,7 @@
     updates = 0,
     message = '',
     hidden = $bindable([]),
+    bell,
     onhide,
   }: {
     /** The active profile's name. */
@@ -39,6 +40,9 @@
     message?: string;
     /** The items hidden from its context menu, by id (State.toml). */
     hidden?: string[];
+    /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
+     *  leftmost on the left (by the notifications' position), none when it is in the title bar (top right). */
+    bell: { icon: string; tip: string; side: 'left' | 'right' | null; run: () => void };
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -51,8 +55,19 @@
     text?: string;
     label?: string;
     tip: string;
+    /** What a click does (the bell); the others only show. */
+    run?: () => void;
   }
+  const bellItem = $derived<Item>({
+    id: 'notifications',
+    name: 'Notifications',
+    icon: bell.icon,
+    label: bell.icon.startsWith('bell-slash') ? 'Do Not Disturb' : 'Notifications',
+    tip: bell.tip,
+    run: bell.run,
+  });
   const left = $derived<Item[]>([
+    ...(bell.side === 'left' ? [bellItem] : []),
     { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game },
     { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
     {
@@ -73,7 +88,7 @@
       tip: `${enabled} of ${total} mods enabled`,
     },
     { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
-    { id: 'notifications', name: 'Notifications', icon: 'bell', label: 'Notifications', tip: 'No New Notifications' },
+    ...(bell.side === 'right' ? [bellItem] : []),
   ]);
 
   const toggle = (id: string) => (hidden = hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id]);
@@ -110,7 +125,7 @@
 </script>
 
 {#snippet item(it: Item)}
-  <button tabindex="-1" class="item" data-id={it.id} aria-label={it.label} use:hover={tip(it.tip)}>
+  <button tabindex="-1" class="item" data-id={it.id} aria-label={it.label} use:hover={tip(it.tip)} onclick={it.run}>
     {#if it.icon}<span class="codicon codicon-{it.icon}"></span>{/if}{#if it.icon && it.text}{' '}{/if}{it.text ?? ''}
   </button>
 {/snippet}

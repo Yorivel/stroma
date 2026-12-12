@@ -90,6 +90,8 @@ export interface UiState {
   'find-history': string[];
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
+  /** The notifications: Do Not Disturb (only errors show as toasts). */
+  notifications: { 'do-not-disturb': boolean };
 }
 
 /** The modal's place and size in pixels (ui_state.rs ModalPlace): each pair missing while at its default. */
@@ -232,6 +234,7 @@ export interface SettingValues {
   'startup-editor': 'welcome-page' | 'none';
   'update-mode': 'none' | 'manual' | 'start' | 'default';
   'dismissed-notices': string[];
+  'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
 }
 
 /** One setting as the Settings page shows it (the core's `SettingInfo`, from its one list of settings). */

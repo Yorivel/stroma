@@ -33,6 +33,7 @@
     update = { state: 'none' },
     onupdate = () => {},
     sidebarKey,
+    bell,
   }: {
     /** Only the logo and the window's buttons (the first run's setup page: nothing else works yet). */
     bare?: boolean;
@@ -52,6 +53,9 @@
     update?: UpdateState;
     /** The update button was clicked (download, or restart into the update). */
     onupdate?: () => void;
+    /** Toggle Notifications, when the notifications are at the top right: the bell after the layout controls
+     *  (notificationsCommands.ts: MenuId.TitleBar; titlebarPart.ts puts those after the layout actions). */
+    bell?: () => void;
   } = $props();
 
   // The update button's label per state (updateTitleBarEntry.ts onStateChange).
@@ -173,6 +177,16 @@
         <span class="codicon {sidebarVisible ? 'codicon-layout-sidebar-left' : 'codicon-layout-sidebar-left-off'}"
         ></span>
       </button>
+      {#if bell}
+        <button
+          class="icon-button action"
+          aria-label="Toggle Notifications"
+          use:hover={{ text: 'Toggle Notifications' }}
+          onclick={bell}
+        >
+          <span class="codicon codicon-bell"></span>
+        </button>
+      {/if}
     </div>
     <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons, which Tab doesn't reach. -->
     <div class="controls">

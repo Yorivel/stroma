@@ -5,6 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The notification centre behind the status bar's bell, as VS Code's: every notification stays there until it is
+  cleared, also after its toast hid. The bell shows a dot for new ones and its hover counts them; a click opens the
+  centre (also Notifications: Show Notifications, Ctrl+K Ctrl+Shift+N). There: Clear All Notifications, Up / Down
+  through them, Delete to clear one, Escape to close.
+- Do Not Disturb (the centre's bell-slash button, or Notifications: Toggle Do Not Disturb Mode): only errors show as
+  toasts, everything still goes to the centre; the bell shows it. Remembered in State.toml.
+- Notifications position (Settings, or the centre's Configure Notifications Position...): bottom right, bottom left
+  (the bell moves to the status bar's left end) or top right (the bell moves to the title bar).
+
+### Changed
+
+- Escape hides the toasts; the notifications stay in the centre. Delete or the close button clears one.
+
 ## [0.1.5] - 2026-12-12
 
 ### Changed
