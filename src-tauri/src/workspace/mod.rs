@@ -40,7 +40,7 @@ impl Workspace {
         if let Some(dir) = std::env::var_os(OVERRIDE_VAR) {
             return Ok(Self { root: PathBuf::from(dir) });
         }
-        let exe = std::env::current_exe().map_err(io("finding", "Stroma.exe"))?;
+        let exe = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
         let root = exe.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         Ok(Self { root })
     }

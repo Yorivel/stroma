@@ -86,10 +86,10 @@ type State<'a> = tauri::State<'a, AppState>;
 /// What a command answers: the result, or the message the interface shows.
 type Answer<T> = std::result::Result<T, String>;
 
-/// Turns a core result into a command's answer; an error is logged and becomes its message.
+/// Turns a core result into a command's answer; an error is logged (at its [`Error::level`]) and becomes its message.
 fn answer<T>(result: Result<T>) -> Answer<T> {
     result.map_err(|e| {
-        log::warn!("{e}");
+        log::log!(e.level(), "{}", e.log_line());
         e.to_string()
     })
 }
@@ -183,7 +183,7 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
     .await
     .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
     log::debug!("opened {}: {opened:?}", path.display());
-    answer(opened.map_err(crate::error::io("opening", path)))
+    answer(opened.map_err(crate::error::io("open", path)))
 }
 
 /// Settings.toml changed on disk (edited by hand while Stroma runs, or Stroma's own save): it is read again and, if

@@ -1,15 +1,18 @@
 //! The core's error type. Every error names the file or thing it is about, so a log line or a message to the user
-//! says what failed and where without more context.
+//! says what failed and where without more context. How they read (CONTRIBUTING.md, "Errors and feedback"): a phrase
+//! starting in lower case (the interface capitalises it when it shows one), files named from the folder Stroma.exe is
+//! in ([`shown`]), the system's reason without its error number (that goes to the log: [`Error::log_line`]).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Something the core couldn't do.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Reading or writing a file or folder failed.
-    #[error("{action} {path}: {source}")]
+    #[error("couldn't {action} {}: {}", shown(.path), reason(.source))]
     Io {
-        /// What was being done ("reading", "creating", ...).
+        /// What was being done ("read", "create", ...).
         action: &'static str,
         /// The file or folder.
         path: PathBuf,
@@ -19,7 +22,7 @@ pub enum Error {
     },
 
     /// A file Stroma wrote (or a person edited) isn't valid TOML of the expected shape.
-    #[error("{path} isn't readable: {message}")]
+    #[error("{} isn't readable: {message}", shown(.path))]
     Parse {
         /// The file.
         path: PathBuf,
@@ -29,7 +32,7 @@ pub enum Error {
 
     /// A file the user edits (Settings.toml) has a mistake: Stroma won't write over it until it is fixed (VS Code's
     /// "Unable to write into user settings").
-    #[error("{path} has a mistake ({message}), so Stroma leaves it as it is: fix it, then try again")]
+    #[error("{} has a mistake ({message}), so Stroma leaves it as it is: fix it, then try again", shown(.path))]
     Broken {
         /// The file.
         path: PathBuf,
@@ -38,7 +41,7 @@ pub enum Error {
     },
 
     /// A value couldn't be turned into its file's text (a bug: every value Stroma writes has a TOML form).
-    #[error("{path} can't be written: {message}")]
+    #[error("{} can't be written: {message}", shown(.path))]
     Serialize {
         /// The file.
         path: PathBuf,
@@ -137,13 +140,83 @@ impl Error {
     pub fn refused(what: &'static str, name: impl Into<String>, reason: &'static str) -> Self {
         Self::Refused { what, name: name.into(), reason }
     }
+
+    /// How bad it is, for the log (CONTRIBUTING.md, "Logging"): `Error` when something the user asked for didn't
+    /// happen because something failed (a file not written), `Warn` for a service that failed (Nexus Mods), `Info` for
+    /// a request refused as it should be (a name taken, the only profile).
+    pub fn level(&self) -> log::Level {
+        match self {
+            Self::Io { .. }
+            | Self::Parse { .. }
+            | Self::Broken { .. }
+            | Self::Serialize { .. }
+            | Self::NoWorkspace { .. } => log::Level::Error,
+            Self::Nexus { .. } => log::Level::Warn,
+            Self::InvalidName { .. }
+            | Self::Exists { .. }
+            | Self::NotFound { .. }
+            | Self::Refused { .. }
+            | Self::OutOfRange { .. } => log::Level::Info,
+        }
+    }
+
+    /// The error as the log has it: its message, with the system's error number when there is one (for reports).
+    pub fn log_line(&self) -> String {
+        match self {
+            Self::Io { source, .. } => match source.raw_os_error() {
+                Some(code) => format!("{self} (os error {code})"),
+                None => self.to_string(),
+            },
+            _ => self.to_string(),
+        }
+    }
+}
+
+/// The folder Stroma.exe is in, set once its workspace is found ([`set_root`]): files are named from it.
+static ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Files in messages are named from the folder Stroma.exe is in, from now on (`Stroma\System\Settings.toml`).
+pub fn set_root(root: &Path) {
+    let _ = ROOT.set(root.to_owned()); // (once: a second workspace doesn't happen in a run)
+}
+
+/// A path as messages show it: from the folder Stroma.exe is in when it is inside it, else whole (a game's folder).
+pub fn shown(path: &Path) -> String {
+    ROOT.get().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path).display().to_string()
+}
+
+/// The system's reason, without the " (os error 5)" Windows adds ([`Error::log_line`] keeps it).
+fn reason(source: &std::io::Error) -> String {
+    let text = source.to_string();
+    match text.rfind(" (os error ") {
+        Some(at) => text[..at].trim_end().to_owned(),
+        None => text,
+    }
 }
 
 /// The core's result type.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Makes an I/O error carry what was being done and to which path: `fs::read(p).map_err(io("reading", p))?`.
+/// Makes an I/O error carry what was being done and to which path: `fs::read(p).map_err(io("read", p))?`.
 pub fn io(action: &'static str, path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Error {
     let path = path.into();
     move |source| Error::Io { action, path, source }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_io_error_reads_plainly_and_the_log_keeps_the_number() {
+        let path = std::env::temp_dir().join("Stroma").join("System").join("Settings.toml");
+        set_root(&std::env::temp_dir());
+        let e = io("write", &path)(std::io::Error::from_raw_os_error(5));
+        let shown = e.to_string();
+        assert!(shown.starts_with(r"couldn't write Stroma\System\Settings.toml: "), "{shown}");
+        assert!(!shown.contains("os error"), "{shown}");
+        assert!(e.log_line().ends_with("(os error 5)"), "{}", e.log_line());
+        assert_eq!(e.level(), log::Level::Error);
+        assert_eq!(Error::exists("profile", "Default").level(), log::Level::Info);
+    }
 }

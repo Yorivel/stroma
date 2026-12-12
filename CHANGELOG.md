@@ -67,6 +67,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Error messages name files from the folder Stroma.exe is in (`Stroma\System\Settings.toml`), not by their full path,
+  and leave out Windows' error numbers (the log keeps them); a save that fails names the file, not its temporary copy
+  (#23).
 - Settings.toml's notes list each setting's values with what each does, the default marked; they come from the
   same list of settings the Settings page will show, so the two can't disagree (#21).
 - Stroma opens the way it was left (#20), as VS Code does: the window's size, place and maximised state (on this PC:

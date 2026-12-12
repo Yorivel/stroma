@@ -34,7 +34,10 @@ use workspace::Workspace;
 pub fn run() {
     // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
     // still starts, logging to the app's own log folder, and every command that needs the workspace says why.
-    let workspace = Workspace::locate().and_then(|ws| ws.create_folders().map(|()| ws));
+    let workspace = Workspace::locate().and_then(|ws| {
+        error::set_root(&ws.root);
+        ws.create_folders().map(|()| ws)
+    });
     let log_folder = workspace.as_ref().ok().map(Workspace::logs);
 
     tauri::Builder::default()

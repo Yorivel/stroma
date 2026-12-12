@@ -26,7 +26,7 @@ use crate::error::{io, Error, Result};
 pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(io("creating", dir))?;
+        fs::create_dir_all(dir).map_err(io("create", dir))?;
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -37,7 +37,8 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
     });
     // (On Windows, rename replaces an existing file in one step: MoveFileEx with MOVEFILE_REPLACE_EXISTING.)
     let result =
-        written.map_err(io("writing", &tmp)).and_then(|()| fs::rename(&tmp, path).map_err(io("replacing", path)));
+        // (the file asked for is named, not the temporary one: that is what the user knows)
+        written.map_err(io("write", path)).and_then(|()| fs::rename(&tmp, path).map_err(io("replace", path)));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
@@ -100,7 +101,7 @@ pub trait Document: Serialize + DeserializeOwned {
 
 /// Reads a TOML file into `T`. A missing file is `Ok(None)`; a broken one is an error naming the file.
 fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    let Some(text) = missing_ok(fs::read_to_string(path)).map_err(io("reading", path))? else { return Ok(None) };
+    let Some(text) = missing_ok(fs::read_to_string(path)).map_err(io("read", path))? else { return Ok(None) };
     toml::from_str(&text).map(Some).map_err(|e| Error::Parse { path: path.to_owned(), message: e.message().to_owned() })
 }
 
@@ -147,7 +148,7 @@ pub(crate) fn push_comment(text: &mut String, comment: &str, indent: &str) {
 pub fn create_dirs(dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<()> {
     for dir in dirs {
         let dir = dir.as_ref();
-        fs::create_dir_all(dir).map_err(io("creating", dir))?;
+        fs::create_dir_all(dir).map_err(io("create", dir))?;
     }
     Ok(())
 }
@@ -155,11 +156,11 @@ pub fn create_dirs(dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<(
 /// The names of the folders in `dir` (none if it doesn't exist), sorted as Windows sorts them (without regard to
 /// case).
 pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
-    let Some(entries) = missing_ok(fs::read_dir(dir)).map_err(io("reading", dir))? else { return Ok(Vec::new()) };
+    let Some(entries) = missing_ok(fs::read_dir(dir)).map_err(io("read", dir))? else { return Ok(Vec::new()) };
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(io("reading", dir))?;
-        if entry.file_type().map_err(io("reading", entry.path()))?.is_dir() {
+        let entry = entry.map_err(io("read", dir))?;
+        if entry.file_type().map_err(io("read", entry.path()))?.is_dir() {
             names.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
@@ -170,14 +171,14 @@ pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
 /// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is
 /// skipped silently).
 pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).map_err(io("creating", dst))?;
-    for entry in fs::read_dir(src).map_err(io("reading", src))? {
-        let entry = entry.map_err(io("reading", src))?;
+    fs::create_dir_all(dst).map_err(io("create", dst))?;
+    for entry in fs::read_dir(src).map_err(io("read", src))? {
+        let entry = entry.map_err(io("read", src))?;
         let (from, to) = (entry.path(), dst.join(entry.file_name()));
-        if entry.file_type().map_err(io("reading", &from))?.is_dir() {
+        if entry.file_type().map_err(io("read", &from))?.is_dir() {
             copy_dir(&from, &to)?;
         } else {
-            fs::copy(&from, &to).map_err(io("copying", &from))?;
+            fs::copy(&from, &to).map_err(io("copy", &from))?;
         }
     }
     Ok(())

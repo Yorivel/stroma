@@ -282,7 +282,7 @@ impl Settings {
     /// comments stay); a setting the file lacks is added with its note, one no longer set loses its line. A missing
     /// file is written as [`Document::write`] does. A file that isn't TOML is left alone: [`Error::Broken`].
     pub fn save_changes(&self, before: &Self, path: &Path) -> Result<()> {
-        let Some(text) = missing_ok(std::fs::read_to_string(path)).map_err(io("reading", path))? else {
+        let Some(text) = missing_ok(std::fs::read_to_string(path)).map_err(io("read", path))? else {
             return self.write(path);
         };
         let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| Error::Broken {

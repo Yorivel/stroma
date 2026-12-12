@@ -51,8 +51,10 @@
   let notices = $state<Notice[]>([]);
   let noticeCount = 0;
 
-  /** Shows a notification of the interface's own. */
+  /** Shows a notification of the interface's own. The core's errors are phrases in lower case (they also go into
+   *  log lines): shown, they start with a capital, as every notification does. */
   function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action']) {
+    message = message.charAt(0).toUpperCase() + message.slice(1);
     notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity, action }];
   }
 
