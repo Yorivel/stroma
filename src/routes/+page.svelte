@@ -542,7 +542,8 @@
 
   // --- Commands
   const commands: Command[] = [
-    { id: 'add-game', label: 'Add a Game...', icon: 'add', run: addGame },
+    // (a game is Stroma's workspace: VS Code's Open Folder key)
+    { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
     { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: newProfile },
     {
       id: 'open-mod-list',

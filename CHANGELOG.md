@@ -25,7 +25,8 @@ All notable changes to Stroma are recorded here. The format follows
   notification. "Preferences: Open Keyboard Shortcuts (TOML)" opens the file.
 - Chords as VS Code's: after the first key the status bar says "(Ctrl+K) was pressed. Waiting for second key of
   chord...", and a second key no command has "The key combination (Ctrl+K, X) is not a command.". Every menu, hover
-  and the palette shows the keys in force. Color Theme is Ctrl+K Ctrl+T, as in VS Code.
+  and the palette shows the keys in force. Color Theme is Ctrl+K Ctrl+T and Add a Game Ctrl+K Ctrl+O (Open
+  Folder's), as in VS Code, so the empty editor's watermark lists three shortcuts, as VS Code's does at least.
 - The activity bar's gear is VS Code's Manage menu: Command Palette, Settings, Keyboard Shortcuts, Color Theme.
 
 - The panel under the editor with the Output view, as VS Code's (#24): this run's log as VS Code's output editor
