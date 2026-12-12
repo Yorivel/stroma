@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Secondary Side Bar, as VS Code's (#32): a card right of the editor, shown and hidden with Ctrl+Alt+B, View >
+  Secondary Side Bar or its title bar toggle, resized with its sash and remembered between starts. It stays empty
+  until the Downloads view puts the mod pages there.
+- The title bar's Toggle Panel button, between the side bar's and the secondary side bar's, as in VS Code.
+
 ## [0.1.18] - 2026-12-12
 
 ### Fixed

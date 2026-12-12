@@ -7,7 +7,8 @@
    * Dragged below half its minimum the side bar snaps closed, and back out it opens again (splitview's snapping); it
    * stays draggable while closed. A double-click puts the size back to its default.
    * `horizontal`: it lies across, above the part it sizes (the panel, measured live: 4 px, ns-resize), which grows as
-   * it is dragged up; its limits say n- / s-resize.
+   * it is dragged up; its limits say n- / s-resize. `before`: it lies left of the part it sizes (the secondary side
+   * bar), which grows as it is dragged left; its limits say w- / e-resize.
    */
   import { log } from '$lib/log';
   import { sash } from '$lib/sash';
@@ -21,6 +22,7 @@
     defaultSize,
     label,
     horizontal = false,
+    before = false,
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -37,6 +39,8 @@
     label: string;
     /** Across, above the part it sizes (the panel). */
     horizontal?: boolean;
+    /** Left of the part it sizes (the secondary side bar). */
+    before?: boolean;
   } = $props();
 
   let startSize = 0;
@@ -44,7 +48,11 @@
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(max, v)));
   // (closed, it can only grow: e-resize, as VS Code's; across, growing is upwards)
   const [grow, shrink, both] = $derived(
-    horizontal ? ['n-resize', 's-resize', 'ns-resize'] : ['e-resize', 'w-resize', 'ew-resize'],
+    horizontal
+      ? ['n-resize', 's-resize', 'ns-resize']
+      : before
+        ? ['w-resize', 'e-resize', 'ew-resize']
+        : ['e-resize', 'w-resize', 'ew-resize'],
   );
   const cursor = $derived(collapsed || size <= min ? grow : size >= max ? shrink : both);
 
@@ -53,7 +61,7 @@
   }
 
   function move(dx: number, dy: number) {
-    const wanted = horizontal ? startSize - dy : startSize + dx;
+    const wanted = horizontal ? startSize - dy : before ? startSize - dx : startSize + dx;
     if (wanted < min / 2) {
       if (!collapsed) oncollapse(true);
     } else {

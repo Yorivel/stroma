@@ -6,6 +6,8 @@
    * the panel's own: Maximize Panel (one icon, shown pressed while maximized: "Restore Panel") and Hide Panel (Ctrl+J); VS Code's
    * icons panel-maximize and panel-close are screen-full and close (panelActions.ts). VS Code's panel holds Problems,
    * Output, Debug Console, Terminal and Ports; Stroma's has the views it needs (Output, #24).
+   * The secondary side bar (auxiliarybar/auxiliaryBarPart.ts) is the same card right of the editor, its views as the
+   * same tabs (`name` "Secondary Side Bar"); with no view it shows VS Code's empty message (paneCompositePart.ts).
    */
   import EditorTabs from './EditorTabs.svelte';
   import { hover } from '$lib/hover';
@@ -14,6 +16,7 @@
   import type { Tab } from '$lib/types';
 
   let {
+    name = 'Panel',
     views,
     active = $bindable(),
     maximized,
@@ -23,49 +26,55 @@
     actions,
     children,
   }: {
+    /** The part, for its labels: "Panel", or "Secondary Side Bar". */
+    name?: string;
     /** The views, as tabs. */
     views: Tab[];
     /** The view showing. */
     active: string;
     /** It fills the editor area (the editor hidden). */
-    maximized: boolean;
-    /** Maximize Panel, or Restore Panel when maximized. */
-    onmaximize: () => void;
-    /** Hide Panel. */
+    maximized?: boolean;
+    /** Maximize Panel, or Restore Panel when maximized (no button without it). */
+    onmaximize?: () => void;
+    /** Hide Panel (Hide Secondary Side Bar). */
     onclose: () => void;
     /** Hide Panel's shortcut in force (View: Toggle Panel Visibility's), for its label and hover. */
     closeKey?: string;
     /** The active view's actions (VS Code's view title actions). */
     actions?: Snippet;
-    children: Snippet;
+    children?: Snippet;
   } = $props();
 
-  const closeLabel = $derived(`Hide Panel${closeKey ? ` (${closeKey})` : ''}`);
+  const closeLabel = $derived(`Hide ${name}${closeKey ? ` (${closeKey})` : ''}`);
 </script>
 
-<section class="panel" aria-label="Panel">
+<section class="panel" aria-label={name}>
   <EditorTabs pane tabs={views} bind:active>
     {#snippet actions()}
       {@render actions?.()}
-      <span class="separator" role="separator"></span>
+      {#if actions}<span class="separator" role="separator"></span>{/if}
       <span class="contents" use:toolbar>
-        <button
-          class="icon-button"
-          class:checked={maximized}
-          aria-label={maximized ? 'Restore Panel' : 'Maximize Panel'}
-          aria-pressed={maximized}
-          use:hover={{ text: maximized ? 'Restore Panel' : 'Maximize Panel' }}
-          onclick={onmaximize}
-        >
-          <span class="codicon codicon-screen-full"></span>
-        </button>
+        {#if onmaximize}
+          <button
+            class="icon-button"
+            class:checked={maximized}
+            aria-label={maximized ? `Restore ${name}` : `Maximize ${name}`}
+            aria-pressed={maximized}
+            use:hover={{ text: maximized ? `Restore ${name}` : `Maximize ${name}` }}
+            onclick={onmaximize}
+          >
+            <span class="codicon codicon-screen-full"></span>
+          </button>
+        {/if}
         <button class="icon-button" aria-label={closeLabel} use:hover={{ text: closeLabel }} onclick={onclose}>
           <span class="codicon codicon-close"></span>
         </button>
       </span>
     {/snippet}
   </EditorTabs>
-  <div class="content">{@render children()}</div>
+  <div class="content">
+    {#if children}{@render children()}{:else}<div class="empty-pane-message">Drag a view here to display.</div>{/if}
+  </div>
 </section>
 
 <style>
@@ -93,5 +102,15 @@
     flex: 1;
     min-height: 0;
     position: relative;
+  }
+  /* No view (paneCompositePart.css:396-412): the message centred, 12 px around it. */
+  .empty-pane-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    text-align: center;
   }
 </style>

@@ -104,6 +104,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   title bar menu (Menu Bar, Command Center, Navigation Controls, Layout Controls; VS Code adds its agent and browser
   items, and Configure Keybinding on the arrows); on a layout button, its own menu (Hide '...', Toggle ...); on the
   search box and the window buttons, nothing.
+- Layout controls (checked by `layout_bg.py`, 1.146): Toggle Primary Side Bar (Ctrl+B), Toggle Panel (Ctrl+J), Toggle
+  Secondary Side Bar (Ctrl+Alt+B), in VS Code's order and places from the window's right edge, 22x22, 26px apart; each
+  icon its `-off` glyph while its part is hidden, `aria-pressed` while shown. Not yet: Customize Layout... before them.
 - Inactive window (checked live): only the title bar's 0.6 opacity dims; the search box keeps its active border
   (`rgba(204,204,204,.2)`) and label colour (`#CCCCCC` at .6), so it reads border 69, label 105 over `#323233`.
 - Pressed toolbar button: `toolbar.activeBackground` = the hover colour lightened by 10%, same alpha
@@ -185,6 +188,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checked in the background (`tools/parity/checks/sidebar_bg.py`, 2026-11-15): activity bar items, indicator and
   icon colours (rest, hover, checked), pointers; side bar title, label and actions; section headers (box, separator,
   chevron, title, actions, no hover tint); the sash (place, pointer, highlight colour and delay).
+
+## Secondary Side Bar (#32)
+
+- VS Code's auxiliary bar (`browser/parts/auxiliarybar/auxiliaryBarPart.ts`, `auxiliaryBarPart.css`; Stroma's
+  `Panel.svelte` in the `secondary-place` after the editor, checked by `layout_bg.py` against 1.146, 2026-12-12): a
+  card right of the editor, 4px from the window's edge and the status bar, right under the title bar; 1px border,
+  8px corners, `sideBar.background` (`#252526`, card and border alike); hidden at first, 300px by default
+  (`auxiliaryBar.size`), at least 170 (`minimumWidth`), dragged under half that it closes; its sash on its left edge
+  (w-resize while it can only grow). Title strip 32px, kept with no views; actions: Hide Secondary Side Bar (codicon
+  close, "Hide Secondary Side Bar (Ctrl+Alt+B)"). With no views it shows VS Code's empty-part message "Drag a view
+  here to display." (`paneCompositePart.css`: centred, 12px margin). Kept in `State.toml` (`[secondary-side-bar]`:
+  visible, width), as VS Code keeps `auxiliaryBar.size` and its hidden state.
+- Command "View: Toggle Secondary Side Bar Visibility" (Ctrl+Alt+B; View > Secondary Side Bar, checked while shown),
+  and the title bar's "Toggle Secondary Side Bar (Ctrl+Alt+B)" (codicon layout-sidebar-right, `-off` while hidden;
+  pressed while shown). Not yet: VS Code's Maximize Secondary Side Bar and Views and More Actions (Stroma's views
+  arrive with the Downloads view's mod page), moving it left.
 
 ## Sash
 

@@ -125,6 +125,7 @@ export type Severity = 'info' | 'warning' | 'error';
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
+  'secondary-side-bar': { visible: boolean; width: number };
   /** The panel (Output): shown, its height, filling the editor area. */
   'panel-visible': boolean;
   'panel-height': number;
@@ -325,6 +326,18 @@ export interface SettingsView {
   set: (keyof SettingValues)[];
   defaults: SettingValues;
   list: SettingInfo[];
+}
+
+/** A layout toggle of the title bar (VS Code's MenuId.LayoutControlMenu: Toggle Primary Side Bar, Panel, Secondary
+ *  Side Bar), its icon switching with what it shows. */
+export interface LayoutToggle {
+  label: string;
+  /** The codicon while the part shows; `-off` is added while it doesn't. */
+  icon: string;
+  on: boolean;
+  /** Its shortcut in force, for the hover. */
+  key?: string;
+  run: () => void;
 }
 
 /** The Nexus Mods account as the core's `nexus_account` gives it (nexus/mod.rs `AccountView`). */

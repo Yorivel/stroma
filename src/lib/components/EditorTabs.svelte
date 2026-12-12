@@ -166,6 +166,7 @@
   /* A pane's strip: the seam, outline and shoulders in the panel's border colour, the cut-out in its background
      (connectedPaneTabs.css: --modern-ui-connected-tab-border / -surface for .part.panel). */
   .title.pane {
+    min-height: 32px; /* (the part's title height, kept with no views: measured live, 1.146) */
     --tabs-border: var(--pane-tabs-border);
     --editor-bg: var(--panel-bg);
   }

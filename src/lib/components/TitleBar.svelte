@@ -16,12 +16,12 @@
   import { toolbar } from '$lib/keys';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
-  import type { MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
+  import type { LayoutToggle, MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
   import Logo from './Logo.svelte';
   import MenuBar from './MenuBar.svelte';
 
   let {
-    sidebarVisible = $bindable(true),
+    layout = [],
     bare = false,
     canGoBack = false,
     canGoForward = false,
@@ -32,14 +32,12 @@
     onsearch = () => {},
     update = { state: 'none' },
     onupdate = () => {},
-    sidebarKey,
     bell,
   }: {
     /** Only the logo and the window's buttons (the first run's setup page: nothing else works yet). */
     bare?: boolean;
-    sidebarVisible?: boolean;
-    /** Toggle Primary Side Bar's shortcut in force, for its button's hover. */
-    sidebarKey?: string;
+    /** The layout toggles, in VS Code's order (Primary Side Bar, Panel, Secondary Side Bar). */
+    layout?: LayoutToggle[];
     canGoBack?: boolean;
     canGoForward?: boolean;
     /** What the command center shows: VS Code shows the workspace's name, Stroma the game's. */
@@ -69,6 +67,8 @@
   let showCommandCenter = $state(true);
   let showNavigation = $state(true);
   let showLayout = $state(true);
+  /** Layout toggles hidden one by one (their own menu's Hide '...'), by label. */
+  let hiddenToggles = $state<string[]>([]);
 
   /** VS Code's title bar menu (MenuId.TitleBarContext; its agent and browser items are VS Code's own features). */
   const titleBarEntries = (): MenuEntry[] => [
@@ -77,11 +77,11 @@
     { label: 'Navigation Controls', checked: showNavigation, run: () => (showNavigation = !showNavigation) },
     { label: 'Layout Controls', checked: showLayout, run: () => (showLayout = !showLayout) },
   ];
-  /** The layout button's own menu (its action's context menu; Configure Keybinding comes with the keybindings, #22). */
-  const layoutEntries = (): MenuEntry[] => [
-    { label: "Hide 'Toggle Primary Side Bar'", run: () => (showLayout = false) },
+  /** A layout button's own menu (its action's context menu: Hide '<it>', then the action itself). */
+  const layoutEntries = (toggle: LayoutToggle): MenuEntry[] => [
+    { label: `Hide '${toggle.label}'`, run: () => (hiddenToggles = [...hiddenToggles, toggle.label]) },
     'separator',
-    { label: 'Toggle Primary Side Bar', run: () => (sidebarVisible = !sidebarVisible) },
+    { label: toggle.label, run: toggle.run },
   ];
 
   /** The title bar's menus; on its empty space (and the app icon), Windows' own window menu. */
@@ -89,7 +89,8 @@
     const on = (selector: string) => target.closest(selector) !== null;
     if (on('.controls') || on('.command-center-center')) return null;
     if (on('.menubar') || on('.command-center .action')) return titleBarEntries();
-    if (on('.layout')) return layoutEntries();
+    const toggle = layout.find((t) => t.label === target.closest<HTMLElement>('.layout [data-toggle]')?.dataset.toggle);
+    if (toggle) return layoutEntries(toggle);
     return null;
   }
 
@@ -168,15 +169,19 @@
       </div>
     {/if}
     <div class="layout" class:hidden={bare || !showLayout} use:toolbar={{ label: 'Title actions' }}>
-      <button
-        class="icon-button action"
-        aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
-        use:hover={{ text: `Toggle Primary Side Bar${sidebarKey ? ` (${sidebarKey})` : ''}` }}
-        onclick={() => (sidebarVisible = !sidebarVisible)}
-      >
-        <span class="codicon {sidebarVisible ? 'codicon-layout-sidebar-left' : 'codicon-layout-sidebar-left-off'}"
-        ></span>
-      </button>
+      {#each layout.filter((t) => !hiddenToggles.includes(t.label)) as toggle (toggle.label)}
+        {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
+        <button
+          class="icon-button action"
+          data-toggle={toggle.label}
+          aria-label={title}
+          aria-pressed={toggle.on}
+          use:hover={{ text: title }}
+          onclick={toggle.run}
+        >
+          <span class="codicon codicon-{toggle.icon}{toggle.on ? '' : '-off'}"></span>
+        </button>
+      {/each}
       {#if bell}
         <button
           class="icon-button action"

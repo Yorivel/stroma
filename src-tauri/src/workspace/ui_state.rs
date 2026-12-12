@@ -31,6 +31,8 @@ pub struct UiState {
     pub panel_height: u32,
     /// The panel fills the editor area (Maximize Panel).
     pub panel_maximized: bool,
+    /// The secondary side bar (VS Code's auxiliary bar, right of the editor).
+    pub secondary_side_bar: SecondarySideBarState,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -65,6 +67,7 @@ impl Default for UiState {
             panel_visible: false,
             panel_height: 300,
             panel_maximized: false,
+            secondary_side_bar: SecondarySideBarState::default(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             status_bar: StatusBarState::default(),
@@ -76,6 +79,22 @@ impl Default for UiState {
             last_version: None,
             notifications: NotificationsState::default(),
         }
+    }
+}
+
+/// The secondary side bar as it was left: VS Code's starts hidden; 300 px wide by default, as the side bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct SecondarySideBarState {
+    /// Whether it shows.
+    pub visible: bool,
+    /// Its width in pixels.
+    pub width: u32,
+}
+
+impl Default for SecondarySideBarState {
+    fn default() -> Self {
+        Self { visible: false, width: 300 }
     }
 }
 
@@ -177,6 +196,11 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
         ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
         ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
+        (
+            "secondary-side-bar",
+            "The secondary side bar, right of the editor: whether it shows (visible; Ctrl+Alt+B toggles it)
+and its width in pixels (width: 170 or more; 300 is the default).",
+        ),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
@@ -325,6 +349,7 @@ mod tests {
             panel_visible: true,
             panel_height: 240,
             panel_maximized: true,
+            secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },

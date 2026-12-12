@@ -589,6 +589,12 @@
   let sidebarWidth = $state(SIDEBAR_DEFAULT);
   let windowWidth = $state(window.innerWidth);
 
+  // The secondary side bar right of the editor (VS Code's auxiliary bar, auxiliaryBarPart.ts): starts hidden, at least
+  // 170 px wide as the side bar; the editor keeps EDITOR_ROOM when either side bar is dragged wider.
+  const SECONDARY_DEFAULT = 300;
+  let secondaryVisible = $state(false);
+  let secondaryWidth = $state(SECONDARY_DEFAULT);
+
   // The panel under the editor (#24): VS Code's starts hidden, 300 px, at least 77 (panelPart.ts, measured live); the
   // editor keeps at least EDITOR_MIN_HEIGHT above it when it is dragged taller.
   const PANEL_DEFAULT = 300;
@@ -642,6 +648,8 @@
       panelVisible = ui['panel-visible'];
       panelHeight = ui['panel-height'];
       panelMaximized = ui['panel-maximized'];
+      secondaryVisible = ui['secondary-side-bar'].visible;
+      secondaryWidth = ui['secondary-side-bar'].width;
       sections = ui.sections;
       hiddenSections = ui['hidden-sections'];
       statusBarVisible = ui['status-bar'].visible;
@@ -666,6 +674,7 @@
       'panel-visible': panelVisible,
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
+      'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
       sections,
       'hidden-sections': hiddenSections,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
@@ -867,6 +876,16 @@
       run: () => setPanel(!panelVisible),
     },
     {
+      id: 'toggle-secondary-side-bar',
+      label: 'View: Toggle Secondary Side Bar Visibility', // (workbench.action.toggleAuxiliaryBar)
+      menuLabel: 'Secondary Side Bar',
+      icon: 'layout-sidebar-right',
+      keys: ['Ctrl+Alt+B'],
+      inTextFields: true,
+      checked: () => secondaryVisible,
+      run: () => (secondaryVisible = !secondaryVisible),
+    },
+    {
       id: 'toggle-statusbar',
       label: 'View: Toggle Status Bar Visibility', // (workbench.action.toggleStatusbarVisibility)
       menuLabel: 'Status Bar',
@@ -1024,7 +1043,16 @@
     menu('File', ['add-game', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
-    menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', 'toggle-statusbar', '-', 'output']),
+    menu('View', [
+      'command-palette',
+      '-',
+      'toggle-sidebar',
+      'toggle-secondary-side-bar',
+      'toggle-panel',
+      'toggle-statusbar',
+      '-',
+      'output',
+    ]),
     menu('Help', ['welcome', 'release-notes', '-', 'about']),
   ]);
 
@@ -1111,7 +1139,6 @@
 <!-- (VS Code's workbench is an application to screen readers: their keys go to it) -->
 <div class="app" role="application">
   <TitleBar
-    bind:sidebarVisible
     {canGoBack}
     {canGoForward}
     label={current?.game.name ?? 'Search'}
@@ -1122,7 +1149,29 @@
     update={titleUpdate}
     {onupdate}
     bell={settings['notifications-position'] === 'top-right' ? () => notifications.toggle() : undefined}
-    sidebarKey={keyOf('toggle-sidebar')}
+    layout={[
+      {
+        label: 'Toggle Primary Side Bar',
+        icon: 'layout-sidebar-left',
+        on: sidebarVisible,
+        key: keyOf('toggle-sidebar'),
+        run: () => (sidebarVisible = !sidebarVisible),
+      },
+      {
+        label: 'Toggle Panel',
+        icon: 'layout-panel',
+        on: panelVisible,
+        key: keyOf('toggle-panel'),
+        run: () => setPanel(!panelVisible),
+      },
+      {
+        label: 'Toggle Secondary Side Bar',
+        icon: 'layout-sidebar-right',
+        on: secondaryVisible,
+        key: keyOf('toggle-secondary-side-bar'),
+        run: () => (secondaryVisible = !secondaryVisible),
+      },
+    ]}
   />
   <div class="body">
     <ActivityBar
@@ -1249,6 +1298,26 @@
         </div>
       {/if}
     </div>
+    {#if secondaryVisible}
+      <Sash
+        before
+        bind:size={secondaryWidth}
+        oncollapse={(hidden) => hidden && (secondaryVisible = false)}
+        min={SIDEBAR_MIN}
+        max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
+        defaultSize={SECONDARY_DEFAULT}
+        label="secondary side bar"
+      />
+      <div class="secondary-place" style:width="{secondaryWidth}px">
+        <Panel
+          name="Secondary Side Bar"
+          views={[]}
+          active=""
+          onclose={() => (secondaryVisible = false)}
+          closeKey={keyOf('toggle-secondary-side-bar')}
+        />
+      </div>
+    {/if}
   </div>
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}
@@ -1300,6 +1369,14 @@
   }
   .panel-place.maximized {
     flex: 1;
+  }
+  /* The secondary side bar: a panel card in the side bar's colour (auxiliaryBarPart.css: sideBar.background;
+     measured live, 1.146). */
+  .secondary-place {
+    --panel-bg: var(--surface);
+    flex: none;
+    display: flex;
+    min-width: 0;
   }
   /* The editor card (modernUI/editorBorder.css): a real 1 px border, 8 px corners. */
   /* Files dragged over the window (editordroptarget.css: over the whole group, editorGroup.dropBackground, fading in
