@@ -55,6 +55,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Settings.toml's notes list each setting's values with what each does, the default marked; they come from the
+  same list of settings the Settings page will show, so the two can't disagree (#21).
 - Stroma opens the way it was left (#20), as VS Code does: the window's size, place and maximised state (on this PC:
   `System\This PC\Window.toml`, checked against the screens, so a window on a screen that's gone opens at the default
   place), and the side bar's width and visibility, open sections, tabs, the command palette's place and the find

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{io, Error, Result};
 use crate::files::{missing_ok, push_comment, write_atomic, Document};
+use crate::workspace::placement;
 
 /// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,29 +49,133 @@ pub enum StartupEditor {
     None,
 }
 
+/// One setting, as the Settings page shows it and Settings.toml's note describes it. Every field of [`Settings`] has
+/// one in [`LIST`] (a test checks); its default comes from [`Settings::default`]. Plugins' settings will join the same
+/// list (#12).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingInfo {
+    /// The key in Settings.toml, also the setting's id ("color-theme").
+    pub key: &'static str,
+    /// The group it belongs to, shown before its title as VS Code does ("Workbench: Color Theme").
+    pub category: &'static str,
+    /// Its name on the page.
+    pub title: &'static str,
+    /// What it does, one sentence.
+    pub description: &'static str,
+    /// What kind of value it takes.
+    pub kind: Kind,
+    /// Where in the app it is also set, for the file's note ("" if only here and in the file).
+    pub set_by: &'static str,
+}
+
+/// The kinds of value a setting takes (each its own row on the page).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Kind {
+    /// One of a few values: a dropdown.
+    Choice {
+        /// The values, in the dropdown's order.
+        choices: &'static [Choice],
+    },
+    /// The ids of notices the user chose not to see again ([`placement::IDS`]).
+    Notices,
+}
+
+/// A value of a [`Kind::Choice`] setting.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Choice {
+    /// As written in Settings.toml.
+    pub value: &'static str,
+    /// Its name in the dropdown.
+    pub label: &'static str,
+    /// What it does, shown under the dropdown's list for the highlighted value ("" for none, as VS Code's themes).
+    pub description: &'static str,
+}
+
+/// Every setting, in the page's order.
+pub const LIST: &[SettingInfo] = &[
+    SettingInfo {
+        key: "color-theme",
+        category: "Workbench",
+        title: "Color Theme",
+        description: "Specifies the color theme used in the workbench.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice { value: "dark-plus", label: "Dark+", description: "" },
+                Choice { value: "light-plus", label: "Light+", description: "" },
+                Choice { value: "dark-hc", label: "Dark High Contrast", description: "" },
+                Choice { value: "light-hc", label: "Light High Contrast", description: "" },
+            ],
+        },
+        set_by: "The command palette's \"Preferences: Color Theme\" sets it.",
+    },
+    SettingInfo {
+        key: "startup-editor",
+        category: "Workbench",
+        title: "Startup Editor",
+        description: "Controls which editor is shown at startup, if none are restored from the previous session.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice { value: "none", label: "none", description: "Start without an editor." },
+                Choice {
+                    value: "welcome-page",
+                    label: "welcomePage",
+                    description: "Open the Welcome page, with content to aid in getting started with Stroma.",
+                },
+            ],
+        },
+        set_by: "The Welcome page's \"Show welcome page on startup\" sets it.",
+    },
+    SettingInfo {
+        key: "dismissed-notices",
+        category: "Workbench",
+        title: "Dismissed Notices",
+        description: "Notices you chose not to see again (\"Don't Show Again\").",
+        kind: Kind::Notices,
+        set_by: "",
+    },
+];
+
+impl SettingInfo {
+    /// Its note in Settings.toml: what it does, the values that work (the default marked), where the app sets it.
+    fn note(&self, default: Option<&toml::Value>) -> String {
+        let mut note = String::from(self.description);
+        match self.kind {
+            Kind::Choice { choices } => {
+                for choice in choices {
+                    let is_default = default.and_then(toml::Value::as_str) == Some(choice.value);
+                    let what = if choice.description.is_empty() { choice.label } else { choice.description };
+                    note.push_str(
+                        &["\n  \"", choice.value, "\"", if is_default { " (the default)" } else { "" }, ": ", what]
+                            .concat(),
+                    );
+                }
+            }
+            Kind::Notices => {
+                note.push_str("\nBy id; delete an id to see its notice again. Ids: ");
+                note.push_str(&placement::IDS.join(", "));
+                note.push('.');
+            }
+        }
+        if !self.set_by.is_empty() {
+            note.push('\n');
+            note.push_str(self.set_by);
+        }
+        note
+    }
+}
+
 impl Document for Settings {
     const HEADER: &'static str =
         "Stroma's settings. You can edit this file by hand; Stroma reads it at start-up. A setting changed
 in the app changes only its own line here: your comments and other lines stay. A missing key
 means its default; a value that doesn't fit is reported and means its default too.";
-    const NOTES: &'static [(&'static str, &'static str)] = &[
-        (
-            "dismissed-notices",
-            "Notices you chose not to see again, by id. Delete an id to see its notice again.
-Ids: drive-root, program-files, windows-folder, cloud-sync, desktop, downloads, temp, network-drive, inside-game.",
-        ),
-        (
-            "startup-editor",
-            "What opens at start-up when no tab was left open: \"welcome-page\" (the default) or \"none\".
-The Welcome page's \"Show welcome page on startup\" sets it.",
-        ),
-        (
-            "color-theme",
-            "The colour theme: \"dark-plus\" (Dark+, the default), \"light-plus\" (Light+), \"dark-hc\" (Dark High
-Contrast) or \"light-hc\" (Light High Contrast).
-The command palette's \"Preferences: Color Theme\" sets it.",
-        ),
-    ];
+
+    fn notes() -> Vec<(&'static str, String)> {
+        let defaults = defaults_table();
+        LIST.iter().map(|setting| (setting.key, setting.note(defaults.get(setting.key)))).collect()
+    }
 }
 
 impl Settings {
@@ -153,12 +258,14 @@ impl Settings {
                 }
             } else {
                 doc.insert(key, item);
-                if let (Some(mut k), Some((_, note))) = (doc.key_mut(key), Self::NOTES.iter().find(|(k, _)| k == key)) {
+                if let (Some(mut k), Some((_, note))) =
+                    (doc.key_mut(key), Self::notes().into_iter().find(|(k, _)| k == key))
+                {
                     let mut comment = String::from(
                         "
 ",
                     );
-                    push_comment(&mut comment, note, "");
+                    push_comment(&mut comment, &note, "");
                     k.leaf_decor_mut().set_prefix(comment);
                 }
             }
@@ -196,7 +303,6 @@ fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::placement;
 
     #[test]
     fn missing_broken_and_saved() {
@@ -272,10 +378,38 @@ mod tests {
     }
 
     #[test]
-    fn the_note_lists_every_notice_id() {
-        let note = Settings::NOTES[0].1;
+    fn every_setting_is_listed_once_with_its_values() {
+        let defaults = defaults_table();
+        let keys: Vec<&str> = LIST.iter().map(|s| s.key).collect();
+        let mut fields: Vec<&str> = defaults.keys().map(String::as_str).collect();
+        let mut listed = keys.clone();
+        fields.sort_unstable();
+        listed.sort_unstable();
+        listed.dedup();
+        assert_eq!(listed.len(), keys.len(), "a key is listed twice");
+        assert_eq!(fields, listed, "Settings' fields and LIST differ");
+        for setting in LIST {
+            if let Kind::Choice { choices } = setting.kind {
+                // every choice is a value the setting takes, and the default is one of them
+                for choice in choices {
+                    let mut table = defaults.clone();
+                    table.insert(setting.key.into(), choice.value.into());
+                    assert!(table.try_into::<Settings>().is_ok(), "{} = {} doesn't load", setting.key, choice.value);
+                }
+                let default = defaults[setting.key].as_str();
+                assert!(choices.iter().any(|c| Some(c.value) == default), "{}'s default isn't a choice", setting.key);
+            }
+        }
+    }
+
+    #[test]
+    fn the_notes_name_the_values_and_the_default() {
+        let notes = Settings::notes();
+        let theme = &notes.iter().find(|(k, _)| *k == "color-theme").unwrap().1;
+        assert!(theme.contains("\"dark-plus\" (the default): Dark+"), "{theme}");
+        let notices = &notes.iter().find(|(k, _)| *k == "dismissed-notices").unwrap().1;
         for id in placement::IDS {
-            assert!(note.contains(id), "{id} is missing from the dismissed-notices note");
+            assert!(notices.contains(id), "{id} is missing from the dismissed-notices note");
         }
     }
 }

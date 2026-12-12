@@ -65,6 +65,11 @@ pub trait Document: Serialize + DeserializeOwned {
     /// which values work).
     const NOTES: &'static [(&'static str, &'static str)] = &[];
 
+    /// The notes as written: [`Self::NOTES`], unless a type builds its notes (Settings, from its list of settings).
+    fn notes() -> Vec<(&'static str, String)> {
+        Self::NOTES.iter().map(|&(key, note)| (key, note.to_owned())).collect()
+    }
+
     /// Reads the file. A missing file is `Ok(None)`; a broken one is an error naming the file.
     fn read(path: &Path) -> Result<Option<Self>> {
         read_toml(path)
@@ -87,7 +92,9 @@ pub trait Document: Serialize + DeserializeOwned {
 
     /// Writes the file with its comments (safely, see [`write_atomic`]).
     fn write(&self, path: &Path) -> Result<()> {
-        write_toml(path, self, Self::HEADER, Self::NOTES)
+        let notes = Self::notes();
+        let notes: Vec<(&str, &str)> = notes.iter().map(|(key, note)| (*key, note.as_str())).collect();
+        write_toml(path, self, Self::HEADER, &notes)
     }
 }
 
