@@ -3,7 +3,8 @@
 //! stays where it is; `Mod.toml` records where it came from. Load orders pick the new folder up as they read it: at
 //! the bottom, off (`LoadOrder::sync`).
 //!
-//! Step 1 of #5: zip archives with a plain layout. 7z / rar, DMM layouts, variants and ASIs come next.
+//! zip and 7z archives (built in: the `zip` and `sevenz-rust2` crates), with a plain layout. rar, DMM layouts,
+//! variants and ASIs come next (#5).
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
-pub const ARCHIVES: &[&str] = &["zip"];
+pub const ARCHIVES: &[&str] = &["zip", "7z"];
 
 /// Folders a mod's content starts with, kept even when one is all an archive holds (unwrapping it would lose it):
 /// DMM's `files\` and the game's `bin64\`.
@@ -21,7 +22,21 @@ const CONTENT_FOLDERS: &[&str] = &["files", "bin64"];
 
 /// Whether Stroma can install `path` (by its extension).
 pub fn is_archive(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ARCHIVES.contains(&e.to_ascii_lowercase().as_str()))
+    extension(path).is_some_and(|e| ARCHIVES.contains(&e.as_str()))
+}
+
+/// What a file that isn't an archive Stroma installs gets told: ".zip and .7z archives".
+pub fn archives_named() -> String {
+    let named: Vec<String> = ARCHIVES.iter().map(|e| format!(".{e}")).collect();
+    match named.split_last() {
+        Some((last, [])) => format!("{last} archives"),
+        Some((last, rest)) => format!("{} and {last} archives", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+fn extension(path: &Path) -> Option<String> {
+    path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
 }
 
 /// The mod's name for an archive: its file name without the extension.
@@ -80,12 +95,15 @@ impl GameSetup {
     }
 }
 
-/// Unpacks an archive into `into`.
+/// Unpacks an archive into `into`, by its type. (Both crates keep every entry inside `into`: names that would leave
+/// it, `..`, a drive or an alternate data stream, are refused.)
 fn unpack(archive: &Path, into: &Path) -> Result<()> {
-    let bad = |e: zip::result::ZipError| Error::Parse { path: archive.to_owned(), message: e.to_string() };
+    let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
-    // (`extract` keeps every entry inside `into`: names that would leave it are refused)
-    zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(bad)
+    match extension(archive).as_deref() {
+        Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| bad(e.to_string())),
+        _ => zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(|e| bad(e.to_string())),
+    }
 }
 
 /// Where the mod's files start: the staging folder, or the one folder it holds when that is all there is (most
@@ -211,7 +229,21 @@ mod tests {
     #[test]
     fn knows_its_archives() {
         assert!(is_archive(Path::new("a.ZIP")));
+        assert!(is_archive(Path::new("a.7z")));
         assert!(!is_archive(Path::new("a.txt")));
+        assert_eq!(archives_named(), ".zip and .7z archives");
+    }
+
+    #[test]
+    fn installs_7z() {
+        let (dir, lib) = library();
+        let content = dir.path().join("content");
+        std::fs::create_dir_all(content.join("Seven").join("files")).unwrap();
+        std::fs::write(content.join("Seven").join("files").join("a.txt"), "a").unwrap();
+        let archive = dir.path().join("Seven.7z");
+        sevenz_rust2::compress_to_path(content.join("Seven"), &archive).unwrap();
+        lib.install(&archive, &mod_name(&archive).unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("files").join("a.txt")).unwrap(), "a");
     }
 
     #[test]

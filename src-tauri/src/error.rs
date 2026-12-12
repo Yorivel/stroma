@@ -87,6 +87,15 @@ pub enum Error {
         reason: &'static str,
     },
 
+    /// A file given to install that isn't an archive Stroma installs.
+    #[error("\"{name}\" isn't a mod archive: Stroma installs mods from {archives}")]
+    NotAnArchive {
+        /// Its file name.
+        name: String,
+        /// The kinds it does install (".zip and .7z archives").
+        archives: String,
+    },
+
     /// A position past the end of a list.
     #[error("can't move entry {from} to {to}: the list has {len}")]
     OutOfRange {
@@ -170,6 +179,7 @@ impl Error {
             | Self::Exists { .. }
             | Self::NotFound { .. }
             | Self::Refused { .. }
+            | Self::NotAnArchive { .. }
             | Self::OutOfRange { .. } => log::Level::Info,
         }
     }

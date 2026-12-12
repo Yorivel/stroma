@@ -633,7 +633,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - From VS Code's Install from VSIX... (`extensions.contribution.ts`): a palette command and an entry in the view's
   "..." menu (Views and More Actions..., group `3_install`), Windows' file picker titled "Install Mod from File",
-  several files, a filter "Mod Archives (\*.zip)", the button "&Install"; afterwards the info notification
+  several files, a filter "Mod Archives (\*.zip;\*.7z)", the button "&Install"; afterwards the info notification
   "Completed installing mod." / "Completed installing mods.".
 - Files dragged over the window shade the editor area as VS Code's editor drop overlay (`editorDropTarget.ts`,
   `editordroptarget.css`: `editorGroup.dropBackground`, opacity over 150 ms ease-out; High Contrast a 2px dashed
@@ -641,7 +641,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A name already installed asks in the task dialog, as VS Code's explorer before replacing a file (warning type,
   "... already ... Do you want to replace it?"): Replace / Keep Both / Cancel.
 - Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),
-  Keep Both ("Cool Mod (2)"), a non-archive refused.
+  Keep Both ("Cool Mod (2)"), a non-archive refused. 7z: the 14 7z mods in the user's downloads (LZMA2, BCJ, BCJ2)
+  unpack byte for byte as 7-Zip unpacks them.
 
 ## Progress
 

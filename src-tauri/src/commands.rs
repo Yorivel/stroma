@@ -643,7 +643,7 @@ fn install_one(hwnd: isize, game: &ManagedGame, archive: &std::path::Path) -> Re
     use crate::library::install;
     let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     if !install::is_archive(archive) {
-        return Err(Error::Refused { what: "File", name: file, reason: "Stroma installs mods from .zip archives" });
+        return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
     let mut name = install::mod_name(archive)?;
     if game.setup.has_mod(&name) {
