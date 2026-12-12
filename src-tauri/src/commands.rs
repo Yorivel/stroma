@@ -757,7 +757,10 @@ pub async fn install_mods(
         let (mut installed, mut pending) = (0, Vec::new());
         let waiting = app.state::<PendingInstalls>();
         let view = change_game(&app.state::<AppState>(), &game, |g| {
-            for archive in &archives {
+            // (ended once all are in, or one failed: the progress shows for the whole run)
+            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
+            for (n, archive) in archives.iter().enumerate() {
+                report_install(&app, archive, (n + 1, archives.len()));
                 let staged = stage_one(g, archive, seven_zip.as_deref())?;
                 if staged.info.parts().is_some() {
                     pending.push(waiting.add(staged));
@@ -801,6 +804,8 @@ pub async fn finish_install(
         let mut installed = 0;
         let view = change_game(&app.state::<AppState>(), &game, |g| {
             let (mut staged, found) = taken?;
+            report_install(&app, staged.archive(), (1, 1));
+            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             if let Some(found) = found {
                 staged.info.nexus_id = Some(found.mod_id);
                 staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
@@ -850,6 +855,25 @@ pub fn choose_parts(state: State, game: String, name: String, choice: Choice) ->
         log::info!("{}, {}: parts of {name} chosen", g.name, g.profile());
         Ok(())
     })
+}
+
+/// Runs its closure when dropped: a progress ended however its work ends.
+struct Finally<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for Finally<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// Installing, in the status bar's progress (VS Code's window progress, as an extension installs).
+const INSTALL_TASK: &str = "install";
+
+/// Shows which archive is being installed: "Installing Mods: Cool Mod.zip (2 of 5)".
+fn report_install(app: &tauri::AppHandle, archive: &std::path::Path, (at, of): (usize, usize)) {
+    let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    let message = if of > 1 { format!("{file} ({at} of {of})") } else { file };
+    crate::progress::report(app, INSTALL_TASK, "Installing Mods", Some(message));
 }
 
 /// Unpacks and prepares one archive for `game` (refused unless it is an archive Stroma installs).

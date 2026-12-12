@@ -679,6 +679,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   pack roots (the list from game 1.0.0.3576's indexes). Tested 2026-12-12 with the 137 archives: 112 mods got a
   `bin64\`, none kept a native file at its top; Outfit Manager, SmartLoad, DesertLink, CDAL and mixed mods (Heroine of
   Pywel, Camp Happens) checked by hand.
+- Installing is window progress too (`withWindowProgress`, as the 7-Zip set-up): "Installing Mods: <archive> (2 of
+  5)", one item for the whole run (ended once, so the 150 ms delay doesn't restart per archive). Tested 2026-12-12
+  with 10 archives: every step seen, the item gone afterwards.
 
 ## Progress
 

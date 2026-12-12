@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Installing shows in the status bar as background work (#5), as VS Code shows an extension installing:
+  "Installing Mods: Cool Mod.zip (2 of 5)".
+
 ## [0.1.15] - 2026-12-12
 
 ### Added
