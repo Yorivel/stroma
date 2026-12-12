@@ -23,14 +23,17 @@ SEL = {
                    row='.setting-item[data-key="startup-editor"]', contents='.setting-item-contents',
                    select='.monaco-select-box', list='.monaco-select-box-dropdown-container',
                    rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details',
-                   gear='.setting-toolbar'),
+                   gear='.setting-toolbar', count='.settings-count-widget', clear='.codicon-clear-all',
+                   filter='.codicon-filter', none='.no-results-message'),
     'code': dict(part='.modal-editor-part .settings-editor', search='.settings-header .suggest-input-container',
                  input='.settings-header .view-lines', tab='.settings-tabs-widget .action-label.checked',
                  row='.setting-item-contents[data-key="workbench.startupEditor"]', contents='.setting-item-contents',
                  select='.monaco-select-box', list='.monaco-select-box-dropdown-container.visible',
                  rows='.monaco-select-box-dropdown-container.visible .monaco-list-row',
                  details='.monaco-select-box-dropdown-container.visible .select-box-details-pane',
-                 gear='.setting-toolbar-container'),
+                 gear='.setting-toolbar-container', count='.settings-count-widget',
+                 clear='.codicon-preferences-clear-input', filter='.codicon-preferences-filter',
+                 none='.no-results-message'),
 }
 PROPS = ['fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius', 'opacity']
 MEASURE = r"""((S, P, what) => {
@@ -43,6 +46,12 @@ MEASURE = r"""((S, P, what) => {
   if (what === 'header') {
     const tab = q(S.tab);
     return { search: rel(q(S.search), part), searchStyle: st(q(S.search)), tab: rel(tab, part), tabStyle: st(tab), tabText: textX(tab) };
+  }
+  if (what === 'search') {
+    const box = q(S.search), none = q(S.none);
+    return { count: [q(S.count).textContent, rel(q(S.count), box), st(q(S.count))], clear: [rel(q(S.clear), box), getComputedStyle(q(S.clear)).color],
+      filter: [rel(q(S.filter), box), getComputedStyle(q(S.filter)).color],
+      none: none && getComputedStyle(none).display !== 'none' ? [none.innerText, rel(none, part), st(none)] : null };
   }
   if (what === 'row') {
     let row = q(S.row); if (!row) return null; const c = row.matches(S.contents) ? row : q(S.contents, row);
@@ -72,9 +81,9 @@ def show_settings(name: str, page) -> None:
 
 
 def search(name: str, page, text: str) -> None:
-    """VS Code: type into its search box (Stroma has no search yet in this step: nothing to do)."""
-    if name != 'code':
-        return
+    """Types into the search box (Stroma's settings have other ids: VS Code's id searched for is Stroma's too)."""
+    if name == 'stroma':
+        text = {'workbench.startupEditor': '@id:startup-editor'}.get(text, text)
     page.click(*page.centre(SEL[name]['search']))
     page.keys('Ctrl+A', settle=0.1)
     if text:
@@ -94,6 +103,11 @@ def run(name: str, page) -> None:
     print(f'== {name}')
     for k, v in (measure(name, page, 'header') or {}).items():
         print(f'   header {k}: {v}')
+    for k, v in (measure(name, page, 'search') or {}).items():
+        print(f'   empty search {k}: {v}')
+    search(name, page, 'zzqqxx')
+    for k, v in (measure(name, page, 'search') or {}).items():
+        print(f'   nothing found {k}: {v}')
     search(name, page, 'workbench.startupEditor')
     page.capture().save(OUT / f'settings_{name}.png')
     for k, v in (measure(name, page, 'row') or {}).items():

@@ -400,6 +400,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Profiles" are left out (no settings URLs; Stroma's profiles are mod lists, not settings profiles). Shift+F9 on the
   focused row and a right-click on a row open it too. Deliberate difference: Escape closes only the menu (in VS Code
   1.150 it closed the modal as well, checked live).
+- Search (`settingsEditor2.ts`, `preferencesSearch.ts`, `settingsEditor2.css:33-70, 162-211`): the box has the focus
+  when Settings opens (the modal leaves the focus where its content put it). At its right end the count (VS Code's
+  count badge: 10px, `descriptionForeground`, `2px 4px 3px`, normal line height, 3px from Clear; "1 Setting Found",
+  "N Settings Found", "No Settings Found", hidden with nothing typed), Clear (codicon clear-all, VS Code's
+  `preferences-clear-input`; disabled in `disabledForeground` with nothing typed) and Filter (codicon filter), both
+  22px in `icon.foreground`, 1px from the box's edge; the text stops 14px short of the count. Filter's menu opens
+  under the search box, right edges aligned (measured live): VS Code has Modified, Extension ID..., Feature...,
+  Tag..., Language..., Setting ID..., Online services, Organization policies, Stable / Preview / Experimental,
+  Advanced, ExP Assigned; Stroma keeps Modified and Setting ID... (the rest have nothing to filter). Nothing found:
+  "No Settings Found" 20px under the header, 24px in, `editor.foreground`, with " - Clear Filters" (a link that drops
+  the filters) when filtering. Down from the box focuses the first row, Up from the first row goes back; Ctrl+F
+  focuses the box. Matching: VS Code's local search scores words over the key, title and description; Stroma keeps a
+  setting when every word is in its id, category, title, description or values (a short list needs no ranking).
+  `@modified` (not the default, see above) and `@id:a,b` work as VS Code's. Deliberate difference: Escape with text
+  clears the search (VS Code's settings editor's `settings.action.clearSearchResults`), and only an empty box lets it
+  close the modal; VS Code 1.150's modal closes at once, checked live.
 - Checked live 2026-12-12 (`tools/parity/checks/settings_bg.py`, VS Code's `workbench.startupEditor` found by search
   against Stroma's `startup-editor`): header places, the tab pill, every row offset and style, the select's size,
   colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus

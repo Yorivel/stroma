@@ -243,12 +243,14 @@
     } else onclose();
   }
 
-  // The window's buttons dim while a modal is open (TitleBar reads this). Focus moves in, and on closing goes back to
-  // where it was (if that is still there; VS Code then focuses its editor area).
+  // The window's buttons dim while a modal is open (TitleBar reads this). Focus moves in - onto the card, unless the
+  // content took it already (Settings: its search box, as VS Code's editor focuses it) - and on closing goes back to
+  // where it was (if that is still there; VS Code then focuses its editor area). Where it was is read before the
+  // content mounts: the content's own focus comes first.
+  const before = document.activeElement;
   $effect(() => {
-    const before = document.activeElement;
     document.documentElement.dataset.modal = '';
-    part.focus();
+    if (!part.contains(document.activeElement)) part.focus();
     return () => {
       delete document.documentElement.dataset.modal;
       if (before instanceof HTMLElement && before.isConnected) before.focus();

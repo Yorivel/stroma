@@ -25,6 +25,7 @@
     onside,
     selectFirst = false,
     atPointer = false,
+    alignRight = false,
     keep,
     menubar = false,
   }: {
@@ -42,6 +43,9 @@
     /** Opened by a right-click at (x, y): as VS Code's context menus, anchored to a 2 px box at the pointer, below and
      *  right of it, flipping above / left of it when it doesn't fit (contextview.ts layout2d; measured live). */
     atPointer?: boolean;
+    /** `x` is its right edge, not its left (a drop-down under a button at the right end: the Settings editor's
+     *  filter, measured live). */
+    alignRight?: boolean;
     /** A press inside this element doesn't close it (the menu bar handles its own titles). */
     keep?: HTMLElement;
     /** A menu bar's drop-down: no shadow (VS Code builds those outside a context view, menubar.ts:1021; only context
@@ -64,7 +68,8 @@
     // (its layout size: the open animation's scale doesn't count)
     const [w, h] = [menu.offsetWidth, menu.offsetHeight];
     const pad = atPointer ? 2 : 0; // (the pointer's anchor box)
-    left = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
+    if (alignRight) left = x - w;
+    else left = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
     top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
     left = Math.max(0, left);
     top = Math.max(0, top);

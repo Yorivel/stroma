@@ -40,6 +40,7 @@ TOKENS = {
     '--activity-hover-bg': 'modernActivityBarItem.hoverBackground',
     '--activity-active-fg': 'modernActivityBarItem.activeForeground',
     '--fg': 'foreground',
+    '--editor-fg': 'editor.foreground',
     '--fg-description': 'descriptionForeground',
     '--fg-disabled': 'disabledForeground',
     '--fg-icon': 'icon.foreground',

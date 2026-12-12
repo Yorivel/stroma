@@ -17,6 +17,14 @@
    * default"). Left of each row a gear ("More Actions...", Shift+F9) shows on the hovered or focused row; it and a
    * right-click on the row open the row's menu: Reset Setting; Copy Setting ID, Copy Setting as TOML (VS Code's
    * "... as JSON"; its "as URL" and "Apply Setting to all Profiles" have nothing to do here).
+   *
+   * Search (settingsEditor2.ts, preferencesSearch.ts): it has the focus when the page opens. Every word typed must
+   * appear in the setting's id, category, title, description or values; `@modified` keeps the settings that aren't
+   * their default and `@id:a,b` the ones with those ids. The count ("1 Setting Found", "No Settings Found") shows
+   * left of Clear (codicon clear-all, enabled with text) and Filter (a menu: Modified, Setting ID...). With nothing
+   * found, the page says so, with "Clear Filters" when a filter is part of it. Escape clears the search (with nothing
+   * typed it closes the modal: VS Code 1.150's modal closes even with text, its editor clears); Down goes to the
+   * rows, Up from the first row back to it; Ctrl+F puts the focus in it.
    */
   import Menu from '$lib/components/Menu.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -25,6 +33,7 @@
   import { log } from '$lib/log';
   import { scrollbar } from '$lib/scrollbar';
   import type { MenuEntry, SettingInfo, SettingValues } from '$lib/types';
+  import { onMount } from 'svelte';
 
   let {
     list,
@@ -44,7 +53,77 @@
   /** The focused row (VS Code's tree focus): its key. */
   let focusedKey = $state<string | null>(null);
 
-  const rows = $derived(list);
+  let query = $state('');
+  let searchBox = $state<HTMLInputElement>();
+  let searchContainer = $state<HTMLDivElement>();
+  onMount(() => searchBox?.focus());
+
+  /** The query in parts: its words, and its filters (`@modified`, `@id:a,b`). */
+  const parsed = $derived.by(() => {
+    const words: string[] = [];
+    let modified = false;
+    let ids: string[] | null = null;
+    for (const part of query.trim().split(/\s+/).filter(Boolean)) {
+      const lower = part.toLowerCase();
+      if (lower === '@modified') modified = true;
+      else if (lower.startsWith('@id:')) ids = [...(ids ?? []), ...lower.slice(4).split(',').filter(Boolean)];
+      else words.push(lower);
+    }
+    return { words, modified, ids, filtered: modified || ids !== null };
+  });
+
+  /** Everything a word can match in a setting. */
+  function haystack(setting: SettingInfo): string {
+    const values =
+      setting.kind.type === 'choice' ? setting.kind.choices.flatMap((c) => [c.value, c.label, c.description]) : [];
+    return [setting.key, setting.category, setting.title, setting.description, ...values].join(' ').toLowerCase();
+  }
+
+  const rows = $derived(
+    list.filter(
+      (setting) =>
+        (!parsed.modified || isModified(setting.key)) &&
+        (!parsed.ids || parsed.ids.includes(setting.key)) &&
+        parsed.words.every((word) => haystack(setting).includes(word)),
+    ),
+  );
+  const searching = $derived(query.trim() !== '');
+  const count = $derived(
+    !searching
+      ? ''
+      : rows.length === 0
+        ? 'No Settings Found'
+        : `${rows.length} Setting${rows.length === 1 ? '' : 's'} Found`,
+  );
+
+  /** "Clear Filters": the query without its filters. */
+  function clearFilters() {
+    query = parsed.words.join(' ');
+    searchBox?.focus();
+  }
+
+  function searchKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && query) {
+      e.preventDefault(); // (used: the modal closes on the next Escape, once the box is empty)
+      query = '';
+    } else if (e.key === 'ArrowDown' && rows.length) {
+      e.preventDefault();
+      focusedKey = rows[0].key;
+      tree?.focus();
+    }
+  }
+
+  /** The filter menu, right-aligned under the search box (as VS Code's, measured live). */
+  let filterMenu = $state<{ x: number; y: number } | null>(null);
+  function openFilterMenu(button: HTMLElement) {
+    const right = button.getBoundingClientRect().right;
+    filterMenu = { x: right, y: searchContainer?.getBoundingClientRect().bottom ?? 0 };
+  }
+  /** Adds a filter to the query (VS Code's filter menu adds the tag and puts the focus back in the box). */
+  function addFilter(tag: string) {
+    query = `${tag}${tag.endsWith(':') ? '' : ' '}${query.trim() ? query.trim() + ' ' : ''}`.trimStart();
+    searchBox?.focus();
+  }
 
   /** Not the default (compared as values: a list with the same ids is the same). */
   const isModified = (key: keyof SettingValues) => JSON.stringify(values[key]) !== JSON.stringify(defaults[key]);
@@ -84,6 +163,11 @@
 
   function treeKeydown(e: KeyboardEvent) {
     const at = rows.findIndex((r) => r.key === focusedKey);
+    if (e.key === 'ArrowUp' && at === 0 && e.target === tree) {
+      e.preventDefault();
+      searchBox?.focus();
+      return;
+    }
     if (e.key === 'F9' && e.shiftKey && at >= 0) {
       e.preventDefault();
       openMenu(rows[at].key);
@@ -103,10 +187,49 @@
   }
 </script>
 
-<div class="settings-editor">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="settings-editor"
+  onkeydown={(e) => {
+    if (e.key.toLowerCase() === 'f' && e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      searchBox?.focus();
+      searchBox?.select();
+    }
+  }}
+>
   <div class="settings-header">
-    <div class="search-container monaco-inputbox">
-      <input placeholder="Search settings" aria-label="Search settings" spellcheck="false" />
+    <div class="search-container monaco-inputbox" bind:this={searchContainer}>
+      <input
+        placeholder="Search settings"
+        aria-label="Search settings"
+        spellcheck="false"
+        bind:value={query}
+        bind:this={searchBox}
+        onkeydown={searchKeydown}
+      />
+      <div class="search-container-widgets">
+        <span class="settings-count-widget" aria-live="polite">{count}</span>
+        <button
+          class="icon-button codicon codicon-clear-all"
+          aria-label="Clear Settings Search Input"
+          disabled={!query}
+          use:hover={{ text: 'Clear Settings Search Input' }}
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={() => {
+            query = '';
+            searchBox?.focus();
+          }}
+        ></button>
+        <button
+          class="icon-button codicon codicon-filter"
+          class:active={!!filterMenu}
+          aria-label="Filter Settings"
+          use:hover={{ text: 'Filter Settings' }}
+          onpointerdown={(e) => e.preventDefault()}
+          onclick={(e) => (filterMenu ? (filterMenu = null) : openFilterMenu(e.currentTarget))}
+        ></button>
+      </div>
     </div>
     <div class="settings-header-controls">
       <div class="settings-tabs-widget" role="tablist">
@@ -116,6 +239,12 @@
   </div>
 
   <div class="settings-body" use:scrollbar>
+    {#if searching && !rows.length}
+      <div class="no-results-message">
+        No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>Clear Filters</button
+          >{/if}
+      </div>
+    {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="settings-tree" role="tree" aria-label="Settings" tabindex="0" bind:this={tree} onkeydown={treeKeydown}>
       {#each rows as setting (setting.key)}
@@ -177,6 +306,20 @@
   </div>
 </div>
 
+{#if filterMenu}
+  <Menu
+    entries={[
+      { label: 'Modified', run: () => addFilter('@modified') },
+      'separator',
+      { label: 'Setting ID...', run: () => addFilter('@id:') },
+    ]}
+    x={filterMenu.x}
+    y={filterMenu.y}
+    alignRight
+    onclose={() => (filterMenu = null)}
+  />
+{/if}
+
 {#if menu}
   <Menu
     entries={menuEntries(menu.key)}
@@ -215,9 +358,63 @@
     line-height: 20px;
     padding: 0;
   }
+  /* Its count and buttons at the right end (settingsEditor2.css:41-70): the buttons 22 px, 1 px from the box's edge;
+     the count 10 px, in the description colour, 3 px from Clear; the text stops 14 px short of the count. */
+  .search-container {
+    display: flex;
+    align-items: center;
+  }
+  .search-container input {
+    flex: 1;
+    margin-right: 14px;
+  }
+  .search-container-widgets {
+    display: flex;
+    align-items: center;
+    margin-right: -6px;
+  }
+  /* (VS Code's count badge, `.monaco-count-badge.long`: at least 18 px, its own line height) */
+  .settings-count-widget {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 19px;
+    min-height: 18px;
+    margin-right: 3px;
+    padding: 2px 4px 3px;
+    font-size: 10px;
+    line-height: normal;
+    color: var(--fg-description);
+    white-space: nowrap;
+  }
+  .settings-count-widget:empty {
+    visibility: hidden;
+  }
+  .search-container-widgets .icon-button {
+    color: var(--fg-icon); /* (icon.foreground, as every workbench codicon: checked live) */
+  }
+  .search-container-widgets .icon-button:disabled {
+    color: var(--fg-disabled);
+    cursor: default;
+  }
+  .search-container-widgets .icon-button.active {
+    background: var(--toolbar-active);
+  }
+  /* "No Settings Found" (settingsEditor2.css:162-170, 207): 20 px down, 24 px in, the editor's text colour. */
+  .no-results-message {
+    margin-top: 20px;
+    padding: 0 24px;
+    line-height: 18.2px;
+    color: var(--editor-fg);
+  }
+  .no-results-message .link {
+    color: var(--fg-link);
+    text-decoration: underline;
+    cursor: pointer;
+  }
   /* The "User" tab: Modern UI's pill (tabs.css:1198-1223), no line under the row. */
   .settings-header-controls {
     display: flex;
+    height: 24px; /* (VS Code's action bar row: 24 px, the pill 22) */
     margin-top: 10px;
   }
   .settings-tabs-widget .action-label {
@@ -245,8 +442,10 @@
   .settings-body {
     flex: 1;
     min-height: 0;
-    margin-top: 14px;
     position: relative;
+  }
+  .settings-tree {
+    margin-top: 14px; /* (VS Code's split view's: "No Settings Found" is 20 px under the header, not 34) */
   }
   .settings-tree:focus {
     outline: none;

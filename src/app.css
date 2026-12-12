@@ -21,6 +21,7 @@
 
   /* --- Text */
   --fg: #cccccc; /* foreground */
+  --editor-fg: #d4d4d4; /* editor.foreground: text in an editor's own page ("No Settings Found") */
   --fg-description: rgba(204, 204, 204, 0.7); /* descriptionForeground */
   --fg-disabled: rgba(204, 204, 204, 0.5); /* disabledForeground */
   --fg-icon: #c5c5c5; /* icon.foreground */

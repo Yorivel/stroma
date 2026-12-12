@@ -15,6 +15,7 @@
   --activity-hover-bg: rgba(232, 232, 232, 0.13);
   --activity-active-fg: #ffffff;
   --fg: #616161;
+  --editor-fg: #000000;
   --fg-description: #717171;
   --fg-disabled: rgba(97, 97, 97, 0.5);
   --fg-icon: #424242;
@@ -139,6 +140,7 @@
   --activity-hover-bg: rgba(255, 255, 255, 0.1);
   --activity-active-fg: #ffffff;
   --fg: #ffffff;
+  --editor-fg: #ffffff;
   --fg-description: rgba(255, 255, 255, 0.7);
   --fg-disabled: #a5a5a5;
   --fg-icon: #ffffff;
@@ -263,6 +265,7 @@
   --activity-hover-bg: rgba(15, 74, 133, 0.1);
   --activity-active-fg: #292929;
   --fg: #292929;
+  --editor-fg: #292929;
   --fg-description: rgba(41, 41, 41, 0.7);
   --fg-disabled: #7f7f7f;
   --fg-icon: #292929;
