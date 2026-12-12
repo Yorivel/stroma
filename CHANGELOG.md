@@ -7,6 +7,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Context menus as VS Code's (#34), from a right-click, Shift+F10 or the Menu key: an editor tab's (Close, Close
+  Others, Close to the Right, Close All), the status bar's (Hide Status Bar, every item ticked, Hide '<item>'), the side
+  bar title's (its sections ticked, Hide Primary Side Bar), a section header's (Hide '<section>', the sections) and a
+  profile's (New Profile..., Rename... F2, Delete). What they hide is kept in State.toml. New commands as VS Code's:
+  Close Editor (Ctrl+F4 / Ctrl+W), Close All Editors (Ctrl+K Ctrl+W) and Toggle Status Bar Visibility (View > Status
+  Bar).
 - Keyboard and screen reader access as VS Code's (#25): every toolbar is one Tab stop, its buttons reached with the
   arrow keys (wrapping; the last one used keeps the stop) and named for screen readers; the activity bar's Manage gear
   and the status bar are Tab stops (in the status bar Left / Right move through its items, Escape goes back to the

@@ -27,6 +27,8 @@
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
   import Watermark from '$lib/components/Watermark.svelte';
+  import Menu from '$lib/components/Menu.svelte';
+  import { contextMenu } from '$lib/contextmenu.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
   import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
@@ -370,6 +372,9 @@
 
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
   let sections = $state<Record<string, boolean>>({});
+  let hiddenSections = $state<string[]>([]);
+  let statusBarVisible = $state(true);
+  let hiddenStatusItems = $state<string[]>([]);
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
   let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
@@ -390,6 +395,9 @@
       panelHeight = ui['panel-height'];
       panelMaximized = ui['panel-maximized'];
       sections = ui.sections;
+      hiddenSections = ui['hidden-sections'];
+      statusBarVisible = ui['status-bar'].visible;
+      hiddenStatusItems = ui['status-bar']['hidden-items'];
       palettePlace = ui.palette ?? null;
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
@@ -409,6 +417,8 @@
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
       sections,
+      'hidden-sections': hiddenSections,
+      'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
       tabs: tabs.map((t) => t.id),
       'active-tab': activeTab,
       ...(palettePlace ? { palette: palettePlace } : {}),
@@ -421,6 +431,7 @@
   });
 
   // --- Editor tabs
+  let editorTabs = $state<ReturnType<typeof EditorTabs>>();
   const MOD_LIST: Tab = { id: 'modlist', label: 'Mod List', icon: 'layers' };
   const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
   const KNOWN_TABS = [MOD_LIST, WELCOME];
@@ -591,6 +602,30 @@
       run: () => setPanel(!panelVisible),
     },
     {
+      id: 'toggle-statusbar',
+      label: 'View: Toggle Status Bar Visibility', // (workbench.action.toggleStatusbarVisibility)
+      menuLabel: 'Status Bar',
+      inTextFields: true,
+      checked: () => statusBarVisible,
+      run: () => (statusBarVisible = !statusBarVisible),
+    },
+    {
+      id: 'close-editor',
+      label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
+      menuLabel: 'Close Editor',
+      keys: ['Ctrl+F4', 'Ctrl+W'],
+      inTextFields: true,
+      enabled: () => tabs.length > 0,
+      run: () => editorTabs?.closeActive(),
+    },
+    {
+      id: 'close-all-editors',
+      label: 'View: Close All Editors', // (workbench.action.closeAllEditors)
+      keys: ['Ctrl+K Ctrl+W'],
+      enabled: () => tabs.length > 0,
+      run: () => editorTabs?.closeAll(),
+    },
+    {
       id: 'output',
       label: 'View: Toggle Output', // (workbench.action.output.toggleOutput; the View menu's "Output")
       menuLabel: 'Output',
@@ -694,7 +729,7 @@
     menu('File', ['add-game', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', 'refresh']),
-    menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', '-', 'output']),
+    menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', 'toggle-statusbar', '-', 'output']),
     menu('Help', ['welcome', '-', 'about']),
   ]);
 
@@ -712,6 +747,16 @@
 />
 
 <Notifications bind:notices />
+{#if contextMenu.open}
+  <Menu
+    entries={contextMenu.open.entries}
+    x={contextMenu.open.x}
+    y={contextMenu.open.y}
+    atPointer={!contextMenu.open.keyboard}
+    selectFirst={contextMenu.open.keyboard}
+    onclose={() => contextMenu.close()}
+  />
+{/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
 {#if modal === 'settings'}
   <Modal
@@ -788,6 +833,8 @@
         onaddgame={addGame}
         onrefresh={refresh}
         bind:sections
+        bind:hiddenSections
+        onhide={() => (sidebarVisible = false)}
       />
     {/if}
     <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->
@@ -803,7 +850,7 @@
     <div class="editor-column" bind:clientHeight={columnHeight}>
       <main class="editor" class:hidden={panelVisible && panelMaximized}>
         <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-        {#if tabs.length}<EditorTabs bind:tabs bind:active={activeTab}>
+        {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
             {#snippet actions()}
               {#if current}
                 <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
@@ -879,13 +926,15 @@
       {/if}
     </div>
   </div>
-  <StatusBar
-    profile={current?.game.profile ?? '—'}
-    game={gameLabel}
-    {enabled}
-    total={mods.length}
-    message={statusMessage}
-  />
+  {#if statusBarVisible}<StatusBar
+      profile={current?.game.profile ?? '—'}
+      game={gameLabel}
+      {enabled}
+      total={mods.length}
+      message={statusMessage}
+      bind:hidden={hiddenStatusItems}
+      onhide={() => (statusBarVisible = false)}
+    />{/if}
 </div>
 
 <style>

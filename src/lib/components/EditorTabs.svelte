@@ -9,21 +9,25 @@
    * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down and focus goes to the editor (1087-1130), as it
    * does on Enter / Space; middle-click closes; Left / Right / Home / End open the next tab and keep focus on the strip;
    * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
-   * closing the last leaves `active` empty (VS Code's empty editor group).
+   * closing the last leaves `active` empty (VS Code's empty editor group). A tab's context menu (right-click,
+   * Shift+F10) has VS Code's Close, Close Others, Close to the Right and Close All (editorCommands.ts; Close Saved,
+   * Keep Open, Pin, Split and the window moves have no counterpart: every tab is saved and the window is one).
    * `pane`: a pane's view tabs (the panel's), as Modern UI's connected pane tabs draw them (connectedPaneTabs.css):
    * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
   import Logo from './Logo.svelte';
+  import { contextmenu } from '$lib/contextmenu.svelte';
   import { navigate, toolbar } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
   import { tick, type Snippet } from 'svelte';
-  import type { Tab } from '$lib/types';
+  import type { MenuEntry, Tab } from '$lib/types';
 
   let {
     tabs = $bindable(),
     active = $bindable(),
     actions,
     pane = false,
+    keyOf = () => undefined,
   }: {
     tabs: Tab[];
     active: string;
@@ -31,6 +35,8 @@
     actions?: Snippet;
     /** A pane's view tabs (the panel's): no close buttons, VS Code's pane tab padding and colours. */
     pane?: boolean;
+    /** A command's keys in force, for the context menu (lib/commands.ts shownKey). */
+    keyOf?: (command: string) => string | undefined;
   } = $props();
 
   /** Most recently used first, for which tab opens when the open one closes. */
@@ -47,10 +53,31 @@
     strip?.parentElement?.querySelector<HTMLElement>(':scope > :not(.title) [tabindex="0"]')?.focus();
   }
 
-  function close(id: string) {
-    tabs = tabs.filter((t) => t.id !== id);
-    used = used.filter((u) => u !== id);
-    if (active === id) active = used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
+  /** Closes these tabs; if the open one goes, `next` opens (else the one used before it). */
+  function closeTabs(ids: string[], next?: string) {
+    tabs = tabs.filter((t) => !ids.includes(t.id));
+    used = used.filter((u) => !ids.includes(u));
+    if (ids.includes(active)) active = next ?? used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
+  }
+  const close = (id: string) => closeTabs([id]);
+
+  /** Close Editor (Ctrl+F4) and Close All Editors (Ctrl+K Ctrl+W), the window's commands. */
+  export const closeActive = () => active && close(active);
+  export const closeAll = () => closeTabs(tabs.map((t) => t.id));
+
+  /** A tab's context menu (VS Code's: the group's tab menu, editorCommands.ts). */
+  function tabMenu(target: Element): MenuEntry[] | null {
+    const id = (target.closest('.tab') as HTMLElement | null)?.dataset.id;
+    const at = tabs.findIndex((t) => t.id === id);
+    if (pane || !id || at < 0) return null;
+    const others = tabs.filter((t) => t.id !== id).map((t) => t.id);
+    const right = tabs.slice(at + 1).map((t) => t.id);
+    return [
+      { label: 'Close', keybinding: keyOf('close-editor'), run: () => close(id) },
+      { label: 'Close Others', disabled: !others.length, run: () => closeTabs(others, id) },
+      { label: 'Close to the Right', disabled: !right.length, run: () => closeTabs(right, id) },
+      { label: 'Close All', keybinding: keyOf('close-all-editors'), run: closeAll },
+    ];
   }
 
   function mousedown(e: MouseEvent, id: string) {
@@ -86,7 +113,12 @@
     onwheel={wheel}
     use:scrollbar={{ horizontal: true, size: 3, top: true, shadow: false }}
   >
-    <div class="tabs-container" role="tablist" aria-label={pane ? 'Active View Switcher' : 'Open editors'}>
+    <div
+      class="tabs-container"
+      role="tablist"
+      aria-label={pane ? 'Active View Switcher' : 'Open editors'}
+      use:contextmenu={tabMenu}
+    >
       {#each tabs as t, i (t.id)}
         <div
           class="tab"
@@ -94,6 +126,7 @@
           class:has-icon={!!t.icon || t.logo}
           class:pane
           role="tab"
+          data-id={t.id}
           tabindex={!pane || t.id === active ? 0 : -1}
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}

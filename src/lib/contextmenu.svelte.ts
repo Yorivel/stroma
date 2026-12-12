@@ -1,0 +1,73 @@
+/**
+ * Context menus, as VS Code opens them (contextMenuHandler.ts, contextview.ts): `use:contextmenu={(target) => entries}`
+ * on a part opens its menu at the pointer on a right-click, or under the focused element on Shift+F10 or the Menu key
+ * (with its first item highlighted); entries `null` or empty: no menu. One menu at a time, drawn by the page
+ * (`+page.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
+ */
+import type { MenuEntry } from './types';
+
+/** An open context menu: where, and whether the keyboard opened it. */
+export interface OpenContextMenu {
+  entries: MenuEntry[];
+  x: number;
+  y: number;
+  keyboard: boolean;
+  /** What had the focus: it gets it back. */
+  from: HTMLElement | null;
+}
+
+class ContextMenuState {
+  open = $state<OpenContextMenu | null>(null);
+
+  show(entries: MenuEntry[], x: number, y: number, keyboard: boolean) {
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.open = { entries, x, y, keyboard, from };
+  }
+
+  close() {
+    const from = this.open?.from;
+    this.open = null;
+    if (from?.isConnected) from.focus();
+  }
+}
+
+export const contextMenu = new ContextMenuState();
+
+/** Whether `e` is the keyboard's context menu key: Shift+F10 or the Menu key (VS Code's). */
+export const isMenuKey = (e: KeyboardEvent) => (e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu';
+
+/** The action: `entries` gets the element right-clicked (or focused) and answers the menu for it. */
+export function contextmenu(node: HTMLElement, entries: (target: Element) => MenuEntry[] | null) {
+  let current = entries;
+
+  function pointer(e: MouseEvent) {
+    if (!(e.target instanceof Element)) return;
+    const list = current(e.target);
+    e.preventDefault();
+    if (!list?.length) return;
+    e.stopPropagation(); // (a part inside another: the inner one's menu)
+    contextMenu.show(list, e.clientX, e.clientY, false);
+  }
+
+  function key(e: KeyboardEvent) {
+    if (!isMenuKey(e) || !(e.target instanceof Element)) return;
+    const list = current(e.target);
+    e.preventDefault();
+    if (!list?.length) return;
+    e.stopPropagation();
+    const r = e.target.getBoundingClientRect();
+    contextMenu.show(list, r.left, r.bottom, true);
+  }
+
+  node.addEventListener('contextmenu', pointer);
+  node.addEventListener('keydown', key);
+  return {
+    update(next: (target: Element) => MenuEntry[] | null) {
+      current = next;
+    },
+    destroy() {
+      node.removeEventListener('contextmenu', pointer);
+      node.removeEventListener('keydown', key);
+    },
+  };
+}

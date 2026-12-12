@@ -5,10 +5,13 @@
    * icon lane; items 3 px apart with 5 px inside (the first and last 6 px, no outer margin); 4 px corners; a hover and
    * a stronger pressed background; codicons at their normal 16 px, joined to their text by a space as VS Code writes
    * "$(icon) text"; the bar's colour changes over 0.15 s (purple until a game is set up, VS Code's "no folder open").
-   * Its hovers show above (statusbarPart.ts).
+   * Its hovers show above (statusbarPart.ts). Its context menu, as VS Code's: Hide Status Bar, every item ticked
+   * while shown, and Hide '<item>' for the item right-clicked.
    */
   import { hover, type HoverOptions } from '$lib/hover';
+  import { contextmenu } from '$lib/contextmenu.svelte';
   import { roveItems } from '$lib/keys';
+  import type { MenuEntry } from '$lib/types';
 
   let {
     profile,
@@ -18,6 +21,8 @@
     conflicts = 0,
     updates = 0,
     message = '',
+    hidden = $bindable([]),
+    onhide,
   }: {
     /** The active profile's name. */
     profile: string;
@@ -32,7 +37,61 @@
     updates?: number;
     /** A status message (a chord waiting for its second key): VS Code's, the last item on the left, plain text. */
     message?: string;
+    /** The items hidden from its context menu, by id (State.toml). */
+    hidden?: string[];
+    /** Hide Status Bar. */
+    onhide: () => void;
   } = $props();
+
+  /** An item: its id, its name in the context menu (VS Code's entry names), what it shows and its hover. */
+  interface Item {
+    id: string;
+    name: string;
+    icon?: string;
+    text?: string;
+    label?: string;
+    tip: string;
+  }
+  const left = $derived<Item[]>([
+    { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game },
+    { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
+    {
+      id: 'conflicts',
+      name: 'Conflicts',
+      icon: 'warning',
+      text: `${conflicts}`,
+      tip: `Conflicts: ${conflicts} mods overwrite files of others`,
+    },
+    { id: 'updates', name: 'Updates', icon: 'arrow-up', text: `${updates}`, tip: `Updates: ${updates} available` },
+  ]);
+  const right = $derived<Item[]>([
+    {
+      id: 'enabled',
+      name: 'Enabled Mods',
+      icon: 'check-all',
+      text: `${enabled}/${total}`,
+      tip: `${enabled} of ${total} mods enabled`,
+    },
+    { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
+    { id: 'notifications', name: 'Notifications', icon: 'bell', label: 'Notifications', tip: 'No New Notifications' },
+  ]);
+
+  const toggle = (id: string) => (hidden = hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id]);
+
+  /** VS Code's status bar menu (statusbarPart.ts: Hide Status Bar, the entries ticked, Hide '<entry>'). */
+  function menu(target: Element): MenuEntry[] {
+    const on = [...left, ...right].find((it) => it.id === (target.closest('.item') as HTMLElement | null)?.dataset.id);
+    return [
+      { label: 'Hide Status Bar', run: onhide },
+      'separator',
+      ...[...left, ...right].map((it) => ({
+        label: it.name,
+        checked: !hidden.includes(it.id),
+        run: () => toggle(it.id),
+      })),
+      ...(on ? (['separator', { label: `Hide '${on.name}'`, run: () => toggle(on.id) }] as MenuEntry[]) : []),
+    ];
+  }
 
   /** A status bar item's hover: above it (statusbarPart.ts). */
   const tip = (text: string): HoverOptions => ({ text, placement: 'top' });
@@ -50,34 +109,19 @@
   }
 </script>
 
+{#snippet item(it: Item)}
+  <button tabindex="-1" class="item" data-id={it.id} aria-label={it.label} use:hover={tip(it.tip)}>
+    {#if it.icon}<span class="codicon codicon-{it.icon}"></span>{/if}{#if it.icon && it.text}{' '}{/if}{it.text ?? ''}
+  </button>
+{/snippet}
+
 <!-- (a live region as VS Code's: what changes in it is read out) -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<footer class="status" role="status" tabindex="0" bind:this={bar} onkeydown={keydown}>
-  <button tabindex="-1" class="item first" aria-label="Game: {game}" use:hover={tip(game)}>
-    <span class="codicon codicon-game"></span>
-  </button>
-  <button tabindex="-1" class="item" use:hover={tip(`Profile: ${profile}`)}>
-    <span class="codicon codicon-layers"></span>
-    {profile}
-  </button>
-  <button tabindex="-1" class="item" use:hover={tip(`Conflicts: ${conflicts} mods overwrite files of others`)}>
-    <span class="codicon codicon-warning"></span>
-    {conflicts}
-  </button>
-  <button tabindex="-1" class="item" use:hover={tip(`Updates: ${updates} available`)}>
-    <span class="codicon codicon-arrow-up"></span>
-    {updates}
-  </button>
+<footer class="status" role="status" tabindex="0" bind:this={bar} onkeydown={keydown} use:contextmenu={menu}>
+  {#each left.filter((it) => !hidden.includes(it.id)) as it (it.id)}{@render item(it)}{/each}
   {#if message}<span class="item message">{message}</span>{/if}
   <span class="spacer"></span>
-  <button tabindex="-1" class="item" use:hover={tip(`${enabled} of ${total} mods enabled`)}>
-    <span class="codicon codicon-check-all"></span>
-    {enabled}/{total}
-  </button>
-  <button tabindex="-1" class="item" use:hover={tip('Game version')}>{game}</button>
-  <button tabindex="-1" class="item last" aria-label="Notifications" use:hover={tip('No New Notifications')}>
-    <span class="codicon codicon-bell"></span>
-  </button>
+  {#each right.filter((it) => !hidden.includes(it.id)) as it (it.id)}{@render item(it)}{/each}
 </footer>
 
 <style>
@@ -111,8 +155,8 @@
     border-radius: var(--radius-s);
     white-space: pre;
   }
-  .item.first,
-  .item.last {
+  .item:first-child,
+  .item:last-child {
     margin: 0;
     padding: 0 6px;
   }

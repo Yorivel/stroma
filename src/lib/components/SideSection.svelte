@@ -59,7 +59,7 @@
   }
 </script>
 
-<section class="pane" class:expanded={open}>
+<section class="pane" class:expanded={open} data-section={title}>
   <div
     class="pane-header"
     role="button"

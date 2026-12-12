@@ -522,6 +522,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Not here: VS Code's screen reader optimised mode and accessible views / signals (Stroma has no text editor and no
   sounds), Tab trapping toggled by Ctrl+M (no editor to type Tab into).
 
+## Context menus (#34)
+
+- One mechanism (`contextmenu.svelte.ts`, `use:contextmenu`; VS Code's `contextMenuHandler.ts` / `contextview.ts`): a
+  right-click opens the part's menu at the pointer, Shift+F10 or the Menu key under the focused element with the first
+  item highlighted; one menu at a time, drawn by the page with the shared `Menu`; the focus goes back where it was.
+  Checked by `contextmenus_bg.py` (1.150, 2026-12-12) and live by keyboard and pointer.
+- Entries, VS Code's that apply: editor tab Close (Ctrl+F4), Close Others, Close to the Right, Close All (Ctrl+K
+  Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); status
+  bar Hide Status Bar | its items ticked | Hide '<item>'; side bar title the sections ticked | Hide Primary Side Bar;
+  section header Hide '<section>' | the sections (the last one shown can't be hidden, as VS Code's); profile row as
+  the explorer's row: New Profile... | Rename... F2, Delete. Left out: the activity bar's menus (one view, no position
+  or size settings), the empty tab strip's (none of its entries applies), Activity Bar Position and Move Primary Side
+  Bar Right.
+- Hidden sections, status bar items and the status bar itself are kept in State.toml, as VS Code keeps them in its
+  storage.
+
 ## Scrollbars
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
@@ -572,3 +588,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Panel and Output view
 - [x] Keyboard Shortcuts
 - [x] Accessibility
+- [x] Context menus

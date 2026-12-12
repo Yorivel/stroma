@@ -12,12 +12,12 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
+  import { contextmenu } from '$lib/contextmenu.svelte';
   import { toolbar } from '$lib/keys';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
   import type { MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
   import Logo from './Logo.svelte';
-  import Menu from './Menu.svelte';
   import MenuBar from './MenuBar.svelte';
 
   let {
@@ -57,7 +57,6 @@
   );
 
   /** A right-click menu of the title bar, where it was opened, or null. */
-  let context = $state<{ x: number; y: number; entries: MenuEntry[] } | null>(null);
   // What the title bar shows (its right-click menu's toggles).
   let showMenubar = $state(true);
   let showCommandCenter = $state(true);
@@ -78,21 +77,24 @@
     { label: 'Toggle Primary Side Bar', run: () => (sidebarVisible = !sidebarVisible) },
   ];
 
-  function contextMenu(e: MouseEvent) {
-    e.preventDefault();
+  /** The title bar's menus; on its empty space (and the app icon), Windows' own window menu. */
+  function menu(target: Element): MenuEntry[] | null {
+    const on = (selector: string) => target.closest(selector) !== null;
+    if (on('.controls') || on('.command-center-center')) return null;
+    if (on('.menubar') || on('.command-center .action')) return titleBarEntries();
+    if (on('.layout')) return layoutEntries();
+    return null;
+  }
+
+  function windowMenu(e: MouseEvent) {
     const on = (selector: string) => e.target instanceof Element && e.target.closest(selector) !== null;
-    const menuAt = (entries: MenuEntry[]) => (context = { x: e.clientX, y: e.clientY, entries });
-    if (on('.controls') || on('.command-center-center')) return;
-    if (on('.menubar') || on('.command-center .action')) menuAt(titleBarEntries());
-    else if (on('.layout')) menuAt(layoutEntries());
-    else {
-      // Windows' own window menu: at the pointer, or below the app icon (in physical pixels).
-      const below = on('.app-icon')
-        ? [e.clientX, e.currentTarget instanceof Element ? e.currentTarget.clientHeight : 0]
-        : null;
-      const at = below?.map((v) => Math.round(v * devicePixelRatio));
-      invoke('show_window_menu', { at }).catch((err) => log.warn(`window menu: ${err}`));
-    }
+    if (on('.controls') || on('.command-center') || on('.menubar') || on('.layout')) return;
+    // Windows' own window menu: at the pointer, or below the app icon (in physical pixels).
+    const below = on('.app-icon')
+      ? [e.clientX, e.currentTarget instanceof Element ? e.currentTarget.clientHeight : 0]
+      : null;
+    const at = below?.map((v) => Math.round(v * devicePixelRatio));
+    invoke('show_window_menu', { at }).catch((err) => log.warn(`window menu: ${err}`));
   }
 
   const win = getCurrentWindow();
@@ -104,7 +106,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="titlebar" oncontextmenu={contextMenu}>
+<header class="titlebar" oncontextmenu={windowMenu} use:contextmenu={menu}>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
@@ -180,10 +182,6 @@
     </div>
   </div>
 </header>
-
-{#if context}
-  <Menu entries={context.entries} x={context.x} y={context.y} atPointer onclose={() => (context = null)} />
-{/if}
 
 <style>
   /* titlebarpart.css:18-98: 35 px, line-height 22, the three columns. */

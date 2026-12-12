@@ -2,12 +2,16 @@
   /*
    * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
    * title and buttons, and the view's sections (SideSection.svelte). Profiles lists the game's profiles: click one to
-   * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions.
+   * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions. Context menus as VS
+   * Code's: the title's (the sections, ticked; Hide Primary Side Bar), a section header's (Hide '<section>'; the
+   * sections) and a profile's (as the explorer's row: New Profile..., Rename... F2, Delete). The last section shown
+   * can't be hidden.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
+  import { contextmenu } from '$lib/contextmenu.svelte';
   import { rove, toolbar } from '$lib/keys';
-  import type { Profile } from '$lib/types';
+  import type { MenuEntry, Profile } from '$lib/types';
   import SideSection from './SideSection.svelte';
 
   let {
@@ -21,6 +25,8 @@
     onaddgame,
     onrefresh,
     sections = $bindable({}),
+    hiddenSections = $bindable([]),
+    onhide,
   }: {
     /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
@@ -36,7 +42,52 @@
     onrefresh: () => void;
     /** Its sections' open states by title (remembered: State.toml); a section not in it has its own default. */
     sections?: Record<string, boolean>;
+    /** Sections hidden from the context menus, by title (State.toml). */
+    hiddenSections?: string[];
+    /** Hide Primary Side Bar. */
+    onhide: () => void;
   } = $props();
+
+  const SECTIONS = ['Profiles', 'Output', 'Saves'];
+  const shown = (title: string) => !hiddenSections.includes(title);
+
+  /** Shows or hides a section; the last one shown stays. */
+  function toggleSection(title: string) {
+    if (shown(title) && SECTIONS.filter(shown).length === 1) return;
+    hiddenSections = shown(title) ? [...hiddenSections, title] : hiddenSections.filter((h) => h !== title);
+  }
+  const sectionEntries = (): MenuEntry[] =>
+    SECTIONS.map((title) => ({
+      label: title,
+      checked: shown(title),
+      disabled: shown(title) && SECTIONS.filter(shown).length === 1,
+      run: () => toggleSection(title),
+    }));
+
+  function menu(target: Element): MenuEntry[] | null {
+    const profile = (target.closest('.row') as HTMLElement | null)?.dataset.profile;
+    if (profile !== undefined)
+      return [
+        { label: 'New Profile...', run: onnewprofile },
+        'separator',
+        { label: 'Rename...', keybinding: 'F2', run: () => onrenameprofile(profile) },
+        { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
+      ];
+    const section = (target.closest('.pane-header')?.closest('.pane') as HTMLElement | null)?.dataset.section;
+    if (section)
+      return [
+        {
+          label: `Hide '${section}'`,
+          disabled: SECTIONS.filter(shown).length === 1,
+          run: () => toggleSection(section),
+        },
+        'separator',
+        ...sectionEntries(),
+      ];
+    if (target.closest('.sidebar > .title'))
+      return [...sectionEntries(), 'separator', { label: 'Hide Primary Side Bar', run: onhide }];
+    return null;
+  }
 
   /** A section's open state from `sections` (or `fallback`), kept there when it changes. */
   const section = (title: string, fallback: boolean) => ({
@@ -60,7 +111,7 @@
   }
 </script>
 
-<aside class="sidebar" aria-label="Mods" style:width="{width}px">
+<aside class="sidebar" aria-label="Mods" style:width="{width}px" use:contextmenu={menu}>
   <div class="title">
     <h2>Mods</h2>
     <div class="title-actions" use:toolbar={{ label: 'Mods actions' }}>
@@ -74,66 +125,67 @@
   </div>
 
   <div class="panes" use:scrollbar={{ smooth: 125 }}>
-    <SideSection {...section('Profiles', true)}>
-      {#snippet actions()}
-        <button
-          class="icon-button small"
-          aria-label="New profile"
-          use:hover={{ text: 'New Profile (a copy of the current one)' }}
-          onclick={onnewprofile}
-        >
-          <span class="codicon codicon-add"></span>
-        </button>
-      {/snippet}
-      <div class="list" role="list" aria-label="Profiles">
-        {#each profiles as p (p.name)}
-          <!-- A row with inline buttons on hover, as VS Code's trees have. -->
-          <div
-            class="row"
-            class:selected={p.name === activeProfile}
-            role="listitem"
-            aria-current={p.name === activeProfile ? 'true' : undefined}
+    {#if shown('Profiles')}<SideSection {...section('Profiles', true)}>
+        {#snippet actions()}
+          <button
+            class="icon-button small"
+            aria-label="New profile"
+            use:hover={{ text: 'New Profile (a copy of the current one)' }}
+            onclick={onnewprofile}
           >
-            <button
-              class="pick"
-              tabindex={p.name === activeProfile ? 0 : -1}
-              onclick={() => onswitch(p.name)}
-              onkeydown={(e) => listKeydown(e, p.name)}
+            <span class="codicon codicon-add"></span>
+          </button>
+        {/snippet}
+        <div class="list" role="list" aria-label="Profiles">
+          {#each profiles as p (p.name)}
+            <!-- A row with inline buttons on hover, as VS Code's trees have. -->
+            <div
+              class="row"
+              class:selected={p.name === activeProfile}
+              role="listitem"
+              data-profile={p.name}
+              aria-current={p.name === activeProfile ? 'true' : undefined}
             >
-              <span class="name">{p.name}</span>
-            </button>
-            <span class="inline">
               <button
-                class="icon-button small"
-                tabindex="-1"
-                aria-label="Rename {p.name}"
-                use:hover={{ text: 'Rename...' }}
-                onclick={() => onrenameprofile(p.name)}
+                class="pick"
+                tabindex={p.name === activeProfile ? 0 : -1}
+                onclick={() => onswitch(p.name)}
+                onkeydown={(e) => listKeydown(e, p.name)}
               >
-                <span class="codicon codicon-edit"></span>
+                <span class="name">{p.name}</span>
               </button>
-              <button
-                class="icon-button small"
-                tabindex="-1"
-                aria-label="Delete {p.name}"
-                use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
-                disabled={profiles.length <= 1}
-                onclick={() => ondeleteprofile(p.name)}
-              >
-                <span class="codicon codicon-trash"></span>
-              </button>
-            </span>
-            {#if p.enabledCount !== null}
-              <span class="count">{p.enabledCount}</span>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    </SideSection>
+              <span class="inline">
+                <button
+                  class="icon-button small"
+                  tabindex="-1"
+                  aria-label="Rename {p.name}"
+                  use:hover={{ text: 'Rename...' }}
+                  onclick={() => onrenameprofile(p.name)}
+                >
+                  <span class="codicon codicon-edit"></span>
+                </button>
+                <button
+                  class="icon-button small"
+                  tabindex="-1"
+                  aria-label="Delete {p.name}"
+                  use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+                  disabled={profiles.length <= 1}
+                  onclick={() => ondeleteprofile(p.name)}
+                >
+                  <span class="codicon codicon-trash"></span>
+                </button>
+              </span>
+              {#if p.enabledCount !== null}
+                <span class="count">{p.enabledCount}</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </SideSection>{/if}
 
     <div class="spacer"></div>
-    <SideSection {...section('Output', false)} />
-    <SideSection {...section('Saves', false)} />
+    {#if shown('Output')}<SideSection {...section('Output', false)} />{/if}
+    {#if shown('Saves')}<SideSection {...section('Saves', false)} />{/if}
   </div>
 </aside>
 

@@ -76,6 +76,10 @@ export interface UiState {
   'panel-maximized': boolean;
   /** Side bar sections by title: open or folded. */
   sections: Record<string, boolean>;
+  /** Side bar sections hidden (their context menu), by title. */
+  'hidden-sections': string[];
+  /** The status bar: shown, and its items hidden by id (its context menu). */
+  'status-bar': { visible: boolean; 'hidden-items': string[] };
   /** The open tabs' ids and the active one; missing: the default tabs. */
   tabs?: string[];
   'active-tab'?: string;

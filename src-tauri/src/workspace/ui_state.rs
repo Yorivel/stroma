@@ -33,6 +33,10 @@ pub struct UiState {
     pub panel_maximized: bool,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
+    /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
+    pub hidden_sections: Vec<String>,
+    /// The status bar: shown, and its items hidden.
+    pub status_bar: StatusBarState,
     /// The open editor tabs, by id, and the active one. None: the app's default tabs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tabs: Option<Vec<String>>,
@@ -57,12 +61,30 @@ impl Default for UiState {
             panel_height: 300,
             panel_maximized: false,
             sections: BTreeMap::new(),
+            hidden_sections: Vec::new(),
+            status_bar: StatusBarState::default(),
             tabs: None,
             active_tab: None,
             palette: None,
             modal: None,
             find_history: Vec::new(),
         }
+    }
+}
+
+/// The status bar as it was left (View > Status Bar, its context menu), as VS Code keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct StatusBarState {
+    /// Whether it shows.
+    pub visible: bool,
+    /// Its items hidden, by id.
+    pub hidden_items: Vec<String>,
+}
+
+impl Default for StatusBarState {
+    fn default() -> Self {
+        Self { visible: true, hidden_items: Vec::new() }
     }
 }
 
@@ -142,6 +164,12 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
+        ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
+        (
+            "status-bar",
+            "Whether the status bar shows (View > Status Bar), and the items hidden from its right-click
+menu (game, profile, conflicts, updates, enabled, version, notifications).",
+        ),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
             "modal",
@@ -276,6 +304,8 @@ mod tests {
             panel_height: 240,
             panel_maximized: true,
             sections: BTreeMap::from([("Output".to_owned(), true)]),
+            hidden_sections: vec!["Saves".into()],
+            status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),
             palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),

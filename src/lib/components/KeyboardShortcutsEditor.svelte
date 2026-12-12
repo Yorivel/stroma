@@ -18,6 +18,7 @@
    * without Change When Expression). Ctrl+K Ctrl+A (Add Keybinding) is a window command (`addToSelected`). Changes go
    * through `onedit` as Keybindings.toml edits, as VS Code's keybinding editing makes them.
    */
+  import { isMenuKey } from '$lib/contextmenu.svelte';
   import DefineKeybinding from './DefineKeybinding.svelte';
   import Keybinding from './Keybinding.svelte';
   import Menu from './Menu.svelte';
@@ -134,7 +135,7 @@
     if (row && plain && e.key === 'Enter') define(row, !row.key);
     else if (row && plain && e.key === 'Delete') remove(row);
     else if (row && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC') copyText(asToml(row));
-    else if (row && ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) openMenu(row, null);
+    else if (row && isMenuKey(e)) openMenu(row, null);
     else if (e.key === 'PageDown' || e.key === 'PageUp')
       select(Math.max(0, Math.min(found.length - 1, selected + (e.key === 'PageDown' ? 1 : -1) * pageRows())));
     else if (e.key === 'ArrowUp' && selected <= 0) searchBox?.focus();
