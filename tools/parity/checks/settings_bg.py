@@ -24,7 +24,8 @@ SEL = {
                    select='.monaco-select-box', list='.monaco-select-box-dropdown-container',
                    rows='.monaco-select-box-dropdown-container .row', details='.monaco-select-box-dropdown-container .details',
                    gear='.setting-toolbar', count='.settings-count-widget', clear='.codicon-clear-all',
-                   filter='.codicon-filter', none='.no-results-message'),
+                   filter='.codicon-filter', none='.no-results-message',
+                   list_row='.setting-item[data-key="dismissed-notices"]'),
     'code': dict(part='.modal-editor-part .settings-editor', search='.settings-header .suggest-input-container',
                  input='.settings-header .view-lines', tab='.settings-tabs-widget .action-label.checked',
                  row='.setting-item-contents[data-key="workbench.startupEditor"]', contents='.setting-item-contents',
@@ -33,7 +34,8 @@ SEL = {
                  details='.monaco-select-box-dropdown-container.visible .select-box-details-pane',
                  gear='.setting-toolbar-container', count='.settings-count-widget',
                  clear='.codicon-preferences-clear-input', filter='.codicon-preferences-filter',
-                 none='.no-results-message'),
+                 none='.no-results-message',
+                 list_row='.setting-item-contents[data-key="search.exclude"]'),
 }
 PROPS = ['fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius', 'opacity']
 MEASURE = r"""((S, P, what) => {
@@ -64,6 +66,13 @@ MEASURE = r"""((S, P, what) => {
     const chev = [...c.querySelectorAll('*')].find(e => (getComputedStyle(e).fontFamily.includes('codicon') && e !== sel) || getComputedStyle(e, '::after').content.includes(''));
     out.chevronRight = sel && chev ? (() => { const box = sel.getBoundingClientRect(); const after = getComputedStyle(chev, '::after').content !== 'none'; const r = chev.getBoundingClientRect(); return after ? 'pseudo right ' + getComputedStyle(chev, '::after').right : [Math.round(box.right - r.right), Math.round(r.top - box.top), Math.round(r.height)]; })() : null;
     return out;
+  }
+  if (what === 'list') {
+    const c = q(S.list_row), w = q('[role=list]', c), rows = [...w.querySelectorAll('[role=listitem]')];
+    if (!rows.length) return null;
+    const value = q('.setting-list-value', rows[0]), action = [...rows[0].querySelectorAll('.action-label')].at(-1);
+    return { rows: rows.map(r => rel(r, w)), value: [rel(value, rows[0]), getComputedStyle(value).lineHeight],
+      hover: [getComputedStyle(rows[0]).backgroundColor, rel(action, rows[0]), getComputedStyle(action).padding, getComputedStyle(action).borderRadius] };
   }
   if (what === 'dropdown') {
     const list = q(S.list); if (!list) return null; const sel = q(S.row + ' ' + S.select);
@@ -117,6 +126,21 @@ def run(name: str, page) -> None:
         print(f'   dropdown {k}: {v}')
     page.capture().save(OUT / f'settings_{name}_dropdown.png')
     page.keys('Escape', settle=0.3)
+    # a list row hovered (VS Code's search.exclude has rows by default; Stroma's list gets two for the check)
+    if name == 'stroma':
+        page.js("window.__TAURI_INTERNALS__.invoke('set_setting', { key: 'dismissed-notices', value: ['desktop', 'temp'] })")
+        page.send('Page.reload')
+        time.sleep(4)
+        show_settings(name, page)
+    search(name, page, '@id:dismissed-notices' if name == 'stroma' else '@id:search.exclude')
+    page.move(*page.centre(f"{SEL[name]['list_row']} [role=listitem]"), settle=0.5)
+    for k, v in (measure(name, page, 'list') or {}).items():
+        print(f'   list {k}: {v}')
+    if name == 'stroma':
+        page.js("window.__TAURI_INTERNALS__.invoke('set_setting', { key: 'dismissed-notices', value: [] })")
+        page.send('Page.reload')
+        time.sleep(4)
+        show_settings(name, page)
     search(name, page, '')
 
 

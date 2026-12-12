@@ -33,18 +33,33 @@ pub enum Placement {
     InsideGame,
 }
 
-/// Every notice id, in the order [`check`] reports them. Settings.toml's note lists them too (a test checks).
-pub const IDS: [&str; 9] = [
-    "drive-root",
-    "program-files",
-    "windows-folder",
-    "cloud-sync",
-    "desktop",
-    "downloads",
-    "temp",
-    "network-drive",
-    "inside-game",
+/// Every notice, in the order [`check`] reports them: its id, and its title where the Settings page lists dismissed
+/// notices (Settings.toml's note lists the ids too).
+pub const NOTICES: [NoticeInfo; 9] = [
+    NoticeInfo { id: "drive-root", title: "Stroma at the root of a drive" },
+    NoticeInfo { id: "program-files", title: "Stroma in Program Files" },
+    NoticeInfo { id: "windows-folder", title: "Stroma in the Windows folder" },
+    NoticeInfo { id: "cloud-sync", title: "Stroma in a cloud-synced folder" },
+    NoticeInfo { id: "desktop", title: "Stroma on the Desktop" },
+    NoticeInfo { id: "downloads", title: "Stroma in Downloads" },
+    NoticeInfo { id: "temp", title: "Stroma in a temporary folder" },
+    NoticeInfo { id: "network-drive", title: "Stroma on a network drive" },
+    NoticeInfo { id: "inside-game", title: "Stroma inside a game's folder" },
 ];
+
+/// A kind of notice: its stable id and a title naming it in a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct NoticeInfo {
+    /// The id kept in Settings.toml when dismissed.
+    pub id: &'static str,
+    /// Its name in the Settings page's list of dismissed notices.
+    pub title: &'static str,
+}
+
+/// Whether `id` is one of the notices' ids.
+pub fn is_id(id: &str) -> bool {
+    NOTICES.iter().any(|n| n.id == id)
+}
 
 /// A finding, ready for the interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -59,7 +74,7 @@ pub struct Notice {
 }
 
 impl Placement {
-    /// The stable id ("drive-root", ...), one of [`IDS`].
+    /// The stable id ("drive-root", ...), one of [`NOTICES`].
     pub fn id(self) -> &'static str {
         match self {
             Self::DriveRoot => "drive-root",
@@ -161,7 +176,7 @@ fn dropbox_folders() -> Vec<PathBuf> {
     out
 }
 
-/// What's wrong with the workspace at `root`, given the places around it, in the order of [`IDS`]. Empty when it's
+/// What's wrong with the workspace at `root`, given the places around it, in the order of [`NOTICES`]. Empty when it's
 /// fine.
 pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     let mut found = Vec::new();
@@ -299,7 +314,7 @@ mod tests {
             Placement::NetworkDrive,
             Placement::InsideGame,
         ];
-        assert_eq!(all.map(Placement::id), IDS);
+        assert_eq!(all.map(Placement::id), NOTICES.map(|n| n.id));
     }
 
     #[test]

@@ -205,7 +205,7 @@ pub fn dismiss_notice(state: State, id: String) -> Answer<()> {
 
 fn dismiss(state: &AppState, id: String) -> Result<()> {
     state.workspace()?;
-    if !placement::IDS.contains(&id.as_str()) {
+    if !placement::is_id(&id) {
         return Err(Error::not_found("notice", id));
     }
     change_settings(state, |s| {

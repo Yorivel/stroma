@@ -26,7 +26,8 @@ All notable changes to Stroma are recorded here. The format follows
   the row, or Shift+F9) opens Reset Setting, Copy Setting ID and Copy Setting as TOML. Search, as VS Code's: every word typed must be
   in the setting's id, name, description or values; `@modified` and `@id:` filter (also from the Filter button); the
   count of settings found, Clear, and "No Settings Found" (with "Clear Filters" when filtering). Escape clears the
-  search before it closes Settings; Down / Up move between the search box and the rows; Ctrl+F goes back to it.
+  search before it closes Settings; Down / Up move between the search box and the rows; Ctrl+F goes back to it. Dismissed
+  Notices lists the notices you chose not to see again by name, each with "Show Again" (it shows at the next start).
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its

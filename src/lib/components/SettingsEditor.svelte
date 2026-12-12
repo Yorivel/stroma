@@ -25,6 +25,11 @@
    * found, the page says so, with "Clear Filters" when a filter is part of it. Escape clears the search (with nothing
    * typed it closes the modal: VS Code 1.150's modal closes even with text, its editor clears); Down goes to the
    * rows, Up from the first row back to it; Ctrl+F puts the focus in it.
+   *
+   * Dismissed Notices: VS Code's list widget (settingsWidgets.ts, media/settingsWidgets.css) without its Add button:
+   * a 24 px row per dismissed notice, by its title (an id Stroma doesn't know, typed into the file, shows as it is);
+   * a hovered or selected row shows its action on the right, "Show Again" (VS Code's remove icon, codicon close),
+   * which takes the notice off the list: it shows again the next time Stroma starts. Up / Down move the selection.
    */
   import Menu from '$lib/components/Menu.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -95,6 +100,38 @@
         ? 'No Settings Found'
         : `${rows.length} Setting${rows.length === 1 ? '' : 's'} Found`,
   );
+
+  /** The selected row of the Dismissed Notices list (VS Code's list widget selection): its id. */
+  let selectedNotice = $state<string | null>(null);
+
+  /** A dismissed notice's title (the id itself for one Stroma doesn't know). */
+  function noticeTitle(setting: SettingInfo, id: string): string {
+    return (setting.kind.type === 'notices' && setting.kind.notices.find((n) => n.id === id)?.title) || id;
+  }
+
+  function showAgain(id: string) {
+    onchange(
+      'dismissed-notices',
+      values['dismissed-notices'].filter((n) => n !== id),
+    );
+    selectedNotice = null;
+  }
+
+  /** Up / Down in the list move the selection and the focus with it (settingsWidgets.ts selectNextRow). */
+  function noticesKeydown(e: KeyboardEvent) {
+    const ids = values['dismissed-notices'];
+    const to = navigate(e.key, ids.indexOf(selectedNotice ?? ''), ids.length, {
+      orientation: 'vertical',
+      wrap: false,
+      homeEnd: false,
+      start: 'first',
+    });
+    if (to === null) return;
+    e.preventDefault();
+    e.stopPropagation(); // (the rows' own keys, not the page's)
+    selectedNotice = ids[to];
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.setting-list-row')[to]?.focus();
+  }
 
   /** "Clear Filters": the query without its filters. */
   function clearFilters() {
@@ -175,7 +212,11 @@
     }
     if (e.target !== tree) return; // (keys in a control are the control's)
     if (e.key === 'Enter' && at >= 0) {
-      tree?.querySelector<HTMLElement>(`[data-key="${rows[at].key}"] .setting-control :is(button, input)`)?.focus();
+      tree
+        ?.querySelector<HTMLElement>(
+          `[data-key="${rows[at].key}"] .setting-control :is(button, input, [role='listitem'])`,
+        )
+        ?.focus();
       e.preventDefault();
       return;
     }
@@ -296,6 +337,38 @@
                     defaultValue={String(defaults[setting.key])}
                     onchange={(value) => onchange(setting.key, value)}
                   />
+                </div>
+              {:else if setting.kind.type === 'notices'}
+                <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+                <div class="setting-control setting-list-widget" role="list" onkeydown={noticesKeydown}>
+                  {#each values['dismissed-notices'] as id (id)}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <div
+                      class="setting-list-row"
+                      class:selected={selectedNotice === id}
+                      role="listitem"
+                      tabindex="-1"
+                      onpointerdown={(e) => {
+                        selectedNotice = id;
+                        e.currentTarget.focus();
+                        e.preventDefault();
+                      }}
+                    >
+                      <div class="setting-list-value">{noticeTitle(setting, id)}</div>
+                      <div class="setting-list-actions">
+                        <button
+                          class="action-label codicon codicon-close"
+                          tabindex="-1"
+                          aria-label="Show Again"
+                          use:hover={{ text: 'Show Again' }}
+                          onpointerdown={(e) => e.stopPropagation()}
+                          onclick={() => showAgain(id)}
+                        ></button>
+                      </div>
+                    </div>
+                  {:else}
+                    <div class="setting-list-empty">No notices dismissed.</div>
+                  {/each}
                 </div>
               {/if}
             </div>
@@ -473,6 +546,75 @@
   }
   .settings-tree:focus-within .setting-item.focused .setting-item-contents {
     outline: 1px solid var(--settings-row-focus-border);
+  }
+  /* The list widget (settingsWidgets.css): a 1 px inset, rows 24 px, the text 2 px in and 40 px clear of the
+     actions; hover in the list's hover colour, the selected row in the active selection colours with the focus ring
+     while it has the focus, the inactive selection colour when not. The actions (16 x 20, 2 px padding, 4 px corners)
+     show on the hovered or selected row, at its right end, 2 px apart. */
+  .setting-list-widget {
+    flex: 1;
+    min-width: 0;
+    padding: 1px;
+    margin-bottom: 1px;
+  }
+  .setting-list-row {
+    position: relative;
+    display: flex;
+    max-height: 24px;
+  }
+  .setting-list-row:hover {
+    background: var(--list-hover);
+  }
+  .setting-list-row.selected:focus {
+    color: var(--list-selected-fg);
+    background: var(--list-selected);
+    outline: 1px solid var(--focus);
+    outline-offset: -1px;
+  }
+  .setting-list-row.selected:not(:focus) {
+    background: var(--list-selected-inactive);
+  }
+  .setting-list-value {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0 3px 0 2px;
+    padding-right: 40px;
+    line-height: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .setting-list-actions {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 24px;
+    align-items: center;
+  }
+  .setting-list-row:hover .setting-list-actions,
+  .setting-list-row.selected .setting-list-actions {
+    display: flex;
+  }
+  .setting-list-actions .action-label {
+    width: 20px;
+    height: 24px;
+    padding: 2px;
+    margin-right: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    border-radius: var(--radius-s);
+  }
+  .setting-list-actions .action-label:hover {
+    background: var(--toolbar-hover);
+  }
+  .setting-list-empty {
+    margin: 0 3px 0 2px;
+    line-height: 24px;
+    color: var(--fg-description);
   }
   /* The modified bar (settingsEditor2.css:415-428): 2 px, 5 px in, from 15 px below the top to 18 px above the
      bottom. */

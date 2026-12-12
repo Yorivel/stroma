@@ -416,6 +416,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `@modified` (not the default, see above) and `@id:a,b` work as VS Code's. Deliberate difference: Escape with text
   clears the search (VS Code's settings editor's `settings.action.clearSearchResults`), and only an empty box lets it
   close the modal; VS Code 1.150's modal closes at once, checked live.
+- Dismissed Notices (Stroma's own; VS Code's list widget, `settingsWidgets.ts`, `settingsWidgets.css`): a 1px inset,
+  rows 24px, the text 2px in with 40px kept clear of the actions; hover `list.hoverBackground`, the selected row
+  `list.activeSelection*` with the focus ring while it has the focus, `list.inactiveSelectionBackground` when not; the
+  actions (20 x 24, 2px padding, 4px corners, 2px apart) on the hovered or selected row's right end. One action, "Show
+  Again", with VS Code's remove icon (`settings-remove` = codicon close): a dismissal is an item of the list, and
+  removing it brings the notice back. No Add button (dismissing happens on the notice); an empty list says "No notices
+  dismissed." in `descriptionForeground` where VS Code would show only Add Item. Up / Down move the selection (VS
+  Code's selectNextRow / selectPreviousRow). Rows show the notice's title; an id typed into the file that Stroma
+  doesn't know shows as it is. Checked live against VS Code's `search.exclude` rows.
 - Checked live 2026-12-12 (`tools/parity/checks/settings_bg.py`, VS Code's `workbench.startupEditor` found by search
   against Stroma's `startup-editor`): header places, the tab pill, every row offset and style, the select's size,
   colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus

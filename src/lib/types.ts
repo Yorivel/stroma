@@ -210,7 +210,7 @@ export interface SettingInfo {
   category: string;
   title: string;
   description: string;
-  kind: { type: 'choice'; choices: SettingChoice[] } | { type: 'notices' };
+  kind: { type: 'choice'; choices: SettingChoice[] } | { type: 'notices'; notices: { id: string; title: string }[] };
 }
 
 /** A value of a choice setting: as written in Settings.toml, its name, what it does ("" for nothing to add). */

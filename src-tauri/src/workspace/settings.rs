@@ -78,8 +78,11 @@ pub enum Kind {
         /// The values, in the dropdown's order.
         choices: &'static [Choice],
     },
-    /// The ids of notices the user chose not to see again ([`placement::IDS`]).
-    Notices,
+    /// The ids of notices the user chose not to see again: a list of their titles, each with "Show Again".
+    Notices {
+        /// Every notice, for the titles.
+        notices: &'static [placement::NoticeInfo],
+    },
 }
 
 /// A value of a [`Kind::Choice`] setting.
@@ -132,7 +135,7 @@ pub const LIST: &[SettingInfo] = &[
         category: "Workbench",
         title: "Dismissed Notices",
         description: "Notices you chose not to see again (\"Don't Show Again\").",
-        kind: Kind::Notices,
+        kind: Kind::Notices { notices: &placement::NOTICES },
         set_by: "",
     },
 ];
@@ -152,9 +155,9 @@ impl SettingInfo {
                     );
                 }
             }
-            Kind::Notices => {
+            Kind::Notices { notices } => {
                 note.push_str("\nBy id; delete an id to see its notice again. Ids: ");
-                note.push_str(&placement::IDS.join(", "));
+                note.push_str(&notices.iter().map(|n| n.id).collect::<Vec<_>>().join(", "));
                 note.push('.');
             }
         }
@@ -430,7 +433,7 @@ mod tests {
         let theme = &notes.iter().find(|(k, _)| *k == "color-theme").unwrap().1;
         assert!(theme.contains("\"dark-plus\" (the default): Dark+"), "{theme}");
         let notices = &notes.iter().find(|(k, _)| *k == "dismissed-notices").unwrap().1;
-        for id in placement::IDS {
+        for id in placement::NOTICES.map(|n| n.id) {
             assert!(notices.contains(id), "{id} is missing from the dismissed-notices note");
         }
     }
