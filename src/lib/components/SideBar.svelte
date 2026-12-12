@@ -6,6 +6,7 @@
    */
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
+  import { rove, toolbar } from '$lib/keys';
   import type { Profile } from '$lib/types';
   import SideSection from './SideSection.svelte';
 
@@ -43,12 +44,26 @@
     open: sections[title] ?? fallback,
     ontoggle: (open: boolean) => (sections = { ...sections, [title]: open }),
   });
+
+  /** The Profiles list's keys, as VS Code's lists and trees: one Tab stop (the active profile), Up / Down / Home / End
+   *  move, F2 renames and Delete deletes the focused one (the explorer's keys); the row buttons stay the pointer's. */
+  function listKeydown(e: KeyboardEvent, name: string) {
+    if (e.key === 'F2' || (e.key === 'Delete' && profiles.length > 1)) {
+      e.preventDefault();
+      (e.key === 'F2' ? onrenameprofile : ondeleteprofile)(name);
+    } else
+      rove(e, e.currentTarget instanceof Element ? e.currentTarget.closest('.list') : null, '.pick', {
+        orientation: 'vertical',
+        wrap: false,
+        start: 'first',
+      });
+  }
 </script>
 
 <aside class="sidebar" aria-label="Mods" style:width="{width}px">
   <div class="title">
     <h2>Mods</h2>
-    <div class="title-actions">
+    <div class="title-actions" use:toolbar={{ label: 'Mods actions' }}>
       <button class="icon-button" aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
         <span class="codicon codicon-add"></span>
       </button>
@@ -79,12 +94,18 @@
             role="listitem"
             aria-current={p.name === activeProfile ? 'true' : undefined}
           >
-            <button class="pick" onclick={() => onswitch(p.name)}>
+            <button
+              class="pick"
+              tabindex={p.name === activeProfile ? 0 : -1}
+              onclick={() => onswitch(p.name)}
+              onkeydown={(e) => listKeydown(e, p.name)}
+            >
               <span class="name">{p.name}</span>
             </button>
             <span class="inline">
               <button
                 class="icon-button small"
+                tabindex="-1"
                 aria-label="Rename {p.name}"
                 use:hover={{ text: 'Rename...' }}
                 onclick={() => onrenameprofile(p.name)}
@@ -93,6 +114,7 @@
               </button>
               <button
                 class="icon-button small"
+                tabindex="-1"
                 aria-label="Delete {p.name}"
                 use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
                 disabled={profiles.length <= 1}

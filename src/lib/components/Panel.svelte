@@ -9,6 +9,7 @@
    */
   import EditorTabs from './EditorTabs.svelte';
   import { hover } from '$lib/hover';
+  import { toolbar } from '$lib/keys';
   import type { Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
 
@@ -47,19 +48,21 @@
     {#snippet actions()}
       {@render actions?.()}
       <span class="separator" role="separator"></span>
-      <button
-        class="icon-button"
-        class:checked={maximized}
-        aria-label={maximized ? 'Restore Panel' : 'Maximize Panel'}
-        aria-pressed={maximized}
-        use:hover={{ text: maximized ? 'Restore Panel' : 'Maximize Panel' }}
-        onclick={onmaximize}
-      >
-        <span class="codicon codicon-screen-full"></span>
-      </button>
-      <button class="icon-button" aria-label={closeLabel} use:hover={{ text: closeLabel }} onclick={onclose}>
-        <span class="codicon codicon-close"></span>
-      </button>
+      <span class="contents" use:toolbar>
+        <button
+          class="icon-button"
+          class:checked={maximized}
+          aria-label={maximized ? 'Restore Panel' : 'Maximize Panel'}
+          aria-pressed={maximized}
+          use:hover={{ text: maximized ? 'Restore Panel' : 'Maximize Panel' }}
+          onclick={onmaximize}
+        >
+          <span class="codicon codicon-screen-full"></span>
+        </button>
+        <button class="icon-button" aria-label={closeLabel} use:hover={{ text: closeLabel }} onclick={onclose}>
+          <span class="codicon codicon-close"></span>
+        </button>
+      </span>
     {/snippet}
   </EditorTabs>
   <div class="content">{@render children()}</div>

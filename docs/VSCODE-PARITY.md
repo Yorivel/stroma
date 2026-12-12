@@ -498,6 +498,30 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (measured equal), with Command Palette | Settings, Keyboard Shortcuts, Color Theme (VS Code's extensions, profiles,
   snippets, tasks and updates have no counterpart yet).
 
+## Accessibility (#25)
+
+- Tab order and toolbars (`base/browser/ui/actionbar/actionbar.ts`, `statusbarPart.ts`, `paneview.ts`; Stroma's
+  `use:toolbar` in `keys.ts`; checked live by walking Tab through both windows, 1.150, 2026-12-12): every action bar
+  is one Tab stop; Left / Right move through it and wrap, Home / End go to its ends, the button used last keeps the
+  stop. Title bar: the navigation buttons, the command centre, the update indicator and "Title actions" each one
+  stop; the window's buttons none (VS Code's are Windows' own). Activity bar: the views as a tablist ("Active View
+  Switcher", tabs with `aria-selected`) and Manage as its own toolbar, both Tab stops. Side bar: the view's actions
+  ("Mods actions") one stop; section headers are stops, their actions are not (VS Code leaves those to the pointer);
+  lists are one stop moved with the arrows (row buttons not reached by Tab; F2 / Delete as the explorer's). Editor:
+  the tabs, the active tab's close button, "Editor actions" one stop, the breadcrumbs one stop (VS Code's widget is
+  one focusable list). Panel: its view tabs one stop; the filter box, More Filters, "Output actions" (channel, Clear,
+  auto scroll, more) and the panel's own Maximize / Hide each one stop: equal to VS Code's walk.
+- Status bar: one stop (`role=status`, a live region), Left / Right through its items wrapping (from the bar: Right to
+  the first, Left to the last), Home / End, Escape back to the bar; focus rings in `statusBar.focusBorder` and
+  `statusBarItem.focusBorder` (white in Dark+; Dark HC sets none, so the focus ring's colour).
+- Roles: the window `application`, the editor `main`; every control has a name (checked by script over the window,
+  Settings, Keyboard Shortcuts and the mod list).
+- Already in place: reduced motion (every transition and animation off with `prefers-reduced-motion`, as
+  `.monaco-reduce-motion`), reduced transparency (frosted glass solid), the High Contrast themes (#28), VS Code's focus
+  ring (`focusBorder`, 1px inside).
+- Not here: VS Code's screen reader optimised mode and accessible views / signals (Stroma has no text editor and no
+  sounds), Tab trapping toggled by Ctrl+M (no editor to type Tab into).
+
 ## Scrollbars
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
@@ -547,3 +571,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Scrollbars
 - [x] Panel and Output view
 - [x] Keyboard Shortcuts
+- [x] Accessibility

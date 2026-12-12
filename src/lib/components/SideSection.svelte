@@ -7,6 +7,7 @@
    * over 0.15 s on CSS ease-out (paneview.css:121-136; checked live).
    */
   import type { Snippet } from 'svelte';
+  import { toolbar } from '$lib/keys';
   import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
   import { easeOut } from '$lib/easing';
@@ -71,7 +72,13 @@
     <h3 class="title">{title}</h3>
     {#if actions}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="actions" onclick={(e) => e.stopPropagation()}>{@render actions()}</div>
+      <div
+        class="actions"
+        use:toolbar={{ label: `${title} actions`, tabStop: false }}
+        onclick={(e) => e.stopPropagation()}
+      >
+        {@render actions()}
+      </div>
     {/if}
   </div>
   {#if open && children}

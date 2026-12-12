@@ -104,6 +104,8 @@
   --status-fg: #ffffff;
   --status-item-hover: rgba(0, 0, 0, 0.12);
   --status-item-active: rgba(255, 255, 255, 0.18);
+  --status-focus: #ffffff;
+  --status-item-focus: #ffffff;
   --scrollbar: rgba(100, 100, 100, 0.4);
   --scrollbar-hover: rgba(100, 100, 100, 0.7);
   --scrollbar-active: rgba(0, 0, 0, 0.6);
@@ -243,6 +245,8 @@
   --status-fg: #ffffff;
   --status-item-hover: #000000;
   --status-item-active: rgba(255, 255, 255, 0.18);
+  --status-focus: #f38518;
+  --status-item-focus: #f38518;
   --scrollbar: rgba(111, 195, 223, 0.6);
   --scrollbar-hover: rgba(111, 195, 223, 0.8);
   --scrollbar-active: #6fc3df;
@@ -382,6 +386,8 @@
   --status-fg: #292929;
   --status-item-hover: #ffffff;
   --status-item-active: rgba(0, 0, 0, 0.18);
+  --status-focus: #292929;
+  --status-item-focus: #006bbd;
   --scrollbar: rgba(15, 74, 133, 0.4);
   --scrollbar-hover: rgba(15, 74, 133, 0.8);
   --scrollbar-active: #0f4a85;

@@ -7,6 +7,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Keyboard and screen reader access as VS Code's (#25): every toolbar is one Tab stop, its buttons reached with the
+  arrow keys (wrapping; the last one used keeps the stop) and named for screen readers; the activity bar's Manage gear
+  and the status bar are Tab stops (in the status bar Left / Right move through its items, Escape goes back to the
+  bar, which is read out as it changes); the Profiles list is one stop, Up / Down move through it, F2 renames and
+  Delete deletes the profile; breadcrumbs are one stop; the open editor tab's close button is reached with Tab. The
+  window is an application to screen readers, with VS Code's roles and names for its parts. The window's own buttons
+  and the section headers' buttons stay out of the Tab order, as in VS Code. The status bar's focus ring takes its
+  own colour.
 - Keyboard Shortcuts, as VS Code's (#22): "Preferences: Open Keyboard Shortcuts" (Ctrl+K Ctrl+S, or the Manage
   gear) opens the page in the modal: every command with its keys, source (Default / User) and title, VS Code's
   search (words, a quoted key, `@command:`, `@source:user`), Record Keys (Alt+K) and Sort by Precedence (Alt+P).

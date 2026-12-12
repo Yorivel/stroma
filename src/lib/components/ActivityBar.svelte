@@ -81,13 +81,14 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <nav class="activity" class:alone={!sidebarVisible} aria-label="Views" bind:this={bar} onkeydown={keydown}>
-  <div class="items">
+  <div class="items" role="tablist" aria-label="Active View Switcher">
     {#each items as it, i}
       <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->
       <button
         class:checked={sidebarVisible && active === it.id}
+        role="tab"
         aria-label={it.label}
-        aria-pressed={sidebarVisible && active === it.id}
+        aria-selected={sidebarVisible && active === it.id}
         tabindex={i === tabStop ? 0 : -1}
         use:hover={{ text: it.label, placement: 'right' }}
         onfocus={() => (tabStop = i)}
@@ -98,13 +99,12 @@
       </button>
     {/each}
   </div>
-  <div class="items global">
+  <div class="items global" role="toolbar" aria-label="Manage">
     <button
       bind:this={gear}
       aria-label="Manage"
       aria-haspopup="menu"
       aria-expanded={!!manageMenu}
-      tabindex="-1"
       use:hover={{ text: 'Manage', placement: 'right' }}
       onclick={openManage}
     >

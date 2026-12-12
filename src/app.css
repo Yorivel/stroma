@@ -147,6 +147,8 @@
   --status-fg: #ffffff;
   --status-item-hover: rgba(255, 255, 255, 0.12);
   --status-item-active: rgba(255, 255, 255, 0.18);
+  --status-focus: #ffffff; /* statusBar.focusBorder: the bar's focus ring */
+  --status-item-focus: #ffffff; /* statusBarItem.focusBorder: an item's */
 
   /* --- Scrollbars (miscColors.ts:52-66) */
   --scrollbar: #79797966;
@@ -291,6 +293,11 @@ input {
 .icon-button.checked,
 .icon-button.checked:hover:enabled {
   background: var(--toolbar-toggled);
+}
+
+/* A toolbar (`use:toolbar`) around buttons laid out by their parent's own rules. */
+.contents {
+  display: contents;
 }
 
 /* Input boxes (inputBox.css, with Modern UI's 4 px corners): the find box's and the quick input's. The input inside

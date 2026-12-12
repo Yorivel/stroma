@@ -10,6 +10,7 @@
   import Menu from './Menu.svelte';
   import Select from './Select.svelte';
   import { hover } from '$lib/hover';
+  import { toolbar } from '$lib/keys';
   import { LOG_LEVELS, type LogLevel, type OutputState } from '$lib/output.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { MenuEntry } from '$lib/types';
@@ -63,7 +64,7 @@
       bind:value={output.filter}
       bind:this={filterBox}
     />
-    <div class="viewpane-filter-controls">
+    <div class="viewpane-filter-controls" use:toolbar>
       <button
         class="icon-button small codicon codicon-filter"
         class:checked={filtered}
@@ -76,43 +77,45 @@
     </div>
   </div>
 </div>
-<div class="channel">
-  <Select
-    compact
-    width={170}
-    label="Output Channels"
-    options={[{ value: 'stroma', label: 'Stroma' }]}
-    value="stroma"
-    onchange={() => {}}
-  />
-</div>
-<button
-  class="icon-button"
-  aria-label="Clear Output"
-  use:hover={{ text: 'Clear Output' }}
-  onclick={() => (output.clearedAt = output.lines.at(-1)?.time ?? output.clearedAt)}
->
-  <span class="codicon codicon-clear-all"></span>
-</button>
-<button
-  class="icon-button"
-  aria-label={output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On'}
-  aria-pressed={!output.autoScroll}
-  use:hover={{ text: output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On' }}
-  onclick={() => (output.autoScroll = !output.autoScroll)}
->
-  <span class="codicon codicon-{output.autoScroll ? 'lock' : 'unlock'}"></span>
-</button>
-<button
-  class="icon-button"
-  class:active={!!menu && menu.entries.length !== LOG_LEVELS.length}
-  aria-label="Views and More Actions..."
-  aria-haspopup="menu"
-  use:hover={{ text: 'Views and More Actions...' }}
-  onclick={(e) => openMenu(e, moreEntries(), true)}
->
-  <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
-</button>
+<span class="contents" use:toolbar={{ label: 'Output actions' }}>
+  <div class="channel">
+    <Select
+      compact
+      width={170}
+      label="Output Channels"
+      options={[{ value: 'stroma', label: 'Stroma' }]}
+      value="stroma"
+      onchange={() => {}}
+    />
+  </div>
+  <button
+    class="icon-button"
+    aria-label="Clear Output"
+    use:hover={{ text: 'Clear Output' }}
+    onclick={() => (output.clearedAt = output.lines.at(-1)?.time ?? output.clearedAt)}
+  >
+    <span class="codicon codicon-clear-all"></span>
+  </button>
+  <button
+    class="icon-button"
+    aria-label={output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On'}
+    aria-pressed={!output.autoScroll}
+    use:hover={{ text: output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On' }}
+    onclick={() => (output.autoScroll = !output.autoScroll)}
+  >
+    <span class="codicon codicon-{output.autoScroll ? 'lock' : 'unlock'}"></span>
+  </button>
+  <button
+    class="icon-button"
+    class:active={!!menu && menu.entries.length !== LOG_LEVELS.length}
+    aria-label="Views and More Actions..."
+    aria-haspopup="menu"
+    use:hover={{ text: 'Views and More Actions...' }}
+    onclick={(e) => openMenu(e, moreEntries(), true)}
+  >
+    <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
+  </button>
+</span>
 
 {#if menu}
   <Menu

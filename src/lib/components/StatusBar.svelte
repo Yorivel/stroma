@@ -8,6 +8,7 @@
    * Its hovers show above (statusbarPart.ts).
    */
   import { hover, type HoverOptions } from '$lib/hover';
+  import { roveItems } from '$lib/keys';
 
   let {
     profile,
@@ -35,37 +36,59 @@
 
   /** A status bar item's hover: above it (statusbarPart.ts). */
   const tip = (text: string): HoverOptions => ({ text, placement: 'top' });
+
+  let bar = $state<HTMLElement>();
+
+  /** VS Code's keys (statusbarPart.ts): the bar is one Tab stop; Left / Right move through its items, wrapping (from
+   *  the bar itself: Right to the first, Left to the last), Home / End to the ends, Escape back to the bar. Checked
+   *  live. */
+  function keydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && e.target !== bar) {
+      e.preventDefault();
+      bar?.focus();
+    } else roveItems(e, [...(bar?.querySelectorAll<HTMLElement>('button.item') ?? [])], { orientation: 'horizontal' });
+  }
 </script>
 
-<footer class="status">
-  <button class="item first" aria-label="Game: {game}" use:hover={tip(game)}>
+<!-- (a live region as VS Code's: what changes in it is read out) -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<footer class="status" role="status" tabindex="0" bind:this={bar} onkeydown={keydown}>
+  <button tabindex="-1" class="item first" aria-label="Game: {game}" use:hover={tip(game)}>
     <span class="codicon codicon-game"></span>
   </button>
-  <button class="item" use:hover={tip(`Profile: ${profile}`)}>
+  <button tabindex="-1" class="item" use:hover={tip(`Profile: ${profile}`)}>
     <span class="codicon codicon-layers"></span>
     {profile}
   </button>
-  <button class="item" use:hover={tip(`Conflicts: ${conflicts} mods overwrite files of others`)}>
+  <button tabindex="-1" class="item" use:hover={tip(`Conflicts: ${conflicts} mods overwrite files of others`)}>
     <span class="codicon codicon-warning"></span>
     {conflicts}
   </button>
-  <button class="item" use:hover={tip(`Updates: ${updates} available`)}>
+  <button tabindex="-1" class="item" use:hover={tip(`Updates: ${updates} available`)}>
     <span class="codicon codicon-arrow-up"></span>
     {updates}
   </button>
-  {#if message}<span class="item message" role="status">{message}</span>{/if}
+  {#if message}<span class="item message">{message}</span>{/if}
   <span class="spacer"></span>
-  <button class="item" use:hover={tip(`${enabled} of ${total} mods enabled`)}>
+  <button tabindex="-1" class="item" use:hover={tip(`${enabled} of ${total} mods enabled`)}>
     <span class="codicon codicon-check-all"></span>
     {enabled}/{total}
   </button>
-  <button class="item" use:hover={tip('Game version')}>{game}</button>
-  <button class="item last" aria-label="Notifications" use:hover={tip('No New Notifications')}>
+  <button tabindex="-1" class="item" use:hover={tip('Game version')}>{game}</button>
+  <button tabindex="-1" class="item last" aria-label="Notifications" use:hover={tip('No New Notifications')}>
     <span class="codicon codicon-bell"></span>
   </button>
 </footer>
 
 <style>
+  /* The focus rings in the status bar's own colours (statusbarpart.css: statusBar.focusBorder, statusBarItem.focusBorder). */
+  .status:focus-visible {
+    outline-color: var(--status-focus);
+  }
+  .item:focus-visible {
+    outline-color: var(--status-item-focus);
+  }
+
   .status {
     height: var(--status-height);
     display: flex;

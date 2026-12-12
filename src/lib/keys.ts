@@ -47,11 +47,93 @@ export function rove(
   selector: string,
   options: NavigateOptions,
 ): boolean {
-  const items = [...(container?.querySelectorAll<HTMLElement>(selector) ?? [])];
+  return roveItems(e, [...(container?.querySelectorAll<HTMLElement>(selector) ?? [])], options);
+}
+
+/** {@link rove} among the given items. */
+export function roveItems(e: KeyboardEvent, items: HTMLElement[], options: NavigateOptions): boolean {
   const at = items.findIndex((item) => item === document.activeElement);
   const to = navigate(e.key, at, items.length, options);
   if (to === null) return false;
   e.preventDefault();
   items[to].focus();
   return true;
+}
+
+/** A {@link toolbar}'s options. */
+export interface ToolbarOptions {
+  /** Its name for screen readers ("Search actions" in VS Code: the view's title and "actions"). */
+  label?: string;
+  /** Which arrow keys move; default horizontal. */
+  orientation?: 'horizontal' | 'vertical';
+  /** Whether Tab stops in it; default true. Off for pane headers' actions, which VS Code leaves to the pointer. */
+  tabStop?: boolean;
+}
+
+/** A toolbar's buttons: not those of a toolbar, list or menu inside it. */
+function toolbarButtons(node: HTMLElement): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>('button, [role="button"], [role="checkbox"]')].filter(
+    (item) => item.closest('[role="toolbar"], [role="listbox"], [role="menu"], [role="dialog"]') === node,
+  );
+}
+
+/** What a toolbar moves through: its enabled, shown buttons. */
+const toolbarItems = (node: HTMLElement) =>
+  toolbarButtons(node).filter((item) => !(item as HTMLButtonElement).disabled && item.getClientRects().length > 0);
+
+/**
+ * VS Code's action bar as an action (`use:toolbar`; actionbar.ts): the toolbar is one Tab stop, the arrow keys move
+ * through its buttons (wrapping; Home / End to the ends), and the stop stays on the button used last. Checked live:
+ * the panel's, the side bar's and the title bar's toolbars.
+ */
+export function toolbar(node: HTMLElement, options: ToolbarOptions = {}) {
+  let current = options;
+  let stop: HTMLElement | undefined;
+
+  /** One button gets the Tab stop (the last one focused, else the first); the rest -1. */
+  function settle() {
+    const items = toolbarItems(node);
+    if (!stop || !items.includes(stop)) stop = items[0];
+    // (hidden ones too: a button shown on hover must not be a Tab stop of its own once it shows)
+    for (const item of toolbarButtons(node)) item.tabIndex = current.tabStop !== false && item === stop ? 0 : -1;
+  }
+
+  function focusin(e: FocusEvent) {
+    const items = toolbarItems(node);
+    if (e.target instanceof HTMLElement && items.includes(e.target)) {
+      stop = e.target;
+      settle();
+    }
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
+    roveItems(e, toolbarItems(node), { orientation: current.orientation ?? 'horizontal' });
+  }
+
+  function apply() {
+    node.setAttribute('role', 'toolbar');
+    if (current.label) node.setAttribute('aria-label', current.label);
+    else node.removeAttribute('aria-label');
+    if (current.orientation === 'vertical') node.setAttribute('aria-orientation', 'vertical');
+    settle();
+  }
+
+  apply();
+  // (buttons come and go, and get enabled or hidden: the stop follows)
+  const observer = new MutationObserver(settle);
+  observer.observe(node, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'class'] });
+  node.addEventListener('focusin', focusin);
+  node.addEventListener('keydown', keydown);
+  return {
+    update(options: ToolbarOptions = {}) {
+      current = options;
+      apply();
+    },
+    destroy() {
+      observer.disconnect();
+      node.removeEventListener('focusin', focusin);
+      node.removeEventListener('keydown', keydown);
+    },
+  };
 }

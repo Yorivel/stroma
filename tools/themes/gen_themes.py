@@ -130,6 +130,8 @@ TOKENS = {
     '--status-fg': 'statusBar.noFolderForeground',
     '--status-item-hover': 'statusBarItem.hoverBackground',
     '--status-item-active': 'statusBarItem.activeBackground',
+    '--status-focus': 'statusBar.focusBorder',
+    '--status-item-focus': 'statusBarItem.focusBorder',
     '--scrollbar': 'scrollbarSlider.background',
     '--scrollbar-hover': 'scrollbarSlider.hoverBackground',
     '--scrollbar-active': 'scrollbarSlider.activeBackground',
@@ -214,6 +216,8 @@ UNSET_FALLBACK = {
     '--fg-side-title': '--fg',
     '--list-selected-fg': '--fg',
     '--title-fg': '--title-fg',  # (window-inactive: the title stays as it is)
+    '--status-focus': '--focus',  # (Dark HC sets none: the focus ring's colour)
+    '--status-item-focus': '--focus',
 }
 TRANSPARENT = (0, 0, 0, 0.0)
 

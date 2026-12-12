@@ -14,7 +14,7 @@
    * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
   import Logo from './Logo.svelte';
-  import { navigate } from '$lib/keys';
+  import { navigate, toolbar } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
   import { tick, type Snippet } from 'svelte';
   import type { Tab } from '$lib/types';
@@ -94,7 +94,7 @@
           class:has-icon={!!t.icon || t.logo}
           class:pane
           role="tab"
-          tabindex="0"
+          tabindex={!pane || t.id === active ? 0 : -1}
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
@@ -108,7 +108,7 @@
           <span class="label">{t.label}</span>
           {#if !pane}
             <span class="tab-actions">
-              <button class="icon-button small" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
+              <button class="icon-button small" aria-label="Close {t.label}" onclick={() => close(t.id)}>
                 <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
               </button>
             </span>
@@ -117,7 +117,9 @@
       {/each}
     </div>
   </div>
-  {#if actions}<div class="editor-actions">{@render actions()}</div>{/if}
+  <!-- (the editor's actions are one toolbar; the panel's strip holds its views' and its own toolbars) -->
+  {#if actions && pane}<div class="editor-actions">{@render actions()}</div>
+  {:else if actions}<div class="editor-actions" use:toolbar={{ label: 'Editor actions' }}>{@render actions()}</div>{/if}
 </div>
 
 <style>

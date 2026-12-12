@@ -12,6 +12,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '$lib/hover';
+  import { toolbar } from '$lib/keys';
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
   import type { MenuBarMenu, MenuEntry, UpdateState } from '$lib/types';
@@ -112,26 +113,28 @@
 
   <div class="center">
     <div class="command-center" class:hidden={!showCommandCenter}>
-      <button
-        class="icon-button action"
-        class:hidden={!showNavigation}
-        aria-label="Go back"
-        use:hover={{ text: 'Go Back' }}
-        disabled={!canGoBack}
-        onclick={onback}
-      >
-        <span class="codicon codicon-arrow-left"></span>
-      </button>
-      <button
-        class="icon-button action"
-        class:hidden={!showNavigation}
-        aria-label="Go forward"
-        use:hover={{ text: 'Go Forward' }}
-        disabled={!canGoForward}
-        onclick={onforward}
-      >
-        <span class="codicon codicon-arrow-right"></span>
-      </button>
+      <span class="contents" use:toolbar>
+        <button
+          class="icon-button action"
+          class:hidden={!showNavigation}
+          aria-label="Go back"
+          use:hover={{ text: 'Go Back' }}
+          disabled={!canGoBack}
+          onclick={onback}
+        >
+          <span class="codicon codicon-arrow-left"></span>
+        </button>
+        <button
+          class="icon-button action"
+          class:hidden={!showNavigation}
+          aria-label="Go forward"
+          use:hover={{ text: 'Go Forward' }}
+          disabled={!canGoForward}
+          onclick={onforward}
+        >
+          <span class="codicon codicon-arrow-right"></span>
+        </button>
+      </span>
       <button class="command-center-center" use:hover={{ text: `Search ${label}` }} onclick={onsearch}>
         <span class="search-label">{label}</span>
       </button>
@@ -141,7 +144,7 @@
   <div class="right">
     {#if update.state !== 'none'}
       <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
-      <div class="update">
+      <div class="update" use:toolbar>
         <button
           class="update-indicator"
           class:prominent={update.state === 'available' || update.state === 'ready'}
@@ -155,7 +158,7 @@
         </button>
       </div>
     {/if}
-    <div class="layout" class:hidden={!showLayout}>
+    <div class="layout" class:hidden={!showLayout} use:toolbar={{ label: 'Title actions' }}>
       <button
         class="icon-button action"
         aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
@@ -166,14 +169,14 @@
         ></span>
       </button>
     </div>
-    <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons. -->
+    <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons, which Tab doesn't reach. -->
     <div class="controls">
-      <button aria-label="Minimise" onclick={() => win.minimize()}>&#xE921;</button>
+      <button aria-label="Minimise" tabindex="-1" onclick={() => win.minimize()}>&#xE921;</button>
       <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
-      <button aria-label={maximized ? 'Restore' : 'Maximise'} onclick={() => win.toggleMaximize()}>
+      <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
         {#if maximized}&#xE923;{:else}&#xE922;{/if}
       </button>
-      <button aria-label="Close" class="close" onclick={() => win.close()}>&#xE8BB;</button>
+      <button aria-label="Close" class="close" tabindex="-1" onclick={() => win.close()}>&#xE8BB;</button>
     </div>
   </div>
 </header>

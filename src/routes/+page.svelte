@@ -749,7 +749,8 @@
   </Modal>
 {/if}
 
-<div class="app">
+<!-- (VS Code's workbench is an application to screen readers: their keys go to it) -->
+<div class="app" role="application">
   <TitleBar
     bind:sidebarVisible
     {canGoBack}
