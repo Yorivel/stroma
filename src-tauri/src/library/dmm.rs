@@ -16,6 +16,11 @@
 //!
 //! Modules and variants stay in their folders inside the one mod ([`Parts`]); which are used is each profile's choice.
 //!
+//! - **Native files:** an `.asi`, `.addon64` / `.addon` (`ReShade`) or `.dll` at a mod's top goes where DMM puts it, in
+//!   `bin64\` next to the game's exe, with what belongs to it: the `.ini` files beside it, files named as it (`Ship's
+//!   wheel fix.json`), and the folders beside it that aren't game paths (`fonts\`, `Outfit Manager\`: the ASI reads
+//!   them next to itself). Game folders (`ui\`, `character\`), DMM's JSON patches and readmes stay.
+//!
 //! Everything else (readmes, JSON patches, `.merge` / `.patch` partial files) stays where it is, wrappers removed.
 
 use std::collections::HashSet;
@@ -36,6 +41,35 @@ const REQUIRED: &str = "(required)";
 
 /// Folders that only wrap game paths.
 const WRAPPERS: &[&str] = &["files", "raw"];
+
+/// The game's own folder for native files (its exe's).
+const BIN64: &str = "bin64";
+
+/// Native files' extensions: ASI plugins, `ReShade` add-ons, libraries.
+const NATIVE: &[&str] = &["asi", "addon64", "addon", "dll"];
+
+/// The top folders of the game's packs (game 1.0.0.3576, as its indexes list them): a mod's folder named so holds
+/// game paths. (Read from the game's own indexes once Stroma deploys, M3.)
+const GAME_ROOTS: &[&str] = &[
+    "actionchart",
+    "aiscript",
+    "character",
+    "effect",
+    "gamedata",
+    "leveldata",
+    "material",
+    "miscellaneous",
+    "object",
+    "renderpass",
+    "sequencer",
+    "shadercache__",
+    "sound",
+    "soundcommon",
+    "technique",
+    "texture",
+    "tree",
+    "ui",
+];
 
 /// What a DMM metadata file says about its mod.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -62,6 +96,7 @@ pub fn prepare(root: &Path) -> Result<Metadata> {
         PartsKind::Variants
     } else {
         flatten(root)?;
+        native_to_bin64(root)?;
         return Ok(metadata);
     };
     let mut list = Vec::new();
@@ -79,6 +114,7 @@ pub fn prepare(root: &Path) -> Result<Metadata> {
 fn prepare_part(dir: &Path) -> Result<Metadata> {
     let metadata = take_metadata(dir)?;
     flatten(dir)?;
+    native_to_bin64(dir)?;
     Ok(metadata)
 }
 
@@ -120,6 +156,47 @@ fn game_paths(dir: &Path) -> Result<HashSet<String>> {
         }
     }
     Ok(out)
+}
+
+/// Moves the native files at `root` and what belongs to them into `root\bin64\` (see the module notes). Nothing
+/// moves when there is none.
+fn native_to_bin64(root: &Path) -> Result<()> {
+    let entries: Vec<std::fs::DirEntry> =
+        std::fs::read_dir(root).map_err(io("read", root))?.collect::<std::io::Result<_>>().map_err(io("read", root))?;
+    let ext = |p: &Path| p.extension().map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
+    let stem = |p: &Path| p.file_stem().map_or_default(|s| s.to_string_lossy().to_lowercase());
+    let native: Vec<PathBuf> = entries
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|p| p.is_file() && NATIVE.contains(&ext(p).as_str()))
+        .collect();
+    if native.is_empty() {
+        return Ok(());
+    }
+    let stems: HashSet<String> = native.iter().map(|p| stem(p)).collect();
+    let goes = |p: &Path| {
+        let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());
+        if p.is_dir() {
+            !GAME_ROOTS.contains(&name.as_str()) && !is_wrapper_name(&name) && name != BIN64
+        } else {
+            NATIVE.contains(&ext(p).as_str()) || ext(p) == "ini" || stems.contains(&stem(p))
+        }
+    };
+    let bin64 = root.join(BIN64);
+    std::fs::create_dir_all(&bin64).map_err(io("create", &bin64))?;
+    for path in entries.iter().map(std::fs::DirEntry::path).filter(|p| goes(p)) {
+        let target = bin64.join(path.file_name().unwrap_or_default());
+        if path.is_dir() && target.is_dir() {
+            merge_into(&path, &target, root)?;
+            std::fs::remove_dir(&path).map_err(io("remove", &path))?;
+        } else if target.exists() {
+            let shown = target.strip_prefix(root).unwrap_or(&target).display().to_string();
+            return Err(Error::refused("File", shown, "two of the archive's DMM folders hold it"));
+        } else {
+            std::fs::rename(&path, &target).map_err(io("move", &path))?;
+        }
+    }
+    Ok(())
 }
 
 /// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
@@ -368,5 +445,46 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), &[("character/body.pac", "a"), ("ui/hud.css", "b")]);
         assert_eq!(prepare(dir.path()).unwrap().parts, None);
+    }
+
+    #[test]
+    fn native_files_and_their_own_go_into_bin64() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                ("CombatEvolved.asi", "asi"),
+                ("CombatEvolved.ini", "ini"),
+                ("EquipEverything.ini", "ini"),
+                ("CombatEvolved.json", "its settings"),
+                ("Combat Evolved.json", "a DMM patch"),
+                ("README.txt", "read me"),
+                ("fonts/a.ttf", "font"),
+                ("files/0009/character/a.pac", "pac"),
+                ("ui/hud.css", "css"),
+                ("bin64/helper.dll", "dll"),
+            ],
+        );
+        prepare(dir.path()).unwrap();
+        assert_eq!(
+            tree(dir.path()),
+            [
+                "Combat Evolved.json",
+                "README.txt",
+                "bin64/CombatEvolved.asi",
+                "bin64/CombatEvolved.ini",
+                "bin64/CombatEvolved.json",
+                "bin64/EquipEverything.ini",
+                "bin64/fonts/a.ttf",
+                "bin64/helper.dll",
+                "character/a.pac",
+                "ui/hud.css",
+            ]
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &[("Settings.ini", "not an ASI's"), ("ui/hud.css", "css")]);
+        prepare(dir.path()).unwrap();
+        assert_eq!(tree(dir.path()), ["Settings.ini", "ui/hud.css"], "nothing moves without a native file");
     }
 }

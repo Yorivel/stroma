@@ -674,6 +674,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `version`, `name` only), else Nexus's file name. Meanwhile the line spins ("Looking up on Nexus Mods..."); the
   picture (the page's thumbnail) fades in over 0.3 s. The page link opens in the browser (`open_link`, Nexus pages
   only). Mod.toml gets `nexus-id`, `nexus-file-id` and `picture` (`Mod picture.<ext>`, the page's full picture).
+- Native files (`dmm.rs`, no VS Code counterpart): an `.asi` / `.addon64` / `.addon` / `.dll` at a mod's (or part's)
+  top moves into its `bin64\` with the top `.ini` files, same-named files and the top folders that aren't the game's
+  pack roots (the list from game 1.0.0.3576's indexes). Tested 2026-12-12 with the 137 archives: 112 mods got a
+  `bin64\`, none kept a native file at its top; Outfit Manager, SmartLoad, DesertLink, CDAL and mixed mods (Heroine of
+  Pywel, Camp Happens) checked by hand.
 
 ## Progress
 

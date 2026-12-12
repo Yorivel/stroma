@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- ASI mods for Crimson Desert install into the mod's `bin64` folder, where the game loads them (#5): an `.asi`,
+  ReShade `.addon64` or `.dll` at an archive's top goes there with its `.ini` files, files named as it and the folders
+  it reads beside itself (`fonts`, `Outfit Manager`); game folders, DMM patches and readmes stay where they are.
+
 ## [0.1.14] - 2026-12-12
 
 ### Added
