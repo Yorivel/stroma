@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-12
+
 ### Added
 
 - The Secondary Side Bar, as VS Code's (#32): a card right of the editor, shown and hidden with Ctrl+Alt+B, View >
