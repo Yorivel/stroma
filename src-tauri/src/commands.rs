@@ -780,7 +780,7 @@ pub fn restart_to_update(app: tauri::AppHandle, window: tauri::WebviewWindow, up
     answer(crate::handoff::start(&app, &window, &exe, &[], true))
 }
 
-/// The page has drawn: a Stroma taking over from another's window shows now (`handoff.rs`).
+/// The page has drawn: the window shows now, and a window taken over from closes (`handoff.rs`).
 #[tauri::command]
 pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::handoff::Incoming>) {
     crate::handoff::finish(&window, &incoming);

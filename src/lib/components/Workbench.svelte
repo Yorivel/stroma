@@ -336,7 +336,7 @@
     invoke<string[]>('settings_problems')
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
-    // (taking over from another Stroma's window: it shows once the workbench is as it was left)
+    // (the window shows once the workbench is as it was left: never half-built)
     Promise.all([restoreUiState(), refresh()]).finally(windowReady);
   });
 

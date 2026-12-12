@@ -60,10 +60,10 @@ pub const EMPTY_WINDOW_SIZE: (f64, f64) = (1200.0, 800.0);
 /// `file` (Window.toml), checked against today's screens by [`fit_window`]; with none, or one no screen shows any
 /// more, in the middle of the screen at VS Code's default size: 1440 x 900 (tauri.conf.json's, VS Code's window with a
 /// folder open), or with `empty` (the first run's setup page: no workspace yet) [`EMPTY_WINDOW_SIZE`]. It is built at
-/// that place and visible from the start, so it shows at once and never flashes at the default place first. Then it
-/// remembers its size and place whenever it loses focus or closes, as VS Code does (a crash or a power cut loses
-/// nothing). Taking over from another Stroma's window `from` (`handoff.rs`), it is built hidden (it shows once its
-/// page has drawn) and, with no saved place, centred on that window.
+/// that place, hidden: it shows once its page has drawn (`handoff.rs`), so neither the default place nor the page
+/// half-built is ever seen. Then it remembers its size and place whenever it loses focus or closes, as VS Code does (a
+/// crash or a power cut loses nothing). Taking over from another Stroma's window `from`, with no saved place, it is
+/// centred on that window.
 pub fn open_main_window<R: Runtime>(
     app: &AppHandle<R>,
     file: Option<PathBuf>,
@@ -71,7 +71,7 @@ pub fn open_main_window<R: Runtime>(
     from: Option<isize>,
 ) -> tauri::Result<WebviewWindow<R>> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().unwrap_or_default();
-    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(from.is_none());
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
     let mut centre_on = None;
     let monitors = app.available_monitors().unwrap_or_default();
     let screens: Vec<WorkArea> = monitors

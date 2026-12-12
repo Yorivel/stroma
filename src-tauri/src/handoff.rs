@@ -4,10 +4,14 @@
 //! one), and once its page has drawn ([`finish`], from the `window_ready` command) shows it and closes the old one.
 //! Both windows share their centre, so the setup window seems to grow into the workbench.
 //!
+//! Every start works this way, taking over or not: the window is built hidden and shows once its page has drawn, so
+//! the page is never seen half-built (a flash of the empty frame and the workbench filling in).
+//!
 //! If the next one quits before taking over, the old one says so (`handoff-failed`) and stays usable; if it never
 //! takes over (a Stroma from before handoffs), the old one closes after [`GIVE_UP`].
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -22,26 +26,29 @@ pub const ARG: &str = "--handoff";
 /// How long a Stroma waits for the next one to take over before it closes anyway.
 const GIVE_UP: Duration = Duration::from_secs(30);
 
-/// How long a window taking over stays hidden at most: it shows by then even if its page never said it has drawn.
+/// How long the window stays hidden at most: it shows by then even if its page never said it has drawn.
 const SHOW_ANYWAY: Duration = Duration::from_secs(10);
 
-/// The window this run takes over from, until it is closed (managed state).
+/// The window this run takes over from, until it is closed, and whether this run's window shows yet (managed state).
 #[derive(Debug, Default)]
-pub struct Incoming(Mutex<Option<isize>>);
+pub struct Incoming {
+    from: Mutex<Option<isize>>,
+    shown: AtomicBool,
+}
 
 impl Incoming {
     /// From this run's command line.
     pub fn from_args() -> Self {
-        Self(Mutex::new(parse(std::env::args())))
+        Self { from: Mutex::new(parse(std::env::args())), shown: AtomicBool::new(false) }
     }
 
     /// The window taken over from, if any (it stays until [`finish`]).
     pub fn window(&self) -> Option<isize> {
-        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self.from.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn take(&self) -> Option<isize> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+        self.from.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
     }
 }
 
@@ -88,31 +95,32 @@ pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str],
     Ok(())
 }
 
-/// A window taking over (built hidden) shows after [`SHOW_ANYWAY`] whatever its page does, so a page that never
-/// reports it has drawn can't leave nothing on screen.
+/// The window (built hidden) shows after [`SHOW_ANYWAY`] whatever its page does, so a page that never reports it has
+/// drawn can't leave nothing on screen.
 pub fn show_by_then(app: &AppHandle, window: &WebviewWindow) {
-    if app.state::<Incoming>().window().is_none() {
-        return;
-    }
     let (app, window) = (app.clone(), window.clone());
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_ANYWAY);
         let incoming = app.state::<Incoming>();
-        if incoming.window().is_some() {
+        if !incoming.shown.load(Ordering::Acquire) {
             log::warn!("the page didn't say it had drawn: showing the window anyway");
             finish(&window, &incoming);
         }
     });
 }
 
-/// This run's page has drawn: the window shows and takes the focus, and the one taken over from closes.
+/// This run's page has drawn: the window shows and takes the focus (once), and the one taken over from closes.
 pub fn finish(window: &WebviewWindow, incoming: &Incoming) {
-    let Some(from) = incoming.take() else { return };
+    if incoming.shown.swap(true, Ordering::AcqRel) {
+        return;
+    }
     if let Err(e) = window.show().and_then(|()| window.set_focus()) {
         log::warn!("the window didn't show: {e}");
     }
-    desktop::close_window(from);
-    log::info!("took over from the previous Stroma");
+    if let Some(from) = incoming.take() {
+        desktop::close_window(from);
+        log::info!("took over from the previous Stroma");
+    }
 }
 
 #[cfg(test)]

@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Stroma's window no longer flickers at start-up while its contents are still being built: it stays hidden until the
+  workbench (or the setup page) has drawn as it was left, then shows at once, as VS Code's window waits for
+  ready-to-show.
+
 ## [0.1.10] - 2026-12-12
 
 ### Added

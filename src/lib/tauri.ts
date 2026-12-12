@@ -44,8 +44,8 @@ export function unlisten(listening: Promise<UnlistenFn>): () => void {
 }
 
 /**
- * The page has drawn its content: a Stroma taking over from another one's window (handoff.rs: setup, updates) shows
- * its window now and the old one closes. After the next frame, so what shows is drawn; nothing for a normal start.
+ * The page has drawn its content: the window, built hidden, shows now (handoff.rs), and a window taken over from
+ * (setup, updates) closes. After the next frame, so what shows is drawn: never the page half-built.
  */
 export function windowReady(): void {
   requestAnimationFrame(() =>
