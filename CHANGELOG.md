@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-12
+
 ### Added
 
 - Crimson Desert mods made for DMM install as the game expects (#5): DMM's `files\`, `raw\` and numbered group
