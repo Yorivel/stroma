@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-12
+
 ### Added
 
 - Installing mods from rar archives (#5). They are unpacked by 7-Zip, which Stroma downloads into
