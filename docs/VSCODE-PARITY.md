@@ -615,7 +615,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
   check with nothing found: "There are currently no updates available." The update is a signed Stroma.exe
   (`latest.json` + minisign signature, Tauri's signer key); the running exe is renamed to `Stroma.old.exe`, the new
-  one moved in, and the old one deleted at the next start.
+  one moved in, and the old one deleted at the next start. A check or download that fails (a signature that doesn't
+  match included) goes back to Idle, as VS Code's (`updateService.win32.ts`: `State.Idle(type, message)`), so the next
+  check tries again; the message shows only for Check for Updates... (VS Code's `explicit`). Tested 2026-12-12 on a
+  hidden desktop: a tampered exe from a local `STROMA_UPDATE_URL`, and WebView2 missing
+  (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at an empty folder: the warning, Cancel quits).
 - The gear's badge (`updateTitleBarEntry.ts`, `activitybarPart.css`, `progressService.css`): NumberBadge "1" "New
   Stroma update available." when available or ready; ProgressBadge for checking / downloading / updating; the hover
   "Manage - <description>". Menu entries Check for Updates... / Checking for Updates... / Download Update (1) /

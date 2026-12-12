@@ -122,7 +122,9 @@ impl Updater {
     }
 
     /// Looks for a newer version; found, downloads it (in the background, as VS Code's on Windows). Whether one was
-    /// found. Does nothing while an update is already on its way.
+    /// found. Does nothing while an update is already on its way. A download that fails (or doesn't match its
+    /// signature) is the check's error: the scheduled checks log it, Check for Updates... shows it (VS Code shows the
+    /// message only for an explicit check, updateService.win32.ts).
     pub async fn check(&self, app: &AppHandle) -> Result<bool> {
         let Some(endpoint) = &self.endpoint else { return Ok(false) };
         if !matches!(self.state(), UpdateState::None) {
@@ -145,9 +147,7 @@ impl Updater {
         let version = manifest.version.clone();
         *lock(&self.found) = Some(manifest);
         self.set(app, UpdateState::Available { version });
-        if let Err(e) = self.download(app).await {
-            log::warn!("{}", e.log_line());
-        }
+        self.download(app).await?;
         Ok(true)
     }
 
@@ -158,13 +158,14 @@ impl Updater {
     }
 
     /// Downloads the version found into `Stroma\System\Updates\` and checks its signature: then Ready. One already
-    /// there (an earlier run's) is only checked again.
+    /// there (an earlier run's) is only checked again. Failed, it is as if none was found (VS Code's Idle), so the
+    /// next check tries again.
     pub async fn download(&self, app: &AppHandle) -> Result<()> {
         let Some(manifest) = lock(&self.found).clone() else { return Ok(()) };
         let version = manifest.version.clone();
         let target = self.folder.join(format!("Stroma-{version}.exe"));
         let result = self.fetch_exe(app, &manifest, &target).await;
-        self.set(app, if result.is_ok() { UpdateState::Ready { version } } else { UpdateState::Available { version } });
+        self.set(app, if result.is_ok() { UpdateState::Ready { version } } else { UpdateState::None });
         result
     }
 

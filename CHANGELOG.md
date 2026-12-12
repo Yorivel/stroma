@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An update whose download fails or whose signature doesn't match no longer leaves the Update button and the gear's
+  badge behind, nor stops the hourly checks: Stroma is back to "no update" and tries again at the next check. Check
+  for Updates... now says why it failed.
+
 ## [0.1.6] - 2026-12-12
 
 ### Added
