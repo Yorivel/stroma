@@ -184,8 +184,10 @@
     selectFirst={globalMenu.keyboard}
     keep={item}
     onclose={() => {
+      // (the item read before the menu is gone: `item` is worked out from `globalMenu`)
+      const back = item;
       globalMenu = null;
-      item?.focus();
+      back?.focus();
     }}
   />
 {/if}

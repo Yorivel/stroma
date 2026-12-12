@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-12
+
+### Fixed
+
+- Choosing an entry in the Accounts menu (such as "Sign in with Nexus Mods") did nothing: the menu failed while closing
+  and its entry never ran (#32).
+
 ## [0.1.17] - 2026-12-12
 
 ### Added
