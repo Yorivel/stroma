@@ -34,6 +34,8 @@ pub struct UiState {
     pub panel_height: u32,
     /// The panel fills the editor area (Maximize Panel).
     pub panel_maximized: bool,
+    /// Which columns the panel runs under (VS Code's `workbench.panel.alignment`).
+    pub panel_alignment: PanelAlignment,
     /// The secondary side bar (VS Code's auxiliary bar, right of the editor).
     pub secondary_side_bar: SecondarySideBarState,
     /// What the title bar shows.
@@ -75,6 +77,7 @@ impl Default for UiState {
             panel_visible: false,
             panel_height: 300,
             panel_maximized: false,
+            panel_alignment: PanelAlignment::Center,
             secondary_side_bar: SecondarySideBarState::default(),
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
@@ -101,6 +104,21 @@ pub enum SideBarPosition {
     Left,
     /// Right of the editor (the activity bar at the window's right edge).
     Right,
+}
+
+/// The columns the panel runs under; the parts it doesn't run under go down past it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelAlignment {
+    /// The editor's and everything left of it (the activity bar aside).
+    Left,
+    /// The editor's only.
+    #[default]
+    Center,
+    /// The editor's and everything right of it (the activity bar aside).
+    Right,
+    /// All of them (the activity bar aside).
+    Justify,
 }
 
 /// The secondary side bar as it was left: VS Code's starts hidden; 300 px wide by default, as the side bar.
@@ -269,6 +287,11 @@ right; the secondary side bar takes the other side.",
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
         ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
         (
+            "panel-alignment",
+            "Which columns the panel runs under: center (the editor's, the default), left or right (out to
+that side), justify (all); the activity bar always goes down past it.",
+        ),
+        (
             "secondary-side-bar",
             "The secondary side bar, right of the editor: whether it shows (visible; Ctrl+Alt+B toggles it)
 and its width in pixels (width: 170 or more; 300 is the default).",
@@ -429,6 +452,7 @@ mod tests {
             panel_visible: true,
             panel_height: 240,
             panel_maximized: true,
+            panel_alignment: PanelAlignment::Justify,
             secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
             title_bar: TitleBarState {
                 menu_bar: false,

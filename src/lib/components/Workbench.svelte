@@ -60,6 +60,7 @@
     ModalPlace,
     Notice,
     PendingInstall,
+    PanelAlignment,
     PickItem,
     QuickRequest,
     Severity,
@@ -466,6 +467,14 @@
         on: sidebarRight,
         run: () => (sidebarRight = true),
       },
+      ...(['left', 'right', 'center', 'justify'] as const).map((value, i) => ({
+        id: `align-panel-${value}`,
+        group: i === 0 ? 'Panel Alignment' : undefined,
+        label: value[0].toUpperCase() + value.slice(1),
+        icon: `layout-panel-${value}`,
+        on: panelAlignment === value,
+        run: command(`align-panel-${value}`).run,
+      })),
       {
         id: 'quick-input-top',
         group: 'Quick Input Position',
@@ -532,6 +541,7 @@
     titleBar = { ...titleBar, 'menu-bar': true };
     activityBarVisible = true;
     sidebarRight = false;
+    panelAlignment = 'center';
     statusBarVisible = true;
     palettePlace = null;
   }
@@ -737,7 +747,44 @@
   let panelVisible = $state(false);
   let panelHeight = $state(PANEL_DEFAULT);
   let panelMaximized = $state(false);
-  let columnHeight = $state(0);
+  let panelAlignment = $state<PanelAlignment>('center');
+  let bodyHeight = $state(0);
+
+  // --- The body's grid (VS Code's workbench grid, layout.ts): the parts as columns, mirrored with the side bar on the
+  // right; the panel under the columns its alignment covers (center: the editor's; left / right: out to that side;
+  // justify: all; never the activity bar's), the columns it doesn't cover running down past it. Maximized, it takes
+  // the editor's place.
+  const grid = $derived.by(() => {
+    const cols = [
+      activityBarVisible && 'act',
+      sidebarVisible && 'side',
+      's1',
+      'ed',
+      secondaryVisible && 's2',
+      secondaryVisible && 'aux',
+    ].filter((c) => c !== false);
+    if (sidebarRight) cols.reverse();
+    const ed = cols.indexOf('ed');
+    const covered = (i: number) =>
+      cols[i] !== 'act' &&
+      (i === ed ||
+        panelAlignment === 'justify' ||
+        (panelAlignment === 'left' && i < ed) ||
+        (panelAlignment === 'right' && i > ed));
+    const split = panelVisible && !panelMaximized;
+    const rows = split ? ['top', 'hs', 'pan'] : ['top'];
+    const cell = (row: string, c: string, i: number) =>
+      row === 'top' ? (panelVisible && panelMaximized && c === 'ed' ? 'pan' : c) : covered(i) ? row : c;
+    // (beside the activity bar the panel keeps the gap that the side bar, joined to it, doesn't: measured live)
+    const act = cols.indexOf('act');
+    const nextToActivity = act >= 0 && split && covered(act + (sidebarRight ? -1 : 1));
+    return {
+      areas: rows.map((row) => `"${cols.map((c, i) => cell(row, c, i)).join(' ')}"`).join(' '),
+      columns: cols.map((c) => (c === 'ed' ? 'minmax(0, 1fr)' : 'auto')).join(' '),
+      rows: rows.map((r) => (r === 'top' ? 'minmax(0, 1fr)' : 'auto')).join(' '),
+      panelGap: nextToActivity ? (sidebarRight ? 'right' : 'left') : null,
+    };
+  });
   const output = new OutputState();
   onMount(() => output.follow());
   let outputView = $state<OutputView>();
@@ -792,7 +839,8 @@
       sidebarRight = ui['side-bar-position'] === 'right';
       panelVisible = ui['panel-visible'];
       panelHeight = ui['panel-height'];
-      panelMaximized = ui['panel-maximized'];
+      panelMaximized = ui['panel-maximized'] && ui['panel-alignment'] === 'center';
+      panelAlignment = ui['panel-alignment'];
       secondaryVisible = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
       titleBar = ui['title-bar'];
@@ -822,6 +870,7 @@
       'panel-visible': panelVisible,
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
+      'panel-alignment': panelAlignment,
       'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
@@ -1061,6 +1110,20 @@
       label: 'View: Toggle Primary Side Bar Position', // (workbench.action.toggleSidebarPosition)
       run: () => (sidebarRight = !sidebarRight),
     },
+    ...(['left', 'right', 'center', 'justify'] as const).map((value) => {
+      const name = value[0].toUpperCase() + value.slice(1);
+      return {
+        id: `align-panel-${value}`,
+        label: `View: Set Panel Alignment to ${name}`, // (workbench.action.alignPanel<Name>)
+        menuLabel: name,
+        checked: () => panelAlignment === value,
+        run: () => {
+          panelAlignment = value;
+          // (Maximize Panel is only there for a centred panel: layoutActions.ts)
+          if (value !== 'center') panelMaximized = false;
+        },
+      };
+    }),
     {
       id: 'activity-bar-default',
       label: 'View: Move Activity Bar to Side', // (workbench.action.activityBarLocation.default)
@@ -1281,6 +1344,7 @@
         '-',
         sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right',
         submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
+        submenu('Align Panel', ['align-panel-center', 'align-panel-justify', 'align-panel-left', 'align-panel-right']),
       ]),
       '-',
       'output',
@@ -1389,7 +1453,13 @@
     ]}
   />
   <!-- (the side bar right of the editor: the row mirrored, as VS Code's grid) -->
-  <div class="body" class:sidebar-right={sidebarRight}>
+  <div
+    class="body"
+    style:grid-template-areas={grid.areas}
+    style:grid-template-columns={grid.columns}
+    style:grid-template-rows={grid.rows}
+    bind:clientHeight={bodyHeight}
+  >
     {#if activityBarVisible}<ActivityBar
         right={sidebarRight}
         bind:sidebarVisible
@@ -1440,89 +1510,81 @@
       defaultSize={SIDEBAR_DEFAULT}
       label="side bar"
     />
-    <div class="editor-column" bind:clientHeight={columnHeight}>
-      <main class="editor" class:hidden={panelVisible && panelMaximized}>
-        <div class="drop-overlay" class:dropping></div>
-        <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-        {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
-            {#snippet actions()}
-              {#if current}
-                <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
-                <button
-                  class="icon-button"
-                  aria-label="Launch {current.game.name}"
-                  use:hover={{ text: `Launch ${current.game.name}` }}
-                  onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
-                >
-                  <span class="codicon codicon-play"></span>
-                </button>
-              {/if}
-            {/snippet}
-          </EditorTabs>{/if}
-        {#if current && activeTab === MOD_LIST.id}
-          <Breadcrumbs
-            items={[
-              { label: current.game.name },
-              { label: current.game.profile },
-              { label: 'Mod List', icon: 'layers' },
-            ]}
-          />
-          <ModList
-            bind:this={modList}
-            entries={current.entries}
-            ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
-            onmove={(from, to) => edit('move_entry', { from, to })}
-            onparts={(name, choice) => edit('choose_parts', { name, choice })}
-            onconfigure={configureParts}
-          />
-        {:else if !loading && activeTab === WELCOME.id}
-          <Welcome
-            start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
-            {recent}
-            showOnStartup={settings['startup-editor'] === 'welcome-page'}
-            onshowonstartup={setShowWelcome}
-          />
-        {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
-          <ReleaseNotes version={appVersion} source={releaseNotes} />
-        {:else if !loading && !tabs.length}
-          <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
-          <Watermark
-            commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)}
-            {keyOf}
-          />
-        {/if}
-      </main>
-      {#if panelVisible}
-        {#if !panelMaximized}
-          <Sash
-            horizontal
-            bind:size={panelHeight}
-            oncollapse={(hidden) => hidden && setPanel(false)}
-            min={PANEL_MIN}
-            max={Math.max(PANEL_MIN, columnHeight - EDITOR_MIN_HEIGHT)}
-            defaultSize={PANEL_DEFAULT}
-            label="panel"
-          />
-        {/if}
-        <div
-          class="panel-place"
-          style:height={panelMaximized ? null : `${panelHeight}px`}
-          class:maximized={panelMaximized}
-        >
-          <Panel
-            views={[{ id: 'output', label: 'Output' }]}
-            active="output"
-            maximized={panelMaximized}
-            onmaximize={() => (panelMaximized = !panelMaximized)}
-            onclose={() => setPanel(false)}
-            closeKey={keyOf('toggle-panel')}
-          >
-            {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
-            <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
-          </Panel>
-        </div>
+    <main class="editor" class:hidden={panelVisible && panelMaximized}>
+      <div class="drop-overlay" class:dropping></div>
+      <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
+      {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
+          {#snippet actions()}
+            {#if current}
+              <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
+              <button
+                class="icon-button"
+                aria-label="Launch {current.game.name}"
+                use:hover={{ text: `Launch ${current.game.name}` }}
+                onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
+              >
+                <span class="codicon codicon-play"></span>
+              </button>
+            {/if}
+          {/snippet}
+        </EditorTabs>{/if}
+      {#if current && activeTab === MOD_LIST.id}
+        <Breadcrumbs
+          items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}
+        />
+        <ModList
+          bind:this={modList}
+          entries={current.entries}
+          ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
+          onmove={(from, to) => edit('move_entry', { from, to })}
+          onparts={(name, choice) => edit('choose_parts', { name, choice })}
+          onconfigure={configureParts}
+        />
+      {:else if !loading && activeTab === WELCOME.id}
+        <Welcome
+          start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
+          {recent}
+          showOnStartup={settings['startup-editor'] === 'welcome-page'}
+          onshowonstartup={setShowWelcome}
+        />
+      {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
+        <ReleaseNotes version={appVersion} source={releaseNotes} />
+      {:else if !loading && !tabs.length}
+        <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
+        <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} {keyOf} />
       {/if}
-    </div>
+    </main>
+    {#if panelVisible}
+      {#if !panelMaximized}
+        <Sash
+          horizontal
+          bind:size={panelHeight}
+          oncollapse={(hidden) => hidden && setPanel(false)}
+          min={PANEL_MIN}
+          max={Math.max(PANEL_MIN, bodyHeight - EDITOR_MIN_HEIGHT)}
+          defaultSize={PANEL_DEFAULT}
+          label="panel"
+        />
+      {/if}
+      <div
+        class="panel-place"
+        style:height={panelMaximized ? null : `${panelHeight}px`}
+        style:margin-left={grid.panelGap === 'left' ? `${GUTTER}px` : null}
+        style:margin-right={grid.panelGap === 'right' ? `${GUTTER}px` : null}
+      >
+        <Panel
+          views={[{ id: 'output', label: 'Output' }]}
+          active="output"
+          maximized={panelMaximized}
+          onmaximize={panelAlignment === 'center' ? () => (panelMaximized = !panelMaximized) : undefined}
+          onclose={() => setPanel(false)}
+          closeKey={keyOf('toggle-panel')}
+        >
+          {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
+          <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
+        </Panel>
+      </div>
+    {/if}
     {#if secondaryVisible}
       <Sash
         before={!sidebarRight}
@@ -1571,36 +1633,40 @@
     flex-direction: column;
     background: var(--shell);
   }
+  /* The parts in a grid (its areas, columns and rows set inline: `grid` above). */
   .body {
     flex: 1;
-    display: flex;
+    display: grid;
     min-height: 0;
     padding: 0 var(--gutter) var(--gutter);
   }
-  .body.sidebar-right {
-    flex-direction: row-reverse;
+  .body > :global(nav.activity) {
+    grid-area: act;
   }
-  /* The editor above the panel; the panel's sash is the 4 px gap between them. */
-  .editor-column {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
+  .body > :global(aside.sidebar) {
+    grid-area: side;
+  }
+  .body > :global([aria-label='Resize side bar']) {
+    grid-area: s1;
+  }
+  .body > :global([aria-label='Resize panel']) {
+    grid-area: hs;
+  }
+  .body > :global([aria-label='Resize secondary side bar']) {
+    grid-area: s2;
   }
   .editor.hidden {
     display: none;
   }
   .panel-place {
-    flex: none;
+    grid-area: pan;
     display: flex;
     min-height: 0;
-  }
-  .panel-place.maximized {
-    flex: 1;
   }
   /* The secondary side bar: a panel card in the side bar's colour (auxiliaryBarPart.css: sideBar.background;
      measured live, 1.146). */
   .secondary-place {
+    grid-area: aux;
     --panel-bg: var(--surface);
     flex: none;
     display: flex;
@@ -1631,8 +1697,9 @@
     }
   }
   .editor {
+    grid-area: ed;
     position: relative;
-    flex: 1;
+    min-height: 0;
     min-width: 0;
     display: flex;
     flex-direction: column;

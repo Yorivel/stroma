@@ -168,13 +168,38 @@ def sides(page, name):
     return out
 
 
+def alignments(page, name):
+    s, k = PARTS[name], PICK[name]
+    panel = {'stroma': 'section.panel[aria-label=Panel]', 'code': '.part.panel'}[name]
+    box = "(e => { if (!e || !e.getBoundingClientRect().width) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(b.top), Math.round(innerHeight - b.bottom)]; })"
+    rows = f"[...document.querySelectorAll(\"{k['row']}\")]"
+    parts = [('activity', s['activity']), ('sidebar', s['sidebar']), ('aux', s['aux']), ('editor', s['editor']), ('panel', panel)]
+    state = lambda: page.js(f"Object.fromEntries({json.dumps(parts)}.map(([n, sel]) => [n, {box}(document.querySelector(sel))]))")
+    shown = {}
+    for key, sel in (('Ctrl+B', s['sidebar']), (s['aux_key'], s['aux']), ('Ctrl+J', panel)):
+        shown[key] = bool((page.box(sel) or [0, 0, 0])[2])
+        if not shown[key]:
+            page.keys(key, settle=0.8)
+    out = {}
+    for label, nth in (('Left', 1), ('Right', 1), ('Justify', 0), ('Center', 0)):
+        page.click(*page.centre(k['open']), settle=1.0)
+        row = f"{rows}.filter(r => (r.getAttribute('aria-label') || '').startsWith('{label}'))[{nth}]"
+        page.click(*page.js(f"(b => [b.left + 60, b.top + b.height / 2])({row}.getBoundingClientRect())"), settle=1.0)
+        page.keys('Escape', settle=0.5)
+        out[f'align {label}'] = state()
+    for key, was in shown.items():
+        if not was:
+            page.keys(key, settle=0.6)
+    return out
+
+
 def main() -> None:
     stroma = Page(DEVTOOLS_PORT)
-    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma') | sides(stroma, 'stroma')}
+    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma') | sides(stroma, 'stroma') | alignments(stroma, 'stroma')}
     code = CodeSandbox()
     code.start()
     time.sleep(1)
-    results['code'] = measure(code.page, 'code') | picker(code.page, 'code') | sides(code.page, 'code')
+    results['code'] = measure(code.page, 'code') | picker(code.page, 'code') | sides(code.page, 'code') | alignments(code.page, 'code')
     print(json.dumps(results, indent=1))
 
 

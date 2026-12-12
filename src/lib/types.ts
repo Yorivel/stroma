@@ -122,6 +122,9 @@ export type Severity = 'info' | 'warning' | 'error';
 
 /** A notification: a notice from the core (workspace/placement.rs) or one of the interface's own. */
 /** How the app was left, as the core keeps it in State.toml (workspace/ui_state.rs: the file's own key names). */
+/** Which columns the panel runs under (VS Code's workbench.panel.alignment). */
+export type PanelAlignment = 'left' | 'center' | 'right' | 'justify';
+
 /** What the title bar shows (its right-click menu), as State.toml's [title-bar] keeps it. */
 export interface TitleBarShown {
   'menu-bar': boolean;
@@ -136,6 +139,7 @@ export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
   'side-bar-position': 'left' | 'right';
+  'panel-alignment': PanelAlignment;
   'secondary-side-bar': { visible: boolean; width: number };
   'title-bar': TitleBarShown;
   'activity-bar': { visible: boolean };

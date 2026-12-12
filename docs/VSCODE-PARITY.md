@@ -151,8 +151,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Menu Bar, Primary Side Bar, Secondary Side Bar,
   Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden). VS Code's
   Full Screen, Zen Mode, Centered Layout, Move Primary Side Bar Right, Panel Position, Align Panel, its editor items
-  and zoom aren't there yet (the panel's place comes next). After Panel: Move Primary Side Bar Right (Left while it is
-  right), then Activity Bar Position.
+  and zoom aren't there yet (Panel Position comes next). After Panel: Move Primary Side Bar Right (Left while it is
+  right), then Activity Bar Position and Align Panel (Center, Justify, Left, Right).
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -440,8 +440,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   place). A row or its eye runs the switch; the list follows any layout change, the row last picked staying active.
   Restore Defaults puts back the menu bar, the activity bar, the status bar and the quick input's place (not the parts
   shown) and the side bar to the left. Group lines as VS Code's: none on the first row, none on the active row while
-  the list has the focus. "Primary Side Bar Position": Left / Right. Not yet: Panel Alignment (next), Layout Density
-  and Modes.
+  the list has the focus. "Primary Side Bar Position": Left / Right. "Panel Alignment": Left / Right / Center
+  / Justify (`layout-panel-left`, ...). Not yet: Layout Density and Modes.
+- Panel Alignment (`workbench.panel.alignment`; checked live with `layout_bg.py`, 2026-12-12): the body is a grid as
+  VS Code's (`layout.ts`): the panel runs under the editor (Center), out to the left or right edge (Left / Right) or
+  under everything (Justify), never under the activity bar, whose side keeps a 4px gap; the parts it doesn't run
+  under go down past it. Every box measured from the window's edges equal to VS Code's for all four. Maximize Panel
+  shows only for Center (VS Code's `when`); another alignment restores a maximized panel. Commands "View: Set Panel
+  Alignment to Left / Right / Center / Justify"; View > Appearance > Align Panel. Kept in `State.toml`
+  (`panel-alignment`).
 - Primary Side Bar Position (`workbench.sideBar.location`; checked live with `layout_bg.py`, 2026-12-12): Right mirrors
   the row - the activity bar at the window's right edge (corners and its menus mirrored: they open leftwards), the
   side bar left of it, the secondary side bar at the left edge; every box measured from the window's edges equal to

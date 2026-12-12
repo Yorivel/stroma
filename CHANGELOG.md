@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Panel alignment, as in VS Code (#32): the panel can run under the editor only (Center), out to the left or right
+  edge, or under everything (Justify), from Customize Layout, View > Appearance > Align Panel or the command palette.
+  Remembered between starts.
+
 ## [0.1.21] - 2026-12-12
 
 ### Added
