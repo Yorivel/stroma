@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Installing mods from zip archives: Install Mod from File... (Mods menu, the command palette, and the Mods view's
+  "..." menu) picks one or more, or drop them onto the window. Each becomes a mod named after its archive, at the
+  bottom of the load order and off; a folder wrapping all of an archive's files is unwrapped. The archive stays where
+  it was; the mod's Mod.toml records where it came from. When a mod of that name is installed already, Stroma asks:
+  Replace (it keeps its place and whether it is on; the old files go to the Recycle Bin) or Keep Both.
+
 ## [0.1.7] - 2026-12-12
 
 ### Fixed

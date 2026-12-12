@@ -9,6 +9,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount, tick, untrack } from 'svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
@@ -279,6 +280,33 @@
     }
     loading = false;
   }
+
+  // --- Installing mods (#5): Install Mod from File... and archives dropped on the window
+  /** Installs archives into the open game (none given: Windows' file picker), then says so as VS Code's Install from
+   *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
+  async function installMods(files?: string[]) {
+    if (!current) return;
+    const done = await call<{ view: GameView; installed: number }>('install_mods', { game: current.game.name, files });
+    if (!done) return refresh();
+    await showView(Promise.resolve(done.view));
+    if (done.installed) notify('info', `Completed installing mod${done.installed > 1 ? 's' : ''}.`);
+  }
+
+  /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
+   *  drop overlay, editorDropTarget.ts). */
+  let dropping = $state(false);
+  $effect(() =>
+    unlisten(
+      getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === 'enter') dropping = !!current;
+        else if (payload.type === 'leave') dropping = false;
+        else if (payload.type === 'drop') {
+          dropping = false;
+          if (current) installMods(payload.paths);
+        }
+      }),
+    ),
+  );
 
   /** A change to the open game: the core saves it and answers with the new view. */
   async function edit(command: string, args: Record<string, unknown>) {
@@ -674,6 +702,12 @@
     { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME) },
     { id: 'refresh', label: 'Refresh', run: refresh },
     {
+      id: 'install-mod',
+      label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
+      enabled: () => hasGame,
+      run: () => installMods(),
+    },
+    {
       id: 'find',
       label: 'Find',
       keys: ['Ctrl+F'],
@@ -865,7 +899,7 @@
   const menus = $derived([
     menu('File', ['add-game', '-', 'exit']),
     menu('Edit', ['find']),
-    menu('Mods', ['open-mod-list', 'new-profile', 'refresh']),
+    menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
     menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', 'toggle-statusbar', '-', 'output']),
     menu('Help', ['welcome', 'release-notes', '-', 'about']),
   ]);
@@ -977,6 +1011,7 @@
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
         onrefresh={refresh}
+        more={[menuEntry(command('install-mod'), bindings)]}
         bind:sections
         bind:hiddenSections
         onhide={() => (sidebarVisible = false)}
@@ -994,6 +1029,7 @@
     />
     <div class="editor-column" bind:clientHeight={columnHeight}>
       <main class="editor" class:hidden={panelVisible && panelMaximized}>
+        <div class="drop-overlay" class:dropping></div>
         <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
         {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
             {#snippet actions()}
@@ -1124,6 +1160,29 @@
     flex: 1;
   }
   /* The editor card (modernUI/editorBorder.css): a real 1 px border, 8 px corners. */
+  /* Files dragged over the window (editordroptarget.css: over the whole group, editorGroup.dropBackground, fading in
+     over 150 ms; High Contrast: a 2 px dashed outline in activeContrastBorder). Above the editor's content. */
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    pointer-events: none;
+    opacity: 0;
+    background: var(--editor-drop);
+    transition: opacity 150ms ease-out;
+  }
+  .drop-overlay.dropping {
+    opacity: 1;
+  }
+  :global(:root[data-theme$='-hc']) .drop-overlay {
+    outline: 2px dashed var(--contrast-active-border);
+    outline-offset: -2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drop-overlay {
+      transition: none;
+    }
+  }
   .editor {
     position: relative;
     flex: 1;

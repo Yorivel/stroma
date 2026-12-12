@@ -80,6 +80,7 @@ pub fn run() {
             commands::create_profile,
             commands::rename_profile,
             commands::delete_profile,
+            commands::install_mods,
             commands::ui_state,
             commands::save_ui_state,
             commands::settings,

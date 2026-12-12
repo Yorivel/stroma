@@ -17,7 +17,7 @@ pub struct ModInfo {
     /// The mod's page id on Nexus Mods (the number in its address).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nexus_id: Option<u64>,
-    /// The archive it was installed from (a file name in the game's downloads folder).
+    /// The archive it was installed from: its full path when it was installed (archives aren't copied or moved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// When it was installed.
@@ -32,7 +32,7 @@ The mod's own files sit next to this one, as the game will see them.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("version", "The mod's version, as its author writes it."),
         ("nexus-id", "The mod's page on Nexus Mods: the number in its address (nexusmods.com/<game>/mods/<number>)."),
-        ("source", "The archive it was installed from, in the game's downloads folder."),
+        ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("installed", "When it was installed."),
     ];
 }

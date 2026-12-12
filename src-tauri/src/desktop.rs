@@ -265,14 +265,32 @@ pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
 /// Windows' folder picker ("Select Folder") over the window `hwnd`, starting in `start`; the folder chosen, or None
 /// if cancelled.
 pub fn pick_folder(hwnd: isize, title: &str, start: &Path) -> Option<PathBuf> {
+    open_dialog(hwnd, title, &Pick::Folder { start }).into_iter().next()
+}
+
+/// Windows' file picker over the window `hwnd`, several files at once, showing only `filter`'s extensions (its name
+/// and extensions without the dot), with `ok` as the open button's label (VS Code's Install from VSIX...: "&Install").
+/// Starts where Windows last left it for Stroma. The files chosen; none if cancelled.
+pub fn pick_files(hwnd: isize, title: &str, filter: (&str, &[&str]), ok: &str) -> Vec<PathBuf> {
+    open_dialog(hwnd, title, &Pick::Files { filter, ok })
+}
+
+/// What [`open_dialog`] picks.
+enum Pick<'a> {
+    Folder { start: &'a Path },
+    Files { filter: (&'a str, &'a [&'a str]), ok: &'a str },
+}
+
+/// Windows' open dialog (`IFileOpenDialog`), shared by both pickers.
+fn open_dialog(hwnd: isize, title: &str, pick: &Pick) -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        win32::pick_folder(hwnd, title, start)
+        win32::open_dialog(hwnd, title, pick)
     }
     #[cfg(not(windows))]
     {
-        let _ = (hwnd, title, start);
-        None
+        let _ = (hwnd, title, pick);
+        Vec::new()
     }
 }
 
@@ -526,41 +544,70 @@ mod win32 {
         }
     }
 
-    /// See [`super::pick_folder`].
-    pub fn pick_folder(hwnd: isize, title: &str, start: &std::path::Path) -> Option<std::path::PathBuf> {
+    /// See [`super::open_dialog`].
+    pub fn open_dialog(hwnd: isize, title: &str, pick: &super::Pick) -> Vec<std::path::PathBuf> {
         use windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
             COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
         };
+        use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
         use windows::Win32::UI::Shell::{
-            FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM,
-            FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+            FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_ALLOWMULTISELECT,
+            FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
         };
 
         let title = wide(OsStr::new(title));
-        let start = wide(start.as_os_str());
+        // (the filter's two strings: "Mod Archives (*.zip)" and "*.zip")
+        let (filter_name, filter_spec, ok) = match pick {
+            super::Pick::Files { filter: (name, extensions), ok } => {
+                let spec = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+                (wide(OsStr::new(&format!("{name} ({spec})"))), wide(OsStr::new(&spec)), wide(OsStr::new(ok)))
+            }
+            super::Pick::Folder { .. } => (Vec::new(), Vec::new(), Vec::new()),
+        };
         // SAFETY: COM is set up for this thread and torn down after; the strings are NUL-terminated and outlive the
-        // calls; the dialog and items are COM objects released when dropped; the path the dialog returns is freed with
-        // CoTaskMemFree, as its documentation asks.
+        // calls; the dialog and items are COM objects released when dropped; each path the dialog returns is freed
+        // with CoTaskMemFree, as its documentation asks.
         unsafe {
-            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
-            let picked = (|| -> windows::core::Result<std::path::PathBuf> {
-                let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-                dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
-                dialog.SetTitle(PCWSTR(title.as_ptr()))?;
-                if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(start.as_ptr()), None) {
-                    dialog.SetFolder(&folder)?;
-                }
-                dialog.Show((hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _)))?;
-                let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path_of = |item: &IShellItem| -> windows::core::Result<std::path::PathBuf> {
+                let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
                 let path = std::path::PathBuf::from(name.to_string()?);
                 CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
                 Ok(path)
+            };
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let picked = (|| -> windows::core::Result<Vec<std::path::PathBuf>> {
+                let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+                let options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+                dialog.SetTitle(PCWSTR(title.as_ptr()))?;
+                match pick {
+                    super::Pick::Folder { start } => {
+                        dialog.SetOptions(options | FOS_PICKFOLDERS)?;
+                        let start = wide(start.as_os_str());
+                        if let Ok(folder) =
+                            SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(start.as_ptr()), None)
+                        {
+                            dialog.SetFolder(&folder)?;
+                        }
+                    }
+                    super::Pick::Files { .. } => {
+                        dialog.SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST)?;
+                        let spec = COMDLG_FILTERSPEC {
+                            pszName: PCWSTR(filter_name.as_ptr()),
+                            pszSpec: PCWSTR(filter_spec.as_ptr()),
+                        };
+                        dialog.SetFileTypes(&[spec])?;
+                        dialog.SetOkButtonLabel(PCWSTR(ok.as_ptr()))?;
+                    }
+                }
+                dialog.Show((hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _)))?;
+                let items = dialog.GetResults()?;
+                (0..items.GetCount()?).map(|i| path_of(&items.GetItemAt(i)?)).collect()
             })();
             if com {
                 CoUninitialize();
             }
-            picked.ok()
+            picked.unwrap_or_default()
         }
     }
 

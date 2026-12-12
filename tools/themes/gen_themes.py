@@ -103,6 +103,7 @@ TOKENS = {
     '--widget-shadow': 'widget.shadow',
     '--widget-bg': 'editorWidget.background',
     '--widget-border': 'widget.border',
+    '--editor-drop': 'editorGroup.dropBackground',
     '--notifications-header-bg': 'notificationCenterHeader.background',
     '--notifications-border': 'notifications.border',
     '--widget-resize': 'editorWidget.border',

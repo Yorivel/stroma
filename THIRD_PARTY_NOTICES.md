@@ -6,7 +6,8 @@ Stroma's own code is not licensed for reuse. It includes or depends on the follo
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), code under MIT. https://github.com/microsoft/vscode-codicons
 - **Tauri** (MIT / Apache-2.0), **Svelte** and **SvelteKit** (MIT), **Vite** (MIT): build and runtime frameworks.
 - **notify** (CC0-1.0) and **notify-debouncer-mini** (MIT / Apache-2.0): watching Settings.toml for hand edits.
-- **trash** (MIT): moving a deleted profile to the Recycle Bin.
+- **trash** (MIT): moving a deleted profile, or a mod being replaced, to the Recycle Bin.
+- **zip** (MIT): unpacking mods from zip archives.
 - **minisign-verify** (MIT) and **futures-util** (MIT / Apache-2.0): checking an update's signature, streaming its
   download.
 - **Log File Highlighter** (`emilast/vscode-logfile-highlighter`, MIT, © Emil Åström), the grammar VS Code ships for

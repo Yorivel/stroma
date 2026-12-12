@@ -13,9 +13,11 @@
 //! Names from the interface are checked ([`FolderName`]) and matched to the folders on disk without regard to case,
 //! as Windows does: asking for profile `default` finds `Default`.
 //!
+//! - [`install`] installs a mod from an archive.
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
+pub mod install;
 pub mod load_order;
 pub mod mod_info;
 

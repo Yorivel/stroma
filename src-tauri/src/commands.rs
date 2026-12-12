@@ -593,6 +593,83 @@ pub fn delete_profile(state: State, game: String, profile: String) -> Answer<Gam
     change_game(&state, &game, |g| g.delete_profile(&profile))
 }
 
+/// What an install did: the game's view afterwards, and how many mods were installed.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    view: GameView,
+    installed: usize,
+}
+
+/// Installs mods (#5): archives dropped on the window (`files`), or, without `files`, those picked in Windows' file
+/// picker (VS Code's Install from VSIX...: "Install Mod from File", several at once, "&Install"). An archive named as
+/// an installed mod asks Replace or Keep Both; Cancel skips it. Answers none installed when the picker was closed.
+#[tauri::command]
+pub async fn install_mods(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    game: String,
+    files: Option<Vec<String>>,
+) -> Answer<Installed> {
+    use tauri::Manager;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let archives: Vec<std::path::PathBuf> = match files {
+            Some(files) => files.into_iter().map(Into::into).collect(),
+            None => crate::desktop::pick_files(
+                hwnd,
+                "Install Mod from File",
+                ("Mod Archives", crate::library::install::ARCHIVES),
+                "&Install",
+            ),
+        };
+        let mut installed = 0;
+        let view = change_game(&app.state::<AppState>(), &game, |g| {
+            for archive in &archives {
+                if install_one(hwnd, g, archive)? {
+                    installed += 1;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(Installed { view, installed })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Installs one archive into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer
+/// asks before replacing a file). Whether it was installed (false: Cancel).
+fn install_one(hwnd: isize, game: &ManagedGame, archive: &std::path::Path) -> Result<bool> {
+    use crate::library::install;
+    let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    if !install::is_archive(archive) {
+        return Err(Error::Refused { what: "File", name: file, reason: "Stroma installs mods from .zip archives" });
+    }
+    let mut name = install::mod_name(archive)?;
+    if game.setup.has_mod(&name) {
+        let other = game.setup.free_mod_name(&name)?;
+        let chosen = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Warning,
+            &format!("A mod with the name '{name}' is already installed. Do you want to replace it?"),
+            &format!(
+                "Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin. \
+                 Keep Both installs this one as '{other}'."
+            ),
+            &["&Replace", "&Keep Both"],
+            0,
+        );
+        match chosen {
+            Some(0) => {}
+            Some(_) => name = other,
+            None => return Ok(false),
+        }
+    }
+    game.setup.install(archive, &name)?;
+    log::info!("{}: installed {name} from {}", game.name, archive.display());
+    Ok(true)
+}
+
 /// The Nexus Mods state as Tauri hands it to a command.
 type NexusState<'a> = tauri::State<'a, Nexus>;
 

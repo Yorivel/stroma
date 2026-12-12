@@ -77,6 +77,7 @@
   --widget-shadow: rgba(0, 0, 0, 0.16);
   --widget-bg: #f3f3f3;
   --widget-border: #d4d4d4;
+  --editor-drop: rgba(38, 119, 203, 0.18);
   --notifications-header-bg: #e7e7e7;
   --notifications-border: #e7e7e7;
   --widget-resize: rgba(97, 97, 97, 0.2);
@@ -229,6 +230,7 @@
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
+  --editor-drop: rgba(0, 0, 0, 0);
   --notifications-header-bg: #0c141f;
   --notifications-border: #0c141f;
   --widget-resize: #6fc3df;
@@ -381,6 +383,7 @@
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;
+  --editor-drop: rgba(15, 74, 133, 0.5);
   --notifications-header-bg: #ffffff;
   --notifications-border: #ffffff;
   --widget-resize: #0f4a85;

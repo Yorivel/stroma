@@ -629,6 +629,20 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   product icon, opened after a major or minor update (`last-version` in State.toml, VS Code's `lastKnownVersion`);
   Help > Show Release Notes. The text is CHANGELOG.md's section, built in; styles from the markdown webview's defaults.
 
+## Installing mods (#5)
+
+- From VS Code's Install from VSIX... (`extensions.contribution.ts`): a palette command and an entry in the view's
+  "..." menu (Views and More Actions..., group `3_install`), Windows' file picker titled "Install Mod from File",
+  several files, a filter "Mod Archives (\*.zip)", the button "&Install"; afterwards the info notification
+  "Completed installing mod." / "Completed installing mods.".
+- Files dragged over the window shade the editor area as VS Code's editor drop overlay (`editorDropTarget.ts`,
+  `editordroptarget.css`: `editorGroup.dropBackground`, opacity over 150 ms ease-out; High Contrast a 2px dashed
+  `activeContrastBorder` outline); dropped archives install.
+- A name already installed asks in the task dialog, as VS Code's explorer before replacing a file (warning type,
+  "... already ... Do you want to replace it?"): Replace / Keep Both / Cancel.
+- Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),
+  Keep Both ("Cool Mod (2)"), a non-archive refused.
+
 ## Progress
 
 - [x] Shared tokens and cards

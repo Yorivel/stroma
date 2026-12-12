@@ -73,6 +73,7 @@
   --list-selected-inactive: #37373d; /* list.inactiveSelectionBackground */
   --list-drop: #383b3d; /* list.dropBackground (Dark+) */
   --list-drop-between: #c5c5c5; /* list.dropBetweenBackground = icon.foreground */
+  --editor-drop: rgba(83, 89, 93, 0.5); /* editorGroup.dropBackground: files dragged over the window */
   --list-highlight: #2aaaff; /* list.highlightForeground: matched letters */
   --list-focus-highlight: #2aaaff; /* list.focusHighlightForeground: matched letters in the focused row (Light+: light) */
   --tree-indent-guide: #585858;

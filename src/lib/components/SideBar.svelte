@@ -5,13 +5,15 @@
    * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions. Context menus as VS
    * Code's: the title's (the sections, ticked; Hide Primary Side Bar), a section header's (Hide '<section>'; the
    * sections) and a profile's (as the explorer's row: New Profile..., Rename... F2, Delete). The last section shown
-   * can't be hidden.
+   * can't be hidden. The title's "..." (Views and More Actions...) holds what VS Code's Extensions view keeps there:
+   * Install Mod from File... (its Install from VSIX...).
    */
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { rove, toolbar } from '$lib/keys';
   import type { MenuEntry, Profile } from '$lib/types';
+  import Menu from './Menu.svelte';
   import SideSection from './SideSection.svelte';
 
   let {
@@ -24,6 +26,7 @@
     ondeleteprofile,
     onaddgame,
     onrefresh,
+    more,
     sections = $bindable({}),
     hiddenSections = $bindable([]),
     onhide,
@@ -40,6 +43,8 @@
     ondeleteprofile: (profile: string) => void;
     onaddgame: () => void;
     onrefresh: () => void;
+    /** The "..." menu's entries. */
+    more: MenuEntry[];
     /** Its sections' open states by title (remembered: State.toml); a section not in it has its own default. */
     sections?: Record<string, boolean>;
     /** Sections hidden from the context menus, by title (State.toml). */
@@ -49,6 +54,17 @@
   } = $props();
 
   const SECTIONS = ['Profiles', 'Output', 'Saves'];
+
+  /** The "..." menu, open under its button (its right edge, as the Output view's "...": measured). */
+  let moreMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  function openMore(e: MouseEvent) {
+    if (moreMenu) {
+      moreMenu = null;
+      return;
+    }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    moreMenu = { x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+  }
   const shown = (title: string) => !hiddenSections.includes(title);
 
   /** Shows or hides a section; the last one shown stays. */
@@ -121,6 +137,16 @@
       <button class="icon-button" aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
         <span class="codicon codicon-refresh"></span>
       </button>
+      <button
+        class="icon-button"
+        class:active={!!moreMenu}
+        aria-label="Views and More Actions..."
+        aria-haspopup="menu"
+        use:hover={{ text: 'Views and More Actions...' }}
+        onclick={openMore}
+      >
+        <span class="codicon codicon-ellipsis"></span>
+      </button>
     </div>
   </div>
 
@@ -188,6 +214,16 @@
     {#if shown('Saves')}<SideSection {...section('Saves', false)} />{/if}
   </div>
 </aside>
+{#if moreMenu}
+  <Menu
+    entries={more}
+    x={moreMenu.x}
+    y={moreMenu.y}
+    alignRight
+    selectFirst={moreMenu.keyboard}
+    onclose={() => (moreMenu = null)}
+  />
+{/if}
 
 <style>
   /* The card (floatingPanels.css:41-69): 1 px border, its left side transparent where it meets the activity bar,
