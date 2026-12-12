@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-12
+
 ### Added
 
 - The Downloads view (#10), as VS Code's Extensions view: the game's downloaded archives by Nexus Mods page, with
