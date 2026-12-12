@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-12
+
 ### Changed
 
 - No more gap or jump when one Stroma hands over to the next (Set Up Here, a suggested or chosen folder, Update It /
