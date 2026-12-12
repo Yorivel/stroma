@@ -1,9 +1,11 @@
 //! `Stroma\System\Settings.toml`: Stroma's own settings, readable and editable by hand, so treated as the user's
 //! work (VS Code's settings.json): [`Settings::load`] takes what it can, a value that doesn't fit only falls back to
 //! its own default; [`Settings::save_changes`] changes just the settings that changed, in place, so the user's own
-//! comments and lines stay, and never writes over a file it can't read.
+//! comments and lines stay, and never writes over a file it can't read. [`watch`] notices the file changing while
+//! Stroma runs (edited by hand), and [`Settings::reload`] reads it again.
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -197,25 +199,32 @@ impl Settings {
     /// one line each for the user. A missing file means the defaults; one that isn't TOML at all means the defaults
     /// and one line saying where its mistake is ([`Self::save_changes`] then leaves it alone).
     pub fn load(path: &Path) -> (Self, Vec<String>) {
+        Self::read_over(path, &Self::default(), "the default settings are used")
+    }
+
+    /// Reads Settings.toml again after it changed while Stroma runs: as [`Self::load`], except that a file that can't
+    /// be read or isn't TOML (mid-edit, perhaps) leaves the settings as they are (`current`), with one line saying so.
+    pub fn reload(path: &Path, current: &Self) -> (Self, Vec<String>) {
+        Self::read_over(path, current, "the settings stay as they were")
+    }
+
+    /// [`Self::load`] / [`Self::reload`]: `unreadable` is what an unreadable or broken file leaves (`what_then` says
+    /// it to the user).
+    fn read_over(path: &Path, unreadable: &Self, what_then: &str) -> (Self, Vec<String>) {
         let text = match missing_ok(std::fs::read_to_string(path)) {
             Ok(Some(text)) => text,
             Ok(None) => return (Self::default(), Vec::new()),
-            Err(e) => {
-                return (
-                    Self::default(),
-                    vec![format!("Settings.toml can't be read ({e}): the default settings are used.")],
-                )
-            }
+            Err(e) => return (unreadable.clone(), vec![format!("Settings.toml can't be read ({e}): {what_then}.")]),
         };
         let file: toml::Table = match text.parse() {
             Ok(table) => table,
             Err(e) => {
                 let problem = format!(
-                    "Settings.toml has a mistake{} ({}): the default settings are used, and Stroma won't change the file until it is fixed.",
+                    "Settings.toml has a mistake{} ({}): {what_then}, and Stroma won't change the file until it is fixed.",
                     line_of(&text, e.span()),
                     e.message()
                 );
-                return (Self::default(), vec![problem]);
+                return (unreadable.clone(), vec![problem]);
             }
         };
         let mut good = defaults_table();
@@ -286,6 +295,35 @@ impl Settings {
         }
         write_atomic(path, doc.to_string().as_bytes())
     }
+}
+
+/// How long file events are gathered before Settings.toml is read again: editors save in several steps (VS Code's
+/// own settings reload waits 50 ms the same way, configuration.ts' reloadConfigurationScheduler).
+const GATHER: Duration = Duration::from_millis(50);
+
+/// What [`watch`] answers: the watch, which ends when it is dropped.
+pub type Watch = notify_debouncer_mini::Debouncer<notify_debouncer_mini::notify::RecommendedWatcher>;
+
+/// Watches Settings.toml at `path` (through its folder: Stroma's own saves replace the file) and calls `changed` after
+/// each change, Stroma's own included ([`Settings::reload`] then finds nothing new).
+pub fn watch(path: &Path, changed: impl Fn() + Send + 'static) -> notify_debouncer_mini::notify::Result<Watch> {
+    use notify_debouncer_mini::notify::RecursiveMode;
+    let name = path.file_name().map(std::ffi::OsStr::to_owned);
+    let mut debouncer =
+        notify_debouncer_mini::new_debouncer(GATHER, move |events: notify_debouncer_mini::DebounceEventResult| {
+            use notify_debouncer_mini::DebouncedEventBatch::{Events, Rescan};
+            match events {
+                Ok(Events(events)) if events.iter().any(|e| e.path.file_name() == name.as_deref()) => changed(),
+                // (the watcher missed events: read it again in case)
+                Ok(Rescan) => changed(),
+                Ok(_) => {}
+                Err(e) => log::warn!("watching Settings.toml: {e}"),
+            }
+        })?;
+    if let Some(folder) = path.parent() {
+        debouncer.watcher().watch(folder, RecursiveMode::NonRecursive)?;
+    }
+    Ok(debouncer)
 }
 
 /// The settings' defaults as a TOML table (what a file's values are tried against).
@@ -389,6 +427,31 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         after.save_changes(&settings, &path).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Stroma's settings."));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_settings_over_a_broken_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Settings.toml");
+        let current = Settings { color_theme: ColorTheme::LightPlus, ..Settings::default() };
+        std::fs::write(&path, "color-theme = ").unwrap();
+        let (settings, problems) = Settings::reload(&path, &current);
+        assert_eq!(settings, current);
+        assert!(problems[0].contains("stay as they were"), "{}", problems[0]);
+        std::fs::write(&path, "color-theme = \"dark-hc\"").unwrap();
+        assert_eq!(Settings::reload(&path, &current).0.color_theme, ColorTheme::DarkHc);
+    }
+
+    #[test]
+    fn the_watch_sees_a_hand_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Settings.toml");
+        std::fs::write(&path, "").unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _watch = watch(&path, move || sender.send(()).unwrap_or_default()).unwrap();
+        std::fs::write(dir.path().join("Other.toml"), "x = 1").unwrap();
+        std::fs::write(&path, "color-theme = \"light-plus\"").unwrap();
+        assert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok(), "no change seen");
     }
 
     #[test]

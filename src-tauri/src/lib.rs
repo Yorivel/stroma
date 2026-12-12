@@ -84,7 +84,17 @@ pub fn run() {
                 },
                 Err(e) => log::error!("no workspace: {e}"),
             }
+            let settings_file = workspace.as_ref().ok().map(Workspace::settings_file);
             app.manage(commands::AppState::new(workspace));
+            if let Some(path) = settings_file {
+                let handle = app.handle().clone();
+                match workspace::settings::watch(&path, move || commands::settings_file_changed(&handle)) {
+                    Ok(watch) => {
+                        app.manage(std::sync::Mutex::new(watch));
+                    }
+                    Err(e) => log::warn!("Settings.toml edited outside Stroma won't be noticed: {e}"),
+                }
+            }
             match nexus::Nexus::new() {
                 Ok(nexus) => {
                     app.manage(nexus);

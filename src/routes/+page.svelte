@@ -7,6 +7,7 @@
    */
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
+  import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, untrack } from 'svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
@@ -120,6 +121,16 @@
     settingList = view.list;
   }
 
+  /** Something in Settings.toml that doesn't fit, with the button that opens the file to fix it. */
+  function showSettingsProblem(problem: string) {
+    notify('warning', problem, '', { label: 'Open Settings (TOML)', run: () => call('open_settings_file') });
+  }
+
+  // Settings.toml edited outside Stroma: the core reads it again and sends the settings when they changed, and what
+  // doesn't fit (once each).
+  $effect(() => unlisten(listen<SettingValues>('settings-changed', (e) => (settings = e.payload))));
+  $effect(() => unlisten(listen<string[]>('settings-problems', (e) => e.payload.forEach(showSettingsProblem))));
+
   /** Changes a setting: it shows at once and is remembered in Settings.toml (only its line). If the file can't take
    *  it (a mistake in it), the setting shows as it was again, as VS Code shows what the file has. */
   async function changeSetting<K extends keyof SettingValues>(key: K, value: SettingValues[K]) {
@@ -166,11 +177,7 @@
       .catch((e) => log.warn(`workspace notices: ${e}`));
     // (what didn't fit in Settings.toml: its default is used meanwhile)
     invoke<string[]>('settings_problems')
-      .then((found) =>
-        found.forEach((p) =>
-          notify('warning', p, '', { label: 'Open Settings (TOML)', run: () => call('open_settings_file') }),
-        ),
-      )
+      .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     restoreUiState();
     refresh();

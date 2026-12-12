@@ -28,6 +28,8 @@ All notable changes to Stroma are recorded here. The format follows
   count of settings found, Clear, and "No Settings Found" (with "Clear Filters" when filtering). Escape clears the
   search before it closes Settings; Down / Up move between the search box and the rows; Ctrl+F goes back to it. Dismissed
   Notices lists the notices you chose not to see again by name, each with "Show Again" (it shows at the next start).
+- Settings.toml edited by hand while Stroma runs applies at once (#21); a value that doesn't fit is told once and
+  means its default, and a file with a mistake (half typed, say) leaves the settings as they were until it is fixed.
 
 - The Dark High Contrast and Light High Contrast colour themes, as VS Code's: no fills where it has none, and its
   outlines instead - a selected row dotted, the active activity bar item solid, anything hovered dashed, all in its

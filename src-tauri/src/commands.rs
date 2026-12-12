@@ -30,6 +30,8 @@ pub struct AppState {
     settings: Mutex<Settings>,
     /// What didn't fit in Settings.toml when it was read (one line each), for the interface to show once.
     settings_problems: Vec<String>,
+    /// What didn't fit the last time it was read again (a reading with the same problems doesn't repeat them).
+    reload_problems: Mutex<Vec<String>>,
     /// The installed Steam games, read on first use and again when the "Add a Game" list opens.
     steam: Mutex<Option<Arc<[SteamApp]>>>,
 }
@@ -45,6 +47,7 @@ impl AppState {
             workspace: workspace.map_err(|e| e.to_string()),
             settings: Mutex::new(settings),
             settings_problems,
+            reload_problems: Mutex::default(),
             steam: Mutex::default(),
         }
     }
@@ -172,6 +175,41 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
     .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
     log::debug!("opened {}: {opened:?}", path.display());
     answer(opened.map_err(crate::error::io("opening", path)))
+}
+
+/// Settings.toml changed on disk (edited by hand while Stroma runs, or Stroma's own save): it is read again and, if
+/// that changed the settings, the interface gets them (`settings-changed`); what doesn't fit is told once
+/// (`settings-problems`).
+pub fn settings_file_changed(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let state = app.state::<AppState>();
+    let Ok(ws) = state.workspace() else { return };
+    let (changed, problems) = {
+        let mut settings = state.settings();
+        let (read, problems) = Settings::reload(&ws.settings_file(), &settings);
+        let changed = (read != *settings).then(|| read.clone());
+        *settings = read;
+        (changed, problems)
+    };
+    if let Some(settings) = changed {
+        log::info!("Settings.toml changed outside Stroma: read again");
+        if let Err(e) = app.emit("settings-changed", settings) {
+            log::warn!("settings-changed: {e}");
+        }
+    }
+    let mut last = lock(&state.reload_problems);
+    if problems != *last {
+        let new: Vec<&String> = problems.iter().filter(|p| !last.contains(p)).collect();
+        for problem in &new {
+            log::warn!("{problem}");
+        }
+        if !new.is_empty() {
+            if let Err(e) = app.emit("settings-problems", &new) {
+                log::warn!("settings-problems: {e}");
+            }
+        }
+        *last = problems;
+    }
 }
 
 /// Settings.toml's path, the file written first when missing.
