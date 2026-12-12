@@ -9,9 +9,9 @@
    * bar's titles keep the arrow); the pointer highlights an item and leaving the menu removes the highlight; an
    * item runs when the button is released over it (press on a menu title, move, release: as in any Windows menu);
    * Up / Down move (from nothing highlighted, Down starts at the first item and Up at the last), Home / End, Enter /
-   * Space run, Escape cancels (`oncancel`: the menu bar keeps the focus on its title), Left / Right go to the menu
-   * beside it. A press outside it (except on what `keep` names: the menu bar's titles) or the window losing focus
-   * closes it. Opened by keyboard, the first item starts highlighted (`selectFirst`).
+   * Space run, Escape cancels (`oncancel`: the menu bar keeps the focus on its title; `passEscape`: it goes on to the
+   * modal), Left / Right go to the menu beside it. A press outside it (except on what `keep` names: the menu bar's
+   * titles) or the window losing focus closes it. Opened by keyboard, the first item starts highlighted (`selectFirst`).
    */
   import { rove } from '$lib/keys';
   import type { MenuEntry } from '$lib/types';
@@ -28,6 +28,7 @@
     alignRight = false,
     keep,
     menubar = false,
+    passEscape = false,
   }: {
     entries: MenuEntry[];
     /** Where its top left corner goes. */
@@ -51,6 +52,9 @@
     /** A menu bar's drop-down: no shadow (VS Code builds those outside a context view, menubar.ts:1021; only context
      *  menus get one, menu.ts:1376-1381). */
     menubar?: boolean;
+    /** Escape closes it and goes on to what's under it: in VS Code's modal editor a menu's Escape closes the modal
+     *  too (the Settings editor's gear and filter menus, checked live in 1.150). */
+    passEscape?: boolean;
   } = $props();
 
   let menu = $state<HTMLDivElement>();
@@ -91,8 +95,10 @@
     const focused = document.activeElement;
     if ((e.key === 'Enter' || e.key === ' ') && focused instanceof HTMLButtonElement && menu?.contains(focused)) {
       focused.click();
-    } else if (e.key === 'Escape') (oncancel ?? onclose)();
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onside?.(e.key === 'ArrowLeft' ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      (oncancel ?? onclose)();
+      if (passEscape) return;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onside?.(e.key === 'ArrowLeft' ? -1 : 1);
     else return;
     e.preventDefault();
     e.stopPropagation();

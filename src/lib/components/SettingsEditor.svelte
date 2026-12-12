@@ -12,19 +12,20 @@
    * the row hover colour; a clicked or keyboard-focused row the focused colour, outlined while the list has the focus.
    * Up / Down / Home / End move between rows; Enter puts the focus into the row's control. A change applies at once.
    *
-   * A setting that differs from its default has the modified bar on its left (2 px, settings.modifiedItemIndicator;
-   * VS Code marks what the file sets, but Stroma's file always holds every setting, so "modified" is "not the
-   * default"). Left of each row a gear ("More Actions...", Shift+F9) shows on the hovered or focused row; it and a
-   * right-click on the row open the row's menu: Reset Setting; Copy Setting ID, Copy Setting as TOML (VS Code's
-   * "... as JSON"; its "as URL" and "Apply Setting to all Profiles" have nothing to do here).
+   * A setting Settings.toml sets (even to its default, by hand) has the modified bar on its left (2 px,
+   * settings.modifiedItemIndicator; VS Code's "modified" is "set in the file"). Left of each row a gear ("More
+   * Actions...", Shift+F9) shows on the hovered or focused row; it and a right-click on the row open the row's menu:
+   * Reset Setting (takes its line out of the file); Copy Setting ID, Copy Setting as TOML (VS Code's "... as JSON";
+   * its "as URL" and "Apply Setting to all Profiles" have nothing to do here). Escape on a menu closes the modal too,
+   * as VS Code 1.150's does (checked live).
    *
    * Search (settingsEditor2.ts, preferencesSearch.ts): it has the focus when the page opens. Every word typed must
-   * appear in the setting's id, category, title, description or values; `@modified` keeps the settings that aren't
-   * their default and `@id:a,b` the ones with those ids. The count ("1 Setting Found", "No Settings Found") shows
-   * left of Clear (codicon clear-all, enabled with text) and Filter (a menu: Modified, Setting ID...). With nothing
-   * found, the page says so, with "Clear Filters" when a filter is part of it. Escape clears the search (with nothing
-   * typed it closes the modal: VS Code 1.150's modal closes even with text, its editor clears); Down goes to the
-   * rows, Up from the first row back to it; Ctrl+F puts the focus in it.
+   * appear in the setting's id, category, title, description or values; `@modified` keeps the settings the file sets
+   * and `@id:a,b` the ones with those ids. The count ("1 Setting Found", "No Settings Found") shows left of
+   * Clear (codicon clear-all, enabled with text) and Filter (a menu: Modified, Setting ID...). With nothing found, the
+   * page says so, with "Clear Filters" when a filter is part of it. Escape closes the modal even with text typed, as
+   * VS Code 1.150's modal does (checked live); Down goes to the rows, Up from the first row back to it; Ctrl+F puts
+   * the focus in it.
    *
    * Dismissed Notices: VS Code's list widget (settingsWidgets.ts, media/settingsWidgets.css) without its Add button:
    * a 24 px row per dismissed notice, by its title (an id Stroma doesn't know, typed into the file, shows as it is);
@@ -43,12 +44,15 @@
   let {
     list,
     values,
+    set,
     defaults,
     onchange,
   }: {
     /** Every setting, in the page's order (the core's list). */
     list: SettingInfo[];
     values: SettingValues;
+    /** The settings Settings.toml sets: the modified ones (VS Code's "modified" is "set in the file"). */
+    set: (keyof SettingValues)[];
     defaults: SettingValues;
     /** A setting changed in the page: the value as Settings.toml has it. */
     onchange: (key: keyof SettingValues, value: unknown) => void;
@@ -140,10 +144,7 @@
   }
 
   function searchKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && query) {
-      e.preventDefault(); // (used: the modal closes on the next Escape, once the box is empty)
-      query = '';
-    } else if (e.key === 'ArrowDown' && rows.length) {
+    if (e.key === 'ArrowDown' && rows.length) {
       e.preventDefault();
       focusedKey = rows[0].key;
       tree?.focus();
@@ -163,7 +164,7 @@
   }
 
   /** Not the default (compared as values: a list with the same ids is the same). */
-  const isModified = (key: keyof SettingValues) => JSON.stringify(values[key]) !== JSON.stringify(defaults[key]);
+  const isModified = (key: keyof SettingValues) => set.includes(key);
 
   /** `key = value` as Settings.toml writes it (strings and lists of strings are all Stroma's settings take). */
   function asToml(key: keyof SettingValues): string {
@@ -389,6 +390,7 @@
     x={filterMenu.x}
     y={filterMenu.y}
     alignRight
+    passEscape
     onclose={() => (filterMenu = null)}
   />
 {/if}
@@ -399,6 +401,7 @@
     x={menu.x}
     y={menu.y}
     atPointer={menu.atPointer}
+    passEscape
     onclose={() => {
       menu = null;
       tree?.focus();
