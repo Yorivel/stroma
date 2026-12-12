@@ -26,6 +26,7 @@
     selectFirst = false,
     atPointer = false,
     alignRight = false,
+    alignBottom = false,
     keep,
     menubar = false,
     passEscape = false,
@@ -47,6 +48,8 @@
     /** `x` is its right edge, not its left (a drop-down under a button at the right end: the Settings editor's
      *  filter, measured live). */
     alignRight?: boolean;
+    /** `y` is its bottom edge, not its top (the activity bar's Manage menu, beside the gear: measured live). */
+    alignBottom?: boolean;
     /** A press inside this element doesn't close it (the menu bar handles its own titles). */
     keep?: HTMLElement;
     /** A menu bar's drop-down: no shadow (VS Code builds those outside a context view, menubar.ts:1021; only context
@@ -74,7 +77,8 @@
     const pad = atPointer ? 2 : 0; // (the pointer's anchor box)
     if (alignRight) left = x - w;
     else left = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
-    top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
+    if (alignBottom) top = y - h;
+    else top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
     left = Math.max(0, left);
     top = Math.max(0, top);
     if (selectFirst) menu?.querySelector<HTMLElement>(ITEMS)?.focus();

@@ -5,19 +5,33 @@
    * at the top of the open view's item (and a fainter one on hover), the badge at its lower right. Clicking the open
    * view hides or shows the side bar; a second click within 300 ms is ignored (paneCompositeBar.ts). Up / Down /
    * Home / End move between items, Enter / Space open; the item last focused is the bar's one Tab stop (actionbar.ts).
+   * The gear at the bottom is VS Code's Manage: its menu opens beside it, its bottom on the gear's (measured live).
    */
+  import Menu from './Menu.svelte';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
+  import type { MenuEntry } from '$lib/types';
 
   /** The views (only Mods has a side bar yet; the others come with their milestones). */
   type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
 
   let {
     sidebarVisible = $bindable(true),
+    manage,
   }: {
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
+    /** The Manage menu's entries (VS Code's: Command Palette, Settings, Keyboard Shortcuts, Themes...). */
+    manage: MenuEntry[];
   } = $props();
+
+  let gear = $state<HTMLButtonElement>();
+  let manageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  function openManage(e: MouseEvent) {
+    if (manageMenu) return void (manageMenu = null);
+    const r = gear?.getBoundingClientRect();
+    if (r) manageMenu = { x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+  }
 
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
   const DOUBLE_CLICK_MS = 300;
@@ -85,12 +99,35 @@
     {/each}
   </div>
   <div class="items global">
-    <button aria-label="Settings" tabindex="-1" use:hover={{ text: 'Settings', placement: 'right' }}>
+    <button
+      bind:this={gear}
+      aria-label="Manage"
+      aria-haspopup="menu"
+      aria-expanded={!!manageMenu}
+      tabindex="-1"
+      use:hover={{ text: 'Manage', placement: 'right' }}
+      onclick={openManage}
+    >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>
     </button>
   </div>
 </nav>
+
+{#if manageMenu}
+  <Menu
+    entries={manage}
+    x={manageMenu.x}
+    y={manageMenu.y}
+    alignBottom
+    selectFirst={manageMenu.keyboard}
+    keep={gear}
+    onclose={() => {
+      manageMenu = null;
+      gear?.focus();
+    }}
+  />
+{/if}
 
 <style>
   /* The card (floatingPanels.css:224-245, 296): 44 px border-box, 1 px border all round, rounded on the left (all

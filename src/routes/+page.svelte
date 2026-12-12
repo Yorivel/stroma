@@ -13,6 +13,7 @@
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
+  import KeyboardShortcutsEditor from '$lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
@@ -27,9 +28,10 @@
   import TitleBar from '$lib/components/TitleBar.svelte';
   import Watermark from '$lib/components/Watermark.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
-  import { menuEntry, paletteItems, runShortcut, type Command } from '$lib/commands';
+  import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
+  import { resolve, type KeybindingEdit, type UserKeybinding } from '$lib/keybindings';
   import { log } from '$lib/log';
   import { OutputState } from '$lib/output.svelte';
   import { confirm, unlisten } from '$lib/tauri';
@@ -327,7 +329,7 @@
   function openPalette() {
     quick = {
       placeholder: 'Type the name of a command to run.',
-      items: paletteItems(commands),
+      items: paletteItems(commands, bindings),
       onpick: (item) => command(item.id).run(),
     };
   }
@@ -486,8 +488,57 @@
     if (id) activeTab = id;
   }
 
-  // --- The Settings editor (#21): VS Code 1.147's modal
-  let settingsOpen = $state(false);
+  // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
+  let modal = $state<'settings' | 'keybindings' | null>(null);
+
+  // --- Keyboard shortcuts (#22): the command table's keys with Keybindings.toml's entries over them
+  let userKeybindings = $state.raw<UserKeybinding[]>([]);
+  let keybindingsProblems = $state.raw<string[]>([]);
+  let keybindingsEditor = $state<KeyboardShortcutsEditor>();
+  /** Problems already told (each once, as Settings.toml's). */
+  const toldProblems = new Set<string>();
+
+  function takeKeybindings(view: { entries: UserKeybinding[]; problems: string[] }) {
+    userKeybindings = view.entries;
+    keybindingsProblems = view.problems;
+  }
+  // What doesn't fit in Keybindings.toml (the core's and the commands' and keys' it names): told once each, with the
+  // button that opens the file.
+  $effect(() => {
+    for (const problem of [...keybindingsProblems, ...resolved.problems]) {
+      if (toldProblems.has(problem)) continue;
+      toldProblems.add(problem);
+      notify('warning', problem, '', {
+        label: 'Open Keyboard Shortcuts (TOML)',
+        run: () => call('open_keybindings_file'),
+      });
+    }
+  });
+  onMount(() => {
+    call<{ entries: UserKeybinding[]; problems: string[] }>('keybindings').then((v) => v && takeKeybindings(v));
+  });
+  $effect(() =>
+    unlisten(
+      listen<{ entries: UserKeybinding[]; problems: string[] }>('keybindings-changed', (e) =>
+        takeKeybindings(e.payload),
+      ),
+    ),
+  );
+
+  /** A change from the Keyboard Shortcuts page, written to Keybindings.toml. */
+  async function editKeybindings(change: KeybindingEdit) {
+    const view = await call<{ entries: UserKeybinding[]; problems: string[] }>('edit_keybindings', { ...change });
+    if (view) takeKeybindings(view);
+  }
+
+  /** The status bar's message (a chord waiting for its second key), as VS Code's status messages. */
+  let statusMessage = $state('');
+  let statusTimer = 0;
+  const dispatcher = new ShortcutDispatcher((message, ms) => {
+    statusMessage = message;
+    clearTimeout(statusTimer);
+    if (ms) statusTimer = window.setTimeout(() => (statusMessage = ''), ms);
+  });
 
   // --- Commands
   const commands: Command[] = [
@@ -553,14 +604,42 @@
       keys: ['Ctrl+,'],
       inTextFields: true,
       inModal: true,
-      run: () => (settingsOpen = true),
+      run: () => (modal = 'settings'),
+    },
+    {
+      id: 'keyboard-shortcuts',
+      label: 'Preferences: Open Keyboard Shortcuts', // (VS Code's workbench.action.openGlobalKeybindings)
+      keys: ['Ctrl+K Ctrl+S'],
+      inTextFields: true,
+      inModal: true,
+      run: () => (modal = 'keybindings'),
+    },
+    {
+      id: 'keybindings-file',
+      label: 'Preferences: Open Keyboard Shortcuts (TOML)', // (VS Code's "... (JSON)")
+      run: () => call('open_keybindings_file'),
+    },
+    {
+      // (the Keyboard Shortcuts page's, while its table has the focus: keybindings.editor.addKeybinding)
+      id: 'keybindings-add',
+      label: 'Add Keybinding...',
+      keys: ['Ctrl+K Ctrl+A'],
+      inModal: true,
+      enabled: () => modal === 'keybindings' && !!keybindingsEditor?.canAdd(),
+      run: () => keybindingsEditor?.addToSelected(),
     },
     {
       id: 'settings-file',
       label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)"; Settings.toml in its own app)
       run: () => call('open_settings_file'),
     },
-    { id: 'color-theme', label: 'Preferences: Color Theme', run: pickColorTheme },
+    {
+      id: 'color-theme',
+      label: 'Preferences: Color Theme', // (VS Code's workbench.action.selectTheme)
+      keys: ['Ctrl+K Ctrl+T'],
+      inTextFields: true,
+      run: pickColorTheme,
+    },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -594,6 +673,11 @@
   ];
   const commandById = new Map(commands.map((c) => [c.id, c]));
 
+  /** The shortcuts in force: the table's keys with Keybindings.toml's entries over them (#22). */
+  const resolved = $derived(resolve(new Map(commands.map((c) => [c.id, c.keys ?? []])), userKeybindings));
+  const bindings = $derived(resolved.bindings);
+  const keyOf = (id: string) => shownKey(bindings, id);
+
   function command(id: string): Command {
     const found = commandById.get(id);
     if (!found) throw new Error(`no command "${id}"`);
@@ -603,7 +687,7 @@
   /** A menu bar menu from command ids ('-' is a separator line). */
   const menu = (label: string, ids: string[]): MenuBarMenu => ({
     label,
-    entries: ids.map((id) => (id === '-' ? 'separator' : menuEntry(command(id)))),
+    entries: ids.map((id) => (id === '-' ? 'separator' : menuEntry(command(id), bindings))),
   });
   const menus = $derived([
     menu('File', ['add-game', '-', 'exit']),
@@ -621,17 +705,20 @@
   );
 </script>
 
-<svelte:window onkeydown={(e) => runShortcut(e, commands, settingsOpen)} bind:innerWidth={windowWidth} />
+<svelte:window
+  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null)}
+  bind:innerWidth={windowWidth}
+/>
 
 <Notifications bind:notices />
 <QuickInput bind:request={quick} bind:place={palettePlace} />
-{#if settingsOpen}
+{#if modal === 'settings'}
   <Modal
     title="Settings"
     icon="settings"
     actions={[{ icon: 'go-to-file', label: 'Open Settings (TOML)', run: () => call('open_settings_file') }]}
     bind:place={modalPlace}
-    onclose={() => (settingsOpen = false)}
+    onclose={() => (modal = null)}
   >
     <SettingsEditor
       list={settingList}
@@ -639,6 +726,25 @@
       set={settingsSet}
       defaults={settingDefaults}
       onchange={(key, value) => changeSetting(key, value as never)}
+    />
+  </Modal>
+{:else if modal === 'keybindings'}
+  <Modal
+    title="Keyboard Shortcuts"
+    icon="keyboard"
+    actions={[
+      { icon: 'go-to-file', label: 'Open Keyboard Shortcuts (TOML)', run: () => call('open_keybindings_file') },
+    ]}
+    bind:place={modalPlace}
+    onclose={() => (modal = null)}
+  >
+    <KeyboardShortcutsEditor
+      bind:this={keybindingsEditor}
+      labels={new Map(commands.map((c) => [c.id, c.label]))}
+      {bindings}
+      user={userKeybindings}
+      addKey={keyOf('keybindings-add')}
+      onedit={editKeybindings}
     />
   </Modal>
 {/if}
@@ -655,9 +761,19 @@
     {menus}
     {update}
     {onupdate}
+    sidebarKey={keyOf('toggle-sidebar')}
   />
   <div class="body">
-    <ActivityBar bind:sidebarVisible />
+    <ActivityBar
+      bind:sidebarVisible
+      manage={[
+        menuEntry(command('command-palette'), bindings),
+        'separator',
+        menuEntry(command('settings'), bindings, 'Settings'),
+        menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
+        menuEntry(command('color-theme'), bindings, 'Color Theme'),
+      ]}
+    />
     {#if sidebarVisible}
       <SideBar
         profiles={current?.profiles ?? []}
@@ -723,7 +839,10 @@
           />
         {:else if !loading && !tabs.length}
           <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
-          <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} />
+          <Watermark
+            commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)}
+            {keyOf}
+          />
         {/if}
       </main>
       {#if panelVisible}
@@ -749,6 +868,7 @@
             maximized={panelMaximized}
             onmaximize={() => (panelMaximized = !panelMaximized)}
             onclose={() => setPanel(false)}
+            closeKey={keyOf('toggle-panel')}
           >
             {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
             <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
@@ -757,7 +877,13 @@
       {/if}
     </div>
   </div>
-  <StatusBar profile={current?.game.profile ?? '—'} game={gameLabel} {enabled} total={mods.length} />
+  <StatusBar
+    profile={current?.game.profile ?? '—'}
+    game={gameLabel}
+    {enabled}
+    total={mods.length}
+    message={statusMessage}
+  />
 </div>
 
 <style>

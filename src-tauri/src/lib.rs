@@ -66,6 +66,9 @@ pub fn run() {
             commands::settings,
             commands::set_setting,
             commands::open_settings_file,
+            commands::keybindings,
+            commands::edit_keybindings,
+            commands::open_keybindings_file,
             commands::log_lines,
             commands::open_log_file,
             commands::open_logs_folder,
@@ -99,17 +102,22 @@ pub fn run() {
                 },
                 Err(e) => log::error!("no workspace: {e}"),
             }
-            let settings_file = workspace.as_ref().ok().map(Workspace::settings_file);
+            let files = workspace.as_ref().ok().map(|ws| {
+                [
+                    (ws.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
+                    (ws.keybindings_file(), commands::keybindings_file_changed),
+                ]
+            });
             app.manage(commands::AppState::new(workspace));
-            if let Some(path) = settings_file {
+            let mut watches = Vec::new();
+            for (path, changed) in files.into_iter().flatten() {
                 let handle = app.handle().clone();
-                match workspace::settings::watch(&path, move || commands::settings_file_changed(&handle)) {
-                    Ok(watch) => {
-                        app.manage(std::sync::Mutex::new(watch));
-                    }
-                    Err(e) => log::warn!("Settings.toml edited outside Stroma won't be noticed: {e}"),
+                match workspace::settings::watch(&path, move || changed(&handle)) {
+                    Ok(watch) => watches.push(watch),
+                    Err(e) => log::warn!("{} edited outside Stroma won't be noticed: {e}", error::shown(&path)),
                 }
             }
+            app.manage(std::sync::Mutex::new(watches));
             match nexus::Nexus::new() {
                 Ok(nexus) => {
                     app.manage(nexus);

@@ -1,16 +1,17 @@
 <script lang="ts">
   /*
    * A shortcut as VS Code's key caps (base/browser/ui/keybindingLabel: keybindingLabel.css; the keybindingLabel.*
-   * colours): "Ctrl+Shift+P" becomes three caps joined by "+". Used by the command palette and the empty editor's
-   * shortcuts; where they sit and how a row's hover changes them is up to the place that shows them.
+   * colours): "Ctrl+Shift+P" becomes three caps joined by "+", a chord's two presses ("Ctrl+K Ctrl+S") 6 px apart.
+   * Used by the command palette, the empty editor's shortcuts and the Keyboard Shortcuts page (`highlight`: a search
+   * matched it, keybindingsEditor.css); where they sit and how a row's hover changes them is up to the place.
    */
-  let { keys }: { keys: string } = $props();
+  let { keys, highlight = false }: { keys: string; highlight?: boolean } = $props();
 </script>
 
 <span class="monaco-keybinding">
-  {#each keys.split('+') as key, k}{#if k}<span class="monaco-keybinding-key-separator">+</span>{/if}<span
-      class="monaco-keybinding-key">{key}</span
-    >{/each}
+  {#each keys.split(' ') as press, p}{#if p}<span class="monaco-keybinding-key-chord-separator"
+      ></span>{/if}{#each press.split('+') as key, k}{#if k}<span class="monaco-keybinding-key-separator">+</span
+        >{/if}<span class="monaco-keybinding-key" class:highlight>{key}</span>{/each}{/each}
 </span>
 
 <style>
@@ -34,6 +35,13 @@
     background: var(--keybinding-bg);
     box-shadow: inset 0 -1px 0 var(--widget-shadow);
     color: var(--keybinding-fg);
+  }
+  .monaco-keybinding-key-chord-separator {
+    width: 6px;
+  }
+  .monaco-keybinding-key.highlight {
+    font-weight: bold;
+    color: var(--list-highlight);
   }
   .monaco-keybinding-key:first-child {
     margin-left: 0;

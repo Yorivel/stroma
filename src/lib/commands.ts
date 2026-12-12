@@ -1,21 +1,24 @@
 /**
- * Stroma's commands, as VS Code has them: each action is defined once (its label, shortcut, whether it can run and
- * how) and the menus, the command palette and the keyboard all take it from there (workbench/.../actions, the
- * keybinding service). The table itself lives with the app's state (routes/+page.svelte); this module has the shape
- * and the helpers.
+ * Stroma's commands, as VS Code has them: each action is defined once (its label, default shortcuts, whether it can
+ * run and how) and the menus, the command palette and the keyboard all take it from there (workbench/.../actions, the
+ * keybinding service). The table itself lives with the app's state (routes/+page.svelte); this module has the shape,
+ * the helpers, and the dispatcher that runs the shortcuts in force (lib/keybindings.ts: the table's keys with
+ * Keybindings.toml over them), two-press chords included (abstractKeybindingService.ts).
  */
 import { fromTextField } from './dom';
+import { keyLabel, pressOf, type Binding } from './keybindings';
 import type { MenuEntry, PickItem } from './types';
 
 /** One command. */
 export interface Command {
-  /** Stable id (also the palette item's id). */
+  /** Stable id (also the palette item's id, and Keybindings.toml's name for it). */
   id: string;
   /** Its name in the command palette. */
   label: string;
   /** Its name in menus, when it differs (VS Code's menus say "Primary Side Bar" for the palette's toggle). */
   menuLabel?: string;
-  /** The shortcuts that run it, as VS Code writes them ("Ctrl+B", "F12"); the first is the one shown. */
+  /** Its default shortcuts, as VS Code writes them ("Ctrl+B", "F12", "Ctrl+K Ctrl+S"); the first is the one shown.
+   *  Keybindings.toml can change them. */
   keys?: string[];
   /** A shortcut that is shown but handled by Windows itself (Alt+F4 closes the window without Stroma's help). */
   systemKey?: string;
@@ -33,42 +36,24 @@ export interface Command {
   run: () => void;
 }
 
-/** Whether a key press is the shortcut `key` ("Ctrl+Shift+I", "F12"): the same key with exactly those modifiers. */
-export function matchesKey(e: KeyboardEvent, key: string): boolean {
-  const parts = key.split('+');
-  const name = parts.pop()?.toLowerCase();
-  const mods = new Set(parts.map((p) => p.toLowerCase()));
-  return (
-    e.key.toLowerCase() === name &&
-    e.ctrlKey === mods.has('ctrl') &&
-    e.shiftKey === mods.has('shift') &&
-    e.altKey === mods.has('alt') &&
-    e.metaKey === mods.has('meta')
-  );
-}
-
 const isEnabled = (c: Command) => c.enabled?.() ?? true;
 
-/** Runs the command whose shortcut `e` is (if it can run now); answers whether one ran. The key is used up then.
- *  While a modal is open (`inModal`), only the commands marked for it. */
-export function runShortcut(e: KeyboardEvent, commands: Command[], inModal = false): boolean {
-  if (e.defaultPrevented) return false;
-  const typing = fromTextField(e);
-  const command = commands.find(
-    (c) =>
-      (c.inTextFields || !typing) && (c.inModal || !inModal) && c.keys?.some((k) => matchesKey(e, k)) && isEnabled(c),
-  );
-  if (!command) return false;
-  e.preventDefault();
-  command.run();
-  return true;
+/**
+ * The shortcut shown for a command (keybindingResolver.ts lookupPrimaryKeybinding: the last one in force): its
+ * newest User shortcut, else its first System one. Undefined when it has none.
+ */
+export function shownKey(bindings: Binding[], id: string): string | undefined {
+  const own = bindings.filter((b) => b.command === id);
+  const key = own.findLast((b) => b.source === 'User')?.key ?? own[0]?.key;
+  return key === undefined ? undefined : keyLabel(key);
 }
 
-/** A command as a menu entry. */
-export function menuEntry(c: Command): MenuEntry {
+/** A command as a menu entry, with the shortcut in force (`label`: a menu's own name for it, as the Manage menu's
+ *  "Settings"). */
+export function menuEntry(c: Command, bindings: Binding[], label = c.menuLabel ?? c.label): MenuEntry {
   return {
-    label: c.menuLabel ?? c.label,
-    keybinding: c.keys?.[0] ?? c.systemKey,
+    label,
+    keybinding: shownKey(bindings, c.id) ?? c.systemKey,
     disabled: !isEnabled(c),
     checked: c.checked?.(),
     run: c.run,
@@ -76,6 +61,68 @@ export function menuEntry(c: Command): MenuEntry {
 }
 
 /** The commands that can run now, as command palette items (with their shortcut as keycaps). */
-export function paletteItems(commands: Command[]): PickItem[] {
-  return commands.filter(isEnabled).map((c) => ({ id: c.id, label: c.label, keybinding: c.keys?.[0] }));
+export function paletteItems(commands: Command[], bindings: Binding[]): PickItem[] {
+  return commands.filter(isEnabled).map((c) => ({ id: c.id, label: c.label, keybinding: shownKey(bindings, c.id) }));
+}
+
+/** How long a chord waits for its second press (abstractKeybindingService.ts: 5 s since the last key). */
+const CHORD_WAIT_MS = 5000;
+/** How long "is not a command" stays in the status bar (10 s, as VS Code's). */
+const MISS_SHOWN_MS = 10_000;
+
+/**
+ * Runs the shortcuts in force from key presses (abstractKeybindingService.ts _dispatch). A press runs the last
+ * command in force on it that can run here (typing in a text field, a modal open: the command says whether it
+ * works there); a press that starts a chord waits for the second, saying so in the status bar, and a second press
+ * that makes no shortcut says that instead. A key used is used up (`preventDefault`), and a key something else
+ * already used is left alone.
+ */
+export class ShortcutDispatcher {
+  private first: string | null = null;
+  private timer = 0;
+
+  /** `status`: shows a status bar message ('' clears it), for `ms` when given. */
+  constructor(private status: (message: string, ms?: number) => void) {}
+
+  /** Handles a key press; answers whether it was a shortcut (or a chord's first or second press). */
+  dispatch(e: KeyboardEvent, commands: Command[], bindings: Binding[], inModal = false): boolean {
+    if (e.defaultPrevented) return false;
+    const press = pressOf(e);
+    if (!press) return false; // (a modifier alone: a chord keeps waiting)
+    const typing = fromTextField(e);
+    const byId = new Map(commands.map((c) => [c.id, c]));
+    const runnable = (b: Binding) => {
+      const c = byId.get(b.command);
+      return c && (c.inTextFields || !typing) && (c.inModal || !inModal) && isEnabled(c) ? c : undefined;
+    };
+    if (this.first) {
+      const key = `${this.first} ${press}`;
+      const first = this.first;
+      this.leave();
+      e.preventDefault();
+      const found = bindings.findLast((b) => b.key === key && runnable(b));
+      if (found) runnable(found)?.run();
+      else this.status(`The key combination (${keyLabel(first)}, ${keyLabel(press)}) is not a command.`, MISS_SHOWN_MS);
+      return true;
+    }
+    if (bindings.some((b) => b.key.startsWith(`${press} `) && runnable(b))) {
+      e.preventDefault();
+      this.first = press;
+      this.status(`(${keyLabel(press)}) was pressed. Waiting for second key of chord...`);
+      this.timer = window.setTimeout(() => this.leave(), CHORD_WAIT_MS);
+      return true;
+    }
+    const found = bindings.findLast((b) => b.key === press && runnable(b));
+    if (!found) return false;
+    e.preventDefault();
+    runnable(found)?.run();
+    return true;
+  }
+
+  /** Ends a chord waiting for its second press. */
+  private leave() {
+    clearTimeout(this.timer);
+    if (this.first) this.status('');
+    this.first = null;
+  }
 }

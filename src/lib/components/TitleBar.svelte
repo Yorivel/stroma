@@ -30,8 +30,11 @@
     onsearch,
     update,
     onupdate,
+    sidebarKey,
   }: {
     sidebarVisible?: boolean;
+    /** Toggle Primary Side Bar's shortcut in force, for its button's hover. */
+    sidebarKey?: string;
     canGoBack: boolean;
     canGoForward: boolean;
     /** What the command center shows: VS Code shows the workspace's name, Stroma the game's. */
@@ -156,7 +159,7 @@
       <button
         class="icon-button action"
         aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}
-        use:hover={{ text: 'Toggle Primary Side Bar (Ctrl+B)' }}
+        use:hover={{ text: `Toggle Primary Side Bar${sidebarKey ? ` (${sidebarKey})` : ''}` }}
         onclick={() => (sidebarVisible = !sidebarVisible)}
       >
         <span class="codicon {sidebarVisible ? 'codicon-layout-sidebar-left' : 'codicon-layout-sidebar-left-off'}"

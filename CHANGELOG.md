@@ -7,6 +7,19 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Keyboard Shortcuts, as VS Code's (#22): "Preferences: Open Keyboard Shortcuts" (Ctrl+K Ctrl+S, or the Manage
+  gear) opens the page in the modal: every command with its keys, source (Default / User) and title, VS Code's
+  search (words, a quoted key, `@command:`, `@source:user`), Record Keys (Alt+K) and Sort by Precedence (Alt+P).
+  Double-click, Enter or the pencil opens VS Code's key box to change a command's keys (chords too); the context menu
+  has Copy, Copy Command ID, Copy Command Title, Change / Add / Remove / Reset Keybinding and Show Same Keybindings;
+  "Preferences: Add Keybinding" is Ctrl+K Ctrl+A. Changes go to System\Keybindings.toml (commented, VS Code's rules:
+  `-command` removes a default); a hand edit applies at once, and a line that can't be read is named in a
+  notification. "Preferences: Open Keyboard Shortcuts (TOML)" opens the file.
+- Chords as VS Code's: after the first key the status bar says "(Ctrl+K) was pressed. Waiting for second key of
+  chord...", and a second key no command has "The key combination (Ctrl+K, X) is not a command.". Every menu, hover
+  and the palette shows the keys in force. Color Theme is Ctrl+K Ctrl+T, as in VS Code.
+- The activity bar's gear is VS Code's Manage menu: Command Palette, Settings, Keyboard Shortcuts, Color Theme.
+
 - The panel under the editor with the Output view, as VS Code's (#24): this run's log as VS Code's output editor
   shows it (Consolas, wrapped lines, the log colours for dates, levels, strings and numbers), new lines scrolling into
   view. View > Panel (Ctrl+J) shows and hides it, View > Output (Ctrl+Shift+U) too, with the focus in the log. Its

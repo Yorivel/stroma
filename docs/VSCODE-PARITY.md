@@ -475,6 +475,29 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Commands: "View: Toggle Panel Visibility" (Ctrl+J; View > Panel) and "View: Toggle Output" (Ctrl+Shift+U; View >
   Output), both putting the focus in the log when they show it.
 
+## Keyboard Shortcuts (#22)
+
+- The page (`contrib/preferences/browser/keybindingsEditor.ts`, `keybindingsEditor.css`; Stroma's
+  `KeyboardShortcutsEditor.svelte`, checked by `keybindings_bg.py`, 1.150, 2026-12-12): in the modal as VS Code
+  1.147+ opens it; padding 11px 27px; search 30px, 14px, `4px 90px 4px 10px`, with Record Keys (Alt+K, the
+  "Recording Keys" badge in `badge.*`), Sort by Precedence (Alt+P) and Clear 26px apart; header 30px in
+  `keybindingTable.headerBackground`, 1px under it; rows 24px, odd rows in `keybindingTable.rowsBackground`; columns
+  40px / 30fr / 20fr / 15fr (actions, Command, Keybinding, Source); the pencil on hover and selection. Search, sort
+  and the keys (Enter, Delete, Ctrl+C, Shift+F10, arrows, Page Up / Down) as VS Code's. Every position measured equal.
+  Left out: the When column and Change When Expression (Stroma has no contexts), Show Conflicts' extension sources,
+  the column sashes.
+- The key box (`defineKeybindingWidget.ts`; `DefineKeybinding.svelte`): 400 wide, at least 110 high, padding 10,
+  `editorWidget.background`, the resize border colour, shadow; "Press desired key combination and then press ENTER.",
+  the input showing `ctrl+k ctrl+s`, the keys under it ("chord to"), "N existing commands have this keybinding" (a
+  click filters to them). Enter accepts, Escape or a click away cancels, a third key starts again.
+- The file: VS Code's keybindings.json rules in TOML (`System\Keybindings.toml`, `[[keybinding]]` with `key` and
+  `command`; `-command` removes a default; the last binding wins). Written with the user's comments kept; watched.
+- Chords (`keybindingService` / `abstractKeybindingService.ts`): the status bar messages and their timings (the
+  waiting one until the next key, the "is not a command" one 10 s), Escape cancelling.
+- Manage menu (`activitybarPart.ts` global activity): the gear opens it beside itself, bottom on the gear's bottom
+  (measured equal), with Command Palette | Settings, Keyboard Shortcuts, Color Theme (VS Code's extensions, profiles,
+  snippets, tasks and updates have no counterpart yet).
+
 ## Scrollbars
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
@@ -523,3 +546,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Welcome page
 - [x] Scrollbars
 - [x] Panel and Output view
+- [x] Keyboard Shortcuts

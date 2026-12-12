@@ -17,6 +17,7 @@ use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Entry, LoadOrder, SyncReport};
 use crate::nexus::{AccountView, Nexus};
+use crate::workspace::keybindings::{self, Keybinding};
 use crate::workspace::placement::{self, Notice};
 use crate::workspace::settings::{self, Settings};
 use crate::workspace::ui_state::UiState;
@@ -32,6 +33,8 @@ pub struct AppState {
     settings_problems: Vec<String>,
     /// What didn't fit the last time it was read again (a reading with the same problems doesn't repeat them).
     reload_problems: Mutex<Vec<String>>,
+    /// Keybindings.toml's entries (the user's shortcuts over the command table's), and what didn't fit in it.
+    keybindings: Mutex<KeybindingsView>,
     /// The installed Steam games, read on first use and again when the "Add a Game" list opens.
     steam: Mutex<Option<Arc<[SteamApp]>>>,
 }
@@ -43,7 +46,12 @@ impl AppState {
         for problem in &settings_problems {
             log::warn!("{problem}");
         }
+        let (entries, problems) = workspace.as_ref().map_or_default(|ws| keybindings::load(&ws.keybindings_file()));
+        for problem in &problems {
+            log::warn!("{problem}");
+        }
         Self {
+            keybindings: Mutex::new(KeybindingsView { entries, problems }),
             workspace: workspace.map_err(|e| e.to_string()),
             settings: Mutex::new(settings),
             settings_problems,
@@ -263,6 +271,77 @@ pub fn settings_file_changed(app: &tauri::AppHandle) {
             }
         }
         *last = problems;
+    }
+}
+
+// --- Keyboard shortcuts (Keybindings.toml)
+
+/// What [`keybindings`] and [`edit_keybindings`] answer, and `keybindings-changed` carries: the file's entries, and a
+/// line for each that didn't fit (the interface shows each once).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct KeybindingsView {
+    entries: Vec<Keybinding>,
+    problems: Vec<String>,
+}
+
+/// The user's shortcuts from Keybindings.toml.
+#[tauri::command]
+pub fn keybindings(state: State) -> KeybindingsView {
+    lock(&state.keybindings).clone()
+}
+
+/// The Keyboard Shortcuts page's changes: `remove` taken out of Keybindings.toml, `add` added (the page works out
+/// which, as VS Code's keybinding editing does). Answers with the file's entries as they are now.
+#[tauri::command]
+pub fn edit_keybindings(state: State, remove: Vec<Keybinding>, add: Vec<Keybinding>) -> Answer<KeybindingsView> {
+    answer(edit_keybindings_file(&state, &remove, &add))
+}
+
+fn edit_keybindings_file(state: &AppState, remove: &[Keybinding], add: &[Keybinding]) -> Result<KeybindingsView> {
+    let path = state.workspace()?.keybindings_file();
+    let mut view = lock(&state.keybindings);
+    keybindings::edit(&path, remove, add)?;
+    let (entries, problems) = keybindings::load(&path);
+    log::info!("keyboard shortcuts changed: {} removed, {} added", remove.len(), add.len());
+    *view = KeybindingsView { entries, problems };
+    Ok(view.clone())
+}
+
+/// The Keyboard Shortcuts page's "Open Keyboard Shortcuts (TOML)": Keybindings.toml as `open_settings_file` opens
+/// Settings.toml; written first (its header and no entries) when it doesn't exist yet.
+#[tauri::command]
+pub async fn open_keybindings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    let path = match state.workspace() {
+        Ok(ws) => ws.keybindings_file(),
+        Err(e) => return answer(Err(e)),
+    };
+    if !path.exists() {
+        if let Err(e) = keybindings::edit(&path, &[], &[]) {
+            return answer(Err(e));
+        }
+    }
+    open_in_windows(window, path).await
+}
+
+/// Keybindings.toml changed on disk: read again; if that changed anything, the interface gets it
+/// (`keybindings-changed`).
+pub fn keybindings_file_changed(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let state = app.state::<AppState>();
+    let Ok(ws) = state.workspace() else { return };
+    let mut view = lock(&state.keybindings);
+    let (entries, problems) = keybindings::reload(&ws.keybindings_file(), &view.entries);
+    let read = KeybindingsView { entries, problems };
+    if read == *view {
+        return;
+    }
+    log::info!("Keybindings.toml changed: read again");
+    for problem in read.problems.iter().filter(|p| !view.problems.contains(p)) {
+        log::warn!("{problem}");
+    }
+    *view = read;
+    if let Err(e) = app.emit("keybindings-changed", &*view) {
+        log::warn!("keybindings-changed: {e}");
     }
 }
 

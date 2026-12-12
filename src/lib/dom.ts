@@ -2,6 +2,7 @@
  * Small DOM helpers the components share.
  */
 import { tick } from 'svelte';
+import { log } from './log';
 
 /** Scrolls the element in `container` that matches `selector` into view (as little as needed), after the DOM updates. */
 export async function reveal(container: ParentNode | null | undefined, selector: string): Promise<void> {
@@ -20,4 +21,13 @@ export function fromTextField(e: Event): boolean {
     target.closest('input, textarea, [contenteditable="true"]') !== null &&
     target.closest('[data-shortcuts]') === null
   );
+}
+
+/** Puts `text` on the clipboard (the menus' Copy entries); a failure is only logged, as VS Code's is. */
+export async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    log.warn(`copying failed: ${e}`);
+  }
 }

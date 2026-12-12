@@ -34,9 +34,9 @@
    */
   import Menu from '$lib/components/Menu.svelte';
   import Select from '$lib/components/Select.svelte';
+  import { copyText } from '$lib/dom';
   import { hover } from '$lib/hover';
   import { navigate } from '$lib/keys';
-  import { log } from '$lib/log';
   import { scrollbar } from '$lib/scrollbar';
   import type { MenuEntry, SettingInfo, SettingValues } from '$lib/types';
   import { onMount } from 'svelte';
@@ -173,14 +173,6 @@
     return `${key} = ${Array.isArray(value) ? `[${value.map(text).join(', ')}]` : text(value)}`;
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (e) {
-      log.warn(`copying a setting failed: ${e}`);
-    }
-  }
-
   /** The row's menu (the gear's, Shift+F9's or a right-click's): where it opens and for which setting. */
   let menu = $state<{ key: keyof SettingValues; x: number; y: number; atPointer: boolean } | null>(null);
 
@@ -188,8 +180,8 @@
     return [
       { label: 'Reset Setting', run: () => onchange(key, defaults[key]) },
       'separator',
-      { label: 'Copy Setting ID', run: () => copy(key) },
-      { label: 'Copy Setting as TOML', run: () => copy(asToml(key)) },
+      { label: 'Copy Setting ID', run: () => copyText(key) },
+      { label: 'Copy Setting as TOML', run: () => copyText(asToml(key)) },
     ];
   }
 

@@ -14,6 +14,7 @@
 //! - [`settings`] reads and writes `System\Settings.toml`.
 //! - [`ui_state`] reads and writes `System\State.toml` and `System\This PC\Window.toml` (how the app was left).
 
+pub mod keybindings;
 pub mod placement;
 pub mod settings;
 pub mod ui_state;
@@ -78,6 +79,11 @@ impl Workspace {
     /// `Stroma\System\Settings.toml`.
     pub fn settings_file(&self) -> PathBuf {
         self.system().join("Settings.toml")
+    }
+
+    /// `Stroma\System\Keybindings.toml`: the user's keyboard shortcuts.
+    pub fn keybindings_file(&self) -> PathBuf {
+        self.system().join("Keybindings.toml")
     }
 
     /// `Stroma\System\State.toml`: how the app was left (`ui_state::UiState`).

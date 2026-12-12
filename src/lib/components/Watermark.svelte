@@ -11,9 +11,16 @@
   import Keybinding from './Keybinding.svelte';
   import Logo from './Logo.svelte';
 
-  let { commands }: { commands: Command[] } = $props();
+  let {
+    commands,
+    keyOf,
+  }: {
+    commands: Command[];
+    /** A command's shortcut in force (lib/commands.ts shownKey). */
+    keyOf: (id: string) => string | undefined;
+  } = $props();
 
-  const shown = $derived(commands.filter((c) => c.keys?.length && (c.enabled?.() ?? true)));
+  const shown = $derived(commands.filter((c) => keyOf(c.id) && (c.enabled?.() ?? true)));
   let height = $state(1000);
 </script>
 
@@ -26,13 +33,13 @@
           {#each shown as c (c.id)}
             <button
               class="watermark-entry"
-              aria-label="{c.label} ({c.keys?.[0]})"
+              aria-label="{c.label} ({keyOf(c.id)})"
               use:hover={{ text: c.label, placement: 'top', plain: true }}
               onclick={c.run}
             >
               <span class="watermark-icon codicon codicon-{c.icon ?? 'blank'}" aria-hidden="true"></span>
               <span class="watermark-label">{c.label}</span>
-              <span class="watermark-keybinding"><Keybinding keys={c.keys?.[0] ?? ''} /></span>
+              <span class="watermark-keybinding"><Keybinding keys={keyOf(c.id) ?? ''} /></span>
             </button>
           {/each}
         </div>

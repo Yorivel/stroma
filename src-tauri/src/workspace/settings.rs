@@ -331,18 +331,20 @@ impl Settings {
     }
 }
 
-/// How long file events are gathered before Settings.toml is read again: editors save in several steps (VS Code's
+/// How long file events are gathered before a watched file is read again: editors save in several steps (VS Code's
 /// own settings reload waits 50 ms the same way, configuration.ts' reloadConfigurationScheduler).
 const GATHER: Duration = Duration::from_millis(50);
 
 /// What [`watch`] answers: the watch, which ends when it is dropped.
 pub type Watch = notify_debouncer_mini::Debouncer<notify_debouncer_mini::notify::RecommendedWatcher>;
 
-/// Watches Settings.toml at `path` (through its folder: Stroma's own saves replace the file) and calls `changed` after
-/// each change, Stroma's own included ([`Settings::reload`] then finds nothing new).
+/// Watches a file Stroma reads while it runs (Settings.toml, Keybindings.toml) at `path` (through its folder:
+/// Stroma's own saves replace the file) and calls `changed` after each change, Stroma's own included (reading it
+/// again then finds nothing new).
 pub fn watch(path: &Path, changed: impl Fn() + Send + 'static) -> notify_debouncer_mini::notify::Result<Watch> {
     use notify_debouncer_mini::notify::RecursiveMode;
     let name = path.file_name().map(std::ffi::OsStr::to_owned);
+    let shown = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     let mut debouncer =
         notify_debouncer_mini::new_debouncer(GATHER, move |events: notify_debouncer_mini::DebounceEventResult| {
             use notify_debouncer_mini::DebouncedEventBatch::{Events, Rescan};
@@ -351,7 +353,7 @@ pub fn watch(path: &Path, changed: impl Fn() + Send + 'static) -> notify_debounc
                 // (the watcher missed events: read it again in case)
                 Ok(Rescan) => changed(),
                 Ok(_) => {}
-                Err(e) => log::warn!("watching Settings.toml: {e}"),
+                Err(e) => log::warn!("watching {shown}: {e}"),
             }
         })?;
     if let Some(folder) = path.parent() {
@@ -382,7 +384,7 @@ fn edit_item(key: &str, value: &toml::Value, path: &Path) -> Result<toml_edit::I
 }
 
 /// " on line N" for a mistake at `span` in `text` (empty without one).
-fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
+pub(crate) fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
     span.map_or_else(String::new, |s| format!(" on line {}", text[..s.start.min(text.len())].lines().count().max(1)))
 }
 

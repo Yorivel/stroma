@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { matchesKey, menuEntry, paletteItems, runShortcut, type Command } from './commands';
+import { menuEntry, paletteItems, ShortcutDispatcher, type Command } from './commands';
+import { resolve } from './keybindings';
 
 /** A key press as the window would see it (no DOM needed: only the fields the helpers read). */
-const press = (key: string, mods: Partial<Record<'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey', boolean>> = {}) => {
+const press = (code: string, mods: Partial<Record<'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey', boolean>> = {}) => {
   let prevented = false;
   return {
-    key,
+    code,
     ctrlKey: false,
     shiftKey: false,
     altKey: false,
@@ -22,28 +23,57 @@ const press = (key: string, mods: Partial<Record<'ctrlKey' | 'shiftKey' | 'altKe
   } as unknown as KeyboardEvent;
 };
 
-describe('shortcuts', () => {
-  it('match the key with exactly its modifiers', () => {
-    expect(matchesKey(press('b', { ctrlKey: true }), 'Ctrl+B')).toBe(true);
-    expect(matchesKey(press('B', { ctrlKey: true, shiftKey: true }), 'Ctrl+B')).toBe(false);
-    expect(matchesKey(press('I', { ctrlKey: true, shiftKey: true }), 'Ctrl+Shift+I')).toBe(true);
-    expect(matchesKey(press('F12'), 'F12')).toBe(true);
-    expect(matchesKey(press('F1'), 'F12')).toBe(false);
-  });
+const bindingsOf = (commands: Command[], user: { key: string; command: string }[] = []) =>
+  resolve(new Map(commands.map((c) => [c.id, c.keys ?? []])), user).bindings;
 
-  it('run the enabled command they belong to, once', () => {
+describe('shortcuts', () => {
+  it('run the enabled command in force on the key, once', () => {
     const on = vi.fn();
     const off = vi.fn();
     const commands: Command[] = [
-      { id: 'off', label: 'Off', keys: ['Ctrl+B'], enabled: () => false, run: off },
       { id: 'on', label: 'On', keys: ['Ctrl+B'], run: on },
+      { id: 'off', label: 'Off', keys: ['Ctrl+B'], enabled: () => false, run: off },
     ];
-    const e = press('b', { ctrlKey: true });
-    expect(runShortcut(e, commands)).toBe(true);
+    const dispatcher = new ShortcutDispatcher(() => {});
+    const e = press('KeyB', { ctrlKey: true });
+    expect(dispatcher.dispatch(e, commands, bindingsOf(commands))).toBe(true);
     expect(e.defaultPrevented).toBe(true);
-    expect(runShortcut(e, commands)).toBe(false); // (a key already used isn't used again)
+    expect(dispatcher.dispatch(e, commands, bindingsOf(commands))).toBe(false); // (a key already used isn't used again)
     expect(on).toHaveBeenCalledTimes(1);
     expect(off).not.toHaveBeenCalled();
+    expect(dispatcher.dispatch(press('KeyB', { ctrlKey: true, shiftKey: true }), commands, bindingsOf(commands))).toBe(
+      false,
+    );
+  });
+
+  it("follow Keybindings.toml over the table's keys", () => {
+    const run = vi.fn();
+    const commands: Command[] = [{ id: 'a', label: 'A', keys: ['Ctrl+B'], run }];
+    const bindings = bindingsOf(commands, [
+      { key: 'ctrl+m', command: 'a' },
+      { key: 'ctrl+b', command: '-a' },
+    ]);
+    const dispatcher = new ShortcutDispatcher(() => {});
+    expect(dispatcher.dispatch(press('KeyB', { ctrlKey: true }), commands, bindings)).toBe(false);
+    expect(dispatcher.dispatch(press('KeyM', { ctrlKey: true }), commands, bindings)).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("wait for a chord's second key, and say when it makes no shortcut", () => {
+    const run = vi.fn();
+    const status = vi.fn();
+    const commands: Command[] = [{ id: 'k', label: 'K', keys: ['Ctrl+K Ctrl+S'], run }];
+    const dispatcher = new ShortcutDispatcher(status);
+    const bindings = bindingsOf(commands);
+    expect(dispatcher.dispatch(press('KeyK', { ctrlKey: true }), commands, bindings)).toBe(true);
+    expect(status).toHaveBeenLastCalledWith('(Ctrl+K) was pressed. Waiting for second key of chord...');
+    expect(dispatcher.dispatch(press('ControlLeft', { ctrlKey: true }), commands, bindings)).toBe(false);
+    dispatcher.dispatch(press('KeyS', { ctrlKey: true }), commands, bindings);
+    expect(run).toHaveBeenCalledTimes(1);
+    dispatcher.dispatch(press('KeyK', { ctrlKey: true }), commands, bindings);
+    expect(dispatcher.dispatch(press('KeyX'), commands, bindings)).toBe(true);
+    expect(status).toHaveBeenLastCalledWith('The key combination (Ctrl+K, X) is not a command.', 10_000);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -53,14 +83,23 @@ describe('commands in menus and the palette', () => {
     { id: 'b', label: 'B', enabled: () => false, run: () => {} },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => {} },
   ];
+  const bindings = bindingsOf(commands);
 
-  it('show their menu label, shortcut and state', () => {
-    expect(menuEntry(commands[0])).toMatchObject({ label: 'A', keybinding: 'Ctrl+A', checked: true, disabled: false });
-    expect(menuEntry(commands[1])).toMatchObject({ label: 'B', disabled: true, checked: undefined });
-    expect(menuEntry(commands[2])).toMatchObject({ keybinding: 'Alt+F4' });
+  it('show their menu label, shortcut in force and state', () => {
+    expect(menuEntry(commands[0], bindings)).toMatchObject({
+      label: 'A',
+      keybinding: 'Ctrl+A',
+      checked: true,
+      disabled: false,
+    });
+    expect(menuEntry(commands[1], bindings)).toMatchObject({ label: 'B', disabled: true, checked: undefined });
+    expect(menuEntry(commands[2], bindings)).toMatchObject({ keybinding: 'Alt+F4' });
+    expect(menuEntry(commands[0], bindingsOf(commands, [{ key: 'ctrl+q', command: 'a' }]))).toMatchObject({
+      keybinding: 'Ctrl+Q',
+    });
   });
 
   it("leave the ones that can't run out of the palette", () => {
-    expect(paletteItems(commands).map((i) => i.id)).toEqual(['a', 'exit']);
+    expect(paletteItems(commands, bindings).map((i) => i.id)).toEqual(['a', 'exit']);
   });
 });

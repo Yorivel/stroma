@@ -374,6 +374,23 @@ _KEY_CODES = {'Escape': 27, 'Enter': 13, 'Tab': 9, ' ': 32, 'ArrowLeft': 37, 'Ar
               'ArrowDown': 40, 'Home': 36, 'End': 35, 'PageUp': 33, 'PageDown': 34, 'Backspace': 8, 'Delete': 46,
               'Alt': 18, 'Control': 17, 'Shift': 16}
 _MODIFIERS = {'alt': ('Alt', 1), 'ctrl': ('Control', 2), 'shift': ('Shift', 8)}
+_PUNCTUATION_CODES = {',': 'Comma', '.': 'Period', '/': 'Slash', ';': 'Semicolon', "'": 'Quote', '[': 'BracketLeft',
+                      ']': 'BracketRight', '\\': 'Backslash', '-': 'Minus', '=': 'Equal', '`': 'Backquote'}
+
+
+def _code(key: str) -> str:
+    """The key's place on a US keyboard (`KeyboardEvent.code`), as a real key press carries it."""
+    if len(key) == 1 and key.isalpha():
+        return 'Key' + key.upper()
+    if len(key) == 1 and key.isdigit():
+        return 'Digit' + key
+    if key == ' ':
+        return 'Space'
+    if key in ('Alt', 'Control', 'Shift'):
+        return key + 'Left' if key != 'Control' else 'ControlLeft'
+    return _PUNCTUATION_CODES.get(key, key)  # (F5, Escape, ArrowDown...: the same as the key's name)
+
+
 _KEY_NAMES = {'esc': 'Escape', 'escape': 'Escape', 'enter': 'Enter', 'tab': 'Tab', 'down': 'ArrowDown',
               'up': 'ArrowUp', 'left': 'ArrowLeft', 'right': 'ArrowRight', 'space': ' ', 'home': 'Home', 'end': 'End',
               'pageup': 'PageUp', 'pagedown': 'PageDown', 'backspace': 'Backspace', 'delete': 'Delete'}
@@ -547,13 +564,15 @@ class Page:
                 code = _KEY_CODES.get(key, ord(key.upper()) if len(key) == 1 else 0)
             text = key.lower() if len(key) == 1 and not flags & 3 else ''
         for name, f in mods:
-            self.send('Input.dispatchKeyEvent', type='rawKeyDown', key=name, windowsVirtualKeyCode=_KEY_CODES[name],
-                      modifiers=f)
-        self.send('Input.dispatchKeyEvent', type='keyDown' if text else 'rawKeyDown', key=key, text=text,
+            self.send('Input.dispatchKeyEvent', type='rawKeyDown', key=name, code=_code(name),
+                      windowsVirtualKeyCode=_KEY_CODES[name], modifiers=f)
+        self.send('Input.dispatchKeyEvent', type='keyDown' if text else 'rawKeyDown', key=key, code=_code(key), text=text,
                   windowsVirtualKeyCode=code, modifiers=flags)
-        self.send('Input.dispatchKeyEvent', type='keyUp', key=key, windowsVirtualKeyCode=code, modifiers=flags)
+        self.send('Input.dispatchKeyEvent', type='keyUp', key=key, code=_code(key), windowsVirtualKeyCode=code,
+                  modifiers=flags)
         for name, _ in reversed(mods):
-            self.send('Input.dispatchKeyEvent', type='keyUp', key=name, windowsVirtualKeyCode=_KEY_CODES[name])
+            self.send('Input.dispatchKeyEvent', type='keyUp', key=name, code=_code(name),
+                      windowsVirtualKeyCode=_KEY_CODES[name])
         time.sleep(settle)
 
     def stripes(self, x: float, y: float, w: float, h: float, on: bool = True, z: int = 900) -> None:

@@ -107,7 +107,7 @@ function hide() {
   owner = null;
 }
 
-// A key hides it, unless it is a modifier alone or a shortcut used it (it marks the key: commands.ts runShortcut).
+// A key hides it, unless it is a modifier alone or a shortcut used it (it marks the key: commands.ts ShortcutDispatcher).
 // (Bubbling, so shortcuts and focused widgets have had the key first.)
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 if (typeof window !== 'undefined') {

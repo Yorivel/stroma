@@ -61,6 +61,10 @@
   --keybinding-fg: #555555;
   --keybinding-border: rgba(204, 204, 204, 0.4);
   --keybinding-bottom-border: rgba(187, 187, 187, 0.4);
+  --badge-bg: #c4c4c4;
+  --badge-fg: #333333;
+  --keybinding-table-header-bg: rgba(97, 97, 97, 0.04);
+  --keybinding-table-rows-bg: rgba(97, 97, 97, 0.04);
   --widget-shadow: rgba(0, 0, 0, 0.16);
   --widget-bg: #f3f3f3;
   --widget-border: #d4d4d4;
@@ -196,6 +200,10 @@
   --keybinding-fg: #ffffff;
   --keybinding-border: #6fc3df;
   --keybinding-bottom-border: #6fc3df;
+  --badge-bg: #000000;
+  --badge-fg: #ffffff;
+  --keybinding-table-header-bg: rgba(0, 0, 0, 0);
+  --keybinding-table-rows-bg: rgba(0, 0, 0, 0);
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
@@ -331,6 +339,10 @@
   --keybinding-fg: #292929;
   --keybinding-border: #0f4a85;
   --keybinding-bottom-border: #292929;
+  --badge-bg: #0f4a85;
+  --badge-fg: #ffffff;
+  --keybinding-table-header-bg: rgba(0, 0, 0, 0);
+  --keybinding-table-rows-bg: rgba(0, 0, 0, 0);
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;

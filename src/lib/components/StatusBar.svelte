@@ -16,6 +16,7 @@
     total,
     conflicts = 0,
     updates = 0,
+    message = '',
   }: {
     /** The active profile's name. */
     profile: string;
@@ -28,6 +29,8 @@
     conflicts?: number;
     /** Mods with updates (filled in with Nexus Mods, milestone M5). */
     updates?: number;
+    /** A status message (a chord waiting for its second key): VS Code's, the last item on the left, plain text. */
+    message?: string;
   } = $props();
 
   /** A status bar item's hover: above it (statusbarPart.ts). */
@@ -50,6 +53,7 @@
     <span class="codicon codicon-arrow-up"></span>
     {updates}
   </button>
+  {#if message}<span class="item message" role="status">{message}</span>{/if}
   <span class="spacer"></span>
   <button class="item" use:hover={tip(`${enabled} of ${total} mods enabled`)}>
     <span class="codicon codicon-check-all"></span>
@@ -89,10 +93,10 @@
     margin: 0;
     padding: 0 6px;
   }
-  .item:hover {
+  .item:not(.message):hover {
     background: var(--status-item-hover);
   }
-  .item:active {
+  .item:not(.message):active {
     background: var(--status-item-active);
   }
   .spacer {

@@ -18,6 +18,7 @@
     maximized,
     onmaximize,
     onclose,
+    closeKey,
     actions,
     children,
   }: {
@@ -31,10 +32,14 @@
     onmaximize: () => void;
     /** Hide Panel. */
     onclose: () => void;
+    /** Hide Panel's shortcut in force (View: Toggle Panel Visibility's), for its label and hover. */
+    closeKey?: string;
     /** The active view's actions (VS Code's view title actions). */
     actions?: Snippet;
     children: Snippet;
   } = $props();
+
+  const closeLabel = $derived(`Hide Panel${closeKey ? ` (${closeKey})` : ''}`);
 </script>
 
 <section class="panel" aria-label="Panel">
@@ -52,12 +57,7 @@
       >
         <span class="codicon codicon-screen-full"></span>
       </button>
-      <button
-        class="icon-button"
-        aria-label="Hide Panel (Ctrl+J)"
-        use:hover={{ text: 'Hide Panel (Ctrl+J)' }}
-        onclick={onclose}
-      >
+      <button class="icon-button" aria-label={closeLabel} use:hover={{ text: closeLabel }} onclick={onclose}>
         <span class="codicon codicon-close"></span>
       </button>
     {/snippet}
