@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Changed
 
 - The first run asks on a setup page in Stroma's window, in the Welcome page's style, instead of a Windows dialog:
