@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-12
+
 ### Added
 
 - Panel alignment, as in VS Code (#32): the panel can run under the editor only (Center), out to the left or right
