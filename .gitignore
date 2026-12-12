@@ -23,3 +23,6 @@ vite.config.ts.timestamp-*
 /scratch/
 /tools/parity/out/
 __pycache__/
+
+# Release builds (tools/release/release.py)
+/dist/

@@ -88,6 +88,8 @@ export interface UiState {
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
   modal?: ModalPlace;
   'find-history': string[];
+  /** The version that ran last (a major or minor change opens its release notes). */
+  'last-version'?: string;
 }
 
 /** The modal's place and size in pixels (ui_state.rs ModalPlace): each pair missing while at its default. */
@@ -102,12 +104,20 @@ export interface ModalPlace {
 
 /** Where an update of Stroma stands, as VS Code's update states (platform/update/common/update.ts), shown by the title
  *  bar's update button: none, one to download, downloading (with its percentage), ready to restart, restarting. */
+/** Where updates stand (the core's update.rs `UpdateState`, VS Code's update states that Stroma has). */
 export type UpdateState =
   | { state: 'none' }
-  | { state: 'available' }
-  | { state: 'downloading'; progress: number }
-  | { state: 'ready' }
+  | { state: 'checking' }
+  | { state: 'available'; version?: string }
+  | { state: 'downloading'; progress: number; version?: string }
+  | { state: 'ready'; version?: string }
   | { state: 'restarting' };
+
+/** An activity bar badge (VS Code's NumberBadge / ProgressBadge): what it shows and what it says to the hover. */
+export interface ActivityBadge {
+  kind: 'number' | 'progress';
+  description: string;
+}
 
 export interface Notice {
   /** Stable id: the core's notices are remembered by it in Settings.toml when dismissed ("Don't Show Again"). */
@@ -208,6 +218,7 @@ export type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
 export interface SettingValues {
   'color-theme': ColorTheme;
   'startup-editor': 'welcome-page' | 'none';
+  'update-mode': 'none' | 'manual' | 'start' | 'default';
   'dismissed-notices': string[];
 }
 

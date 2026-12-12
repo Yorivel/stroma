@@ -13,7 +13,8 @@
 //! `windowsStateHandler.ts`).
 //!
 //! [`confirm`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
-//! `window.dialogStyle` is "native" by default).
+//! `window.dialogStyle` is "native" by default); [`ask`], [`tell`] and [`pick_folder`] are the same dialogs for the
+//! first run, before there is a window; [`webview2_version`] says whether the window can open at all.
 //!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).
 //!
@@ -199,14 +200,77 @@ pub fn confirm<R: Runtime>(
     primary: &str,
 ) -> bool {
     #[cfg(windows)]
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    #[cfg(not(windows))]
+    let hwnd = {
+        let _ = window;
+        0
+    };
+    ask(hwnd, kind, message, detail, &[primary], 0) == Some(0)
+}
+
+/// Windows' task dialog, as [`confirm`] shows it, with any number of `buttons` (with their `&` mnemonics) and Cancel;
+/// `default` is the button Enter picks. Which button was chosen, or None for Cancel, Escape or the close box. `hwnd`
+/// 0: no window yet (first run), centred on the screen. Blocks until it closes.
+pub fn ask(
+    hwnd: isize,
+    kind: DialogKind,
+    message: &str,
+    detail: &str,
+    buttons: &[&str],
+    default: usize,
+) -> Option<usize> {
+    #[cfg(windows)]
     {
-        let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-        win32::confirm(hwnd, kind, message, detail, primary)
+        win32::task_dialog(hwnd, kind, message, detail, buttons, default, true)
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, kind, message, detail, primary);
-        false
+        let _ = (hwnd, kind, message, detail, buttons, default);
+        None
+    }
+}
+
+/// Tells `message` (with `detail`) in the task dialog with only OK, owned by `hwnd` (0: before there is a window).
+pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
+    #[cfg(windows)]
+    win32::task_dialog(hwnd, kind, message, detail, &[], 0, false);
+    #[cfg(not(windows))]
+    let _ = (hwnd, kind, message, detail);
+}
+
+/// Windows' folder picker ("Select Folder"), starting in `start`; the folder chosen, or None if cancelled.
+pub fn pick_folder(title: &str, start: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        win32::pick_folder(title, start)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, start);
+        None
+    }
+}
+
+/// Opens a web page in the default browser (before Tauri runs: the first-run dialogs).
+pub fn open_url(url: &str) {
+    #[cfg(windows)]
+    if let Err(e) = win32::open_file(0, Path::new(url)) {
+        log::warn!("couldn't open {url}: {e}");
+    }
+    #[cfg(not(windows))]
+    let _ = url;
+}
+
+/// The WebView2 runtime's version, or None when it is missing (Stroma's window can't open without it).
+pub fn webview2_version() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win32::webview2_version()
+    }
+    #[cfg(not(windows))]
+    {
+        Some(String::new())
     }
 }
 
@@ -284,43 +348,58 @@ mod win32 {
         s.encode_wide().chain([0]).collect()
     }
 
-    /// See [`super::confirm`]. (`hwnd` as a number: the handle crosses to the thread this runs on.) The task dialog
-    /// is in Common Controls 6 only, which the app's manifest asks for (Tauri's); it is looked up at run time, so a
-    /// process without it (the tests) still starts, and asks with a message box instead.
-    pub fn confirm(hwnd: isize, kind: super::DialogKind, message: &str, detail: &str, primary: &str) -> bool {
+    /// See [`super::ask`] and [`super::tell`] (`cancel` false: only OK, answering None). (`hwnd` as a number: the
+    /// handle crosses to the thread this runs on.) The task dialog is in Common Controls 6 only, which the app's
+    /// manifest asks for (Tauri's); it is looked up at run time, so a process without it (the tests) still starts, and
+    /// asks with a message box instead (OK as the first button).
+    pub fn task_dialog(
+        hwnd: isize,
+        kind: super::DialogKind,
+        message: &str,
+        detail: &str,
+        buttons: &[&str],
+        default: usize,
+        cancel: bool,
+    ) -> Option<usize> {
         use windows::core::{s, w, HRESULT, PCWSTR};
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
         use windows::Win32::UI::Controls::{
-            TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDCBF_CANCEL_BUTTON,
+            TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDCBF_CANCEL_BUTTON, TDCBF_OK_BUTTON,
             TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TD_INFORMATION_ICON, TD_WARNING_ICON,
         };
         use windows::Win32::UI::WindowsAndMessaging::{
-            MessageBoxW, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OKCANCEL,
+            MessageBoxW, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
         };
         type TaskDialogIndirect =
             unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut windows::core::BOOL) -> HRESULT;
-        /// The primary button's id (custom buttons start above the common ones' ids).
-        const PRIMARY: i32 = 100;
+        /// The first button's id (custom buttons start above the common ones' ids).
+        const FIRST: i32 = 100;
 
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
         let text = |s: &str| -> Vec<u16> { wide(OsStr::new(s)) };
-        let (title, main, content, button) = (text("Stroma"), text(message), text(detail), text(primary));
-        // SAFETY: every string is NUL-terminated UTF-16 that outlives the calls; the config and button are fully
+        let (title, main, content) = (text("Stroma"), text(message), text(detail));
+        let labels: Vec<Vec<u16>> = buttons.iter().map(|b| text(b)).collect();
+        let id = |i: usize| FIRST + i32::try_from(i).unwrap_or(0);
+        // SAFETY: every string is NUL-terminated UTF-16 that outlives the calls; the config and buttons are fully
         // initialised locals; the function pointer is comctl32's TaskDialogIndirect, cast to its documented signature;
-        // `hwnd` is the app's own window (a dialog may be owned by a window of another thread).
+        // `hwnd` is the app's own window or null (a dialog may be owned by a window of another thread).
         unsafe {
             let found = LoadLibraryW(w!("comctl32.dll"))
                 .ok()
                 .and_then(|module| GetProcAddress(module, s!("TaskDialogIndirect")));
             if let Some(found) = found {
                 let task_dialog: TaskDialogIndirect = std::mem::transmute(found);
-                let buttons = [TASKDIALOG_BUTTON { nButtonID: PRIMARY, pszButtonText: PCWSTR(button.as_ptr()) }];
+                let buttons: Vec<TASKDIALOG_BUTTON> = labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| TASKDIALOG_BUTTON { nButtonID: id(i), pszButtonText: PCWSTR(label.as_ptr()) })
+                    .collect();
                 let config = TASKDIALOGCONFIG {
                     cbSize: u32::try_from(std::mem::size_of::<TASKDIALOGCONFIG>()).unwrap_or(0),
                     hwndParent: hwnd,
                     dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
-                    dwCommonButtons: TDCBF_CANCEL_BUTTON,
+                    dwCommonButtons: if cancel { TDCBF_CANCEL_BUTTON } else { TDCBF_OK_BUTTON },
                     pszWindowTitle: PCWSTR(title.as_ptr()),
                     Anonymous1: TASKDIALOGCONFIG_0 {
                         pszMainIcon: match kind {
@@ -330,15 +409,15 @@ mod win32 {
                     },
                     pszMainInstruction: PCWSTR(main.as_ptr()),
                     pszContent: PCWSTR(content.as_ptr()),
-                    cButtons: 1,
+                    cButtons: u32::try_from(buttons.len()).unwrap_or(0),
                     pButtons: buttons.as_ptr(),
-                    nDefaultButton: PRIMARY,
+                    nDefaultButton: if buttons.is_empty() { 0 } else { id(default) },
                     ..Default::default()
                 };
                 let mut chosen = 0;
-                return task_dialog(&raw const config, &raw mut chosen, std::ptr::null_mut(), std::ptr::null_mut())
-                    .is_ok()
-                    && chosen == PRIMARY;
+                let shown =
+                    task_dialog(&raw const config, &raw mut chosen, std::ptr::null_mut(), std::ptr::null_mut()).is_ok();
+                return (0..buttons.len()).find(|&i| shown && chosen == id(i));
             }
             log::warn!("no task dialog (Common Controls 6): asking with a message box");
             let body = text(&format!("{message}\n\n{detail}"));
@@ -346,7 +425,67 @@ mod win32 {
                 super::DialogKind::Info => MB_ICONINFORMATION,
                 super::DialogKind::Warning => MB_ICONWARNING,
             };
-            MessageBoxW(Some(hwnd), PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OKCANCEL | icon) == IDOK
+            let style = if cancel && !buttons.is_empty() { MB_OKCANCEL } else { MB_OK };
+            let ok = MessageBoxW(Some(hwnd), PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), style | icon) == IDOK;
+            (ok && cancel && !buttons.is_empty()).then_some(0)
+        }
+    }
+
+    /// See [`super::pick_folder`].
+    pub fn pick_folder(title: &str, start: &std::path::Path) -> Option<std::path::PathBuf> {
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::{
+            FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM,
+            FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+        };
+
+        let title = wide(OsStr::new(title));
+        let start = wide(start.as_os_str());
+        // SAFETY: COM is set up for this thread and torn down after; the strings are NUL-terminated and outlive the
+        // calls; the dialog and items are COM objects released when dropped; the path the dialog returns is freed with
+        // CoTaskMemFree, as its documentation asks.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let picked = (|| -> windows::core::Result<std::path::PathBuf> {
+                let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+                dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+                dialog.SetTitle(PCWSTR(title.as_ptr()))?;
+                if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(start.as_ptr()), None) {
+                    dialog.SetFolder(&folder)?;
+                }
+                dialog.Show(None)?;
+                let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let path = std::path::PathBuf::from(name.to_string()?);
+                CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+                Ok(path)
+            })();
+            if com {
+                CoUninitialize();
+            }
+            picked.ok()
+        }
+    }
+
+    /// See [`super::webview2_version`].
+    pub fn webview2_version() -> Option<String> {
+        use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+        use windows::core::PWSTR;
+        use windows::Win32::System::Com::CoTaskMemFree;
+
+        let mut version = PWSTR::null();
+        // SAFETY: a null browser folder asks for the installed runtime; the string it returns is freed with
+        // CoTaskMemFree, as its documentation asks.
+        unsafe {
+            GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &raw mut version).ok()?;
+            if version.is_null() {
+                return None;
+            }
+            let text = version.to_string().ok();
+            CoTaskMemFree(Some(version.0 as *const core::ffi::c_void));
+            text.filter(|v| !v.is_empty())
         }
     }
 

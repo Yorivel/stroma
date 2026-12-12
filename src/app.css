@@ -15,6 +15,8 @@
   --editor-bg: #1e1e1e; /* editor.background */
   --activity-bg: #333333; /* activityBar.background */
   --activity-fg: #ffffff66; /* activityBar.inactiveForeground */
+  --activity-badge-bg: #007acc; /* activityBarBadge.background: the Manage gear's update badge */
+  --activity-badge-fg: #ffffff; /* activityBarBadge.foreground */
   --activity-active-bg: #1e1e1e; /* modernActivityBarItem.activeBackground (was modernActivityBar.activeBackground) */
   --activity-hover-bg: #1e1e1e66; /* modernActivityBarItem.hoverBackground (was modernActivityBar.hoverBackground) */
   --activity-active-fg: #cccccc; /* modernTab.activeForeground -> foreground */
@@ -36,6 +38,9 @@
   --fg-side-title: #bbbbbb; /* sideBarTitle.foreground */
   --fg-deemphasized: #8c8c8c; /* list.deemphasizedForeground: disabled mods, counts */
   --fg-link: #3794ff; /* textLink.foreground */
+  --fg-link-active: #3794ff; /* textLink.activeForeground: a link under the pointer (the release notes) */
+  --text-preformat-fg: #d7ba7d; /* textPreformat.foreground: inline code in the release notes */
+  --text-preformat-bg: rgba(255, 255, 255, 0.1); /* textPreformat.background */
   --fg-error: #f48771; /* errorForeground */
 
   /* --- Toolbars and buttons (editorColors.ts:350, style.css:355-363, inputColors.ts) */

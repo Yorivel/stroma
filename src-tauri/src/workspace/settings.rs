@@ -25,6 +25,8 @@ pub struct Settings {
     pub startup_editor: StartupEditor,
     /// The colour theme (VS Code's `workbench.colorTheme`).
     pub color_theme: ColorTheme,
+    /// How Stroma looks for updates (VS Code's `update.mode`).
+    pub update_mode: UpdateMode,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
     /// their defaults and have no line in the file. Not a setting itself.
     #[serde(skip)]
@@ -55,6 +57,21 @@ pub enum StartupEditor {
     WelcomePage,
     /// Nothing: the empty editor area.
     None,
+}
+
+/// How Stroma looks for updates (VS Code's `update.mode`, with its values and default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdateMode {
+    /// No updates.
+    None,
+    /// Only when asked (Check for Updates...).
+    Manual,
+    /// Once, shortly after start-up.
+    Start,
+    /// Shortly after start-up, then every hour.
+    #[default]
+    Default,
 }
 
 /// One setting, as the Settings page shows it and Settings.toml's note describes it. Every field of [`Settings`] has
@@ -137,6 +154,36 @@ pub const LIST: &[SettingInfo] = &[
             ],
         },
         set_by: "The Welcome page's \"Show welcome page on startup\" sets it.",
+    },
+    SettingInfo {
+        key: "update-mode",
+        category: "Update",
+        title: "Mode",
+        description: "Configure whether you receive automatic updates. The updates are fetched from GitHub and \
+                      downloaded in the background; restart Stroma to apply one.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice { value: "none", label: "none", description: "Disable updates." },
+                Choice {
+                    value: "manual",
+                    label: "manual",
+                    description: "Disable automatic background update checks. Updates will be available if you \
+                                  manually check for updates.",
+                },
+                Choice {
+                    value: "start",
+                    label: "start",
+                    description: "Check for updates only on startup. Disable automatic background update checks.",
+                },
+                Choice {
+                    value: "default",
+                    label: "default",
+                    description: "Enable automatic update checks. Stroma will check for updates automatically and \
+                                  periodically.",
+                },
+            ],
+        },
+        set_by: "",
     },
     SettingInfo {
         key: "dismissed-notices",

@@ -9,6 +9,8 @@
 //! - [`logging`]: the log setup shared by the core and the interface.
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
+//! - [`setup`]: the first run (Stroma.exe is its own installer) and the WebView2 check.
+//! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
 mod commands;
 mod desktop;
@@ -18,6 +20,8 @@ mod games;
 mod library;
 mod logging;
 mod nexus;
+mod setup;
+mod update;
 mod workspace;
 
 use tauri::Manager;
@@ -32,6 +36,15 @@ use workspace::Workspace;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Without WebView2 there is no window; in a folder with no workspace yet, ask before writing anything there.
+    if setup::check_webview2() == setup::Outcome::Quit {
+        return;
+    }
+    if let Ok(ws) = Workspace::locate() {
+        if setup::first_run(&ws) == setup::Outcome::Quit {
+            return;
+        }
+    }
     // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
     // still starts, logging to the app's own log folder, and every command that needs the workspace says why.
     let workspace = Workspace::locate().and_then(|ws| {
@@ -78,54 +91,74 @@ pub fn run() {
             commands::nexus_sign_in,
             commands::nexus_cancel_sign_in,
             commands::nexus_sign_out,
+            commands::update_state,
+            commands::check_for_updates,
+            commands::download_update,
+            commands::restart_to_update,
         ])
         .setup(|app| {
-            // The window first: it shows at once, where it was left; the rest of start-up comes after.
-            let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
-            match desktop::open_main_window(app.handle(), window_file) {
-                Ok(window) => desktop::make_app_like(&window),
-                Err(e) => log::error!("no main window: {e}"),
-            }
-            logging::log_startup(app);
-            {
-                // (each new line to the Output view; the lines before the window was up it reads with log_lines)
-                use tauri::Emitter;
-                let handle = app.handle().clone();
-                logging::on_line(move |line| {
-                    let _ = handle.emit("log-line", line);
-                });
-            }
-            match &workspace {
-                Ok(ws) => match files::subfolders(&ws.library()) {
-                    Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),
-                    Err(e) => log::warn!("workspace ready, but {e}"),
-                },
-                Err(e) => log::error!("no workspace: {e}"),
-            }
-            let files = workspace.as_ref().ok().map(|ws| {
-                [
-                    (ws.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
-                    (ws.keybindings_file(), commands::keybindings_file_changed),
-                ]
-            });
-            app.manage(commands::AppState::new(workspace));
-            let mut watches = Vec::new();
-            for (path, changed) in files.into_iter().flatten() {
-                let handle = app.handle().clone();
-                match workspace::settings::watch(&path, move || changed(&handle)) {
-                    Ok(watch) => watches.push(watch),
-                    Err(e) => log::warn!("{} edited outside Stroma won't be noticed: {e}", error::shown(&path)),
-                }
-            }
-            app.manage(std::sync::Mutex::new(watches));
-            match nexus::Nexus::new() {
-                Ok(nexus) => {
-                    app.manage(nexus);
-                }
-                Err(e) => log::error!("no Nexus Mods: {e}"),
-            }
+            start(app, workspace);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // (Restart to Update: the new exe starts once this one is done)
+            if let tauri::RunEvent::Exit = event {
+                if let Some(updater) = app.try_state::<update::Updater>() {
+                    updater.relaunch_after_exit();
+                }
+            }
+        });
+}
+
+/// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates and Nexus Mods.
+fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
+    // The window first: it shows at once, where it was left; the rest of start-up comes after.
+    let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
+    match desktop::open_main_window(app.handle(), window_file) {
+        Ok(window) => desktop::make_app_like(&window),
+        Err(e) => log::error!("no main window: {e}"),
+    }
+    logging::log_startup(app);
+    {
+        // (each new line to the Output view; the lines before the window was up it reads with log_lines)
+        use tauri::Emitter;
+        let handle = app.handle().clone();
+        logging::on_line(move |line| {
+            let _ = handle.emit("log-line", line);
+        });
+    }
+    match &workspace {
+        Ok(ws) => match files::subfolders(&ws.library()) {
+            Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),
+            Err(e) => log::warn!("workspace ready, but {e}"),
+        },
+        Err(e) => log::error!("no workspace: {e}"),
+    }
+    let files = workspace.as_ref().ok().map(|ws| {
+        [
+            (ws.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
+            (ws.keybindings_file(), commands::keybindings_file_changed),
+        ]
+    });
+    if let Ok(ws) = &workspace {
+        update::start(app, ws.updates(), |app| app.state::<commands::AppState>().update_mode());
+    }
+    app.manage(commands::AppState::new(workspace));
+    let mut watches = Vec::new();
+    for (path, changed) in files.into_iter().flatten() {
+        let handle = app.handle().clone();
+        match workspace::settings::watch(&path, move || changed(&handle)) {
+            Ok(watch) => watches.push(watch),
+            Err(e) => log::warn!("{} edited outside Stroma won't be noticed: {e}", error::shown(&path)),
+        }
+    }
+    app.manage(std::sync::Mutex::new(watches));
+    match nexus::Nexus::new() {
+        Ok(nexus) => {
+            app.manage(nexus);
+        }
+        Err(e) => log::error!("no Nexus Mods: {e}"),
+    }
 }

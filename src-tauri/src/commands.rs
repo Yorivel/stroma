@@ -60,6 +60,11 @@ impl AppState {
         }
     }
 
+    /// `update-mode` as Settings.toml has it now.
+    pub fn update_mode(&self) -> settings::UpdateMode {
+        lock(&self.settings).update_mode
+    }
+
     fn workspace(&self) -> Result<&Workspace> {
         self.workspace.as_ref().map_err(|reason| Error::NoWorkspace { reason: reason.clone() })
     }
@@ -620,6 +625,61 @@ pub fn nexus_cancel_sign_in(nexus: NexusState) {
 #[tauri::command]
 pub async fn nexus_sign_out(nexus: NexusState<'_>) -> Answer<AccountView> {
     answer(nexus.sign_out().await)
+}
+
+// --- Updates (update.rs)
+
+type UpdaterState<'a> = tauri::State<'a, crate::update::Updater>;
+
+/// Where updates stand, and whether this build looks for them at all (with `update-mode` none, the menus leave
+/// "Check for Updates..." out, as VS Code's).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateView {
+    state: crate::update::UpdateState,
+    enabled: bool,
+}
+
+/// The update state now (later changes come as `update-state` events).
+#[tauri::command]
+pub fn update_state(updater: UpdaterState, state: State) -> UpdateView {
+    let on = updater.enabled() && state.update_mode() != settings::UpdateMode::None;
+    UpdateView { state: updater.state(), enabled: on }
+}
+
+/// "Check for Updates...": finding none says so in Windows' dialog, as VS Code's.
+#[tauri::command]
+pub async fn check_for_updates(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    updater: UpdaterState<'_>,
+) -> Answer<()> {
+    let found = answer(updater.check(&app).await)?;
+    if !found {
+        let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::desktop::tell(
+                hwnd,
+                crate::desktop::DialogKind::Info,
+                "There are currently no updates available.",
+                "",
+            );
+        });
+    }
+    Ok(())
+}
+
+/// The update button while an update is available but not downloaded: download it.
+#[tauri::command]
+pub async fn download_update(app: tauri::AppHandle, updater: UpdaterState<'_>) -> Answer<()> {
+    answer(updater.download(&app).await)
+}
+
+/// "Restart to Update": the new exe in place, then the window closes as usual and the new one starts.
+#[tauri::command]
+pub fn restart_to_update(app: tauri::AppHandle, window: tauri::WebviewWindow, updater: UpdaterState) -> Answer<()> {
+    answer(updater.apply(&app))?;
+    answer(window.close().map_err(|e| Error::update("restarting", e.to_string())))
 }
 
 #[cfg(test)]

@@ -27,6 +27,9 @@
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
   import Watermark from '$lib/components/Watermark.svelte';
+  import ReleaseNotes from '$lib/components/ReleaseNotes.svelte';
+  import { changelogSection, isMajorMinorUpdate } from '$lib/markdown';
+  import CHANGELOG from '../../CHANGELOG.md?raw';
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
@@ -38,11 +41,13 @@
   import { OutputState } from '$lib/output.svelte';
   import { confirm, unlisten } from '$lib/tauri';
   import type {
+    ActivityBadge,
     Candidate,
     ColorTheme,
     Game,
     GameView,
     MenuBarMenu,
+    MenuEntry,
     ModalPlace,
     Notice,
     QuickRequest,
@@ -66,12 +71,51 @@
     notices = [...notices, { id: `ui-${++noticeCount}`, message, suggestion, severity, action }];
   }
 
-  // --- Updates (VS Code's title bar update button; the real checks come with distribution, #27)
+  // --- Updates (the core's update.rs, VS Code's update service): the title bar's button, the Manage gear's badge and
+  // its menu entry follow the core's state (`update-state` events).
   let update = $state<UpdateState>({ state: 'none' });
+  /** Whether this build looks for updates (and `update-mode` isn't none): the Manage menu offers the check then. */
+  let updatesEnabled = $state(false);
+  /** The user asked (Check for Updates, Download Update): the title bar shows the download too (VS Code's `explicit`). */
+  let updateExplicit = $state(false);
+  /** "Developer: Simulate Update" is driving the button (nothing is downloaded or installed). */
+  let simulatedUpdate = false;
 
-  /** The update button: download what is available, or restart into what is ready. Only the dev-only simulation
-   *  ("Developer: Simulate Update") drives it so far: it downloads over three seconds and installs nothing. */
+  async function loadUpdateState() {
+    const view = await call<{ state: UpdateState; enabled: boolean }>('update_state');
+    if (view && !simulatedUpdate) {
+      update = view.state;
+      updatesEnabled = view.enabled;
+    }
+  }
+  $effect(() => {
+    loadUpdateState();
+    return unlisten(
+      listen<UpdateState>('update-state', (e) => {
+        if (simulatedUpdate) return;
+        update = e.payload;
+        if (update.state === 'none') updateExplicit = false;
+      }),
+    );
+  });
+
+  /** "Check for Updates...": finding none, the core says so in Windows' dialog. */
+  function checkForUpdates() {
+    updateExplicit = true;
+    invoke('check_for_updates').catch((e) => notify('error', String(e)));
+  }
+
+  /** The update button: download what is available, or restart into what is ready. */
   function onupdate() {
+    if (simulatedUpdate) return simulateStep();
+    if (update.state === 'available') {
+      updateExplicit = true;
+      invoke('download_update').catch((e) => notify('error', String(e)));
+    } else if (update.state === 'ready') invoke('restart_to_update').catch((e) => notify('error', String(e)));
+  }
+
+  /** The simulation's steps: it downloads over three seconds and installs nothing. */
+  function simulateStep() {
     if (update.state === 'available') {
       update = { state: 'downloading', progress: 0 };
       const timer = window.setInterval(() => {
@@ -85,10 +129,58 @@
       update = { state: 'restarting' };
       window.setTimeout(() => {
         update = { state: 'none' };
+        simulatedUpdate = false;
         notify('info', 'Simulated update finished: nothing was installed.');
       }, 2000);
     }
   }
+
+  /** What the title bar's button shows (updateTitleBarEntry.ts): an update available or ready, the restart, and a
+   *  download the user asked for; checks and background downloads stay out of sight. */
+  const titleUpdate = $derived<UpdateState>(
+    update.state === 'available' ||
+      update.state === 'ready' ||
+      update.state === 'restarting' ||
+      (update.state === 'downloading' && (updateExplicit || simulatedUpdate))
+      ? update
+      : { state: 'none' },
+  );
+
+  /** The Manage gear's badge (update.ts updateBadge). */
+  const updateBadge = $derived.by((): ActivityBadge | null => {
+    switch (update.state) {
+      case 'available':
+      case 'ready':
+        return { kind: 'number', description: 'New Stroma update available.' };
+      case 'checking':
+        return { kind: 'progress', description: 'Checking for Stroma updates...' };
+      case 'downloading':
+        return { kind: 'progress', description: 'Downloading Stroma update...' };
+      case 'restarting':
+        return { kind: 'progress', description: 'Updating Stroma...' };
+      default:
+        return null;
+    }
+  });
+
+  /** The Manage menu's update entry (update.ts's global activity actions). */
+  const updateEntry = $derived.by((): MenuEntry | null => {
+    if (!updatesEnabled && !simulatedUpdate) return null;
+    switch (update.state) {
+      case 'none':
+        return { label: 'Check for Updates...', run: checkForUpdates };
+      case 'checking':
+        return { label: 'Checking for Updates...', disabled: true, run: () => {} };
+      case 'available':
+        return { label: 'Download Update (1)', run: onupdate };
+      case 'downloading':
+        return { label: 'Downloading Update...', disabled: true, run: () => {} };
+      case 'ready':
+        return { label: 'Restart to Update (1)', run: onupdate };
+      case 'restarting':
+        return { label: 'Installing Update...', disabled: true, run: () => {} };
+    }
+  });
 
   // --- The core's data
   let games = $state<Game[]>([]);
@@ -116,6 +208,7 @@
   const SETTINGS_BEFORE_READ: SettingValues = {
     'color-theme': 'dark-plus',
     'startup-editor': 'welcome-page',
+    'update-mode': 'default',
     'dismissed-notices': [],
   };
   let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
@@ -386,7 +479,12 @@
   /** Writes are this long after the last change: a drag doesn't write on every frame. */
   const SAVE_DELAY_MS = 500;
 
+  /** This build's version, and the one that ran last (State.toml): a major or minor change opens the release notes. */
+  let appVersion = $state('');
+  let lastVersion: string | undefined;
+
   async function restoreUiState() {
+    appVersion = await getVersion().catch(() => '');
     const ui = await call<UiState>('ui_state');
     if (ui) {
       sidebarWidth = ui['side-bar-width'];
@@ -402,6 +500,7 @@
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
+      lastVersion = ui['last-version'];
     }
     await loadSettings();
     findHistory.onchange = () => searches++;
@@ -424,6 +523,7 @@
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
+      ...(appVersion ? { 'last-version': appVersion } : {}),
     };
     if (!restored || loading) return;
     const timer = window.setTimeout(() => call('save_ui_state', { ui }), SAVE_DELAY_MS);
@@ -434,7 +534,11 @@
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
   const MOD_LIST: Tab = { id: 'modlist', label: 'Mod List', icon: 'layers' };
   const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
-  const KNOWN_TABS = [MOD_LIST, WELCOME];
+  /** This version's CHANGELOG section (built in), shown in the release notes tab. */
+  const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
+  /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
+  const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
+  const knownTabs = () => [MOD_LIST, WELCOME, RELEASE_NOTES];
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
   let modList = $state<ModList>();
@@ -448,12 +552,15 @@
     untrack(() => {
       if (startedUp) return;
       startedUp = true;
-      const fits = (id: string) => id === WELCOME.id || (id === MOD_LIST.id && hasGame);
+      const fits = (id: string) =>
+        id === WELCOME.id || (id === MOD_LIST.id && hasGame) || (id === RELEASE_NOTES.id && !!releaseNotes);
       const saved = savedTabs;
       savedTabs = null;
-      tabs = (saved?.tabs ?? []).filter(fits).flatMap((id) => KNOWN_TABS.filter((t) => t.id === id));
+      tabs = (saved?.tabs ?? []).filter(fits).flatMap((id) => knownTabs().filter((t) => t.id === id));
       activeTab = saved && tabs.some((t) => t.id === saved.active) ? saved.active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME);
+      // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
+      if (lastVersion && releaseNotes && isMajorMinorUpdate(lastVersion, appVersion)) openTab(RELEASE_NOTES);
     });
   });
 
@@ -676,6 +783,13 @@
       inTextFields: true,
       run: pickColorTheme,
     },
+    {
+      id: 'release-notes',
+      label: 'Help: Show Release Notes', // (update.showCurrentReleaseNotes)
+      menuLabel: 'Show Release Notes',
+      enabled: () => !!releaseNotes,
+      run: () => openTab(RELEASE_NOTES),
+    },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -704,7 +818,10 @@
       id: 'developer-simulate-update',
       label: 'Developer: Simulate Update',
       enabled: () => import.meta.env.DEV,
-      run: () => (update = { state: 'available' }),
+      run: () => {
+        simulatedUpdate = true;
+        update = { state: 'available' };
+      },
     },
   ];
   const commandById = new Map(commands.map((c) => [c.id, c]));
@@ -730,7 +847,7 @@
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', 'refresh']),
     menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', 'toggle-statusbar', '-', 'output']),
-    menu('Help', ['welcome', '-', 'about']),
+    menu('Help', ['welcome', 'release-notes', '-', 'about']),
   ]);
 
   // --- The status bar
@@ -806,7 +923,7 @@
     onforward={() => step(1)}
     onsearch={openPalette}
     {menus}
-    {update}
+    update={titleUpdate}
     {onupdate}
     sidebarKey={keyOf('toggle-sidebar')}
   />
@@ -819,7 +936,9 @@
         menuEntry(command('settings'), bindings, 'Settings'),
         menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
         menuEntry(command('color-theme'), bindings, 'Color Theme'),
+        ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
       ]}
+      badge={updateBadge}
     />
     {#if sidebarVisible}
       <SideBar
@@ -886,6 +1005,8 @@
             showOnStartup={settings['startup-editor'] === 'welcome-page'}
             onshowonstartup={setShowWelcome}
           />
+        {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
+          <ReleaseNotes version={appVersion} source={releaseNotes} />
         {:else if !loading && !tabs.length}
           <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
           <Watermark

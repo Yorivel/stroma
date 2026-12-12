@@ -567,6 +567,27 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Not yet in Stroma, tracked with the work they belong to: dragging tabs to reorder (#29, tabs per profile); moving
   focus with Tab through the Welcome page and the watermark (#25, accessibility).
 
+## Updates and first run (#27)
+
+- No installer, as VS Code's portable zip but setting itself up: `setup.rs` asks on the first run in a folder without
+  `Stroma\` (Windows task dialog, VS Code's dialog style), with `placement::notices` as the reasons not to; "Choose
+  Another Folder..." copies the exe there and starts it with `--set-up`. WebView2 missing: a warning with its
+  download, before any window.
+- Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
+  first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
+  CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
+  check with nothing found: "There are currently no updates available." The update is a signed Stroma.exe
+  (`latest.json` + minisign signature, Tauri's signer key); the running exe is renamed to `Stroma.old.exe`, the new
+  one moved in, and the old one deleted at the next start.
+- The gear's badge (`updateTitleBarEntry.ts`, `activitybarPart.css`, `progressService.css`): NumberBadge "1" "New
+  Stroma update available." when available or ready; ProgressBadge for checking / downloading / updating; the hover
+  "Manage - <description>". Menu entries Check for Updates... / Checking for Updates... / Download Update (1) /
+  Downloading Update... / Restart to Update (1) / Installing Update...; the title bar entry only for available, ready,
+  a download the user asked for, and restarting.
+- Release notes (`releaseNotesEditor.ts`, `update.contribution.ts`): the tab "Release Notes: <version>" with the
+  product icon, opened after a major or minor update (`last-version` in State.toml, VS Code's `lastKnownVersion`);
+  Help > Show Release Notes. The text is CHANGELOG.md's section, built in; styles from the markdown webview's defaults.
+
 ## Progress
 
 - [x] Shared tokens and cards
@@ -589,3 +610,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Keyboard Shortcuts
 - [x] Accessibility
 - [x] Context menus
+- [x] Updates and first run

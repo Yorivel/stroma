@@ -11,6 +11,8 @@
   --editor-bg: #ffffff;
   --activity-bg: #2c2c2c;
   --activity-fg: rgba(255, 255, 255, 0.4);
+  --activity-badge-bg: #007acc;
+  --activity-badge-fg: #ffffff;
   --activity-active-bg: rgba(228, 230, 241, 0.13);
   --activity-hover-bg: rgba(232, 232, 232, 0.13);
   --activity-active-fg: #ffffff;
@@ -22,6 +24,9 @@
   --fg-side-title: #6f6f6f;
   --fg-deemphasized: #8e8e90;
   --fg-link: #006ab1;
+  --fg-link-active: #006ab1;
+  --text-preformat-fg: #a31515;
+  --text-preformat-bg: rgba(0, 0, 0, 0.1);
   --fg-error: #a1260d;
   --toolbar-hover: rgba(184, 184, 184, 0.31);
   --toolbar-active: rgba(166, 166, 166, 0.31);
@@ -152,6 +157,8 @@
   --editor-bg: #000000;
   --activity-bg: #000000;
   --activity-fg: #ffffff;
+  --activity-badge-bg: #000000;
+  --activity-badge-fg: #ffffff;
   --activity-active-bg: rgba(0, 0, 0, 0);
   --activity-hover-bg: rgba(255, 255, 255, 0.1);
   --activity-active-fg: #ffffff;
@@ -163,6 +170,9 @@
   --fg-side-title: #ffffff;
   --fg-deemphasized: #a7a8a9;
   --fg-link: #21a6ff;
+  --fg-link-active: #21a6ff;
+  --text-preformat-fg: #ffffff;
+  --text-preformat-bg: rgba(0, 0, 0, 0);
   --fg-error: #f48771;
   --toolbar-hover: rgba(0, 0, 0, 0);
   --toolbar-active: rgba(0, 0, 0, 0);
@@ -293,6 +303,8 @@
   --editor-bg: #ffffff;
   --activity-bg: #ffffff;
   --activity-fg: #292929;
+  --activity-badge-bg: #0f4a85;
+  --activity-badge-fg: #ffffff;
   --activity-active-bg: rgba(15, 74, 133, 0.1);
   --activity-hover-bg: rgba(15, 74, 133, 0.1);
   --activity-active-fg: #292929;
@@ -304,6 +316,9 @@
   --fg-side-title: #292929;
   --fg-deemphasized: #666666;
   --fg-link: #0f4a85;
+  --fg-link-active: #0f4a85;
+  --text-preformat-fg: #ffffff;
+  --text-preformat-bg: #09345f;
   --fg-error: #b5200d;
   --toolbar-hover: rgba(0, 0, 0, 0);
   --toolbar-active: rgba(0, 0, 0, 0);

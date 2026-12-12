@@ -43,6 +43,10 @@ tokio = { version = "1", features = ["net", "io-util", "time", "macros", "sync"]
 notify-debouncer-mini = "0.8"
 # (a deleted profile goes to the Recycle Bin, whole: files::recycle)
 trash = "5"
+# (updates are checked against the release's signature: the minisign key Tauri's signer makes, update.rs)
+minisign-verify = "0.2"
+# (an update downloads as a stream, for its progress)
+futures-util = { version = "0.3", default-features = false }
 
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]

@@ -10,7 +10,7 @@
   import Menu from './Menu.svelte';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
-  import type { MenuEntry } from '$lib/types';
+  import type { ActivityBadge, MenuEntry } from '$lib/types';
 
   /** The views (only Mods has a side bar yet; the others come with their milestones). */
   type View = 'mods' | 'downloads' | 'conflicts' | 'saves';
@@ -18,12 +18,18 @@
   let {
     sidebarVisible = $bindable(true),
     manage,
+    badge = null,
   }: {
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
     /** The Manage menu's entries (VS Code's: Command Palette, Settings, Keyboard Shortcuts, Themes...). */
     manage: MenuEntry[];
+    /** The Manage gear's badge (an update: VS Code's "1", or its progress icon while checking or downloading). */
+    badge?: ActivityBadge | null;
   } = $props();
+
+  /** The gear's name with its badge's description, as VS Code's activity titles (compositeBarActions.ts). */
+  const manageTitle = $derived(badge ? `Manage - ${badge.description}` : 'Manage');
 
   let gear = $state<HTMLButtonElement>();
   let manageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
@@ -102,14 +108,19 @@
   <div class="items global" role="toolbar" aria-label="Manage">
     <button
       bind:this={gear}
-      aria-label="Manage"
+      aria-label={manageTitle}
       aria-haspopup="menu"
       aria-expanded={!!manageMenu}
-      use:hover={{ text: 'Manage', placement: 'right' }}
+      use:hover={{ text: manageTitle, placement: 'right' }}
       onclick={openManage}
     >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>
+      {#if badge}
+        <span class="badge" class:progress-badge={badge.kind === 'progress'} aria-hidden="true"
+          ><span class="badge-content">{badge.kind === 'number' ? '1' : ''}</span></span
+        >
+      {/if}
     </button>
   </div>
 </nav>
@@ -130,6 +141,52 @@
 {/if}
 
 <style>
+  /* The gear's badge (activityaction.css:134-174, Modern UI's activityBar.css:248-257 and fontRamp.css's Label 3):
+     a pill at 18 px from the top and 3 px from the right, 16 px high, 10 px semi-bold, in activityBarBadge's colours;
+     the progress badge is a 16 px circle with VS Code's 13 px progress glyph (progressService.css). */
+  .badge {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .badge-content {
+    position: absolute;
+    top: 18px;
+    right: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    min-width: 8px;
+    height: 16px;
+    line-height: 16px;
+    padding: 0 4px;
+    border-radius: 20px;
+    text-align: center;
+    color: var(--activity-badge-fg);
+    background: var(--activity-badge-bg);
+  }
+  .progress-badge .badge-content {
+    min-width: unset;
+    width: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+    border-radius: 50%;
+  }
+  .progress-badge .badge-content::before {
+    content: '';
+    display: block;
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    background-color: currentColor;
+    mask: url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTMiIGhlaWdodD0iMTMiIHZpZXdCb3g9IjAgMCAxMyAxMyIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQuNSA3QzQuNzc2IDcgNSA3LjIyNCA1IDcuNUM1IDcuNzc2IDQuNzc2IDggNC41IDhIMy45MDIzNEM0LjQzMTM2IDguOTEzOTEgNS40MTkwNiA5LjUgNi41IDkuNUM3LjQ4MSA5LjUgOC4zOTk5MSA5LjAxODg3IDguOTYxOTEgOC4yMTM4N0M5LjEyMDkyIDcuOTg1OTEgOS40MzMyMiA3LjkzMjg2IDkuNjU4MiA4LjA4OTg0QzkuODg1MTQgOC4yNDY4NSA5Ljk0MDE4IDguNTYwMTMgOS43ODIyMyA4Ljc4NzExQzkuMDM0MjMgOS44NTkxMSA3LjgwOCAxMC41IDYuNSAxMC41QzUuMDM0MTQgMTAuNSAzLjY5NzA2IDkuNjkzMjcgMyA4LjQzODQ4VjkuNUMzIDkuNzc2IDIuNzc2IDEwIDIuNSAxMEMyLjIyNCAxMCAyIDkuNzc2IDIgOS41VjcuNUMyIDcuMjI0IDIuMjI0IDcgMi41IDdINC41WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTYuNSAyLjVDNy45NjU4NSAyLjUgOS4zMDI5NCAzLjMwNjc0IDEwIDQuNTYxNTJWMy41QzEwIDMuMjI0MDEgMTAuMjI0IDMuMDAwMDIgMTAuNSAzQzEwLjc3NiAzIDExIDMuMjIzMDIgMTEgMy40OTkwMlY1LjQ5OTAyQzExIDUuNzc1MDEgMTAuNzc2IDUuOTk5MDIgMTAuNSA1Ljk5OTAySDguNUM4LjIyNDAzIDUuOTk5IDguMDAwMDEgNS43NzUgOCA1LjQ5OTAyQzggNS4yMjMwNCA4LjIyNDAyIDQuOTk5MDUgOC41IDQuOTk5MDJIOS4wOTc2NkM4LjU2ODYzIDQuMDg1MTEgNy41ODA5NCAzLjQ5OTAyIDYuNSAzLjQ5OTAyQzUuNTE5MDIgMy40OTkwNCA0LjYwMDA4IDMuOTgwMTcgNC4wMzgwOSA0Ljc4NTE2QzMuODc5MDcgNS4wMTIwOCAzLjU2NTc3IDUuMDY1MTYgMy4zNDE4IDQuOTA5MThDMy4xMTQ4OCA0Ljc1MjE3IDMuMDU5ODQgNC40Mzk4NiAzLjIxNzc3IDQuMjEyODlDMy45NjU3NyAzLjE0MDkgNS4xOTIwMiAyLjUwMDAxIDYuNSAyLjVaIiBmaWxsPSJjdXJyZW50Q29sb3IiLz4KPC9zdmc+Cg==')
+      no-repeat;
+  }
+
   /* The card (floatingPanels.css:224-245, 296): 44 px border-box, 1 px border all round, rounded on the left (all
      round while the side bar is hidden). */
   .activity {

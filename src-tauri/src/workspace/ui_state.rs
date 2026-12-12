@@ -50,6 +50,9 @@ pub struct UiState {
     pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
+    /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_version: Option<String>,
 }
 
 impl Default for UiState {
@@ -68,6 +71,7 @@ impl Default for UiState {
             palette: None,
             modal: None,
             find_history: Vec::new(),
+            last_version: None,
         }
     }
 }
@@ -170,6 +174,7 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
             "Whether the status bar shows (View > Status Bar), and the items hidden from its right-click
 menu (game, profile, conflicts, updates, enabled, version, notifications).",
         ),
+        ("last-version", "The Stroma version that ran last (a newer one opens its release notes once)."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
             "modal",
@@ -317,6 +322,7 @@ mod tests {
                 maximized: true,
             }),
             find_history: vec!["walk".into()],
+            last_version: Some("0.1.0".into()),
         };
         state.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

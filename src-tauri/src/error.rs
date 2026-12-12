@@ -107,6 +107,15 @@ pub enum Error {
         reason: String,
     },
 
+    /// Looking for, downloading or applying an update failed.
+    #[error("Updates, {action}: {reason}")]
+    Update {
+        /// What was being done ("checking", "downloading", ...).
+        action: &'static str,
+        /// Why it failed.
+        reason: String,
+    },
+
     /// Stroma couldn't set up its workspace (its folder next to Stroma.exe), so there is nothing to work on.
     #[error("Stroma has no workspace: {reason}")]
     NoWorkspace {
@@ -136,6 +145,11 @@ impl Error {
         Self::Nexus { action, reason: reason.into() }
     }
 
+    /// [`Error::Update`].
+    pub fn update(action: &'static str, reason: impl Into<String>) -> Self {
+        Self::Update { action, reason: reason.into() }
+    }
+
     /// [`Error::Refused`].
     pub fn refused(what: &'static str, name: impl Into<String>, reason: &'static str) -> Self {
         Self::Refused { what, name: name.into(), reason }
@@ -151,7 +165,7 @@ impl Error {
             | Self::Broken { .. }
             | Self::Serialize { .. }
             | Self::NoWorkspace { .. } => log::Level::Error,
-            Self::Nexus { .. } => log::Level::Warn,
+            Self::Nexus { .. } | Self::Update { .. } => log::Level::Warn,
             Self::InvalidName { .. }
             | Self::Exists { .. }
             | Self::NotFound { .. }

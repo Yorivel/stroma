@@ -112,3 +112,16 @@ acted on.
   mod installed). `debug`: details for tracing a problem.
 - Say what happened and with what: `"profile switched: Default -> Testing (41 mods)"`, not `"switching profile"`.
 - Never log the user's name, account details or sign-in tokens. Prefer paths relative to the folder they belong to.
+
+## Releasing
+
+1. Move the `## [Unreleased]` lines under `## [x.y.z] - <date>` and set the version in `package.json`,
+   `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. `python tools/release/release.py` builds Stroma.exe, signs it and writes `dist/<version>/` (Stroma.exe,
+   Stroma.exe.sig, latest.json). The signing key's private half is `%USERPROFILE%\.stroma\stroma-update.key` (or
+   `STROMA_UPDATE_KEY`); it never goes in the repo and must be backed up: without it no update can be signed again.
+   Its public half, `src-tauri/update-key.pub`, is built into Stroma, which refuses anything it didn't sign.
+3. Upload the three files as the release `v<version>`; Stroma reads `latest.json` from the latest release.
+
+To try an update locally, serve a newer build's `dist/<version>/` (`--base-url http://127.0.0.1:<port>`) and start
+the older release build with `STROMA_UPDATE_URL=http://127.0.0.1:<port>/latest.json`. Debug builds never check.

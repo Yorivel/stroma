@@ -7,6 +7,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Stroma sets itself up and keeps itself up to date (#27). Started in a folder without a workspace it asks "Set up
+  Stroma in this folder?" (Set Up Here, Choose Another Folder..., Cancel), with the reasons when the folder is a bad
+  place (Program Files, a synced folder...); another folder gets its own copy of Stroma.exe, started there. Without
+  WebView2 it says so and offers the download. Updates as VS Code's: checked 30 seconds after start and every hour,
+  downloaded in the background, checked against Stroma's signing key, and applied with Restart to Update, which
+  starts the new version. The Manage gear shows VS Code's badge (a progress ring while checking or downloading, a 1
+  when an update is ready) and its menu Check for Updates... / Restart to Update; the title bar shows the update too.
+  Settings > Update > Mode (none, manual, start, default) as VS Code's `update.mode`.
+- Release notes as VS Code's: after an update to a new major or minor version the tab "Release Notes: <version>"
+  opens with that version's changes; Help > Show Release Notes opens it any time.
+
 - Context menus as VS Code's (#34), from a right-click, Shift+F10 or the Menu key: an editor tab's (Close, Close
   Others, Close to the Right, Close All), the status bar's (Hide Status Bar, every item ticked, Hide '<item>'), the side
   bar title's (its sections ticked, Hide Primary Side Bar), a section header's (Hide '<section>', the sections) and a
