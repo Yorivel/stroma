@@ -150,9 +150,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the open menus is inside them.
 - View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Menu Bar, Primary Side Bar, Secondary Side Bar,
   Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden). VS Code's
-  Full Screen, Zen Mode, Centered Layout, Move Primary Side Bar Right, Panel Position, Align Panel, its editor items
-  and zoom aren't there yet (Panel Position comes next). After Panel: Move Primary Side Bar Right (Left while it is
-  right), then Activity Bar Position and Align Panel (Center, Justify, Left, Right).
+  Full Screen, Zen Mode, Centered Layout, its editor items and zoom aren't there yet. After Panel: Move Primary Side
+  Bar Right (Left while it is right), then Activity Bar Position, Panel Position (Top, Left, Right, Bottom) and Align
+  Panel (Center, Justify, Left, Right).
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -449,6 +449,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   shows only for Center (VS Code's `when`); another alignment restores a maximized panel. Commands "View: Set Panel
   Alignment to Left / Right / Center / Justify"; View > Appearance > Align Panel. Kept in `State.toml`
   (`panel-alignment`).
+- Panel Position (`workbench.panel.defaultLocation`'s live state; checked live with `layout_bg.py`, 2026-12-12):
+  Bottom, Top, Left or Right of the editor. Left / Right make it a full-height column beside the editor, its card
+  the column less the 4px gap (300 default and minimum, one width for both sides); Top / Bottom share one height. Its
+  sash grows it away from the editor. Every box measured from the window's edges laid out as VS Code's for all four.
+  Maximize Panel shows for every position but Bottom unless the alignment is Center. Commands "View: Move Panel
+  Left / Right / To Top / To Bottom"; View > Appearance > Panel Position; the panel title's right-click menu (Panel
+  Position, Align Panel, Hide Panel Ctrl+J). Kept in `State.toml` (`panel-position`, `panel-width`).
 - Primary Side Bar Position (`workbench.sideBar.location`; checked live with `layout_bg.py`, 2026-12-12): Right mirrors
   the row - the activity bar at the window's right edge (corners and its menus mirrored: they open leftwards), the
   side bar left of it, the secondary side bar at the left edge; every box measured from the window's edges equal to

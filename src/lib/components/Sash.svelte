@@ -6,9 +6,9 @@
    * dots shows at rest and fades out on hover. At the size limits the cursor says which way is left (e- / w-resize).
    * Dragged below half its minimum the side bar snaps closed, and back out it opens again (splitview's snapping); it
    * stays draggable while closed. A double-click puts the size back to its default.
-   * `horizontal`: it lies across, above the part it sizes (the panel, measured live: 4 px, ns-resize), which grows as
-   * it is dragged up; its limits say n- / s-resize. `before`: it lies left of the part it sizes (the secondary side
-   * bar), which grows as it is dragged left; its limits say w- / e-resize.
+   * `part`: which side of it the part it sizes is on, which grows as the sash is dragged away from it: left (the side
+   * bar), right (the secondary side bar), below or above (the panel at the bottom or top; then it lies across:
+   * measured live, 4 px, ns-resize). Its limits say the way it can still go (e- / w-, n- / s-resize).
    */
   import { log } from '$lib/log';
   import { sash } from '$lib/sash';
@@ -21,8 +21,7 @@
     max,
     defaultSize,
     label,
-    horizontal = false,
-    before = false,
+    part = 'left',
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -37,22 +36,26 @@
     defaultSize: number;
     /** What it resizes, for the log and screen readers ("side bar"). */
     label: string;
-    /** Across, above the part it sizes (the panel). */
-    horizontal?: boolean;
-    /** Left of the part it sizes (the secondary side bar). */
-    before?: boolean;
+    /** Where the part it sizes is: left of it (the default), right, below or above. */
+    part?: 'left' | 'right' | 'below' | 'above';
   } = $props();
+
+  const horizontal = $derived(part === 'below' || part === 'above');
+  /** The way it moves to grow the part: +1 right / down, -1 left / up. */
+  const growing = $derived(part === 'left' || part === 'above' ? 1 : -1);
 
   let startSize = 0;
 
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(max, v)));
-  // (closed, it can only grow: e-resize, as VS Code's; across, growing is upwards)
+  // (closed, it can only grow: e-resize for the side bar, as VS Code's)
   const [grow, shrink, both] = $derived(
     horizontal
-      ? ['n-resize', 's-resize', 'ns-resize']
-      : before
-        ? ['w-resize', 'e-resize', 'ew-resize']
-        : ['e-resize', 'w-resize', 'ew-resize'],
+      ? growing > 0
+        ? ['s-resize', 'n-resize', 'ns-resize']
+        : ['n-resize', 's-resize', 'ns-resize']
+      : growing > 0
+        ? ['e-resize', 'w-resize', 'ew-resize']
+        : ['w-resize', 'e-resize', 'ew-resize'],
   );
   const cursor = $derived(collapsed || size <= min ? grow : size >= max ? shrink : both);
 
@@ -61,7 +64,7 @@
   }
 
   function move(dx: number, dy: number) {
-    const wanted = horizontal ? startSize - dy : before ? startSize - dx : startSize + dx;
+    const wanted = startSize + growing * (horizontal ? dy : dx);
     if (wanted < min / 2) {
       if (!collapsed) oncollapse(true);
     } else {

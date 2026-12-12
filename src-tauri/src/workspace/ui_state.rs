@@ -36,6 +36,10 @@ pub struct UiState {
     pub panel_maximized: bool,
     /// Which columns the panel runs under (VS Code's `workbench.panel.alignment`).
     pub panel_alignment: PanelAlignment,
+    /// Where the panel is (VS Code's `workbench.panel.defaultLocation`, kept as it was left).
+    pub panel_position: PanelPosition,
+    /// The panel's width in pixels while it is left or right of the editor (VS Code's default and minimum 300).
+    pub panel_width: u32,
     /// The secondary side bar (VS Code's auxiliary bar, right of the editor).
     pub secondary_side_bar: SecondarySideBarState,
     /// What the title bar shows.
@@ -78,6 +82,8 @@ impl Default for UiState {
             panel_height: 300,
             panel_maximized: false,
             panel_alignment: PanelAlignment::Center,
+            panel_position: PanelPosition::Bottom,
+            panel_width: 300,
             secondary_side_bar: SecondarySideBarState::default(),
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
@@ -103,6 +109,21 @@ pub enum SideBarPosition {
     #[default]
     Left,
     /// Right of the editor (the activity bar at the window's right edge).
+    Right,
+}
+
+/// Where the panel is: under or above the editor, or a column beside it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelPosition {
+    /// Under the editor.
+    #[default]
+    Bottom,
+    /// Above the editor.
+    Top,
+    /// Left of the editor.
+    Left,
+    /// Right of the editor.
     Right,
 }
 
@@ -243,6 +264,7 @@ impl UiState {
     pub fn tidied(mut self) -> Self {
         self.side_bar_width = self.side_bar_width.clamp(170, 2000);
         self.panel_height = self.panel_height.clamp(77, 2000);
+        self.panel_width = self.panel_width.clamp(300, 2000);
         self.secondary_side_bar.width = self.secondary_side_bar.width.clamp(170, 2000);
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
@@ -291,6 +313,8 @@ right; the secondary side bar takes the other side.",
             "Which columns the panel runs under: center (the editor's, the default), left or right (out to
 that side), justify (all); the activity bar always goes down past it.",
         ),
+        ("panel-position", "Where the panel is: bottom (the default), top, left or right of the editor."),
+        ("panel-width", "The panel's width in pixels while it is left or right (300 or more; 300 is the default)."),
         (
             "secondary-side-bar",
             "The secondary side bar, right of the editor: whether it shows (visible; Ctrl+Alt+B toggles it)
@@ -453,6 +477,8 @@ mod tests {
             panel_height: 240,
             panel_maximized: true,
             panel_alignment: PanelAlignment::Justify,
+            panel_position: PanelPosition::Left,
+            panel_width: 420,
             secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
             title_bar: TitleBarState {
                 menu_bar: false,

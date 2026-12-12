@@ -10,10 +10,11 @@
    * same tabs (`name` "Secondary Side Bar"); with no view it shows VS Code's empty message (paneCompositePart.ts).
    */
   import EditorTabs from './EditorTabs.svelte';
+  import { contextmenu } from '$lib/contextmenu.svelte';
   import { hover } from '$lib/hover';
   import { toolbar } from '$lib/keys';
   import type { Snippet } from 'svelte';
-  import type { Tab } from '$lib/types';
+  import type { MenuEntry, Tab } from '$lib/types';
 
   let {
     name = 'Panel',
@@ -25,6 +26,7 @@
     closeKey,
     actions,
     children,
+    menu,
   }: {
     /** The part, for its labels: "Panel", or "Secondary Side Bar". */
     name?: string;
@@ -43,12 +45,18 @@
     /** The active view's actions (VS Code's view title actions). */
     actions?: Snippet;
     children?: Snippet;
+    /** The title strip's right-click menu (VS Code's panel title: Panel Position, Align Panel, Hide Panel). */
+    menu?: MenuEntry[];
   } = $props();
 
   const closeLabel = $derived(`Hide ${name}${closeKey ? ` (${closeKey})` : ''}`);
 </script>
 
-<section class="panel" aria-label={name}>
+<section
+  class="panel"
+  aria-label={name}
+  use:contextmenu={(target) => (target.closest('.title') ? (menu ?? null) : null)}
+>
   <EditorTabs pane tabs={views} bind:active>
     {#snippet actions()}
       {@render actions?.()}

@@ -542,6 +542,7 @@
     activityBarVisible = true;
     sidebarRight = false;
     panelAlignment = 'center';
+    panelPosition = 'bottom'; // (VS Code resets workbench.panel.defaultLocation)
     statusBarVisible = true;
     palettePlace = null;
   }
@@ -748,6 +749,13 @@
   let panelHeight = $state(PANEL_DEFAULT);
   let panelMaximized = $state(false);
   let panelAlignment = $state<PanelAlignment>('center');
+  /** Where the panel is; left or right it is a column beside the editor, `panelWidth` wide (at least 300). */
+  let panelPosition = $state<UiState['panel-position']>('bottom');
+  const PANEL_MIN_WIDTH = 300;
+  let panelWidth = $state(PANEL_MIN_WIDTH);
+  const panelAcross = $derived(panelPosition === 'bottom' || panelPosition === 'top');
+  /** Maximize Panel's place: VS Code's for a centred panel or one that isn't at the bottom (layoutActions.ts). */
+  const canMaximize = $derived(panelAlignment === 'center' || panelPosition !== 'bottom');
   let bodyHeight = $state(0);
 
   // --- The body's grid (VS Code's workbench grid, layout.ts): the parts as columns, mirrored with the side bar on the
@@ -764,6 +772,15 @@
       secondaryVisible && 'aux',
     ].filter((c) => c !== false);
     if (sidebarRight) cols.reverse();
+    // (left or right of the editor: a column of its own, with its sash between it and the editor)
+    if (panelVisible && !panelMaximized && !panelAcross) {
+      const at = cols.indexOf('ed');
+      cols.splice(
+        panelPosition === 'left' ? at : at + 1,
+        0,
+        ...(panelPosition === 'left' ? ['pan', 'hs'] : ['hs', 'pan']),
+      );
+    }
     const ed = cols.indexOf('ed');
     const covered = (i: number) =>
       cols[i] !== 'act' &&
@@ -771,8 +788,8 @@
         panelAlignment === 'justify' ||
         (panelAlignment === 'left' && i < ed) ||
         (panelAlignment === 'right' && i > ed));
-    const split = panelVisible && !panelMaximized;
-    const rows = split ? ['top', 'hs', 'pan'] : ['top'];
+    const split = panelVisible && !panelMaximized && panelAcross;
+    const rows = !split ? ['top'] : panelPosition === 'top' ? ['pan', 'hs', 'top'] : ['top', 'hs', 'pan'];
     const cell = (row: string, c: string, i: number) =>
       row === 'top' ? (panelVisible && panelMaximized && c === 'ed' ? 'pan' : c) : covered(i) ? row : c;
     // (beside the activity bar the panel keeps the gap that the side bar, joined to it, doesn't: measured live)
@@ -839,8 +856,10 @@
       sidebarRight = ui['side-bar-position'] === 'right';
       panelVisible = ui['panel-visible'];
       panelHeight = ui['panel-height'];
-      panelMaximized = ui['panel-maximized'] && ui['panel-alignment'] === 'center';
       panelAlignment = ui['panel-alignment'];
+      panelPosition = ui['panel-position'];
+      panelWidth = ui['panel-width'];
+      panelMaximized = ui['panel-maximized'] && canMaximize;
       secondaryVisible = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
       titleBar = ui['title-bar'];
@@ -871,6 +890,8 @@
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
       'panel-alignment': panelAlignment,
+      'panel-position': panelPosition,
+      'panel-width': panelWidth,
       'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
@@ -1119,8 +1140,21 @@
         checked: () => panelAlignment === value,
         run: () => {
           panelAlignment = value;
-          // (Maximize Panel is only there for a centred panel: layoutActions.ts)
-          if (value !== 'center') panelMaximized = false;
+          if (!canMaximize) panelMaximized = false;
+        },
+      };
+    }),
+    ...(['top', 'left', 'right', 'bottom'] as const).map((value) => {
+      const name = value[0].toUpperCase() + value.slice(1);
+      return {
+        id: `move-panel-${value}`,
+        // (workbench.action.positionPanel<Name>)
+        label: `View: Move Panel ${value === 'top' || value === 'bottom' ? `To ${name}` : name}`,
+        menuLabel: name,
+        checked: () => panelPosition === value,
+        run: () => {
+          panelPosition = value;
+          if (!canMaximize) panelMaximized = false;
         },
       };
     }),
@@ -1344,6 +1378,7 @@
         '-',
         sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right',
         submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
+        submenu('Panel Position', ['move-panel-top', 'move-panel-left', 'move-panel-right', 'move-panel-bottom']),
         submenu('Align Panel', ['align-panel-center', 'align-panel-justify', 'align-panel-left', 'align-panel-right']),
       ]),
       '-',
@@ -1501,7 +1536,7 @@
     {/if}
     <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->
     <Sash
-      before={sidebarRight}
+      part={sidebarRight ? 'right' : 'left'}
       bind:size={sidebarWidth}
       collapsed={!sidebarVisible}
       oncollapse={(hidden) => (sidebarVisible = !hidden)}
@@ -1555,9 +1590,9 @@
       {/if}
     </main>
     {#if panelVisible}
-      {#if !panelMaximized}
+      {#if !panelMaximized && panelAcross}
         <Sash
-          horizontal
+          part={panelPosition === 'top' ? 'above' : 'below'}
           bind:size={panelHeight}
           oncollapse={(hidden) => hidden && setPanel(false)}
           min={PANEL_MIN}
@@ -1565,10 +1600,21 @@
           defaultSize={PANEL_DEFAULT}
           label="panel"
         />
+      {:else if !panelMaximized}
+        <Sash
+          part={panelPosition === 'left' ? 'left' : 'right'}
+          bind:size={panelWidth}
+          oncollapse={(hidden) => hidden && setPanel(false)}
+          min={PANEL_MIN_WIDTH}
+          max={Math.max(PANEL_MIN_WIDTH, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
+          defaultSize={PANEL_MIN_WIDTH}
+          label="panel"
+        />
       {/if}
       <div
         class="panel-place"
-        style:height={panelMaximized ? null : `${panelHeight}px`}
+        style:height={panelMaximized || !panelAcross ? null : `${panelHeight}px`}
+        style:width={panelMaximized || panelAcross ? null : `${panelWidth - GUTTER}px`}
         style:margin-left={grid.panelGap === 'left' ? `${GUTTER}px` : null}
         style:margin-right={grid.panelGap === 'right' ? `${GUTTER}px` : null}
       >
@@ -1576,9 +1622,19 @@
           views={[{ id: 'output', label: 'Output' }]}
           active="output"
           maximized={panelMaximized}
-          onmaximize={panelAlignment === 'center' ? () => (panelMaximized = !panelMaximized) : undefined}
+          onmaximize={canMaximize ? () => (panelMaximized = !panelMaximized) : undefined}
           onclose={() => setPanel(false)}
           closeKey={keyOf('toggle-panel')}
+          menu={[
+            submenu('Panel Position', ['move-panel-top', 'move-panel-left', 'move-panel-right', 'move-panel-bottom']),
+            submenu('Align Panel', [
+              'align-panel-center',
+              'align-panel-justify',
+              'align-panel-left',
+              'align-panel-right',
+            ]),
+            { label: 'Hide Panel', keybinding: keyOf('toggle-panel'), run: () => setPanel(false) },
+          ]}
         >
           {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
           <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
@@ -1587,7 +1643,7 @@
     {/if}
     {#if secondaryVisible}
       <Sash
-        before={!sidebarRight}
+        part={sidebarRight ? 'left' : 'right'}
         bind:size={secondaryWidth}
         oncollapse={(hidden) => hidden && (secondaryVisible = false)}
         min={SIDEBAR_MIN}

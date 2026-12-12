@@ -193,13 +193,39 @@ def alignments(page, name):
     return out
 
 
+def positions(page, name):
+    s = PARTS[name]
+    panel = {'stroma': 'section.panel[aria-label=Panel]', 'code': '.part.panel'}[name]
+    maximize = {'stroma': panel + " button[aria-label='Maximize Panel']", 'code': ".part.panel .action-label[aria-label^='Maximize Panel']"}[name]
+    box = "(e => { if (!e || !e.getBoundingClientRect().width) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(b.top), Math.round(innerHeight - b.bottom)]; })"
+    parts = [('activity', s['activity']), ('sidebar', s['sidebar']), ('aux', s['aux']), ('editor', s['editor']), ('panel', panel)]
+    shown = {}
+    for key, sel in (('Ctrl+B', s['sidebar']), (s['aux_key'], s['aux']), ('Ctrl+J', panel)):
+        shown[key] = bool((page.box(sel) or [0, 0, 0])[2])
+        if not shown[key]:
+            page.keys(key, settle=0.8)
+    out = {}
+    for where in ('Left', 'Right', 'To Top', 'To Bottom'):
+        page.keys('Ctrl+Shift+P', settle=0.6)
+        text = ('>' if name == 'code' else '') + f'View: Move Panel {where}'
+        page.js(f"(i => {{ i.value = {json.dumps(text)}; i.dispatchEvent(new Event('input', {{ bubbles: true }})); }})(document.querySelector('.quick-input-box input'))")
+        time.sleep(0.8)
+        page.keys('Enter', settle=1.2)
+        out[f'panel {where}'] = page.js(f"Object.fromEntries({json.dumps(parts)}.map(([n, sel]) => [n, {box}(document.querySelector(sel))]))")
+        out[f'panel {where}: maximize'] = bool(page.js(f"!!document.querySelector({json.dumps(maximize)})"))
+    for key, was in shown.items():
+        if not was:
+            page.keys(key, settle=0.6)
+    return out
+
+
 def main() -> None:
     stroma = Page(DEVTOOLS_PORT)
-    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma') | sides(stroma, 'stroma') | alignments(stroma, 'stroma')}
+    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma') | sides(stroma, 'stroma') | alignments(stroma, 'stroma') | positions(stroma, 'stroma')}
     code = CodeSandbox()
     code.start()
     time.sleep(1)
-    results['code'] = measure(code.page, 'code') | picker(code.page, 'code') | sides(code.page, 'code') | alignments(code.page, 'code')
+    results['code'] = measure(code.page, 'code') | picker(code.page, 'code') | sides(code.page, 'code') | alignments(code.page, 'code') | positions(code.page, 'code')
     print(json.dumps(results, indent=1))
 
 

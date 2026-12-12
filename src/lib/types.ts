@@ -140,6 +140,8 @@ export interface UiState {
   'side-bar-visible': boolean;
   'side-bar-position': 'left' | 'right';
   'panel-alignment': PanelAlignment;
+  'panel-position': 'bottom' | 'top' | 'left' | 'right';
+  'panel-width': number;
   'secondary-side-bar': { visible: boolean; width: number };
   'title-bar': TitleBarShown;
   'activity-bar': { visible: boolean };
