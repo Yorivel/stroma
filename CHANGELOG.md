@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-12
+
 ### Added
 
 - The install dialog finds the mod on Nexus Mods (#5) by the archive's MD5, without signing in: the page's picture
