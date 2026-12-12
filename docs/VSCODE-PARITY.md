@@ -811,7 +811,18 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   bar). Nexus's pictures are banners, so the picture runs across the top (the approved design) where VS Code puts a
   128 px icon beside the name. Details lists the downloaded files as the page's additional details (a 120 % title,
   90 % entries): name, version, size, date, installed, and Install / Reinstall each. Tested 2026-12-12 on a hidden
-  desktop. Not yet: the Changelog tab, update checks.
+  desktop.
+- Updates (`nexus/files.rs`): each page's files from Nexus's GraphQL `modFiles` (no sign-in, 20 pages a request),
+  kept for the run. The installed file's update is a newer current file in its file group; else the page's only
+  current main file, if newer; else a newer current file of the same name without its version words. Newer means a
+  later upload: version strings are never compared, as authors write them any way. An installed file no longer
+  current with nothing after it is retired. An Updates section (only when it has rows) lists them first, each with
+  "Update to <version>" where VS Code puts Update; the page shows it beside Reinstall and a status line ("Update
+  available: What's new", or the file retired) as VS Code's extension status. Update installs the new archive when
+  it was downloaded, else opens its file on Nexus.
+- The Changelog tab: the page's file changelogs newest first, one entry a version, as VS Code's changelog tab shows
+  the CHANGELOG; with an update, "New since <installed>" (open) and "Earlier Versions" (folded), the installed one
+  marked. Tested 2026-12-12 on a hidden desktop against Nexus with a test mod one version behind.
 
 ## Progress
 

@@ -447,3 +447,27 @@ export interface NexusPage {
   thumbnailUrl: string | null;
   status: string | null;
 }
+
+/** One file of a Nexus Mods page (`nexus/files.rs`). */
+export interface ModFile {
+  fileId: number;
+  name: string;
+  /** A label: never compared. */
+  version: string | null;
+  /** MAIN, OPTIONAL, UPDATE, MISCELLANEOUS, OLD_VERSION, ARCHIVED... */
+  category: string;
+  /** Uploaded, in seconds since 1970. */
+  date: number;
+  groupId: number | null;
+  /** The author's changelog for it, a line each. */
+  changelogText: string[];
+}
+
+/** An installed download's update, by Nexus's files (never by version strings). */
+export interface DownloadUpdate {
+  key: string;
+  installedFile: number;
+  update: { kind: 'current' } | { kind: 'available'; fileId: number } | { kind: 'retired' } | { kind: 'unknown' };
+  /** The update's file, when there is one. */
+  file: ModFile | null;
+}

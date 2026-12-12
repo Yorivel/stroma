@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Updates in the Downloads view (#10): an Updates section lists installed mods with a newer file on Nexus Mods, found
+  by the author's file groups rather than version numbers, with "Update to <version>" on the row and the page. A
+  page's Changelog tab shows its files' changelogs, what is new since your version first.
+
 ## [0.1.25] - 2026-12-12
 
 ### Added

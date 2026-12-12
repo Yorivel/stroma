@@ -52,8 +52,10 @@
     Choice,
     ColorTheme,
     Download,
+    DownloadUpdate,
     DownloadsView,
     Entry,
+    ModFile,
     Game,
     GameView,
     InstallReport,
@@ -343,6 +345,8 @@
   /** The Nexus pages of the downloads, by page id (kept by the core for the run; Refresh asks Nexus again). */
   let nexusPages = $state<Record<number, NexusPage>>({});
   let selectedDownload = $state<string | null>(null);
+  /** The installed downloads' updates, by download key. */
+  let downloadUpdates = $state<Record<string, DownloadUpdate>>({});
   /** The game the Downloads view was read for. */
   let downloadsGame = '';
 
@@ -352,6 +356,7 @@
     const game = current?.game.name;
     if (!game) return;
     downloadsGame = game;
+    if (fresh) pageFiles = {};
     const view = await call<DownloadsView>('downloads', { game });
     if (!view || game !== current?.game.name) return;
     downloads = view;
@@ -360,9 +365,24 @@
     try {
       const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
       nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+      const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
+      downloadUpdates = Object.fromEntries(updates.map((u) => [u.key, u]));
     } catch (e) {
-      console.warn(`Nexus Mods pages: ${e}`);
+      console.warn(`Nexus Mods: ${e}`);
     }
+  }
+
+  /** "Update to ...": the update's archive when it is downloaded (installing it asks Replace for the installed mod),
+   *  else its file on Nexus Mods (downloading from Stroma comes later). */
+  function updateDownload(d: Download) {
+    const file = downloadUpdates[d.key]?.file;
+    if (!file) return;
+    const archive = d.archives.find((a) => a.fileId === file.fileId);
+    if (archive) void installMods([`${downloads?.folder ?? ''}\\${archive.file}`]);
+    else if (d.modId !== null && downloads?.nexusDomain)
+      void call('open_link', {
+        url: `https://www.nexusmods.com/${downloads.nexusDomain}/mods/${d.modId}?tab=files&file_id=${file.fileId}`,
+      });
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
@@ -373,6 +393,18 @@
   const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
   /** The download whose page the Secondary Side Bar shows: the selected one. */
   const openDownload = $derived(downloads?.downloads.find((d) => d.key === selectedDownload) ?? null);
+  /** The pages' files, by page id (read as a page opens; the core keeps them for the run). */
+  let pageFiles = $state<Record<number, ModFile[]>>({});
+  /** The page's open tab, kept from one download to the next. */
+  let pageTab = $state<'details' | 'changelog'>('details');
+  $effect(() => {
+    const modId = openDownload?.modId;
+    const game = current?.game.name;
+    if (modId == null || !game || pageFiles[modId] || !secondaryVisible) return;
+    invoke<ModFile[]>('nexus_files', { game, modId })
+      .then((files) => (pageFiles = { ...pageFiles, [modId]: files }))
+      .catch((e) => console.warn(`Nexus Mods files: ${e}`));
+  });
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   function openOnNexus(d: Download) {
@@ -1607,6 +1639,8 @@
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.name })}
         onopendownload={() => (secondaryVisible = true)}
+        updates={downloadUpdates}
+        onupdate={updateDownload}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
         width={sidebarWidth - (sidebarRight || !activityBarVisible ? GUTTER : 0)}
@@ -1775,6 +1809,10 @@
               oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
               onmanage={(at) => (pageMenu = at)}
               onlink={(url) => void call('open_link', { url })}
+              update={downloadUpdates[openDownload.key]}
+              files={openDownload.modId === null ? null : (pageFiles[openDownload.modId] ?? null)}
+              bind:tab={pageTab}
+              onupdate={() => openDownload && updateDownload(openDownload)}
             />
           {/if}
         </Panel>

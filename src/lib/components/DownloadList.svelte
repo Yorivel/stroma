@@ -9,7 +9,7 @@
    */
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
-  import type { Download, NexusPage } from '$lib/types';
+  import type { Download, DownloadUpdate, NexusPage } from '$lib/types';
 
   let {
     label,
@@ -19,6 +19,8 @@
     oninstall,
     onmanage,
     onopen,
+    updates = {},
+    onupdate,
   }: {
     /** The section's name, for screen readers. */
     label: string;
@@ -33,6 +35,10 @@
     onmanage: (download: Download, at: { x: number; y: number; keyboard: boolean }) => void;
     /** A row was clicked or Enter pressed on it: its page opens. */
     onopen?: (download: Download) => void;
+    /** The installed downloads' updates, by key. */
+    updates?: Record<string, DownloadUpdate>;
+    /** "Update to ..." was clicked. */
+    onupdate?: (download: Download) => void;
   } = $props();
 
   /** Pictures that couldn't be loaded (the placeholder shows instead). */
@@ -99,6 +105,11 @@
               : ''}
           </span>
           <span class="actions">
+            {#if updates[d.key]?.update.kind === 'available'}
+              <button class="install" tabindex="-1" onclick={() => onupdate?.(d)}>
+                Update to {updates[d.key]?.file?.version ?? 'the newest file'}
+              </button>
+            {/if}
             {#if d.installed.length}
               <button
                 class="icon-button manage"

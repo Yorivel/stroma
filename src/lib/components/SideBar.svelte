@@ -16,7 +16,7 @@
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { rove, toolbar } from '$lib/keys';
-  import type { Download, DownloadsView, MenuEntry, NexusPage, Profile } from '$lib/types';
+  import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '$lib/types';
   import DownloadList from './DownloadList.svelte';
   import Menu from './Menu.svelte';
   import SideSection from './SideSection.svelte';
@@ -48,6 +48,8 @@
     downloadsMore = [],
     onopendownloads,
     onopendownload,
+    updates = {},
+    onupdate,
   }: {
     /** The view it shows. */
     view?: 'mods' | 'downloads';
@@ -95,9 +97,15 @@
     onopendownloads?: () => void;
     /** A download's page was asked for (its row clicked, or Enter). */
     onopendownload?: (download: Download) => void;
+    /** The installed downloads' updates, by download key. */
+    updates?: Record<string, DownloadUpdate>;
+    /** A download's "Update to ...". */
+    onupdate?: (download: Download) => void;
   } = $props();
 
-  const SECTIONS = $derived(view === 'downloads' ? ['Not Installed', 'Installed'] : ['Profiles', 'Output', 'Saves']);
+  const SECTIONS = $derived(
+    view === 'downloads' ? ['Updates', 'Not Installed', 'Installed'] : ['Profiles', 'Output', 'Saves'],
+  );
 
   /** The open menu: "..." under its button, or a download's Manage under its gear (right edges, as the Output view's
    *  "...": measured). */
@@ -130,8 +138,9 @@
       })
       .sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }));
     return {
+      Updates: rows.filter((d) => updates[d.key]?.update.kind === 'available'),
       'Not Installed': rows.filter((d) => !d.installed.length),
-      Installed: rows.filter((d) => d.installed.length),
+      Installed: rows.filter((d) => d.installed.length && updates[d.key]?.update.kind !== 'available'),
     } as Record<string, Download[]>;
   });
   const shown = (title: string) => !hiddenSections.includes(title);
@@ -259,12 +268,15 @@
       {#if downloads && !downloads.downloads.length}
         <p class="message">There are no downloads in {downloads.folder}.</p>
       {/if}
-      {#each SECTIONS.filter(shown) as title (title)}
+      <!-- (Updates only while there are some) -->
+      {#each SECTIONS.filter((t) => shown(t) && (t !== 'Updates' || sectionRows[t]?.length)) as title (title)}
         <SideSection {...section(title, true)} badge={sectionRows[title]?.length ?? 0}>
           <DownloadList
             label={title}
             rows={sectionRows[title] ?? []}
             {pages}
+            {updates}
+            onupdate={(d) => onupdate?.(d)}
             bind:selected={selectedDownload}
             oninstall={(d) => oninstalldownload?.(d)}
             onmanage={(d, at) => (openMenu = { of: d.key, ...at })}

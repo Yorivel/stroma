@@ -36,11 +36,17 @@ pub struct Definition {
     pub exe: &'static str,
     /// The game's name on Nexus Mods (in its pages' addresses).
     pub nexus_domain: &'static str,
+    /// Nexus Mods' number for the game (its API asks for it with a page's files).
+    pub nexus_game_id: u64,
 }
 
 /// The games Stroma has a definition for.
-pub const DEFINITIONS: &[Definition] =
-    &[Definition { steam_app_id: 3_321_460, exe: r"bin64\CrimsonDesert.exe", nexus_domain: "crimsondesert" }];
+pub const DEFINITIONS: &[Definition] = &[Definition {
+    steam_app_id: 3_321_460,
+    exe: r"bin64\CrimsonDesert.exe",
+    nexus_domain: "crimsondesert",
+    nexus_game_id: 8969,
+}];
 
 /// The definition for a Steam app, if Stroma has one.
 pub fn definition_for(app_id: u32) -> Option<&'static Definition> {
@@ -225,7 +231,16 @@ impl ManagedGame {
 
     /// The game's name on Nexus Mods, when Stroma knows it.
     pub fn nexus_domain(&self) -> Option<&'static str> {
-        (self.file.store == Store::Steam).then(|| definition_for(self.file.app_id)).flatten().map(|d| d.nexus_domain)
+        self.definition().map(|d| d.nexus_domain)
+    }
+
+    /// Nexus Mods' number for the game, when Stroma knows it.
+    pub fn nexus_game_id(&self) -> Option<u64> {
+        self.definition().map(|d| d.nexus_game_id)
+    }
+
+    fn definition(&self) -> Option<&'static Definition> {
+        (self.file.store == Store::Steam).then(|| definition_for(self.file.app_id)).flatten()
     }
 
     /// Opens the game named `name`. When `Game.toml` names a profile that isn't there (deleted or renamed outside

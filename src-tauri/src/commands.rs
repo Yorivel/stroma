@@ -736,6 +736,73 @@ pub async fn nexus_pages(
     answer(nexus.pages(domain, &ids, fresh).await)
 }
 
+/// A Nexus Mods page's files, newest first (the mod page's Changelog).
+#[tauri::command]
+pub async fn nexus_files(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+) -> Answer<Vec<crate::nexus::files::ModFile>> {
+    let Some(game_id) = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_game_id() else {
+        return Ok(Vec::new());
+    };
+    let mut files = answer(nexus.files(game_id, &[mod_id], false).await)?.remove(&mod_id).unwrap_or_default();
+    files.sort_by_key(|f| std::cmp::Reverse(f.date));
+    Ok(files)
+}
+
+/// An installed download's update, by Nexus's files (`nexus/files.rs`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadUpdate {
+    /// The download's key.
+    pub key: String,
+    /// The installed file it was checked for.
+    pub installed_file: u64,
+    pub update: crate::nexus::files::Update,
+    /// The update's file, when there is one.
+    pub file: Option<crate::nexus::files::ModFile>,
+}
+
+/// The updates of the installed downloads whose Nexus file is known (all asked of Nexus again when `fresh`).
+#[tauri::command]
+pub async fn download_updates(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    fresh: bool,
+) -> Answer<Vec<DownloadUpdate>> {
+    use crate::nexus::files::{update_for, Update};
+    let ws = answer(state.workspace())?.clone();
+    let (game_id, list) = tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&ws, &game).and_then(|g| Ok((g.nexus_game_id(), downloads_view(&ws, &g)?.downloads))))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some(game_id) = game_id else { return Ok(Vec::new()) };
+    // (each installed download with a page and a known file: the first such mod of it)
+    let checked: Vec<(String, u64, u64)> = list
+        .iter()
+        .filter_map(|d| Some((d.key.clone(), d.mod_id?, d.installed.iter().find_map(|m| m.file_id)?)))
+        .collect();
+    let mut ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
+    ids.dedup();
+    let files = answer(nexus.files(game_id, &ids, fresh).await)?;
+    Ok(checked
+        .into_iter()
+        .map(|(key, mod_id, installed_file)| {
+            let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
+            let update = update_for(page, installed_file);
+            let file = match &update {
+                Update::Available { file_id } => page.iter().find(|f| f.file_id == *file_id).cloned(),
+                _ => None,
+            };
+            DownloadUpdate { key, installed_file, update, file }
+        })
+        .collect())
+}
+
 /// "Change Downloads Folder...": Windows' folder picker, starting in the folder in use; the one picked becomes the
 /// game's downloads folder on this PC (its own `Downloads\` picked: back to that). Cancelled: nothing changes.
 #[tauri::command]

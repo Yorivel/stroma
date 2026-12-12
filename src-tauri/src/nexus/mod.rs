@@ -12,6 +12,7 @@
 //! - [`nxm`]: "Mod Manager Download" links (`nxm://`), read into what they point at.
 //! - [`lookup`]: which Nexus Mods file an archive is (its MD5, or the notes and name a download left), no sign-in.
 //! - [`pages`]: mod pages' names, summaries and pictures for the Downloads view, no sign-in.
+//! - [`files`]: mod pages' files (changelogs) and whether an installed file has an update, no sign-in.
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
@@ -22,6 +23,7 @@
 pub mod account;
 pub mod client;
 pub mod config;
+pub mod files;
 pub mod lookup;
 pub mod loopback;
 pub mod nxm;
@@ -53,6 +55,8 @@ pub struct Nexus {
     cancel: Mutex<Option<oneshot::Sender<()>>>,
     /// The mod pages read this run, by game and page id.
     pages: Mutex<HashMap<(String, u64), pages::Page>>,
+    /// Their files read this run, by Nexus's game number and page id.
+    files: Mutex<HashMap<(u64, u64), Vec<files::ModFile>>>,
 }
 
 /// What the interface shows about the account.
@@ -88,6 +92,7 @@ impl Nexus {
             session: Mutex::new(session),
             cancel: Mutex::new(None),
             pages: Mutex::new(HashMap::new()),
+            files: Mutex::new(HashMap::new()),
         })
     }
 
@@ -243,6 +248,25 @@ impl Nexus {
         }
         let known = lock(&self.pages);
         Ok(ids.iter().filter_map(|&id| known.get(&key(id)).cloned()).collect())
+    }
+
+    /// The files of each page in `ids` on Nexus's game `game_id`: those read this run as they were, the rest (all
+    /// of them when `fresh`) asked of Nexus.
+    ///
+    /// # Errors
+    ///
+    /// When Nexus can't be reached or refuses (the files read before stay).
+    pub async fn files(&self, game_id: u64, ids: &[u64], fresh: bool) -> Result<HashMap<u64, Vec<files::ModFile>>> {
+        let wanted: Vec<u64> = {
+            let known = lock(&self.files);
+            ids.iter().copied().filter(|&id| fresh || !known.contains_key(&(game_id, id))).collect()
+        };
+        if !wanted.is_empty() {
+            let read = files::fetch(&self.client, game_id, &wanted).await?;
+            lock(&self.files).extend(read.into_iter().map(|(id, files)| ((game_id, id), files)));
+        }
+        let known = lock(&self.files);
+        Ok(ids.iter().filter_map(|&id| known.get(&(game_id, id)).map(|f| (id, f.clone()))).collect())
     }
 
     /// The HTTP client (for API requests made with [`Nexus::credential`]).

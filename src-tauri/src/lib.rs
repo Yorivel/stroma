@@ -92,6 +92,8 @@ pub fn run() {
             commands::nexus_lookup,
             commands::downloads,
             commands::nexus_pages,
+            commands::nexus_files,
+            commands::download_updates,
             commands::choose_downloads_folder,
             commands::open_downloads_folder,
             commands::open_link,
