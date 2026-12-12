@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_KEY = Path(os.environ.get('USERPROFILE', '~')).expanduser() / '.stroma' / 'stroma-update.key'
-DEFAULT_BASE = 'https://github.com/Yorivel/stroma-releases/releases/download/v{version}'
+DEFAULT_BASE = 'https://github.com/Yorivel/stroma/releases/download/v{version}'
 
 
 def versions() -> dict[str, str]:

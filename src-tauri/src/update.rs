@@ -27,7 +27,7 @@ use crate::error::{Error, Result};
 use crate::workspace::settings::UpdateMode;
 
 /// Where releases are announced: the newest release's `latest.json`.
-const ENDPOINT: &str = "https://github.com/Yorivel/stroma-releases/releases/latest/download/latest.json";
+const ENDPOINT: &str = "https://github.com/Yorivel/stroma/releases/latest/download/latest.json";
 
 /// Another `latest.json` to read (the release test's local server); also lets development builds look for updates.
 pub const ENDPOINT_VAR: &str = "STROMA_UPDATE_URL";

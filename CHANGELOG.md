@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
 
 - Stroma sets itself up and keeps itself up to date (#27). Started in a folder without a workspace it asks "Set up
