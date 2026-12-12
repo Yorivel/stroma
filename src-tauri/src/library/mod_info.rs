@@ -25,6 +25,12 @@ pub struct ModInfo {
     /// The mod's page id on Nexus Mods (the number in its address).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nexus_id: Option<u64>,
+    /// Its file's id on that page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nexus_file_id: Option<u64>,
+    /// Its picture (the Nexus page's), a file next to `Mod.toml`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// The archive it was installed from: its full path when it was installed (archives aren't copied or moved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -134,6 +140,8 @@ each part's files in its own folder, and the profiles say which parts are used."
         ("author", "Who made it."),
         ("description", "What it does, in its author's words."),
         ("nexus-id", "The mod's page on Nexus Mods: the number in its address (nexusmods.com/<game>/mods/<number>)."),
+        ("nexus-file-id", "The file it was installed from, on that page (its id there)."),
+        ("picture", "Its picture, from its Nexus Mods page: a file next to this one."),
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("installed", "When it was installed."),
         (
@@ -159,6 +167,8 @@ mod tests {
             author: Some("Strahlimeier".into()),
             description: None,
             nexus_id: Some(4029),
+            nexus_file_id: Some(21000),
+            picture: None,
             source: Some("OutfitManager-0.7.1.zip".into()),
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             parts: Some(PartsKind::Modules),

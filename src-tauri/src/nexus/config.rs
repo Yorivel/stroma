@@ -11,6 +11,8 @@ pub const REVOKE: &str = "https://users.nexusmods.com/oauth/revoke";
 pub const USERINFO: &str = "https://users.nexusmods.com/oauth/userinfo";
 /// The REST API (download links, mod and file details, update checks).
 pub const API: &str = "https://api.nexusmods.com";
+/// Nexus Mods' GraphQL API (v2): looking up a file by its hash needs no sign-in.
+pub const GRAPHQL: &str = "https://api.nexusmods.com/v2/graphql";
 
 /// The scopes asked for: `openid` for the account's name, picture and membership, `public` for the API. To be
 /// confirmed with Nexus when it registers Stroma.

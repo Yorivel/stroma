@@ -669,6 +669,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   click folds, Left / Right as for folders) with its parts as rows under it; its ⚙ is a tree item action, shown on
   hover, selection or focus. The choice is the profile's (`Load order.toml`: `modules = [...]` / `variant = "..."`).
   Tested 2026-12-12 on a hidden desktop with True Double-Jump 1.0.9c, DamiElf Body 2.5.1 and Smaller Crosshair.
+- The dialog asks Nexus Mods as it opens (`nexus/lookup.rs`, no counterpart in VS Code; MO2 finds a download's page
+  by its MD5 too): `fileHash(md5)` on the v2 GraphQL API, no sign-in; else MO2's `.meta` keys (`modID`, `fileID`,
+  `version`, `name` only), else Nexus's file name. Meanwhile the line spins ("Looking up on Nexus Mods..."); the
+  picture (the page's thumbnail) fades in over 0.3 s. The page link opens in the browser (`open_link`, Nexus pages
+  only). Mod.toml gets `nexus-id`, `nexus-file-id` and `picture` (`Mod picture.<ext>`, the page's full picture).
 
 ## Progress
 

@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The install dialog finds the mod on Nexus Mods (#5) by the archive's MD5, without signing in: the page's picture
+  fades in, and a line names the page (a link), the file and its id, the endorsements and a newer version when there
+  is one. On install the picture is saved into the mod's folder. Every install also reads the mod's Nexus id (and
+  file id) from the download's .meta notes or from Nexus's file name, offline, into Mod.toml.
+
 ## [0.1.13] - 2026-12-12
 
 ### Added

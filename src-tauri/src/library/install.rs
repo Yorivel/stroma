@@ -71,6 +71,12 @@ impl Staged {
     pub fn archive(&self) -> &Path {
         &self.archive
     }
+
+    /// Puts a file of Stroma's next to where `Mod.toml` will be (the mod's picture).
+    pub fn add_file(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.root.join(name);
+        std::fs::write(&path, bytes).map_err(io("write", &path))
+    }
 }
 
 impl Drop for Staged {
@@ -159,12 +165,18 @@ impl GameSetup {
             title: None,
             info: ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() },
         };
+        // (what the download's notes or name say of its Nexus page; the install dialog may ask Nexus itself)
+        if let Some(found) = crate::nexus::lookup::offline(archive) {
+            staged.info.nexus_id = Some(found.mod_id);
+            staged.info.nexus_file_id = found.file_id;
+            staged.info.version = found.file_version;
+        }
         unpack(archive, &staged.staging, seven_zip)?;
         staged.root = content_root(&staged.staging)?;
         if format == Format::Dmm {
             let meta = super::dmm::prepare(&staged.root)?;
             staged.title = meta.title;
-            staged.info.version = meta.version;
+            staged.info.version = meta.version.or(staged.info.version.take());
             staged.info.author = meta.author;
             staged.info.description = meta.description;
             staged.info.set_parts(meta.parts);

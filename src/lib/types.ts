@@ -88,6 +88,21 @@ export interface PendingInstall {
   parts: PartsView;
 }
 
+/** What is known of an archive's Nexus Mods file (core: nexus::lookup::Found): by its MD5 (everything), or offline
+ *  from the download's notes or file name (the mod's id, perhaps its version). */
+export interface NexusFound {
+  by: 'hash' | 'meta' | 'fileName';
+  modId: number;
+  fileId: number | null;
+  modName: string | null;
+  fileVersion: string | null;
+  latestVersion: string | null;
+  endorsements: number | null;
+  pictureUrl: string | null;
+  thumbnailUrl: string | null;
+  gameDomain: string | null;
+}
+
 /** What an install did (core: commands::InstallReport). */
 export interface InstallReport {
   view: GameView;

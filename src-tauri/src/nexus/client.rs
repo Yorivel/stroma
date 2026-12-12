@@ -76,6 +76,24 @@ impl Client {
         self.send(action, request).await?.json().await.map_err(|e| Error::nexus(action, e.to_string()))
     }
 
+    /// POST of JSON, answered with JSON (GraphQL).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::get_json`].
+    pub async fn post_json<T: DeserializeOwned>(
+        &self,
+        action: &'static str,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> Result<T> {
+        self.send(action, self.http.post(url).json(body))
+            .await?
+            .json()
+            .await
+            .map_err(|e| Error::nexus(action, e.to_string()))
+    }
+
     /// POST of a form, answered with JSON (the token endpoint).
     ///
     /// # Errors

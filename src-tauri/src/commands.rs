@@ -19,6 +19,7 @@ use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
 use crate::library::mod_info::{ModInfo, Part, Parts, PartsKind};
+use crate::nexus::lookup::Found;
 use crate::nexus::{AccountView, Nexus};
 use crate::workspace::keybindings::{self, Keybinding};
 use crate::workspace::placement::{self, Notice};
@@ -207,6 +208,15 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
         Ok(path) => open_in_windows(window, path).await,
         Err(e) => answer(Err(e)),
     }
+}
+
+/// Opens a Nexus Mods page in the browser (a link in the install dialog). Only Nexus's own https pages are opened.
+#[tauri::command]
+pub async fn open_link(window: tauri::WebviewWindow, url: String) -> Answer<()> {
+    if !url.starts_with("https://www.nexusmods.com/") {
+        return Err(Error::refused("Link", url, "only Nexus Mods pages open from here").to_string());
+    }
+    open_in_windows(window, url.into()).await
 }
 
 /// Opens `path` as Explorer does on a double-click (a folder in Explorer), off the main thread.
@@ -641,6 +651,8 @@ pub struct PendingView {
 #[derive(Default)]
 pub struct PendingInstalls {
     staged: Mutex<HashMap<u64, crate::library::install::Staged>>,
+    /// What Nexus Mods said of each (`nexus_lookup`), for `Mod.toml` and the picture.
+    found: Mutex<HashMap<u64, Found>>,
     next: AtomicU64,
 }
 
@@ -661,9 +673,53 @@ impl PendingInstalls {
         view
     }
 
-    fn take(&self, id: u64) -> Option<crate::library::install::Staged> {
-        self.staged.lock().unwrap_or_else(PoisonError::into_inner).remove(&id)
+    /// A waiting archive and what Nexus Mods said of it, taken out.
+    fn take(&self, id: u64) -> Option<(crate::library::install::Staged, Option<Found>)> {
+        let found = lock(&self.found).remove(&id);
+        lock(&self.staged).remove(&id).map(|staged| (staged, found))
     }
+
+    /// A waiting archive's path.
+    fn archive(&self, id: u64) -> Option<std::path::PathBuf> {
+        lock(&self.staged).get(&id).map(|s| s.archive().to_owned())
+    }
+
+    fn picture_url(&self, id: u64) -> Option<String> {
+        lock(&self.found).get(&id).and_then(|f| f.picture_url.clone())
+    }
+}
+
+/// Which Nexus Mods file a waiting archive is (the install dialog asks as it opens): by its MD5 when Nexus can be
+/// reached and knows it, else what the download's notes or file name say (`nexus/lookup.rs`). None: nothing says.
+#[tauri::command]
+pub async fn nexus_lookup(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    pending: tauri::State<'_, PendingInstalls>,
+    game: String,
+    id: u64,
+) -> Answer<Option<Found>> {
+    use crate::nexus::lookup;
+    let archive = pending.archive(id).ok_or_else(|| Error::not_found("install", id.to_string()).to_string())?;
+    let domain = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_domain();
+    let mut found = None;
+    if let Some(domain) = domain {
+        let path = archive.clone();
+        let md5 =
+            tauri::async_runtime::spawn_blocking(move || lookup::md5_of(&path)).await.map_err(|e| e.to_string())?;
+        match md5 {
+            Ok(md5) => match lookup::by_hash(nexus.client(), &md5, domain).await {
+                Ok(hit) => found = hit,
+                Err(e) => log::warn!("{e}"),
+            },
+            Err(e) => log::warn!("{e}"),
+        }
+    }
+    let found = found.or_else(|| lookup::offline(&archive));
+    if let Some(f) = &found {
+        lock(&pending.found).insert(id, f.clone());
+    }
+    Ok(found)
 }
 
 /// Installs mods (#5): archives dropped on the window (`files`), or, without `files`, those picked in Windows' file
@@ -729,11 +785,32 @@ pub async fn finish_install(
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    // (the mod page's picture, when Nexus named one: a failed download leaves the mod without it, logged)
+    let picture = match app.state::<PendingInstalls>().picture_url(id) {
+        Some(url) => match fetch_picture(&url).await {
+            Ok(picture) => Some(picture),
+            Err(e) => {
+                log::warn!("the mod's picture couldn't be downloaded: {e}");
+                None
+            }
+        },
+        None => None,
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let staged = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
+        let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
         let mut installed = 0;
         let view = change_game(&app.state::<AppState>(), &game, |g| {
-            if place(hwnd, g, staged?, Some(choice))? {
+            let (mut staged, found) = taken?;
+            if let Some(found) = found {
+                staged.info.nexus_id = Some(found.mod_id);
+                staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
+                staged.info.version = staged.info.version.take().or(found.file_version);
+            }
+            if let Some((name, bytes)) = picture {
+                staged.add_file(&name, &bytes)?;
+                staged.info.picture = Some(name);
+            }
+            if place(hwnd, g, staged, Some(choice))? {
                 installed = 1;
             }
             Ok(())
@@ -742,6 +819,20 @@ pub async fn finish_install(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Downloads a mod page's picture: its file name in the mod (`Mod picture.<ext>`, the extension the address has) and
+/// its bytes.
+async fn fetch_picture(url: &str) -> std::result::Result<(String, Vec<u8>), String> {
+    let ext = url
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .filter(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.as_str()))
+        .unwrap_or_else(|| "png".into());
+    let client = crate::net::client(std::time::Duration::from_secs(30)).map_err(|e| e.to_string())?;
+    let bytes = crate::net::download(&client, url, |_| {}).await.map_err(|e| e.without_url().to_string())?;
+    Ok((format!("Mod picture.{ext}"), bytes))
 }
 
 /// Drops an archive that waited for the install dialog (Cancel): its unpacked files are removed.

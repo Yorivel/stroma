@@ -54,6 +54,7 @@
     GameView,
     InstallReport,
     MenuBarMenu,
+    NexusFound,
     MenuEntry,
     ModalPlace,
     Notice,
@@ -309,7 +310,12 @@
     let installed = done.installed;
     // Mods with parts wait for the install dialog, one after the other (Cancel drops that one's unpacked files).
     for (const pending of done.pending) {
-      const choice = await ask({ ...pending, verb: 'Install' });
+      // (the dialog opens at once; Nexus answers into it while it is open)
+      const asked = ask({ ...pending, verb: 'Install', nexus: 'busy' });
+      void call<NexusFound | null>('nexus_lookup', { game, id: pending.id }).then((found) => {
+        if (dialog?.title === pending.title) dialog.nexus = found ?? null;
+      });
+      const choice = await asked;
       if (!choice) {
         await call('cancel_install', { id: pending.id });
         continue;
@@ -323,7 +329,10 @@
   }
 
   /** The install dialog's question, while it is open; `answer` closes it. */
-  type DialogQuestion = Omit<PendingInstall, 'id' | 'archive'> & { verb: 'Install' | 'Save' };
+  type DialogQuestion = Omit<PendingInstall, 'id' | 'archive'> & {
+    verb: 'Install' | 'Save';
+    nexus?: 'busy' | NexusFound | null;
+  };
   let dialog = $state<(DialogQuestion & { answer: (c: Choice | null) => void }) | null>(null);
   /** Opens the install dialog and waits for its answer. */
   function ask(question: DialogQuestion): Promise<Choice | null> {
@@ -1002,6 +1011,8 @@
     description={dialog.description}
     parts={dialog.parts}
     verb={dialog.verb}
+    nexus={dialog.nexus}
+    onlink={(url) => call('open_link', { url })}
     onanswer={dialog.answer}
   />
 {/if}

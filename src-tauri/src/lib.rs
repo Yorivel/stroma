@@ -89,6 +89,8 @@ pub fn run() {
             commands::finish_install,
             commands::cancel_install,
             commands::choose_parts,
+            commands::nexus_lookup,
+            commands::open_link,
             commands::progress_tasks,
             commands::ui_state,
             commands::save_ui_state,

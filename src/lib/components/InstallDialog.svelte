@@ -9,11 +9,14 @@
    * (descriptionForeground, 20 px lines); the buttons at the bottom right (16 px above, 4 px apart). Escape cancels,
    * Tab stays inside, the first button has focus, Left / Right move between the buttons.
    *
-   * The content is Stroma's own (the approved preview): author and version, the description, then the parts as rows -
-   * checkboxes for modules (a required one locked on), radios for variants - and a count line.
+   * The content is Stroma's own (the approved preview): author and version, a Nexus Mods line, the description, then
+   * the parts as rows - checkboxes for modules (a required one locked on), radios for variants - and a count line.
+   * Installing, the dialog opens at once and asks Nexus meanwhile (`nexus`: 'busy', then what was found or null): the
+   * page's picture fades in (0.3 s) over the placeholder, and the line names the page, the file, its endorsements and
+   * a newer version when there is one.
    */
   import { onMount } from 'svelte';
-  import type { Choice, PartsView } from '$lib/types';
+  import type { Choice, NexusFound, PartsView } from '$lib/types';
 
   let {
     title,
@@ -22,6 +25,8 @@
     description = null,
     parts,
     verb,
+    nexus,
+    onlink,
     onanswer,
   }: {
     title: string;
@@ -31,6 +36,10 @@
     parts: PartsView;
     /** The first button: Install (installing) or Save (choosing again). */
     verb: 'Install' | 'Save';
+    /** The Nexus Mods lookup: under way, its answer (null: nothing found), or none asked (choosing again). */
+    nexus?: 'busy' | NexusFound | null;
+    /** Opens a link in the browser (the Nexus page). */
+    onlink: (url: string) => void;
     /** The choice (Install / Save), or null (Cancel, Escape, the close button). */
     onanswer: (choice: Choice | null) => void;
   } = $props();
@@ -60,6 +69,15 @@
       ? `Only one can be used at a time. All ${parts.list.length} stay in the mod, so you can switch later without installing again.`
       : 'All modules stay together in one mod. Tick what is on now; you can change it later from the mod list, per profile.',
   );
+
+  const found = $derived(nexus && nexus !== 'busy' ? nexus : null);
+  const page = $derived(
+    found ? `https://www.nexusmods.com/${found.gameDomain ?? 'crimsondesert'}/mods/${found.modId}` : '',
+  );
+  const newer = $derived(
+    found?.latestVersion && found.fileVersion && found.latestVersion !== found.fileVersion ? found.latestVersion : null,
+  );
+  let pictureShown = $state(false);
 
   function answer(yes: boolean) {
     onanswer(yes ? (variants ? { variant: picked } : { modules: on }) : null);
@@ -120,7 +138,12 @@
       </div>
     </div>
     <div class="dialog-message-row">
-      <div class="dialog-icon picture"><span class="codicon codicon-package"></span></div>
+      <div class="dialog-icon picture">
+        <span class="codicon codicon-package"></span>
+        {#if found?.thumbnailUrl}
+          <img src={found.thumbnailUrl} alt="" class:shown={pictureShown} onload={() => (pictureShown = true)} />
+        {/if}
+      </div>
       <div class="dialog-message-container">
         <div class="dialog-message" id="install-dialog-title">{title}</div>
         <div class="dialog-message-detail">
@@ -128,6 +151,31 @@
             <div class="meta">
               {#if author}<span>{author}</span>{/if}
               {#if version}<span class="version">v{version}</span>{/if}
+            </div>
+          {/if}
+          {#if nexus !== undefined}
+            <div class="nexus">
+              {#if nexus === 'busy'}
+                <span class="codicon codicon-loading codicon-modifier-spin"></span><span
+                  >Looking up on Nexus Mods...</span
+                >
+              {:else if found?.by === 'hash'}
+                <span
+                  >From <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}
+                    >{found.modName ?? `mod ${found.modId}`}</a
+                  > on Nexus Mods</span
+                >
+                {#if found.fileVersion}<span>·</span><span>file {found.fileVersion} (id {found.fileId})</span>{/if}
+                {#if found.endorsements !== null}<span>·</span><span>{found.endorsements} endorsements</span>{/if}
+                {#if newer}<span class="newer">{newer} available</span>{/if}
+              {:else if found}
+                <span
+                  ><a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>Nexus Mods {found.modId}</a>
+                  ({found.by === 'meta' ? "from the download's notes" : 'from the file name'}; no picture)</span
+                >
+              {:else}
+                <span>Not found on Nexus Mods</span>
+              {/if}
             </div>
           {/if}
           {#if description}<div class="description">{description}</div>{/if}
@@ -220,8 +268,48 @@
     background: var(--checkbox-bg);
     color: var(--fg-description);
   }
+  .picture {
+    position: relative;
+    overflow: hidden;
+  }
   .picture .codicon {
     font-size: 24px;
+  }
+  .picture img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.3s ease-out;
+  }
+  .picture img.shown {
+    opacity: 1;
+  }
+  .nexus {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    font-size: 12px;
+  }
+  .nexus a {
+    color: var(--fg-link);
+    text-decoration: none;
+  }
+  .nexus a:hover {
+    text-decoration: underline;
+  }
+  .nexus .codicon {
+    font-size: 14px;
+  }
+  .newer {
+    padding: 0 5px;
+    line-height: 18px;
+    color: var(--button-fg);
+    background: var(--button-bg);
+    border-radius: 2px;
   }
   .dialog-message-container {
     display: flex;

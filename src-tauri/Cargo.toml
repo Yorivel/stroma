@@ -36,6 +36,8 @@ dirs = "6"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
 keyring = { version = "3", features = ["windows-native"] }
 sha2 = "0.10"
+# MD5 of an archive: how Nexus Mods finds which of its files it is (nexus/lookup.rs)
+md-5 = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
 url = "2"

@@ -9,6 +9,7 @@
 //! - [`account`]: who is signed in (name, picture, Premium), from Nexus's userinfo.
 //! - [`client`]: the HTTP client every request goes through: Nexus's application headers, rate limits, 429s.
 //! - [`nxm`]: "Mod Manager Download" links (`nxm://`), read into what they point at.
+//! - [`lookup`]: which Nexus Mods file an archive is (its MD5, or the notes and name a download left), no sign-in.
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
@@ -19,6 +20,7 @@
 pub mod account;
 pub mod client;
 pub mod config;
+pub mod lookup;
 pub mod loopback;
 pub mod nxm;
 pub mod oauth;
