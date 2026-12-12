@@ -1,14 +1,19 @@
-//! The first run: Stroma.exe is its own installer (issue #27). Started in a folder that has no workspace yet, it asks
-//! before writing anything, in Windows' own dialog: set up here, choose another folder (Stroma copies itself there and
-//! starts from the copy), or cancel (nothing is written). The placement check's findings are in the question, so a bad
-//! spot (Downloads, the Desktop, a synced folder...) is caught before a workspace exists there.
+//! The first run: Stroma.exe is its own installer (issue #27). Started in a folder that has no workspace yet, it writes
+//! nothing there and opens on its setup page (`Setup.svelte`): set up here, or choose another folder (Stroma copies
+//! itself there and starts from the copy). The placement check's findings are on the page, so a bad spot (Downloads,
+//! Documents, a synced folder...) is caught before a workspace exists there. Setting up restarts Stroma into the new
+//! workspace.
 //!
 //! Before that: without the WebView2 runtime the window can't open, so Stroma says so and offers Microsoft's download.
 
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use crate::desktop::{self, DialogKind};
-use crate::workspace::{placement, Workspace, OVERRIDE_VAR};
+use crate::error::{io, Result};
+use crate::workspace::placement::{self, Notice};
+use crate::workspace::{Workspace, OVERRIDE_VAR};
 
 /// Passed to the copy started by "Choose Another Folder...": the folder was just chosen, so the copy sets up without
 /// asking again (unless the placement check finds something there).
@@ -46,59 +51,67 @@ pub fn check_webview2() -> Outcome {
     Outcome::Quit
 }
 
-/// Asks before a first run sets up its workspace (see the module notes). Answers Run at once when the workspace exists
-/// or [`OVERRIDE_VAR`] points elsewhere (development, tests).
-pub fn first_run(ws: &Workspace) -> Outcome {
-    if std::env::var_os(OVERRIDE_VAR).is_some() || ws.stroma().exists() {
-        return Outcome::Run;
-    }
-    let warnings: Vec<String> = placement::notices(&ws.root, &[]).into_iter().map(|n| n.message).collect();
-    if warnings.is_empty() && std::env::args().any(|a| a == SET_UP_ARG) {
-        return Outcome::Run;
-    }
-    loop {
-        let (kind, default) = if warnings.is_empty() { (DialogKind::Info, 0) } else { (DialogKind::Warning, 1) };
-        let chosen = desktop::ask(
-            0,
-            kind,
-            "Set up Stroma in this folder?",
-            &question(&ws.root, &warnings),
-            &["&Set Up Here", "&Choose Another Folder..."],
-            default,
-        );
-        match chosen {
-            Some(0) => return Outcome::Run,
-            Some(_) => {
-                let Some(dir) = desktop::pick_folder("Choose a folder for Stroma", &ws.root) else { continue };
-                if same_folder(&dir, &ws.root) {
-                    return Outcome::Run;
-                }
-                match copy_to(&dir) {
-                    Ok(()) => return Outcome::Quit,
-                    Err(e) => desktop::tell(0, DialogKind::Warning, "Stroma couldn't be copied there", &e.to_string()),
-                }
-            }
-            None => return Outcome::Quit,
-        }
-    }
+/// A first run waiting on the setup page: the folder it would set up.
+#[derive(Debug, Clone)]
+pub struct Pending {
+    root: PathBuf,
 }
 
-/// The question's text: the folder, what goes there, and what the placement check found.
-fn question(root: &Path, warnings: &[String]) -> String {
-    let mut text = format!(
-        "{}\n\nYour games' mods, profiles and settings will be kept here, in a Stroma folder next to Stroma.exe.",
-        root.display()
-    );
-    for warning in warnings {
-        text.push_str("\n\n");
-        text.push_str(warning);
+/// The setup page's content.
+#[derive(Debug, Clone, Serialize)]
+pub struct SetupView {
+    /// The folder Stroma.exe is in.
+    pub folder: String,
+    /// What the placement check found there.
+    pub notices: Vec<Notice>,
+}
+
+/// What "Choose Another Folder..." did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Chosen {
+    /// The picker was closed: the page stays.
+    Cancelled,
+    /// The folder Stroma is already in: set up here.
+    Here,
+    /// Stroma was copied there and the copy started: this one quits.
+    Copied,
+}
+
+/// Whether this run opens on the setup page: no workspace in `ws` yet, and no reason to set up without asking (the
+/// copy "Choose Another Folder..." started, in a good spot). None when the workspace exists or [`OVERRIDE_VAR`]
+/// points elsewhere (development, tests).
+pub fn pending(ws: &Workspace) -> Option<Pending> {
+    if std::env::var_os(OVERRIDE_VAR).is_some() || ws.stroma().exists() {
+        return None;
     }
-    if !warnings.is_empty() {
-        text.push_str(
-            "\n\nChoose Another Folder... puts Stroma somewhere better (a folder of its own next to your games).",
-        );
+    let chosen = std::env::args().any(|a| a == SET_UP_ARG);
+    (!chosen || !placement::notices(&ws.root, &[]).is_empty()).then(|| Pending { root: ws.root.clone() })
+}
+
+impl Pending {
+    /// The page's content: the folder and what the placement check finds there.
+    pub fn view(&self) -> SetupView {
+        SetupView { folder: self.root.display().to_string(), notices: placement::notices(&self.root, &[]) }
     }
-    text
+
+    /// "Set Up Here": the workspace's folders (the caller restarts Stroma into them).
+    pub fn set_up_here(&self) -> Result<()> {
+        Workspace { root: self.root.clone() }.create_folders()
+    }
+
+    /// "Choose Another Folder...": Windows' folder picker over the window `hwnd`; another folder gets a copy of
+    /// Stroma.exe, started there.
+    pub fn choose(&self, hwnd: isize) -> Result<Chosen> {
+        let Some(dir) = desktop::pick_folder(hwnd, "Choose a folder for Stroma", &self.root) else {
+            return Ok(Chosen::Cancelled);
+        };
+        if same_folder(&dir, &self.root) {
+            return Ok(Chosen::Here);
+        }
+        copy_to(&dir)?;
+        Ok(Chosen::Copied)
+    }
 }
 
 /// Whether two paths name the same folder (Windows: letter case doesn't matter).
@@ -108,28 +121,17 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// Copies the running exe into `dir` (under its own name) and starts the copy, which sets up there.
-fn copy_to(dir: &Path) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+fn copy_to(dir: &Path) -> Result<()> {
+    let exe = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
     let target: PathBuf = dir.join(exe.file_name().unwrap_or_else(|| "Stroma.exe".as_ref()));
-    std::fs::copy(&exe, &target)?;
-    std::process::Command::new(&target).arg(SET_UP_ARG).current_dir(dir).spawn()?;
+    std::fs::copy(&exe, &target).map_err(io("copy Stroma.exe to", &target))?;
+    std::process::Command::new(&target).arg(SET_UP_ARG).current_dir(dir).spawn().map_err(io("start", &target))?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_question_names_the_folder_and_what_is_wrong_with_it() {
-        let root = Path::new(r"C:\Users\me\Downloads");
-        let plain = question(root, &[]);
-        assert!(plain.starts_with(r"C:\Users\me\Downloads"));
-        assert!(!plain.contains("Choose Another Folder"));
-        let warned = question(root, &["Stroma is in Downloads, which often gets cleaned out.".into()]);
-        assert!(warned.contains("often gets cleaned out"));
-        assert!(warned.contains("Choose Another Folder..."));
-    }
 
     #[test]
     fn folders_compare_as_windows_does() {

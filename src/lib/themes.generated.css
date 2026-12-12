@@ -34,6 +34,10 @@
   --button-bg: #007acc;
   --button-hover: #0062a3;
   --button-fg: #ffffff;
+  --button-secondary-bg: #e8e8e8;
+  --button-secondary-hover: #ffffff;
+  --button-secondary-fg: #616161;
+  --button-secondary-border: rgba(97, 97, 97, 0.15);
   --progress: #0e70c0;
   --cc-border: rgba(51, 51, 51, 0.2);
   --cc-fg: #333333;
@@ -180,6 +184,10 @@
   --button-bg: #000000;
   --button-hover: #000000;
   --button-fg: #ffffff;
+  --button-secondary-bg: rgba(0, 0, 0, 0);
+  --button-secondary-hover: rgba(0, 0, 0, 0);
+  --button-secondary-fg: #ffffff;
+  --button-secondary-border: #6fc3df;
   --progress: #6fc3df;
   --cc-border: #6fc3df;
   --cc-fg: #ffffff;
@@ -326,6 +334,10 @@
   --button-bg: #0f4a85;
   --button-hover: #0f4a85;
   --button-fg: #ffffff;
+  --button-secondary-bg: #ffffff;
+  --button-secondary-hover: rgba(0, 0, 0, 0);
+  --button-secondary-fg: #292929;
+  --button-secondary-border: #0f4a85;
   --progress: #0f4a85;
   --cc-border: #0f4a85;
   --cc-fg: #292929;

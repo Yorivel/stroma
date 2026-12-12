@@ -15,6 +15,9 @@ use crate::files::{name_key, same_name};
 pub enum Placement {
     /// At the root of a drive (`D:\`): Stroma would create its folder right there.
     DriveRoot,
+    /// Loose in a personal folder (Downloads, the Desktop, Documents, Pictures, Music, Videos, the user's own folder): as at a drive's root,
+    /// Stroma would put its folder among the user's files. Names the folder.
+    UserFolder(&'static str),
     /// Under Program Files: writing there needs admin rights.
     ProgramFiles,
     /// Under the Windows folder.
@@ -35,8 +38,9 @@ pub enum Placement {
 
 /// Every notice, in the order [`check`] reports them: its id, and its title where the Settings page lists dismissed
 /// notices (Settings.toml's note lists the ids too).
-pub const NOTICES: [NoticeInfo; 9] = [
+pub const NOTICES: [NoticeInfo; 10] = [
     NoticeInfo { id: "drive-root", title: "Stroma at the root of a drive" },
+    NoticeInfo { id: "user-folder", title: "Stroma loose in a personal folder" },
     NoticeInfo { id: "program-files", title: "Stroma in Program Files" },
     NoticeInfo { id: "windows-folder", title: "Stroma in the Windows folder" },
     NoticeInfo { id: "cloud-sync", title: "Stroma in a cloud-synced folder" },
@@ -78,6 +82,7 @@ impl Placement {
     pub fn id(self) -> &'static str {
         match self {
             Self::DriveRoot => "drive-root",
+            Self::UserFolder(_) => "user-folder",
             Self::ProgramFiles => "program-files",
             Self::WindowsFolder => "windows-folder",
             Self::CloudSync(_) => "cloud-sync",
@@ -93,11 +98,15 @@ impl Placement {
     pub fn notice(self, root: &Path) -> Notice {
         let drive = drive_of(root);
         let elsewhere = format!("Move Stroma.exe into a folder of its own, like {drive}Games\\Stroma.");
+        let own_folder =
+            format!("Put Stroma.exe in a folder of its own, like {drive}Games\\Stroma, so everything stays together.");
         let (message, suggestion) = match self {
-            Self::DriveRoot => (
-                format!("Stroma is at the root of {drive}, so it would put its folder right there."),
-                format!("Put Stroma.exe in a folder of its own, like {drive}Games\\Stroma, so everything stays together."),
-            ),
+            Self::DriveRoot => {
+                (format!("Stroma is at the root of {drive}, so it would put its folder right there."), own_folder)
+            }
+            Self::UserFolder(name) => {
+                (format!("Stroma is loose in {name}, so it would put its folder among your files."), own_folder)
+            }
             Self::ProgramFiles => {
                 ("Stroma is in Program Files, where Windows only lets programs write with admin rights.".into(), elsewhere)
             }
@@ -131,6 +140,8 @@ pub struct Places {
     pub windows: Option<PathBuf>,
     /// Cloud-synced folders and their service's name.
     pub cloud: Vec<(PathBuf, &'static str)>,
+    /// Personal folders, named as a notice names them ("your Documents folder").
+    pub personal: Vec<(PathBuf, &'static str)>,
     /// The Desktop.
     pub desktop: Option<PathBuf>,
     /// Downloads.
@@ -155,6 +166,18 @@ impl Places {
             program_files: vars(&["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]),
             windows: var("SystemRoot"),
             cloud,
+            personal: [
+                (dirs::download_dir(), "your Downloads folder"),
+                (dirs::desktop_dir(), "your Desktop"),
+                (dirs::document_dir(), "your Documents folder"),
+                (dirs::picture_dir(), "your Pictures folder"),
+                (dirs::audio_dir(), "your Music folder"),
+                (dirs::video_dir(), "your Videos folder"),
+                (dirs::home_dir(), "your user folder"),
+            ]
+            .into_iter()
+            .filter_map(|(dir, name)| Some((dir?, name)))
+            .collect(),
             desktop: dirs::desktop_dir(),
             downloads: dirs::download_dir(),
             temp: vars(&["TEMP", "TMP"]),
@@ -182,6 +205,9 @@ pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     let mut found = Vec::new();
     if root.parent().is_none() || !root.components().any(|c| matches!(c, Component::Normal(_))) {
         found.push(Placement::DriveRoot);
+    }
+    if let Some((_, name)) = places.personal.iter().find(|(p, _)| same_folder(root, p)) {
+        found.push(Placement::UserFolder(name));
     }
     if within_any(root, &places.program_files) {
         found.push(Placement::ProgramFiles);
@@ -223,6 +249,11 @@ fn within_any<'a>(path: &Path, bases: impl IntoIterator<Item = &'a PathBuf>) -> 
     bases.into_iter().any(|base| is_within(path, base))
 }
 
+/// Whether `a` and `b` are the same folder (Windows: letter case doesn't matter).
+fn same_folder(a: &Path, b: &Path) -> bool {
+    is_within(a, b) && a.components().count() == b.components().count()
+}
+
 /// Whether `path` is `base` or inside it; Windows paths compare without regard to case.
 fn is_within(path: &Path, base: &Path) -> bool {
     let mut path = path.components();
@@ -259,6 +290,11 @@ mod tests {
             program_files: vec![r"C:\Program Files".into(), r"C:\Program Files (x86)".into()],
             windows: Some(r"C:\Windows".into()),
             cloud: vec![(r"C:\Users\me\OneDrive".into(), "OneDrive"), (r"D:\Dropbox".into(), "Dropbox")],
+            personal: vec![
+                (r"C:\Users\me\Downloads".into(), "your Downloads folder"),
+                (r"C:\Users\me\Documents".into(), "your Documents folder"),
+                (r"C:\Users\me".into(), "your user folder"),
+            ],
             desktop: Some(r"C:\Users\me\Desktop".into()),
             downloads: Some(r"C:\Users\me\Downloads".into()),
             temp: vec![r"C:\Users\me\AppData\Local\Temp".into()],
@@ -275,11 +311,16 @@ mod tests {
         assert_eq!(found(r"D:\Games\Stroma"), Vec::<Placement>::new());
         assert_eq!(found(r"F:\SteamLibrary\Stroma"), Vec::<Placement>::new());
         assert_eq!(found(r"C:\Users\me\Games\Stroma"), Vec::<Placement>::new());
+        assert_eq!(found(r"C:\Users\me\Documents\Stroma"), Vec::<Placement>::new(), "a folder of its own in Documents");
     }
 
     #[test]
     fn each_bad_place_is_found() {
         assert_eq!(found(r"D:\"), [Placement::DriveRoot]);
+        assert_eq!(found(r"C:\Users\me\Documents"), [Placement::UserFolder("your Documents folder")]);
+        assert_eq!(found(r"c:\users\me"), [Placement::UserFolder("your user folder")]);
+        let loose = [Placement::UserFolder("your Downloads folder"), Placement::Downloads];
+        assert_eq!(found(r"C:\Users\me\Downloads"), loose, "loose in Downloads: both");
         assert_eq!(found(r"c:\program files\Stroma"), [Placement::ProgramFiles]);
         assert_eq!(found(r"C:\Program Files (x86)\Stroma"), [Placement::ProgramFiles]);
         assert_eq!(found(r"C:\Windows\Stroma"), [Placement::WindowsFolder]);
@@ -305,6 +346,7 @@ mod tests {
     fn ids_are_listed_in_order() {
         let all = [
             Placement::DriveRoot,
+            Placement::UserFolder("your Documents folder"),
             Placement::ProgramFiles,
             Placement::WindowsFolder,
             Placement::CloudSync("OneDrive"),

@@ -22,33 +22,36 @@
 
   let {
     sidebarVisible = $bindable(true),
-    canGoBack,
-    canGoForward,
-    label,
-    menus,
-    onback,
-    onforward,
-    onsearch,
-    update,
-    onupdate,
+    bare = false,
+    canGoBack = false,
+    canGoForward = false,
+    label = '',
+    menus = [],
+    onback = () => {},
+    onforward = () => {},
+    onsearch = () => {},
+    update = { state: 'none' },
+    onupdate = () => {},
     sidebarKey,
   }: {
+    /** Only the logo and the window's buttons (the first run's setup page: nothing else works yet). */
+    bare?: boolean;
     sidebarVisible?: boolean;
     /** Toggle Primary Side Bar's shortcut in force, for its button's hover. */
     sidebarKey?: string;
-    canGoBack: boolean;
-    canGoForward: boolean;
+    canGoBack?: boolean;
+    canGoForward?: boolean;
     /** What the command center shows: VS Code shows the workspace's name, Stroma the game's. */
-    label: string;
-    menus: MenuBarMenu[];
-    onback: () => void;
-    onforward: () => void;
+    label?: string;
+    menus?: MenuBarMenu[];
+    onback?: () => void;
+    onforward?: () => void;
     /** The command center was clicked (VS Code opens Quick Open). */
-    onsearch: () => void;
+    onsearch?: () => void;
     /** Where an update stands: the update button shows unless there is none. */
-    update: UpdateState;
+    update?: UpdateState;
     /** The update button was clicked (download, or restart into the update). */
-    onupdate: () => void;
+    onupdate?: () => void;
   } = $props();
 
   // The update button's label per state (updateTitleBarEntry.ts onStateChange).
@@ -110,11 +113,11 @@
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
-    <MenuBar {menus} hidden={!showMenubar} />
+    {#if !bare}<MenuBar {menus} hidden={!showMenubar} />{/if}
   </div>
 
   <div class="center">
-    <div class="command-center" class:hidden={!showCommandCenter}>
+    <div class="command-center" class:hidden={bare || !showCommandCenter}>
       <span class="contents" use:toolbar>
         <button
           class="icon-button action"
@@ -144,7 +147,7 @@
   </div>
 
   <div class="right">
-    {#if update.state !== 'none'}
+    {#if !bare && update.state !== 'none'}
       <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
       <div class="update" use:toolbar>
         <button
@@ -160,7 +163,7 @@
         </button>
       </div>
     {/if}
-    <div class="layout" class:hidden={!showLayout} use:toolbar={{ label: 'Title actions' }}>
+    <div class="layout" class:hidden={bare || !showLayout} use:toolbar={{ label: 'Title actions' }}>
       <button
         class="icon-button action"
         aria-label={sidebarVisible ? 'Hide the side bar' : 'Show the side bar'}

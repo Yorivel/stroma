@@ -569,10 +569,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Updates and first run (#27)
 
-- No installer, as VS Code's portable zip but setting itself up: `setup.rs` asks on the first run in a folder without
-  `Stroma\` (Windows task dialog, VS Code's dialog style), with `placement::notices` as the reasons not to; "Choose
-  Another Folder..." copies the exe there and starts it with `--set-up`. WebView2 missing: a warning with its
-  download, before any window.
+- No installer, as VS Code's portable zip but setting itself up. VS Code has no first-run question; Stroma's is a
+  page in the window (`Setup.svelte`, decided 2026-12-12 over a Windows dialog before the window), on the Welcome
+  page's layout (`GettingStarted.svelte`) with VS Code's primary / secondary buttons (button.css; secondary colours
+  from button.secondary\*), the title bar bare (logo and window buttons). `placement::notices` are the reasons not to
+  set up there, and make "Choose Another Folder..." the primary button; it copies the exe there and starts it with
+  `--set-up`. WebView2 missing: a warning with its download, before any window.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual

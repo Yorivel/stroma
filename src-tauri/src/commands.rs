@@ -682,6 +682,57 @@ pub fn restart_to_update(app: tauri::AppHandle, window: tauri::WebviewWindow, up
     answer(window.close().map_err(|e| Error::update("restarting", e.to_string())))
 }
 
+// --- The first run's setup page (setup.rs)
+
+/// The first run waiting on its setup page, if this run is one.
+pub type SetupState<'a> = tauri::State<'a, Option<crate::setup::Pending>>;
+
+/// The setup page's content, or None when Stroma is set up (the page doesn't show).
+#[tauri::command]
+pub fn setup_view(pending: SetupState) -> Option<crate::setup::SetupView> {
+    pending.as_ref().map(crate::setup::Pending::view)
+}
+
+/// "Set Up Here": the workspace's folders, then Stroma starts again in it.
+#[tauri::command]
+pub fn set_up_here(app: tauri::AppHandle, pending: SetupState) -> Answer<()> {
+    let Some(pending) = pending.as_ref() else { return Ok(()) };
+    answer(pending.set_up_here())?;
+    log::info!("set up: restarting into the new workspace");
+    app.restart()
+}
+
+/// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma
+/// started there while this one quits. Answers what happened (`cancelled` leaves the page as it is).
+#[tauri::command]
+pub async fn set_up_elsewhere(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    pending: SetupState<'_>,
+) -> Answer<crate::setup::Chosen> {
+    use crate::setup::Chosen;
+    let Some(pending) = pending.as_ref().cloned() else { return Ok(Chosen::Cancelled) };
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let chosen = tauri::async_runtime::spawn_blocking({
+        let pending = pending.clone();
+        move || pending.choose(hwnd)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match answer(chosen)? {
+        Chosen::Here => {
+            answer(pending.set_up_here())?;
+            app.restart()
+        }
+        Chosen::Copied => {
+            log::info!("set up elsewhere: the copy takes over");
+            app.exit(0);
+            Ok(Chosen::Copied)
+        }
+        Chosen::Cancelled => Ok(Chosen::Cancelled),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

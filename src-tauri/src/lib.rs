@@ -9,7 +9,7 @@
 //! - [`logging`]: the log setup shared by the core and the interface.
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
-//! - [`setup`]: the first run (Stroma.exe is its own installer) and the WebView2 check.
+//! - [`setup`]: the first run's setup page (Stroma.exe is its own installer) and the WebView2 check.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
 mod commands;
@@ -36,26 +36,27 @@ use workspace::Workspace;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Without WebView2 there is no window; in a folder with no workspace yet, ask before writing anything there.
+    // Without WebView2 there is no window. In a folder with no workspace yet, nothing is written there until the setup
+    // page's answer (the log goes to the app's own log folder meanwhile).
     if setup::check_webview2() == setup::Outcome::Quit {
         return;
     }
-    if let Ok(ws) = Workspace::locate() {
-        if setup::first_run(&ws) == setup::Outcome::Quit {
-            return;
-        }
-    }
+    let pending = Workspace::locate().ok().and_then(|ws| setup::pending(&ws));
     // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
     // still starts, logging to the app's own log folder, and every command that needs the workspace says why.
-    let workspace = Workspace::locate().and_then(|ws| {
-        error::set_root(&ws.root);
-        ws.create_folders().map(|()| ws)
-    });
+    let workspace = match pending {
+        Some(_) => Err(error::Error::NoWorkspace { reason: "Stroma isn't set up in this folder yet".into() }),
+        None => Workspace::locate().and_then(|ws| {
+            error::set_root(&ws.root);
+            ws.create_folders().map(|()| ws)
+        }),
+    };
     let log_folder = workspace.as_ref().ok().map(Workspace::logs);
 
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
         .plugin(tauri_plugin_opener::init())
+        .manage(pending)
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
             desktop::show_window_menu,
@@ -95,6 +96,9 @@ pub fn run() {
             commands::check_for_updates,
             commands::download_update,
             commands::restart_to_update,
+            commands::setup_view,
+            commands::set_up_here,
+            commands::set_up_elsewhere,
         ])
         .setup(|app| {
             start(app, workspace);
@@ -134,6 +138,7 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
             Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),
             Err(e) => log::warn!("workspace ready, but {e}"),
         },
+        Err(_) if app.state::<Option<setup::Pending>>().is_some() => log::info!("first run: the setup page shows"),
         Err(e) => log::error!("no workspace: {e}"),
     }
     let files = workspace.as_ref().ok().map(|ws| {

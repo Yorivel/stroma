@@ -1,7 +1,7 @@
 /**
  * Stroma's commands, as VS Code has them: each action is defined once (its label, default shortcuts, whether it can
  * run and how) and the menus, the command palette and the keyboard all take it from there (workbench/.../actions, the
- * keybinding service). The table itself lives with the app's state (routes/+page.svelte); this module has the shape,
+ * keybinding service). The table itself lives with the app's state (lib/components/Workbench.svelte); this module has the shape,
  * the helpers, and the dispatcher that runs the shortcuts in force (lib/keybindings.ts: the table's keys with
  * Keybindings.toml over them), two-press chords included (abstractKeybindingService.ts).
  */

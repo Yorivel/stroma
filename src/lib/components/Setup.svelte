@@ -1,0 +1,123 @@
+<script lang="ts">
+  /*
+   * The first run's setup page (setup.rs, issue #27), on the Welcome page's layout: the folder Stroma.exe is in, what
+   * the placement check finds wrong with it, and the two ways on: Set Up Here (the folders are made, Stroma starts
+   * again in them) or Choose Another Folder... (Windows' folder picker; Stroma copies itself there and the copy takes
+   * over). The primary button is Set Up Here, or Choose Another Folder... when the folder is a bad place. Nothing is
+   * written before a button is pressed.
+   */
+  import { invoke } from '@tauri-apps/api/core';
+  import type { SetupView } from '$lib/types';
+  import GettingStarted from './GettingStarted.svelte';
+
+  let { view }: { view: SetupView } = $props();
+
+  /** A button's work is under way (both wait for it). */
+  let busy = $state(false);
+  /** Why the last attempt failed. */
+  let error = $state('');
+  const warned = $derived(view.notices.length > 0);
+
+  async function run(command: 'set_up_here' | 'set_up_elsewhere') {
+    busy = true;
+    error = '';
+    try {
+      await invoke(command);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<GettingStarted subtitle="Set up">
+  {#snippet left()}
+    <div class="index-list">
+      <h2>This folder</h2>
+      <!-- (long paths break after a backslash, not inside a name) -->
+      <p class="folder">
+        {#each view.folder.split('\\') as part, i (i)}{#if i}\<wbr />{/if}{part}{/each}
+      </p>
+      <p>
+        Your games' mods, profiles and settings will be kept here, in a Stroma folder next to Stroma.exe. Nothing is
+        written until you choose.
+      </p>
+      {#each view.notices as n (n.id)}
+        <p class="notice">
+          <span class="codicon codicon-warning"></span><span
+            >{n.message} <span class="description-small">{n.suggestion}</span></span
+          >
+        </p>
+      {/each}
+      <div class="buttons">
+        <button
+          class="monaco-button {warned ? 'secondary' : 'primary'}"
+          disabled={busy}
+          onclick={() => run('set_up_here')}>Set Up Here</button
+        >
+        <button
+          class="monaco-button {warned ? 'primary' : 'secondary'}"
+          disabled={busy}
+          onclick={() => run('set_up_elsewhere')}>Choose Another Folder...</button
+        >
+      </div>
+      {#if error}
+        <p class="notice error"><span class="codicon codicon-error"></span><span>{error}</span></p>
+      {/if}
+    </div>
+  {/snippet}
+  {#snippet right()}
+    <div class="index-list">
+      <h2>What goes there</h2>
+      <ul class="tree">
+        <li><span class="icon-widget codicon codicon-file-binary"></span>Stroma.exe</li>
+        <li><span class="icon-widget codicon codicon-folder"></span>Stroma</li>
+        <li class="nested">
+          <span class="icon-widget codicon codicon-folder"></span>Library<span class="description-small">
+            one folder per game: its mods and profiles</span
+          >
+        </li>
+        <li class="nested">
+          <span class="icon-widget codicon codicon-folder"></span>System<span class="description-small">
+            settings, logs and updates</span
+          >
+        </li>
+      </ul>
+      <p class="description-small">Your games' own folders stay untouched.</p>
+    </div>
+  {/snippet}
+</GettingStarted>
+
+<style>
+  .folder {
+    font-weight: var(--font-semibold);
+  }
+  /* A finding: the icon, then the message and what to do (as a notification's row). */
+  .notice {
+    display: flex;
+    gap: 6px;
+  }
+  .notice .codicon {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: var(--warning);
+  }
+  .notice.error .codicon {
+    color: var(--error);
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+    margin: 16px 0;
+  }
+  .index-list .tree + p {
+    margin-top: 8px;
+  }
+  .nested {
+    padding-left: 22px;
+  }
+  .tree .description-small {
+    padding-left: 1em;
+  }
+</style>

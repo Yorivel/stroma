@@ -133,6 +133,12 @@ export interface Notice {
   action?: { label: string; run: () => void };
 }
 
+/** The first run's setup page (setup.rs SetupView): the folder Stroma.exe is in and what is wrong with it. */
+export interface SetupView {
+  folder: string;
+  notices: Notice[];
+}
+
 // --- The interface's own
 
 /** An editor tab. */

@@ -80,7 +80,7 @@ acted on.
   answer. No "Saved" or "Done" notifications.
 - **A notification** (`notify`, the toasts) for what the user should know and can't see:
   - _error_: what they asked for didn't happen (a file couldn't be written, a launch failed). Every failed command
-    becomes one by itself (`call` in `+page.svelte`); the core's error is the message.
+    becomes one by itself (`call` in `Workbench.svelte`); the core's error is the message.
   - _warning_: it happened, but with a problem, or something needs their attention (a setting fell back to its
     default, Stroma sits somewhere it shouldn't). It carries the button that fixes it ("Open Settings (TOML)"), or
     Don't Show Again when nothing in the app can.

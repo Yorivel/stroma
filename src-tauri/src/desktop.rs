@@ -239,20 +239,21 @@ pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
     let _ = (hwnd, kind, message, detail);
 }
 
-/// Windows' folder picker ("Select Folder"), starting in `start`; the folder chosen, or None if cancelled.
-pub fn pick_folder(title: &str, start: &Path) -> Option<PathBuf> {
+/// Windows' folder picker ("Select Folder") over the window `hwnd`, starting in `start`; the folder chosen, or None
+/// if cancelled.
+pub fn pick_folder(hwnd: isize, title: &str, start: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        win32::pick_folder(title, start)
+        win32::pick_folder(hwnd, title, start)
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, start);
+        let _ = (hwnd, title, start);
         None
     }
 }
 
-/// Opens a web page in the default browser (before Tauri runs: the first-run dialogs).
+/// Opens a web page in the default browser (before Tauri runs: the WebView2 check).
 pub fn open_url(url: &str) {
     #[cfg(windows)]
     if let Err(e) = win32::open_file(0, Path::new(url)) {
@@ -432,7 +433,7 @@ mod win32 {
     }
 
     /// See [`super::pick_folder`].
-    pub fn pick_folder(title: &str, start: &std::path::Path) -> Option<std::path::PathBuf> {
+    pub fn pick_folder(hwnd: isize, title: &str, start: &std::path::Path) -> Option<std::path::PathBuf> {
         use windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
             COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -456,7 +457,7 @@ mod win32 {
                 if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(start.as_ptr()), None) {
                     dialog.SetFolder(&folder)?;
                 }
-                dialog.Show(None)?;
+                dialog.Show((hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _)))?;
                 let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
                 let path = std::path::PathBuf::from(name.to_string()?);
                 CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));

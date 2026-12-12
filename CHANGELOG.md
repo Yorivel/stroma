@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The first run asks on a setup page in Stroma's window, in the Welcome page's style, instead of a Windows dialog:
+  the folder, what goes there, and what is wrong with it; Set Up Here starts Stroma in its new workspace, Choose
+  Another Folder... copies it to the folder picked and starts it there.
+- Stroma loose in Downloads, the Desktop, Documents, Pictures, Music, Videos or the user's own folder is warned about
+  as at the root of a drive: it would put its folder among your files.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

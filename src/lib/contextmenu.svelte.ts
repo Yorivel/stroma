@@ -2,7 +2,7 @@
  * Context menus, as VS Code opens them (contextMenuHandler.ts, contextview.ts): `use:contextmenu={(target) => entries}`
  * on a part opens its menu at the pointer on a right-click, or under the focused element on Shift+F10 or the Menu key
  * (with its first item highlighted); entries `null` or empty: no menu. One menu at a time, drawn by the page
- * (`+page.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
+ * (`Workbench.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
  */
 import type { MenuEntry } from './types';
 

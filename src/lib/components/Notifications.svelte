@@ -239,23 +239,9 @@
   .buttons {
     display: flex;
   }
-  /* The button (button.css:6-20, notificationsViewer.ts): the first is the primary one (VS Code's later ones are
-     secondary; Stroma's toasts have one at most). */
+  /* The buttons (app.css .monaco-button, notificationsViewer.ts): the first is the primary one (VS Code's later ones
+     are secondary; Stroma's toasts have one at most). */
   .monaco-button {
     margin: 0 4px 0 0;
-    padding: 4px 8px;
-    line-height: 16px;
-    font-size: 12px;
-    border: 0; /* (the primary has none: 24 px tall) */
-    box-shadow: inset 0 0 0 1px var(--button-border); /* (button.border, High Contrast only: drawn inside) */
-    border-radius: var(--radius-s);
-    white-space: nowrap;
-  }
-  .primary {
-    background: var(--button-bg);
-    color: var(--button-fg);
-  }
-  .primary:hover {
-    background: var(--button-hover);
   }
 </style>
