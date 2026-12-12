@@ -438,17 +438,34 @@
       toggle: true,
       run: command(id).run,
     });
+    // (the side bars' icons follow their sides: layoutActions.ts' contextual icons)
+    const [primary, secondary] = sidebarRight ? ['right', 'left'] : ['left', 'right'];
     return [
       toggle('toggle-menu-bar', 'Menu Bar', 'layout-menubar', titleBar['menu-bar'], 'Visibility'),
       {
-        ...toggle('activity-bar-hide', 'Activity Bar', 'layout-activitybar-left', activityBarVisible),
+        ...toggle('activity-bar-hide', 'Activity Bar', `layout-activitybar-${primary}`, activityBarVisible),
         id: 'toggle-activity-bar', // (workbench.action.toggleActivityBarVisibility: not in the palette)
         run: () => (activityBarVisible = !activityBarVisible),
       },
-      toggle('toggle-sidebar', 'Primary Side Bar', 'layout-sidebar-left', sidebarVisible),
-      toggle('toggle-secondary-side-bar', 'Secondary Side Bar', 'layout-sidebar-right', secondaryVisible),
+      toggle('toggle-sidebar', 'Primary Side Bar', `layout-sidebar-${primary}`, sidebarVisible),
+      toggle('toggle-secondary-side-bar', 'Secondary Side Bar', `layout-sidebar-${secondary}`, secondaryVisible),
       toggle('toggle-panel', 'Panel', 'layout-panel', panelVisible),
       toggle('toggle-statusbar', 'Status Bar', 'layout-statusbar', statusBarVisible),
+      {
+        id: 'move-sidebar-left',
+        group: 'Primary Side Bar Position',
+        label: 'Left',
+        icon: 'layout-sidebar-left',
+        on: !sidebarRight,
+        run: () => (sidebarRight = false),
+      },
+      {
+        id: 'move-sidebar-right',
+        label: 'Right',
+        icon: 'layout-sidebar-right',
+        on: sidebarRight,
+        run: () => (sidebarRight = true),
+      },
       {
         id: 'quick-input-top',
         group: 'Quick Input Position',
@@ -514,6 +531,7 @@
   function restoreLayoutDefaults() {
     titleBar = { ...titleBar, 'menu-bar': true };
     activityBarVisible = true;
+    sidebarRight = false;
     statusBarVisible = true;
     palettePlace = null;
   }
@@ -748,6 +766,8 @@
     'hidden-layout-controls': [],
   });
   let activityBarVisible = $state(true);
+  /** The side bar (with the activity bar) right of the editor; the secondary side bar then on the left. */
+  let sidebarRight = $state(false);
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
   let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
@@ -769,6 +789,7 @@
     if (ui) {
       sidebarWidth = ui['side-bar-width'];
       sidebarVisible = ui['side-bar-visible'];
+      sidebarRight = ui['side-bar-position'] === 'right';
       panelVisible = ui['panel-visible'];
       panelHeight = ui['panel-height'];
       panelMaximized = ui['panel-maximized'];
@@ -797,6 +818,7 @@
     const ui: UiState = {
       'side-bar-width': sidebarWidth,
       'side-bar-visible': sidebarVisible,
+      'side-bar-position': sidebarRight ? 'right' : 'left',
       'panel-visible': panelVisible,
       'panel-height': panelHeight,
       'panel-maximized': panelMaximized,
@@ -1021,6 +1043,25 @@
       run: () => (titleBar = { ...titleBar, 'menu-bar': !titleBar['menu-bar'] }),
     },
     {
+      id: 'move-sidebar-right',
+      label: 'View: Move Primary Side Bar Right', // (workbench.action.moveSideBarRight)
+      menuLabel: 'Move Primary Side Bar Right',
+      enabled: () => !sidebarRight,
+      run: () => (sidebarRight = true),
+    },
+    {
+      id: 'move-sidebar-left',
+      label: 'View: Move Primary Side Bar Left', // (workbench.action.moveSideBarLeft)
+      menuLabel: 'Move Primary Side Bar Left',
+      enabled: () => sidebarRight,
+      run: () => (sidebarRight = false),
+    },
+    {
+      id: 'toggle-sidebar-position',
+      label: 'View: Toggle Primary Side Bar Position', // (workbench.action.toggleSidebarPosition)
+      run: () => (sidebarRight = !sidebarRight),
+    },
+    {
       id: 'activity-bar-default',
       label: 'View: Move Activity Bar to Side', // (workbench.action.activityBarLocation.default)
       menuLabel: 'Default',
@@ -1189,6 +1230,29 @@
     return found;
   }
 
+  // The title bar's layout toggles (layoutActions.ts: their icons show their side).
+  const primaryToggle = $derived({
+    label: 'Toggle Primary Side Bar',
+    icon: sidebarRight ? 'layout-sidebar-right' : 'layout-sidebar-left',
+    on: sidebarVisible,
+    key: keyOf('toggle-sidebar'),
+    run: () => (sidebarVisible = !sidebarVisible),
+  });
+  const panelToggle = $derived({
+    label: 'Toggle Panel',
+    icon: 'layout-panel',
+    on: panelVisible,
+    key: keyOf('toggle-panel'),
+    run: () => setPanel(!panelVisible),
+  });
+  const secondaryToggle = $derived({
+    label: 'Toggle Secondary Side Bar',
+    icon: sidebarRight ? 'layout-sidebar-left' : 'layout-sidebar-right',
+    on: secondaryVisible,
+    key: keyOf('toggle-secondary-side-bar'),
+    run: () => (secondaryVisible = !secondaryVisible),
+  });
+
   /** A menu bar menu from command ids ('-' is a separator line). */
   const entries = (ids: (string | MenuEntry)[]): MenuEntry[] =>
     ids.map((id) => (typeof id !== 'string' ? id : id === '-' ? 'separator' : menuEntry(command(id), bindings)));
@@ -1215,6 +1279,7 @@
         'toggle-statusbar',
         'toggle-panel',
         '-',
+        sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right',
         submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
       ]),
       '-',
@@ -1319,31 +1384,14 @@
     bind:shown={titleBar}
     layout={[
       { label: 'Customize Layout...', icon: 'layout', run: customizeLayout },
-      {
-        label: 'Toggle Primary Side Bar',
-        icon: 'layout-sidebar-left',
-        on: sidebarVisible,
-        key: keyOf('toggle-sidebar'),
-        run: () => (sidebarVisible = !sidebarVisible),
-      },
-      {
-        label: 'Toggle Panel',
-        icon: 'layout-panel',
-        on: panelVisible,
-        key: keyOf('toggle-panel'),
-        run: () => setPanel(!panelVisible),
-      },
-      {
-        label: 'Toggle Secondary Side Bar',
-        icon: 'layout-sidebar-right',
-        on: secondaryVisible,
-        key: keyOf('toggle-secondary-side-bar'),
-        run: () => (secondaryVisible = !secondaryVisible),
-      },
+      // (in the order of their parts, left to right: VS Code swaps the side bars' when the side bar moves right)
+      ...(sidebarRight ? [secondaryToggle, panelToggle, primaryToggle] : [primaryToggle, panelToggle, secondaryToggle]),
     ]}
   />
-  <div class="body">
+  <!-- (the side bar right of the editor: the row mirrored, as VS Code's grid) -->
+  <div class="body" class:sidebar-right={sidebarRight}>
     {#if activityBarVisible}<ActivityBar
+        right={sidebarRight}
         bind:sidebarVisible
         manage={[
           menuEntry(command('command-palette'), bindings),
@@ -1361,7 +1409,14 @@
       <SideBar
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
-        width={sidebarWidth - (activityBarVisible ? 0 : GUTTER)}
+        width={sidebarWidth - (sidebarRight || !activityBarVisible ? GUTTER : 0)}
+        right={sidebarRight}
+        alone={!activityBarVisible}
+        hideKey={keyOf('toggle-sidebar')}
+        layoutMenu={[
+          submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
+          menuEntry(command(sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right'), bindings),
+        ]}
         onswitch={switchProfile}
         onnewprofile={newProfile}
         onrenameprofile={renameProfile}
@@ -1376,6 +1431,7 @@
     {/if}
     <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->
     <Sash
+      before={sidebarRight}
       bind:size={sidebarWidth}
       collapsed={!sidebarVisible}
       oncollapse={(hidden) => (sidebarVisible = !hidden)}
@@ -1469,7 +1525,7 @@
     </div>
     {#if secondaryVisible}
       <Sash
-        before
+        before={!sidebarRight}
         bind:size={secondaryWidth}
         oncollapse={(hidden) => hidden && (secondaryVisible = false)}
         min={SIDEBAR_MIN}
@@ -1520,6 +1576,9 @@
     display: flex;
     min-height: 0;
     padding: 0 var(--gutter) var(--gutter);
+  }
+  .body.sidebar-right {
+    flex-direction: row-reverse;
   }
   /* The editor above the panel; the panel's sash is the 4 px gap between them. */
   .editor-column {

@@ -135,6 +135,7 @@ export interface TitleBarShown {
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
+  'side-bar-position': 'left' | 'right';
   'secondary-side-bar': { visible: boolean; width: number };
   'title-bar': TitleBarShown;
   'activity-bar': { visible: boolean };

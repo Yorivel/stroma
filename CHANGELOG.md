@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The side bar can move to the right of the editor, as in VS Code (#32): Customize Layout's Primary Side Bar Position,
+  View > Appearance > Move Primary Side Bar Right, or the side bar's right-click menu. The activity bar goes with it
+  and the secondary side bar takes the left; it is remembered between starts.
+
+### Fixed
+
+- With the activity bar hidden, the side bar now has all four corners rounded and its full border.
+
 ## [0.1.20] - 2026-12-12
 
 ### Added

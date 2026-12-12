@@ -30,6 +30,10 @@
     sections = $bindable({}),
     hiddenSections = $bindable([]),
     onhide,
+    hideKey,
+    layoutMenu = [],
+    right = false,
+    alone = false,
   }: {
     /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
@@ -51,6 +55,14 @@
     hiddenSections?: string[];
     /** Hide Primary Side Bar. */
     onhide: () => void;
+    /** Hide Primary Side Bar's shortcut in force, for its menu entry. */
+    hideKey?: string;
+    /** The title's menu entries about the layout (Activity Bar Position, Move Primary Side Bar ...), before Hide. */
+    layoutMenu?: MenuEntry[];
+    /** Right of the editor: joined to the activity bar on its right. */
+    right?: boolean;
+    /** No activity bar beside it: a card of its own. */
+    alone?: boolean;
   } = $props();
 
   const SECTIONS = ['Profiles', 'Output', 'Saves'];
@@ -101,7 +113,12 @@
         ...sectionEntries(),
       ];
     if (target.closest('.sidebar > .title'))
-      return [...sectionEntries(), 'separator', { label: 'Hide Primary Side Bar', run: onhide }];
+      return [
+        ...sectionEntries(),
+        'separator',
+        ...layoutMenu,
+        { label: 'Hide Primary Side Bar', keybinding: hideKey, run: onhide },
+      ];
     return null;
   }
 
@@ -127,7 +144,7 @@
   }
 </script>
 
-<aside class="sidebar" aria-label="Mods" style:width="{width}px" use:contextmenu={menu}>
+<aside class="sidebar" class:right class:alone aria-label="Mods" style:width="{width}px" use:contextmenu={menu}>
   <div class="title">
     <h2>Mods</h2>
     <div class="title-actions" use:toolbar={{ label: 'Mods actions' }}>
@@ -238,6 +255,16 @@
     border-left-color: transparent;
     border-radius: 0 var(--radius-l) var(--radius-l) 0;
     overflow: hidden;
+  }
+  /* (joined to the activity bar on its right; or alone, a card of its own) */
+  .sidebar.right {
+    border-left-color: var(--surface-border);
+    border-right-color: transparent;
+    border-radius: var(--radius-l) 0 0 var(--radius-l);
+  }
+  .sidebar.alone {
+    border-color: var(--surface-border);
+    border-radius: var(--radius-l);
   }
   /* The title (padding.css:51-104, fontRamp.css:63-66, sidebarpart.css:11-16): 32 px, its buttons always shown. */
   .title {

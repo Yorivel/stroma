@@ -25,6 +25,9 @@ pub struct UiState {
     pub side_bar_width: u32,
     /// Whether the side bar shows.
     pub side_bar_visible: bool,
+    /// Which side of the editor the side bar (and the activity bar with it) is on; the secondary side bar takes the
+    /// other (VS Code's `workbench.sideBar.location`).
+    pub side_bar_position: SideBarPosition,
     /// Whether the panel (Output) shows under the editor (VS Code's starts hidden).
     pub panel_visible: bool,
     /// The panel's height in pixels (VS Code's default 300).
@@ -68,6 +71,7 @@ impl Default for UiState {
         Self {
             side_bar_width: 300,
             side_bar_visible: true,
+            side_bar_position: SideBarPosition::Left,
             panel_visible: false,
             panel_height: 300,
             panel_maximized: false,
@@ -86,6 +90,17 @@ impl Default for UiState {
             notifications: NotificationsState::default(),
         }
     }
+}
+
+/// The side bar's side of the editor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SideBarPosition {
+    /// Left of the editor (the activity bar at the window's left edge).
+    #[default]
+    Left,
+    /// Right of the editor (the activity bar at the window's right edge).
+    Right,
 }
 
 /// The secondary side bar as it was left: VS Code's starts hidden; 300 px wide by default, as the side bar.
@@ -245,6 +260,11 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("side-bar-width", "The side bar's width in pixels (170 or more; 300 is the default)."),
         ("side-bar-visible", "Whether the side bar shows (Ctrl+B toggles it)."),
+        (
+            "side-bar-position",
+            "Which side of the editor the side bar and the activity bar are on: left (the default) or
+right; the secondary side bar takes the other side.",
+        ),
         ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
         ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
@@ -405,6 +425,7 @@ mod tests {
         let state = UiState {
             side_bar_width: 380,
             side_bar_visible: false,
+            side_bar_position: SideBarPosition::Right,
             panel_visible: true,
             panel_height: 240,
             panel_maximized: true,

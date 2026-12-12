@@ -23,6 +23,7 @@
     badge = null,
     accounts,
     avatar = null,
+    right = false,
   }: {
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
@@ -34,6 +35,8 @@
     accounts: MenuEntry[];
     /** The signed-in account's picture, if any. */
     avatar?: string | null;
+    /** At the window's right edge (the side bar moved right): its corners and menus mirror. */
+    right?: boolean;
   } = $props();
   /** The picture failed to load: the icon shows instead. */
   let avatarFailed = $state(false);
@@ -54,7 +57,7 @@
     globalMenu = null;
     if (wasOpen === of) return;
     const r = (of === 'manage' ? gear : person)?.getBoundingClientRect();
-    if (r) globalMenu = { of, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+    if (r) globalMenu = { of, x: right ? r.left : r.right, y: r.bottom, keyboard: e.detail === 0 };
   }
 
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
@@ -112,7 +115,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="activity" class:alone={!sidebarVisible} aria-label="Views" bind:this={bar} onkeydown={keydown}>
+<nav class="activity" class:alone={!sidebarVisible} class:right aria-label="Views" bind:this={bar} onkeydown={keydown}>
   <div class="items" role="tablist" aria-label="Active View Switcher">
     {#each items as it, i}
       <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->
@@ -181,6 +184,7 @@
     x={globalMenu.x}
     y={globalMenu.y}
     alignBottom
+    alignRight={right}
     selectFirst={globalMenu.keyboard}
     keep={item}
     onclose={() => {
@@ -257,6 +261,9 @@
     background: var(--activity-bg);
     border: 1px solid var(--surface-border);
     border-radius: var(--radius-l) 0 0 var(--radius-l);
+  }
+  .activity.right {
+    border-radius: 0 var(--radius-l) var(--radius-l) 0;
   }
   .activity.alone {
     border-radius: var(--radius-l);

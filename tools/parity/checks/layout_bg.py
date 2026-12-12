@@ -121,13 +121,60 @@ def picker(page, name):
     return out
 
 
+PARTS = {
+    'stroma': dict(activity='nav.activity', sidebar='aside.sidebar', aux="section.panel[aria-label='Secondary Side Bar']",
+                   editor='main.editor', toggles=".titlebar .layout [data-toggle^='Toggle']", glyph='.codicon',
+                   aux_key='Ctrl+Alt+B'),
+    'code': dict(activity='.part.activitybar', sidebar='.part.sidebar', aux='.part.auxiliarybar', editor='.part.editor',
+                 toggles=".titlebar-right .action-label[aria-label^='Toggle']", glyph=None, aux_key='Ctrl+Alt+B'),
+}
+
+
+def sides(page, name):
+    s, k = PARTS[name], PICK[name]
+    box = "(e => { if (!e || !e.getBoundingClientRect().width) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(innerWidth - b.right), Math.round(b.width)]; })"
+    rows = f"[...document.querySelectorAll(\"{k['row']}\")]"
+
+    def state():
+        glyph = f"e.querySelector('{s['glyph']}')" if s['glyph'] else 'e'
+        return page.js(f"""({{ parts: Object.fromEntries([['activity', "{s['activity']}"], ['sidebar', "{s['sidebar']}"], ['aux', "{s['aux']}"], ['editor', "{s['editor']}"]]
+              .map(([n, sel]) => [n, {box}(document.querySelector(sel))])),
+            toggles: [...document.querySelectorAll("{s['toggles']}")].map(e => [e.getAttribute('aria-label'), getComputedStyle({glyph}, '::before').content]) }})""")
+
+    def pick(label, group):
+        page.click(*page.centre(k['open']), settle=1.0)
+        icons = page.js(f"{rows}.slice(1, 4).map(r => getComputedStyle(r.querySelector(\"{k['icon']}\"), '::before').content)")
+        row = f"{rows}.filter(r => (r.getAttribute('aria-label') || '').startsWith('{label}'))[{group}]"
+        page.click(*page.js(f"(b => [b.left + 60, b.top + b.height / 2])({row}.getBoundingClientRect())"), settle=1.0)
+        page.keys('Escape', settle=0.5)
+        return icons
+
+    out = {}
+    hidden_side = not (page.box(s['sidebar']) or [0, 0, 0])[2]
+    hidden_aux = not (page.box(s['aux']) or [0, 0, 0])[2]
+    if hidden_side:
+        page.keys('Ctrl+B', settle=0.6)
+    if hidden_aux:
+        page.keys(s['aux_key'], settle=0.8)
+    out['left'] = state()
+    out['picker icons (left)'] = pick('Right', 0)  # (the first "Right": Primary Side Bar Position's)
+    out['right'] = state()
+    out['picker icons (right)'] = pick('Left', 0)
+    out['left again'] = state()
+    if hidden_aux:
+        page.keys(s['aux_key'], settle=0.6)
+    if hidden_side:
+        page.keys('Ctrl+B', settle=0.6)
+    return out
+
+
 def main() -> None:
     stroma = Page(DEVTOOLS_PORT)
-    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma')}
+    results = {'stroma': measure(stroma, 'stroma') | picker(stroma, 'stroma') | sides(stroma, 'stroma')}
     code = CodeSandbox()
     code.start()
     time.sleep(1)
-    results['code'] = measure(code.page, 'code') | picker(code.page, 'code')
+    results['code'] = measure(code.page, 'code') | picker(code.page, 'code') | sides(code.page, 'code')
     print(json.dumps(results, indent=1))
 
 

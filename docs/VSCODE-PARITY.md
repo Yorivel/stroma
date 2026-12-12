@@ -151,7 +151,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Menu Bar, Primary Side Bar, Secondary Side Bar,
   Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden). VS Code's
   Full Screen, Zen Mode, Centered Layout, Move Primary Side Bar Right, Panel Position, Align Panel, its editor items
-  and zoom aren't there yet (side bar position and the panel's place come next).
+  and zoom aren't there yet (the panel's place comes next). After Panel: Move Primary Side Bar Right (Left while it is
+  right), then Activity Bar Position.
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -438,8 +439,18 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Center (`arrow-up` / `circle`), a tick after the one in force (Center: a quarter down the window, the drag's snap
   place). A row or its eye runs the switch; the list follows any layout change, the row last picked staying active.
   Restore Defaults puts back the menu bar, the activity bar, the status bar and the quick input's place (not the parts
-  shown). Group lines as VS Code's: none on the first row, none on the active row while the list has the focus. Not
-  yet: Primary Side Bar Position, Panel Alignment (next), Layout Density and Modes.
+  shown) and the side bar to the left. Group lines as VS Code's: none on the first row, none on the active row while
+  the list has the focus. "Primary Side Bar Position": Left / Right. Not yet: Panel Alignment (next), Layout Density
+  and Modes.
+- Primary Side Bar Position (`workbench.sideBar.location`; checked live with `layout_bg.py`, 2026-12-12): Right mirrors
+  the row - the activity bar at the window's right edge (corners and its menus mirrored: they open leftwards), the
+  side bar left of it, the secondary side bar at the left edge; every box measured from the window's edges equal to
+  VS Code's. Each side bar card takes the 4px gap beside it out of its size (the side bar on the right: 296 of 300).
+  The title bar's toggles follow their parts left to right (Secondary, Panel, Primary) with their icons swapped
+  (`layout-sidebar-left` / `-right`), as the picker's (`layout-activitybar-right`, ...). The sashes drag the right
+  way (left widens the side bar on the right). Commands: "View: Move Primary Side Bar Right / Left" (the one that
+  applies), "View: Toggle Primary Side Bar Position"; the side bar title's menu: Activity Bar Position, Move Primary
+  Side Bar Left / Right, Hide Primary Side Bar (Ctrl+B). Kept in `State.toml` (`side-bar-position`).
 - Hiding the activity bar (Customize Layout, View > Appearance > Activity Bar Position > Hidden) hides Accounts and
   Manage with it, as VS Code does. A card on the window's outer edge takes the 4px gap out of its own size
   (`paneCompositePart.ts` getFloatingInset): the secondary side bar always (296px for the default 300), the side bar
