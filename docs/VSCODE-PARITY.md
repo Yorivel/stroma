@@ -633,7 +633,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - From VS Code's Install from VSIX... (`extensions.contribution.ts`): a palette command and an entry in the view's
   "..." menu (Views and More Actions..., group `3_install`), Windows' file picker titled "Install Mod from File",
-  several files, a filter "Mod Archives (\*.zip;\*.7z)", the button "&Install"; afterwards the info notification
+  several files, a filter "Mod Archives (\*.zip;\*.7z;\*.rar)", the button "&Install"; afterwards the info notification
   "Completed installing mod." / "Completed installing mods.".
 - Files dragged over the window shade the editor area as VS Code's editor drop overlay (`editorDropTarget.ts`,
   `editordroptarget.css`: `editorGroup.dropBackground`, opacity over 150 ms ease-out; High Contrast a 2px dashed
@@ -643,6 +643,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),
   Keep Both ("Cool Mod (2)"), a non-archive refused. 7z: the 14 7z mods in the user's downloads (LZMA2, BCJ, BCJ2)
   unpack byte for byte as 7-Zip unpacks them.
+- rar archives go through 7-Zip (as MO2, which ships the same `7z.dll`), fetched into `System\Tools\7-Zip\` at the
+  first start or on demand. While it downloads the status bar shows VS Code's window progress
+  (`progressService.ts` `withWindowProgress`): one item, last on the left before the status message, `$(loading~spin)`
+  and "<title>: <message>" ("Setting up 7-Zip: Downloading (45%)", then "Installing"), shown 150 ms after the work
+  starts and for at least 150 ms; its context-menu name "Progress Message". Tested 2026-12-12 on a hidden desktop:
+  the start-up fetch, a real rar mod (identical to 7-Zip's own unpack, plus Mod.toml), and the fetch on demand with
+  its progress (4% ... 100%, Installing).
 
 ## Progress
 

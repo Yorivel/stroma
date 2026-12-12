@@ -125,6 +125,15 @@ pub enum Error {
         reason: String,
     },
 
+    /// Setting up or using 7-Zip (which unpacks rar archives, `tools.rs`) failed.
+    #[error("7-Zip, {action}: {reason}")]
+    SevenZip {
+        /// What was being done ("downloading", "unpacking \"Mod.rar\"", ...).
+        action: String,
+        /// Why it failed.
+        reason: String,
+    },
+
     /// Stroma couldn't set up its workspace (its folder next to Stroma.exe), so there is nothing to work on.
     #[error("Stroma has no workspace: {reason}")]
     NoWorkspace {
@@ -159,6 +168,11 @@ impl Error {
         Self::Update { action, reason: reason.into() }
     }
 
+    /// [`Error::SevenZip`].
+    pub fn seven_zip(action: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::SevenZip { action: action.into(), reason: reason.into() }
+    }
+
     /// [`Error::Refused`].
     pub fn refused(what: &'static str, name: impl Into<String>, reason: &'static str) -> Self {
         Self::Refused { what, name: name.into(), reason }
@@ -174,7 +188,7 @@ impl Error {
             | Self::Broken { .. }
             | Self::Serialize { .. }
             | Self::NoWorkspace { .. } => log::Level::Error,
-            Self::Nexus { .. } | Self::Update { .. } => log::Level::Warn,
+            Self::Nexus { .. } | Self::Update { .. } | Self::SevenZip { .. } => log::Level::Warn,
             Self::InvalidName { .. }
             | Self::Exists { .. }
             | Self::NotFound { .. }

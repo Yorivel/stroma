@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Installing mods from rar archives (#5). They are unpacked by 7-Zip, which Stroma downloads into
+  Stroma\System\Tools on its first start (or when a rar archive is installed without it) from 7-Zip's own releases,
+  checked against the exact file Stroma expects. The status bar shows background work like this as VS Code does: a
+  spinning icon with "Setting up 7-Zip: Downloading (45%)".
+
 ## [0.1.9] - 2026-12-12
 
 ### Added

@@ -603,6 +603,7 @@ pub struct Installed {
 /// Installs mods (#5): archives dropped on the window (`files`), or, without `files`, those picked in Windows' file
 /// picker (VS Code's Install from VSIX...: "Install Mod from File", several at once, "&Install"). An archive named as
 /// an installed mod asks Replace or Keep Both; Cancel skips it. Answers none installed when the picker was closed.
+/// rar archives take 7-Zip: fetched first when it isn't there yet (`tools.rs`).
 #[tauri::command]
 pub async fn install_mods(
     app: tauri::AppHandle,
@@ -612,20 +613,29 @@ pub async fn install_mods(
 ) -> Answer<Installed> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || {
-        let archives: Vec<std::path::PathBuf> = match files {
-            Some(files) => files.into_iter().map(Into::into).collect(),
-            None => crate::desktop::pick_files(
+    let archives: Vec<std::path::PathBuf> = match files {
+        Some(files) => files.into_iter().map(Into::into).collect(),
+        None => tauri::async_runtime::spawn_blocking(move || {
+            crate::desktop::pick_files(
                 hwnd,
                 "Install Mod from File",
                 ("Mod Archives", crate::library::install::ARCHIVES),
                 "&Install",
-            ),
-        };
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    };
+    let seven_zip = if archives.iter().any(|a| crate::library::install::needs_seven_zip(a)) {
+        Some(answer(app.state::<crate::tools::Tools>().seven_zip(&app).await)?)
+    } else {
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || {
         let mut installed = 0;
         let view = change_game(&app.state::<AppState>(), &game, |g| {
             for archive in &archives {
-                if install_one(hwnd, g, archive)? {
+                if install_one(hwnd, g, archive, seven_zip.as_deref())? {
                     installed += 1;
                 }
             }
@@ -639,7 +649,12 @@ pub async fn install_mods(
 
 /// Installs one archive into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer
 /// asks before replacing a file). Whether it was installed (false: Cancel).
-fn install_one(hwnd: isize, game: &ManagedGame, archive: &std::path::Path) -> Result<bool> {
+fn install_one(
+    hwnd: isize,
+    game: &ManagedGame,
+    archive: &std::path::Path,
+    seven_zip: Option<&std::path::Path>,
+) -> Result<bool> {
     use crate::library::install;
     let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     if !install::is_archive(archive) {
@@ -665,9 +680,15 @@ fn install_one(hwnd: isize, game: &ManagedGame, archive: &std::path::Path) -> Re
             None => return Ok(false),
         }
     }
-    game.setup.install(archive, &name)?;
+    game.setup.install(archive, &name, seven_zip)?;
     log::info!("{}: installed {name} from {}", game.name, archive.display());
     Ok(true)
+}
+
+/// The work going on in the background now, for the status bar (later changes come as `progress` events).
+#[tauri::command]
+pub fn progress_tasks(tasks: tauri::State<crate::progress::Tasks>) -> Vec<crate::progress::Task> {
+    tasks.list()
 }
 
 /// The Nexus Mods state as Tauri hands it to a command.

@@ -30,6 +30,7 @@ check they still hold with what we know now; change them here when they don't.
       Settings.toml
       Plugins\
       Logs\
+      Tools\                   tools fetched rather than shipped: 7-Zip, for rar archives
       This PC\                  the only machine-specific part: where each game is installed on this PC
   ```
 

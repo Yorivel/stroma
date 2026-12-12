@@ -3,8 +3,9 @@
 //! stays where it is; `Mod.toml` records where it came from. Load orders pick the new folder up as they read it: at
 //! the bottom, off (`LoadOrder::sync`).
 //!
-//! zip and 7z archives (built in: the `zip` and `sevenz-rust2` crates), with a plain layout. rar, DMM layouts,
-//! variants and ASIs come next (#5).
+//! zip and 7z archives are unpacked by Stroma itself (the `zip` and `sevenz-rust2` crates), rar archives by 7-Zip
+//! (fetched into `Stroma\System\Tools\`, `tools.rs`). A plain layout for now; DMM layouts, variants and ASIs come
+//! next (#5).
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
-pub const ARCHIVES: &[&str] = &["zip", "7z"];
+pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
 
 /// Folders a mod's content starts with, kept even when one is all an archive holds (unwrapping it would lose it):
 /// DMM's `files\` and the game's `bin64\`.
@@ -25,7 +26,7 @@ pub fn is_archive(path: &Path) -> bool {
     extension(path).is_some_and(|e| ARCHIVES.contains(&e.as_str()))
 }
 
-/// What a file that isn't an archive Stroma installs gets told: ".zip and .7z archives".
+/// What a file that isn't an archive Stroma installs gets told: ".zip, .7z and .rar archives".
 pub fn archives_named() -> String {
     let named: Vec<String> = ARCHIVES.iter().map(|e| format!(".{e}")).collect();
     match named.split_last() {
@@ -33,6 +34,11 @@ pub fn archives_named() -> String {
         Some((last, rest)) => format!("{} and {last} archives", rest.join(", ")),
         None => String::new(),
     }
+}
+
+/// Whether unpacking `path` takes 7-Zip (a rar archive).
+pub fn needs_seven_zip(path: &Path) -> bool {
+    extension(path).as_deref() == Some("rar")
 }
 
 fn extension(path: &Path) -> Option<String> {
@@ -66,22 +72,23 @@ impl GameSetup {
     }
 
     /// Installs `archive` as the mod `name`. An installed mod of that name is replaced (it goes to the Recycle Bin;
-    /// its place in the load orders and whether it is on stay, as they are kept by name).
-    pub fn install(&self, archive: &Path, name: &FolderName) -> Result<()> {
+    /// its place in the load orders and whether it is on stay, as they are kept by name). `seven_zip` is 7-Zip's
+    /// `7z.exe`, for the archives that need it ([`needs_seven_zip`]).
+    pub fn install(&self, archive: &Path, name: &FolderName, seven_zip: Option<&Path>) -> Result<()> {
         let staging = self.dir.join(".installing");
         if staging.exists() {
             std::fs::remove_dir_all(&staging).map_err(io("clear", &staging))?;
         }
         std::fs::create_dir_all(&staging).map_err(io("create", &staging))?;
-        let result = self.install_from(archive, name, &staging);
+        let result = self.install_from(archive, name, &staging, seven_zip);
         if let Err(e) = std::fs::remove_dir_all(&staging) {
             log::warn!("{}", io("clear", &staging)(e));
         }
         result
     }
 
-    fn install_from(&self, archive: &Path, name: &FolderName, staging: &Path) -> Result<()> {
-        unpack(archive, staging)?;
+    fn install_from(&self, archive: &Path, name: &FolderName, staging: &Path, seven_zip: Option<&Path>) -> Result<()> {
+        unpack(archive, staging, seven_zip)?;
         let root = content_root(staging)?;
         let info =
             ModInfo { source: Some(archive.display().to_string()), installed: Some(now()), ..ModInfo::default() };
@@ -95,9 +102,13 @@ impl GameSetup {
     }
 }
 
-/// Unpacks an archive into `into`, by its type. (Both crates keep every entry inside `into`: names that would leave
-/// it, `..`, a drive or an alternate data stream, are refused.)
-fn unpack(archive: &Path, into: &Path) -> Result<()> {
+/// Unpacks an archive into `into`, by its type. (Both crates and 7-Zip keep every entry inside `into`: names that
+/// would leave it, `..`, a drive or an alternate data stream, are refused or made safe.)
+fn unpack(archive: &Path, into: &Path, seven_zip: Option<&Path>) -> Result<()> {
+    if needs_seven_zip(archive) {
+        let seven_zip = seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
+        return crate::tools::extract(seven_zip, archive, into);
+    }
     let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
     match extension(archive).as_deref() {
@@ -176,7 +187,7 @@ mod tests {
         zip_with(&archive, &[("Cool Mod/", ""), ("Cool Mod/a.txt", "a"), ("Cool Mod/sub/b.txt", "b")]);
         let name = mod_name(&archive).unwrap();
         assert_eq!(name.as_str(), "Cool Mod-1.0");
-        lib.install(&archive, &name).unwrap();
+        lib.install(&archive, &name, None).unwrap();
         let mod_dir = lib.mods_dir().join("Cool Mod-1.0");
         assert_eq!(std::fs::read_to_string(mod_dir.join("a.txt")).unwrap(), "a");
         assert!(mod_dir.join("sub").join("b.txt").is_file());
@@ -192,11 +203,11 @@ mod tests {
         let (dir, lib) = library();
         let asi = dir.path().join("asi.zip");
         zip_with(&asi, &[("bin64/x.asi", "x")]);
-        lib.install(&asi, &mod_name(&asi).unwrap()).unwrap();
+        lib.install(&asi, &mod_name(&asi).unwrap(), None).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         let loose = dir.path().join("loose.zip");
         zip_with(&loose, &[("a.txt", "a"), ("b/c.txt", "c")]);
-        lib.install(&loose, &mod_name(&loose).unwrap()).unwrap();
+        lib.install(&loose, &mod_name(&loose).unwrap(), None).unwrap();
         assert!(lib.mods_dir().join("loose").join("a.txt").is_file());
     }
 
@@ -209,7 +220,7 @@ mod tests {
         std::fs::create_dir_all(lib.mods_dir().join("m")).unwrap();
         std::fs::write(lib.mods_dir().join("m").join("old.txt"), "old").unwrap();
         assert_eq!(lib.free_mod_name(&name).unwrap().as_str(), "m (2)");
-        lib.install(&archive, &name).unwrap();
+        lib.install(&archive, &name, None).unwrap();
         assert!(!lib.mods_dir().join("m").join("old.txt").exists());
         assert!(lib.mods_dir().join("m").join("new.txt").is_file());
     }
@@ -219,10 +230,14 @@ mod tests {
         let (dir, lib) = library();
         let empty = dir.path().join("empty.zip");
         zip_with(&empty, &[]);
-        assert!(lib.install(&empty, &mod_name(&empty).unwrap()).is_err());
+        assert!(lib.install(&empty, &mod_name(&empty).unwrap(), None).is_err());
         let broken = dir.path().join("broken.zip");
         std::fs::write(&broken, "not a zip").unwrap();
-        assert!(lib.install(&broken, &mod_name(&broken).unwrap()).is_err());
+        assert!(lib.install(&broken, &mod_name(&broken).unwrap(), None).is_err());
+        let rar = dir.path().join("Mod.rar");
+        std::fs::write(&rar, "Rar!").unwrap();
+        let e = lib.install(&rar, &mod_name(&rar).unwrap(), None).unwrap_err();
+        assert_eq!(e.to_string(), "7-Zip, unpacking: it isn't set up");
         assert!(!lib.has_mod(&mod_name(&broken).unwrap()));
     }
 
@@ -231,7 +246,8 @@ mod tests {
         assert!(is_archive(Path::new("a.ZIP")));
         assert!(is_archive(Path::new("a.7z")));
         assert!(!is_archive(Path::new("a.txt")));
-        assert_eq!(archives_named(), ".zip and .7z archives");
+        assert!(is_archive(Path::new("a.rar")));
+        assert_eq!(archives_named(), ".zip, .7z and .rar archives");
     }
 
     #[test]
@@ -242,7 +258,7 @@ mod tests {
         std::fs::write(content.join("Seven").join("files").join("a.txt"), "a").unwrap();
         let archive = dir.path().join("Seven.7z");
         sevenz_rust2::compress_to_path(content.join("Seven"), &archive).unwrap();
-        lib.install(&archive, &mod_name(&archive).unwrap()).unwrap();
+        lib.install(&archive, &mod_name(&archive).unwrap(), None).unwrap();
         assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("files").join("a.txt")).unwrap(), "a");
     }
 

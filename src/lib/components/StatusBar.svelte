@@ -21,6 +21,7 @@
     conflicts = 0,
     updates = 0,
     message = '',
+    progress = null,
     hidden = $bindable([]),
     bell,
     onhide,
@@ -38,6 +39,9 @@
     updates?: number;
     /** A status message (a chord waiting for its second key): VS Code's, the last item on the left, plain text. */
     message?: string;
+    /** Work in the background, as VS Code's window progress shows it (progressService.ts: "<title>: <message>"
+     *  behind a spinning icon, the last item on the left but for the status message); null when there is none. */
+    progress?: string | null;
     /** The items hidden from its context menu, by id (State.toml). */
     hidden?: string[];
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
@@ -52,6 +56,8 @@
     id: string;
     name: string;
     icon?: string;
+    /** The icon spins (VS Code's `~spin`). */
+    spin?: boolean;
     text?: string;
     label?: string;
     tip: string;
@@ -78,6 +84,9 @@
       tip: `Conflicts: ${conflicts} mods overwrite files of others`,
     },
     { id: 'updates', name: 'Updates', icon: 'arrow-up', text: `${updates}`, tip: `Updates: ${updates} available` },
+    ...(progress
+      ? [{ id: 'progress', name: 'Progress Message', icon: 'loading', spin: true, text: progress, tip: progress }]
+      : []),
   ]);
   const right = $derived<Item[]>([
     {
@@ -126,7 +135,8 @@
 
 {#snippet item(it: Item)}
   <button tabindex="-1" class="item" data-id={it.id} aria-label={it.label} use:hover={tip(it.tip)} onclick={it.run}>
-    {#if it.icon}<span class="codicon codicon-{it.icon}"></span>{/if}{#if it.icon && it.text}{' '}{/if}{it.text ?? ''}
+    {#if it.icon}<span class="codicon codicon-{it.icon}" class:codicon-modifier-spin={it.spin}
+      ></span>{/if}{#if it.icon && it.text}{' '}{/if}{it.text ?? ''}
   </button>
 {/snippet}
 

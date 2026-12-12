@@ -41,6 +41,7 @@
   import { resolve, type KeybindingEdit, type UserKeybinding } from '$lib/keybindings';
   import { log } from '$lib/log';
   import { OutputState } from '$lib/output.svelte';
+  import { WindowProgress, type ProgressTask } from '$lib/progress.svelte';
   import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
     ActivityBadge,
@@ -184,6 +185,16 @@
       case 'restarting':
         return { label: 'Installing Update...', disabled: true, run: () => {} };
     }
+  });
+
+  // --- Work in the background (the core's progress.rs: 7-Zip being set up): the status bar's progress item.
+  const progress = new WindowProgress();
+  $effect(() => {
+    invoke<ProgressTask[]>('progress_tasks').then(
+      (tasks) => progress.set(tasks),
+      () => {},
+    );
+    return unlisten(listen<ProgressTask[]>('progress', (e) => progress.set(e.payload)));
   });
 
   // --- The core's data
@@ -1115,6 +1126,7 @@
       {enabled}
       total={mods.length}
       message={statusMessage}
+      progress={progress.text}
       bell={{
         icon: notifications.bellIcon,
         tip: notifications.bellTip,

@@ -5,7 +5,7 @@
 //! Stroma.exe
 //! Stroma\
 //!   Library\<Game>\     one folder per managed game (crate::library)
-//!   System\             Settings.toml, State.toml, Plugins\, Logs\, Updates\, This PC\
+//!   System\             Settings.toml, State.toml, Plugins\, Logs\, Updates\, Tools\, This PC\
 //! ```
 //!
 //! A workspace copied to another PC is the same setup: nothing in it stores a full path except `System\This PC\`.
@@ -74,6 +74,11 @@ impl Workspace {
     /// `Stroma\System\Updates\`: an update downloaded and waiting for Restart to Update.
     pub fn updates(&self) -> PathBuf {
         self.system().join("Updates")
+    }
+
+    /// `Stroma\System\Tools\`: tools Stroma fetches rather than ships (`tools.rs`: 7-Zip, for rar archives).
+    pub fn tools(&self) -> PathBuf {
+        self.system().join("Tools")
     }
 
     /// `Stroma\System\This PC\`: the only machine-specific files (where games are installed here, chosen folders).

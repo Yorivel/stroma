@@ -8,6 +8,9 @@ Stroma's own code is not licensed for reuse. It includes or depends on the follo
 - **notify** (CC0-1.0) and **notify-debouncer-mini** (MIT / Apache-2.0): watching Settings.toml for hand edits.
 - **trash** (MIT): moving a deleted profile, or a mod being replaced, to the Recycle Bin.
 - **zip** (MIT) and **sevenz-rust2** (Apache-2.0): unpacking mods from zip and 7z archives.
+- **7-Zip** (© Igor Pavlov; GNU LGPL, with the unRAR licence restriction for its RAR code): not shipped with Stroma.
+  Stroma downloads 7-Zip's own release and keeps `7z.exe`, `7z.dll` and 7-Zip's `License.txt` together in
+  `Stroma\System\Tools\7-Zip\`, to unpack rar archives. https://www.7-zip.org
 - **minisign-verify** (MIT) and **futures-util** (MIT / Apache-2.0): checking an update's signature, streaming its
   download.
 - **Log File Highlighter** (`emilast/vscode-logfile-highlighter`, MIT, © Emil Åström), the grammar VS Code ships for

@@ -32,6 +32,7 @@ toml = "1"
 toml_edit = "0.25"
 dirs = "6"
 # Nexus Mods (nexus/): HTTPS requests, the sign-in tokens in Windows' credential store, PKCE, the loopback redirect.
+# (sha2 also checks the 7-Zip Stroma fetches for rar archives against its pinned SHA-256: tools.rs)
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
 keyring = { version = "3", features = ["windows-native"] }
 sha2 = "0.10"
@@ -45,7 +46,7 @@ notify-debouncer-mini = "0.8"
 trash = "5"
 # (updates are checked against the release's signature: the minisign key Tauri's signer makes, update.rs)
 minisign-verify = "0.2"
-# (an update downloads as a stream, for its progress)
+# (downloads stream, for their progress: net.rs)
 futures-util = { version = "0.3", default-features = false }
 # (mods install from zip archives: library/install.rs)
 zip = { version = "9", default-features = false, features = ["deflate"] }

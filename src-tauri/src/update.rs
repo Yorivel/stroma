@@ -98,11 +98,7 @@ impl Updater {
     pub fn new(folder: PathBuf) -> Result<Self> {
         let endpoint =
             std::env::var(ENDPOINT_VAR).ok().or_else(|| (!cfg!(debug_assertions)).then(|| ENDPOINT.to_owned()));
-        let http = reqwest::Client::builder()
-            .user_agent(format!("Stroma/{} (Windows)", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_mins(10))
-            .build()
-            .map_err(|e| Error::update("starting", e.to_string()))?;
+        let http = crate::net::client(Duration::from_mins(10)).map_err(|e| Error::update("starting", e.to_string()))?;
         Ok(Self { state: Mutex::new(UpdateState::None), found: Mutex::new(None), endpoint, folder, http })
     }
 
@@ -170,8 +166,6 @@ impl Updater {
     }
 
     async fn fetch_exe(&self, app: &AppHandle, manifest: &Manifest, target: &Path) -> Result<()> {
-        use futures_util::StreamExt;
-
         let version = manifest.version.clone();
         if let Ok(bytes) = std::fs::read(target) {
             if verify(&bytes, &manifest.signature).is_ok() {
@@ -182,19 +176,11 @@ impl Updater {
         std::fs::create_dir_all(&self.folder).map_err(crate::error::io("create", &self.folder))?;
         self.set(app, UpdateState::Downloading { version: version.clone(), progress: 0 });
         let fail = |e: reqwest::Error| Error::update("downloading", e.without_url().to_string());
-        let response = self.http.get(&manifest.url).send().await.map_err(fail)?.error_for_status().map_err(fail)?;
-        let total = response.content_length().unwrap_or(0);
-        let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
-        let mut stream = response.bytes_stream();
-        let mut shown = 0;
-        while let Some(chunk) = stream.next().await {
-            bytes.extend_from_slice(&chunk.map_err(fail)?);
-            let progress = percent(bytes.len() as u64, total);
-            if progress != shown {
-                shown = progress;
-                self.set(app, UpdateState::Downloading { version: version.clone(), progress });
-            }
-        }
+        let bytes = crate::net::download(&self.http, &manifest.url, |progress| {
+            self.set(app, UpdateState::Downloading { version: version.clone(), progress });
+        })
+        .await
+        .map_err(fail)?;
         verify(&bytes, &manifest.signature)?;
         crate::files::write_atomic(target, &bytes)?;
         log::info!("update {version} downloaded and its signature checked");
@@ -348,13 +334,6 @@ fn parse(version: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-fn percent(done: u64, total: u64) -> u8 {
-    if total == 0 {
-        return 0;
-    }
-    u8::try_from((done.min(total) * 100) / total).unwrap_or(100)
-}
-
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -394,12 +373,5 @@ mod tests {
         let key = base64::engine::general_purpose::STANDARD.decode(PUBLIC_KEY.trim()).unwrap();
         assert!(minisign_verify::PublicKey::decode(&String::from_utf8(key).unwrap()).is_ok());
         assert!(verify(b"anything", "not a signature").is_err());
-    }
-
-    #[test]
-    fn progress_is_a_percentage() {
-        assert_eq!(percent(50, 200), 25);
-        assert_eq!(percent(10, 0), 0);
-        assert_eq!(percent(300, 200), 100);
     }
 }

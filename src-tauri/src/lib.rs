@@ -23,8 +23,11 @@ mod handoff;
 mod installs;
 mod library;
 mod logging;
+mod net;
 mod nexus;
+mod progress;
 mod setup;
+mod tools;
 mod update;
 mod workspace;
 
@@ -62,6 +65,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(pending)
         .manage(handoff::Incoming::from_args())
+        .manage(progress::Tasks::default())
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
             desktop::show_window_menu,
@@ -81,6 +85,7 @@ pub fn run() {
             commands::rename_profile,
             commands::delete_profile,
             commands::install_mods,
+            commands::progress_tasks,
             commands::ui_state,
             commands::save_ui_state,
             commands::settings,
@@ -117,7 +122,8 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates and Nexus Mods.
+/// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates, tools and Nexus
+/// Mods.
 fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
     // The window first: it shows at once, where it was left; the rest of start-up comes after.
     // (the setup page: VS Code's size for a window with no folder; the workbench after it opens at the default size)
@@ -165,6 +171,7 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
             }
         }
         update::start(app, ws.updates(), |app| app.state::<commands::AppState>().update_mode());
+        tools::start(app, ws.tools());
     }
     app.manage(commands::AppState::new(workspace));
     let mut watches = Vec::new();
