@@ -5,7 +5,9 @@
    * again in them) or Choose Another Folder... (Windows' folder picker; Stroma copies itself there and the copy takes
    * over). The primary button is Set Up Here, or Choose Another Folder... when the folder is a bad place; then the
    * page also suggests better folders (next to a Steam library, a Games\Stroma of its own), one click each: the
-   * folder is made and Stroma copied there. Nothing is written before a button or a suggestion is pressed.
+   * folder is made and Stroma copied there. Stroma already set up elsewhere on this PC (installs.rs) comes first, its
+   * button the primary one: Update to <version> (this exe in its place) or Open It; that install then starts and this
+   * one quits. Nothing is written before a button or a suggestion is pressed.
    */
   import { invoke } from '@tauri-apps/api/core';
   import type { SetupView } from '$lib/types';
@@ -18,8 +20,13 @@
   /** Why the last attempt failed. */
   let error = $state('');
   const warned = $derived(view.notices.length > 0);
+  /** Stroma is set up elsewhere: its button is the primary one. */
+  const found = $derived(view.installs.length > 0);
 
-  async function run(command: 'set_up_here' | 'set_up_elsewhere' | 'set_up_in', args?: { folder: string }) {
+  async function run(
+    command: 'set_up_here' | 'set_up_elsewhere' | 'set_up_in' | 'use_install',
+    args?: { folder: string } | { exe: string },
+  ) {
     busy = true;
     error = '';
     try {
@@ -34,6 +41,30 @@
 
 <GettingStarted subtitle="Set up">
   {#snippet left()}
+    {#if found}
+      <div class="index-list">
+        <h2>Already set up</h2>
+        <p>
+          Stroma is set up on this PC already. Update it to keep its mods, profiles and settings, or set up another one
+          below.
+        </p>
+        <ul>
+          {#each view.installs as install, i (install.exe)}
+            <li class="install">
+              <span class="icon-widget codicon codicon-folder"></span><span class="where"
+                >{install.folder}<span class="description-small">Stroma {install.version}</span></span
+              >
+              <button
+                class="monaco-button {i === 0 ? 'primary' : 'secondary'}"
+                disabled={busy}
+                onclick={() => run('use_install', { exe: install.exe })}
+                >{install.older ? `Update to ${view.version}` : 'Open It'}</button
+              >
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
     <div class="index-list">
       <h2>This folder</h2>
       <!-- (long paths break after a backslash, not inside a name) -->
@@ -53,12 +84,12 @@
       {/each}
       <div class="buttons">
         <button
-          class="monaco-button {warned ? 'secondary' : 'primary'}"
+          class="monaco-button {warned || found ? 'secondary' : 'primary'}"
           disabled={busy}
           onclick={() => run('set_up_here')}>Set Up Here</button
         >
         <button
-          class="monaco-button {warned ? 'primary' : 'secondary'}"
+          class="monaco-button {warned && !found ? 'primary' : 'secondary'}"
           disabled={busy}
           onclick={() => run('set_up_elsewhere')}>Choose Another Folder...</button
         >
@@ -125,6 +156,25 @@
     display: flex;
     gap: 8px;
     margin: 16px 0;
+  }
+  /* An install: the folder and its version taking the room, its button at the end. */
+  .install {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .install .icon-widget {
+    top: 0;
+  }
+  .where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .where .description-small {
+    padding-left: 1em;
   }
   .index-list .tree + p {
     margin-top: 8px;

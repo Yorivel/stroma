@@ -5,6 +5,10 @@
 //! a Steam library, or a `Games\Stroma` of its own on another local drive; never on Windows' drive), each one click away. Setting up restarts Stroma into the new
 //! workspace.
 //!
+//! Stroma already set up elsewhere on this PC (`installs.rs`) is listed first: Update It puts this exe in its place
+//! (when this one is newer) and starts it, Open It starts it as it is; this copy then quits. An install that is
+//! running is left alone until it's closed.
+//!
 //! Before that: without the WebView2 runtime the window can't open, so Stroma says so and offers Microsoft's download.
 
 use std::path::{Path, PathBuf};
@@ -20,6 +24,9 @@ use crate::workspace::{Workspace, OVERRIDE_VAR};
 /// Passed to the copy started by "Choose Another Folder...": the folder was just chosen, so the copy sets up without
 /// asking again (unless the placement check finds something there).
 pub const SET_UP_ARG: &str = "--set-up";
+
+/// This exe's version.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Microsoft's WebView2 runtime download (the Evergreen bootstrapper's page).
 const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
@@ -68,6 +75,23 @@ pub struct SetupView {
     pub notices: Vec<Notice>,
     /// Better folders, when there are notices.
     pub suggestions: Vec<Suggestion>,
+    /// Stroma set up elsewhere on this PC.
+    pub installs: Vec<InstallView>,
+    /// This exe's version.
+    pub version: &'static str,
+}
+
+/// An install found on this PC, as the setup page shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct InstallView {
+    /// The folder it is set up in.
+    pub folder: String,
+    /// Its exe (what the page sends back to pick it).
+    pub exe: String,
+    /// The version that last ran there.
+    pub version: String,
+    /// Whether this exe is newer: Update It, else Open It.
+    pub older: bool,
 }
 
 /// A better folder to set up in, offered when this one is a bad place.
@@ -110,7 +134,16 @@ impl Pending {
     pub fn view(&self) -> SetupView {
         let notices = placement::notices(&self.root, &[]);
         let suggestions = if notices.is_empty() { Vec::new() } else { suggestions() };
-        SetupView { folder: self.root.display().to_string(), notices, suggestions }
+        let installs = crate::installs::list()
+            .into_iter()
+            .map(|i| InstallView {
+                folder: i.folder().display().to_string(),
+                exe: i.exe.display().to_string(),
+                older: crate::update::is_newer(VERSION, &i.version),
+                version: i.version,
+            })
+            .collect();
+        SetupView { folder: self.root.display().to_string(), notices, suggestions, installs, version: VERSION }
     }
 
     /// "Choose Another Folder...": Windows' folder picker over the window `hwnd`; another folder gets a copy of
@@ -130,6 +163,26 @@ impl Pending {
     pub fn set_up_here(&self) -> Result<()> {
         Workspace { root: self.root.clone() }.create_folders()
     }
+}
+
+/// An install was picked (Update It / Open It): this exe in its place when newer, then it starts. Only a listed
+/// install is accepted, and not while it runs.
+pub fn use_install(exe: &str) -> Result<()> {
+    let refuse = |name: String, reason| crate::error::Error::Refused { what: "Stroma in", name, reason };
+    let Some(install) = crate::installs::list().into_iter().find(|i| i.exe.to_string_lossy() == exe) else {
+        return Err(refuse(exe.to_owned(), "it isn't one of the installs found"));
+    };
+    let folder = install.folder().to_owned();
+    if install.is_running() {
+        return Err(refuse(folder.display().to_string(), "it's running: close it, then try again"));
+    }
+    if crate::update::is_newer(VERSION, &install.version) {
+        let this = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
+        crate::update::swap(&install.exe, &this, true)?;
+        log::info!("updated the install in {} from {} to {VERSION}", folder.display(), install.version);
+    }
+    std::process::Command::new(&install.exe).current_dir(&folder).spawn().map_err(io("start", &install.exe))?;
+    Ok(())
 }
 
 /// A suggested folder was picked: made, and Stroma copied there. Only a folder the page suggests is accepted.

@@ -96,10 +96,13 @@ impl Placement {
 
     /// The notice for this placement of `root`.
     pub fn notice(self, root: &Path) -> Notice {
+        // (the example's drive: this one, unless it is Windows' drive, where Stroma suggests nothing)
         let drive = drive_of(root);
-        let elsewhere = format!("Move Stroma.exe into a folder of its own, like {drive}Games\\Stroma.");
-        let own_folder =
-            format!("Put Stroma.exe in a folder of its own, like {drive}Games\\Stroma, so everything stays together.");
+        let windows = std::env::var("SystemDrive").is_ok_and(|d| drive.trim_end_matches('\\').eq_ignore_ascii_case(&d));
+        let example =
+            if windows { "on a drive other than Windows'".to_owned() } else { format!("like {drive}Games\\Stroma") };
+        let elsewhere = format!("Move Stroma.exe into a folder of its own, {example}.");
+        let own_folder = format!("Put Stroma.exe in a folder of its own, {example}, so everything stays together.");
         let (message, suggestion) = match self {
             Self::DriveRoot => {
                 (format!("Stroma is at the root of {drive}, so it would put its folder right there."), own_folder)
@@ -365,5 +368,10 @@ mod tests {
         assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Games\Stroma"), "{n:?}");
         let n = Placement::CloudSync("OneDrive").notice(Path::new(r"C:\Users\me\OneDrive\S"));
         assert!(n.message.contains("OneDrive"));
+        // (no example on Windows' drive: Stroma suggests nothing there)
+        if std::env::var("SystemDrive").is_ok_and(|d| d.eq_ignore_ascii_case("C:")) {
+            let n = Placement::Downloads.notice(Path::new(r"C:\Users\me\Downloads"));
+            assert!(n.suggestion.contains("other than Windows'") && !n.suggestion.contains(r"C:\"), "{n:?}");
+        }
     }
 }

@@ -714,6 +714,19 @@ pub fn set_up_in(app: tauri::AppHandle, pending: SetupState, folder: String) -> 
     Ok(())
 }
 
+/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer), and this
+/// one quits.
+#[tauri::command]
+pub fn use_install(app: tauri::AppHandle, pending: SetupState, exe: String) -> Answer<()> {
+    if pending.is_none() {
+        return Ok(());
+    }
+    answer(crate::setup::use_install(&exe))?;
+    log::info!("an install found on this PC takes over");
+    app.exit(0);
+    Ok(())
+}
+
 /// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma
 /// started there while this one quits. Answers what happened (`cancelled` leaves the page as it is).
 #[tauri::command]

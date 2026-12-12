@@ -10,6 +10,7 @@
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
 //! - [`setup`]: the first run's setup page (Stroma.exe is its own installer) and the WebView2 check.
+//! - [`installs`]: where Stroma is set up on this PC (an index in AppData), for the setup page.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
 mod commands;
@@ -17,6 +18,7 @@ mod desktop;
 mod error;
 mod files;
 mod games;
+mod installs;
 mod library;
 mod logging;
 mod nexus;
@@ -100,6 +102,7 @@ pub fn run() {
             commands::set_up_here,
             commands::set_up_elsewhere,
             commands::set_up_in,
+            commands::use_install,
         ])
         .setup(|app| {
             start(app, workspace);
@@ -151,6 +154,15 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
         ]
     });
     if let Ok(ws) = &workspace {
+        // (this install, for a Stroma.exe downloaded later to find; development runs aren't installs)
+        if !cfg!(debug_assertions) && std::env::var_os(workspace::OVERRIDE_VAR).is_none() {
+            if let Err(e) = std::env::current_exe()
+                .map_err(error::io("find", "Stroma.exe"))
+                .and_then(|exe| installs::record(&exe, env!("CARGO_PKG_VERSION")))
+            {
+                log::warn!("this install isn't recorded for later downloads: {e}");
+            }
+        }
         update::start(app, ws.updates(), |app| app.state::<commands::AppState>().update_mode());
     }
     app.manage(commands::AppState::new(workspace));

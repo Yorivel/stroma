@@ -217,7 +217,7 @@ impl Updater {
         let new = self.folder.join(format!("Stroma-{version}.exe"));
         let exe = std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe"))?;
         self.set(app, UpdateState::Restarting);
-        if let Err(e) = swap(&exe, &new) {
+        if let Err(e) = swap(&exe, &new, false) {
             self.set(app, UpdateState::Ready { version });
             return Err(e);
         }
@@ -314,12 +314,16 @@ fn old_exe(exe: &Path) -> PathBuf {
     exe.with_file_name(format!("{stem}.old.exe"))
 }
 
-/// Puts `new` where `exe` is, `exe` renamed aside first; on failure the old one is put back.
-fn swap(exe: &Path, new: &Path) -> Result<()> {
+/// Puts `new` where `exe` is, `exe` renamed aside first (`Stroma.old.exe`, removed by that install's next start); on
+/// failure the old one is put back. `new` is moved there, or copied with `keep_new` (the setup page updating
+/// another install from a downloaded exe, which stays where it was).
+pub fn swap(exe: &Path, new: &Path, keep_new: bool) -> Result<()> {
     let old = old_exe(exe);
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old).map_err(crate::error::io("move aside", exe))?;
-    if let Err(e) = std::fs::rename(new, exe).or_else(|_| std::fs::copy(new, exe).map(|_| ())) {
+    let copy = || std::fs::copy(new, exe).map(|_| ());
+    let put = if keep_new { copy() } else { std::fs::rename(new, exe).or_else(|_| copy()) };
+    if let Err(e) = put {
         let _ = std::fs::rename(&old, exe);
         return Err(crate::error::io("put the update in place of", exe)(e));
     }
@@ -398,7 +402,7 @@ mod tests {
         let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma-0.2.0.exe"));
         std::fs::write(&exe, "old").unwrap();
         std::fs::write(&new, "new").unwrap();
-        swap(&exe, &new).unwrap();
+        swap(&exe, &new, false).unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
         assert_eq!(std::fs::read_to_string(dir.path().join("Stroma.old.exe")).unwrap(), "old");
     }

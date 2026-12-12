@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A downloaded Stroma.exe finds Stroma already set up on this PC: the setup page lists each install with Update to
+  <version> (this exe takes its place, its mods, profiles and settings kept) or Open It, then starts it. An install
+  that is running is left alone until it is closed. Each install records itself in
+  %LOCALAPPDATA%\Stroma\Installs.toml (only its exe and version), the one file Stroma writes outside its folder.
+
+### Changed
+
+- Placement warnings never give a folder on Windows' drive as their example.
+
 ## [0.1.3] - 2026-12-12
 
 ### Changed

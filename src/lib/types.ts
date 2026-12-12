@@ -139,6 +139,10 @@ export interface SetupView {
   notices: Notice[];
   /** Better folders (only with notices): picking one sets Stroma up there. */
   suggestions: { folder: string; detail: string }[];
+  /** Stroma set up elsewhere on this PC: Update It (when `older`) or Open It. */
+  installs: { folder: string; exe: string; version: string; older: boolean }[];
+  /** This exe's version. */
+  version: string;
 }
 
 // --- The interface's own
