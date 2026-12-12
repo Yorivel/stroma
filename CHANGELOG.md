@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Crimson Desert mods made for DMM install as the game expects (#5): DMM's `files\`, `raw\` and numbered group
+  folders are joined into game paths (folders of packed .paz/.pamt files kept as they are), and the title, version,
+  author and description from the mod's manifest go into its Mod.toml; the mod is named by that title.
+
 ## [0.1.11] - 2026-12-12
 
 ### Fixed

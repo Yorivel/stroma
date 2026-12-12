@@ -1,13 +1,19 @@
-//! Installing a mod from an archive (#5). The archive is unpacked into a staging folder next to `Mods\` (same drive,
-//! so the finished mod moves into place whole), then moved to `Mods\<name>\` with its `Mod.toml`. The archive itself
-//! stays where it is; `Mod.toml` records where it came from. Load orders pick the new folder up as they read it: at
-//! the bottom, off (`LoadOrder::sync`).
+//! Installing a mod from an archive (#5), in two parts:
+//!
+//! 1. [`GameSetup::stage`]: the archive is unpacked into its own staging folder next to `Mods\` (same drive, so the
+//!    finished mod moves into place whole), the folder its files start in found, and the game's mod format applied
+//!    ([`Format`]: DMM's for Crimson Desert, `dmm.rs`). The result ([`Staged`]) knows the mod's name and facts.
+//! 2. [`GameSetup::finish`]: `Mod.toml` written and the folder moved to `Mods\<name>\`. A staged mod that isn't
+//!    finished (a question cancelled, an error) is removed with its staging folder.
+//!
+//! The archive itself stays where it is; `Mod.toml` records where it came from. Load orders pick the new folder up as
+//! they read it: at the bottom, off (`LoadOrder::sync`).
 //!
 //! zip and 7z archives are unpacked by Stroma itself (the `zip` and `sevenz-rust2` crates), rar archives by 7-Zip
-//! (fetched into `Stroma\System\Tools\`, `tools.rs`). A plain layout for now; DMM layouts, variants and ASIs come
-//! next (#5).
+//! (fetched into `Stroma\System\Tools\`, `tools.rs`). Variants and ASIs come next (#5).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
@@ -20,6 +26,54 @@ pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
 /// Folders a mod's content starts with, kept even when one is all an archive holds (unwrapping it would lose it):
 /// DMM's `files\` and the game's `bin64\`.
 const CONTENT_FOLDERS: &[&str] = &["files", "bin64"];
+
+/// How a game's mods are laid out in their archives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// The files as the game sees them (after one wrapping folder).
+    Plain,
+    /// DMM's (Crimson Desert): wrapper folders and a metadata file (`dmm.rs`).
+    Dmm,
+}
+
+/// An archive unpacked and prepared, waiting to go into `Mods\` ([`GameSetup::finish`]). Dropped unfinished, its
+/// staging folder is removed.
+#[derive(Debug)]
+pub struct Staged {
+    /// Its own staging folder.
+    staging: PathBuf,
+    /// Where the mod's files start in it.
+    root: PathBuf,
+    /// The archive.
+    archive: PathBuf,
+    /// The mod's title, when the archive names it (DMM's metadata).
+    title: Option<String>,
+    /// What is known of the mod so far (`Mod.toml` to be).
+    pub info: ModInfo,
+}
+
+impl Staged {
+    /// The mod's name: its title, else the archive's file name without the extension.
+    pub fn name(&self) -> Result<FolderName> {
+        match self.title.as_deref().map(FolderName::new) {
+            Some(Ok(name)) => Ok(name),
+            _ => mod_name(&self.archive),
+        }
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if self.staging.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&self.staging) {
+                log::warn!("{}", io("clear", &self.staging)(e));
+            }
+        }
+    }
+}
+
+/// Numbers staging folders apart within a run (several archives can be staged at once).
+static STAGED: AtomicU64 = AtomicU64::new(0);
 
 /// Whether Stroma can install `path` (by its extension).
 pub fn is_archive(path: &Path) -> bool {
@@ -71,34 +125,54 @@ impl GameSetup {
         }
     }
 
-    /// Installs `archive` as the mod `name`. An installed mod of that name is replaced (it goes to the Recycle Bin;
-    /// its place in the load orders and whether it is on stay, as they are kept by name). `seven_zip` is 7-Zip's
-    /// `7z.exe`, for the archives that need it ([`needs_seven_zip`]).
-    pub fn install(&self, archive: &Path, name: &FolderName, seven_zip: Option<&Path>) -> Result<()> {
-        let staging = self.dir.join(".installing");
-        if staging.exists() {
-            std::fs::remove_dir_all(&staging).map_err(io("clear", &staging))?;
-        }
-        std::fs::create_dir_all(&staging).map_err(io("create", &staging))?;
-        let result = self.install_from(archive, name, &staging, seven_zip);
-        if let Err(e) = std::fs::remove_dir_all(&staging) {
-            log::warn!("{}", io("clear", &staging)(e));
-        }
-        result
+    /// `.installing\`: where archives are unpacked before they go into `Mods\` (a run's leftovers are cleared at
+    /// its next install).
+    fn staging_dir(&self) -> PathBuf {
+        self.dir.join(".installing")
     }
 
-    fn install_from(&self, archive: &Path, name: &FolderName, staging: &Path, seven_zip: Option<&Path>) -> Result<()> {
-        unpack(archive, staging, seven_zip)?;
-        let root = content_root(staging)?;
-        let info =
-            ModInfo { source: Some(archive.display().to_string()), installed: Some(now()), ..ModInfo::default() };
-        info.write(&root.join(mod_info::FILE))?;
+    /// Unpacks `archive` and prepares it in `format` (see the module notes). `seven_zip` is 7-Zip's `7z.exe`, for the
+    /// archives that need it ([`needs_seven_zip`]).
+    pub fn stage(&self, archive: &Path, format: Format, seven_zip: Option<&Path>) -> Result<Staged> {
+        let n = STAGED.fetch_add(1, Ordering::Relaxed);
+        if n == 0 && self.staging_dir().exists() {
+            // (what an earlier run left: a crash mid-install)
+            std::fs::remove_dir_all(self.staging_dir()).map_err(io("clear", self.staging_dir()))?;
+        }
+        let staging = self.staging_dir().join(n.to_string());
+        std::fs::create_dir_all(&staging).map_err(io("create", &staging))?;
+        let mut staged = Staged {
+            root: staging.clone(),
+            staging,
+            archive: archive.to_owned(),
+            title: None,
+            info: ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() },
+        };
+        unpack(archive, &staged.staging, seven_zip)?;
+        staged.root = content_root(&staged.staging)?;
+        if format == Format::Dmm {
+            let meta = super::dmm::prepare(&staged.root)?;
+            staged.title = meta.title;
+            staged.info.version = meta.version;
+            staged.info.author = meta.author;
+            staged.info.description = meta.description;
+        }
+        Ok(staged)
+    }
+
+    /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
+    /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name).
+    pub fn finish(&self, staged: Staged, name: &FolderName) -> Result<()> {
+        let info = ModInfo { installed: Some(now()), ..staged.info.clone() };
+        info.write(&staged.root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);
         if target.exists() {
             files::recycle(&target)?;
         }
         std::fs::create_dir_all(self.mods_dir()).map_err(io("create", self.mods_dir()))?;
-        std::fs::rename(&root, &target).map_err(io("move into place", &target))
+        let moved = std::fs::rename(&staged.root, &target).map_err(io("move into place", &target));
+        drop(staged); // (its staging folder goes; the mod itself has moved out of it)
+        moved
     }
 }
 
@@ -173,6 +247,12 @@ mod tests {
         zip.finish().unwrap();
     }
 
+    /// Stages and finishes `archive` as `name` (plain format).
+    fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
+        let staged = lib.stage(archive, Format::Plain, None)?;
+        lib.finish(staged, name)
+    }
+
     fn library() -> (tempfile::TempDir, GameSetup) {
         let dir = tempfile::tempdir().unwrap();
         let lib = GameSetup::at(dir.path().join("Game"));
@@ -187,14 +267,14 @@ mod tests {
         zip_with(&archive, &[("Cool Mod/", ""), ("Cool Mod/a.txt", "a"), ("Cool Mod/sub/b.txt", "b")]);
         let name = mod_name(&archive).unwrap();
         assert_eq!(name.as_str(), "Cool Mod-1.0");
-        lib.install(&archive, &name, None).unwrap();
+        install(&lib, &archive, &name).unwrap();
         let mod_dir = lib.mods_dir().join("Cool Mod-1.0");
         assert_eq!(std::fs::read_to_string(mod_dir.join("a.txt")).unwrap(), "a");
         assert!(mod_dir.join("sub").join("b.txt").is_file());
         let info = lib.mod_info(&name);
         assert_eq!(info.source.as_deref(), Some(archive.display().to_string().as_str()));
         assert!(info.installed.is_some());
-        assert!(!lib.dir.join(".installing").exists());
+        assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 0, "staging cleared");
         assert!(archive.is_file(), "the archive stays where it was");
     }
 
@@ -203,11 +283,11 @@ mod tests {
         let (dir, lib) = library();
         let asi = dir.path().join("asi.zip");
         zip_with(&asi, &[("bin64/x.asi", "x")]);
-        lib.install(&asi, &mod_name(&asi).unwrap(), None).unwrap();
+        install(&lib, &asi, &mod_name(&asi).unwrap()).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         let loose = dir.path().join("loose.zip");
         zip_with(&loose, &[("a.txt", "a"), ("b/c.txt", "c")]);
-        lib.install(&loose, &mod_name(&loose).unwrap(), None).unwrap();
+        install(&lib, &loose, &mod_name(&loose).unwrap()).unwrap();
         assert!(lib.mods_dir().join("loose").join("a.txt").is_file());
     }
 
@@ -220,7 +300,7 @@ mod tests {
         std::fs::create_dir_all(lib.mods_dir().join("m")).unwrap();
         std::fs::write(lib.mods_dir().join("m").join("old.txt"), "old").unwrap();
         assert_eq!(lib.free_mod_name(&name).unwrap().as_str(), "m (2)");
-        lib.install(&archive, &name, None).unwrap();
+        install(&lib, &archive, &name).unwrap();
         assert!(!lib.mods_dir().join("m").join("old.txt").exists());
         assert!(lib.mods_dir().join("m").join("new.txt").is_file());
     }
@@ -230,13 +310,13 @@ mod tests {
         let (dir, lib) = library();
         let empty = dir.path().join("empty.zip");
         zip_with(&empty, &[]);
-        assert!(lib.install(&empty, &mod_name(&empty).unwrap(), None).is_err());
+        assert!(install(&lib, &empty, &mod_name(&empty).unwrap()).is_err());
         let broken = dir.path().join("broken.zip");
         std::fs::write(&broken, "not a zip").unwrap();
-        assert!(lib.install(&broken, &mod_name(&broken).unwrap(), None).is_err());
+        assert!(install(&lib, &broken, &mod_name(&broken).unwrap()).is_err());
         let rar = dir.path().join("Mod.rar");
         std::fs::write(&rar, "Rar!").unwrap();
-        let e = lib.install(&rar, &mod_name(&rar).unwrap(), None).unwrap_err();
+        let e = install(&lib, &rar, &mod_name(&rar).unwrap()).unwrap_err();
         assert_eq!(e.to_string(), "7-Zip, unpacking: it isn't set up");
         assert!(!lib.has_mod(&mod_name(&broken).unwrap()));
     }
@@ -258,8 +338,41 @@ mod tests {
         std::fs::write(content.join("Seven").join("files").join("a.txt"), "a").unwrap();
         let archive = dir.path().join("Seven.7z");
         sevenz_rust2::compress_to_path(content.join("Seven"), &archive).unwrap();
-        lib.install(&archive, &mod_name(&archive).unwrap(), None).unwrap();
+        install(&lib, &archive, &mod_name(&archive).unwrap()).unwrap();
         assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("files").join("a.txt")).unwrap(), "a");
+    }
+
+    #[test]
+    fn dmm_mods_are_flattened_and_named_by_their_title() {
+        let (dir, lib) = library();
+        let archive = dir.path().join("Smaller Crosshair 4100 1.2 2026-11-01T00-00Z abc.zip");
+        zip_with(
+            &archive,
+            &[
+                ("Smaller Crosshair/manifest.json", r#"{"title":"Smaller Crosshair","version":"1.2","author":"A"}"#),
+                ("Smaller Crosshair/files/0012/ui/crosshair.css", "css"),
+            ],
+        );
+        let staged = lib.stage(&archive, Format::Dmm, None).unwrap();
+        let name = staged.name().unwrap();
+        assert_eq!(name.as_str(), "Smaller Crosshair");
+        lib.finish(staged, &name).unwrap();
+        let mod_dir = lib.mods_dir().join("Smaller Crosshair");
+        assert!(mod_dir.join("ui").join("crosshair.css").is_file());
+        assert!(!mod_dir.join("manifest.json").exists() && !mod_dir.join("files").exists());
+        let info = lib.mod_info(&name);
+        assert_eq!((info.version.as_deref(), info.author.as_deref()), (Some("1.2"), Some("A")));
+    }
+
+    #[test]
+    fn an_unfinished_stage_is_removed() {
+        let (dir, lib) = library();
+        let archive = dir.path().join("m.zip");
+        zip_with(&archive, &[("a.txt", "a")]);
+        let staged = lib.stage(&archive, Format::Plain, None).unwrap();
+        assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 1);
+        drop(staged);
+        assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 0);
     }
 
     #[test]

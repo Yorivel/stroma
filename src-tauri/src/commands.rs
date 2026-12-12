@@ -660,7 +660,8 @@ fn install_one(
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    let mut name = install::mod_name(archive)?;
+    let staged = game.setup.stage(archive, game.mod_format(), seven_zip)?;
+    let mut name = staged.name()?;
     if game.setup.has_mod(&name) {
         let other = game.setup.free_mod_name(&name)?;
         let chosen = crate::desktop::ask(
@@ -680,7 +681,7 @@ fn install_one(
             None => return Ok(false),
         }
     }
-    game.setup.install(archive, &name, seven_zip)?;
+    game.setup.finish(staged, &name)?;
     log::info!("{}: installed {name} from {}", game.name, archive.display());
     Ok(true)
 }

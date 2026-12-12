@@ -17,6 +17,7 @@
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
+pub mod dmm;
 pub mod install;
 pub mod load_order;
 pub mod mod_info;

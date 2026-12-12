@@ -650,6 +650,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   starts and for at least 150 ms; its context-menu name "Progress Message". Tested 2026-12-12 on a hidden desktop:
   the start-up fetch, a real rar mod (identical to 7-Zip's own unpack, plus Mod.toml), and the fetch on demand with
   its progress (4% ... 100%, Installing).
+- DMM layouts (Crimson Desert, no VS Code counterpart): `library/dmm.rs` joins `files\`, `raw\` and 4-digit group
+  folders into game paths (folders holding .pamt/.paz stay), reads manifest.json / mod.json / modinfo.json into
+  Mod.toml (title, version, author, description) and drops it; a path two groups both hold is refused. Installing is
+  two steps (`install.rs`): stage (unpack into `Mods\.installing\<n>`, find the root, prepare) and finish (Mod.toml,
+  move in). Tested 2026-12-12 on a hidden desktop with the 137 archives in the user's downloads: none left a wrapper
+  folder or manifest.
 
 ## Progress
 

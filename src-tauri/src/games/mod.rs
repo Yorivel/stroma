@@ -196,7 +196,20 @@ pub struct ManagedGame {
     profile: FolderName,
 }
 
+/// Crimson Desert's Steam app id: its mods come in DMM's format.
+pub const CRIMSON_DESERT: u32 = 3_321_460;
+
 impl ManagedGame {
+    /// How this game's mods are laid out in their archives.
+    pub fn mod_format(&self) -> crate::library::install::Format {
+        use crate::library::install::Format;
+        if self.file.store == Store::Steam && self.file.app_id == CRIMSON_DESERT {
+            Format::Dmm
+        } else {
+            Format::Plain
+        }
+    }
+
     /// Opens the game named `name`. When `Game.toml` names a profile that isn't there (deleted or renamed outside
     /// Stroma), the first profile becomes active (a game without any gets a new one) and `Game.toml` says so.
     pub fn open(ws: &Workspace, name: &str) -> Result<Self> {
