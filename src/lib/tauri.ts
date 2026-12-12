@@ -1,8 +1,28 @@
 /**
  * Small bridges to Tauri's API for components.
  */
+import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { log } from './log';
+
+/**
+ * Asks before something that can't simply be undone, in Windows' own dialog, as VS Code's native dialogs: `message`
+ * as the question, `detail` under it, `primary` (its `&` marks the mnemonic: '&Delete') and Cancel. Whether `primary`
+ * was chosen. The only blocking dialog (CONTRIBUTING.md, "Errors and feedback").
+ */
+export async function confirm(
+  message: string,
+  detail: string,
+  primary: string,
+  kind: 'info' | 'warning' = 'info',
+): Promise<boolean> {
+  try {
+    return await invoke<boolean>('confirm', { kind, message, detail, primary });
+  } catch (e) {
+    log.error(`confirm dialog: ${e}`);
+    return false;
+  }
+}
 
 /**
  * A Tauri listener's cleanup, for `$effect`: `$effect(() => unlisten(win.onResized(...)))`. Tauri hands the remover

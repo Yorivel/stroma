@@ -67,7 +67,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
-- A deleted profile goes to the Recycle Bin, so it can be restored; a profile copy is made aside and moved into place
+- A deleted profile goes to the Recycle Bin (unless Windows is set to delete files at once), so it can be restored,
+  and Delete Profile asks in Windows' own dialog, as VS Code's does; a profile copy is made aside and moved into place
   once whole, so a copy cut short never shows as a half profile (#23).
 - Error messages name files from the folder Stroma.exe is in (`Stroma\System\Settings.toml`), not by their full path,
   and leave out Windows' error numbers (the log keeps them); a save that fails names the file, not its temporary copy

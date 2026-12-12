@@ -12,6 +12,9 @@
 //! [`open_main_window`] opens the window as it was left and remembers it (`workspace::ui_state`, as VS Code's
 //! `windowsStateHandler.ts`).
 //!
+//! [`confirm`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
+//! `window.dialogStyle` is "native" by default).
+//!
 //! It also holds the few other Windows calls the core needs ([`is_network_path`]).
 //!
 //! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls. Each block
@@ -175,6 +178,38 @@ pub fn open_file<R: Runtime>(window: &WebviewWindow<R>, path: &Path) -> std::io:
     }
 }
 
+/// The dialog's icon (VS Code's dialog `type`).
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DialogKind {
+    /// Information: VS Code's for a question about something the user chose (delete a profile).
+    Info,
+    /// Warning: work may be lost (unsaved changes).
+    Warning,
+}
+
+/// Asks `message` (with `detail` under it) in Windows' task dialog owned by `window`, as VS Code's native dialogs:
+/// the app's name as its title, the message as the main instruction, `primary` (with its `&` mnemonic) and Cancel;
+/// Escape or the close box cancel. Whether `primary` was chosen. Blocks until it closes: call it off the main thread.
+pub fn confirm<R: Runtime>(
+    window: &WebviewWindow<R>,
+    kind: DialogKind,
+    message: &str,
+    detail: &str,
+    primary: &str,
+) -> bool {
+    #[cfg(windows)]
+    {
+        let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+        win32::confirm(hwnd, kind, message, detail, primary)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, kind, message, detail, primary);
+        false
+    }
+}
+
 /// Whether `path` is on a network drive: a network share (`\\server\share`) or a drive letter mapped to one.
 pub fn is_network_path(path: &Path) -> bool {
     match path.components().next() {
@@ -247,6 +282,72 @@ mod win32 {
     /// `s` as a NUL-terminated UTF-16 string, as Win32 calls take text.
     fn wide(s: &OsStr) -> Vec<u16> {
         s.encode_wide().chain([0]).collect()
+    }
+
+    /// See [`super::confirm`]. (`hwnd` as a number: the handle crosses to the thread this runs on.) The task dialog
+    /// is in Common Controls 6 only, which the app's manifest asks for (Tauri's); it is looked up at run time, so a
+    /// process without it (the tests) still starts, and asks with a message box instead.
+    pub fn confirm(hwnd: isize, kind: super::DialogKind, message: &str, detail: &str, primary: &str) -> bool {
+        use windows::core::{s, w, HRESULT, PCWSTR};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::Win32::UI::Controls::{
+            TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDCBF_CANCEL_BUTTON,
+            TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TD_INFORMATION_ICON, TD_WARNING_ICON,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OKCANCEL,
+        };
+        type TaskDialogIndirect =
+            unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut windows::core::BOOL) -> HRESULT;
+        /// The primary button's id (custom buttons start above the common ones' ids).
+        const PRIMARY: i32 = 100;
+
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let text = |s: &str| -> Vec<u16> { wide(OsStr::new(s)) };
+        let (title, main, content, button) = (text("Stroma"), text(message), text(detail), text(primary));
+        // SAFETY: every string is NUL-terminated UTF-16 that outlives the calls; the config and button are fully
+        // initialised locals; the function pointer is comctl32's TaskDialogIndirect, cast to its documented signature;
+        // `hwnd` is the app's own window (a dialog may be owned by a window of another thread).
+        unsafe {
+            let found = LoadLibraryW(w!("comctl32.dll"))
+                .ok()
+                .and_then(|module| GetProcAddress(module, s!("TaskDialogIndirect")));
+            if let Some(found) = found {
+                let task_dialog: TaskDialogIndirect = std::mem::transmute(found);
+                let buttons = [TASKDIALOG_BUTTON { nButtonID: PRIMARY, pszButtonText: PCWSTR(button.as_ptr()) }];
+                let config = TASKDIALOGCONFIG {
+                    cbSize: u32::try_from(std::mem::size_of::<TASKDIALOGCONFIG>()).unwrap_or(0),
+                    hwndParent: hwnd,
+                    dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+                    dwCommonButtons: TDCBF_CANCEL_BUTTON,
+                    pszWindowTitle: PCWSTR(title.as_ptr()),
+                    Anonymous1: TASKDIALOGCONFIG_0 {
+                        pszMainIcon: match kind {
+                            super::DialogKind::Info => TD_INFORMATION_ICON,
+                            super::DialogKind::Warning => TD_WARNING_ICON,
+                        },
+                    },
+                    pszMainInstruction: PCWSTR(main.as_ptr()),
+                    pszContent: PCWSTR(content.as_ptr()),
+                    cButtons: 1,
+                    pButtons: buttons.as_ptr(),
+                    nDefaultButton: PRIMARY,
+                    ..Default::default()
+                };
+                let mut chosen = 0;
+                return task_dialog(&raw const config, &raw mut chosen, std::ptr::null_mut(), std::ptr::null_mut())
+                    .is_ok()
+                    && chosen == PRIMARY;
+            }
+            log::warn!("no task dialog (Common Controls 6): asking with a message box");
+            let body = text(&format!("{message}\n\n{detail}"));
+            let icon = match kind {
+                super::DialogKind::Info => MB_ICONINFORMATION,
+                super::DialogKind::Warning => MB_ICONWARNING,
+            };
+            MessageBoxW(Some(hwnd), PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OKCANCEL | icon) == IDOK
+        }
     }
 
     /// See [`super::open_file`]. (`hwnd` as a number: the handle crosses to the thread this runs on.)

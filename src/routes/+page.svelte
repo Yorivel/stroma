@@ -28,7 +28,7 @@
   import { findHistory, TabHistory } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
-  import { unlisten } from '$lib/tauri';
+  import { confirm, unlisten } from '$lib/tauri';
   import type {
     Candidate,
     ColorTheme,
@@ -298,16 +298,15 @@
     };
   }
 
-  function deleteProfile(profile: string) {
-    quick = {
-      title: `Delete the profile ${profile}? Its load order goes; the mods themselves stay.`,
-      placeholder: 'Delete or cancel',
-      items: [
-        { id: 'delete', label: `Delete ${profile}` },
-        { id: 'cancel', label: 'Cancel' },
-      ],
-      onpick: (item) => item.id === 'delete' && edit('delete_profile', { profile }),
-    };
+  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
+  async function deleteProfile(profile: string) {
+    const sure = await confirm(
+      `Are you sure you want to delete the profile '${profile}'?`,
+      // (not "to the Recycle Bin": Windows may be set to delete at once; VS Code's has no detail at all)
+      'The mods themselves stay.',
+      '&Delete',
+    );
+    if (sure) await edit('delete_profile', { profile });
   }
 
   function switchProfile(profile: string) {

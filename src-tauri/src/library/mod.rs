@@ -167,7 +167,7 @@ impl GameSetup {
     }
 
     /// Deletes a profile: its folder goes to the Recycle Bin, whole (so it can be restored, and a failure half way
-    /// can't leave half a profile). The last one can't be deleted: a game always has one.
+    /// can't leave half a profile; with the Recycle Bin turned off, Windows deletes it at once, as Explorer does). The last one can't be deleted: a game always has one.
     pub fn delete_profile(&self, name: &str) -> Result<()> {
         let name = self.existing_profile(name)?;
         if self.profile_names()?.len() <= 1 {

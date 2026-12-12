@@ -66,6 +66,7 @@ pub fn run() {
             commands::settings,
             commands::set_setting,
             commands::open_settings_file,
+            commands::confirm,
             commands::settings_problems,
             commands::nexus_account,
             commands::nexus_sign_in,

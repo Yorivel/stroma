@@ -167,6 +167,21 @@ fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsVi
     Ok(SettingsView::of(&state.settings()))
 }
 
+/// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::confirm`]);
+/// whether `primary` was chosen. The interface's `confirm` (`$lib/tauri`) calls it.
+#[tauri::command]
+pub async fn confirm(
+    window: tauri::WebviewWindow,
+    kind: crate::desktop::DialogKind,
+    message: String,
+    detail: String,
+    primary: String,
+) -> bool {
+    tauri::async_runtime::spawn_blocking(move || crate::desktop::confirm(&window, kind, &message, &detail, &primary))
+        .await
+        .unwrap_or(false)
+}
+
 /// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
 /// Windows' "How do you want to open this file?" when there is none (as Explorer does). Written first when it doesn't
 /// exist yet, so it opens with its notes.
