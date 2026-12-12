@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-12
+
+### Added
+
+- Panel position, as in VS Code (#32): the panel can sit below, above, left or right of the editor, from
+  View > Appearance > Panel Position, the panel title's right-click menu or the command palette. Remembered between
+  starts.
+
 ## [0.1.22] - 2026-12-12
 
 ### Added
