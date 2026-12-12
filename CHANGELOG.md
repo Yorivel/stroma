@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-12
+
 ### Added
 
 - Mods with parts install as one mod (#5): a DMM pack's modules (True Double-Jump's toggles, Arc HUD Reforged's
