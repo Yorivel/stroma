@@ -62,14 +62,17 @@ pub const EMPTY_WINDOW_SIZE: (f64, f64) = (1200.0, 800.0);
 /// folder open), or with `empty` (the first run's setup page: no workspace yet) [`EMPTY_WINDOW_SIZE`]. It is built at
 /// that place and visible from the start, so it shows at once and never flashes at the default place first. Then it
 /// remembers its size and place whenever it loses focus or closes, as VS Code does (a crash or a power cut loses
-/// nothing).
+/// nothing). Taking over from another Stroma's window `from` (`handoff.rs`), it is built hidden (it shows once its
+/// page has drawn) and, with no saved place, centred on that window.
 pub fn open_main_window<R: Runtime>(
     app: &AppHandle<R>,
     file: Option<PathBuf>,
     empty: bool,
+    from: Option<isize>,
 ) -> tauri::Result<WebviewWindow<R>> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().unwrap_or_default();
-    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(true);
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(from.is_none());
+    let mut centre_on = None;
     let monitors = app.available_monitors().unwrap_or_default();
     let screens: Vec<WorkArea> = monitors
         .iter()
@@ -108,8 +111,15 @@ pub fn open_main_window<R: Runtime>(
             builder = builder.inner_size(EMPTY_WINDOW_SIZE.0, EMPTY_WINDOW_SIZE.1);
         }
         builder = builder.center();
+        centre_on = from.and_then(window_centre);
     }
     let window = builder.build()?;
+    if let Some((x, y)) = centre_on {
+        // (hidden still: moved before anyone sees it)
+        let size = window.outer_size()?;
+        let half = |n: u32| i32::try_from(n / 2).unwrap_or(0);
+        window.set_position(tauri::PhysicalPosition::new(x - half(size.width), y - half(size.height)))?;
+    }
     if let Some(file) = file {
         remember_window(&window, file);
     }
@@ -264,6 +274,53 @@ pub fn pick_folder(hwnd: isize, title: &str, start: &Path) -> Option<PathBuf> {
         let _ = (hwnd, title, start);
         None
     }
+}
+
+/// The window `hwnd`'s centre on the screen, in physical pixels (another process's window: the handoff).
+pub fn window_centre(hwnd: isize) -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let mut rect = RECT::default();
+        // SAFETY: `rect` outlives the call, which only writes it; a handle that names no window makes it fail.
+        unsafe { GetWindowRect(HWND(hwnd as *mut core::ffi::c_void), &raw mut rect) }.ok()?;
+        Some((i32::midpoint(rect.left, rect.right), i32::midpoint(rect.top, rect.bottom)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        None
+    }
+}
+
+/// Asks the window `hwnd` (another Stroma's) to close, as its close button would.
+pub fn close_window(hwnd: isize) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: posting only queues the message; a handle that names no window makes it fail, harmlessly.
+        if let Err(e) =
+            unsafe { PostMessageW(Some(HWND(hwnd as *mut core::ffi::c_void)), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+        {
+            log::warn!("couldn't close the window handed over from: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+/// Lets the process `pid` (a Stroma this one started) bring its window to the front, as this one could.
+pub fn allow_foreground(pid: u32) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+        // SAFETY: takes a process id only; failing (this process isn't in front itself) changes nothing.
+        let _ = unsafe { AllowSetForegroundWindow(pid) };
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 /// Opens a web page in the default browser (before Tauri runs: the WebView2 check).

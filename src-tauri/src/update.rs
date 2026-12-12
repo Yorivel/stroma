@@ -90,7 +90,6 @@ pub struct Updater {
     /// `Stroma\System\Updates\`.
     folder: PathBuf,
     /// The exe to start once this one has quit (set by Restart to Update).
-    relaunch: Mutex<Option<PathBuf>>,
     http: reqwest::Client,
 }
 
@@ -104,14 +103,7 @@ impl Updater {
             .timeout(Duration::from_mins(10))
             .build()
             .map_err(|e| Error::update("starting", e.to_string()))?;
-        Ok(Self {
-            state: Mutex::new(UpdateState::None),
-            found: Mutex::new(None),
-            endpoint,
-            folder,
-            relaunch: Mutex::new(None),
-            http,
-        })
+        Ok(Self { state: Mutex::new(UpdateState::None), found: Mutex::new(None), endpoint, folder, http })
     }
 
     /// The state now.
@@ -208,9 +200,9 @@ impl Updater {
         Ok(())
     }
 
-    /// Restart to Update: the downloaded exe takes the running one's place (which is renamed aside), and starts once
-    /// this one has quit ([`Self::relaunch_after_exit`]). The caller closes the window.
-    pub fn apply(&self, app: &AppHandle) -> Result<()> {
+    /// Restart to Update: the downloaded exe takes the running one's place (which is renamed aside). Answers it, for
+    /// the caller to start (it takes over from this one's window, `handoff.rs`).
+    pub fn apply(&self, app: &AppHandle) -> Result<PathBuf> {
         let UpdateState::Ready { version } = self.state() else {
             return Err(Error::update("restarting", "no update is ready"));
         };
@@ -222,18 +214,7 @@ impl Updater {
             return Err(e);
         }
         log::info!("update {version} in place: restarting");
-        *lock(&self.relaunch) = Some(exe);
-        Ok(())
-    }
-
-    /// Starts the new exe, if Restart to Update put one in place. Called as the app exits.
-    pub fn relaunch_after_exit(&self) {
-        if let Some(exe) = lock(&self.relaunch).take() {
-            let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-            if let Err(e) = std::process::Command::new(&exe).current_dir(dir).spawn() {
-                log::error!("couldn't start the updated Stroma: {e}");
-            }
-        }
+        Ok(exe)
     }
 }
 

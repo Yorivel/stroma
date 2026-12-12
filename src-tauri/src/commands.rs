@@ -675,14 +675,20 @@ pub async fn download_update(app: tauri::AppHandle, updater: UpdaterState<'_>) -
     answer(updater.download(&app).await)
 }
 
-/// "Restart to Update": the new exe in place, then the window closes as usual and the new one starts.
+/// "Restart to Update": the new exe in place, then it starts and takes over from this window (`handoff.rs`).
 #[tauri::command]
 pub fn restart_to_update(app: tauri::AppHandle, window: tauri::WebviewWindow, updater: UpdaterState) -> Answer<()> {
-    answer(updater.apply(&app))?;
-    answer(window.close().map_err(|e| Error::update("restarting", e.to_string())))
+    let exe = answer(updater.apply(&app))?;
+    answer(crate::handoff::start(&app, &window, &exe, &[], true))
 }
 
-// --- The first run's setup page (setup.rs)
+/// The page has drawn: a Stroma taking over from another's window shows now (`handoff.rs`).
+#[tauri::command]
+pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::handoff::Incoming>) {
+    crate::handoff::finish(&window, &incoming);
+}
+
+// --- The first run's setup page (setup.rs). Each way on starts the next Stroma, which takes over from this window.
 
 /// The first run waiting on its setup page, if this run is one.
 pub type SetupState<'a> = tauri::State<'a, Option<crate::setup::Pending>>;
@@ -695,48 +701,52 @@ pub fn setup_view(pending: SetupState) -> Option<crate::setup::SetupView> {
 
 /// "Set Up Here": the workspace's folders, then Stroma starts again in it.
 #[tauri::command]
-pub fn set_up_here(app: tauri::AppHandle, pending: SetupState) -> Answer<()> {
+pub fn set_up_here(app: tauri::AppHandle, window: tauri::WebviewWindow, pending: SetupState) -> Answer<()> {
     let Some(pending) = pending.as_ref() else { return Ok(()) };
     answer(pending.set_up_here())?;
-    log::info!("set up: restarting into the new workspace");
-    app.restart()
+    answer(this_exe().and_then(|exe| crate::handoff::start(&app, &window, &exe, &[], true)))
 }
 
-/// A suggested folder was picked: Stroma is copied there and started, and this one quits.
+/// A suggested folder was picked: Stroma is copied there and started.
 #[tauri::command]
-pub fn set_up_in(app: tauri::AppHandle, pending: SetupState, folder: String) -> Answer<()> {
+pub fn set_up_in(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    pending: SetupState,
+    folder: String,
+) -> Answer<()> {
     if pending.is_none() {
         return Ok(());
     }
-    answer(crate::setup::set_up_in(&folder))?;
-    log::info!("set up in a suggested folder: the copy takes over");
-    app.exit(0);
-    Ok(())
+    let copy = answer(crate::setup::set_up_in(&folder))?;
+    answer(crate::handoff::start(&app, &window, &copy, &[crate::setup::SET_UP_ARG], true))
 }
 
-/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer), and this
-/// one quits.
+/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer).
 #[tauri::command]
-pub fn use_install(app: tauri::AppHandle, pending: SetupState, exe: String) -> Answer<()> {
+pub fn use_install(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    pending: SetupState,
+    exe: String,
+) -> Answer<()> {
     if pending.is_none() {
         return Ok(());
     }
-    answer(crate::setup::use_install(&exe))?;
-    log::info!("an install found on this PC takes over");
-    app.exit(0);
-    Ok(())
+    let (exe, takes_over) = answer(crate::setup::use_install(&exe))?;
+    answer(crate::handoff::start(&app, &window, &exe, &[], takes_over))
 }
 
 /// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma
-/// started there while this one quits. Answers what happened (`cancelled` leaves the page as it is).
+/// started there. Answers whether a folder was chosen (false: the picker was closed, the page stays as it is).
 #[tauri::command]
 pub async fn set_up_elsewhere(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     pending: SetupState<'_>,
-) -> Answer<crate::setup::Chosen> {
+) -> Answer<bool> {
     use crate::setup::Chosen;
-    let Some(pending) = pending.as_ref().cloned() else { return Ok(Chosen::Cancelled) };
+    let Some(pending) = pending.as_ref().cloned() else { return Ok(false) };
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let chosen = tauri::async_runtime::spawn_blocking({
         let pending = pending.clone();
@@ -744,18 +754,21 @@ pub async fn set_up_elsewhere(
     })
     .await
     .map_err(|e| e.to_string())?;
-    match answer(chosen)? {
+    let (exe, args): (std::path::PathBuf, &[&str]) = match answer(chosen)? {
         Chosen::Here => {
             answer(pending.set_up_here())?;
-            app.restart()
+            (answer(this_exe())?, &[])
         }
-        Chosen::Copied => {
-            log::info!("set up elsewhere: the copy takes over");
-            app.exit(0);
-            Ok(Chosen::Copied)
-        }
-        Chosen::Cancelled => Ok(Chosen::Cancelled),
-    }
+        Chosen::Copied(copy) => (copy, &[crate::setup::SET_UP_ARG]),
+        Chosen::Cancelled => return Ok(false),
+    };
+    answer(crate::handoff::start(&app, &window, &exe, args, true))?;
+    Ok(true)
+}
+
+/// The running Stroma.exe.
+fn this_exe() -> Result<std::path::PathBuf> {
+    std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe"))
 }
 
 #[cfg(test)]

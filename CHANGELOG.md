@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- No more gap or jump when one Stroma hands over to the next (Set Up Here, a suggested or chosen folder, Update It /
+  Open It, Restart to Update): the old window stays until the new one has drawn, which then shows centred where the
+  old one was (or where it was left) as the old one closes. If the new one fails to start, the old one says so and
+  stays usable.
+
 ## [0.1.4] - 2026-12-12
 
 ### Added

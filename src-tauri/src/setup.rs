@@ -1,6 +1,6 @@
 //! The first run: Stroma.exe is its own installer (issue #27). Started in a folder that has no workspace yet, it writes
 //! nothing there and opens on its setup page (`Setup.svelte`): set up here, or choose another folder (Stroma copies
-//! itself there and starts from the copy). The placement check's findings are on the page, so a bad spot (Downloads,
+//! itself there and starts from the copy; the hand-over between the two windows is `handoff.rs`). The placement check's findings are on the page, so a bad spot (Downloads,
 //! Documents, a synced folder...) is caught before a workspace exists there; with them come suggested folders (next to
 //! a Steam library, or a `Games\Stroma` of its own on another local drive; never on Windows' drive), each one click away. Setting up restarts Stroma into the new
 //! workspace.
@@ -107,16 +107,19 @@ pub struct Suggestion {
 const MAX_SUGGESTIONS: usize = 3;
 
 /// What "Choose Another Folder..." did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Chosen {
     /// The picker was closed: the page stays.
     Cancelled,
     /// The folder Stroma is already in: set up here.
     Here,
-    /// Stroma was copied there and the copy started: this one quits.
-    Copied,
+    /// Stroma was copied there: this exe (the caller starts it).
+    Copied(PathBuf),
 }
+
+/// The first version that takes over from the Stroma that started it (`handoff.rs`); an older install opened from
+/// the setup page is simply started.
+const HANDOFF_SINCE: &str = "0.1.5";
 
 /// Whether this run opens on the setup page: no workspace in `ws` yet, and no reason to set up without asking (the
 /// copy "Choose Another Folder..." started, in a good spot). None when the workspace exists or [`OVERRIDE_VAR`]
@@ -147,7 +150,7 @@ impl Pending {
     }
 
     /// "Choose Another Folder...": Windows' folder picker over the window `hwnd`; another folder gets a copy of
-    /// Stroma.exe, started there.
+    /// Stroma.exe.
     pub fn choose(&self, hwnd: isize) -> Result<Chosen> {
         let Some(dir) = desktop::pick_folder(hwnd, "Choose a folder for Stroma", &self.root) else {
             return Ok(Chosen::Cancelled);
@@ -155,8 +158,7 @@ impl Pending {
         if same_folder(&dir, &self.root) {
             return Ok(Chosen::Here);
         }
-        copy_to(&dir)?;
-        Ok(Chosen::Copied)
+        Ok(Chosen::Copied(copy_to(&dir)?))
     }
 
     /// "Set Up Here": the workspace's folders (the caller restarts Stroma into them).
@@ -165,9 +167,9 @@ impl Pending {
     }
 }
 
-/// An install was picked (Update It / Open It): this exe in its place when newer, then it starts. Only a listed
-/// install is accepted, and not while it runs.
-pub fn use_install(exe: &str) -> Result<()> {
+/// An install was picked (Update It / Open It): this exe in its place when newer. Answers its exe, for the caller to
+/// start, and whether it takes over (`handoff.rs`). Only a listed install is accepted, and not while it runs.
+pub fn use_install(exe: &str) -> Result<(PathBuf, bool)> {
     let refuse = |name: String, reason| crate::error::Error::Refused { what: "Stroma in", name, reason };
     let Some(install) = crate::installs::list().into_iter().find(|i| i.exe.to_string_lossy() == exe) else {
         return Err(refuse(exe.to_owned(), "it isn't one of the installs found"));
@@ -176,17 +178,20 @@ pub fn use_install(exe: &str) -> Result<()> {
     if install.is_running() {
         return Err(refuse(folder.display().to_string(), "it's running: close it, then try again"));
     }
-    if crate::update::is_newer(VERSION, &install.version) {
+    let mut version = install.version.as_str();
+    if crate::update::is_newer(VERSION, version) {
         let this = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
         crate::update::swap(&install.exe, &this, true)?;
-        log::info!("updated the install in {} from {} to {VERSION}", folder.display(), install.version);
+        log::info!("updated the install in {} from {version} to {VERSION}", folder.display());
+        version = VERSION;
     }
-    std::process::Command::new(&install.exe).current_dir(&folder).spawn().map_err(io("start", &install.exe))?;
-    Ok(())
+    let takes_over = !crate::update::is_newer(HANDOFF_SINCE, version);
+    Ok((install.exe, takes_over))
 }
 
-/// A suggested folder was picked: made, and Stroma copied there. Only a folder the page suggests is accepted.
-pub fn set_up_in(folder: &str) -> Result<()> {
+/// A suggested folder was picked: made, and Stroma copied there; answers the copy, for the caller to start. Only a
+/// folder the page suggests is accepted.
+pub fn set_up_in(folder: &str) -> Result<PathBuf> {
     let Some(chosen) = suggestions().into_iter().find(|s| s.folder == folder) else {
         return Err(crate::error::Error::Refused {
             what: "Folder",
@@ -263,13 +268,13 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// Copies the running exe into `dir` (under its own name) and starts the copy, which sets up there.
-fn copy_to(dir: &Path) -> Result<()> {
+/// Copies the running exe into `dir` (under its own name); answers the copy (started with [`SET_UP_ARG`], it sets up
+/// there).
+fn copy_to(dir: &Path) -> Result<PathBuf> {
     let exe = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
     let target: PathBuf = dir.join(exe.file_name().unwrap_or_else(|| "Stroma.exe".as_ref()));
     std::fs::copy(&exe, &target).map_err(io("copy Stroma.exe to", &target))?;
-    std::process::Command::new(&target).arg(SET_UP_ARG).current_dir(dir).spawn().map_err(io("start", &target))?;
-    Ok(())
+    Ok(target)
 }
 
 #[cfg(test)]

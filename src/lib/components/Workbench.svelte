@@ -39,7 +39,7 @@
   import { resolve, type KeybindingEdit, type UserKeybinding } from '$lib/keybindings';
   import { log } from '$lib/log';
   import { OutputState } from '$lib/output.svelte';
-  import { confirm, unlisten } from '$lib/tauri';
+  import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
     ActivityBadge,
     Candidate,
@@ -281,6 +281,9 @@
     if (current) await showView(call<GameView>(command, { game: current.game.name, ...args }));
   }
 
+  // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
+  $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
+
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   onMount(() => {
     invoke<Notice[]>('workspace_notices')
@@ -290,8 +293,8 @@
     invoke<string[]>('settings_problems')
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
-    restoreUiState();
-    refresh();
+    // (taking over from another Stroma's window: it shows once the workbench is as it was left)
+    Promise.all([restoreUiState(), refresh()]).finally(windowReady);
   });
 
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).

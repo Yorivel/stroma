@@ -10,12 +10,15 @@
    * one quits. Nothing is written before a button or a suggestion is pressed.
    */
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
+  import { onMount } from 'svelte';
+  import { unlisten, windowReady } from '$lib/tauri';
   import type { SetupView } from '$lib/types';
   import GettingStarted from './GettingStarted.svelte';
 
   let { view }: { view: SetupView } = $props();
 
-  /** A button's work is under way (both wait for it). */
+  /** A button's work is under way, or the next Stroma is taking over (handoff.rs): every button waits. */
   let busy = $state(false);
   /** Why the last attempt failed. */
   let error = $state('');
@@ -30,13 +33,25 @@
     busy = true;
     error = '';
     try {
-      await invoke(command, args);
+      // (on its way: the next Stroma takes over this window; only a closed folder picker answers false)
+      const handingOver = await invoke<boolean | null>(command, args);
+      if (handingOver === false) busy = false;
     } catch (e) {
       error = String(e);
-    } finally {
       busy = false;
     }
   }
+
+  onMount(windowReady);
+  // The next Stroma quit before taking over: say so, and the page is usable again.
+  $effect(() =>
+    unlisten(
+      listen<string>('handoff-failed', (e) => {
+        error = e.payload;
+        busy = false;
+      }),
+    ),
+  );
 </script>
 
 <GettingStarted subtitle="Set up">

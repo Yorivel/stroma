@@ -10,6 +10,7 @@
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
 //! - [`setup`]: the first run's setup page (Stroma.exe is its own installer) and the WebView2 check.
+//! - [`handoff`]: one Stroma's window handing over to the next (setup, updates) without a gap.
 //! - [`installs`]: where Stroma is set up on this PC (an index in AppData), for the setup page.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
@@ -18,6 +19,7 @@ mod desktop;
 mod error;
 mod files;
 mod games;
+mod handoff;
 mod installs;
 mod library;
 mod logging;
@@ -59,6 +61,7 @@ pub fn run() {
         .plugin(logging::plugin(log_folder))
         .plugin(tauri_plugin_opener::init())
         .manage(pending)
+        .manage(handoff::Incoming::from_args())
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
             desktop::show_window_menu,
@@ -103,21 +106,14 @@ pub fn run() {
             commands::set_up_elsewhere,
             commands::set_up_in,
             commands::use_install,
+            commands::window_ready,
         ])
         .setup(|app| {
             start(app, workspace);
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("error while running tauri application")
-        .run(|app, event| {
-            // (Restart to Update: the new exe starts once this one is done)
-            if let tauri::RunEvent::Exit = event {
-                if let Some(updater) = app.try_state::<update::Updater>() {
-                    updater.relaunch_after_exit();
-                }
-            }
-        });
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
 }
 
 /// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates and Nexus Mods.
@@ -126,8 +122,12 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
     // (the setup page: VS Code's size for a window with no folder; the workbench after it opens at the default size)
     let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
     let setting_up = app.state::<Option<setup::Pending>>().is_some();
-    match desktop::open_main_window(app.handle(), window_file, setting_up) {
-        Ok(window) => desktop::make_app_like(&window),
+    let from = app.state::<handoff::Incoming>().window();
+    match desktop::open_main_window(app.handle(), window_file, setting_up, from) {
+        Ok(window) => {
+            desktop::make_app_like(&window);
+            handoff::show_by_then(app.handle(), &window);
+        }
         Err(e) => log::error!("no main window: {e}"),
     }
     logging::log_startup(app);

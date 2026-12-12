@@ -42,3 +42,13 @@ export function unlisten(listening: Promise<UnlistenFn>): () => void {
     remove?.();
   };
 }
+
+/**
+ * The page has drawn its content: a Stroma taking over from another one's window (handoff.rs: setup, updates) shows
+ * its window now and the old one closes. After the next frame, so what shows is drawn; nothing for a normal start.
+ */
+export function windowReady(): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => invoke('window_ready').catch((e) => log.warn(`window ready: ${e}`))),
+  );
+}
