@@ -10,6 +10,8 @@
    * does on Enter / Space; middle-click closes; Left / Right / Home / End open the next tab and keep focus on the strip;
    * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group).
+   * `pane`: a pane's view tabs (the panel's), as Modern UI's connected pane tabs draw them (connectedPaneTabs.css):
+   * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
   import Logo from './Logo.svelte';
   import { navigate } from '$lib/keys';
@@ -21,11 +23,14 @@
     tabs = $bindable(),
     active = $bindable(),
     actions,
+    pane = false,
   }: {
     tabs: Tab[];
     active: string;
     /** Buttons at the strip's right end (VS Code's editor actions). */
     actions?: Snippet;
+    /** A pane's view tabs (the panel's): no close buttons, VS Code's pane tab padding and colours. */
+    pane?: boolean;
   } = $props();
 
   /** Most recently used first, for which tab opens when the open one closes. */
@@ -74,24 +79,25 @@
   }
 </script>
 
-<div class="title" bind:this={strip}>
+<div class="title" class:pane bind:this={strip}>
   <div
     class="tabs-scroller"
     bind:this={scroller}
     onwheel={wheel}
     use:scrollbar={{ horizontal: true, size: 3, top: true, shadow: false }}
   >
-    <div class="tabs-container" role="tablist" aria-label="Open editors">
+    <div class="tabs-container" role="tablist" aria-label={pane ? 'Active View Switcher' : 'Open editors'}>
       {#each tabs as t, i (t.id)}
         <div
           class="tab"
           class:active={t.id === active}
           class:has-icon={!!t.icon || t.logo}
+          class:pane
           role="tab"
           tabindex="0"
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
-          onauxclick={(e) => e.button === 1 && close(t.id)}
+          onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           onkeydown={(e) => keydown(e, i)}
         >
           <span class="tab-fill"></span>
@@ -100,11 +106,13 @@
           {#if t.logo}<span class="icon logo"><Logo /></span>
           {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
           <span class="label">{t.label}</span>
-          <span class="tab-actions">
-            <button class="icon-button small" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
-              <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
-            </button>
-          </span>
+          {#if !pane}
+            <span class="tab-actions">
+              <button class="icon-button small" tabindex="-1" aria-label="Close {t.label}" onclick={() => close(t.id)}>
+                <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
+              </button>
+            </span>
+          {/if}
         </div>
       {/each}
     </div>
@@ -119,6 +127,12 @@
     flex-shrink: 0;
     display: flex;
     background: var(--tabs-strip);
+  }
+  /* A pane's strip: the seam, outline and shoulders in the panel's border colour, the cut-out in its background
+     (connectedPaneTabs.css: --modern-ui-connected-tab-border / -surface for .part.panel). */
+  .title.pane {
+    --tabs-border: var(--pane-tabs-border);
+    --editor-bg: var(--panel-bg);
   }
   /* (the seam is under the tabs: the active tab covers it) */
   .title::after {
@@ -162,6 +176,11 @@
   }
   .tab.has-icon {
     padding-left: 6px;
+  }
+  /* A pane's view tab (connectedPaneTabs.css: padding-inline spacing-size160; measured live 1.150) */
+  .tab.pane {
+    padding: 0 16px;
+    color: var(--pane-tab-fg);
   }
   .tab:last-child {
     margin-right: 8px; /* (room for the right shoulder) */

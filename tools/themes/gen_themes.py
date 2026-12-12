@@ -12,6 +12,7 @@ The check is the proof of the mapping: Dark+ generated from it must give app.css
 any difference is listed and nothing is written. The other themes come out of the same table.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -93,6 +94,7 @@ TOKENS = {
     '--hover-border': 'editorHoverWidget.border',
     '--quick-title-bg': 'quickInputTitle.background',
     '--match-bg': 'editor.findMatchHighlightBackground',
+    '--editor-selection': 'editor.selectionBackground',
     '--match-current-bg': 'editor.findMatchBackground',
     '--info': 'notificationsInfoIcon.foreground',
     '--warning': 'notificationsWarningIcon.foreground',
@@ -100,6 +102,9 @@ TOKENS = {
     '--tabs-strip': 'editorGroupHeader.connectedTabsBackground',
     '--tabs-border': 'editorGroupHeader.tabsBorder',
     '--tab-fg': 'tab.inactiveForeground',
+    '--pane-tab-fg': 'panelTitle.inactiveForeground',
+    '--pane-tabs-border': 'modernPanel.border',
+    '--panel-bg': 'panel.background',
     '--tab-active-fg': 'modernEditorTab.activeForeground',  # (Modern UI draws the active tab with it: Dark+ #cccccc)
     '--tab-divider': 'tab.border',
     '--breadcrumb-fg': 'breadcrumb.foreground',
@@ -135,6 +140,69 @@ TOKENS = {
     '--contrast-border': 'contrastBorder',
     '--contrast-active-border': 'contrastActiveBorder',
 }
+
+# Syntax colours (the Output view's log lines, VS Code's `log` grammar): token -> TextMate scope. VS Code takes
+# these from the theme's tokenColors, not from its workbench colours, so they are read from the theme files in VS Code's
+# source (VSCODE_SOURCE, default the reference checkout); the Dark+ ones were measured live too (2026-12-12).
+SYNTAX = {
+    '--log-date': 'comment',  # log.date, log.verbose
+    '--log-info': 'markup.inserted',
+    '--log-warning': 'markup.deleted',
+    '--log-debug': 'markup.changed',
+    '--log-constant': 'constant.language',
+    '--log-string': 'string',
+}
+SOURCE = Path(os.environ.get('VSCODE_SOURCE', r'F:\Reference\vscode-1.146.0')) / 'extensions' / 'theme-defaults' / 'themes'
+THEME_FILES = {'dark-plus': 'dark_plus.json', 'light-plus': 'light_plus.json', 'dark-hc': 'hc_black.json',
+               'light-hc': 'hc_light.json'}
+
+
+def jsonc(text: str):
+    """A theme file (JSON with comments and trailing commas)."""
+    out, i, in_string = [], 0, False
+    while i < len(text):
+        c = text[i]
+        if in_string:
+            out.append(c)
+            if c == '\\':
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_string = False
+        elif c == '"':
+            in_string = True
+            out.append(c)
+        elif text.startswith('//', i):
+            while i < len(text) and text[i] != '\n':
+                i += 1
+            continue
+        elif text.startswith('/*', i):
+            i = text.index('*/', i) + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return json.loads(re.sub(r',(\s*[}\]])', r'\1', ''.join(out)))
+
+
+def token_rules(file: str) -> list:
+    """A theme file's tokenColors, after those of the file it includes."""
+    d = jsonc((SOURCE / file).read_text(encoding='utf-8'))
+    return (token_rules(d['include']) if d.get('include') else []) + d.get('tokenColors', [])
+
+
+def scope_colour(name: str, scope: str):
+    """The foreground the theme gives `scope`: the rule with the longest matching selector (TextMate's rank), the
+    later one on a tie."""
+    best = None
+    for rule in token_rules(THEME_FILES[name]):
+        selectors = rule.get('scope') or []
+        for sel in (x.strip() for s in ([selectors] if isinstance(selectors, str) else selectors) for x in s.split(',')):
+            if (scope == sel or scope.startswith(sel + '.')) and 'foreground' in rule.get('settings', {}):
+                if best is None or len(sel) >= best[0]:
+                    best = (len(sel), rule['settings']['foreground'])
+    return rgba(best[1]) if best else None
+
 
 # A colour a theme leaves unset (High Contrast leaves fills empty and outlines instead): VS Code draws nothing there,
 # so it is transparent - except these text colours, which fall back to another token's (the text keeps its colour).
@@ -243,6 +311,10 @@ def theme(name: str, app: dict[str, str]) -> tuple[dict[str, tuple], list[str]]:
             out[tok] = out[UNSET_FALLBACK[tok]]
     for tok, (f, _) in DERIVED.items():
         out[tok] = f({**{k: rgba(v) for k, v in app.items() if rgba(v)}, **out})
+    for tok, scope in SYNTAX.items():
+        out[tok] = scope_colour(name, scope) or out['--editor-fg']
+        if scope_colour(name, scope) is None:
+            missing.append(f'{tok} ({scope})')
     return out, missing
 
 
@@ -252,10 +324,10 @@ def close(a, b) -> bool:
 
 app = app_tokens()
 colours = {k: v for k, v in app.items() if rgba(v) is not None}
-unmapped = [k for k in colours if k not in TOKENS and k not in DERIVED]
+unmapped = [k for k in colours if k not in TOKENS and k not in DERIVED and k not in SYNTAX]
 dark, missing = theme('dark-plus', app)
 diffs = [(k, app[k], css(dark[k])) for k in dark if k in colours and not close(rgba(app[k]), dark[k])]
-print(f'{len(colours)} colour tokens in app.css; {len(TOKENS)} mapped to VS Code, {len(DERIVED)} derived')
+print(f'{len(colours)} colour tokens in app.css; {len(TOKENS)} mapped to VS Code, {len(DERIVED)} derived, {len(SYNTAX)} syntax')
 for k in unmapped:
     print(f'  NOT MAPPED   {k}: {app[k]}')
 for m in missing:  # (unset in Dark+: app.css must say transparent / the fallback, which the comparison checks)

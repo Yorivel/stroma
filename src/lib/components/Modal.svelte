@@ -520,10 +520,6 @@
   .modal-actions .icon-button {
     color: inherit;
   }
-  /* Pressed (maximised): actionBar.toggledBackground, also under the pointer (VS Code's rule is !important). */
-  .modal-actions .icon-button.checked {
-    background: var(--toolbar-toggled);
-  }
   /* (4 px each side: the actions' gap; VS Code's margin: 0 4px sits between toolbars without one) */
   .separator {
     width: 1px;

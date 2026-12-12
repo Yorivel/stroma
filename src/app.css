@@ -22,6 +22,14 @@
   /* --- Text */
   --fg: #cccccc; /* foreground */
   --editor-fg: #d4d4d4; /* editor.foreground: text in an editor's own page ("No Settings Found") */
+  /* The Output view's log lines: Dark+'s colours for VS Code's log grammar scopes (measured live 2026-12-12) */
+  --log-date: #6a9955; /* comment: dates, times, trace */
+  --log-info: #b5cea8; /* markup.inserted: [info] */
+  --log-warning: #ce9178; /* markup.deleted: [warning] */
+  --log-debug: #569cd6; /* markup.changed: [debug] */
+  --log-constant: #569cd6; /* constant.language: numbers, true / false, links, ids */
+  --log-string: #ce9178; /* string: quoted text; also [error] (bold) and exception names (italic): the grammar
+     names their scope "string.regexp," with a comma, which matches the theme's "string", not "string.regexp" */
   --fg-description: rgba(204, 204, 204, 0.7); /* descriptionForeground */
   --fg-disabled: rgba(204, 204, 204, 0.5); /* disabledForeground */
   --fg-icon: #c5c5c5; /* icon.foreground */
@@ -68,6 +76,7 @@
   --button-border: transparent; /* button.border (High Contrast only) */
   --input-placeholder: #a6a6a6;
   --input-selection: #264f78;
+  --editor-selection: #264f78; /* editor.selectionBackground: selected text in the Output view */
   --checkbox-bg: #3c3c3c; /* checkbox.background */
   --checkbox-border: #6b6b6b;
   --checkbox-fg: #f0f0f0;
@@ -106,6 +115,9 @@
   --tabs-border: #303031; /* editorGroupHeader.tabsBorder: outline and shoulders (invisible in Dark+) */
   --tab-fg: #a6a6a6; /* tab.inactiveForeground */
   --tab-active-fg: #cccccc;
+  --pane-tab-fg: rgba(231, 231, 231, 0.6); /* panelTitle.inactiveForeground: the panel's inactive view tabs */
+  --pane-tabs-border: #252526; /* modernPanel.border: the panel's tab seam, outline and shoulders */
+  --panel-bg: #1e1e1e; /* panel.background */
   --tab-hover-bg: #39393a; /* 6 % of the foreground over the strip */
   --tab-divider: #252526; /* tab.border */
   --breadcrumb-fg: rgba(204, 204, 204, 0.8);
@@ -171,6 +183,7 @@
 
   /* --- Type (workbench/browser/media/style.css) */
   --font-ui: 'Segoe WPC', 'Segoe UI', sans-serif;
+  --font-editor: Consolas, 'Courier New', monospace; /* editor.fontFamily's Windows default (the Output view) */
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
   /* Modern UI's type ramp (modernUI/browser/media/fontRamp.css, the fontSize-* / fontWeight-* size tokens) */
   --font-heading1: 26px; /* fontSize.heading1: the welcome page's title */
@@ -268,6 +281,12 @@ input {
 }
 .icon-button:disabled {
   color: var(--fg-disabled);
+}
+/* A pressed toggle (the modal's and the panel's Maximize): actionBar.toggledBackground, also under the pointer (VS
+   Code's rule is !important). */
+.icon-button.checked,
+.icon-button.checked:hover:enabled {
+  background: var(--toolbar-toggled);
 }
 
 /* Input boxes (inputBox.css, with Modern UI's 4 px corners): the find box's and the quick input's. The input inside

@@ -68,6 +68,7 @@
   --hover-border: rgba(97, 97, 97, 0.2);
   --quick-title-bg: rgba(0, 0, 0, 0.06);
   --match-bg: rgba(234, 92, 0, 0.33);
+  --editor-selection: #add6ff;
   --match-current-bg: #a8ac94;
   --info: #0063d3;
   --warning: #bf8803;
@@ -75,6 +76,9 @@
   --tabs-strip: #e8e8e8;
   --tabs-border: #d8d8d8;
   --tab-fg: #616161;
+  --pane-tab-fg: rgba(66, 66, 66, 0.75);
+  --pane-tabs-border: #f3f3f3;
+  --panel-bg: #ffffff;
   --tab-active-fg: #616161;
   --tab-divider: #f3f3f3;
   --breadcrumb-fg: rgba(97, 97, 97, 0.8);
@@ -114,6 +118,12 @@
   --close-hover: #e81123;
   --close-pressed: rgba(232, 17, 35, 0.6);
   --close-hover-fg: #ffffff;
+  --log-date: #008000;
+  --log-info: #098658;
+  --log-warning: #a31515;
+  --log-debug: #0451a5;
+  --log-constant: #0000ff;
+  --log-string: #a31515;
 }
 :root[data-theme='light-plus'].window-inactive {
   --shell: #e5e5e5;
@@ -193,6 +203,7 @@
   --hover-border: #6fc3df;
   --quick-title-bg: #000000;
   --match-bg: rgba(0, 0, 0, 0);
+  --editor-selection: #ffffff;
   --match-current-bg: rgba(0, 0, 0, 0);
   --info: #59a4f9;
   --warning: #ffd370;
@@ -200,6 +211,9 @@
   --tabs-strip: rgba(0, 0, 0, 0);
   --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #ffffff;
+  --pane-tab-fg: #ffffff;
+  --pane-tabs-border: #6fc3df;
+  --panel-bg: #000000;
   --tab-active-fg: #ffffff;
   --tab-divider: #6fc3df;
   --breadcrumb-fg: rgba(255, 255, 255, 0.8);
@@ -239,6 +253,12 @@
   --close-hover: #e81123;
   --close-pressed: rgba(232, 17, 35, 0.6);
   --close-hover-fg: #ffffff;
+  --log-date: #7ca668;
+  --log-info: #b5cea8;
+  --log-warning: #ce9178;
+  --log-debug: #569cd6;
+  --log-constant: #569cd6;
+  --log-string: #ce9178;
 }
 :root[data-theme='dark-hc'].window-inactive {
   --shell: #000000;
@@ -318,6 +338,7 @@
   --hover-border: #0f4a85;
   --quick-title-bg: #ffffff;
   --match-bg: rgba(0, 0, 0, 0);
+  --editor-selection: #0f4a85;
   --match-current-bg: rgba(0, 0, 0, 0);
   --info: #0063d3;
   --warning: #895503;
@@ -325,6 +346,9 @@
   --tabs-strip: rgba(0, 0, 0, 0);
   --tabs-border: rgba(0, 0, 0, 0);
   --tab-fg: #292929;
+  --pane-tab-fg: #292929;
+  --pane-tabs-border: #0f4a85;
+  --panel-bg: #ffffff;
   --tab-active-fg: #292929;
   --tab-divider: #0f4a85;
   --breadcrumb-fg: rgba(41, 41, 41, 0.8);
@@ -364,6 +388,12 @@
   --close-hover: #e81123;
   --close-pressed: rgba(232, 17, 35, 0.6);
   --close-hover-fg: #ffffff;
+  --log-date: #515151;
+  --log-info: #096d48;
+  --log-warning: #5a5a5a;
+  --log-debug: #0451a5;
+  --log-constant: #0f4a85;
+  --log-string: #0f4a85;
 }
 :root[data-theme='light-hc'].window-inactive {
   --shell: #ffffff;

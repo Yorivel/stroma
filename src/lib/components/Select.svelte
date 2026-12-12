@@ -30,6 +30,7 @@
     defaultValue,
     label,
     width = 320,
+    compact = false,
     onchange,
   }: {
     options: SelectOption[];
@@ -40,6 +41,8 @@
     label: string;
     /** Its width in px (the Settings editor's: 320). */
     width?: number;
+    /** The panel toolbar's size (panel.css: 23 px, 2 px 23 px 2 px 8 px, 13.33 px text). */
+    compact?: boolean;
     onchange: (value: string) => void;
   } = $props();
 
@@ -136,6 +139,7 @@
 
 <button
   class="monaco-select-box"
+  class:compact
   style:width="{width}px"
   bind:this={box}
   role="combobox"
@@ -208,6 +212,11 @@
     border: 1px solid var(--dropdown-border);
     border-radius: var(--radius-s);
     cursor: pointer;
+  }
+  .monaco-select-box.compact {
+    height: 23px;
+    padding: 2px 23px 2px 8px;
+    font-size: 13.33px;
   }
   .value {
     flex: 1;

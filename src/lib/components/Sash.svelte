@@ -6,6 +6,8 @@
    * dots shows at rest and fades out on hover. At the size limits the cursor says which way is left (e- / w-resize).
    * Dragged below half its minimum the side bar snaps closed, and back out it opens again (splitview's snapping); it
    * stays draggable while closed. A double-click puts the size back to its default.
+   * `horizontal`: it lies across, above the part it sizes (the panel, measured live: 4 px, ns-resize), which grows as
+   * it is dragged up; its limits say n- / s-resize.
    */
   import { log } from '$lib/log';
   import { sash } from '$lib/sash';
@@ -18,6 +20,7 @@
     max,
     defaultSize,
     label,
+    horizontal = false,
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -32,20 +35,25 @@
     defaultSize: number;
     /** What it resizes, for the log and screen readers ("side bar"). */
     label: string;
+    /** Across, above the part it sizes (the panel). */
+    horizontal?: boolean;
   } = $props();
 
   let startSize = 0;
 
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(max, v)));
-  // (closed, it can only grow: e-resize, as VS Code's)
-  const cursor = $derived(collapsed || size <= min ? 'e-resize' : size >= max ? 'w-resize' : 'ew-resize');
+  // (closed, it can only grow: e-resize, as VS Code's; across, growing is upwards)
+  const [grow, shrink, both] = $derived(
+    horizontal ? ['n-resize', 's-resize', 'ns-resize'] : ['e-resize', 'w-resize', 'ew-resize'],
+  );
+  const cursor = $derived(collapsed || size <= min ? grow : size >= max ? shrink : both);
 
   function start() {
     startSize = collapsed ? 0 : size;
   }
 
-  function move(dx: number) {
-    const wanted = startSize + dx;
+  function move(dx: number, dy: number) {
+    const wanted = horizontal ? startSize - dy : startSize + dx;
     if (wanted < min / 2) {
       if (!collapsed) oncollapse(true);
     } else {
@@ -67,9 +75,10 @@
 
 <div
   class="sash"
+  class:horizontal
   style:cursor
   role="separator"
-  aria-orientation="vertical"
+  aria-orientation={horizontal ? 'horizontal' : 'vertical'}
   aria-label="Resize {label}"
   aria-valuenow={collapsed ? 0 : size}
   aria-valuemin={min}
@@ -83,6 +92,10 @@
     width: var(--gutter);
     flex-shrink: 0;
     touch-action: none;
+  }
+  .sash.horizontal {
+    width: auto;
+    height: var(--gutter);
   }
   /* The highlight (sash.css:105-131, roundedCorners.css:235-237); lib/sash.ts sets `hover`. Its fade and the grip's
      run only with motion (VS Code puts them under `.monaco-enable-motion`: none with reduced motion, checked live). */
@@ -112,6 +125,11 @@
       0 -5px var(--sash-grip),
       0 5px var(--sash-grip);
     transition: opacity 0.15s ease-out;
+  }
+  .sash.horizontal::after {
+    box-shadow:
+      -5px 0 var(--sash-grip),
+      5px 0 var(--sash-grip);
   }
   .sash:global(.hover)::after {
     opacity: 0;

@@ -9,13 +9,16 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
+  import OutputActions from '$lib/components/OutputActions.svelte';
+  import OutputView from '$lib/components/OutputView.svelte';
+  import Panel from '$lib/components/Panel.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
   import SettingsEditor from '$lib/components/SettingsEditor.svelte';
@@ -28,6 +31,7 @@
   import { findHistory, TabHistory } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
   import { log } from '$lib/log';
+  import { OutputState } from '$lib/output.svelte';
   import { confirm, unlisten } from '$lib/tauri';
   import type {
     Candidate,
@@ -338,6 +342,30 @@
   let sidebarWidth = $state(SIDEBAR_DEFAULT);
   let windowWidth = $state(window.innerWidth);
 
+  // The panel under the editor (#24): VS Code's starts hidden, 300 px, at least 77 (panelPart.ts, measured live); the
+  // editor keeps at least EDITOR_MIN_HEIGHT above it when it is dragged taller.
+  const PANEL_DEFAULT = 300;
+  const PANEL_MIN = 77;
+  const EDITOR_MIN_HEIGHT = 100;
+  let panelVisible = $state(false);
+  let panelHeight = $state(PANEL_DEFAULT);
+  let panelMaximized = $state(false);
+  let columnHeight = $state(0);
+  const output = new OutputState();
+  onMount(() => output.follow());
+  let outputView = $state<OutputView>();
+  let outputFilter = $state<HTMLInputElement>();
+
+  /** Shows or hides the panel; shown by a command, the focus goes into its view (VS Code's toggle does that). */
+  async function setPanel(visible: boolean) {
+    panelVisible = visible;
+    if (!visible) panelMaximized = false;
+    else {
+      await tick();
+      outputView?.focus();
+    }
+  }
+
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
   let sections = $state<Record<string, boolean>>({});
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
@@ -356,6 +384,9 @@
     if (ui) {
       sidebarWidth = ui['side-bar-width'];
       sidebarVisible = ui['side-bar-visible'];
+      panelVisible = ui['panel-visible'];
+      panelHeight = ui['panel-height'];
+      panelMaximized = ui['panel-maximized'];
       sections = ui.sections;
       palettePlace = ui.palette ?? null;
       modalPlace = ui.modal;
@@ -372,6 +403,9 @@
     const ui: UiState = {
       'side-bar-width': sidebarWidth,
       'side-bar-visible': sidebarVisible,
+      'panel-visible': panelVisible,
+      'panel-height': panelHeight,
+      'panel-maximized': panelMaximized,
       sections,
       tabs: tabs.map((t) => t.id),
       'active-tab': activeTab,
@@ -495,6 +529,25 @@
       run: () => (sidebarVisible = !sidebarVisible),
     },
     {
+      id: 'toggle-panel',
+      label: 'View: Toggle Panel Visibility', // (workbench.action.togglePanel)
+      menuLabel: 'Panel',
+      icon: 'layout-panel',
+      keys: ['Ctrl+J'],
+      inTextFields: true,
+      checked: () => panelVisible,
+      run: () => setPanel(!panelVisible),
+    },
+    {
+      id: 'output',
+      label: 'View: Toggle Output', // (workbench.action.output.toggleOutput; the View menu's "Output")
+      menuLabel: 'Output',
+      icon: 'output',
+      keys: ['Ctrl+Shift+U'],
+      inTextFields: true,
+      run: () => setPanel(!panelVisible),
+    },
+    {
       id: 'settings',
       label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
       keys: ['Ctrl+,'],
@@ -556,7 +609,7 @@
     menu('File', ['add-game', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', 'refresh']),
-    menu('View', ['command-palette', '-', 'toggle-sidebar']),
+    menu('View', ['command-palette', '-', 'toggle-sidebar', 'toggle-panel', '-', 'output']),
     menu('Help', ['welcome', '-', 'about']),
   ]);
 
@@ -629,45 +682,80 @@
       defaultSize={SIDEBAR_DEFAULT}
       label="side bar"
     />
-    <main class="editor">
-      <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-      {#if tabs.length}<EditorTabs bind:tabs bind:active={activeTab}>
-          {#snippet actions()}
-            {#if current}
-              <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
-              <button
-                class="icon-button"
-                aria-label="Launch {current.game.name}"
-                use:hover={{ text: `Launch ${current.game.name}` }}
-                onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
-              >
-                <span class="codicon codicon-play"></span>
-              </button>
-            {/if}
-          {/snippet}
-        </EditorTabs>{/if}
-      {#if current && activeTab === MOD_LIST.id}
-        <Breadcrumbs
-          items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}
-        />
-        <ModList
-          bind:this={modList}
-          entries={current.entries}
-          ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
-          onmove={(from, to) => edit('move_entry', { from, to })}
-        />
-      {:else if !loading && activeTab === WELCOME.id}
-        <Welcome
-          start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
-          {recent}
-          showOnStartup={settings['startup-editor'] === 'welcome-page'}
-          onshowonstartup={setShowWelcome}
-        />
-      {:else if !loading && !tabs.length}
-        <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
-        <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} />
+    <div class="editor-column" bind:clientHeight={columnHeight}>
+      <main class="editor" class:hidden={panelVisible && panelMaximized}>
+        <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
+        {#if tabs.length}<EditorTabs bind:tabs bind:active={activeTab}>
+            {#snippet actions()}
+              {#if current}
+                <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
+                <button
+                  class="icon-button"
+                  aria-label="Launch {current.game.name}"
+                  use:hover={{ text: `Launch ${current.game.name}` }}
+                  onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
+                >
+                  <span class="codicon codicon-play"></span>
+                </button>
+              {/if}
+            {/snippet}
+          </EditorTabs>{/if}
+        {#if current && activeTab === MOD_LIST.id}
+          <Breadcrumbs
+            items={[
+              { label: current.game.name },
+              { label: current.game.profile },
+              { label: 'Mod List', icon: 'layers' },
+            ]}
+          />
+          <ModList
+            bind:this={modList}
+            entries={current.entries}
+            ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
+            onmove={(from, to) => edit('move_entry', { from, to })}
+          />
+        {:else if !loading && activeTab === WELCOME.id}
+          <Welcome
+            start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
+            {recent}
+            showOnStartup={settings['startup-editor'] === 'welcome-page'}
+            onshowonstartup={setShowWelcome}
+          />
+        {:else if !loading && !tabs.length}
+          <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
+          <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} />
+        {/if}
+      </main>
+      {#if panelVisible}
+        {#if !panelMaximized}
+          <Sash
+            horizontal
+            bind:size={panelHeight}
+            oncollapse={(hidden) => hidden && setPanel(false)}
+            min={PANEL_MIN}
+            max={Math.max(PANEL_MIN, columnHeight - EDITOR_MIN_HEIGHT)}
+            defaultSize={PANEL_DEFAULT}
+            label="panel"
+          />
+        {/if}
+        <div
+          class="panel-place"
+          style:height={panelMaximized ? null : `${panelHeight}px`}
+          class:maximized={panelMaximized}
+        >
+          <Panel
+            views={[{ id: 'output', label: 'Output' }]}
+            active="output"
+            maximized={panelMaximized}
+            onmaximize={() => (panelMaximized = !panelMaximized)}
+            onclose={() => setPanel(false)}
+          >
+            {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
+            <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
+          </Panel>
+        </div>
       {/if}
-    </main>
+    </div>
   </div>
   <StatusBar profile={current?.game.profile ?? '—'} game={gameLabel} {enabled} total={mods.length} />
 </div>
@@ -686,6 +774,24 @@
     display: flex;
     min-height: 0;
     padding: 0 var(--gutter) var(--gutter);
+  }
+  /* The editor above the panel; the panel's sash is the 4 px gap between them. */
+  .editor-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .editor.hidden {
+    display: none;
+  }
+  .panel-place {
+    flex: none;
+    display: flex;
+    min-height: 0;
+  }
+  .panel-place.maximized {
+    flex: 1;
   }
   /* The editor card (modernUI/editorBorder.css): a real 1 px border, 8 px corners. */
   .editor {

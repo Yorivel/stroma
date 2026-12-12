@@ -7,6 +7,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The panel under the editor with the Output view, as VS Code's (#24): this run's log as VS Code's output editor
+  shows it (Consolas, wrapped lines, the log colours for dates, levels, strings and numbers), new lines scrolling into
+  view. View > Panel (Ctrl+J) shows and hides it, View > Output (Ctrl+Shift+U) too, with the focus in the log. Its
+  strip has VS Code's actions: the filter box (text to find, `!text` to leave out, several separated by commas;
+  matches highlighted; Ctrl+F goes there) with More Filters for the levels shown, the channel (Stroma), Clear Output,
+  Turn Auto Scrolling Off / On (a click on a line above the last turns it off, on the last line on, as VS Code's smart
+  scrolling), and "..." with Open Log File and Open Logs Folder; then Maximize Panel and Hide Panel. Its top edge
+  drags it taller or shorter (dragged nearly shut it closes; a double-click puts it back to 300 px), and whether it
+  shows, its height and maximised state are kept in State.toml.
+
 - "Preferences: Open Settings" (Ctrl+,) opens Settings in a modal over the window, as VS Code 1.147 does: 80% of the
   window (at most 1400 x 900), centred below the title bar, on a backdrop that dims everything else; the window's own
   buttons stay usable, dimmed. Its header has the title, "Open Settings (TOML)" (Settings.toml in the app Windows opens

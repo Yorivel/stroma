@@ -70,6 +70,10 @@ export type Severity = 'info' | 'warning' | 'error';
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
+  /** The panel (Output): shown, its height, filling the editor area. */
+  'panel-visible': boolean;
+  'panel-height': number;
+  'panel-maximized': boolean;
   /** Side bar sections by title: open or folded. */
   sections: Record<string, boolean>;
   /** The open tabs' ids and the active one; missing: the default tabs. */

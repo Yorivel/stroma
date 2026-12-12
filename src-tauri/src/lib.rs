@@ -66,6 +66,9 @@ pub fn run() {
             commands::settings,
             commands::set_setting,
             commands::open_settings_file,
+            commands::log_lines,
+            commands::open_log_file,
+            commands::open_logs_folder,
             commands::confirm,
             commands::settings_problems,
             commands::nexus_account,
@@ -81,6 +84,14 @@ pub fn run() {
                 Err(e) => log::error!("no main window: {e}"),
             }
             logging::log_startup(app);
+            {
+                // (each new line to the Output view; the lines before the window was up it reads with log_lines)
+                use tauri::Emitter;
+                let handle = app.handle().clone();
+                logging::on_line(move |line| {
+                    let _ = handle.emit("log-line", line);
+                });
+            }
             match &workspace {
                 Ok(ws) => match files::subfolders(&ws.library()) {
                     Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),

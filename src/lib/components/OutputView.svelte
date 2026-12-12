@@ -1,0 +1,165 @@
+<script lang="ts">
+  /*
+   * VS Code's Output view (contrib/output/browser/outputView.ts) showing Stroma's log: its read-only editor's look -
+   * the editor font (Consolas 14 / 19), wrapped lines, no line numbers, a 20 px margin (lineDecorationsWidth), the
+   * `log` grammar's colours (lib/logsyntax.ts), the filter's matches highlighted as find matches (measured live, 1.150).
+   * New lines scroll into view unless auto scrolling is off; as VS Code's smart scroll, a click on a line other than
+   * the last turns it off and a click on the last turns it on. The text can be selected and copied; Ctrl+A selects the
+   * log only; Ctrl+F goes to the filter box.
+   */
+  import { formatLine, parseFilter, type OutputState } from '$lib/output.svelte';
+  import { tokenizeLog, type LogPiece } from '$lib/logsyntax';
+  import { scrollbar } from '$lib/scrollbar';
+  import { tick } from 'svelte';
+
+  let {
+    output,
+    onfind,
+  }: { output: OutputState; /** Ctrl+F: to the filter box (VS Code's output Find). */ onfind: () => void } = $props();
+
+  let view = $state<HTMLDivElement>();
+
+  /** Puts the focus in the log (Ctrl+Shift+U opens the view with it). */
+  export function focus() {
+    view?.focus();
+  }
+
+  /** A line's pieces, split further where the filter's terms match (those get `match`). */
+  function pieces(text: string, terms: string[]): (LogPiece & { match?: boolean })[] {
+    const out: (LogPiece & { match?: boolean })[] = [];
+    for (const piece of tokenizeLog(text)) {
+      if (!terms.length) {
+        out.push(piece);
+        continue;
+      }
+      const lower = piece.text.toLowerCase();
+      let at = 0;
+      while (at < piece.text.length) {
+        let next = -1;
+        let length = 0;
+        for (const t of terms) {
+          const i = lower.indexOf(t, at);
+          if (i >= 0 && (next < 0 || i < next)) [next, length] = [i, t.length];
+        }
+        if (next < 0) break;
+        if (next > at) out.push({ ...piece, text: piece.text.slice(at, next) });
+        out.push({ ...piece, text: piece.text.slice(next, next + length), match: true });
+        at = next + length;
+      }
+      if (at < piece.text.length) out.push({ ...piece, text: piece.text.slice(at) });
+    }
+    return out;
+  }
+
+  const terms = $derived(parseFilter(output.filter).includes);
+
+  // New lines: to the bottom, unless auto scrolling is off.
+  $effect(() => {
+    void output.shown;
+    if (!output.autoScroll) return;
+    tick().then(() => view?.scrollTo({ top: view.scrollHeight }));
+  });
+
+  /** Smart scroll: a click on the last line turns auto scrolling on, on any other line off. */
+  function mousedown(e: MouseEvent) {
+    const line = e.target instanceof Element ? e.target.closest('.line') : null;
+    if (line) output.autoScroll = line === view?.lastElementChild;
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (!e.ctrlKey || e.shiftKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'a' && view) getSelection()?.selectAllChildren(view);
+    else if (key === 'f') onfind();
+    else return;
+    e.preventDefault();
+    e.stopPropagation(); // (not the mod list's Find)
+  }
+</script>
+
+<!-- (a read-only multi-line text box, as Monaco's editor presents itself to screen readers) -->
+<div
+  class="output"
+  role="textbox"
+  aria-readonly="true"
+  aria-multiline="true"
+  aria-label="Output"
+  tabindex="0"
+  bind:this={view}
+  onmousedown={mousedown}
+  onkeydown={keydown}
+  use:scrollbar={{ size: 14 }}
+>
+  {#each output.shown as line, i (i)}
+    <div class="line">
+      {#each formatLine(line).split('\n') as row, r (r)}
+        <div class="row">
+          {#each pieces(row, terms) as piece, p (p)}<span class="log-{piece.token ?? 'text'}" class:match={piece.match}
+              >{piece.text}</span
+            >{/each}
+        </div>
+      {/each}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .output {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-left: 20px; /* (lineDecorationsWidth: the margin left of the text) */
+    font-family: var(--font-editor);
+    font-size: 14px;
+    line-height: 19px;
+    color: var(--editor-fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+    user-select: text;
+  }
+  .output:focus {
+    outline: none;
+  }
+  .line {
+    content-visibility: auto; /* (thousands of lines: only those on screen are laid out) */
+    contain-intrinsic-size: auto 19px;
+  }
+  .row {
+    min-height: 19px;
+  }
+  /* The log grammar's scopes in the theme's colours (logsyntax.ts says which is which). */
+  .log-date {
+    color: var(--log-date);
+  }
+  .log-constant {
+    color: var(--log-constant);
+  }
+  .log-debug {
+    color: var(--log-debug);
+  }
+  .log-info {
+    color: var(--log-info);
+  }
+  .log-warning {
+    color: var(--log-warning);
+  }
+  .log-string,
+  .log-error,
+  .log-exception {
+    color: var(--log-string);
+  }
+  .log-error {
+    font-weight: bold;
+  }
+  .log-exception {
+    font-style: italic;
+  }
+  .match {
+    background: var(--match-bg);
+  }
+  .output ::selection {
+    background: var(--editor-selection);
+  }
+</style>

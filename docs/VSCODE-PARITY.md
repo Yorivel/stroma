@@ -443,6 +443,38 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus
   after Escape match.
 
+## Panel and Output view (#24)
+
+- The panel (`workbench/browser/parts/panel/panelPart.ts`, `paneCompositePart.ts`, Modern UI's cards; Stroma's
+  `Panel.svelte`, checked by `panel_bg.py`, 1.150, 2026-12-12): a card under the editor, 4px from it (the horizontal
+  `Sash`: 4px, ns-resize, n-/s-resize at the limits), 1px `modernPanel.border`, 8px corners, `panel.background`;
+  hidden at first, 300px by default, at least 77px. Dragged under half its minimum it closes (as the side bar). Title
+  strip 32px: the views as connected pane tabs (`padding: 0 16px`, `panelTitle.inactiveForeground` for inactive ones;
+  VS Code's Problems, Debug Console, Terminal and Ports have no counterpart), the view's actions, a separator (1x16,
+  the foreground at half strength), Maximize Panel (codicon screen-full, pressed with
+  `actionBar.toggledBackground` and "Restore Panel" while maximised; the editor is hidden then) and Hide Panel
+  (codicon close, "Hide Panel (Ctrl+J)"). Every action measured against the strip's right end: equal to the pixel.
+- Output actions (`contrib/output/browser/output.contribution.ts`, `outputView.ts`, `browser/parts/views/viewFilter.ts`,
+  `views.css:298-382`; `OutputActions.svelte`): the filter box 200px (at least 150, 400 while focused), 24px, 12px,
+  input `4px 25px 4px 6px`, placeholder "Filter (e.g. text, !excludeText, text1,text2)"; "More Filters..." (codicon
+  filter, 20px, flush right, `inputOption.active*` when a level is hidden) opens Trace / Debug / Info / Warning / Error
+  from its left edge. The channel select (the `Select` component's `compact` size: 170x23, `2px 23px 2px 8px`,
+  13.33px), Clear Output (clear-all), Turn Auto Scrolling Off / On (lock / unlock), "Views and More Actions..." (the
+  ellipsis glyph, VS Code's toolbar-more) opening from its right edge. The filter and select sit 1px lower than the
+  buttons (measured). Left out: Set Log Level (one level per build), the filter's categories (one source), Open
+  Output in Editor / New Window, Save Output As, Export / Import Logs, Add Compound Log: the "..." menu opens the log
+  file and its folder instead.
+- The view (`OutputView.svelte`): the output editor's look - Consolas 14/19 (`--font-editor`), wrapped, no line
+  numbers, a 20px margin, a 14px scrollbar; lines as VS Code's log channels write them (`YYYY-MM-DD HH:MM:SS.mmm
+[level] message`, other crates' lines with their name in brackets); colours from the `log` grammar
+  (`extensions/log/syntaxes/log.tmLanguage.json`, ported in `logsyntax.ts`) and Dark+'s token colours (`gen_themes.py`
+  SYNTAX resolves the scopes from the theme files). Filter matches in `editor.findMatchHighlightBackground`; the
+  filter keeps whole entries. Smart scroll (`output.smartScroll.enabled`): a click on the last line turns auto
+  scrolling on, on any other off. Ctrl+F goes to the filter; Ctrl+A selects the log only. Not yet: VS Code underlines
+  links in the log.
+- Commands: "View: Toggle Panel Visibility" (Ctrl+J; View > Panel) and "View: Toggle Output" (Ctrl+Shift+U; View >
+  Output), both putting the focus in the log when they show it.
+
 ## Scrollbars
 
 - Overlay, not native: 8px under Modern UI (`MODERN_UI_SCROLLBAR_SIZE`, modernUI.contribution.ts; 10 without it), slider
@@ -490,3 +522,4 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - [x] Quick input
 - [x] Welcome page
 - [x] Scrollbars
+- [x] Panel and Output view

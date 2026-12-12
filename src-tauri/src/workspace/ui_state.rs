@@ -25,6 +25,12 @@ pub struct UiState {
     pub side_bar_width: u32,
     /// Whether the side bar shows.
     pub side_bar_visible: bool,
+    /// Whether the panel (Output) shows under the editor (VS Code's starts hidden).
+    pub panel_visible: bool,
+    /// The panel's height in pixels (VS Code's default 300).
+    pub panel_height: u32,
+    /// The panel fills the editor area (Maximize Panel).
+    pub panel_maximized: bool,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// The open editor tabs, by id, and the active one. None: the app's default tabs.
@@ -47,6 +53,9 @@ impl Default for UiState {
         Self {
             side_bar_width: 300,
             side_bar_visible: true,
+            panel_visible: false,
+            panel_height: 300,
+            panel_maximized: false,
             sections: BTreeMap::new(),
             tabs: None,
             active_tab: None,
@@ -92,6 +101,7 @@ impl UiState {
     #[must_use]
     pub fn tidied(mut self) -> Self {
         self.side_bar_width = self.side_bar_width.clamp(170, 2000);
+        self.panel_height = self.panel_height.clamp(77, 2000);
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
         // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
@@ -126,6 +136,9 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("side-bar-width", "The side bar's width in pixels (170 or more; 300 is the default)."),
         ("side-bar-visible", "Whether the side bar shows (Ctrl+B toggles it)."),
+        ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
+        ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
+        ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
@@ -259,6 +272,9 @@ mod tests {
         let state = UiState {
             side_bar_width: 380,
             side_bar_visible: false,
+            panel_visible: true,
+            panel_height: 240,
+            panel_maximized: true,
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),

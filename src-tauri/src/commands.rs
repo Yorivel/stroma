@@ -187,18 +187,48 @@ pub async fn confirm(
 /// exist yet, so it opens with its notes.
 #[tauri::command]
 pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    let path = match settings_file_written(&state) {
-        Ok(path) => path,
-        Err(e) => return answer(Err(e)),
-    };
+    match settings_file_written(&state) {
+        Ok(path) => open_in_windows(window, path).await,
+        Err(e) => answer(Err(e)),
+    }
+}
+
+/// Opens `path` as Explorer does on a double-click (a folder in Explorer), off the main thread.
+async fn open_in_windows(window: tauri::WebviewWindow, path: std::path::PathBuf) -> Answer<()> {
     let opened = tauri::async_runtime::spawn_blocking({
         let path = path.clone();
         move || crate::desktop::open_file(&window, &path)
     })
     .await
     .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
-    log::debug!("opened {}: {opened:?}", path.display());
+    log::debug!("opened {}: {opened:?}", crate::error::shown(&path));
     answer(opened.map_err(crate::error::io("open", path)))
+}
+
+// --- The log (the Output view)
+
+/// This run's log lines so far; new ones come as `log-line` events.
+#[tauri::command]
+pub fn log_lines() -> Vec<crate::logging::LogLine> {
+    crate::logging::lines()
+}
+
+/// The Output view's "Open Log File": `stroma.log` in the app Windows opens `.log` files with.
+#[tauri::command]
+pub async fn open_log_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    match state.workspace() {
+        Ok(ws) => open_in_windows(window, ws.logs().join(crate::logging::FILE)).await,
+        Err(e) => answer(Err(e)),
+    }
+}
+
+/// The Output view's "Open Logs Folder": `Stroma\System\Logs` in Explorer (the file and the older ones, to send).
+#[tauri::command]
+pub async fn open_logs_folder(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    match state.workspace() {
+        Ok(ws) => open_in_windows(window, ws.logs()).await,
+        Err(e) => answer(Err(e)),
+    }
 }
 
 /// Settings.toml changed on disk (edited by hand while Stroma runs, or Stroma's own save): it is read again and, if
