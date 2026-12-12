@@ -106,7 +106,7 @@ fn read_toml<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 
 /// Writes `value` as TOML with `header` as comment lines at the top and each note above the first line that sets its
 /// key (`key = ...`, or a table's `[key]` header).
-fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
+pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T, header: &str, notes: &[(&str, &str)]) -> Result<()> {
     let body = toml::to_string_pretty(value)
         .map_err(|e| Error::Serialize { path: path.to_owned(), message: e.to_string() })?;
     let mut text = String::new();

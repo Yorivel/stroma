@@ -109,6 +109,8 @@
     'dismissed-notices': [],
   };
   let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
+  /** The settings Settings.toml sets (the Settings page's modified ones). */
+  let settingsSet = $state.raw<(keyof SettingValues)[]>([]);
   let settingDefaults = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
   let settingList = $state.raw<SettingInfo[]>([]);
 
@@ -116,9 +118,15 @@
   async function loadSettings() {
     const view = await call<SettingsView>('settings');
     if (!view) return;
-    settings = view.values;
+    takeSettings(view);
     settingDefaults = view.defaults;
     settingList = view.list;
+  }
+
+  /** The settings as the core has them now. */
+  function takeSettings(view: SettingsView) {
+    settings = view.values;
+    settingsSet = view.set;
   }
 
   /** Something in Settings.toml that doesn't fit, with the button that opens the file to fix it. */
@@ -128,7 +136,7 @@
 
   // Settings.toml edited outside Stroma: the core reads it again and sends the settings when they changed, and what
   // doesn't fit (once each).
-  $effect(() => unlisten(listen<SettingValues>('settings-changed', (e) => (settings = e.payload))));
+  $effect(() => unlisten(listen<SettingsView>('settings-changed', (e) => takeSettings(e.payload))));
   $effect(() => unlisten(listen<string[]>('settings-problems', (e) => e.payload.forEach(showSettingsProblem))));
 
   /** Changes a setting: it shows at once and is remembered in Settings.toml (only its line). If the file can't take
@@ -137,7 +145,7 @@
     const was = settings[key];
     settings[key] = value;
     try {
-      settings = await invoke<SettingValues>('set_setting', { key, value });
+      takeSettings(await invoke<SettingsView>('set_setting', { key, value }));
     } catch (e) {
       settings[key] = was;
       notify('error', String(e));
@@ -574,6 +582,7 @@
     <SettingsEditor
       list={settingList}
       values={settings}
+      set={settingsSet}
       defaults={settingDefaults}
       onchange={(key, value) => changeSetting(key, value as never)}
     />

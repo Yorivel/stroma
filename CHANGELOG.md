@@ -22,12 +22,14 @@ All notable changes to Stroma are recorded here. The format follows
 - The Settings editor in it, as VS Code's (#21): the search box and the "User" tab, then a row per setting with its
   title, description and control; Color Theme and Startup Editor as VS Code's dropdowns (the default value marked, the
   highlighted value's description under the list), applied at once and remembered in Settings.toml. The rows can be
-  walked with the arrow keys. A setting that isn't its default has VS Code's modified bar; each row's gear (or a right-click on
+  walked with the arrow keys. A setting Settings.toml sets has VS Code's modified bar; each row's gear (or a right-click on
   the row, or Shift+F9) opens Reset Setting, Copy Setting ID and Copy Setting as TOML. Search, as VS Code's: every word typed must be
   in the setting's id, name, description or values; `@modified` and `@id:` filter (also from the Filter button); the
-  count of settings found, Clear, and "No Settings Found" (with "Clear Filters" when filtering). Escape clears the
-  search before it closes Settings; Down / Up move between the search box and the rows; Ctrl+F goes back to it. Dismissed
+  count of settings found, Clear, and "No Settings Found" (with "Clear Filters" when filtering). Escape closes
+  Settings, from the search box or a menu too, as VS Code's; Down / Up move between the search box and the rows; Ctrl+F goes back to it. Dismissed
   Notices lists the notices you chose not to see again by name, each with "Show Again" (it shows at the next start).
+- Settings.toml holds only the settings you set, as VS Code's settings.json (#21): a setting changed in the app adds
+  its line with its note, and one put back to its default (or Reset Setting) takes its line out.
 - Settings.toml edited by hand while Stroma runs applies at once (#21); a value that doesn't fit is told once and
   means its default, and a file with a mistake (half typed, say) leaves the settings as they were until it is fixed.
 

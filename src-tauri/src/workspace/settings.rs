@@ -1,16 +1,18 @@
 //! `Stroma\System\Settings.toml`: Stroma's own settings, readable and editable by hand, so treated as the user's
-//! work (VS Code's settings.json): [`Settings::load`] takes what it can, a value that doesn't fit only falls back to
-//! its own default; [`Settings::save_changes`] changes just the settings that changed, in place, so the user's own
-//! comments and lines stay, and never writes over a file it can't read. [`watch`] notices the file changing while
+//! work (VS Code's settings.json): it holds only the settings set, a missing key is its default. [`Settings::load`]
+//! takes what it can, a value that doesn't fit only falls back to its own default; [`Settings::save_changes`] changes
+//! just the settings that changed, in place, so the user's own comments and lines stay (a setting put back to its
+//! default loses its line), and never writes over a file it can't read. [`watch`] notices the file changing while
 //! Stroma runs (edited by hand), and [`Settings::reload`] reads it again.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{io, Error, Result};
-use crate::files::{missing_ok, push_comment, write_atomic, Document};
+use crate::files::{missing_ok, push_comment, write_atomic, write_toml, Document};
 use crate::workspace::placement;
 
 /// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
@@ -23,6 +25,10 @@ pub struct Settings {
     pub startup_editor: StartupEditor,
     /// The colour theme (VS Code's `workbench.colorTheme`).
     pub color_theme: ColorTheme,
+    /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
+    /// their defaults and have no line in the file. Not a setting itself.
+    #[serde(skip)]
+    pub set: BTreeSet<String>,
 }
 
 /// Stroma's colour themes: VS Code's, their colours read from VS Code itself (`tools/themes/gen_themes.py`).
@@ -173,26 +179,47 @@ impl SettingInfo {
 
 impl Document for Settings {
     const HEADER: &'static str =
-        "Stroma's settings. You can edit this file by hand; Stroma reads it at start-up. A setting changed
-in the app changes only its own line here: your comments and other lines stay. A missing key
-means its default; a value that doesn't fit is reported and means its default too.";
+        "Stroma's settings: the ones you set (the Settings page, Ctrl+, lists them all with their
+defaults). You can edit this file by hand; Stroma applies it at once. A setting changed in the
+app changes only its own line here; one put back to its default loses its line and the
+comment above it. Your other comments and lines stay. A missing key means its default; a value that doesn't fit is
+reported and means its default too.";
 
     fn notes() -> Vec<(&'static str, String)> {
         let defaults = defaults_table();
         LIST.iter().map(|setting| (setting.key, setting.note(defaults.get(setting.key)))).collect()
     }
+
+    /// Only the settings set, as VS Code's settings.json (a missing file is written so: a header and nothing set).
+    fn write(&self, path: &Path) -> Result<()> {
+        let mut table = table_of(self, path)?;
+        table.retain(|key, _| self.set.contains(key));
+        let notes = Self::notes();
+        let notes: Vec<(&str, &str)> = notes.iter().map(|(key, note)| (*key, note.as_str())).collect();
+        write_toml(path, &table, Self::HEADER, &notes)
+    }
 }
 
 impl Settings {
     /// These settings with one changed: `key` set to `value`, as Settings.toml would have it (the Settings page's
-    /// rows send what they show). A key that isn't a setting, or a value it doesn't take, is an error.
+    /// rows send what they show). Its default resets it: no longer set (VS Code's Settings editor does the same with a
+    /// value chosen back to its default). A key that isn't a setting, or a value it doesn't take, is an error.
     pub fn with(&self, key: &str, value: toml::Value) -> Result<Self> {
         let mut table = table_of(self, Path::new("Settings.toml"))?;
         if !table.contains_key(key) {
             return Err(Error::not_found("setting", key));
         }
+        let reset = defaults_table().get(key) == Some(&value);
         table.insert(key.to_owned(), value);
-        table.try_into().map_err(|_| Error::refused("setting", key, "it doesn't take that value"))
+        let mut changed: Self =
+            table.try_into().map_err(|_| Error::refused("setting", key, "it doesn't take that value"))?;
+        changed.set.clone_from(&self.set);
+        if reset {
+            changed.set.remove(key);
+        } else {
+            changed.set.insert(key.to_owned());
+        }
+        Ok(changed)
     }
 
     /// Reads Settings.toml: each setting from the file if its value fits, else its default; with what didn't fit,
@@ -228,6 +255,7 @@ impl Settings {
             }
         };
         let mut good = defaults_table();
+        let mut set = BTreeSet::new();
         let mut problems = Vec::new();
         for (key, value) in file {
             if !good.contains_key(&key) {
@@ -237,22 +265,22 @@ impl Settings {
             let mut trial = good.clone();
             trial.insert(key.clone(), value.clone());
             match trial.try_into::<Self>() {
-                Ok(_) => good.insert(key, value),
-                Err(e) => {
-                    problems.push(format!(
-                        "Settings.toml: {key} = {value} doesn't work ({}): its default is used.",
-                        e.message()
-                    ));
-                    None
+                Ok(_) => {
+                    good.insert(key.clone(), value);
+                    set.insert(key);
                 }
-            };
+                Err(e) => problems.push(format!(
+                    "Settings.toml: {key} = {value} doesn't work ({}): its default is used.",
+                    e.message()
+                )),
+            }
         }
-        (good.try_into().unwrap_or_default(), problems)
+        (Self { set, ..good.try_into().unwrap_or_default() }, problems)
     }
 
     /// Writes what changed from `before` to `self` into Settings.toml: only those settings' values, in place (their
-    /// comments stay); a setting the file lacks is added with its note. A missing file is written whole, with every
-    /// note. A file that isn't TOML is left alone: [`Error::Broken`].
+    /// comments stay); a setting the file lacks is added with its note, one no longer set loses its line. A missing
+    /// file is written as [`Document::write`] does. A file that isn't TOML is left alone: [`Error::Broken`].
     pub fn save_changes(&self, before: &Self, path: &Path) -> Result<()> {
         let Some(text) = missing_ok(std::fs::read_to_string(path)).map_err(io("reading", path))? else {
             return self.write(path);
@@ -264,8 +292,16 @@ impl Settings {
         })?;
         let (now, was) = (table_of(self, path)?, table_of(before, path)?);
         for (key, value) in &now {
+            if !self.set.contains(key) {
+                // (reset: its line goes, as VS Code's reset takes it out of settings.json; a line that didn't fit and
+                // wasn't set stays for the user to fix)
+                if before.set.contains(key) {
+                    doc.remove(key);
+                }
+                continue;
+            }
             let present = doc.contains_key(key);
-            if present && was.get(key) == Some(value) {
+            if present && was.get(key) == Some(value) && before.set.contains(key) {
                 continue; // (unchanged: the file's own text stays, even if it was edited since)
             }
             let item = edit_item(key, value, path)?;
@@ -280,14 +316,12 @@ impl Settings {
                     _ => doc[key.as_str()] = item,
                 }
             } else {
+                // (a blank line before its note, unless it is the file's first line)
+                let mut comment = String::from(if doc.to_string().trim().is_empty() { "" } else { "\n" });
                 doc.insert(key, item);
                 if let (Some(mut k), Some((_, note))) =
                     (doc.key_mut(key), Self::notes().into_iter().find(|(k, _)| k == key))
                 {
-                    let mut comment = String::from(
-                        "
-",
-                    );
                     push_comment(&mut comment, &note, "");
                     k.leaf_decor_mut().set_prefix(comment);
                 }
@@ -360,22 +394,23 @@ mod tests {
     fn missing_broken_and_saved() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Settings.toml");
-        assert_eq!(Settings::read_or_default(&path), Settings::default());
+        assert_eq!(Settings::load(&path).0, Settings::default());
 
-        let settings = Settings {
-            dismissed_notices: vec!["drive-root".into()],
-            startup_editor: StartupEditor::None,
-            color_theme: ColorTheme::LightPlus,
-        };
+        let settings = Settings::default()
+            .with("dismissed-notices", toml::Value::Array(vec!["drive-root".into()]))
+            .and_then(|s| s.with("startup-editor", "none".into()))
+            .unwrap();
         settings.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("# Stroma's settings."));
+        assert!(text.starts_with("# Stroma's settings:"));
         assert!(text.contains("# Notices you chose not to see again"));
         assert!(text.contains("startup-editor = \"none\""), "{text}");
-        assert_eq!(Settings::read_or_default(&path), settings);
+        // only what is set
+        assert!(!text.contains("color-theme"), "{text}");
+        assert_eq!(Settings::load(&path).0, settings);
 
         std::fs::write(&path, "dismissed-notices = 5").unwrap();
-        assert_eq!(Settings::read_or_default(&path), Settings::default());
+        assert_eq!(Settings::load(&path).0, Settings::default());
     }
 
     #[test]
@@ -406,9 +441,40 @@ mod tests {
         assert!(written.starts_with("# my notes\ncolor-theme = \"dark-hc\" # I like it light\n"), "{written}");
         assert!(written.contains("startup-editor = \"welcome-page\""), "{written}");
         assert!(written.contains("my-own = 1"), "{written}");
-        // a setting the file lacks is added with its note
+        // a setting the file lacks isn't added unless it is set; then it comes with its note
+        assert!(!written.contains("dismissed-notices"), "{written}");
+        let (before, _) = Settings::load(&path);
+        let after = before.with("dismissed-notices", toml::Value::Array(vec!["desktop".into()])).unwrap();
+        after.save_changes(&before, &path).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.contains("# Notices you chose not to see again"), "{written}");
-        assert!(written.contains("dismissed-notices = []"), "{written}");
+        assert!(written.contains("dismissed-notices = [\"desktop\"]"), "{written}");
+    }
+
+    #[test]
+    fn set_means_in_the_file_and_a_reset_takes_the_line_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Settings.toml");
+        // set by hand to its default: still set (VS Code's "modified")
+        std::fs::write(&path, "# mine\ncolor-theme = \"dark-plus\"\nstartup-editor = \"none\"\nmy-own = 1\n").unwrap();
+        let (before, _) = Settings::load(&path);
+        assert_eq!(before.set.iter().map(String::as_str).collect::<Vec<_>>(), ["color-theme", "startup-editor"]);
+        let after = before.with("startup-editor", "welcome-page".into()).unwrap();
+        assert!(!after.set.contains("startup-editor"));
+        after.save_changes(&before, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\ncolor-theme = \"dark-plus\"\nmy-own = 1\n");
+        // emptied, then one set again: its note on the first line
+        std::fs::write(&path, "").unwrap();
+        let (before, _) = Settings::load(&path);
+        before.with("startup-editor", "none".into()).unwrap().save_changes(&before, &path).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Controls which editor"));
+        // a value that didn't fit isn't set, and its line stays for the user to fix
+        std::fs::write(&path, "color-theme = \"monokai\"\n").unwrap();
+        let (before, _) = Settings::load(&path);
+        assert!(before.set.is_empty());
+        let after = before.with("startup-editor", "none".into()).unwrap();
+        after.save_changes(&before, &path).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().starts_with("color-theme = \"monokai\"\n"));
     }
 
     #[test]
@@ -420,20 +486,22 @@ mod tests {
         let (settings, problems) = Settings::load(&path);
         assert_eq!(settings, Settings::default());
         assert!(problems[0].contains("on line 2"), "{}", problems[0]);
-        let after = Settings { color_theme: ColorTheme::LightPlus, ..Settings::default() };
+        let after = settings.with("color-theme", "light-plus".into()).unwrap();
         assert!(matches!(after.save_changes(&settings, &path), Err(Error::Broken { .. })));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-        // a missing file is written whole, with its notes
+        // a missing file is written with its header and what is set
         std::fs::remove_file(&path).unwrap();
         after.save_changes(&settings, &path).unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Stroma's settings."));
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.starts_with("# Stroma's settings:"), "{written}");
+        assert!(written.contains("color-theme = \"light-plus\""), "{written}");
     }
 
     #[test]
     fn a_reload_keeps_the_settings_over_a_broken_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Settings.toml");
-        let current = Settings { color_theme: ColorTheme::LightPlus, ..Settings::default() };
+        let current = Settings::default().with("color-theme", "light-plus".into()).unwrap();
         std::fs::write(&path, "color-theme = ").unwrap();
         let (settings, problems) = Settings::reload(&path, &current);
         assert_eq!(settings, current);
@@ -458,7 +526,10 @@ mod tests {
     fn with_changes_one_setting_or_refuses() {
         let settings = Settings::default();
         let light = settings.with("color-theme", "light-plus".into()).unwrap();
-        assert_eq!(light, Settings { color_theme: ColorTheme::LightPlus, ..Settings::default() });
+        assert_eq!(light.color_theme, ColorTheme::LightPlus);
+        assert!(light.set.contains("color-theme"));
+        // its default: reset, no longer set
+        assert_eq!(light.with("color-theme", "dark-plus".into()).unwrap(), settings);
         assert!(matches!(settings.with("color-theme", "monokai".into()), Err(Error::Refused { .. })));
         assert!(matches!(settings.with("colour", "x".into()), Err(Error::NotFound { .. })));
         let notices = toml::Value::Array(vec!["desktop".into()]);

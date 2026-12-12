@@ -126,36 +126,45 @@ pub fn settings_problems(state: State) -> Vec<String> {
     state.settings_problems.clone()
 }
 
-/// The settings, their defaults and the list describing them: what the Settings page shows, and the values the rest
-/// of the interface follows (the colour theme, what opens at start-up).
+/// The settings, which ones are set, their defaults and the list describing them: what the Settings page shows, and
+/// the values the rest of the interface follows (the colour theme, what opens at start-up).
 #[tauri::command]
 pub fn settings(state: State) -> SettingsView {
-    SettingsView { values: state.settings().clone(), defaults: Settings::default(), list: settings::LIST }
+    SettingsView::of(&state.settings())
 }
 
-/// What [`settings`] answers.
-#[derive(Debug, Serialize)]
+/// What [`settings`] and [`set_setting`] answer, and `settings-changed` carries.
+#[derive(Debug, Clone, Serialize)]
 pub struct SettingsView {
     /// The settings as they are.
     values: Settings,
-    /// Each setting's default (a row differing from it shows as modified).
+    /// The ones Settings.toml sets: shown as modified (VS Code's "modified" is "set in the file").
+    set: Vec<String>,
+    /// Each setting's default.
     defaults: Settings,
     /// Every setting, in the page's order.
     list: &'static [settings::SettingInfo],
 }
 
+impl SettingsView {
+    fn of(settings: &Settings) -> Self {
+        let set = settings.set.iter().cloned().collect();
+        Self { values: settings.clone(), set, defaults: Settings::default(), list: settings::LIST }
+    }
+}
+
 /// One setting changed (the Settings page, "Preferences: Color Theme", the Welcome page's checkbox): remembered in
-/// Settings.toml, only its own line. Answers with the settings as they are now.
+/// Settings.toml, only its own line (its default takes the line out). Answers with the settings as they are now.
 #[tauri::command]
-pub fn set_setting(state: State, key: String, value: toml::Value) -> Answer<Settings> {
+pub fn set_setting(state: State, key: String, value: toml::Value) -> Answer<SettingsView> {
     answer(set_one(&state, &key, value))
 }
 
-fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<Settings> {
+fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsView> {
     let changed = state.settings().with(key, value)?;
     change_settings(state, |s| *s = changed)?;
     log::info!("setting changed: {key}");
-    Ok(state.settings().clone())
+    Ok(SettingsView::of(&state.settings()))
 }
 
 /// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
@@ -193,7 +202,7 @@ pub fn settings_file_changed(app: &tauri::AppHandle) {
     };
     if let Some(settings) = changed {
         log::info!("Settings.toml changed outside Stroma: read again");
-        if let Err(e) = app.emit("settings-changed", settings) {
+        if let Err(e) = app.emit("settings-changed", SettingsView::of(&settings)) {
             log::warn!("settings-changed: {e}");
         }
     }
@@ -249,6 +258,7 @@ fn dismiss(state: &AppState, id: String) -> Result<()> {
     change_settings(state, |s| {
         if !s.dismissed_notices.contains(&id) {
             s.dismissed_notices.push(id);
+            s.set.insert("dismissed-notices".into());
         }
     })?;
     log::info!("notice dismissed");

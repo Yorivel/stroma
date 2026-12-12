@@ -223,6 +223,8 @@ export interface SettingChoice {
 /** What the core's `settings` answers: the values, their defaults and the list describing them. */
 export interface SettingsView {
   values: SettingValues;
+  /** The settings Settings.toml sets: the modified ones. */
+  set: (keyof SettingValues)[];
   defaults: SettingValues;
   list: SettingInfo[];
 }

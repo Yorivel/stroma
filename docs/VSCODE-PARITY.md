@@ -391,15 +391,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   change the value at once (no wrap); Enter/Space/Alt+Up/Down open; open, the arrows move the focus, Enter/Tab/click
   choose, Escape/outside/blur close unchanged, the focus back on the box with its focus ring.
 - Modified bar and gear (`settingsEditor2.css:255-285, 415-428`): the bar 2px `settings.modifiedItemIndicator`, 5px
-  in, 15px from the top to 18px from the bottom (a 6px content box: 8px wide with the border). VS Code shows it for a
-  setting its file sets; Stroma's file always holds every setting, so it shows for a setting that isn't its default.
+  in, 15px from the top to 18px from the bottom (a 6px content box: 8px wide with the border), for a setting the file
+  sets (even to its default, by hand), as VS Code's. Settings.toml holds only what is set, as settings.json: a value
+  chosen back to its default resets the setting (`settingsEditor2.ts` updateChangedSetting), and a reset takes its line
+  out (with the comment above it).
   The gear (`codicon-gear`, VS Code's `settings-more-action` icon) 22px, 22px left of the row and 8px down, hidden but
   on a hovered or focused row (or with its menu open), fading 0.3s. Its menu opens under it, left edges aligned
   (measured live): Reset Setting (enabled even for a default), separator, Copy Setting ID, Copy Setting as JSON -
   Stroma: as TOML, `key = value` as the file writes it. VS Code's "Copy Setting as URL" and "Apply Setting to all
   Profiles" are left out (no settings URLs; Stroma's profiles are mod lists, not settings profiles). Shift+F9 on the
-  focused row and a right-click on a row open it too. Deliberate difference: Escape closes only the menu (in VS Code
-  1.150 it closed the modal as well, checked live).
+  focused row and a right-click on a row open it too. Escape on it (or on Filter's) closes the modal as well, as
+  VS Code 1.150's (checked live twice: `Menu.svelte`'s `passEscape`).
 - Search (`settingsEditor2.ts`, `preferencesSearch.ts`, `settingsEditor2.css:33-70, 162-211`): the box has the focus
   when Settings opens (the modal leaves the focus where its content put it). At its right end the count (VS Code's
   count badge: 10px, `descriptionForeground`, `2px 4px 3px`, normal line height, 3px from Clear; "1 Setting Found",
@@ -413,9 +415,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the filters) when filtering. Down from the box focuses the first row, Up from the first row goes back; Ctrl+F
   focuses the box. Matching: VS Code's local search scores words over the key, title and description; Stroma keeps a
   setting when every word is in its id, category, title, description or values (a short list needs no ranking).
-  `@modified` (not the default, see above) and `@id:a,b` work as VS Code's. Deliberate difference: Escape with text
-  clears the search (VS Code's settings editor's `settings.action.clearSearchResults`), and only an empty box lets it
-  close the modal; VS Code 1.150's modal closes at once, checked live.
+  `@modified` (set in the file, see above) and `@id:a,b` work as VS Code's. Escape closes the modal even with text
+  typed, as VS Code 1.150's modal does (checked live).
 - Dismissed Notices (Stroma's own; VS Code's list widget, `settingsWidgets.ts`, `settingsWidgets.css`): a 1px inset,
   rows 24px, the text 2px in with 40px kept clear of the actions; hover `list.hoverBackground`, the selected row
   `list.activeSelection*` with the focus ring while it has the focus, `list.inactiveSelectionBackground` when not; the
