@@ -107,6 +107,7 @@ pub fn run() {
             commands::settings_problems,
             commands::nexus_account,
             commands::nexus_sign_in,
+            commands::nexus_use_api_key,
             commands::nexus_cancel_sign_in,
             commands::nexus_sign_out,
             commands::update_state,

@@ -45,6 +45,7 @@
   import { WindowProgress, type ProgressTask } from '$lib/progress.svelte';
   import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
+    AccountView,
     ActivityBadge,
     Candidate,
     Choice,
@@ -405,6 +406,60 @@
 
   // --- Quick input: adding a game, naming and deleting profiles, the command palette
   let quick = $state.raw<QuickRequest | null>(null);
+
+  // --- The Nexus Mods account (#32): VS Code's Accounts item and menu (globalCompositeBar.ts). Without Nexus's sign-in
+  // (until Nexus registers Stroma) signing in takes a personal API key instead, as VS Code's GitHub sign-in falls back
+  // to a personal access token (github-authentication flows.ts PatFlow): a modal, Nexus's page in the browser, then
+  // an input box that stays open meanwhile. Nexus tolerates personal keys while an app is in testing or for personal
+  // use only (API Acceptable Use Policy): the key path goes before Stroma is public (docs/ROADMAP.md).
+  let account = $state<AccountView | null>(null);
+  call<AccountView>('nexus_account').then((v) => v && (account = v));
+  /** Nexus's API Access page, where a personal API key is made and copied. */
+  const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
+
+  async function signIn() {
+    if (account?.available) {
+      account = (await call<AccountView>('nexus_sign_in')) ?? account;
+      return;
+    }
+    const go = await confirm(
+      'Continue to Nexus Mods to get your Personal API Key',
+      'To finish signing in, go to the API Access page on Nexus Mods, copy your Personal API Key, then paste it into the input box.',
+      'Continue to Nexus Mods',
+    );
+    if (!go) return;
+    await call('open_link', { url: API_ACCESS_PAGE });
+    quick = {
+      placeholder: 'Paste your Personal API Key',
+      prompt: 'Nexus Mods Personal API Key',
+      password: true,
+      ignoreFocusOut: true,
+      onsubmit: async (key) => {
+        account = (await call<AccountView>('nexus_use_api_key', { key })) ?? account;
+      },
+    };
+  }
+
+  async function signOut() {
+    const name = account?.account?.name;
+    if (!name || !(await confirm(`Sign out of '${name}'?`, '', '&Sign Out'))) return;
+    account = (await call<AccountView>('nexus_sign_out')) ?? account;
+  }
+
+  /** The Accounts menu: "Loading..." until the core answers, the account's submenu once signed in, else the sign-in. */
+  const accountsMenu = $derived<MenuEntry[]>(
+    !account
+      ? [{ label: 'Loading...', disabled: true, run: () => {} }]
+      : account.account
+        ? [
+            {
+              label: `${account.account.name} (Nexus Mods)`,
+              run: () => {},
+              submenu: [{ label: 'Sign Out', run: signOut }],
+            },
+          ]
+        : [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: signIn }],
+  );
 
   // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
   const colorTheme = $derived(settings['color-theme']);
@@ -1081,6 +1136,8 @@
         ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
       ]}
       badge={updateBadge}
+      accounts={accountsMenu}
+      avatar={account?.account?.avatar ?? null}
     />
     {#if sidebarVisible}
       <SideBar

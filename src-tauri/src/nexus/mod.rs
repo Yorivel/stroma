@@ -1,5 +1,6 @@
 //! Nexus Mods: the account, signed in through Nexus's own OAuth sign-in in the browser, and the API requests made
-//! with it. Stroma never asks for, accepts or stores a personal API key (docs/ROADMAP.md, #32).
+//! with it. Until Nexus registers Stroma (and so OAuth works), a personal API key the user enters stands in for the
+//! sign-in: kept in the credential store like the tokens, never shown again (docs/ROADMAP.md, #32).
 //!
 //! - [`config`]: Nexus's addresses, the scopes, and Stroma's client id (set at build time once Nexus registers it).
 //! - [`pkce`]: the sign-in's one-time secrets (PKCE verifier and challenge, the state).
@@ -34,8 +35,8 @@ use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
 use account::Account;
-use client::Client;
-use tokens::Session;
+use client::{Client, Credential};
+use tokens::{Auth, Session};
 
 /// How long a sign-in waits for the browser to come back before it gives up.
 const SIGN_IN_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
@@ -59,6 +60,8 @@ pub struct AccountView {
     pub account: Option<Account>,
     /// A sign-in is waiting for the browser.
     pub signing_in: bool,
+    /// The account was added with a personal API key (not Nexus's sign-in).
+    pub api_key: bool,
 }
 
 impl Nexus {
@@ -80,11 +83,35 @@ impl Nexus {
 
     /// What the interface shows.
     pub fn view(&self) -> AccountView {
+        // (the session read once: a second lock while the first is held would wait forever)
+        let (account, api_key) = lock(&self.session)
+            .as_ref()
+            .map_or((None, false), |s| (Some(s.account.clone()), matches!(s.auth, Auth::ApiKey { .. })));
         AccountView {
             available: config::client_id().is_some(),
-            account: lock(&self.session).as_ref().map(|s| s.account.clone()),
+            account,
             signing_in: lock(&self.cancel).is_some(),
+            api_key,
         }
+    }
+
+    /// Signs in with a personal API key: Nexus checks it and says whose it is, then it is kept in the credential store
+    /// (any earlier sign-in is replaced).
+    ///
+    /// # Errors
+    ///
+    /// When the key is empty, Nexus refuses it or can't be reached, or the credential store refuses it.
+    pub async fn use_api_key(&self, key: &str) -> Result<AccountView> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(Error::nexus("checking the API key", "no key was entered"));
+        }
+        let account = account::fetch_with_key(&self.client, key).await?;
+        let session = Session { auth: Auth::ApiKey { key: key.to_owned() }, account };
+        tokens::save(&session)?;
+        *lock(&self.session) = Some(session);
+        log::info!("Nexus Mods: signed in with a personal API key");
+        Ok(self.view())
     }
 
     /// Signs in: opens Nexus's sign-in page in the browser (through `open`) and waits for it to send the user back.
@@ -133,7 +160,7 @@ impl Nexus {
         };
         let tokens = oauth::exchange(&self.client, client_id, &code, &redirect, &pkce.verifier).await?;
         let account = account::fetch(&self.client, &tokens.access).await?;
-        let session = Session { tokens, account };
+        let session = Session { auth: Auth::OAuth(tokens), account };
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
         Ok(())
@@ -147,15 +174,16 @@ impl Nexus {
         }
     }
 
-    /// Signs out: the tokens are revoked at Nexus (best effort) and removed from the credential store.
+    /// Signs out: the tokens are revoked at Nexus (best effort; a personal key can't be) and removed from the
+    /// credential store.
     ///
     /// # Errors
     ///
     /// When the credential store refuses to remove them.
     pub async fn sign_out(&self) -> Result<AccountView> {
         let session = lock(&self.session).take();
-        if let (Some(session), Some(client_id)) = (session, config::client_id()) {
-            if let Err(e) = oauth::revoke(&self.client, client_id, &session.tokens.refresh).await {
+        if let (Some(Session { auth: Auth::OAuth(tokens), .. }), Some(client_id)) = (session, config::client_id()) {
+            if let Err(e) = oauth::revoke(&self.client, client_id, &tokens.refresh).await {
                 log::warn!("Nexus Mods: signed out here, but Nexus didn't confirm the revoke: {e}");
             }
         }
@@ -164,26 +192,29 @@ impl Nexus {
         Ok(self.view())
     }
 
-    /// A valid access token for an API request: refreshed (and saved) first when it has expired or is about to.
+    /// What an API request is signed with: the personal key, or a valid access token (refreshed and saved first
+    /// when it has expired or is about to).
     ///
     /// # Errors
     ///
     /// When no one is signed in, or the refresh fails (the user then has to sign in again).
-    pub async fn access_token(&self) -> Result<String> {
+    pub async fn credential(&self) -> Result<Credential> {
         let current = lock(&self.session).clone().ok_or_else(|| Error::nexus("a request", "not signed in"))?;
-        if !current.tokens.expiring() {
-            return Ok(current.tokens.access);
-        }
+        let tokens = match current.auth {
+            Auth::ApiKey { key } => return Ok(Credential::ApiKey(key)),
+            Auth::OAuth(tokens) if !tokens.expiring() => return Ok(Credential::Bearer(tokens.access)),
+            Auth::OAuth(tokens) => tokens,
+        };
         let client_id = config::client_id().ok_or_else(|| Error::nexus("a request", config::NOT_REGISTERED))?;
-        let tokens = oauth::refresh(&self.client, client_id, &current.tokens.refresh).await?;
+        let tokens = oauth::refresh(&self.client, client_id, &tokens.refresh).await?;
         let access = tokens.access.clone();
-        let session = Session { tokens, account: current.account };
+        let session = Session { auth: Auth::OAuth(tokens), account: current.account };
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
-        Ok(access)
+        Ok(Credential::Bearer(access))
     }
 
-    /// The HTTP client (for API requests made with [`Nexus::access_token`]).
+    /// The HTTP client (for API requests made with [`Nexus::credential`]).
     pub fn client(&self) -> &Client {
         &self.client
     }

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::client::Client;
+use super::client::{Client, Credential};
 use super::config;
 use crate::error::Result;
 
@@ -35,8 +35,31 @@ struct UserInfo {
 ///
 /// When Nexus can't be reached or refuses the token.
 pub async fn fetch(client: &Client, access_token: &str) -> Result<Account> {
-    let info: UserInfo = client.get_json("reading the account", config::USERINFO, Some(access_token)).await?;
+    let credential = Credential::Bearer(access_token.to_owned());
+    let info: UserInfo = client.get_json("reading the account", config::USERINFO, Some(&credential)).await?;
     Ok(account_from(info, now()))
+}
+
+/// The REST API's answer for a personal API key (`/v1/users/validate.json`; the rest, the e-mail address included,
+/// is ignored). `profile_url` is the profile picture.
+#[derive(Deserialize)]
+struct Validated {
+    name: String,
+    profile_url: Option<String>,
+    #[serde(default)]
+    is_premium: bool,
+}
+
+/// Checks a personal API key and reads whose it is.
+///
+/// # Errors
+///
+/// When Nexus can't be reached or refuses the key.
+pub async fn fetch_with_key(client: &Client, key: &str) -> Result<Account> {
+    let url = format!("{}/v1/users/validate.json", config::API);
+    let credential = Credential::ApiKey(key.to_owned());
+    let info: Validated = client.get_json("checking the API key", &url, Some(&credential)).await?;
+    Ok(Account { name: info.name, avatar: info.profile_url.filter(|a| !a.is_empty()), premium: info.is_premium })
 }
 
 /// The account from userinfo. Premium: a role naming it, or a Premium expiry still ahead. (The role names are to be

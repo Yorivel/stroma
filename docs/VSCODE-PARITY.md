@@ -137,6 +137,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Right-click menus are anchored to a 2px box at the pointer: below and right of it, flipping left / above when they
   don't fit (layout2d); menu-bar drop-downs open below their title. Cursor: the hand on items,
   the arrow on disabled ones (menu.ts:1187-1196) and on the menu bar's titles (menubar.css:29), checked live.
+- Submenus (`menu.ts` SubmenuMenuActionViewItem), checked live against View > Appearance
+  (`tools/parity/checks/accounts_bg.py`, 2026-12-12): `chevron-right` (`menu-submenu`) at the row's right end, 16px,
+  `padding 0 1.8em`, the glyph `margin-right -20px`, .7 (.4 disabled); hovering opens one after 250ms, a click, Right or
+  Enter at once (from the keyboard with its first item highlighted); Left / Escape close it back to its item, and the
+  focus staying out of it closes it after 750ms. It opens at the menu's inner edge (4px right of the item), its top
+  4px above the item's; left of it / bottom-aligned when it doesn't fit (`calculateSubmenuMenuLayout`). The item whose
+  submenu is open stays highlighted.
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -156,6 +163,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   checked (checked live).
 - Badge: top 18, right 3, `min-width 8; height 16; line-height 16; padding 0 4px; radius 20`, 10px/400, `#007ACC` /
   `#FFFFFF`.
+- Accounts (#32, `globalCompositeBar.ts` AccountsActivityActionViewItem) above Manage: `codicon-account`, or the
+  account's picture (`img.accounts-avatar`, 1em round, no referrer; the icon back when it fails to load). Its menu
+  opens as Manage's: "Loading..." (disabled) until known; signed in, a "<name> (Nexus Mods)" submenu with Sign Out,
+  confirmed first ("Sign out of '<name>'?", &Sign Out: `signOutOfAccountAction.ts`); signed out, "Sign in with Nexus
+  Mods". Without a client id the sign-in is GitHub's personal-access-token flow (`flows.ts` PatFlow): a modal
+  ("Continue to ...", detail, the continue button), the token page in the browser, an input box with a prompt that
+  stays open meanwhile (`ignoreFocusOut`). Ours masks the key (`password`), at the user's wish.
 
 ## Side bar and sections
 
@@ -378,6 +392,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   top and the centre at once it is docked: the command center is `visibility: hidden` while it is open there
   (`commandCenterControl.ts`, `titlebarpart.css:146`). (VS Code also
   remembers the place across restarts; Stroma keeps it while running.) No open / close animation shows in VS Code.
+- Input boxes (`quickInput.ts` InputBox): a line under the field always: the validation message (error colours), else
+  "<prompt> (Press 'Enter' to confirm or 'Escape' to cancel)", else "Press 'Enter' to confirm your input or 'Escape'
+  to cancel" (`padding 5px`, `margin-top -1px`). `password` shows dots; `ignoreFocusOut` keeps it open on a click
+  outside, the workbench under it clickable, and Escape still closes it with the focus elsewhere (`closeQuickOpen`).
+  Checked live against the same input box from the sandbox extension (`accounts_bg.py`): text, box and styles equal.
 - Matching: `matchesFuzzy` (contiguous with `*` wildcards, else prefix, camel case, contiguous substring), sorted by
   match (`base/common/filters.ts`, `comparers.ts`). Keys: Up/Down wrap, PageUp/PageDown, Ctrl+Home/End, Enter, Escape;
   closes on blur.

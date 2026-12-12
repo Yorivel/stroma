@@ -12,7 +12,13 @@
    * Space run, Escape cancels (`oncancel`: the menu bar keeps the focus on its title; `passEscape`: it goes on to the
    * modal), Left / Right go to the menu beside it. A press outside it (except on what `keep` names: the menu bar's
    * titles) or the window losing focus closes it. Opened by keyboard, the first item starts highlighted (`selectFirst`).
+   * Submenus (menu.ts SubmenuMenuActionViewItem): the arrow at the right; hovering opens one after 250 ms, a click,
+   * Right or Enter at once (Right / Enter with its first item highlighted); Left or Escape closes it back to its item,
+   * and the focus staying out of it for 750 ms closes it too. It opens beside its row (the item and its 4 px margins:
+   * at the menu's inner edge), its top 4 px above the item's (the menu's padding), on the left and bottom-aligned when
+   * it doesn't fit (calculateSubmenuMenuLayout; measured live).
    */
+  import Self from './Menu.svelte';
   import { rove } from '$lib/keys';
   import type { MenuEntry } from '$lib/types';
 
@@ -31,6 +37,8 @@
     keep,
     menubar = false,
     passEscape = false,
+    beside,
+    element = $bindable(),
   }: {
     entries: MenuEntry[];
     /** Where its top left corner goes. */
@@ -62,7 +70,55 @@
     /** Escape closes it and goes on to what's under it: in VS Code's modal editor a menu's Escape closes the modal
      *  too (the Settings editor's gear and filter menus, checked live in 1.150). */
     passEscape?: boolean;
+    /** A submenu: the item it opens from (its box, widened by the menu's padding); `x` and `y` aren't used. */
+    beside?: { left: number; right: number; top: number; bottom: number };
+    /** Its element (a parent menu keeps presses in its submenu from closing it). */
+    element?: HTMLElement;
   } = $props();
+
+  /** VS Code's submenu timings: hovering opens one after this long, the focus leaving closes it after that long. */
+  const SUBMENU_SHOW_MS = 250;
+  const SUBMENU_HIDE_MS = 750;
+  /** The menu's padding above its first item (`.monaco-menu`): a submenu's top goes this far above its item's. Also
+   *  the items' side margins: a submenu's row (VS Code's action item) is this much wider than the item on each side. */
+  const PADDING = 4;
+
+  /** The open submenu: its entry, its item and whether its first item starts highlighted. */
+  let sub = $state<{ index: number; entries: MenuEntry[]; item: HTMLElement; keyboard: boolean } | null>(null);
+  let subElement = $state<HTMLElement>();
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => {
+    clearTimeout(showTimer);
+    clearTimeout(hideTimer);
+  });
+
+  function openSubmenu(index: number, entries: MenuEntry[], item: HTMLElement, keyboard: boolean) {
+    clearTimeout(showTimer);
+    clearTimeout(hideTimer);
+    if (sub?.index !== index) sub = { index, entries, item, keyboard };
+  }
+  /** Closes the submenu, the focus going back to its item. */
+  function closeSubmenu() {
+    sub?.item.focus();
+    sub = null;
+  }
+  /** The pointer reached an item: a submenu's opens soon; another item closes an open submenu unless the focus goes
+   *  back into it. */
+  function enter(index: number, entry: Exclude<MenuEntry, 'separator'>, item: HTMLElement) {
+    item.focus();
+    clearTimeout(showTimer);
+    if (entry.submenu && !entry.disabled) {
+      const entries = entry.submenu;
+      showTimer = setTimeout(() => openSubmenu(index, entries, item, false), SUBMENU_SHOW_MS);
+    }
+    if (sub && sub.index !== index) {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        if (sub && !subElement?.contains(document.activeElement) && document.activeElement !== sub.item) sub = null;
+      }, SUBMENU_HIDE_MS);
+    }
+  }
 
   let menu = $state<HTMLDivElement>();
   let left = $state(0);
@@ -74,14 +130,22 @@
   // Kept inside the window, then the focus goes in: onto the menu (nothing highlighted) or its first item. (Effects
   // run once the DOM is updated, so the menu has its size for these entries.)
   $effect(() => {
+    element = menu;
+  });
+  $effect(() => {
     void entries;
     if (!menu) return;
     // (its layout size: the open animation's scale doesn't count)
     const [w, h] = [menu.offsetWidth, menu.offsetHeight];
     const pad = atPointer ? 2 : 0; // (the pointer's anchor box)
-    if (alignRight) left = x - w;
+    if (beside) {
+      left = beside.right + w <= window.innerWidth ? beside.right : beside.left - w;
+      top = beside.top + h <= window.innerHeight ? beside.top : beside.bottom - h;
+    } else if (alignRight) left = x - w;
     else left = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
-    if (alignBottom) top = y - h;
+    if (beside) {
+      // (placed above)
+    } else if (alignBottom) top = y - h;
     else if (above !== undefined && y + h > window.innerHeight) top = above - h;
     else top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
     left = Math.max(0, left);
@@ -93,7 +157,8 @@
   /** A press outside closes it (except on `keep`). */
   function pressOutside(e: PointerEvent) {
     const target = e.target;
-    if (target instanceof Node && !menu?.contains(target) && !keep?.contains(target)) onclose();
+    if (target instanceof Node && !menu?.contains(target) && !subElement?.contains(target) && !keep?.contains(target))
+      onclose();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -102,7 +167,13 @@
       return;
     }
     const focused = document.activeElement;
-    if ((e.key === 'Enter' || e.key === ' ') && focused instanceof HTMLButtonElement && menu?.contains(focused)) {
+    if (e.key === 'ArrowRight' && focused instanceof HTMLButtonElement && focused.dataset.submenu !== undefined) {
+      focused.click();
+    } else if (
+      (e.key === 'Enter' || e.key === ' ') &&
+      focused instanceof HTMLButtonElement &&
+      menu?.contains(focused)
+    ) {
       focused.click();
     } else if (e.key === 'Escape') {
       (oncancel ?? onclose)();
@@ -113,8 +184,9 @@
     e.stopPropagation();
   }
 
-  function run(entry: Exclude<MenuEntry, 'separator'>) {
+  function run(entry: Exclude<MenuEntry, 'separator'>, index: number, item: HTMLElement, keyboard: boolean) {
     if (entry.disabled) return;
+    if (entry.submenu) return openSubmenu(index, entry.submenu, item, keyboard);
     onclose();
     entry.run();
   }
@@ -136,7 +208,7 @@
   onpointerleave={() => menu?.contains(document.activeElement) && menu?.focus()}
 >
   <div class="monaco-menu">
-    {#each entries as entry}
+    {#each entries as entry, i}
       {#if entry === 'separator'}
         <div class="separator" role="separator"></div>
       {:else}
@@ -145,20 +217,50 @@
           class:checked={entry.checked}
           role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={entry.checked}
+          aria-haspopup={entry.submenu ? 'true' : undefined}
+          aria-expanded={entry.submenu ? sub?.index === i : undefined}
+          data-submenu={entry.submenu ? '' : undefined}
           disabled={entry.disabled}
-          onpointerenter={(e) => e.currentTarget.focus()}
+          onpointerenter={(e) => enter(i, entry, e.currentTarget)}
+          onpointerleave={() => clearTimeout(showTimer)}
           onpointerdown={(e) => e.preventDefault()}
-          onpointerup={(e) => e.button === 0 && run(entry)}
-          onclick={(e) => e.detail === 0 && run(entry)}
+          onpointerup={(e) => e.button === 0 && run(entry, i, e.currentTarget, false)}
+          onclick={(e) => e.detail === 0 && run(entry, i, e.currentTarget, true)}
         >
           <span class="menu-item-check codicon codicon-check"></span>
           <span class="action-label">{entry.label}</span>
           {#if entry.keybinding}<span class="keybinding">{entry.keybinding}</span>{/if}
+          {#if entry.submenu}<span class="submenu-indicator codicon codicon-chevron-right" aria-hidden="true"
+            ></span>{/if}
         </button>
       {/if}
     {/each}
   </div>
 </div>
+
+{#if sub}
+  {@const box = sub.item.getBoundingClientRect()}
+  <Self
+    entries={sub.entries}
+    x={0}
+    y={0}
+    beside={{
+      left: box.left - PADDING,
+      right: box.right + PADDING,
+      top: box.top - PADDING,
+      bottom: box.bottom + PADDING,
+    }}
+    selectFirst={sub.keyboard}
+    keep={menu}
+    bind:element={subElement}
+    onclose={() => {
+      sub = null;
+      onclose();
+    }}
+    oncancel={closeSubmenu}
+    onside={(direction) => direction === -1 && closeSubmenu()}
+  />
+{/if}
 
 <style>
   /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in. */
@@ -210,13 +312,16 @@
     text-align: left;
     white-space: nowrap;
   }
-  .action-menu-item:focus {
+  /* (an item whose submenu is open stays highlighted while the focus is in the submenu: checked live) */
+  .action-menu-item:focus,
+  .action-menu-item[aria-expanded='true'] {
     background: var(--list-hover);
     outline: none;
   }
   /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
      solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
-  :global(:root[data-theme$='-hc']) .action-menu-item:focus {
+  :global(:root[data-theme$='-hc']) .action-menu-item:focus,
+  :global(:root[data-theme$='-hc']) .action-menu-item[aria-expanded='true'] {
     outline: 1px dashed var(--contrast-active-border);
     outline-offset: -1px;
   }
@@ -251,6 +356,24 @@
     text-align: right;
     font-size: 12px;
     opacity: 0.7;
+  }
+  /* A submenu's arrow (menu.ts getMenuWidgetCSS: 16 px, `padding 0 1.8em`, the glyph pulled 20 px right, at 70 %;
+     40 % when disabled; measured live against the menu bar's Open Recent). */
+  .submenu-indicator {
+    flex: 2 1 auto;
+    height: 100%;
+    padding: 0 1.8em;
+    display: flex;
+    align-items: center;
+    font-size: 16px;
+    opacity: 0.7;
+  }
+  .submenu-indicator::before {
+    margin-left: auto;
+    margin-right: -20px;
+  }
+  .action-menu-item:disabled .submenu-indicator {
+    opacity: 0.4;
   }
   .action-menu-item:disabled .keybinding {
     opacity: 0.4;

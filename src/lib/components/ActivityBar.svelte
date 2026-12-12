@@ -6,6 +6,8 @@
    * view hides or shows the side bar; a second click within 300 ms is ignored (paneCompositeBar.ts). Up / Down /
    * Home / End move between items, Enter / Space open; the item last focused is the bar's one Tab stop (actionbar.ts).
    * The gear at the bottom is VS Code's Manage: its menu opens beside it, its bottom on the gear's (measured live).
+   * Above it, Accounts (globalCompositeBar.ts AccountsActivityActionViewItem): the person icon, or the account's picture
+   * once signed in (`img.accounts-avatar`: 1 em, round, the icon back when it can't load); its menu opens the same way.
    */
   import Menu from './Menu.svelte';
   import { hover } from '$lib/hover';
@@ -19,6 +21,8 @@
     sidebarVisible = $bindable(true),
     manage,
     badge = null,
+    accounts,
+    avatar = null,
   }: {
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
@@ -26,17 +30,31 @@
     manage: MenuEntry[];
     /** The Manage gear's badge (an update: VS Code's "1", or its progress icon while checking or downloading). */
     badge?: ActivityBadge | null;
+    /** The Accounts menu's entries (the signed-in account's submenu, or the sign-in). */
+    accounts: MenuEntry[];
+    /** The signed-in account's picture, if any. */
+    avatar?: string | null;
   } = $props();
+  /** The picture failed to load: the icon shows instead. */
+  let avatarFailed = $state(false);
+  $effect(() => {
+    void avatar;
+    avatarFailed = false;
+  });
 
   /** The gear's name with its badge's description, as VS Code's activity titles (compositeBarActions.ts). */
   const manageTitle = $derived(badge ? `Manage - ${badge.description}` : 'Manage');
 
   let gear = $state<HTMLButtonElement>();
-  let manageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
-  function openManage(e: MouseEvent) {
-    if (manageMenu) return void (manageMenu = null);
-    const r = gear?.getBoundingClientRect();
-    if (r) manageMenu = { x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+  let person = $state<HTMLButtonElement>();
+  /** The open menu of the bottom group: which, and where (beside its item, its bottom on the item's). */
+  let globalMenu = $state<{ of: 'accounts' | 'manage'; x: number; y: number; keyboard: boolean } | null>(null);
+  function openMenu(of: 'accounts' | 'manage', e: MouseEvent) {
+    const wasOpen = globalMenu?.of;
+    globalMenu = null;
+    if (wasOpen === of) return;
+    const r = (of === 'manage' ? gear : person)?.getBoundingClientRect();
+    if (r) globalMenu = { of, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
   }
 
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
@@ -72,9 +90,17 @@
    *  there back to the last view (activitybarPart.ts:575-597, actionbar.ts:149-153; checked live). */
   function keydown(e: KeyboardEvent) {
     const views = [...(bar?.querySelectorAll<HTMLElement>('.items:not(.global) button') ?? [])];
-    const bottom = bar?.querySelector<HTMLElement>('.items.global button');
+    const globals = [...(bar?.querySelectorAll<HTMLElement>('.items.global button') ?? [])];
+    const bottom = globals[0];
     if (e.target instanceof Element && e.target.closest('.global')) {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      const at = globals.indexOf(e.target as HTMLElement);
+      if (e.key === 'ArrowDown' && at < globals.length - 1) {
+        e.preventDefault();
+        globals[at + 1]?.focus();
+      } else if (e.key === 'ArrowUp' && at > 0) {
+        e.preventDefault();
+        globals[at - 1]?.focus();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
         e.preventDefault();
         views.at(-1)?.focus();
       }
@@ -107,12 +133,35 @@
   </div>
   <div class="items global" role="toolbar" aria-label="Manage">
     <button
+      bind:this={person}
+      aria-label="Accounts"
+      aria-haspopup="menu"
+      aria-expanded={globalMenu?.of === 'accounts'}
+      use:hover={{ text: 'Accounts', placement: 'right' }}
+      onclick={(e) => openMenu('accounts', e)}
+    >
+      <span class="indicator"></span>
+      {#if avatar && !avatarFailed}
+        <img
+          class="accounts-avatar"
+          src={avatar}
+          alt=""
+          aria-hidden="true"
+          draggable="false"
+          referrerpolicy="no-referrer"
+          onerror={() => (avatarFailed = true)}
+        />
+      {:else}
+        <span class="codicon codicon-account"></span>
+      {/if}
+    </button>
+    <button
       bind:this={gear}
       aria-label={manageTitle}
       aria-haspopup="menu"
-      aria-expanded={!!manageMenu}
+      aria-expanded={globalMenu?.of === 'manage'}
       use:hover={{ text: manageTitle, placement: 'right' }}
-      onclick={openManage}
+      onclick={(e) => openMenu('manage', e)}
     >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>
@@ -125,22 +174,30 @@
   </div>
 </nav>
 
-{#if manageMenu}
+{#if globalMenu}
+  {@const item = globalMenu.of === 'manage' ? gear : person}
   <Menu
-    entries={manage}
-    x={manageMenu.x}
-    y={manageMenu.y}
+    entries={globalMenu.of === 'manage' ? manage : accounts}
+    x={globalMenu.x}
+    y={globalMenu.y}
     alignBottom
-    selectFirst={manageMenu.keyboard}
-    keep={gear}
+    selectFirst={globalMenu.keyboard}
+    keep={item}
     onclose={() => {
-      manageMenu = null;
-      gear?.focus();
+      globalMenu = null;
+      item?.focus();
     }}
   />
 {/if}
 
 <style>
+  /* The account's picture in place of the icon (globalCompositeBar.css): the icon's size (24 px), round. */
+  .accounts-avatar {
+    width: 24px;
+    height: 24px;
+    object-fit: cover;
+    border-radius: 50%;
+  }
   /* The gear's badge (activityaction.css:134-174, Modern UI's activityBar.css:248-257 and fontRamp.css's Label 3):
      a pill at 18 px from the top and 3 px from the right, 16 px high, 10 px semi-bold, in activityBarBadge's colours;
      the progress badge is a 16 px circle with VS Code's 13 px progress glyph (progressService.css). */

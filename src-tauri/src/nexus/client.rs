@@ -16,6 +16,14 @@ const APP_NAME: &str = "Stroma";
 /// How long a request may take before it is given up.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What a request is signed with.
+pub enum Credential {
+    /// An OAuth access token (`Authorization: Bearer`).
+    Bearer(String),
+    /// A personal API key (Nexus's `apikey` header): the fallback until Nexus registers Stroma.
+    ApiKey(String),
+}
+
 /// The rate limits as the last API answer gave them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Limits {
@@ -58,7 +66,7 @@ impl Client {
         *lock(&self.limits)
     }
 
-    /// GET, answered with JSON (with a bearer token when given).
+    /// GET, answered with JSON (signed when a credential is given).
     ///
     /// # Errors
     ///
@@ -67,11 +75,13 @@ impl Client {
         &self,
         action: &'static str,
         url: &str,
-        token: Option<&str>,
+        credential: Option<&Credential>,
     ) -> Result<T> {
         let mut request = self.http.get(url);
-        if let Some(token) = token {
-            request = request.bearer_auth(token);
+        match credential {
+            Some(Credential::Bearer(token)) => request = request.bearer_auth(token),
+            Some(Credential::ApiKey(key)) => request = request.header("apikey", key),
+            None => {}
         }
         self.send(action, request).await?.json().await.map_err(|e| Error::nexus(action, e.to_string()))
     }
@@ -150,6 +160,9 @@ impl Client {
             }
             log::warn!("Nexus Mods: rate limit reached");
             return Err(Error::nexus(action, "Nexus Mods' request limit is reached; try again later"));
+        }
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(Error::nexus(action, "Nexus Mods didn't accept the sign-in or the API key"));
         }
         if !status.is_success() {
             return Err(Error::nexus(action, format!("Nexus Mods answered {status}")));

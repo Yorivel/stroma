@@ -60,9 +60,13 @@ check they still hold with what we know now; change them here when they don't.
 - **Own code only:** nothing from other mod managers. Crimson Desert's table layouts (DMM format 3) are re-derived
   from the game ourselves, not taken from CDUMM. Our MO2 for Crimson Desert work (loader, merge rules, patches) is
   ours and is the starting point.
-- **Nexus Mods: sign-in only, never an API key.** Stroma connects to Nexus Mods only through Nexus's own sign-in in the
-  browser (OAuth, with the client id Nexus issues when it registers the app), as Nexus asks of public apps. It never
-  asks for, accepts or stores a personal API key, and the settings tell users not to put one anywhere in Stroma.
+- **Nexus Mods: Nexus's sign-in; a personal API key only until then.** Stroma connects to Nexus Mods through Nexus's
+  own sign-in in the browser (OAuth, with the client id Nexus issues when it registers the app), as Nexus asks of
+  public apps. Until Nexus registers Stroma, "Sign in with Nexus Mods" takes a personal API key instead (user's
+  decision, 2026-12-12), as VS Code's GitHub sign-in falls back to a personal access token: a modal, Nexus's API Access
+  page in the browser, an input box. The key is checked with Nexus, kept in Windows' credential store with the tokens,
+  never shown or logged. Nexus's API Acceptable Use Policy tolerates personal keys only for apps in testing or for
+  personal use, so the key path is removed before Stroma is public-facing; with a client id, sign-in uses OAuth.
   Nexus registers apps after reviewing their code with the base framework in place (support ticket, 2026-11-18), so
   the framework is built ahead (`src-tauri/src/nexus/`); a build without the client id Nexus issues can't sign in and
   says so (#32). Stroma becomes the handler for nxm links only when the user turns it on, so it never takes them from

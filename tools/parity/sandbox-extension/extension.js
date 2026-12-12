@@ -39,4 +39,17 @@ exports.activate = (context) => {
       vscode.window.showErrorMessage('Parity error message.');
     }),
   );
+
+  // The input box Stroma's personal-API-key sign-in shows (masked, with a prompt, staying open on focus out), as
+  // GitHub's personal-access-token sign-in asks for its token (github-authentication flows.ts PatFlow).
+  context.subscriptions.push(
+    vscode.commands.registerCommand('stromaParity.inputBox', () =>
+      vscode.window.showInputBox({
+        placeHolder: 'Paste your Personal API Key',
+        prompt: 'Nexus Mods Personal API Key',
+        password: true,
+        ignoreFocusOut: true,
+      }),
+    ),
+  );
 };

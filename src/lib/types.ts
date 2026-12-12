@@ -245,6 +245,13 @@ export interface QuickRequest {
   items?: PickItem[];
   /** The text the box starts with (selected). */
   value?: string;
+  /** For a typed value: what to type, shown under the field (VS Code's prompt). */
+  prompt?: string;
+  /** For a typed value: shown as dots (VS Code's `password`: tokens, keys). */
+  password?: boolean;
+  /** Stays open when the focus goes elsewhere (VS Code's `ignoreFocusOut`: a value copied from the browser); the
+   *  workbench under it takes clicks meanwhile. */
+  ignoreFocusOut?: boolean;
   /** For a typed value: a message when it can't be used, else null. */
   validate?: (value: string) => string | null;
   /** The item that is active when the list opens (its id); default the first. */
@@ -269,6 +276,8 @@ export type MenuEntry =
       /** A tick in the check column (VS Code's toggles); undefined for items that aren't toggles. */
       checked?: boolean;
       run: () => void;
+      /** Its own menu, opening beside it (VS Code's SubmenuAction: the arrow on the right; `run` isn't called). */
+      submenu?: MenuEntry[];
     }
   | 'separator';
 
@@ -316,4 +325,15 @@ export interface SettingsView {
   set: (keyof SettingValues)[];
   defaults: SettingValues;
   list: SettingInfo[];
+}
+
+/** The Nexus Mods account as the core's `nexus_account` gives it (nexus/mod.rs `AccountView`). */
+export interface AccountView {
+  /** Whether this build can use Nexus's sign-in (it has Stroma's client id). */
+  available: boolean;
+  account: { name: string; avatar: string | null; premium: boolean } | null;
+  /** A sign-in is waiting for the browser. */
+  signingIn: boolean;
+  /** Signed in with a personal API key (the fallback until Nexus registers Stroma). */
+  apiKey: boolean;
 }

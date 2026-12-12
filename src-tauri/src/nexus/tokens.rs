@@ -1,6 +1,7 @@
-//! The sign-in kept between runs: the tokens and the account details, as one entry in Windows' credential store
-//! (Credential Manager, "Stroma: Nexus Mods"). They never go into Stroma's files, so a workspace copied or shared
-//! carries no sign-in, and they are never logged or sent anywhere but Nexus.
+//! The sign-in kept between runs: the tokens (or the personal API key standing in for them until Nexus registers
+//! Stroma) and the account details, as one entry in Windows' credential store (Credential Manager, "Stroma: Nexus
+//! Mods"), which Windows encrypts for this Windows account. They never go into Stroma's files, so a workspace copied
+//! or shared carries no sign-in, they are never logged or shown again, and they are sent nowhere but Nexus.
 
 use serde::{Deserialize, Serialize};
 
@@ -44,11 +45,34 @@ impl Tokens {
     }
 }
 
-/// The sign-in: tokens and who they belong to.
+/// How requests show Nexus who is asking.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Auth {
+    /// Nexus's sign-in (OAuth): the tokens.
+    #[serde(rename = "oauth")]
+    OAuth(Tokens),
+    /// A personal API key the user entered: the fallback until Nexus registers Stroma (docs/ROADMAP.md).
+    ApiKey {
+        /// The key.
+        key: String,
+    },
+}
+
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OAuth(tokens) => f.debug_tuple("OAuth").field(tokens).finish(),
+            Self::ApiKey { .. } => f.write_str("ApiKey"), // (never the key)
+        }
+    }
+}
+
+/// The sign-in: how requests are made, and who for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
-    /// The tokens.
-    pub tokens: Tokens,
+    /// The tokens or the key.
+    pub auth: Auth,
     /// The account, as read at sign-in.
     pub account: Account,
 }
@@ -117,5 +141,17 @@ mod tests {
     fn debug_never_shows_the_tokens() {
         let shown = format!("{:?}", Tokens::new("SECRET-A".into(), "SECRET-R".into(), Some(10)));
         assert!(!shown.contains("SECRET"));
+        let key = Auth::ApiKey { key: "SECRET-K".into() };
+        assert!(!format!("{key:?}").contains("SECRET"));
+    }
+
+    #[test]
+    fn auth_round_trip() {
+        let key = Auth::ApiKey { key: "k".into() };
+        let text = serde_json::to_string(&key).expect("written");
+        assert_eq!(text, r#"{"kind":"api-key","key":"k"}"#);
+        assert!(matches!(serde_json::from_str(&text).expect("read"), Auth::ApiKey { key } if key == "k"));
+        let oauth = serde_json::to_string(&Auth::OAuth(Tokens::new("a".into(), "r".into(), None))).expect("written");
+        assert!(matches!(serde_json::from_str(&oauth).expect("read"), Auth::OAuth(t) if t.refresh == "r"));
     }
 }

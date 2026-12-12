@@ -956,6 +956,12 @@ pub async fn nexus_sign_in(app: tauri::AppHandle, nexus: NexusState<'_>) -> Answ
     answer(nexus.sign_in(open).await)
 }
 
+/// "Use a Nexus Mods API Key...": checks the key with Nexus and keeps it (the fallback until Nexus registers Stroma).
+#[tauri::command]
+pub async fn nexus_use_api_key(key: String, nexus: NexusState<'_>) -> Answer<AccountView> {
+    answer(nexus.use_api_key(&key).await)
+}
+
 /// Cancel on a waiting sign-in.
 #[tauri::command]
 pub fn nexus_cancel_sign_in(nexus: NexusState) {

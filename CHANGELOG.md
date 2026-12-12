@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Accounts item above the Manage gear (#32), as VS Code's: "Sign in with Nexus Mods", then the account's picture
+  and an "<name> (Nexus Mods)" submenu with Sign Out (asked first). Until Nexus registers Stroma, signing in takes a
+  personal API key, as VS Code's GitHub sign-in falls back to a personal access token: Nexus's API Access page opens
+  and an input box takes the key, which Nexus checks and Windows' credential store keeps. Menus get VS Code's
+  submenus, and input boxes its prompt line ("Press 'Enter' to confirm your input or 'Escape' to cancel").
+
 ## [0.1.16] - 2026-12-12
 
 ### Added

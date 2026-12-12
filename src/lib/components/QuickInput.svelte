@@ -87,6 +87,14 @@
   });
   const active = $derived(Math.min(wanted, Math.max(0, matches.length - 1)));
   const problem = $derived(request && !request.items && request.validate ? request.validate(value) : null);
+  /** Under a typed value's field: the problem, else the prompt with how to confirm, else just how to confirm
+   *  (quickInput.ts InputBox.prompt, QuickInput.noPromptMessage). */
+  const message = $derived(
+    problem ??
+      (request?.prompt
+        ? `${request.prompt} (Press 'Enter' to confirm or 'Escape' to cancel)`
+        : "Press 'Enter' to confirm your input or 'Escape' to cancel"),
+  );
   const rowId = (i: number) => `quick-input-row-${i}`;
 
   /** Closes it; `cancelled` (Escape, a click outside) tells the request, a pick or a value doesn't. */
@@ -181,12 +189,18 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
+<!-- Escape closes it with the focus elsewhere too (VS Code's closeQuickOpen while inQuickOpen): only an input box that
+     ignores focus out is open without the focus. -->
+<svelte:window
+  bind:innerWidth={windowWidth}
+  bind:innerHeight={windowHeight}
+  onkeydown={(e) => request && e.key === 'Escape' && !widget?.contains(document.activeElement) && close()}
+/>
 
 {#if request}
   {@const { title, placeholder, items } = request}
-  <!-- A click outside closes it, as in VS Code (it closes when it loses focus). -->
-  <div class="backdrop" role="presentation" onpointerdown={() => close()}></div>
+  <!-- A click outside closes it, as in VS Code (it closes when it loses focus), unless it ignores focus out. -->
+  {#if !request.ignoreFocusOut}<div class="backdrop" role="presentation" onpointerdown={() => close()}></div>{/if}
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
   <div
     class="quick-input-widget glass"
@@ -208,6 +222,7 @@
         <input
           bind:this={input}
           bind:value
+          type={request.password ? 'password' : 'text'}
           {placeholder}
           aria-label={placeholder}
           spellcheck="false"
@@ -218,7 +233,7 @@
           aria-activedescendant={items && matches.length ? rowId(active) : undefined}
         />
       </div>
-      {#if problem}<div class="quick-input-message">{problem}</div>{/if}
+      {#if !items}<div class="quick-input-message" class:invalid={problem}>{message}</div>{/if}
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
     <div class="quick-input-progress"></div>
@@ -310,8 +325,12 @@
     line-height: 17px;
   }
   .quick-input-message {
-    margin: -1px 0 -2px;
+    margin-top: -1px;
     padding: 5px;
+    overflow-wrap: break-word;
+  }
+  .quick-input-message.invalid {
+    margin-bottom: -2px;
     border: 1px solid var(--validation-error-border);
     border-top: 0;
     background: var(--validation-error-bg);
