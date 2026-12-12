@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-12
+
 ### Added
 
 - The notification centre behind the status bar's bell, as VS Code's: every notification stays there until it is
