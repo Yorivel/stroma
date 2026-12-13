@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- View tabs that don't fit fold into an "Additional Views" (...) item whose menu opens them, as in VS Code.
 - A maximized Secondary Side Bar stays maximized after a restart, as in VS Code; Restore brings back what showed
   before.
 
@@ -14,6 +15,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 - A dragged view's tab follows the pointer as a picture of the tab itself, from its top-left corner, as in VS
   Code.
+
+### Fixed
+
+- When a view is dragged out of a part, the view left there shows as open.
 
 ## [0.1.28] - 2026-12-13
 

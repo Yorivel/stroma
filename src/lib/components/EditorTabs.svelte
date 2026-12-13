@@ -16,12 +16,14 @@
    * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
   import Logo from './Logo.svelte';
+  import Menu from './Menu.svelte';
+  import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { navigate, toolbar } from '$lib/keys';
   import { scrollbar } from '$lib/scrollbar';
   import { tick, type Snippet } from 'svelte';
   import type { MenuEntry, Tab } from '$lib/types';
-  import { viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
+  import { fitTabs, viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
 
   let {
     tabs = $bindable(),
@@ -50,7 +52,7 @@
   const over = $derived(dropPart && viewDrag.view && viewDrag.over?.part === dropPart ? viewDrag.over : null);
   function dropEdge(id: string, i: number): 'before' | 'after' | null {
     if (!over) return null;
-    if (!over.target) return i === tabs.length - 1 ? 'after' : null;
+    if (!over.target) return i === shown.length - 1 ? 'after' : null;
     return over.target === id ? (over.before ? 'before' : 'after') : null;
   }
 
@@ -104,11 +106,58 @@
 
   function keydown(e: KeyboardEvent, i: number) {
     const opens = e.key === 'Enter' || e.key === ' ';
-    const to = opens ? i : navigate(e.key, i, tabs.length, { orientation: 'both', wrap: false });
+    const to = opens ? i : navigate(e.key, i, shown.length, { orientation: 'both', wrap: false });
     if (to === null) return;
     e.preventDefault();
-    open(tabs[to].id, !opens);
+    open(shown[to].id, !opens);
     if (!opens) scroller?.querySelectorAll<HTMLElement>('.tab')[to]?.focus();
+  }
+
+  /* A pane's tabs that don't fit fold into "Additional Views" (compositeBar.ts updateCompositeSwitcher): the room is
+     the title less 16 px, the secondary side bar's 1 px border and the toolbars - each item and 4 px, then 8 - and at
+     least 50 (paneCompositePart.ts layoutCompositeBar, getToolbarWidth); the "..." item takes 44 in the panel, 40 in
+     the secondary side bar. A tab's width is kept from when it last showed, as VS Code's compositeSizeInBar. */
+  const sizes = new Map<string, number>();
+  let folded = $state<string[]>([]);
+  const shown = $derived(folded.length ? tabs.filter((t) => !folded.includes(t.id)) : tabs);
+  let actionsBox = $state<HTMLElement>();
+  /** The toolbars' items, through `display: contents` wrappers; one that shrinks counts at its full width. */
+  function toolbarWidth(box: Element): number {
+    return [...box.children].reduce((w, el) => {
+      if (!(el instanceof HTMLElement)) return w;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'contents') return w + toolbarWidth(el) - 8;
+      const width = el.classList.contains('shrinks') ? parseFloat(cs.flexBasis) || el.offsetWidth : el.offsetWidth;
+      return width ? w + width + 4 : w;
+    }, 8);
+  }
+  function fit() {
+    if (!dropPart || !strip || !scroller) return;
+    for (const el of scroller.querySelectorAll<HTMLElement>('.tab[data-id]')) sizes.set(el.dataset.id!, el.offsetWidth);
+    const border = dropPart === 'secondary' ? 1 : 0;
+    const limit = Math.max(50, strip.clientWidth - 16 - border - (actionsBox ? toolbarWidth(actionsBox) : 0));
+    const ids = tabs.map((t) => t.id);
+    const show = fitTabs(ids, active, (id) => sizes.get(id) ?? 0, limit, dropPart === 'secondary' ? 40 : 44);
+    const next = ids.filter((id) => !show.includes(id));
+    if (next.join('\n') !== folded.join('\n')) folded = next;
+  }
+  $effect(() => {
+    if (!dropPart || !strip) return;
+    void [tabs, active];
+    const watch = new ResizeObserver(() => fit());
+    watch.observe(strip);
+    tick().then(fit);
+    return () => watch.disconnect();
+  });
+  /** The "..." item's menu: the folded views, the open one checked (CompositeOverflowActivityActionViewItem). */
+  let moreMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  function openMore(e: MouseEvent) {
+    if (moreMenu) {
+      moreMenu = null;
+      return;
+    }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    moreMenu = { x: r.left, y: r.bottom, keyboard: e.detail === 0 };
   }
 
   // The wheel scrolls the strip sideways (scrollYToX).
@@ -135,7 +184,7 @@
       aria-label={pane ? 'Active View Switcher' : 'Open editors'}
       use:contextmenu={tabMenu}
     >
-      {#each tabs as t, i (t.id)}
+      {#each shown as t, i (t.id)}
         <div
           class="tab"
           class:active={t.id === active}
@@ -168,12 +217,42 @@
           {/if}
         </div>
       {/each}
+      {#if folded.length}
+        <div
+          class="tab pane more"
+          role="tab"
+          tabindex="-1"
+          aria-selected="false"
+          aria-label="Additional Views"
+          aria-haspopup="menu"
+          use:hover={{ text: 'Additional Views' }}
+          onclick={openMore}
+          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMore(e as never))}
+        >
+          <span class="tab-fill"></span>
+          <span class="icon codicon codicon-more"></span>
+        </div>
+      {/if}
     </div>
   </div>
   <!-- (the editor's actions are one toolbar; the panel's strip holds its views' and its own toolbars) -->
-  {#if actions && pane}<div class="editor-actions">{@render actions()}</div>
+  {#if actions && pane}<div class="editor-actions" bind:this={actionsBox}>{@render actions()}</div>
   {:else if actions}<div class="editor-actions" use:toolbar={{ label: 'Editor actions' }}>{@render actions()}</div>{/if}
 </div>
+
+{#if moreMenu}
+  <Menu
+    entries={folded.map((id) => ({
+      label: tabs.find((t) => t.id === id)?.label ?? id,
+      checked: id === active,
+      run: () => open(id),
+    }))}
+    x={moreMenu.x}
+    y={moreMenu.y}
+    selectFirst={moreMenu.keyboard}
+    onclose={() => (moreMenu = null)}
+  />
+{/if}
 
 <style>
   /* The strip: 31 px rows over a 1 px seam (connectedEditorTabs.css:150-189, 316-319). */
@@ -267,6 +346,26 @@
   }
   .tab:last-child {
     margin-right: 8px; /* (room for the right shoulder) */
+  }
+  /* "Additional Views" (paneCompositePart.css .action-item.icon, measured live 1.146): 28 x 32, the 16 px glyph in
+     icon.foreground, on hover the foreground and a 24 x 24 pill (activeItemIndicator in modernTab.hoverBackground). */
+  .tab.more {
+    padding: 0 6px;
+    margin-right: 0;
+    color: var(--fg-icon);
+  }
+  .tab.more:hover {
+    color: var(--fg);
+  }
+  .tab.more > .icon {
+    padding: 0;
+    color: inherit;
+  }
+  .tab.more:not(.active):hover > .tab-fill {
+    inset: 4px 2px auto;
+    height: 24px;
+    border-radius: var(--radius-s);
+    background: var(--pill-hover-bg);
   }
   .tab.active,
   .tab:hover {

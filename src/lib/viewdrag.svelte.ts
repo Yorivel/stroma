@@ -167,3 +167,35 @@ export function placeView(order: string[], view: string, drop: ViewDrop): string
   rest.splice(drop.before ? at : at + 1, 0, view);
   return rest;
 }
+
+/** Which of a part's tabs fit a strip `limit` px wide, in order (compositeBar.ts updateCompositeSwitcher): tabs while
+ * they fit; the open one always, in place of the one before it; and when any are left out, room for the "..." item
+ * (`overflow` px), made by dropping the last (or the one before the open one). Even the open one goes when nothing else
+ * makes room: VS Code then shows the "..." alone. */
+export function fitTabs(
+  order: string[],
+  active: string,
+  size: (id: string) => number,
+  limit: number,
+  overflow: number,
+): string[] {
+  const show: string[] = [];
+  let used = 0;
+  for (const id of order) {
+    if (used + size(id) > limit) break;
+    show.push(id);
+    used += size(id);
+  }
+  if (order.includes(active) && !show.includes(active)) {
+    show.push(active);
+    used += size(active);
+  }
+  const drop = (beforeActive: boolean) => {
+    const [gone] = show.length > 1 && beforeActive ? show.splice(-2, 1) : show.splice(-1);
+    used -= size(gone);
+  };
+  while (used > limit && show.length) drop(true);
+  if (show.length < order.length) used += overflow;
+  while (used > limit && show.length) drop(show.at(-1) === active);
+  return order.filter((id) => show.includes(id));
+}

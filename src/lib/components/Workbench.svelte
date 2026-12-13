@@ -1012,6 +1012,7 @@
     const rest = viewOrder[from].filter((v) => v !== id);
     viewOrder = { ...viewOrder, [from]: rest };
     viewOrder = { ...viewOrder, [drop.part]: placeView(viewOrder[drop.part], id, drop) };
+    if (from !== drop.part && viewActive[from] === id) viewActive[from] = rest.find(viewPresent) ?? '';
     void openView(id);
     if (from !== drop.part && !rest.some(viewPresent)) hidePart(from);
   }

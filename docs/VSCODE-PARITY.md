@@ -232,8 +232,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - An empty part takes the drop on its title and its message (`editorGroup.dropBackground`, rgba(83,89,93,0.5)). A
   part a drop leaves empty hides itself. "View: Reset View Locations" puts every view home. Where views live is kept
   in `State.toml` (`[views]`).
-- Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar, the
-  composite bar's "Additional Views" overflow, editor tab dragging.
+- Tabs that don't fit fold into "Additional Views" (`compositeBar.ts` updateCompositeSwitcher; `fitTabs()`): tabs
+  while they fit, the open one always (in place of the one before it), then room for the "..." item (44 in the
+  panel, 40 in the secondary side bar), down to the "..." alone. The room is the title less 16, the secondary side
+  bar's 1 px border and the toolbars (each item + 4, then 8; at least 50: `layoutCompositeBar`, `getToolbarWidth`);
+  Stroma counts the channel picker at its full 170. The item: 28 x 32, padding 0 6px, a 16 px `codicon-more` in
+  `icon.foreground`, on hover the foreground and a 24 x 24 pill at (2, 4), radius 4, in `modernTab.hoverBackground`;
+  its menu, from its bottom-left corner, lists the folded views, the open one checked. Measured live (1.146: the
+  panel at 548 shows Problems, Terminal, "..."; the secondary side bar at 292 only "...").
+- A view leaving a part opens the next one there.
+- Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar, editor
+  tab dragging.
 - The drag image: the tab itself, its top-left corner on the pointer (`setDragImage(element, 0, 0)`,
   `CompositeDragAndDropObserver.registerDraggable`): Stroma draws a copy with every computed style, pseudo-elements
   too (`snapshot()`), checked pixel for pixel against the tab. Its 60% opacity is a guess: the browser's own drag
