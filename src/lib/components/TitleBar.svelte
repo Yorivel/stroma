@@ -273,7 +273,7 @@
     display: grid;
     place-items: center;
   }
-  .app-icon :global(svg) {
+  .app-icon :global(img) {
     pointer-events: none; /* (a press on the logo drags the window like the rest of the bar) */
   }
   .hidden {

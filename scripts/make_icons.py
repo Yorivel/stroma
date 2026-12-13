@@ -3,7 +3,9 @@
 `tauri icon` makes every size from one file. The logo is drawn on a 16 px grid, and the app icon file
 (assets/logo.svg) keeps a margin around it, which would put the small icons off the grid; so this runs it for both
 files and builds icon.ico from the two: 16, 24 and 32 px from the edge-to-edge file (assets/logo-small.svg), 48 px
-and up from the one with the margin. The 32 px PNG Tauri uses comes from the edge-to-edge file too.
+and up from the one with the margin. The 32 px PNG Tauri uses comes from the edge-to-edge file too, and so do the
+interface's own small logo images (static/logo-16.png, logo-32.png: Logo.svelte shows them at 16 px, made exactly as
+the taskbar's icon is, which looks smoother there than the browser drawing the vector at 16 px).
 
 Run from the repository root: python scripts/make_icons.py   (needs Node for `npx tauri icon`, and Pillow)
 """
@@ -25,6 +27,12 @@ def tauri_icon(svg: Path, out: Path) -> None:
                    stdout=subprocess.DEVNULL)
 
 
+def logo_images(small: Image.Image) -> None:
+    """The interface's 16 px logo, for screens at 100 % and at 200 %."""
+    for s in (16, 32):
+        small.resize((s, s), Image.LANCZOS).save(ROOT / 'static' / f'logo-{s}.png')
+
+
 def main() -> None:
     tauri_icon(ROOT / 'assets' / 'logo.svg', ICONS)
     with tempfile.TemporaryDirectory() as tmp:
@@ -33,6 +41,7 @@ def main() -> None:
         small = Image.open(small_dir / 'icon.png').convert('RGBA')
         large = Image.open(ICONS / 'icon.png').convert('RGBA')
         frames = [small.resize((s, s), Image.LANCZOS) for s in SMALL_SIZES]
+        logo_images(small)
         frames += [large.resize((s, s), Image.LANCZOS) for s in LARGE_SIZES]
         frames[-1].save(ICONS / 'icon.ico', format='ICO', sizes=[f.size for f in frames], append_images=frames[:-1])
         shutil.copy(small_dir / '32x32.png', ICONS / '32x32.png')
