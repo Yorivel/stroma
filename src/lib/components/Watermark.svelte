@@ -82,7 +82,7 @@
     max-height: 100%;
     aspect-ratio: 1 / 1;
   }
-  .letterpress :global(.logo) {
+  .letterpress :global(svg) {
     width: 100%;
     height: 100%;
   }
