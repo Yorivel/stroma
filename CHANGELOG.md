@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-13
+
 ### Added
 
 - The Output view's "Set Log Level..." (the gear, as VS Code's): Trace to Off for this session, and Set As Default for the level Stroma starts with (the new Developer: Log Level setting).
