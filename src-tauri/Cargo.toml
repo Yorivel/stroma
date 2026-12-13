@@ -1,6 +1,6 @@
 [package]
 name = "stroma"
-version = "0.1.32"
+version = "0.1.33"
 description = "Stroma Mod Manager"
 authors = ["Yorivel"]
 edition = "2021"
