@@ -334,6 +334,41 @@ pub fn close_window(hwnd: isize) {
     let _ = hwnd;
 }
 
+/// One Stroma per user data folder, as VS Code is one app with its windows (`launchMainService.ts`): a second start
+/// hands its arguments to the running one and quits. `key` names the user data folder (development builds and tests
+/// with their own folder are separate apps). Answers true when a running Stroma took the arguments (this one then
+/// quits); false when this one is the running one from now on: [`listen_for_instances`] then receives the next ones.
+/// With `args` None (a Stroma taking over from the running one, `handoff.rs`) it only marks this one as running.
+pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
+    #[cfg(windows)]
+    {
+        win32::hand_to_running(key, args)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (key, args);
+        false
+    }
+}
+
+/// Receives the arguments of later starts ([`hand_to_running`]) for this run, handing each set to `on_start` (on a
+/// thread of its own).
+pub fn listen_for_instances(key: &str, on_start: impl Fn(Vec<String>) + Send + Sync + 'static) {
+    #[cfg(windows)]
+    win32::listen_for_instances(key, Box::new(on_start));
+    #[cfg(not(windows))]
+    let _ = (key, on_start);
+}
+
+/// A short, stable name for `text` (FNV-1a, in hex): the user data folder in Windows object names.
+pub fn short_key(text: &str) -> String {
+    let hash = text
+        .to_lowercase()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{hash:016x}")
+}
+
 /// Which file `path` is (its volume and file index, as Windows numbers them), so a file put in its place later
 /// (another install's exe copied over this one's) tells apart from it. None when it can't be read.
 pub fn file_id(path: &Path) -> Option<(u32, u64)> {
@@ -875,5 +910,160 @@ mod win32 {
         // SAFETY: on success Windows points `ptr` at the value inside `data` (2-byte aligned, as version info is),
         // `units` UTF-16 units long; the slice borrows `data`, so it can't outlive it.
         Some(unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), units) })
+    }
+
+    /// The window class that receives later starts' arguments (a message-only window per running Stroma).
+    fn instance_class(key: &str) -> Vec<u16> {
+        format!("Stroma.Instance.{key}").encode_utf16().chain([0]).collect()
+    }
+
+    /// `WM_COPYDATA`'s payload (`COPYDATASTRUCT`).
+    #[repr(C)]
+    struct CopyData {
+        kind: usize,
+        bytes: u32,
+        data: *const core::ffi::c_void,
+    }
+
+    /// `WM_COPYDATA`.
+    const WM_COPYDATA: u32 = 0x004A;
+
+    /// See [`super::hand_to_running`]. The mutex marks a Stroma starting or running; one starting may not have its
+    /// window yet, so this waits for it a few seconds.
+    pub fn hand_to_running(key: &str, args: Option<&[String]>) -> bool {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
+        use windows::Win32::System::Threading::CreateMutexW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, SendMessageTimeoutW, HWND_MESSAGE,
+            SMTO_ABORTIFHUNG,
+        };
+        let name: Vec<u16> = format!("Local\\Stroma.Instance.{key}").encode_utf16().chain([0]).collect();
+        // SAFETY: `name` is NUL-terminated and outlives the call. The handle is kept for the process's life on
+        // purpose (it marks this Stroma), so it is never closed.
+        let mutex = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) };
+        // SAFETY: reads this thread's last error, set by the call above.
+        if mutex.is_err() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            return false;
+        }
+        let Some(args) = args else { return false };
+        let class = instance_class(key);
+        let started = std::time::Instant::now();
+        let target = loop {
+            // SAFETY: `class` is NUL-terminated and outlives the call; it only looks windows up.
+            if let Ok(hwnd) = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, PCWSTR(class.as_ptr()), PCWSTR::null()) }
+            {
+                break hwnd;
+            }
+            if started.elapsed() > std::time::Duration::from_secs(5) {
+                return false; // (the other one never got its window up: this one runs)
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let mut pid = 0_u32;
+        // SAFETY: `pid` outlives the call, which only writes it.
+        unsafe { GetWindowThreadProcessId(target, Some(&raw mut pid)) };
+        // SAFETY: takes a process id only; it lets the running Stroma come to the front, as this start may.
+        let _ = unsafe { AllowSetForegroundWindow(pid) };
+        let text: Vec<u16> = args.join("\0").encode_utf16().collect();
+        let payload =
+            CopyData { kind: 1, bytes: u32::try_from(text.len() * 2).unwrap_or(0), data: text.as_ptr().cast() };
+        let mut result = 0_usize;
+        // SAFETY: `payload` and the text it points to outlive the call, which copies them into the other process
+        // (WM_COPYDATA); `result` is only written.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                target,
+                WM_COPYDATA,
+                WPARAM(0),
+                LPARAM(&raw const payload as isize),
+                SMTO_ABORTIFHUNG,
+                5000,
+                Some(&raw mut result),
+            )
+        };
+        sent.0 != 0 && result == 1
+    }
+
+    /// What receives the arguments, for the window procedure.
+    static ON_START: std::sync::OnceLock<Box<dyn Fn(Vec<String>) + Send + Sync>> = std::sync::OnceLock::new();
+
+    /// See [`super::listen_for_instances`]: a message-only window on a thread of its own, with its message loop.
+    pub fn listen_for_instances(key: &str, on_start: Box<dyn Fn(Vec<String>) + Send + Sync>) {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, HWND_MESSAGE, MSG,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW,
+        };
+
+        extern "system" fn receive(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if message == WM_COPYDATA && lparam.0 != 0 {
+                // SAFETY: Windows hands WM_COPYDATA a COPYDATASTRUCT valid for this call, its data `bytes` long.
+                let payload = unsafe { &*(lparam.0 as *const CopyData) };
+                let units = payload.bytes as usize / 2;
+                let text = if payload.data.is_null() || units == 0 {
+                    String::new()
+                } else {
+                    // SAFETY: as above: `data` points at `bytes` bytes of the sender's UTF-16 text, copied for us.
+                    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(payload.data.cast::<u16>(), units) })
+                };
+                let args = if text.is_empty() { Vec::new() } else { text.split('\0').map(str::to_owned).collect() };
+                if let Some(on_start) = ON_START.get() {
+                    on_start(args);
+                }
+                return LRESULT(1);
+            }
+            // SAFETY: every other message goes to Windows' default handling, with what it was sent with.
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+        }
+
+        if ON_START.set(on_start).is_err() {
+            return; // (once per run)
+        }
+        let class = instance_class(key);
+        let spawned = std::thread::Builder::new().name("instances".into()).spawn(move || {
+            // SAFETY: the class and window are made on this thread, which then runs their message loop for the
+            // process's life; `class` lives as long (it is moved into this thread and never dropped before the loop
+            // ends).
+            unsafe {
+                let Ok(module) = GetModuleHandleW(None) else { return };
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(receive),
+                    hInstance: module.into(),
+                    lpszClassName: PCWSTR(class.as_ptr()),
+                    ..Default::default()
+                };
+                if RegisterClassW(&raw const wc) == 0 {
+                    log::warn!("a second start of Stroma won't find this one: no window class");
+                    return;
+                }
+                let Ok(_window) = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    PCWSTR(class.as_ptr()),
+                    PCWSTR::null(),
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    Some(module.into()),
+                    None,
+                ) else {
+                    log::warn!("a second start of Stroma won't find this one: no message window");
+                    return;
+                };
+                let mut msg = MSG::default();
+                while GetMessageW(&raw mut msg, None, 0, 0).as_bool() {
+                    DispatchMessageW(&raw const msg);
+                }
+            }
+        });
+        if let Err(e) = spawned {
+            log::warn!("a second start of Stroma won't find this one: {e}");
+        }
     }
 }

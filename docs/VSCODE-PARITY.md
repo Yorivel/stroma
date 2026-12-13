@@ -789,6 +789,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   known, then at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). Every hand-over to the next Stroma (Restart to Update)
   is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the
   new one has drawn, centred on it. WebView2 missing: a warning with its download, before any window.
+- A second start (`launchMainService.ts`: the running main process takes the new start's arguments): VS Code's
+  `window.openWithoutArgumentsInNewWindow` decides, `on` by default on Windows (a new empty window), `off` focusing
+  the last active window (`windowsMainService.openExistingWindow`). Stroma has one window, so it does what `off` does
+  (decided in #36): the running Stroma comes to the front, restored if minimized, and the new start quits. One per
+  user data folder, as VS Code's IPC handle is (development builds and tests stay apart): a named mutex marks a
+  running Stroma, a message-only window takes the arguments (`WM_COPYDATA`), the sender lets it take the foreground
+  (`AllowSetForegroundWindow`). A Stroma taking over in Restart to Update claims the mark without handing over.
+  Tested 2026-12-13 on a hidden desktop: the second start quit in 0.1 s and the first logged it.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual

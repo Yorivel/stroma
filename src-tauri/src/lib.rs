@@ -55,6 +55,14 @@ pub fn run() {
         data.create_folders().map(|()| data)
     });
     let log_folder = user_data.as_ref().ok().map(UserData::logs);
+    // One Stroma per user data folder, as VS Code: a second start brings the running one to the front and quits (one
+    // taking over in Restart to Update starts beside it on purpose).
+    let instance = desktop::short_key(&user_data.as_ref().map_or_default(|d| d.dir.to_string_lossy().into_owned()));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let taking_over = args.iter().any(|a| a.starts_with(handoff::ARG));
+    if desktop::hand_to_running(&instance, (!taking_over).then_some(&args)) {
+        return;
+    }
 
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
@@ -119,7 +127,9 @@ pub fn run() {
             commands::restart_to_update,
             commands::window_ready,
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            desktop::listen_for_instances(&instance, move |args| on_second_start(&handle, &args));
             start(app, user_data);
             Ok(())
         })
@@ -192,5 +202,16 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
             app.manage(nexus);
         }
         Err(e) => log::error!("no Nexus Mods: {e}"),
+    }
+}
+
+/// Stroma was started again while this one runs: as VS Code with `window.openWithoutArgumentsInNewWindow` off (Stroma
+/// has one window), this one comes to the front, restored if minimized.
+fn on_second_start(app: &tauri::AppHandle, args: &[String]) {
+    log::info!("started again ({} argument(s)): coming to the front", args.len());
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
     }
 }

@@ -15,6 +15,9 @@ All notable changes to Stroma are recorded here. The format follows
   on Windows' drive while there is another. Libraries are known by their drive's volume, so a changed drive letter
   doesn't lose them. Notices about a bad place (a synced folder, Downloads, a network drive) are about libraries now.
 
+- One Stroma at a time, as VS Code: starting it again while it runs brings the running one to the front (restored
+  if minimized) instead of opening a second (#36).
+
 ### Removed
 
 - The setup page and the list of installs on this PC (0.1.0-0.1.41): Stroma will install as VS Code does, with a
