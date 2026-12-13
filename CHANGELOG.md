@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- The logo in the title bar and on the Welcome tab is crisp again instead of jagged.
 - Text or a placeholder too long for an input box (such as Output's filter) ends in "...", as in VS Code.
 
 ## [0.1.29] - 2026-12-13
