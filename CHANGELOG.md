@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Text or a placeholder too long for an input box (such as Output's filter) ends in "...", as in VS Code.
+
 ## [0.1.29] - 2026-12-13
 
 ### Added

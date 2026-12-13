@@ -378,6 +378,7 @@ input {
   border: 0;
   outline: none;
   color: var(--fg);
+  text-overflow: ellipsis; /* (inputBox.css:43: text or a placeholder too long for the box ends in "...") */
   user-select: text;
 }
 .monaco-inputbox > input::placeholder {
