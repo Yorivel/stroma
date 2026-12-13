@@ -228,6 +228,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   and `e-resize` while the side bar is snapped closed. Checked live (`tools/parity/checks/sidebar_keys_bg.py`): drag,
   double-click back to 300, the snap point below 170, the pointer
   (`sash.css`, `sashHandles.css`, `floatingPanels.css:167-195`).
+- Corners (`sash.ts` orthogonalStartSash / orthogonalEndSash, `sash.css` orthogonal-drag-handle): where a sash ends
+  on a crossing one, an 8px handle centred on the crossing, cursor `all-scroll`; dragging it moves both sashes (the
+  cursor `all-scroll` the whole drag), resting on it lights both, a double-click resets both. In the workbench the
+  panel's sash, across, ends on the vertical sashes beside the columns it covers, and a covered vertical sash ends on
+  the panel's: centred, both ends of the panel's sash; aligned left or right, one end of it and the covered side
+  bar's; justified, the two side bars' sashes; none with the panel left or right. Checked live 2026-12-13 against
+  the sandbox in every alignment, at the top and the bottom: the handles' places, the hover on both, a drag of
+  (+40, -50) giving the side bar 40px and the panel 50px as in VS Code, and back.
 
 ## Editor tabs (connected)
 

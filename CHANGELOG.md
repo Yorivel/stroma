@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Corner handles where the sashes meet, as in VS Code: drag the spot where the panel's edge meets a side bar's to
+  resize both at once; double-click it to put both back.
+
 ## [0.1.27] - 2026-12-13
 
 ### Added

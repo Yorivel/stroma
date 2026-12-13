@@ -922,13 +922,33 @@
     // (beside the activity bar the panel keeps the gap that the side bar, joined to it, doesn't: measured live)
     const act = cols.indexOf('act');
     const nextToActivity = act >= 0 && split && covered(act + (sidebarRight ? -1 : 1));
+    // Where the sashes meet (gridview.ts links each sash's ends to the crossing sashes, measured live): the panel's,
+    // across, ends on the vertical sash beside the columns it covers; a covered vertical sash ends on the panel's.
+    const corners: Partial<Record<SashId, { start?: SashId; end?: SashId }>> = {};
+    if (split) {
+      const span = cols.flatMap((c, i) => (covered(i) ? [i] : []));
+      const crossing = (c: string | undefined) => (c === 's1' || c === 's2' ? c : undefined);
+      corners.hs = { start: crossing(cols[span[0] - 1]), end: crossing(cols[span[span.length - 1] + 1]) };
+      for (const i of span) {
+        const c = crossing(cols[i]);
+        if (c) corners[c] = panelPosition === 'top' ? { start: 'hs' } : { end: 'hs' };
+      }
+    }
     return {
+      corners,
       areas: rows.map((row) => `"${cols.map((c, i) => cell(row, c, i)).join(' ')}"`).join(' '),
       columns: cols.map((c) => (c === 'ed' ? 'minmax(0, 1fr)' : 'auto')).join(' '),
       rows: rows.map((r) => (r === 'top' ? 'minmax(0, 1fr)' : 'auto')).join(' '),
       panelGap: nextToActivity ? (sidebarRight ? 'right' : 'left') : null,
     };
   });
+  /** The sashes between the parts, for their corners: the side bar's, the panel's, the secondary side bar's. */
+  type SashId = 's1' | 'hs' | 's2';
+  let sashNodes = $state<Partial<Record<SashId, HTMLElement>>>({});
+  const crossing = (id: SashId, at: 'start' | 'end') => {
+    const other = grid.corners[id]?.[at];
+    return other ? sashNodes[other] : undefined;
+  };
   const output = new OutputState();
   onMount(() => output.follow());
   let outputView = $state<OutputView>();
@@ -1722,6 +1742,9 @@
       max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM)}
       defaultSize={SIDEBAR_DEFAULT}
       label="side bar"
+      bind:node={sashNodes.s1}
+      start={crossing('s1', 'start')}
+      end={crossing('s1', 'end')}
     />
     <main class="editor" class:hidden={(panelVisible && panelMaximized) || secondaryMaximized}>
       <div class="drop-overlay" class:dropping></div>
@@ -1777,6 +1800,9 @@
           max={Math.max(PANEL_MIN, bodyHeight - EDITOR_MIN_HEIGHT)}
           defaultSize={PANEL_DEFAULT}
           label="panel"
+          bind:node={sashNodes.hs}
+          start={crossing('hs', 'start')}
+          end={crossing('hs', 'end')}
         />
       {:else if !panelMaximized}
         <Sash
@@ -1828,6 +1854,9 @@
           max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
           defaultSize={SECONDARY_DEFAULT}
           label="secondary side bar"
+          bind:node={sashNodes.s2}
+          start={crossing('s2', 'start')}
+          end={crossing('s2', 'end')}
         />{/if}
       <div class="secondary-place" style:width={secondaryMaximized ? null : `${secondaryWidth - GUTTER}px`}>
         <Panel

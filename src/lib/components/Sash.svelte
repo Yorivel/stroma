@@ -9,6 +9,8 @@
    * `part`: which side of it the part it sizes is on, which grows as the sash is dragged away from it: left (the side
    * bar), right (the secondary side bar), below or above (the panel at the bottom or top; then it lies across:
    * measured live, 4 px, ns-resize). Its limits say the way it can still go (e- / w-, n- / s-resize).
+   * `start` / `end`: the crossing sash it ends on at its left / top or right / bottom end; there an 8 px corner
+   * handle (sash.css' orthogonal-drag-handle, all-scroll) drags both (lib/sash.ts).
    */
   import { log } from '$lib/log';
   import { sash } from '$lib/sash';
@@ -22,6 +24,9 @@
     defaultSize,
     label,
     part = 'left',
+    node = $bindable(),
+    start,
+    end,
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -38,6 +43,12 @@
     label: string;
     /** Where the part it sizes is: left of it (the default), right, below or above. */
     part?: 'left' | 'right' | 'below' | 'above';
+    /** Its element, for the sashes it crosses. */
+    node?: HTMLElement;
+    /** The crossing sash at its start (left / top) end. */
+    start?: HTMLElement | null;
+    /** The crossing sash at its other end. */
+    end?: HTMLElement | null;
   } = $props();
 
   const horizontal = $derived(part === 'below' || part === 'above');
@@ -59,7 +70,7 @@
   );
   const cursor = $derived(collapsed || size <= min ? grow : size >= max ? shrink : both);
 
-  function start() {
+  function begin() {
     startSize = collapsed ? 0 : size;
   }
 
@@ -73,7 +84,7 @@
     }
   }
 
-  function end() {
+  function done() {
     if (collapsed) log.debug(`${label} snapped closed`);
     else if (size !== startSize) log.debug(`${label} resized: ${startSize} -> ${size} px`);
   }
@@ -85,6 +96,7 @@
 </script>
 
 <div
+  bind:this={node}
   class="sash"
   class:horizontal
   style:cursor
@@ -94,8 +106,18 @@
   aria-valuenow={collapsed ? 0 : size}
   aria-valuemin={min}
   aria-valuemax={max}
-  use:sash={{ onstart: start, onmove: move, onend: end, onreset: reset, cursor: () => cursor }}
-></div>
+  use:sash={{
+    onstart: begin,
+    onmove: move,
+    onend: done,
+    onreset: reset,
+    cursor: () => cursor,
+    orthogonal: (at) => (at === 'start' ? start : end),
+  }}
+>
+  {#if start}<div class="corner start"></div>{/if}
+  {#if end}<div class="corner end"></div>{/if}
+</div>
 
 <style>
   .sash {
@@ -150,6 +172,33 @@
   :global(:root[data-sash-grippers-hidden]) .sash::after {
     opacity: 0;
     transition-duration: 0.3s;
+  }
+  /* Corners (sash.css' orthogonal-drag-handle): 8 px squares centred where it meets the crossing sash, which lies
+     against its end (measured live: centred on the crossing). Above both sashes. */
+  .corner {
+    position: absolute;
+    z-index: 1;
+    width: calc(var(--gutter) * 2);
+    height: calc(var(--gutter) * 2);
+    cursor: all-scroll;
+  }
+  .sash:not(.horizontal) > .corner {
+    left: calc(var(--gutter) * -0.5);
+  }
+  .sash:not(.horizontal) > .corner.start {
+    top: calc(var(--gutter) * -1.5);
+  }
+  .sash:not(.horizontal) > .corner.end {
+    bottom: calc(var(--gutter) * -1.5);
+  }
+  .sash.horizontal > .corner {
+    top: calc(var(--gutter) * -0.5);
+  }
+  .sash.horizontal > .corner.start {
+    left: calc(var(--gutter) * -1.5);
+  }
+  .sash.horizontal > .corner.end {
+    right: calc(var(--gutter) * -1.5);
   }
   @media (prefers-reduced-motion: reduce) {
     .sash::before,
