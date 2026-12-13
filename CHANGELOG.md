@@ -10,6 +10,11 @@ All notable changes to Stroma are recorded here. The format follows
 - A maximized Secondary Side Bar stays maximized after a restart, as in VS Code; Restore brings back what showed
   before.
 
+### Changed
+
+- A dragged view's tab follows the pointer as a picture of the tab itself, from its top-left corner, as in VS
+  Code.
+
 ## [0.1.28] - 2026-12-13
 
 ### Added

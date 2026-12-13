@@ -835,6 +835,12 @@
 
   // The secondary side bar right of the editor (VS Code's auxiliary bar, auxiliaryBarPart.ts): starts hidden, at least
   // 170 px wide as the side bar; the editor keeps EDITOR_ROOM when either side bar is dragged wider.
+  /** Shows `node` as the element's only child (a drag image made outside Svelte). */
+  function holds(box: HTMLElement, node: HTMLElement) {
+    box.replaceChildren(node);
+    return { update: (next: HTMLElement) => next !== box.firstChild && box.replaceChildren(next) };
+  }
+
   const SECONDARY_DEFAULT = 300;
   let secondaryVisible = $state(false);
   let secondaryWidth = $state(SECONDARY_DEFAULT);
@@ -2012,11 +2018,8 @@
       class="view-drag-image"
       style:left="{viewDrag.image.x}px"
       style:top="{viewDrag.image.y}px"
-      style:width="{viewDrag.image.width}px"
-      style:height="{viewDrag.image.height}px"
-    >
-      {viewDrag.image.label}
-    </div>
+      use:holds={viewDrag.image.node}
+    ></div>
   {/if}
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}
@@ -2080,13 +2083,8 @@
   .view-drag-image {
     position: fixed;
     z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--tab-active-fg);
     opacity: 0.6;
     pointer-events: none;
-    white-space: nowrap;
   }
   .secondary-place {
     grid-area: aux;

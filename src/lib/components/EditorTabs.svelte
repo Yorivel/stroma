@@ -144,14 +144,15 @@
           role="tab"
           data-id={t.id}
           data-view-id={dropPart ? t.id : undefined}
-          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, t.label, e.currentTarget)}
+          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget)}
           tabindex={!pane || t.id === active ? 0 : -1}
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           onkeydown={(e) => keydown(e, i)}
         >
-          {#if dropEdge(t.id, i)}<span class="drop-line {dropEdge(t.id, i)}" class:first={i === 0}></span>{/if}
+          {#if dropEdge(t.id, i)}<span class="drop-line {dropEdge(t.id, i)}" class:first={i === 0} data-drop-line
+            ></span>{/if}
           <span class="tab-fill"></span>
           <span class="tab-connected-edge"></span>
           <span class="tab-divider"></span>

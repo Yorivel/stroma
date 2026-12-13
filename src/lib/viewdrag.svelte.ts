@@ -34,8 +34,9 @@ class ViewDrag {
   view = $state<string | null>(null);
   /** Where it would land now; null over nowhere that takes it. */
   over = $state<ViewDrop | null>(null);
-  /** The tab's picture following the pointer: the tab's own box, kept at the offset where it was pressed. */
-  image = $state<{ label: string; x: number; y: number; width: number; height: number } | null>(null);
+  /** The tab's picture following the pointer, its top-left corner on the pointer: VS Code hands the browser the tab
+   * itself (`setDragImage(element, 0, 0)`, `CompositeDragAndDropObserver.registerDraggable`, dnd.ts). */
+  image = $state<{ node: HTMLElement; x: number; y: number } | null>(null);
 
   /** Moves the view (`onmove`) and opens a tab rested on (`onopen`): set by the workbench. */
   onmove: (view: string, drop: ViewDrop) => void = () => {};
@@ -45,12 +46,11 @@ class ViewDrag {
   #restingOn: string | null = null;
 
   /** A press on a view's tab: a drag once it moves far enough. */
-  press(e: PointerEvent, view: string, label: string, tab: HTMLElement) {
+  press(e: PointerEvent, view: string, tab: HTMLElement) {
     if (e.button !== 0) return;
     const start = { x: e.clientX, y: e.clientY };
-    const box = tab.getBoundingClientRect();
-    const offset = { x: e.clientX - box.left, y: e.clientY - box.top };
     let moving = false;
+    let node: HTMLElement | null = null;
     const stop = trackPointer(e, {
       move: (ev) => {
         if (!moving && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= DRAG_THRESHOLD) return;
@@ -58,14 +58,9 @@ class ViewDrag {
           moving = true;
           this.view = view;
           document.documentElement.classList.add('dragging-view');
+          node = snapshot(tab);
         }
-        this.image = {
-          label,
-          x: ev.clientX - offset.x,
-          y: ev.clientY - offset.y,
-          width: box.width,
-          height: box.height,
-        };
+        this.image = { node: node!, x: ev.clientX, y: ev.clientY };
         this.#track(ev.clientX, ev.clientY);
       },
       end: (_, released) => {
@@ -132,6 +127,35 @@ class ViewDrag {
 }
 
 /** The one view drag (one pointer, one drag at a time). */
+/** A copy of `el` that looks as it does where it is: every element's computed style written onto it, so it renders
+ * the same anywhere (the browser's picture of an element, for a drag image). Drop lines are left out. */
+export function snapshot(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  const from = [el, ...el.querySelectorAll<HTMLElement>('*')];
+  const to = [copy, ...copy.querySelectorAll<HTMLElement>('*')];
+  const css = (cs: CSSStyleDeclaration) => [...cs].map((p) => `${p}:${cs.getPropertyValue(p)}`).join(';');
+  const pseudo: string[] = [];
+  from.forEach((f, i) => {
+    to[i].removeAttribute('class');
+    to[i].style.cssText = css(getComputedStyle(f));
+    for (const which of ['::before', '::after']) {
+      const cs = getComputedStyle(f, which);
+      if (cs.content === 'none') continue;
+      to[i].dataset.snap = String(i);
+      pseudo.push(`.view-snapshot [data-snap="${i}"]${which}{${css(cs)}}`);
+    }
+  });
+  copy.querySelectorAll('[data-drop-line]').forEach((l) => l.remove());
+  for (const a of ['id', 'tabindex', 'role', 'aria-selected', 'data-view-id', 'data-id']) copy.removeAttribute(a);
+  copy.style.margin = '0';
+  const box = document.createElement('div');
+  box.className = 'view-snapshot';
+  const style = document.createElement('style');
+  style.textContent = pseudo.join('\n');
+  box.append(style, copy);
+  return box;
+}
+
 export const viewDrag = new ViewDrag();
 
 /** Where `view` goes in `order` for a drop next to `target` (VS Code's getTargetIndex: before it, or after it). */

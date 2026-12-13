@@ -233,7 +233,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   part a drop leaves empty hides itself. "View: Reset View Locations" puts every view home. Where views live is kept
   in `State.toml` (`[views]`).
 - Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar, the
-  composite bar's "Additional Views" overflow, editor tab dragging. The drag image (the label at 60%) is unmeasured.
+  composite bar's "Additional Views" overflow, editor tab dragging.
+- The drag image: the tab itself, its top-left corner on the pointer (`setDragImage(element, 0, 0)`,
+  `CompositeDragAndDropObserver.registerDraggable`): Stroma draws a copy with every computed style, pseudo-elements
+  too (`snapshot()`), checked pixel for pixel against the tab. Its 60% opacity is a guess: the browser's own drag
+  ghost only shows in a real drag on screen (DevTools intercepts it), so it is unmeasured.
 
 ## Sash
 
