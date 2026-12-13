@@ -162,6 +162,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
 
+- Open motion (`menu.ts` 1749-1785): the container stays still; its glass layer (`::before`) and its content (the
+  border and shadow on `.monaco-menu`) each scale 0.97 to 1 over 250ms from the anchor corner. Scaling the whole card
+  drew its 1px border faint (column value 42 against 69) until the end: measured frame by frame, now 69 from the first
+  frame, as VS Code's.
 - Menu buttons (`dropdown.ts` BaseDropdown; `lib/menubutton.ts`): every "...", Manage, Accounts, Settings' gear and
   filter, Output's gear and the notification centre's open their menu on the press (measured live: VS Code's side bar
   "..." draws 62ms into a 120ms press), and a press while it is open closes it; Enter / Space open it with the first

@@ -281,25 +281,30 @@
 {/if}
 
 <style>
-  /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in
-     (all of them together, from the corner at its anchor; VS Code scales its glass layer and its content alike). A
-     submenu shows at once (`.monaco-submenu` has no motion). */
+  /* The container (contextview / menu.ts): frosted glass and 8 px corners; it stays still while its glass layer
+     (`::before`, app.css .glass) and its content (`.monaco-menu`, which has the border and shadow-lg) scale in from the
+     corner at its anchor, each on its own, as VS Code's (menu.ts 1749-1785: the container has no animation, its
+     `::before` and its `.monaco-scrollable-element` have; scaling the whole card blurred its border until the end).
+     A submenu shows at once (`.monaco-submenu` has no motion). */
   .monaco-menu-container {
     --glass-color: var(--menu-bg);
     position: fixed;
     z-index: 980;
     min-width: 160px;
-    border: 1px solid var(--menu-border);
     border-radius: var(--radius-l);
-    box-shadow: var(--shadow-lg);
     font-size: 13px;
     color: var(--fg);
+  }
+  .monaco-menu-container::before,
+  .monaco-menu {
+    transform-origin: inherit;
     animation: menu-open 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
-  .monaco-menu-container.submenu {
+  .monaco-menu-container.submenu::before,
+  .submenu > .monaco-menu {
     animation: none;
   }
-  .monaco-menu-container.menubar {
+  .monaco-menu-container.menubar > .monaco-menu {
     box-shadow: none;
   }
   .monaco-menu-container:focus {
@@ -314,7 +319,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .monaco-menu-container {
+    .monaco-menu-container::before,
+    .monaco-menu {
       animation: none;
     }
   }
@@ -322,6 +328,9 @@
     display: flex;
     flex-direction: column;
     padding: 4px 0;
+    border: 1px solid var(--menu-border);
+    border-radius: inherit;
+    box-shadow: var(--shadow-lg);
   }
   /* Items. */
   .action-menu-item {
