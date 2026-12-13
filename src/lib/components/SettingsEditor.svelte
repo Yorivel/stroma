@@ -147,7 +147,7 @@
     if (e.key === 'ArrowDown' && rows.length) {
       e.preventDefault();
       focusedKey = rows[0].key;
-      tree?.focus();
+      tree?.focus({ preventScroll: true }); // (the list itself is taller than the view: focusing it mustn't scroll)
     }
   }
 
@@ -295,7 +295,7 @@
             // (a press on the row itself, not its control: the list takes the focus, as VS Code's tree does)
             if (!(e.target as Element).closest('.setting-control')) {
               e.preventDefault();
-              tree?.focus();
+              tree?.focus({ preventScroll: true });
             }
           }}
           oncontextmenu={(e) => {
@@ -396,7 +396,7 @@
     passEscape
     onclose={() => {
       menu = null;
-      tree?.focus();
+      tree?.focus({ preventScroll: true });
     }}
   />
 {/if}
@@ -508,6 +508,7 @@
     flex: 1;
     min-height: 0;
     position: relative;
+    overflow: hidden auto; /* (the list scrolls here, under the header: not the editor, which a focus would move) */
   }
   .settings-tree {
     margin-top: 14px; /* (VS Code's split view's: "No Settings Found" is 20 px under the header, not 34) */

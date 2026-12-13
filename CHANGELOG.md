@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Settings page no longer jumps when a setting is right-clicked or its gear is used: its list scrolls under the header, as VS Code's does, instead of the whole page moving to show it (which also kept a long list from scrolling).
+
 ## [0.1.36] - 2026-12-13
 
 ### Added
