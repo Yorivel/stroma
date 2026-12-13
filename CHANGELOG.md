@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-13
+
 ### Added
 
 - Views merge as VS Code's do: drag a view's tab onto another view and the two share the part as panes (side by side in the panel, stacked in the side bars), each with its header to drag it out again. A grey overlay shows which half it lands in.
