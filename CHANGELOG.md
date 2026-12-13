@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-13
+
 ### Added
 
 - Drag editor tabs to reorder them, as in VS Code: a tab rested on during a drag opens.
