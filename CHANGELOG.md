@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.41] - 2026-12-13
+
 ### Added
 
 - Updating a Stroma that is open from a newly downloaded Stroma.exe no longer asks you to close it first: the setup page asks whether to update it, and it restarts in the new version where its window was. Open It on a running Stroma brings its window to the front.
