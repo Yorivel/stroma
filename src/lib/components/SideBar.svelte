@@ -26,6 +26,7 @@
   import { isMovable } from '$lib/views';
   import { viewDrag } from '$lib/viewdrag.svelte';
   import DownloadList from './DownloadList.svelte';
+  import { menuButton } from '$lib/menubutton';
   import Menu from './Menu.svelte';
   import SideSection from './SideSection.svelte';
 
@@ -146,13 +147,13 @@
   /** The open menu: "..." under its button, or a download's Manage under its gear (right edges, as the Output view's
    *  "...": measured). */
   let openMenu = $state<{ of: 'more' | string; x: number; y: number; keyboard: boolean } | null>(null);
-  function openMore(e: MouseEvent) {
+  function openMore(button: HTMLElement, keyboard: boolean) {
     if (openMenu?.of === 'more') {
       openMenu = null;
       return;
     }
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu = { of: 'more', x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+    const r = button.getBoundingClientRect();
+    openMenu = { of: 'more', x: r.right, y: r.bottom, keyboard };
   }
   const menuEntries = $derived.by((): MenuEntry[] => {
     if (!openMenu) return [];
@@ -284,7 +285,7 @@
         aria-label="Views and More Actions..."
         aria-haspopup="menu"
         use:hover={{ text: 'Views and More Actions...' }}
-        onclick={openMore}
+        use:menuButton={openMore}
       >
         <span class="codicon codicon-ellipsis"></span>
       </button>

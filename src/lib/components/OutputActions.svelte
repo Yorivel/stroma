@@ -8,6 +8,7 @@
    * "..." holds Open Output in Editor and the like; Stroma's opens the log file and its folder, which is what those
    * are for here. Left out: the filter's categories (one source).
    */
+  import { menuButton } from '$lib/menubutton';
   import Menu from './Menu.svelte';
   import OutputFilter from './OutputFilter.svelte';
   import Select from './Select.svelte';
@@ -40,13 +41,13 @@
   let menu = $state<{ of: 'gear' | 'more'; entries: MenuEntry[]; x: number; y: number; keyboard: boolean } | null>(
     null,
   );
-  function openMenu(e: MouseEvent, of: 'gear' | 'more', entries: MenuEntry[]) {
+  function openMenu(button: HTMLElement, keyboard: boolean, of: 'gear' | 'more', entries: MenuEntry[]) {
     if (menu) {
       menu = null;
       return;
     }
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = { of, entries, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+    const r = button.getBoundingClientRect();
+    menu = { of, entries, x: r.right, y: r.bottom, keyboard };
   }
 
   /** VS Code's levels and their names in the gear's menu (logLevelActions, setLogLevel). */
@@ -112,7 +113,7 @@
     aria-haspopup="menu"
     use:hover={{ text: 'Set Log Level...' }}
     class:active={menu?.of === 'gear'}
-    onclick={(e) => openMenu(e, 'gear', levelEntries())}
+    use:menuButton={(b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries())}
   >
     <span class="codicon codicon-gear"></span>
   </button>
@@ -122,7 +123,7 @@
     aria-label="Views and More Actions..."
     aria-haspopup="menu"
     use:hover={{ text: 'Views and More Actions...' }}
-    onclick={(e) => openMenu(e, 'more', moreEntries())}
+    use:menuButton={(b, keyboard) => openMenu(b, keyboard, 'more', moreEntries())}
   >
     <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
   </button>

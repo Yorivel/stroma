@@ -32,6 +32,7 @@
    * a hovered or selected row shows its action on the right, "Show Again" (VS Code's remove icon, codicon close),
    * which takes the notice off the list: it shows again the next time Stroma starts. Up / Down move the selection.
    */
+  import { menuButton } from '$lib/menubutton';
   import Menu from '$lib/components/Menu.svelte';
   import Select from '$lib/components/Select.svelte';
   import { copyText } from '$lib/dom';
@@ -260,8 +261,7 @@
           class:active={!!filterMenu}
           aria-label="Filter Settings"
           use:hover={{ text: 'Filter Settings' }}
-          onpointerdown={(e) => e.preventDefault()}
-          onclick={(e) => (filterMenu ? (filterMenu = null) : openFilterMenu(e.currentTarget))}
+          use:menuButton={(b) => (filterMenu ? (filterMenu = null) : openFilterMenu(b))}
         ></button>
       </div>
     </div>
@@ -311,8 +311,7 @@
               tabindex="-1"
               aria-label="More Actions... (Shift+F9)"
               use:hover={{ text: 'More Actions... (Shift+F9)' }}
-              onpointerdown={(e) => e.preventDefault()}
-              onclick={() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key))}
+              use:menuButton={() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key))}
             ></button>
             <div class="setting-item-title">
               <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label"

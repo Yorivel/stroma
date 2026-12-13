@@ -24,6 +24,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { menuButton } from '$lib/menubutton';
   import Menu from './Menu.svelte';
   import { easeOut } from '$lib/easing';
   import { hover } from '$lib/hover';
@@ -183,13 +184,13 @@
 
   // The header's drop-downs (DropdownMenuActionViewItem: under the button, above it when there's no room).
   let menu = $state<{ entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean } | null>(null);
-  function openMenu(e: MouseEvent, entries: () => MenuEntry[]) {
+  function openMenu(button: HTMLElement, keyboard: boolean, entries: () => MenuEntry[]) {
     if (menu) {
       menu = null;
       return;
     }
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = { entries: entries(), x: r.left, y: r.bottom, above: r.top, keyboard: e.detail === 0 };
+    const r = button.getBoundingClientRect();
+    menu = { entries: entries(), x: r.left, y: r.bottom, above: r.top, keyboard };
   }
   const doNotDisturbEntries = (): MenuEntry[] => [
     {
@@ -292,7 +293,7 @@
           aria-label="Configure Do Not Disturb..."
           aria-haspopup="menu"
           use:hover={{ text: 'Configure Do Not Disturb...' }}
-          onclick={(e) => openMenu(e, doNotDisturbEntries)}
+          use:menuButton={(b, keyboard) => openMenu(b, keyboard, doNotDisturbEntries)}
         >
           <span class="codicon codicon-bell-slash"></span>
         </button>
@@ -302,7 +303,7 @@
           aria-label="Configure Notifications Position..."
           aria-haspopup="menu"
           use:hover={{ text: 'Configure Notifications Position...' }}
-          onclick={(e) => openMenu(e, positionEntries)}
+          use:menuButton={(b, keyboard) => openMenu(b, keyboard, positionEntries)}
         >
           <span class="codicon codicon-arrow-swap"></span>
         </button>

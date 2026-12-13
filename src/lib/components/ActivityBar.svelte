@@ -15,6 +15,7 @@
    * light on hover (modernUI/activityBar.css:18).
    */
   import Menu from './Menu.svelte';
+  import { menuButton } from '$lib/menubutton';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
   import type { ActivityBadge, MenuEntry } from '$lib/types';
@@ -64,12 +65,12 @@
   let person = $state<HTMLButtonElement>();
   /** The open menu of the bottom group: which, and where (beside its item, its bottom on the item's). */
   let globalMenu = $state<{ of: 'accounts' | 'manage'; x: number; y: number; keyboard: boolean } | null>(null);
-  function openMenu(of: 'accounts' | 'manage', e: MouseEvent) {
+  function openMenu(of: 'accounts' | 'manage', keyboard: boolean) {
     const wasOpen = globalMenu?.of;
     globalMenu = null;
     if (wasOpen === of) return;
     const r = (of === 'manage' ? gear : person)?.getBoundingClientRect();
-    if (r) globalMenu = { of, x: right ? r.left : r.right, y: r.bottom, keyboard: e.detail === 0 };
+    if (r) globalMenu = { of, x: right ? r.left : r.right, y: r.bottom, keyboard };
   }
 
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
@@ -160,7 +161,7 @@
       aria-haspopup="menu"
       aria-expanded={globalMenu?.of === 'accounts'}
       use:hover={{ text: 'Accounts', placement: 'right' }}
-      onclick={(e) => openMenu('accounts', e)}
+      use:menuButton={(_, keyboard) => openMenu('accounts', keyboard)}
     >
       <span class="indicator"></span>
       {#if avatar && !avatarFailed}
@@ -183,7 +184,7 @@
       aria-haspopup="menu"
       aria-expanded={globalMenu?.of === 'manage'}
       use:hover={{ text: manageTitle, placement: 'right' }}
-      onclick={(e) => openMenu('manage', e)}
+      use:menuButton={(_, keyboard) => openMenu('manage', keyboard)}
     >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>

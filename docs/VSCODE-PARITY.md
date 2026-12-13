@@ -162,6 +162,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
 
+- Menu buttons (`dropdown.ts` BaseDropdown; `lib/menubutton.ts`): every "...", Manage, Accounts, Settings' gear and
+  filter, Output's gear and the notification centre's open their menu on the press (measured live: VS Code's side bar
+  "..." draws 62ms into a 120ms press), and a press while it is open closes it; Enter / Space open it with the first
+  item highlighted. A row's Manage gear (the Extensions view's action) and "Additional Views" open on the click, as
+  VS Code's do. Right-click menus open on the release (`contextmenu`), as VS Code's: both draw in the first frame
+  after it, and a right-click elsewhere while one is open closes it on the press and opens the new one on the release.
+
 ## Activity bar
 
 - The highlight box: 32px, 2px in from the left AND the top (activityBar.css says `top: 0`, but VS Code draws it 2px down: box 2..33 in the 36px item, centred on the icon; measured live 2026-11-19, `tools/parity/checks/activity_centre_bg.py`).

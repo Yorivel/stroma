@@ -162,8 +162,11 @@
     else menu?.focus();
   });
 
+  /** When it opened: the press that opened it (a menu button's: lib/menubutton.ts) isn't a press outside it. */
+  const openedAt = performance.now();
   /** A press outside closes it (except on `keep`). */
   function pressOutside(e: PointerEvent) {
+    if (e.timeStamp <= openedAt) return;
     const target = e.target;
     const inTree = target instanceof Element && target.closest(`[data-menu-tree="${tree}"]`) !== null;
     if (target instanceof Node && !inTree && !keep?.contains(target)) onclose();
@@ -201,7 +204,9 @@
 </script>
 
 <!-- The window losing focus closes it too. -->
-<svelte:window onpointerdowncapture={pressOutside} onblur={onclose} />
+<!-- (the press outside on the document: a menu's button sees it first, on the window: lib/menubutton.ts) -->
+<svelte:document onpointerdowncapture={pressOutside} />
+<svelte:window onblur={onclose} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div

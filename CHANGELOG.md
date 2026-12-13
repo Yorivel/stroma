@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Menus behind a button (every "...", Manage, Accounts, the Settings gear and filter, the Output gear, the notification centre's) open the moment the button is pressed, as VS Code's do, instead of when it is let go.
+
 ## [0.1.37] - 2026-12-13
 
 ### Added
