@@ -3,7 +3,7 @@
    * VS Code's menu (base/browser/ui/menu/menu.ts getMenuWidgetCSS, menu colours from dark_vs.json, Modern UI's frosted
    * glass; checked against VS Code 1.146's File menu): frosted glass with a 1 px border and 8 px corners, 4 px above
    * and below the items; items 24 px, 4 px in from the sides with 6 px corners, the label 2 em in, the shortcut on the
-   * right at 70 %; the hovered or keyboard-focused item in the list's hover colour; separators 1 px with 5 px around
+   * right at 70 % (its column there, empty, in every row: the menu's width counts it); the hovered or keyboard-focused item in the list's hover colour; separators 1 px with 5 px around
    * them. It opens with VS Code's scale-in (250 ms).
    * Behaviour (menu.ts, checked live): items show the hand and disabled ones the arrow (menu.ts:1187-1196; the menu
    * bar's titles keep the arrow); the pointer highlights an item and leaving the menu removes the highlight; an
@@ -126,6 +126,10 @@
   let menu = $state<HTMLDivElement>();
   let left = $state(0);
   let top = $state(0);
+  /** Where the open animation grows from: the corner at its anchor (contextview.ts's `left` / `right`, `top` /
+   *  `bottom` classes: a menu placed above grows up from its bottom edge, one placed left of its anchor from its right
+   *  edge; measured live 1.150). */
+  let origin = $state('left top');
 
   /** The items the keyboard moves through. */
   const ITEMS = '.action-menu-item:not(:disabled)';
@@ -153,6 +157,7 @@
     else top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
     left = Math.max(0, left);
     top = Math.max(0, top);
+    origin = `${alignRight || left + w <= x + pad ? 'right' : 'left'} ${top + h <= y ? 'bottom' : 'top'}`;
     if (selectFirst) menu?.querySelector<HTMLElement>(ITEMS)?.focus();
     else menu?.focus();
   });
@@ -202,6 +207,8 @@
 <div
   class="monaco-menu-container glass"
   class:menubar
+  class:submenu={!!beside}
+  style:transform-origin={origin}
   style:left="{left}px"
   style:top="{top}px"
   role="menu"
@@ -233,7 +240,8 @@
         >
           <span class="menu-item-check codicon codicon-check"></span>
           <span class="action-label">{entry.label}</span>
-          {#if entry.keybinding}<span class="keybinding">{entry.keybinding}</span>{/if}
+          <span class="keybinding">{entry.keybinding ?? ''}</span
+          ><!-- (empty too: its 2 em padding is in every row's width, as in VS Code's, measured live 1.150) -->
           {#if entry.submenu}<span class="submenu-indicator codicon codicon-chevron-right" aria-hidden="true"
             ></span>{/if}
         </button>
@@ -268,7 +276,9 @@
 {/if}
 
 <style>
-  /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in. */
+  /* The container (contextview / menu.ts): frosted glass, the menu border, 8 px corners, shadow-lg, the scale-in
+     (all of them together, from the corner at its anchor; VS Code scales its glass layer and its content alike). A
+     submenu shows at once (`.monaco-submenu` has no motion). */
   .monaco-menu-container {
     --glass-color: var(--menu-bg);
     position: fixed;
@@ -279,8 +289,10 @@
     box-shadow: var(--shadow-lg);
     font-size: 13px;
     color: var(--fg);
-    transform-origin: top left;
     animation: menu-open 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .monaco-menu-container.submenu {
+    animation: none;
   }
   .monaco-menu-container.menubar {
     box-shadow: none;
@@ -359,8 +371,7 @@
     flex: 2 1 auto;
     padding: 0 2em;
     text-align: right;
-    font-size: 12px;
-    opacity: 0.7;
+    opacity: 0.7; /* (the menu's 13 px: measured live 1.150) */
   }
   /* A submenu's arrow (menu.ts getMenuWidgetCSS: 16 px, `padding 0 1.8em`, the glyph pulled 20 px right, at 70 %;
      40 % when disabled; measured live against the menu bar's Open Recent). */

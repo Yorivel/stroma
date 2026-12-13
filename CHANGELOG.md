@@ -16,6 +16,8 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - The panel's title lines up as VS Code's: the tab label, the filter, the channel picker and the buttons were each half a pixel off its centre line.
+- Menus are as wide as VS Code's: every row keeps room for a shortcut, as VS Code's do, and shortcuts are in the menu's 13 px.
+- Menus open as VS Code's: from the corner at the click (a menu opening upwards grows from its bottom edge, not its top), and submenus show at once.
 
 ## [0.1.35] - 2026-12-13
 

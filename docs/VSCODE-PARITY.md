@@ -130,9 +130,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - `base/browser/ui/menu/menu.ts` (getMenuWidgetCSS), checked against VS Code's File menu: frosted glass over
   `menu.background #252526`, border `#454545` 1px, radius 8, shadow-lg on context menus only (menu bar drop-downs have none: `menubar.ts:1021`, `menu.ts:1376-1395`, checked live), padding `4px 0`, min-width 160, 13px; items 24
-  high, `margin 0 4px`, radius 6, label `padding 0 2em`, shortcut `padding 0 2em` 12px at .7; hover / keyboard focus
+  high, `margin 0 4px`, radius 6, label `padding 0 2em`, shortcut `padding 0 2em` 13px at .7 (its column in every row, empty too: the menu's width
+  counts its 52px; measured live 1.150 on the status bar's, the panel tab's and the Output gear's menus); hover / keyboard focus
   in the list hover colour `#2A2D2E` (as captured; text stays `#CCCCCC`); separators 1px `#454545`, `margin 5px 0`;
-  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)`.
+  check column 2em; opens with `scale(.97) -> 1` over 250ms `cubic-bezier(0.22,1,0.36,1)` (Modern UI's
+  frosted-glass-menu-motion-open on the glass layer and the content alike), growing from the corner at its anchor (the
+  context view's `left` / `right`, `top` / `bottom`: a menu placed above its anchor from its bottom edge, one placed
+  left of it or right-aligned from its right edge); submenus show at once (`.monaco-submenu` has no motion), all
+  measured live 1.150.
   Checked in the background (`tools/parity/checks/menus_bg.py`, 2026-11-15): items x 5, 24px, radius 6, label padding
   26px; separators 1px `#454545` with 5px around; hover 43,45,46; pointers arrow on titles, hand on items. Keys: Down /
   Up from nothing go to the first / last item and wrap; Home / End; Right / Left open the next menu with its first
