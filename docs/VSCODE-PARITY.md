@@ -203,14 +203,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   8px corners, `sideBar.background` (`#252526`, card and border alike); hidden at first, 300px by default (the card
   296: it takes the window-edge gap, see Customize Layout)
   (`auxiliaryBar.size`), at least 170 (`minimumWidth`), dragged under half that it closes; its sash on its left edge
-  (w-resize while it can only grow). Title strip 32px, kept with no views; actions: Hide Secondary Side Bar (codicon
-  close, "Hide Secondary Side Bar (Ctrl+Alt+B)"). With no views it shows VS Code's empty-part message "Drag a view
-  here to display." (`paneCompositePart.css`: centred, 12px margin). Kept in `State.toml` (`[secondary-side-bar]`:
+  (w-resize while it can only grow). Title strip 32px, kept with no views; the view's actions, a 1px separator, then
+  Maximize Secondary Side Bar (codicon screen-full; pressed and "Restore Secondary Side Bar" while maximized) and Hide
+  Secondary Side Bar (codicon close, "Hide Secondary Side Bar (Ctrl+Alt+B)"), 53 and 27px from the card's right edge;
+  no separator when the view has no actions. With no views it still opens (Ctrl+Alt+B, checked live with Chat turned
+  off in the sandbox) and shows VS Code's empty-part message "Drag a view here to display." (`paneCompositePart.css`:
+  centred, 12px margin), with Maximize and Hide alone in the strip.
+- Maximized (`layout.ts` setAuxiliaryBarMaximized): it takes the editor's place, the side bar and the panel hidden,
+  the activity bar kept; Restore (the button, Ctrl+F4 / Ctrl+W, "View: Restore Secondary Side Bar") gives back what
+  showed. Showing the side bar or the panel, or hiding the secondary side bar, restores first. Commands "View:
+  Maximize Secondary Side Bar", "View: Restore Secondary Side Bar", "View: Toggle Maximized Secondary Side Bar".
+  Checked live 2026-12-13 against the sandbox: every part's box maximized and after each way back. Not kept across
+  restarts yet (VS Code's `auxiliaryBar.wasLastMaximized`). Kept in `State.toml` (`[secondary-side-bar]`:
   visible, width), as VS Code keeps `auxiliaryBar.size` and its hidden state.
 - Command "View: Toggle Secondary Side Bar Visibility" (Ctrl+Alt+B; View > Secondary Side Bar, checked while shown),
   and the title bar's "Toggle Secondary Side Bar (Ctrl+Alt+B)" (codicon layout-sidebar-right, `-off` while hidden;
-  pressed while shown). Not yet: VS Code's Maximize Secondary Side Bar and Views and More Actions (Stroma's views
-  arrive with the Downloads view's mod page), moving it left.
+  pressed while shown). Not yet: Views and More Actions, dragging view tabs between the parts (VS Code's tabs are
+  draggable: `draggable="true"` on each composite bar item, checked live), moving it left.
 
 ## Sash
 

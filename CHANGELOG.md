@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Maximize Secondary Side Bar, as in VS Code: the button beside Hide (or the command palette) gives the secondary side
+  bar the editor's room; Restore, Ctrl+W or showing the side bar or panel brings the layout back.
+
+### Fixed
+
+- The secondary side bar with nothing in it shows "Drag a view here to display." as VS Code does, without a stray
+  separator before its buttons.
+
 ## [0.1.26] - 2026-12-12
 
 ### Added

@@ -81,7 +81,9 @@
     {/snippet}
   </EditorTabs>
   <div class="content">
-    {#if children}{@render children()}{:else}<div class="empty-pane-message">Drag a view here to display.</div>{/if}
+    {#if children && views.length}{@render children()}{:else}<div class="empty-pane-message">
+        Drag a view here to display.
+      </div>{/if}
   </div>
 </section>
 
@@ -105,6 +107,10 @@
     margin-left: 4px;
     background: var(--fg);
     opacity: 0.5;
+  }
+  /* (none when the view has no actions: VS Code's global actions then stand alone, measured live) */
+  .separator:first-child {
+    display: none;
   }
   .content {
     flex: 1;

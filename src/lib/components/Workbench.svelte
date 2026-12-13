@@ -837,6 +837,27 @@
   const SECONDARY_DEFAULT = 300;
   let secondaryVisible = $state(false);
   let secondaryWidth = $state(SECONDARY_DEFAULT);
+  /** Maximized (VS Code's setAuxiliaryBarMaximized, layout.ts): it takes the editor's place with the side bar and the
+   * panel hidden; this is what showed before, given back on Restore. Showing the side bar or the panel, or hiding the
+   * secondary side bar, restores first, as VS Code's setSideBarHidden / setPanelHidden do. */
+  let secondaryMaximized = $state<{ sidebar: boolean; panel: boolean } | null>(null);
+  function maximizeSecondary(on: boolean) {
+    if (on === !!secondaryMaximized) return;
+    if (on) {
+      secondaryMaximized = { sidebar: sidebarVisible, panel: panelVisible };
+      sidebarVisible = false;
+      panelVisible = false;
+      secondaryVisible = true;
+    } else {
+      const was = secondaryMaximized!;
+      secondaryMaximized = null;
+      sidebarVisible ||= was.sidebar;
+      panelVisible ||= was.panel;
+    }
+  }
+  $effect(() => {
+    if (secondaryMaximized && (sidebarVisible || panelVisible || !secondaryVisible)) maximizeSecondary(false);
+  });
 
   // The panel under the editor (#24): VS Code's starts hidden, 300 px, at least 77 (panelPart.ts, measured live); the
   // editor keeps at least EDITOR_MIN_HEIGHT above it when it is dragged taller.
@@ -889,7 +910,15 @@
     const split = panelVisible && !panelMaximized && panelAcross;
     const rows = !split ? ['top'] : panelPosition === 'top' ? ['pan', 'hs', 'top'] : ['top', 'hs', 'pan'];
     const cell = (row: string, c: string, i: number) =>
-      row === 'top' ? (panelVisible && panelMaximized && c === 'ed' ? 'pan' : c) : covered(i) ? row : c;
+      row === 'top'
+        ? panelVisible && panelMaximized && c === 'ed'
+          ? 'pan'
+          : secondaryMaximized && (c === 'ed' || c === 's2')
+            ? 'aux'
+            : c
+        : covered(i)
+          ? row
+          : c;
     // (beside the activity bar the panel keeps the gap that the side bar, joined to it, doesn't: measured live)
     const act = cols.indexOf('act');
     const nextToActivity = act >= 0 && split && covered(act + (sidebarRight ? -1 : 1));
@@ -1308,6 +1337,26 @@
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeActive(),
     },
+    // (auxiliaryBarActions.ts; Restore's Ctrl+F4 / Ctrl+W outweigh Close Editor's while maximized: the last in force)
+    {
+      id: 'maximize-secondary-side-bar',
+      label: 'View: Maximize Secondary Side Bar', // (workbench.action.maximizeAuxiliaryBar)
+      enabled: () => !secondaryMaximized,
+      run: () => maximizeSecondary(true),
+    },
+    {
+      id: 'restore-secondary-side-bar',
+      label: 'View: Restore Secondary Side Bar', // (workbench.action.restoreAuxiliaryBar)
+      keys: ['Ctrl+F4', 'Ctrl+W'],
+      inTextFields: true,
+      enabled: () => !!secondaryMaximized,
+      run: () => maximizeSecondary(false),
+    },
+    {
+      id: 'toggle-maximized-secondary-side-bar',
+      label: 'View: Toggle Maximized Secondary Side Bar', // (workbench.action.toggleMaximizedAuxiliaryBar)
+      run: () => maximizeSecondary(!secondaryMaximized),
+    },
     {
       id: 'close-all-editors',
       label: 'View: Close All Editors', // (workbench.action.closeAllEditors)
@@ -1674,7 +1723,7 @@
       defaultSize={SIDEBAR_DEFAULT}
       label="side bar"
     />
-    <main class="editor" class:hidden={panelVisible && panelMaximized}>
+    <main class="editor" class:hidden={(panelVisible && panelMaximized) || secondaryMaximized}>
       <div class="drop-overlay" class:dropping></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
       {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
@@ -1771,22 +1820,24 @@
       </div>
     {/if}
     {#if secondaryVisible}
-      <Sash
-        part={sidebarRight ? 'left' : 'right'}
-        bind:size={secondaryWidth}
-        oncollapse={(hidden) => hidden && (secondaryVisible = false)}
-        min={SIDEBAR_MIN}
-        max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
-        defaultSize={SECONDARY_DEFAULT}
-        label="secondary side bar"
-      />
-      <div class="secondary-place" style:width="{secondaryWidth - GUTTER}px">
+      {#if !secondaryMaximized}<Sash
+          part={sidebarRight ? 'left' : 'right'}
+          bind:size={secondaryWidth}
+          oncollapse={(hidden) => hidden && (secondaryVisible = false)}
+          min={SIDEBAR_MIN}
+          max={Math.max(SIDEBAR_MIN, windowWidth - EDITOR_ROOM - (sidebarVisible ? sidebarWidth : 0))}
+          defaultSize={SECONDARY_DEFAULT}
+          label="secondary side bar"
+        />{/if}
+      <div class="secondary-place" style:width={secondaryMaximized ? null : `${secondaryWidth - GUTTER}px`}>
         <Panel
           name="Secondary Side Bar"
           views={openDownload ? [{ id: 'download', label: 'Download' }] : []}
           active={openDownload ? 'download' : ''}
           onclose={() => (secondaryVisible = false)}
           closeKey={keyOf('toggle-secondary-side-bar')}
+          maximized={!!secondaryMaximized}
+          onmaximize={() => maximizeSecondary(!secondaryMaximized)}
         >
           {#snippet actions()}
             {#if openDownload}
