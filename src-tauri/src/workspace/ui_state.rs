@@ -73,6 +73,10 @@ pub struct UiState {
     /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
+    /// When the reminder to update an outdated version last showed, in milliseconds since 1970 (VS Code's
+    /// `update/outdatedBuildReminderLastShown`): it shows at most once in 30 days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outdated_build_reminder_shown: Option<i64>,
     /// The notifications: Do Not Disturb.
     pub notifications: NotificationsState,
 }
@@ -103,6 +107,7 @@ impl Default for UiState {
             modal: None,
             find_history: Vec::new(),
             last_version: None,
+            outdated_build_reminder_shown: None,
             notifications: NotificationsState::default(),
         }
     }
@@ -404,6 +409,10 @@ menu (game, profile, conflicts, updates, enabled, version, notifications).",
 to the notification centre (the bell).",
         ),
         ("last-version", "The Stroma version that ran last (a newer one opens its release notes once)."),
+        (
+            "outdated-build-reminder-shown",
+            "When the reminder to update an outdated Stroma last showed (milliseconds since 1970): once a month at most.",
+        ),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
             "modal",
@@ -574,6 +583,7 @@ mod tests {
             }),
             find_history: vec!["walk".into()],
             last_version: Some("0.1.0".into()),
+            outdated_build_reminder_shown: Some(1_765_000_000_000),
             notifications: NotificationsState { do_not_disturb: true },
         };
         state.write(&path).unwrap();

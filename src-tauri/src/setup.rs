@@ -8,7 +8,8 @@
 //!
 //! Stroma already set up elsewhere on this PC (`installs.rs`) is listed first: Update It puts this exe in its place
 //! (when this one is newer) and starts it, Open It starts it as it is; this copy then quits. An install that is
-//! running is left alone until it's closed.
+//! running is asked about first (Update It: it restarts in the new version, its window turning into the updated
+//! one's, as Restart to Update does) or brought to the front (Open It).
 //!
 //! Before that: without the WebView2 runtime the window can't open, so Stroma says so and offers Microsoft's download.
 
@@ -184,26 +185,78 @@ fn home(dir: &Path) -> PathBuf {
     }
 }
 
-/// An install was picked (Update It / Open It): this exe in its place when newer. Answers its exe, for the caller to
-/// start, and whether it takes over (`handoff.rs`). Only a listed install is accepted, and not while it runs.
-pub fn use_install(exe: &str) -> Result<(PathBuf, bool)> {
+/// What Update It / Open It does with an install found on this PC.
+#[derive(Debug)]
+pub enum Picked {
+    /// It isn't running: start it (updated first when this exe is newer), taking over this window when it can
+    /// (`handoff.rs`).
+    Start {
+        /// Its exe.
+        exe: PathBuf,
+        /// Whether it takes over this window.
+        takes_over: bool,
+    },
+    /// It is running, as new as this exe or newer (Open It): its window comes to the front.
+    Show {
+        /// Its window.
+        window: isize,
+    },
+    /// It is running and older (Update It): the caller asks, then [`update_running`] and the updated one takes over
+    /// the running one's window.
+    Running {
+        /// Its folder.
+        folder: PathBuf,
+        /// Its exe.
+        exe: PathBuf,
+        /// Its version.
+        version: String,
+        /// The running one's window.
+        window: isize,
+    },
+}
+
+/// An install was picked (Update It / Open It); only a listed one is accepted. One that isn't running gets this exe
+/// in its place when this one is newer (answered for the caller to start); a running one is the caller's to ask about
+/// or show. Running without a window of its own (still starting, or quitting), it is left alone.
+pub fn use_install(exe: &str) -> Result<Picked> {
     let refuse = |name: String, reason| crate::error::Error::Refused { what: "Stroma in", name, reason };
     let Some(install) = crate::installs::list().into_iter().find(|i| i.exe.to_string_lossy() == exe) else {
         return Err(refuse(exe.to_owned(), "it isn't one of the installs found"));
     };
     let folder = install.folder().to_owned();
+    let newer = crate::update::is_newer(VERSION, &install.version);
     if install.is_running() {
-        return Err(refuse(folder.display().to_string(), "it's running: close it, then try again"));
+        let Some(window) = desktop::window_of(&install.exe) else {
+            return Err(refuse(folder.display().to_string(), "it's running: close it, then try again"));
+        };
+        return Ok(if newer {
+            Picked::Running { folder, exe: install.exe, version: install.version, window }
+        } else {
+            Picked::Show { window }
+        });
     }
     let mut version = install.version.as_str();
-    if crate::update::is_newer(VERSION, version) {
-        let this = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
-        crate::update::swap(&install.exe, &this, true)?;
-        log::info!("updated the install in {} from {version} to {VERSION}", folder.display());
+    if newer {
+        put_in_place(&install.exe, &folder, version)?;
         version = VERSION;
     }
     let takes_over = !crate::update::is_newer(HANDOFF_SINCE, version);
-    Ok((install.exe, takes_over))
+    Ok(Picked::Start { exe: install.exe, takes_over })
+}
+
+/// Update It on a running install, once the user said so: this exe takes the running one's place (Windows lets a
+/// running exe be renamed aside, as Restart to Update does), for the caller to start; it takes over the running one's
+/// window, which then closes as its close button would.
+pub fn update_running(exe: &Path, folder: &Path, from: &str) -> Result<()> {
+    put_in_place(exe, folder, from)
+}
+
+/// This exe in place of the install's `exe` (of version `from`).
+fn put_in_place(exe: &Path, folder: &Path, from: &str) -> Result<()> {
+    let this = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
+    crate::update::swap(exe, &this, true)?;
+    log::info!("updated the install in {} from {from} to {VERSION}", folder.display());
+    Ok(())
 }
 
 /// A suggested folder was picked: made, and Stroma copied there; answers the copy, for the caller to start. Only a

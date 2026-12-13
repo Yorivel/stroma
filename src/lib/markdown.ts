@@ -101,6 +101,32 @@ export function changelogSection(changelog: string, version: string): string | n
     .trim();
 }
 
+/** The day `version` was released, from its heading in a Keep a Changelog file ("## [0.2.0] - 2026-12-13"), as ms
+ *  since 1970 (midnight UTC); undefined for a version without a date (Unreleased: a development build). */
+export function releaseDate(changelog: string, version: string): number | undefined {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = new RegExp(`^## \\[${escaped}\\] - (\\d{4}-\\d{2}-\\d{2})`, 'm').exec(changelog);
+  const date = found ? Date.parse(found[1]) : NaN;
+  return Number.isNaN(date) ? undefined : date;
+}
+
+/** How long `ms` is, in whole units with full words, as VS Code's `fromNow(date, false, true)` says an age:
+ *  "45 seconds", "1 minute", "3 days", "2 weeks", "2 months", "1 year". */
+export function age(ms: number): string {
+  const units: [number, string][] = [
+    [365 * 86_400, 'year'],
+    [30 * 86_400, 'month'],
+    [7 * 86_400, 'week'],
+    [86_400, 'day'],
+    [3_600, 'hour'],
+    [60, 'minute'],
+  ];
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  const [size, word] = units.find(([size]) => seconds >= size) ?? [1, 'second'];
+  const n = Math.floor(seconds / size);
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
 /** Whether `from` -> `to` changes the major or minor number (VS Code opens the release notes then). */
 export function isMajorMinorUpdate(from: string, to: string): boolean {
   const parts = (v: string) => v.split('.').map(Number);

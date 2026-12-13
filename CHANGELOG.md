@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Updating a Stroma that is open from a newly downloaded Stroma.exe no longer asks you to close it first: the setup page asks whether to update it, and it restarts in the new version where its window was. Open It on a running Stroma brings its window to the front.
+- Quitting Stroma with an update ready installs it, so the next start is the new version, as VS Code does.
+- An update that waits for a restart is replaced by a newer one when it comes out.
+- Once a version is two months old, a banner under the title bar reminds you to update (at most once a month), as VS Code's does. Settings: Update: Show Outdated Build Reminder, and Update: Show Release Notes and Update: Title Bar, as VS Code's.
+- The Settings page shows on/off settings as checkboxes, as VS Code's.
+
 ## [0.1.40] - 2026-12-13
 
 ### Changed

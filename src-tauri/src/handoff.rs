@@ -72,11 +72,25 @@ pub fn wait_until_gone(args: &[std::ffi::OsString]) {
 /// `takes_over` (a Stroma from before handoffs) this one simply quits once it has started.
 pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str], takes_over: bool) -> Result<()> {
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    take_over(app, window, hwnd, exe, args, takes_over)
+}
+
+/// [`start`], the new Stroma taking over from the window `from`: this one's own, or another Stroma's (the setup page
+/// updating a running install: that one's window turns into the updated one's, and this one quits once it has).
+pub fn take_over(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    from: isize,
+    exe: &Path,
+    args: &[&str],
+    takes_over: bool,
+) -> Result<()> {
+    let own = window.hwnd().map_or(0, |h| h.0 as isize);
     let dir = exe.parent().unwrap_or(exe);
     let mut command = std::process::Command::new(exe);
     command.args(args).current_dir(dir);
     if takes_over {
-        command.arg(format!("{ARG}={hwnd}"));
+        command.arg(format!("{ARG}={from}"));
     }
     let mut child = command.spawn().map_err(io("start", exe))?;
     desktop::allow_foreground(child.id());
@@ -93,6 +107,11 @@ pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str],
             if let Ok(Some(status)) = child.try_wait() {
                 log::warn!("the next Stroma quit before taking over ({status})");
                 let _ = app.emit("handoff-failed", "The new Stroma closed before its window opened.".to_owned());
+                return;
+            }
+            if from != own && desktop::window_centre(from).is_none() {
+                log::info!("the updated Stroma took over its window");
+                app.exit(0);
                 return;
             }
             if started.elapsed() > GIVE_UP {

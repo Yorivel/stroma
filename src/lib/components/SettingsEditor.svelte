@@ -303,7 +303,11 @@
             menu = { key: setting.key, x: e.clientX, y: e.clientY, atPointer: true };
           }}
         >
-          <div class="setting-item-contents" class:is-configured={isModified(setting.key)}>
+          <div
+            class="setting-item-contents"
+            class:is-configured={isModified(setting.key)}
+            class:bool={setting.kind.type === 'bool'}
+          >
             <div class="setting-item-modified-indicator"></div>
             <button
               class="setting-toolbar icon-button codicon codicon-gear"
@@ -318,7 +322,23 @@
                 >{setting.title}</span
               >
             </div>
-            <div class="setting-item-description">{setting.description}</div>
+            {#if setting.kind.type === 'bool'}
+              <!-- (VS Code's boolean row: the checkbox before the description, which toggles it too) -->
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="setting-item-value-description" onclick={() => onchange(setting.key, !values[setting.key])}>
+                <span
+                  class="monaco-checkbox setting-value-checkbox setting-control"
+                  role="checkbox"
+                  tabindex="-1"
+                  aria-checked={values[setting.key] === true}
+                  aria-label={setting.key}
+                  ><span class="codicon codicon-check" class:unchecked={values[setting.key] !== true}></span></span
+                >
+                <div class="setting-item-description">{setting.description}</div>
+              </div>
+            {:else}
+              <div class="setting-item-description">{setting.description}</div>
+            {/if}
             <div class="setting-item-value">
               {#if setting.kind.type === 'choice'}
                 <div class="setting-control">
@@ -666,5 +686,32 @@
   .setting-item-value {
     margin-top: 9px;
     display: flex;
+  }
+  /* A boolean setting (settingsEditor2.css:648-674): no value row, 26 px below; the 18 px checkbox 9 px before the
+     description, its tick hidden while off; the description toggles it too. */
+  .setting-item-contents.bool {
+    padding-bottom: 26px;
+  }
+  .bool > .setting-item-value {
+    display: none;
+  }
+  .bool.is-configured > .setting-item-modified-indicator {
+    bottom: 23px;
+  }
+  .setting-item-value-description {
+    display: flex;
+    margin-top: -1px; /* (the description's -1 px, which VS Code's block row takes over) */
+    cursor: pointer;
+  }
+  .setting-item-value-description .setting-item-description {
+    flex: 1;
+    margin-top: 0;
+  }
+  .setting-value-checkbox {
+    --checkbox-size: 18px;
+    margin-right: 9px;
+  }
+  .setting-value-checkbox .unchecked::before {
+    opacity: 0;
   }
 </style>

@@ -179,6 +179,8 @@ export interface UiState {
   'find-history': string[];
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
+  /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */
+  'outdated-build-reminder-shown'?: number;
   /** The notifications: Do Not Disturb (only errors show as toasts). */
   notifications: { 'do-not-disturb': boolean };
 }
@@ -347,6 +349,9 @@ export interface SettingValues {
   'color-theme': ColorTheme;
   'startup-editor': 'welcome-page' | 'none';
   'update-mode': 'none' | 'manual' | 'start' | 'default';
+  'update-show-release-notes': boolean;
+  'update-show-outdated-build-reminder': boolean;
+  'update-title-bar': boolean;
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';
@@ -359,7 +364,10 @@ export interface SettingInfo {
   category: string;
   title: string;
   description: string;
-  kind: { type: 'choice'; choices: SettingChoice[] } | { type: 'notices'; notices: { id: string; title: string }[] };
+  kind:
+    | { type: 'choice'; choices: SettingChoice[] }
+    | { type: 'bool' }
+    | { type: 'notices'; notices: { id: string; title: string }[] };
 }
 
 /** A value of a choice setting: as written in Settings.toml, its name, what it does ("" for nothing to add). */

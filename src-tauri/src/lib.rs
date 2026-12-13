@@ -136,8 +136,16 @@ pub fn run() {
             start(app, workspace);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // (quitting with an update ready: it goes in place for the next start, update.rs)
+            if let tauri::RunEvent::Exit = event {
+                if let Some(updater) = app.try_state::<update::Updater>() {
+                    updater.apply_on_quit();
+                }
+            }
+        });
 }
 
 /// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates, tools and Nexus

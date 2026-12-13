@@ -16,7 +16,7 @@ use crate::files::{missing_ok, push_comment, write_atomic, write_toml, Document}
 use crate::workspace::placement;
 
 /// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     /// Notices the user chose not to see again (their ids, e.g. "drive-root").
@@ -27,6 +27,12 @@ pub struct Settings {
     pub color_theme: ColorTheme,
     /// How Stroma looks for updates (VS Code's `update.mode`).
     pub update_mode: UpdateMode,
+    /// The release notes open after an update to a new major or minor version (VS Code's `update.showReleaseNotes`).
+    pub update_show_release_notes: bool,
+    /// A reminder to update once this version is two months old (VS Code's `update.showOutdatedBuildReminder`).
+    pub update_show_outdated_build_reminder: bool,
+    /// The update button in the title bar (VS Code's `update.titleBar`).
+    pub update_title_bar: bool,
     /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
     pub notifications_position: NotificationsPosition,
     /// The level Stroma logs at from its start (VS Code's default log level: the Output view's gear, "Set As Default").
@@ -35,6 +41,23 @@ pub struct Settings {
     /// their defaults and have no line in the file. Not a setting itself.
     #[serde(skip)]
     pub set: BTreeSet<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dismissed_notices: Vec::new(),
+            startup_editor: StartupEditor::default(),
+            color_theme: ColorTheme::default(),
+            update_mode: UpdateMode::default(),
+            update_show_release_notes: true,
+            update_show_outdated_build_reminder: true,
+            update_title_bar: true,
+            notifications_position: NotificationsPosition::default(),
+            log_level: LogLevel::default(),
+            set: BTreeSet::new(),
+        }
+    }
 }
 
 /// Stroma's colour themes: VS Code's, their colours read from VS Code itself (`tools/themes/gen_themes.py`).
@@ -166,6 +189,8 @@ pub enum Kind {
         /// The values, in the dropdown's order.
         choices: &'static [Choice],
     },
+    /// On or off: a checkbox before the description (VS Code's boolean settings).
+    Bool,
     /// The ids of notices the user chose not to see again: a list of their titles, each with "Show Again".
     Notices {
         /// Every notice, for the titles.
@@ -275,6 +300,31 @@ pub const LIST: &[SettingInfo] = &[
         set_by: "",
     },
     SettingInfo {
+        key: "update-show-release-notes",
+        category: "Update",
+        title: "Show Release Notes",
+        description: "Show Release Notes after an update.",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
+        key: "update-show-outdated-build-reminder",
+        category: "Update",
+        title: "Show Outdated Build Reminder",
+        description: "Show a reminder to update once this version of Stroma is two months old. The reminder is shown \
+                      at most once a month.",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
+        key: "update-title-bar",
+        category: "Update",
+        title: "Title Bar",
+        description: "Show the update indicator in the title bar.",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
         key: "log-level",
         category: "Developer",
         title: "Log Level",
@@ -317,6 +367,14 @@ impl SettingInfo {
                             .concat(),
                     );
                 }
+            }
+            Kind::Bool => {
+                let default = default.and_then(toml::Value::as_bool).unwrap_or_default();
+                note.push_str(if default {
+                    "\n  true (the default) or false"
+                } else {
+                    "\n  true or false (the default)"
+                });
             }
             Kind::Notices { notices } => {
                 note.push_str("\nBy id; delete an id to see its notice again. Ids: ");

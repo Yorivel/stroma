@@ -785,7 +785,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   page's layout (`GettingStarted.svelte`) with VS Code's primary / secondary buttons (button.css; secondary colours
   from button.secondary\*), the title bar bare (logo and window buttons). `placement::notices` are the reasons not to
   set up there, and make "Choose Another Folder..." the primary button; it copies the exe there and starts it with
-  `--set-up`. With notices the page also suggests folders (`setup::suggest`: Steam libraries with games, then `Games\Stroma` on the other local drives; never on Windows' drive, the user's rule), listed as the Welcome page's Recent rows. Installs found on this PC (`installs.rs`, Stroma's own: VS Code's installer finds its install through the registry) come first, Update to <version> / Open It; a running one is refused, as VS Code's setup asks to close Code first. Every hand-over to the next Stroma (setup, Update It, Restart to Update) is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the new one has drawn, centred on it. The setup window opens at VS Code's empty-window size (`DEFAULT_EMPTY_WINDOW_SIZE` 1200 x 800, window.ts); the workbench after it at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). WebView2 missing: a warning with its download, before any window.
+  `--set-up`. With notices the page also suggests folders (`setup::suggest`: Steam libraries with games, then `Games\Stroma` on the other local drives; never on Windows' drive, the user's rule), listed as the Welcome page's Recent rows. Installs found on this PC (`installs.rs`, Stroma's own: VS Code's installer finds its install through the registry) come first, Update to <version> / Open It. A running one: VS Code's setup asks to close Code first (`code.iss` AppMutex, then `CloseApplications=force`); Stroma asks instead ("Stroma is running in <folder>. Do you want to update it to <version>?", Update and Restart / Cancel), puts this exe in place of the running one (renamed aside, as Restart to Update does) and starts it taking over the running one's window (`handoff::take_over`, the window found by its process image: `desktop::window_of`), the setup window quitting once it has; Open It brings the running one to the front. (The user's design, 2026-12-13; tested with a scratch `STROMA_INSTALLS` index.) Every hand-over to the next Stroma (setup, Update It, Restart to Update) is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the new one has drawn, centred on it. The setup window opens at VS Code's empty-window size (`DEFAULT_EMPTY_WINDOW_SIZE` 1200 x 800, window.ts); the workbench after it at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). WebView2 missing: a warning with its download, before any window.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
@@ -796,14 +796,34 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   check tries again; the message shows only for Check for Updates... (VS Code's `explicit`). Tested 2026-12-12 on a
   hidden desktop: a tampered exe from a local `STROMA_UPDATE_URL`, and WebView2 missing
   (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at an empty folder: the warning, Cancel quits).
+- Quitting with an update Ready installs it (Windows background updates apply on quit: `inno_updater` on shutdown);
+  Stroma swaps the exe in on `RunEvent::Exit`, unless the exe was replaced while it ran (`desktop::file_id` differs
+  from the one at start: the setup page updated it). While Ready the checks go on (`readyStateCheck`): a newer
+  version downloads in its place (VS Code's `Overwriting`, then Downloading, Ready), failing it is Ready again.
+  Tested 2026-12-13 with a local `STROMA_UPDATE_URL`: 0.1.41 ready, 0.1.42 took its place, closing swapped it in; a
+  replaced exe was left alone.
+- Not taken: `update.restartWhenIdle` (VS Code: "Only supported on macOS"), `update.enableWindowsBackgroundUpdates`
+  (Stroma's downloads are always in the background), `update.showReleaseHighlightsVideo` and
+  `update.showPostInstallInfo` (experiments, off by default).
 - The gear's badge (`updateTitleBarEntry.ts`, `activitybarPart.css`, `progressService.css`): NumberBadge "1" "New
   Stroma update available." when available or ready; ProgressBadge for checking / downloading / updating; the hover
   "Manage - <description>". Menu entries Check for Updates... / Checking for Updates... / Download Update (1) /
   Downloading Update... / Restart to Update (1) / Installing Update...; the title bar entry only for available, ready,
   a download the user asked for, and restarting.
 - Release notes (`releaseNotesEditor.ts`, `update.contribution.ts`): the tab "Release Notes: <version>" with the
-  product icon, opened after a major or minor update (`last-version` in State.toml, VS Code's `lastKnownVersion`);
-  Help > Show Release Notes. The text is CHANGELOG.md's section, built in; styles from the markdown webview's defaults.
+  product icon, opened as an editor tab (`ACTIVE_GROUP`, not a window) after a major or minor update (`last-version`
+  in State.toml, VS Code's `lastKnownVersion`), unless `update-show-release-notes` is off (`update.showReleaseNotes`);
+  Help > Show Release Notes. `update-title-bar` (`update.titleBar`) hides the title bar's update button.
+- Outdated build reminder (`outdatedBuildReminder.ts`, `update.showOutdatedBuildReminder`): 60 days after the
+  version's release date (its CHANGELOG heading: VS Code's `product.date`; none in development builds), on window
+  focus, at most once in 30 days (`outdated-build-reminder-shown` in State.toml; a time in the future doesn't count),
+  the neutral banner (`bannerPart.ts`, `bannerpart.css`: 26 px under the title bar, side bar background, info icon,
+  underlined action links 12 px apart, "Close Banner"): "This version of Stroma is {age} old. Update to get the
+  latest features and fixes." (`fromNow(date, false, true)`), actions by state: Check for Updates / Download Update /
+  Restart to Update (passing states keep theirs); no Open Download Page (no `downloadUrl`: Stroma updates itself).
+- Boolean settings (`settingsTree.ts` SettingBoolRenderer, `settingsEditor2.css:648-674`): the 18 px checkbox 9 px
+  before the description, which toggles it too; 26 px below; the modified bar 23 px from the bottom. Checked live
+  against `editor.formatOnSave`: title 12 px down, the row 35.4 px, the description 41 px in. The text is CHANGELOG.md's section, built in; styles from the markdown webview's defaults.
 
 ## Installing mods (#5)
 

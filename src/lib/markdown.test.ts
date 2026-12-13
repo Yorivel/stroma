@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changelogSection, inline, isMajorMinorUpdate, parse } from './markdown';
+import { age, changelogSection, inline, isMajorMinorUpdate, parse, releaseDate } from './markdown';
 
 const CHANGELOG = `# Changelog
 
@@ -66,5 +66,23 @@ describe('the release notes Markdown', () => {
     expect(isMajorMinorUpdate('0.9.0', '1.0.0')).toBe(true);
     expect(isMajorMinorUpdate('0.2.0', '0.2.1')).toBe(false);
     expect(isMajorMinorUpdate('', '0.2.0')).toBe(false);
+  });
+
+  it("reads a version's release date from its heading, none for Unreleased", () => {
+    const log = '## [Unreleased]\n\n## [0.2.0] - 2026-10-01\n\n## [0.1.0] - 2026-09-01\n';
+    expect(releaseDate(log, '0.2.0')).toBe(Date.UTC(2026, 9, 1));
+    expect(releaseDate(log, '0.1.0')).toBe(Date.UTC(2026, 8, 1));
+    expect(releaseDate(log, '0.1')).toBeUndefined();
+    expect(releaseDate(log, '0.3.0')).toBeUndefined();
+  });
+
+  it('says an age in whole units, as VS Code', () => {
+    const day = 86_400_000;
+    expect(age(45_000)).toBe('45 seconds');
+    expect(age(61_000)).toBe('1 minute');
+    expect(age(3 * day)).toBe('3 days');
+    expect(age(14 * day)).toBe('2 weeks');
+    expect(age(60 * day)).toBe('2 months');
+    expect(age(400 * day)).toBe('1 year');
   });
 });

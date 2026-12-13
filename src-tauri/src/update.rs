@@ -8,8 +8,13 @@
 //!   (as VS Code's Windows background updates), and its signature checked against [`PUBLIC_KEY`] (the minisign key
 //!   Tauri's signer made; its private half never leaves the release PC): an exe that doesn't match is deleted.
 //! - **Restart to Update:** the running exe is renamed to `<name>.old.exe` (Windows lets a running exe be renamed),
-//!   the new one put in its place, the window closed as usual, and the new exe started once this one has quit. Its
-//!   start-up removes the old copy ([`clean_up`]).
+//!   the new one put in its place, and the new exe started; it takes over this window (`handoff.rs`). Its start-up
+//!   removes the old copy ([`clean_up`]).
+//! - **Quitting** with an update ready puts it in place the same way, for the next start (VS Code's Windows
+//!   background updates install when it quits): unless the exe was replaced meanwhile (the setup page updated this
+//!   install while it ran), which is newer already.
+//! - **A newer one** while an update is ready: the checks go on, and a newer version replaces the one waiting (VS
+//!   Code's `Overwriting`: downloaded the same way, the waiting one ready again if that fails).
 //!
 //! The interface follows the state through `update-state` events ([`UpdateState`]).
 //!
@@ -89,8 +94,10 @@ pub struct Updater {
     endpoint: Option<String>,
     /// `Stroma\System\Updates\`.
     folder: PathBuf,
-    /// The exe to start once this one has quit (set by Restart to Update).
     http: reqwest::Client,
+    /// Which file this run's exe is ([`crate::desktop::file_id`]): one put in its place meanwhile isn't overwritten
+    /// on quit.
+    image: Option<(u32, u64)>,
 }
 
 impl Updater {
@@ -99,7 +106,8 @@ impl Updater {
         let endpoint =
             std::env::var(ENDPOINT_VAR).ok().or_else(|| (!cfg!(debug_assertions)).then(|| ENDPOINT.to_owned()));
         let http = crate::net::client(Duration::from_mins(10)).map_err(|e| Error::update("starting", e.to_string()))?;
-        Ok(Self { state: Mutex::new(UpdateState::None), found: Mutex::new(None), endpoint, folder, http })
+        let image = std::env::current_exe().ok().and_then(|exe| crate::desktop::file_id(&exe));
+        Ok(Self { state: Mutex::new(UpdateState::None), found: Mutex::new(None), endpoint, folder, http, image })
     }
 
     /// The state now.
@@ -121,29 +129,45 @@ impl Updater {
     /// found. Does nothing while an update is already on its way. A download that fails (or doesn't match its
     /// signature) is the check's error: the scheduled checks log it, Check for Updates... shows it (VS Code shows the
     /// message only for an explicit check, updateService.win32.ts).
+    ///
+    /// With an update ready, it looks for a newer one still, quietly (VS Code's `readyStateCheck`): found, that one
+    /// downloads in its place; failing, the waiting one is ready again.
     pub async fn check(&self, app: &AppHandle) -> Result<bool> {
         let Some(endpoint) = &self.endpoint else { return Ok(false) };
-        if !matches!(self.state(), UpdateState::None) {
-            return Ok(true);
+        let waiting = match self.state() {
+            UpdateState::None => None,
+            UpdateState::Ready { version } => Some(version),
+            _ => return Ok(true),
+        };
+        if waiting.is_none() {
+            self.set(app, UpdateState::Checking);
         }
-        self.set(app, UpdateState::Checking);
+        let failed = waiting.clone().map_or(UpdateState::None, |version| UpdateState::Ready { version });
         let manifest = match self.fetch(endpoint).await {
             Ok(m) => m,
             Err(e) => {
-                self.set(app, UpdateState::None);
+                self.set(app, failed);
                 return Err(e);
             }
         };
-        if !is_newer(&manifest.version, env!("CARGO_PKG_VERSION")) {
+        let newest = waiting.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"));
+        if !is_newer(&manifest.version, newest) {
             log::info!("no update: {} is the newest", manifest.version);
-            self.set(app, UpdateState::None);
-            return Ok(false);
+            self.set(app, failed);
+            return Ok(waiting.is_some());
         }
-        log::info!("update available: {}", manifest.version);
         let version = manifest.version.clone();
         *lock(&self.found) = Some(manifest);
-        self.set(app, UpdateState::Available { version });
-        self.download(app).await?;
+        if let Some(old) = &waiting {
+            log::info!("update available: {version}, newer than {old} waiting: it takes its place");
+        } else {
+            log::info!("update available: {version}");
+            self.set(app, UpdateState::Available { version });
+        }
+        self.download_or(app, failed).await?;
+        if let Some(old) = waiting {
+            let _ = std::fs::remove_file(self.folder.join(format!("Stroma-{old}.exe")));
+        }
         Ok(true)
     }
 
@@ -157,11 +181,16 @@ impl Updater {
     /// there (an earlier run's) is only checked again. Failed, it is as if none was found (VS Code's Idle), so the
     /// next check tries again.
     pub async fn download(&self, app: &AppHandle) -> Result<()> {
+        self.download_or(app, UpdateState::None).await
+    }
+
+    /// [`Self::download`], `failed` the state if it fails.
+    async fn download_or(&self, app: &AppHandle, failed: UpdateState) -> Result<()> {
         let Some(manifest) = lock(&self.found).clone() else { return Ok(()) };
         let version = manifest.version.clone();
         let target = self.folder.join(format!("Stroma-{version}.exe"));
         let result = self.fetch_exe(app, &manifest, &target).await;
-        self.set(app, if result.is_ok() { UpdateState::Ready { version } } else { UpdateState::None });
+        self.set(app, if result.is_ok() { UpdateState::Ready { version } } else { failed });
         result
     }
 
@@ -202,6 +231,24 @@ impl Updater {
         }
         log::info!("update {version} in place: restarting");
         Ok(exe)
+    }
+}
+
+impl Updater {
+    /// Stroma is quitting: an update that is ready takes this exe's place for the next start (VS Code on Windows
+    /// installs a downloaded update when it quits). Not after Restart to Update (done already), and not when another
+    /// exe took this one's place while it ran (the setup page updated this install: that one is newer).
+    pub fn apply_on_quit(&self) {
+        let UpdateState::Ready { version } = self.state() else { return };
+        let Ok(exe) = std::env::current_exe() else { return };
+        if self.image.is_none() || crate::desktop::file_id(&exe) != self.image {
+            log::info!("update {version} left for later: Stroma.exe was replaced while it ran");
+            return;
+        }
+        match swap(&exe, &self.folder.join(format!("Stroma-{version}.exe")), false) {
+            Ok(()) => log::info!("update {version} in place for the next start"),
+            Err(e) => log::warn!("update {version} not put in place on quit: {}", e.log_line()),
+        }
     }
 }
 
@@ -366,6 +413,19 @@ mod tests {
         swap(&exe, &new, false).unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
         assert_eq!(std::fs::read_to_string(dir.path().join("Stroma.old.exe")).unwrap(), "old");
+    }
+
+    #[test]
+    fn an_exe_put_in_place_is_told_apart_from_the_one_that_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma-0.2.0.exe"));
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::write(&new, "new").unwrap();
+        let ran = crate::desktop::file_id(&exe);
+        assert!(ran.is_some());
+        assert_eq!(crate::desktop::file_id(&exe), ran);
+        swap(&exe, &new, true).unwrap();
+        assert_ne!(crate::desktop::file_id(&exe), ran);
     }
 
     #[test]

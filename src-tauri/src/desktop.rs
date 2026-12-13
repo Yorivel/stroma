@@ -334,6 +334,61 @@ pub fn close_window(hwnd: isize) {
     let _ = hwnd;
 }
 
+/// The window of the Stroma running from `exe` (the setup page updating a running install): a shown, titled top-level
+/// window of a process whose image is that file. None when no such process has one.
+pub fn window_of(exe: &Path) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        win32::window_of(exe)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
+/// Brings the window `hwnd` (another Stroma's: Open It on a running install) to the front, restored if minimized.
+pub fn bring_to_front(hwnd: isize) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        // SAFETY: each call takes the handle only; one that names no window makes them fail, harmlessly. Taking the
+        // foreground works because this process has it (the user just pressed its button).
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+/// Which file `path` is (its volume and file index, as Windows numbers them), so a file put in its place later
+/// (another install's exe copied over this one's) tells apart from it. None when it can't be read.
+pub fn file_id(path: &Path) -> Option<(u32, u64)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+        let file = std::fs::File::open(path).ok()?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: the handle is the open file's, alive for the call; `info` outlives it and is only written.
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut info) }.ok()?;
+        Some((info.dwVolumeSerialNumber, u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Lets the process `pid` (a Stroma this one started) bring its window to the front, as this one could.
 pub fn allow_foreground(pid: u32) {
     #[cfg(windows)]
@@ -790,5 +845,64 @@ mod win32 {
         // SAFETY: on success Windows points `ptr` at the value inside `data` (2-byte aligned, as version info is),
         // `units` UTF-16 units long; the slice borrows `data`, so it can't outlive it.
         Some(unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), units) })
+    }
+
+    /// See [`super::window_of`].
+    pub fn window_of(exe: &std::path::Path) -> Option<isize> {
+        use windows::core::{BOOL, PWSTR};
+        use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+        };
+
+        /// What the callback looks for, and what it found.
+        struct Search {
+            exe: String,
+            found: Option<isize>,
+        }
+
+        /// The image of the process that owns `hwnd`, lower case.
+        fn image_of(hwnd: HWND) -> Option<String> {
+            let mut pid = 0_u32;
+            // SAFETY: `pid` outlives the call, which only writes it; the handle is EnumWindows' own.
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+            // SAFETY: opens the process for its name only; the handle is closed below.
+            let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+            let mut buffer = [0_u16; 1024];
+            let mut len = u32::try_from(buffer.len()).unwrap_or(0);
+            // SAFETY: `buffer` holds `len` units and outlives the call, which writes at most that many and sets `len`.
+            let named = unsafe {
+                QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut len)
+            };
+            // SAFETY: `process` is the handle opened above, closed once.
+            let _ = unsafe { CloseHandle(process) };
+            named.ok()?;
+            Some(String::from_utf16_lossy(&buffer[..len as usize]).to_lowercase())
+        }
+
+        extern "system" fn visit(hwnd: HWND, search: LPARAM) -> BOOL {
+            // SAFETY: `search` is the `Search` passed to EnumWindows below, alive and not otherwise borrowed while it
+            // runs (the callback runs on this thread, inside the call).
+            let search = unsafe { &mut *(search.0 as *mut Search) };
+            // (a titled one: Tauri's event loop has a "visible" window of its own, untitled and never on screen)
+            // SAFETY: each takes the handle EnumWindows gave, of a live window.
+            let shown = unsafe {
+                IsWindowVisible(hwnd).as_bool() && GetWindow(hwnd, GW_OWNER).is_err() && GetWindowTextLengthW(hwnd) > 0
+            };
+            if shown && image_of(hwnd).as_deref() == Some(search.exe.as_str()) {
+                search.found = Some(hwnd.0 as isize);
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+
+        let mut search = Search { exe: exe.to_string_lossy().to_lowercase(), found: None };
+        // SAFETY: the callback only reads and writes `search`, which outlives the call. Stopping early makes it
+        // answer an error, which says nothing here.
+        let _ = unsafe { EnumWindows(Some(visit), LPARAM(std::ptr::from_mut(&mut search) as isize)) };
+        search.found
     }
 }

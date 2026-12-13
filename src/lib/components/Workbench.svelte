@@ -44,12 +44,13 @@
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
   import SettingsEditor from '$lib/components/SettingsEditor.svelte';
+  import Banner from '$lib/components/Banner.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
   import Watermark from '$lib/components/Watermark.svelte';
   import ReleaseNotes from '$lib/components/ReleaseNotes.svelte';
-  import { changelogSection, isMajorMinorUpdate } from '$lib/markdown';
+  import { age, changelogSection, isMajorMinorUpdate, releaseDate } from '$lib/markdown';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
@@ -174,7 +175,8 @@
   }
 
   /** What the title bar's button shows (updateTitleBarEntry.ts): an update available or ready, the restart, and a
-   *  download the user asked for; checks and background downloads stay out of sight. */
+   *  download the user asked for; checks and background downloads stay out of sight. Nothing when `update-title-bar`
+   *  is off (below). */
   const titleUpdate = $derived<UpdateState>(
     update.state === 'available' ||
       update.state === 'ready' ||
@@ -257,6 +259,9 @@
     'color-theme': 'dark-plus',
     'startup-editor': 'welcome-page',
     'update-mode': 'default',
+    'update-show-release-notes': true,
+    'update-show-outdated-build-reminder': true,
+    'update-title-bar': true,
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
     'log-level': 'info',
@@ -1187,6 +1192,7 @@
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
+      reminderShown = ui['outdated-build-reminder-shown'];
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
     await loadSettings();
@@ -1231,6 +1237,7 @@
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
       ...(appVersion ? { 'last-version': appVersion } : {}),
+      ...(reminderShown !== undefined ? { 'outdated-build-reminder-shown': reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
     };
     if (!restored || loading) return;
@@ -1244,6 +1251,59 @@
   const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
+
+  // --- The reminder to update an outdated version (outdatedBuildReminder.ts): once this version is two months old
+  // (its release date in the changelog; a development build has none), a banner says so when the window gets the
+  // focus, at most once in 30 days; its actions follow the update state.
+  const DAY = 86_400_000;
+  const OUTDATED_BUILD_AGE = 60 * DAY;
+  const REMINDER_INTERVAL = 30 * DAY;
+  /** When the reminder last showed (State.toml). */
+  let reminderShown = $state<number | undefined>(undefined);
+  /** The reminder showing: its message. */
+  let reminder = $state<string | null>(null);
+  const builtOn = $derived(appVersion ? releaseDate(CHANGELOG, appVersion) : undefined);
+
+  function showReminderIfDue() {
+    const now = Date.now();
+    if (builtOn === undefined || now - builtOn < OUTDATED_BUILD_AGE) return;
+    if (!settings['update-show-outdated-build-reminder']) return;
+    // (a time in the future doesn't count: the clock was changed)
+    if (reminderShown !== undefined && reminderShown <= now && now - reminderShown < REMINDER_INTERVAL) return;
+    reminderShown = now;
+    reminder = `This version of Stroma is ${age(now - builtOn)} old. Update to get the latest features and fixes.`;
+  }
+  $effect(() => {
+    if (!restored) return;
+    untrack(() => document.hasFocus() && showReminderIfDue());
+    window.addEventListener('focus', showReminderIfDue);
+    return () => window.removeEventListener('focus', showReminderIfDue);
+  });
+  // (turned off: a reminder showing goes)
+  $effect(() => {
+    if (!settings['update-show-outdated-build-reminder']) reminder = null;
+  });
+
+  /** The reminder's actions for an update state; undefined for the passing ones (checking, downloading,
+   *  restarting), which keep the actions shown. No download page: Stroma updates itself. */
+  function reminderActionsFor(state: UpdateState['state']): { label: string; run: () => void }[] | undefined {
+    if (!updatesEnabled) return [];
+    switch (state) {
+      case 'none':
+        return [{ label: 'Check for Updates', run: checkForUpdates }];
+      case 'available':
+        return [{ label: 'Download Update', run: onupdate }];
+      case 'ready':
+        return [{ label: 'Restart to Update', run: onupdate }];
+      default:
+        return undefined;
+    }
+  }
+  let reminderActions = $state.raw<{ label: string; run: () => void }[]>([]);
+  $effect(() => {
+    const actions = reminderActionsFor(update.state);
+    if (actions) reminderActions = actions;
+  });
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
   const knownTabs = () => [MOD_LIST, WELCOME, RELEASE_NOTES];
@@ -1268,7 +1328,13 @@
       activeTab = saved && tabs.some((t) => t.id === saved.active) ? saved.active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME);
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
-      if (lastVersion && releaseNotes && isMajorMinorUpdate(lastVersion, appVersion)) openTab(RELEASE_NOTES);
+      if (
+        settings['update-show-release-notes'] &&
+        lastVersion &&
+        releaseNotes &&
+        isMajorMinorUpdate(lastVersion, appVersion)
+      )
+        openTab(RELEASE_NOTES);
     });
   });
 
@@ -1842,7 +1908,7 @@
     onforward={() => step(1)}
     onsearch={openPalette}
     {menus}
-    update={titleUpdate}
+    update={settings['update-title-bar'] ? titleUpdate : { state: 'none' }}
     {onupdate}
     bell={settings['notifications-position'] === 'top-right' ? () => notifications.toggle() : undefined}
     bind:shown={titleBar}
@@ -1852,6 +1918,7 @@
       ...(sidebarRight ? [secondaryToggle, panelToggle, primaryToggle] : [primaryToggle, panelToggle, secondaryToggle]),
     ]}
   />
+  {#if reminder}<Banner message={reminder} actions={reminderActions} onclose={() => (reminder = null)} />{/if}
   <!-- (the side bar right of the editor: the row mirrored, as VS Code's grid) -->
   <div
     class="body"

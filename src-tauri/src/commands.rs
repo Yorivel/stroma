@@ -1233,19 +1233,56 @@ pub fn set_up_in(
     answer(crate::handoff::start(&app, &window, &copy, &[crate::setup::SET_UP_ARG], true))
 }
 
-/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer).
+/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer). A running one
+/// is asked about first (Update It: on yes it restarts updated, the new one taking over its window, and this one quits)
+/// or brought to the front (Open It: this one quits). Answers whether it's on its way (false: the page stays).
 #[tauri::command]
-pub fn use_install(
+pub async fn use_install(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    pending: SetupState,
+    pending: SetupState<'_>,
     exe: String,
-) -> Answer<()> {
+) -> Answer<bool> {
+    use crate::setup::Picked;
     if pending.is_none() {
-        return Ok(());
+        return Ok(false);
     }
-    let (exe, takes_over) = answer(crate::setup::use_install(&exe))?;
-    answer(crate::handoff::start(&app, &window, &exe, &[], takes_over))
+    match answer(crate::setup::use_install(&exe))? {
+        Picked::Start { exe, takes_over } => answer(crate::handoff::start(&app, &window, &exe, &[], takes_over))?,
+        Picked::Show { window: running } => {
+            crate::desktop::bring_to_front(running);
+            app.exit(0);
+        }
+        Picked::Running { folder, exe, version, window: running } => {
+            let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+            let message = format!(
+                "Stroma is running in {}. Do you want to update it to {}?",
+                folder.display(),
+                env!("CARGO_PKG_VERSION")
+            );
+            let chosen = tauri::async_runtime::spawn_blocking(move || {
+                crate::desktop::ask(
+                    hwnd,
+                    crate::desktop::DialogKind::Info,
+                    &message,
+                    "It closes and opens again in the new version, as Restart to Update does. Anything it is doing \
+                     (an install, a download) stops.",
+                    &["&Update and Restart"],
+                    0,
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if chosen != Some(0) {
+                return Ok(false);
+            }
+            answer(crate::setup::update_running(&exe, &folder, &version))?;
+            // (closed meanwhile: the updated one simply takes over this window)
+            let from = if crate::desktop::window_centre(running).is_some() { running } else { hwnd };
+            answer(crate::handoff::take_over(&app, &window, from, &exe, &[], true))?;
+        }
+    }
+    Ok(true)
 }
 
 /// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma

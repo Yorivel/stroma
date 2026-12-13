@@ -64,8 +64,14 @@ impl Install {
 /// `ERROR_SHARING_VIOLATION`: the file is in use (a running exe).
 const SHARING_VIOLATION: i32 = 32;
 
-/// `%LOCALAPPDATA%\Stroma\Installs.toml`.
+/// Another index to use instead (the tests of the setup page, so they leave this PC's own alone).
+pub const FILE_VAR: &str = "STROMA_INSTALLS";
+
+/// `%LOCALAPPDATA%\Stroma\Installs.toml` (or [`FILE_VAR`]'s).
 fn file() -> Option<PathBuf> {
+    if let Some(file) = std::env::var_os(FILE_VAR) {
+        return Some(file.into());
+    }
     dirs::data_local_dir().map(|d| d.join("Stroma").join("Installs.toml"))
 }
 
