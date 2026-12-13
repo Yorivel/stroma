@@ -34,6 +34,10 @@ All notable changes to Stroma are recorded here. The format follows
 - One Stroma at a time, as VS Code: starting it again while it runs brings the running one to the front (restored
   if minimized) instead of opening a second (#36).
 
+- A game open in another Stroma (another PC or Windows user sharing the library, or a second build) can't be changed
+  at the same time: Stroma says where it is open (#36). It is free again as soon as that Stroma quits, crashes
+  included.
+
 ### Removed
 
 - The setup page and the list of installs on this PC (0.1.0-0.1.41): Stroma will install as VS Code does, with a

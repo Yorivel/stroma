@@ -41,9 +41,29 @@ pub struct AppState {
     keybindings: Mutex<KeybindingsView>,
     /// The installed Steam games, read on first use and again when the "Add a Game" list opens.
     steam: Mutex<Option<Arc<[SteamApp]>>>,
+    /// The games this Stroma has changed or shown this run, by id: their locks, held until it quits (games/lock.rs).
+    locks: Mutex<HashMap<String, crate::games::lock::GameLock>>,
 }
 
 impl AppState {
+    /// Lets go of every game's lock (quitting).
+    pub fn let_go(&self) {
+        lock(&self.locks).clear();
+    }
+
+    /// Holds `game`'s lock for the rest of the run (taken on first use), so no other Stroma changes it meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Refused, naming the holder, while another Stroma has the game.
+    fn hold(&self, data: &UserData, game: &ManagedGame) -> Result<()> {
+        if let std::collections::hash_map::Entry::Vacant(free) = lock(&self.locks).entry(game.id.to_string()) {
+            let me = crate::games::lock::Holder::this(&data.dir);
+            free.insert(crate::games::lock::GameLock::take(&game.setup.dir, game.name.as_str(), &me)?);
+        }
+        Ok(())
+    }
+
     /// The state for this run's user data (its settings read now).
     pub fn new(user_data: Result<UserData>) -> Self {
         let (settings, settings_problems) =
@@ -63,6 +83,7 @@ impl AppState {
             settings_problems,
             reload_problems: Mutex::default(),
             steam: Mutex::default(),
+            locks: Mutex::default(),
         }
     }
 
@@ -626,6 +647,7 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
 fn change_game(state: &AppState, name: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Answer<GameView> {
     answer(state.user_data().and_then(|data| {
         let mut game = ManagedGame::open(data, name)?;
+        state.hold(data, &game)?;
         change(&mut game)?;
         view(data, &state.steam_apps(false), &game)
     }))

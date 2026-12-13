@@ -146,13 +146,21 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // (quitting with an update ready: it goes in place for the next start, update.rs)
             if let tauri::RunEvent::Exit = event {
-                if let Some(updater) = app.try_state::<update::Updater>() {
-                    updater.apply_on_quit();
-                }
+                on_exit(app);
             }
         });
+}
+
+/// Quitting: the games' locks let go (their files deleted), and an update that is ready goes in place for the next
+/// start (update.rs).
+fn on_exit(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<commands::AppState>() {
+        state.let_go();
+    }
+    if let Some(updater) = app.try_state::<update::Updater>() {
+        updater.apply_on_quit();
+    }
 }
 
 /// Start-up once Tauri runs: the window, the log, the user data's state, its watched files, updates, tools and Nexus

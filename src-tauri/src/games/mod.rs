@@ -12,6 +12,7 @@
 //! - [`steam`]: Steam's libraries and installed games.
 //! - [`vdf`]: Valve's text format, which Steam's files use.
 
+pub mod lock;
 pub mod steam;
 pub mod vdf;
 
