@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A maximized Secondary Side Bar stays maximized after a restart, as in VS Code; Restore brings back what showed
+  before.
+
 ## [0.1.28] - 2026-12-13
 
 ### Added

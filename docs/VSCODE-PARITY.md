@@ -213,9 +213,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the activity bar kept; Restore (the button, Ctrl+F4 / Ctrl+W, "View: Restore Secondary Side Bar") gives back what
   showed. Showing the side bar or the panel, or hiding the secondary side bar, restores first. Commands "View:
   Maximize Secondary Side Bar", "View: Restore Secondary Side Bar", "View: Toggle Maximized Secondary Side Bar".
-  Checked live 2026-12-13 against the sandbox: every part's box maximized and after each way back. Not kept across
-  restarts yet (VS Code's `auxiliaryBar.wasLastMaximized`). Kept in `State.toml` (`[secondary-side-bar]`:
-  visible, width), as VS Code keeps `auxiliaryBar.size` and its hidden state.
+  Checked live 2026-12-13 against the sandbox: every part's box maximized and after each way back. Kept in
+  `State.toml` (`[secondary-side-bar]`: visible, width; while maximized `[secondary-side-bar.maximized]`, what
+  showed before), as VS Code keeps `auxiliaryBar.size`, `auxiliaryBar.wasLastMaximized` and
+  `auxiliaryBar.lastNonMaximizedVisibility`: it opens maximized again and Restore gives the rest back.
 - Command "View: Toggle Secondary Side Bar Visibility" (Ctrl+Alt+B; View > Secondary Side Bar, checked while shown),
   and the title bar's "Toggle Secondary Side Bar (Ctrl+Alt+B)" (codicon layout-sidebar-right, `-off` while hidden;
   pressed while shown). Not yet: Views and More Actions, moving it left.

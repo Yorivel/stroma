@@ -1073,6 +1073,9 @@
       panelMaximized = ui['panel-maximized'] && canMaximize;
       secondaryVisible = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
+      const before = ui['secondary-side-bar'].maximized;
+      if (before && secondaryVisible && !sidebarVisible && !panelVisible)
+        secondaryMaximized = { sidebar: before['side-bar'], panel: before.panel };
       viewOrder = restoredViews(ui.views);
       titleBar = ui['title-bar'];
       activityBarVisible = ui['activity-bar'].visible;
@@ -1105,7 +1108,13 @@
       'panel-alignment': panelAlignment,
       'panel-position': panelPosition,
       'panel-width': panelWidth,
-      'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
+      'secondary-side-bar': {
+        visible: secondaryVisible,
+        width: secondaryWidth,
+        maximized: secondaryMaximized
+          ? { 'side-bar': secondaryMaximized.sidebar, panel: secondaryMaximized.panel }
+          : undefined,
+      },
       views: { panel: viewOrder.panel, 'secondary-side-bar': viewOrder.secondary },
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },

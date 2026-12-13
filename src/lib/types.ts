@@ -143,7 +143,12 @@ export interface UiState {
   'panel-alignment': PanelAlignment;
   'panel-position': 'bottom' | 'top' | 'left' | 'right';
   'panel-width': number;
-  'secondary-side-bar': { visible: boolean; width: number };
+  'secondary-side-bar': {
+    visible: boolean;
+    width: number;
+    /** While maximized: what showed before (given back on Restore). */
+    maximized?: { 'side-bar': boolean; panel: boolean };
+  };
   /** The views each part holds, in their tabs' order (lib/viewdrag.svelte.ts). */
   views: { panel: string[]; 'secondary-side-bar': string[] };
   'title-bar': TitleBarShown;

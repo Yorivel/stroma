@@ -172,12 +172,26 @@ pub struct SecondarySideBarState {
     pub visible: bool,
     /// Its width in pixels.
     pub width: u32,
+    /// While it fills the editor's place (VS Code's `auxiliaryBar.wasLastMaximized`): what showed before, given back
+    /// on Restore (`auxiliaryBar.lastNonMaximizedVisibility`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximized: Option<BeforeMaximized>,
 }
 
 impl Default for SecondarySideBarState {
     fn default() -> Self {
-        Self { visible: false, width: 300 }
+        Self { visible: false, width: 300, maximized: None }
     }
+}
+
+/// What showed before the secondary side bar was maximized.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct BeforeMaximized {
+    /// Whether the side bar showed.
+    pub side_bar: bool,
+    /// Whether the panel showed.
+    pub panel: bool,
 }
 
 /// Which views the panel and the secondary side bar hold, by id, in their tabs' order: VS Code's view container
@@ -357,7 +371,9 @@ that side), justify (all); the activity bar always goes down past it.",
         (
             "secondary-side-bar",
             "The secondary side bar, right of the editor: whether it shows (visible; Ctrl+Alt+B toggles it)
-and its width in pixels (width: 170 or more; 300 is the default).",
+and its width in pixels (width: 170 or more; 300 is the default). While it is maximized
+(Maximize Secondary Side Bar), [secondary-side-bar.maximized] says whether the side bar and the
+panel showed before, to show them again on Restore.",
         ),
         (
             "views",
@@ -525,7 +541,11 @@ mod tests {
             panel_alignment: PanelAlignment::Justify,
             panel_position: PanelPosition::Left,
             panel_width: 420,
-            secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
+            secondary_side_bar: SecondarySideBarState {
+                visible: true,
+                width: 420,
+                maximized: Some(BeforeMaximized { side_bar: true, panel: false }),
+            },
             views: ViewsState { panel: vec![], secondary_side_bar: vec!["download".into(), "output".into()] },
             title_bar: TitleBarState {
                 menu_bar: false,
