@@ -1,0 +1,363 @@
+//! Libraries: the folders that hold the games' mod setups, as Steam's library folders hold its games (see
+//! docs/ROADMAP.md, "One app per PC, libraries for the mods").
+//!
+//! ```text
+//! X:\Stroma\                 a library: one per drive by default, more where the user wants
+//!   Library.stromalibrary    the marker: the library's id and format (TOML inside)
+//!   <Game>\                  a game's setup (crate::library): Game.toml, Mods\, Profiles\, Downloads\ ...
+//! ```
+//!
+//! A library holds nothing about the PC, so a copy on another PC works there as it is. This PC's list of the libraries
+//! it knows is `User\Libraries.toml` in the user data folder: each by its id, its volume (which keeps its name when the
+//! drive letter changes) and its path inside the volume; the last full path is only the fallback.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::files::{self, same_name, Document, FolderName};
+use crate::user_data::UserData;
+
+/// The marker's file name: a folder with it is a library.
+pub const MARKER: &str = "Library.stromalibrary";
+
+/// A new library's folder name, at a drive's root (Steam's `SteamLibrary`).
+pub const FOLDER: &str = "Stroma";
+
+/// The library format this Stroma writes; a library with a newer one is left alone ("update Stroma first").
+const FORMAT: u32 = 1;
+
+/// `Library.stromalibrary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Marker {
+    id: String,
+    format: u32,
+}
+
+impl Document for Marker {
+    const HEADER: &'static str =
+        "This folder is a Stroma library: the games' mods, profiles and downloads. Copy the whole
+folder to another drive or PC and open this file there to add it to Stroma. Don't edit it.";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("id", "The library's id: how Stroma knows it again on another drive or PC."),
+        ("format", "The library's format version."),
+    ];
+}
+
+/// A library, its marker read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Library {
+    /// Its id (from the marker).
+    pub id: String,
+    /// Its folder.
+    pub dir: PathBuf,
+}
+
+impl Library {
+    /// The library at `dir`: its marker read. Errors when there is none, or it is from a newer Stroma.
+    pub fn open(dir: &Path) -> Result<Self> {
+        let marker = Marker::read(&dir.join(MARKER))?.ok_or_else(|| Error::not_found("library", dir_text(dir)))?;
+        if marker.format > FORMAT {
+            return Err(Error::refused("library", dir_text(dir), "it is from a newer Stroma: update Stroma first"));
+        }
+        Ok(Self { id: marker.id, dir: dir.to_owned() })
+    }
+
+    /// The library at `dir`, made a library first when it isn't one (the folder and its marker, with a new id).
+    pub fn create(dir: &Path) -> Result<Self> {
+        if dir.join(MARKER).exists() {
+            return Self::open(dir);
+        }
+        let marker = Marker { id: new_id()?, format: FORMAT };
+        marker.write(&dir.join(MARKER))?;
+        log::info!("libraries: new library {} ({})", dir.display(), marker.id);
+        Ok(Self { id: marker.id, dir: dir.to_owned() })
+    }
+
+    /// The games in it: its folders with a `Game.toml`, sorted as Windows sorts them.
+    pub fn games(&self) -> Result<Vec<FolderName>> {
+        Ok(files::subfolders(&self.dir)?
+            .into_iter()
+            .filter(|name| self.dir.join(name).join(crate::games::GAME_FILE).is_file())
+            .filter_map(|name| FolderName::new(&name).ok())
+            .collect())
+    }
+}
+
+/// A new library id: 16 random bytes as hex.
+fn new_id() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| Error::refused("library", "", format!("no random numbers: {e}")))?;
+    Ok(bytes.iter().fold(String::new(), |mut id, b| {
+        let _ = write!(id, "{b:02x}");
+        id
+    }))
+}
+
+/// A folder as messages name it.
+fn dir_text(dir: &Path) -> String {
+    dir.display().to_string()
+}
+
+/// `User\Libraries.toml`: the libraries this PC knows.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Known {
+    #[serde(default, rename = "library")]
+    libraries: Vec<Record>,
+}
+
+/// One library in [`Known`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Record {
+    id: String,
+    /// The volume it is on (`\\?\Volume{GUID}\`), when Windows could name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volume: Option<String>,
+    /// Its path inside the volume.
+    #[serde(default)]
+    path: PathBuf,
+    /// Where it was last found.
+    last_found: PathBuf,
+}
+
+impl Document for Known {
+    const HEADER: &'static str =
+        "The Stroma libraries this PC knows. Stroma keeps it: add or remove libraries in Stroma.";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("library", "A library: its id (in its Library.stromalibrary), where it is, and where it was last found."),
+        ("volume", "The drive it is on, as Windows names it (the name stays when the drive letter changes)."),
+        ("path", "Its folder on that drive."),
+        ("last-found", "Its full path when last found: used when the drive can't be asked."),
+    ];
+}
+
+impl Record {
+    fn of(library: &Library) -> Self {
+        let (volume, path) = match crate::desktop::volume_of(&library.dir) {
+            Some((volume, path)) => (Some(volume), path),
+            None => (None, PathBuf::new()),
+        };
+        Self { id: library.id.clone(), volume, path, last_found: library.dir.clone() }
+    }
+
+    /// Where the library is now: on its volume, wherever that is mounted, else where it was last found; only a folder
+    /// whose marker has the library's id counts.
+    fn locate(&self) -> Option<Library> {
+        let on_volume =
+            self.volume.iter().flat_map(|v| crate::desktop::mount_points(v)).map(|root| root.join(&self.path));
+        on_volume.chain([self.last_found.clone()]).find_map(|dir| Library::open(&dir).ok().filter(|l| l.id == self.id))
+    }
+}
+
+/// A known library as this PC finds it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Its id.
+    pub id: String,
+    /// Where it is now; None when it can't be found (a drive that isn't connected).
+    pub library: Option<Library>,
+    /// Where it was last found.
+    pub was_at: PathBuf,
+}
+
+/// The libraries this PC knows, each found where it is now (a library found elsewhere than last time is recorded
+/// there).
+pub fn known(data: &UserData) -> Vec<Found> {
+    let path = data.libraries_file();
+    let mut list = Known::read_or_default(&path);
+    let mut changed = false;
+    let found = list
+        .libraries
+        .iter_mut()
+        .map(|record| {
+            let library = record.locate();
+            if let Some(library) = &library {
+                let now = Record::of(library);
+                if *record != now {
+                    if !same_dir(&record.last_found, &library.dir) {
+                        log::info!("libraries: {} is at {} now", record.last_found.display(), library.dir.display());
+                    }
+                    *record = now;
+                    changed = true;
+                }
+            }
+            Found { id: record.id.clone(), library, was_at: record.last_found.clone() }
+        })
+        .collect();
+    if changed {
+        if let Err(e) = list.write(&path) {
+            log::warn!("libraries: {e}");
+        }
+    }
+    found
+}
+
+/// The libraries this PC knows that are there now.
+pub fn available(data: &UserData) -> Vec<Library> {
+    known(data).into_iter().filter_map(|f| f.library).collect()
+}
+
+/// The known library with id `id`, where it is now.
+pub fn find(data: &UserData, id: &str) -> Result<Library> {
+    let found = known(data).into_iter().find(|f| f.id == id).ok_or_else(|| Error::not_found("library", id))?;
+    found.library.ok_or_else(|| Error::refused("library", dir_text(&found.was_at), "its drive isn't connected"))
+}
+
+/// Adds the library at `dir` to this PC's list (making it a library first when it isn't one). A library known already
+/// answers as it is.
+pub fn add(data: &UserData, dir: &Path) -> Result<Library> {
+    let library = Library::create(dir)?;
+    let path = data.libraries_file();
+    let mut list = Known::read_or_default(&path);
+    if let Some(at) = list.libraries.iter().position(|r| r.id == library.id) {
+        let elsewhere = list.libraries[at].locate().filter(|l| !same_dir(&l.dir, &library.dir));
+        if let Some(other) = elsewhere {
+            return Err(Error::refused(
+                "library",
+                dir_text(dir),
+                format!("it is a copy of the library in {}, which Stroma knows already", other.dir.display()),
+            ));
+        }
+        list.libraries[at] = Record::of(&library);
+    } else {
+        log::info!("libraries: added {}", library.dir.display());
+        list.libraries.push(Record::of(&library));
+    }
+    list.write(&path)?;
+    Ok(library)
+}
+
+/// Whether two folders are the same (Windows: letter case doesn't matter).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    same_name(&a.to_string_lossy(), &b.to_string_lossy())
+}
+
+/// The library a game installed at `install` goes into: a known library on the game's drive; else `Stroma` at that
+/// drive's root, unless it is Windows' drive; for a game on Windows' drive, a known library elsewhere, else `Stroma`
+/// on the first other hard drive, and only when there is none, on Windows' drive.
+pub fn for_game(data: &UserData, install: &Path) -> Result<Library> {
+    let windows = std::env::var("SystemDrive").map_or_default(|d| format!("{d}\\"));
+    let choice = choose(&available(data), install, &crate::desktop::fixed_drives(), &windows);
+    match choice {
+        Choice::Known(library) => Ok(library),
+        Choice::New(dir) => add(data, &dir),
+    }
+}
+
+/// What [`for_game`] picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Choice {
+    Known(Library),
+    New(PathBuf),
+}
+
+/// [`for_game`]'s rule, on given libraries and drives (`D:\`) so it is tested without a PC's.
+fn choose(libraries: &[Library], install: &Path, drives: &[String], windows: &str) -> Choice {
+    let drive = crate::user_data::placement::drive_of(install);
+    let on = |d: &str| libraries.iter().find(|l| same_name(&crate::user_data::placement::drive_of(&l.dir), d)).cloned();
+    if let Some(library) = on(&drive) {
+        return Choice::Known(library);
+    }
+    if !drive.is_empty() && !same_name(&drive, windows) {
+        return Choice::New(Path::new(&drive).join(FOLDER));
+    }
+    if let Some(library) = libraries.first() {
+        return Choice::Known(library.clone());
+    }
+    let other = drives.iter().find(|d| !same_name(d, windows)).cloned();
+    let root = other.unwrap_or_else(|| if windows.is_empty() { drive } else { windows.to_owned() });
+    Choice::New(Path::new(&root).join(FOLDER))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data() -> (tempfile::TempDir, UserData) {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = UserData { dir: tmp.path().join("AppData") };
+        (tmp, data)
+    }
+
+    #[test]
+    fn a_library_is_a_folder_with_a_marker() {
+        let (tmp, _) = data();
+        let dir = tmp.path().join("Stroma");
+        assert!(matches!(Library::open(&dir), Err(Error::NotFound { .. })));
+        let made = Library::create(&dir).unwrap();
+        assert_eq!(made.id.len(), 32);
+        assert_eq!(Library::open(&dir).unwrap(), made);
+        assert_eq!(Library::create(&dir).unwrap(), made, "(made once)");
+        let text = std::fs::read_to_string(dir.join(MARKER)).unwrap();
+        assert!(text.starts_with("# This folder is a Stroma library"), "{text}");
+    }
+
+    #[test]
+    fn a_library_from_a_newer_stroma_is_left_alone() {
+        let (tmp, _) = data();
+        let dir = tmp.path().join("Stroma");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MARKER), "id = \"abc\"\nformat = 99\n").unwrap();
+        let e = Library::open(&dir).unwrap_err().to_string();
+        assert!(e.contains("update Stroma first"), "{e}");
+    }
+
+    #[test]
+    fn games_are_the_folders_with_a_game_file() {
+        let (tmp, _) = data();
+        let library = Library::create(&tmp.path().join("Stroma")).unwrap();
+        std::fs::create_dir_all(library.dir.join("Game A")).unwrap();
+        std::fs::write(library.dir.join("Game A").join(crate::games::GAME_FILE), "").unwrap();
+        std::fs::create_dir_all(library.dir.join("Not a game")).unwrap();
+        assert_eq!(library.games().unwrap(), [FolderName::new("Game A").unwrap()]);
+    }
+
+    #[test]
+    fn known_libraries_are_found_again_and_a_copy_is_refused() {
+        let (tmp, data) = data();
+        let dir = tmp.path().join("Lib");
+        let library = add(&data, &dir).unwrap();
+        assert_eq!(available(&data), std::slice::from_ref(&library));
+        assert_eq!(add(&data, &dir).unwrap(), library, "(known already)");
+        assert_eq!(find(&data, &library.id).unwrap(), library);
+
+        let copy = tmp.path().join("Copy");
+        files::copy_dir(&dir, &copy).unwrap();
+        let e = add(&data, &copy).unwrap_err().to_string();
+        assert!(e.contains("is a copy of the library in"), "{e}");
+
+        // (the library moved, as when its drive letter changed: the copy is now the one there is)
+        std::fs::remove_dir_all(&dir).unwrap();
+        let found = known(&data);
+        assert_eq!(found[0].library, None, "(not where it was)");
+        assert_eq!(add(&data, &copy).unwrap().dir, copy);
+        assert_eq!(available(&data)[0].dir, copy);
+    }
+
+    #[test]
+    fn a_game_goes_to_a_library_on_its_drive_never_windows_drive_when_there_is_another() {
+        let lib = |dir: &str| Library { id: dir.into(), dir: dir.into() };
+        let drives = [r"C:\".to_owned(), r"D:\".to_owned(), r"E:\".to_owned()];
+        let game = |p: &str| PathBuf::from(p);
+        // (a library on the game's drive)
+        assert_eq!(
+            choose(&[lib(r"E:\Stroma")], &game(r"E:\Steam\common\G"), &drives, r"C:\"),
+            Choice::Known(lib(r"E:\Stroma"))
+        );
+        // (none there: a new one at that drive's root)
+        assert_eq!(choose(&[], &game(r"D:\Steam\common\G"), &drives, r"C:\"), Choice::New(r"D:\Stroma".into()));
+        // (a game on Windows' drive: a library elsewhere, else the first other drive, else Windows')
+        assert_eq!(
+            choose(&[lib(r"E:\Stroma")], &game(r"C:\Steam\common\G"), &drives, r"C:\"),
+            Choice::Known(lib(r"E:\Stroma"))
+        );
+        assert_eq!(choose(&[], &game(r"C:\Steam\common\G"), &drives, r"c:\"), Choice::New(r"D:\Stroma".into()));
+        assert_eq!(
+            choose(&[], &game(r"C:\Steam\common\G"), &[r"C:\".to_owned()], r"C:\"),
+            Choice::New(r"C:\Stroma".into())
+        );
+    }
+}

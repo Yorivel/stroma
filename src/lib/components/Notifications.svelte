@@ -18,7 +18,7 @@
    * most 400 px before it scrolls. Opening it hides the toasts and focuses the first row (Up / Down / Home / End move,
    * Delete clears one, Escape closes it); it closes once it is empty. Do Not Disturb (State.toml): only errors show
    * as toasts. The model is shared with the bell: $lib/notifications.svelte.ts.
-   * They carry the workspace's placement notices (core: workspace/placement.rs), whose "Don't Show Again" is
+   * They carry the libraries' placement notices (core: user_data/placement.rs), whose "Don't Show Again" is
    * remembered in Settings.toml, errors from core commands, and the interface's own messages.
    */
   import { invoke } from '@tauri-apps/api/core';

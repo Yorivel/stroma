@@ -5,6 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- One Stroma per PC with libraries for the mods, as Steam keeps its games in library folders (#36). Stroma's own data
+  (settings, keybindings, how it was left, logs, tools) is in `%APPDATA%\Stroma`, as VS Code's is in
+  `%APPDATA%\Code`, wherever Stroma.exe is. The games' mods, profiles and downloads are in libraries: a `Stroma`
+  folder at a drive's root, marked by a `Library.stromalibrary` file, so a library copied to another drive or PC is
+  found and works there. A new game goes into the library on its own drive (one is made when there is none), never
+  on Windows' drive while there is another. Libraries are known by their drive's volume, so a changed drive letter
+  doesn't lose them. Notices about a bad place (a synced folder, Downloads, a network drive) are about libraries now.
+
+### Removed
+
+- The setup page and the list of installs on this PC (0.1.0-0.1.41): Stroma will install as VS Code does, with a
+  setup program (#27, #36). Setups made with them were test setups and aren't carried over.
+
 ## [0.1.41] - 2026-12-13
 
 ### Added

@@ -1,4 +1,4 @@
-//! Tools Stroma fetches instead of shipping, into `Stroma\System\Tools\` (#5). For now one: 7-Zip, which unpacks rar
+//! Tools Stroma fetches instead of shipping, into `%APPDATA%\Stroma\Tools\` (#5). For now one: 7-Zip, which unpacks rar
 //! archives (zip and 7z are built in). Stroma takes `7z.exe`, `7z.dll` and 7-Zip's licence out of 7-Zip's own x64
 //! installer, downloaded from 7-Zip's releases and checked against a pinned SHA-256; nothing of the installer is run
 //! (it is a 7z archive behind a small exe, which Stroma reads itself). As MO2, which ships the same `7z.dll` for its
@@ -31,14 +31,14 @@ const TITLE: &str = "Setting up 7-Zip";
 
 /// The tools: where they go, and one fetch at a time.
 pub struct Tools {
-    /// `Stroma\System\Tools\`.
+    /// `%APPDATA%\Stroma\Tools\`.
     folder: PathBuf,
     http: reqwest::Client,
     busy: tokio::sync::Mutex<()>,
 }
 
 impl Tools {
-    /// The tools of a workspace whose tools folder is `folder`.
+    /// The tools kept in `folder` (the user data's `Tools\`).
     pub fn new(folder: PathBuf) -> Result<Self> {
         let http =
             crate::net::client(Duration::from_mins(5)).map_err(|e| Error::seven_zip("starting", e.to_string()))?;
@@ -94,7 +94,7 @@ impl Tools {
 }
 
 /// Starts the tools for this run: managed for the commands, and 7-Zip fetched in the background if it is missing (a
-/// workspace just set up, or its folder removed).
+/// first start, or its folder removed).
 pub fn start(app: &tauri::App, folder: PathBuf) {
     match Tools::new(folder) {
         Ok(tools) => {

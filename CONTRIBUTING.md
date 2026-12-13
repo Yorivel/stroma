@@ -95,8 +95,9 @@ acted on.
   named for what it does (`&Delete`) and Cancel. Never to report an error; nothing else blocks.
 - **The status bar** shows lasting states (the vanilla check's shield, signed in to Nexus Mods), never events.
 - **How errors read:** the core's errors (`error.rs`) are phrases in lower case that say what failed and with what:
-  "couldn't write Stroma\System\Settings.toml: access is denied"; files named from the folder Stroma.exe is in, the
-  system's reason without its error number (the log keeps it: `Error::log_line`); never a token or an account detail.
+  "couldn't write Stroma\User\Settings.toml: access is denied"; the user data's files named from `%APPDATA%`, a
+  library's whole, the system's reason without its error number (the log keeps it: `Error::log_line`); never a token
+  or an account detail.
   The interface capitalises the first letter when it shows one. A failed command is logged at the error's level
   (`Error::level`).
 - **Crash safety:** a file is written whole or not at all (`write_atomic`, `write_toml`); a folder operation is done

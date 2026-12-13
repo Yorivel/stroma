@@ -66,8 +66,9 @@
     <div class="index-list">
       <h2>How it works</h2>
       <p>
-        Stroma finds the games you have installed through Steam. Each game you add gets its own folder in
-        Stroma\Library, with its mods and profiles. The game's own folder stays untouched.
+        Stroma finds the games you have installed through Steam. Each game you add gets its own folder in a Stroma
+        library (a Stroma folder on the game's drive), with its mods and profiles. The game's own folder stays
+        untouched.
       </p>
       <p class="description-small">Crimson Desert is supported. Other games can be added to organise their mods.</p>
     </div>

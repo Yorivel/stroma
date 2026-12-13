@@ -21,16 +21,16 @@ use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
 use crate::library::mod_info::{ModInfo, Part, Parts, PartsKind};
 use crate::nexus::lookup::Found;
 use crate::nexus::{AccountView, Nexus};
-use crate::workspace::keybindings::{self, Keybinding};
-use crate::workspace::placement::{self, Notice};
-use crate::workspace::settings::{self, Settings};
-use crate::workspace::ui_state::UiState;
-use crate::workspace::Workspace;
+use crate::user_data::keybindings::{self, Keybinding};
+use crate::user_data::placement::{self, Notice};
+use crate::user_data::settings::{self, Settings};
+use crate::user_data::ui_state::UiState;
+use crate::user_data::UserData;
 
 /// What the commands share, kept by Tauri for the app's lifetime.
 pub struct AppState {
-    /// The workspace of this run, or why there is none (every command that needs one then says so).
-    workspace: std::result::Result<Workspace, String>,
+    /// This PC's user data folder, or why there is none (every command that needs it then says so).
+    user_data: std::result::Result<UserData, String>,
     /// Stroma's settings, written back whenever a command changes them.
     settings: Mutex<Settings>,
     /// What didn't fit in Settings.toml when it was read (one line each), for the interface to show once.
@@ -44,20 +44,21 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// The state for this run's workspace (its settings read now).
-    pub fn new(workspace: Result<Workspace>) -> Self {
-        let (settings, settings_problems) = workspace.as_ref().map_or_default(|ws| Settings::load(&ws.settings_file()));
+    /// The state for this run's user data (its settings read now).
+    pub fn new(user_data: Result<UserData>) -> Self {
+        let (settings, settings_problems) =
+            user_data.as_ref().map_or_default(|data| Settings::load(&data.settings_file()));
         crate::logging::set_level(settings.log_level.filter());
         for problem in &settings_problems {
             log::warn!("{problem}");
         }
-        let (entries, problems) = workspace.as_ref().map_or_default(|ws| keybindings::load(&ws.keybindings_file()));
+        let (entries, problems) = user_data.as_ref().map_or_default(|data| keybindings::load(&data.keybindings_file()));
         for problem in &problems {
             log::warn!("{problem}");
         }
         Self {
             keybindings: Mutex::new(KeybindingsView { entries, problems }),
-            workspace: workspace.map_err(|e| e.to_string()),
+            user_data: user_data.map_err(|e| e.to_string()),
             settings: Mutex::new(settings),
             settings_problems,
             reload_problems: Mutex::default(),
@@ -70,8 +71,8 @@ impl AppState {
         lock(&self.settings).update_mode
     }
 
-    fn workspace(&self) -> Result<&Workspace> {
-        self.workspace.as_ref().map_err(|reason| Error::NoWorkspace { reason: reason.clone() })
+    fn user_data(&self) -> Result<&UserData> {
+        self.user_data.as_ref().map_err(|reason| Error::NoUserData { reason: reason.clone() })
     }
 
     fn settings(&self) -> MutexGuard<'_, Settings> {
@@ -112,13 +113,17 @@ fn answer<T>(result: Result<T>) -> Answer<T> {
     })
 }
 
-// --- Workspace
+// --- User data and libraries
 
-/// The notices about where Stroma.exe was put that the user hasn't dismissed.
+/// The notices about where the libraries were put that the user hasn't dismissed.
 #[tauri::command]
-pub fn workspace_notices(state: State) -> Answer<Vec<Notice>> {
-    answer(state.workspace().map(|ws| {
-        let notices = placement::notices(&ws.root, &state.settings().dismissed_notices);
+pub fn library_notices(state: State) -> Answer<Vec<Notice>> {
+    answer(state.user_data().map(|data| {
+        let dismissed = state.settings().dismissed_notices.clone();
+        let notices: Vec<Notice> = crate::libraries::available(data)
+            .iter()
+            .flat_map(|library| placement::notices(&library.dir, &dismissed))
+            .collect();
         for n in &notices {
             log::info!("placement notice: {}", n.id);
         }
@@ -129,13 +134,13 @@ pub fn workspace_notices(state: State) -> Answer<Vec<Notice>> {
 /// How the app was left (State.toml), to open the same way; the defaults when there is none.
 #[tauri::command]
 pub fn ui_state(state: State) -> Answer<UiState> {
-    answer(state.workspace().map(|ws| UiState::read_or_default(&ws.state_file())))
+    answer(state.user_data().map(|data| UiState::read_or_default(&data.state_file())))
 }
 
 /// Remembers how the app is now (State.toml). The interface calls this shortly after something changes.
 #[tauri::command]
 pub fn save_ui_state(state: State, ui: UiState) -> Answer<()> {
-    answer(state.workspace().and_then(|ws| ui.tidied().write(&ws.state_file())))
+    answer(state.user_data().and_then(|data| ui.tidied().write(&data.state_file())))
 }
 
 /// What didn't fit in Settings.toml at start-up (one line each; its default is used for each).
@@ -256,17 +261,17 @@ pub fn set_log_level(level: settings::LogLevel) {
 /// The Output view's "Open Log File": `stroma.log` in the app Windows opens `.log` files with.
 #[tauri::command]
 pub async fn open_log_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    match state.workspace() {
-        Ok(ws) => open_in_windows(window, ws.logs().join(crate::logging::FILE)).await,
+    match state.user_data() {
+        Ok(data) => open_in_windows(window, data.logs().join(crate::logging::FILE)).await,
         Err(e) => answer(Err(e)),
     }
 }
 
-/// The Output view's "Open Logs Folder": `Stroma\System\Logs` in Explorer (the file and the older ones, to send).
+/// The Output view's "Open Logs Folder": `%APPDATA%\Stroma\Logs` in Explorer (the file and the older ones, to send).
 #[tauri::command]
 pub async fn open_logs_folder(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    match state.workspace() {
-        Ok(ws) => open_in_windows(window, ws.logs()).await,
+    match state.user_data() {
+        Ok(data) => open_in_windows(window, data.logs()).await,
         Err(e) => answer(Err(e)),
     }
 }
@@ -277,10 +282,10 @@ pub async fn open_logs_folder(window: tauri::WebviewWindow, state: State<'_>) ->
 pub fn settings_file_changed(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let state = app.state::<AppState>();
-    let Ok(ws) = state.workspace() else { return };
+    let Ok(data) = state.user_data() else { return };
     let (changed, problems) = {
         let mut settings = state.settings();
-        let (read, problems) = Settings::reload(&ws.settings_file(), &settings);
+        let (read, problems) = Settings::reload(&data.settings_file(), &settings);
         let changed = (read != *settings).then(|| read.clone());
         *settings = read;
         (changed, problems)
@@ -330,7 +335,7 @@ pub fn edit_keybindings(state: State, remove: Vec<Keybinding>, add: Vec<Keybindi
 }
 
 fn edit_keybindings_file(state: &AppState, remove: &[Keybinding], add: &[Keybinding]) -> Result<KeybindingsView> {
-    let path = state.workspace()?.keybindings_file();
+    let path = state.user_data()?.keybindings_file();
     let mut view = lock(&state.keybindings);
     keybindings::edit(&path, remove, add)?;
     let (entries, problems) = keybindings::load(&path);
@@ -343,8 +348,8 @@ fn edit_keybindings_file(state: &AppState, remove: &[Keybinding], add: &[Keybind
 /// Settings.toml; written first (its header and no entries) when it doesn't exist yet.
 #[tauri::command]
 pub async fn open_keybindings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    let path = match state.workspace() {
-        Ok(ws) => ws.keybindings_file(),
+    let path = match state.user_data() {
+        Ok(data) => data.keybindings_file(),
         Err(e) => return answer(Err(e)),
     };
     if !path.exists() {
@@ -360,9 +365,9 @@ pub async fn open_keybindings_file(window: tauri::WebviewWindow, state: State<'_
 pub fn keybindings_file_changed(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let state = app.state::<AppState>();
-    let Ok(ws) = state.workspace() else { return };
+    let Ok(data) = state.user_data() else { return };
     let mut view = lock(&state.keybindings);
-    let (entries, problems) = keybindings::reload(&ws.keybindings_file(), &view.entries);
+    let (entries, problems) = keybindings::reload(&data.keybindings_file(), &view.entries);
     let read = KeybindingsView { entries, problems };
     if read == *view {
         return;
@@ -379,7 +384,7 @@ pub fn keybindings_file_changed(app: &tauri::AppHandle) {
 
 /// Settings.toml's path, the file written first when missing.
 fn settings_file_written(state: &AppState) -> Result<std::path::PathBuf> {
-    let path = state.workspace()?.settings_file();
+    let path = state.user_data()?.settings_file();
     if !path.exists() {
         state.settings().write(&path)?;
     }
@@ -389,12 +394,12 @@ fn settings_file_written(state: &AppState) -> Result<std::path::PathBuf> {
 /// Changes the settings and writes what changed (only that, in place); on a copy, so a failed write leaves them as
 /// they were.
 fn change_settings(state: &AppState, change: impl FnOnce(&mut Settings)) -> Result<()> {
-    let ws = state.workspace()?;
+    let data = state.user_data()?;
     let mut settings = state.settings();
     let mut changed = settings.clone();
     change(&mut changed);
     if changed != *settings {
-        changed.save_changes(&settings, &ws.settings_file())?;
+        changed.save_changes(&settings, &data.settings_file())?;
         *settings = changed;
     }
     Ok(())
@@ -407,7 +412,7 @@ pub fn dismiss_notice(state: State, id: String) -> Answer<()> {
 }
 
 fn dismiss(state: &AppState, id: String) -> Result<()> {
-    state.workspace()?;
+    state.user_data()?;
     if !placement::is_id(&id) {
         return Err(Error::not_found("notice", id));
     }
@@ -426,19 +431,19 @@ fn dismiss(state: &AppState, id: String) -> Result<()> {
 /// The managed games.
 #[tauri::command]
 pub fn games(state: State) -> Answer<Vec<Game>> {
-    answer(state.workspace().and_then(|ws| games::managed(ws, &state.steam_apps(false))))
+    answer(state.user_data().and_then(|data| games::managed(data, &state.steam_apps(false))))
 }
 
 /// The installed games that could be added (Steam is asked again: a game may have been installed meanwhile).
 #[tauri::command]
 pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
-    answer(state.workspace().and_then(|ws| games::candidates(ws, &state.steam_apps(true))))
+    answer(state.user_data().and_then(|data| games::candidates(data, &state.steam_apps(true))))
 }
 
 /// Adds an installed Steam game to the library.
 #[tauri::command]
 pub fn add_game(state: State, app_id: u32) -> Answer<Game> {
-    answer(state.workspace().and_then(|ws| games::add_steam_game(ws, &state.steam_apps(false), app_id)))
+    answer(state.user_data().and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id)))
 }
 
 // --- A game's mod list
@@ -530,7 +535,7 @@ fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderN
 }
 
 /// The view of an opened game.
-fn view(ws: &Workspace, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
+fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
     // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
     let (order, report) = game.load_order()?;
     let entries = entry_views(&order, &report, |name| game.setup.mod_info(name));
@@ -549,15 +554,15 @@ fn view(ws: &Workspace, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVie
             ProfileView { name: p.into(), enabled_count }
         })
         .collect();
-    Ok(GameView { game: game.summary(ws, apps)?, profiles, entries })
+    Ok(GameView { game: game.summary(data, apps)?, profiles, entries })
 }
 
 /// Opens a game, lets `change` work on it, and answers with its view afterwards.
 fn change_game(state: &AppState, name: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Answer<GameView> {
-    answer(state.workspace().and_then(|ws| {
-        let mut game = ManagedGame::open(ws, name)?;
+    answer(state.user_data().and_then(|data| {
+        let mut game = ManagedGame::open(data, name)?;
         change(&mut game)?;
-        view(ws, &state.steam_apps(false), &game)
+        view(data, &state.steam_apps(false), &game)
     }))
 }
 
@@ -718,8 +723,8 @@ pub struct DownloadsView {
     pub downloads: Vec<crate::library::downloads::Download>,
 }
 
-fn downloads_view(ws: &Workspace, game: &ManagedGame) -> Result<DownloadsView> {
-    let (dir, chosen) = game.downloads_dir(ws);
+fn downloads_view(data: &UserData, game: &ManagedGame) -> Result<DownloadsView> {
+    let (dir, chosen) = game.downloads_dir(data);
     let downloads = crate::library::downloads::list(&dir, &game.setup)?;
     Ok(DownloadsView { folder: dir.display().to_string(), chosen, nexus_domain: game.nexus_domain(), downloads })
 }
@@ -727,9 +732,9 @@ fn downloads_view(ws: &Workspace, game: &ManagedGame) -> Result<DownloadsView> {
 /// The game's downloads.
 #[tauri::command]
 pub async fn downloads(state: State<'_>, game: String) -> Answer<DownloadsView> {
-    let ws = answer(state.workspace())?.clone();
+    let data = answer(state.user_data())?.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        answer(ManagedGame::open(&ws, &game).and_then(|g| downloads_view(&ws, &g)))
+        answer(ManagedGame::open(&data, &game).and_then(|g| downloads_view(&data, &g)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -744,7 +749,7 @@ pub async fn nexus_pages(
     ids: Vec<u64>,
     fresh: bool,
 ) -> Answer<Vec<crate::nexus::pages::Page>> {
-    let Some(domain) = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_domain() else {
+    let Some(domain) = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_domain() else {
         return Ok(Vec::new());
     };
     answer(nexus.pages(domain, &ids, fresh).await)
@@ -758,7 +763,8 @@ pub async fn nexus_files(
     game: String,
     mod_id: u64,
 ) -> Answer<Vec<crate::nexus::files::ModFile>> {
-    let Some(game_id) = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_game_id() else {
+    let Some(game_id) = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_game_id()
+    else {
         return Ok(Vec::new());
     };
     let mut files = answer(nexus.files(game_id, &[mod_id], false).await)?.remove(&mod_id).unwrap_or_default();
@@ -788,9 +794,11 @@ pub async fn download_updates(
     fresh: bool,
 ) -> Answer<Vec<DownloadUpdate>> {
     use crate::nexus::files::{update_for, Update};
-    let ws = answer(state.workspace())?.clone();
+    let data = answer(state.user_data())?.clone();
     let (game_id, list) = tauri::async_runtime::spawn_blocking(move || {
-        answer(ManagedGame::open(&ws, &game).and_then(|g| Ok((g.nexus_game_id(), downloads_view(&ws, &g)?.downloads))))
+        answer(
+            ManagedGame::open(&data, &game).and_then(|g| Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads))),
+        )
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -825,15 +833,15 @@ pub async fn choose_downloads_folder(
     state: State<'_>,
     game: String,
 ) -> Answer<DownloadsView> {
-    let ws = answer(state.workspace())?.clone();
+    let data = answer(state.user_data())?.clone();
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     tauri::async_runtime::spawn_blocking(move || {
-        answer(ManagedGame::open(&ws, &game).and_then(|g| {
-            let (start, _) = g.downloads_dir(&ws);
+        answer(ManagedGame::open(&data, &game).and_then(|g| {
+            let (start, _) = g.downloads_dir(&data);
             if let Some(dir) = crate::desktop::pick_folder(hwnd, "Change Downloads Folder", &start) {
-                g.set_downloads_dir(&ws, Some(dir))?;
+                g.set_downloads_dir(&data, Some(dir))?;
             }
-            downloads_view(&ws, &g)
+            downloads_view(&data, &g)
         }))
     })
     .await
@@ -843,8 +851,8 @@ pub async fn choose_downloads_folder(
 /// "Open Downloads Folder": the game's downloads folder in Explorer (made first when it isn't there yet).
 #[tauri::command]
 pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<()> {
-    let dir = answer(state.workspace().and_then(|ws| {
-        let (dir, _) = ManagedGame::open(ws, &game)?.downloads_dir(ws);
+    let dir = answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
         crate::files::create_dirs([&dir])?;
         Ok(dir)
     }))?;
@@ -863,7 +871,7 @@ pub async fn nexus_lookup(
 ) -> Answer<Option<Found>> {
     use crate::nexus::lookup;
     let archive = pending.archive(id).ok_or_else(|| Error::not_found("install", id.to_string()).to_string())?;
-    let domain = answer(state.workspace().and_then(|ws| ManagedGame::open(ws, &game)))?.nexus_domain();
+    let domain = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_domain();
     let mut found = None;
     if let Some(domain) = domain {
         let path = archive.clone();
@@ -1197,128 +1205,6 @@ pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::
     crate::handoff::finish(&window, &incoming);
 }
 
-// --- The first run's setup page (setup.rs). Each way on starts the next Stroma, which takes over from this window.
-
-/// The first run waiting on its setup page, if this run is one.
-pub type SetupState<'a> = tauri::State<'a, Option<crate::setup::Pending>>;
-
-/// The setup page's content, or None when Stroma is set up (the page doesn't show).
-#[tauri::command]
-pub fn setup_view(pending: SetupState) -> Option<crate::setup::SetupView> {
-    pending.as_ref().map(crate::setup::Pending::view)
-}
-
-/// "Set Up Here": the workspace's folders, then Stroma starts again in it.
-#[tauri::command]
-pub fn set_up_here(app: tauri::AppHandle, window: tauri::WebviewWindow, pending: SetupState) -> Answer<()> {
-    let Some(pending) = pending.as_ref() else { return Ok(()) };
-    match answer(pending.set_up_here())? {
-        Some(copy) => answer(crate::handoff::start(&app, &window, &copy, &[crate::setup::SET_UP_ARG], true)),
-        None => answer(this_exe().and_then(|exe| crate::handoff::start(&app, &window, &exe, &[], true))),
-    }
-}
-
-/// A suggested folder was picked: Stroma is copied there and started.
-#[tauri::command]
-pub fn set_up_in(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    pending: SetupState,
-    folder: String,
-) -> Answer<()> {
-    if pending.is_none() {
-        return Ok(());
-    }
-    let copy = answer(crate::setup::set_up_in(&folder))?;
-    answer(crate::handoff::start(&app, &window, &copy, &[crate::setup::SET_UP_ARG], true))
-}
-
-/// Update It / Open It on an install found on this PC: it starts (updated first when this exe is newer). A running one
-/// is asked about first (Update It: on yes it restarts updated, the new one taking over its window, and this one quits)
-/// or brought to the front (Open It: this one quits). Answers whether it's on its way (false: the page stays).
-#[tauri::command]
-pub async fn use_install(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    pending: SetupState<'_>,
-    exe: String,
-) -> Answer<bool> {
-    use crate::setup::Picked;
-    if pending.is_none() {
-        return Ok(false);
-    }
-    match answer(crate::setup::use_install(&exe))? {
-        Picked::Start { exe, takes_over } => answer(crate::handoff::start(&app, &window, &exe, &[], takes_over))?,
-        Picked::Show { window: running } => {
-            crate::desktop::bring_to_front(running);
-            app.exit(0);
-        }
-        Picked::Running { folder, exe, version, window: running } => {
-            let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-            let message = format!(
-                "Stroma is running in {}. Do you want to update it to {}?",
-                folder.display(),
-                env!("CARGO_PKG_VERSION")
-            );
-            let chosen = tauri::async_runtime::spawn_blocking(move || {
-                crate::desktop::ask(
-                    hwnd,
-                    crate::desktop::DialogKind::Info,
-                    &message,
-                    "It closes and opens again in the new version, as Restart to Update does. Anything it is doing \
-                     (an install, a download) stops.",
-                    &["&Update and Restart"],
-                    0,
-                )
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-            if chosen != Some(0) {
-                return Ok(false);
-            }
-            answer(crate::setup::update_running(&exe, &folder, &version))?;
-            // (closed meanwhile: the updated one simply takes over this window)
-            let from = if crate::desktop::window_centre(running).is_some() { running } else { hwnd };
-            answer(crate::handoff::take_over(&app, &window, from, &exe, &[], true))?;
-        }
-    }
-    Ok(true)
-}
-
-/// "Choose Another Folder...": the folder picker; the folder Stroma is in sets up here, another gets a copy of Stroma
-/// started there. Answers whether a folder was chosen (false: the picker was closed, the page stays as it is).
-#[tauri::command]
-pub async fn set_up_elsewhere(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    pending: SetupState<'_>,
-) -> Answer<bool> {
-    use crate::setup::Chosen;
-    let Some(pending) = pending.as_ref().cloned() else { return Ok(false) };
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let chosen = tauri::async_runtime::spawn_blocking({
-        let pending = pending.clone();
-        move || pending.choose(hwnd)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let (exe, args): (std::path::PathBuf, &[&str]) = match answer(chosen)? {
-        Chosen::Here => {
-            answer(pending.set_up_here())?;
-            (answer(this_exe())?, &[])
-        }
-        Chosen::Copied(copy) => (copy, &[crate::setup::SET_UP_ARG]),
-        Chosen::Cancelled => return Ok(false),
-    };
-    answer(crate::handoff::start(&app, &window, &exe, args, true))?;
-    Ok(true)
-}
-
-/// The running Stroma.exe.
-fn this_exe() -> Result<std::path::PathBuf> {
-    std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1352,22 +1238,22 @@ mod tests {
     }
 
     #[test]
-    fn without_a_workspace_every_command_says_why() {
+    fn without_user_data_every_command_says_why() {
         let state = AppState::new(Err(Error::not_found("folder", "x")));
-        let e = state.workspace().unwrap_err().to_string();
-        assert!(e.starts_with("Stroma has no workspace") && e.contains("\"x\""), "{e}");
+        let e = state.user_data().unwrap_err().to_string();
+        assert!(e.starts_with("Stroma has no data folder") && e.contains("\"x\""), "{e}");
         assert!(dismiss(&state, "drive-root".into()).is_err());
     }
 
     #[test]
     fn only_known_notices_can_be_dismissed_and_the_file_comes_first() {
         let tmp = tempfile::tempdir().unwrap();
-        let ws = Workspace { root: tmp.path().to_owned() };
-        ws.create_folders().unwrap();
-        let state = AppState::new(Ok(ws.clone()));
+        let data = UserData { dir: tmp.path().to_owned() };
+        data.create_folders().unwrap();
+        let state = AppState::new(Ok(data.clone()));
         assert!(matches!(dismiss(&state, "made-up".into()), Err(Error::NotFound { .. })));
         dismiss(&state, "desktop".into()).unwrap();
         dismiss(&state, "desktop".into()).unwrap();
-        assert_eq!(Settings::read_or_default(&ws.settings_file()).dismissed_notices, ["desktop"]);
+        assert_eq!(Settings::read_or_default(&data.settings_file()).dismissed_notices, ["desktop"]);
     }
 }

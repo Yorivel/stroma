@@ -4,7 +4,7 @@
 //! - **When:** `update-mode` in Settings.toml (VS Code's `update.mode`): `default` checks 30 s after start-up and then
 //!   every hour, `start` once 30 s after start-up, `manual` only on "Check for Updates...", `none` never.
 //! - **What:** the release's `latest.json` (written by `tools/release/release.py`): its version, the exe's
-//!   address and the exe's signature. A newer version is downloaded in the background into `Stroma\System\Updates\`
+//!   address and the exe's signature. A newer version is downloaded in the background into `%APPDATA%\Stroma\Updates\`
 //!   (as VS Code's Windows background updates), and its signature checked against [`PUBLIC_KEY`] (the minisign key
 //!   Tauri's signer made; its private half never leaves the release PC): an exe that doesn't match is deleted.
 //! - **Restart to Update:** the running exe is renamed to `<name>.old.exe` (Windows lets a running exe be renamed),
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
-use crate::workspace::settings::UpdateMode;
+use crate::user_data::settings::UpdateMode;
 
 /// Where releases are announced: the newest release's `latest.json`.
 const ENDPOINT: &str = "https://github.com/Yorivel/stroma/releases/latest/download/latest.json";
@@ -92,7 +92,7 @@ pub struct Updater {
     found: Mutex<Option<Manifest>>,
     /// `latest.json`'s address; None: no updates in this build.
     endpoint: Option<String>,
-    /// `Stroma\System\Updates\`.
+    /// `%APPDATA%\Stroma\Updates\`.
     folder: PathBuf,
     http: reqwest::Client,
     /// Which file this run's exe is ([`crate::desktop::file_id`]): one put in its place meanwhile isn't overwritten
@@ -101,7 +101,7 @@ pub struct Updater {
 }
 
 impl Updater {
-    /// The service for a workspace whose updates go into `folder`.
+    /// The service, its updates going into `folder` (the user data's `Updates\`).
     pub fn new(folder: PathBuf) -> Result<Self> {
         let endpoint =
             std::env::var(ENDPOINT_VAR).ok().or_else(|| (!cfg!(debug_assertions)).then(|| ENDPOINT.to_owned()));
@@ -177,7 +177,7 @@ impl Updater {
         response.json::<Manifest>().await.map_err(fail)
     }
 
-    /// Downloads the version found into `Stroma\System\Updates\` and checks its signature: then Ready. One already
+    /// Downloads the version found into `%APPDATA%\Stroma\Updates\` and checks its signature: then Ready. One already
     /// there (an earlier run's) is only checked again. Failed, it is as if none was found (VS Code's Idle), so the
     /// next check tries again.
     pub async fn download(&self, app: &AppHandle) -> Result<()> {

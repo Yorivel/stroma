@@ -4,8 +4,12 @@
 
 /** A managed game (core: games::Game). */
 export interface Game {
-  /** Its folder in Stroma\Library, also its display name. */
+  /** How it is known: its library's id and its folder there (core: games::GameId). */
+  id: string;
+  /** Its folder in its library, also its display name. */
   name: string;
+  /** Its library's folder. */
+  library: string;
   /** Where it comes from (core: games::Store). */
   store: 'steam';
   /** The store's id for it. */
@@ -120,8 +124,8 @@ export interface GameView {
 /** How serious a notification is: its icon, how long it stays, and its buttons. */
 export type Severity = 'info' | 'warning' | 'error';
 
-/** A notification: a notice from the core (workspace/placement.rs) or one of the interface's own. */
-/** How the app was left, as the core keeps it in State.toml (workspace/ui_state.rs: the file's own key names). */
+/** A notification: a notice from the core (user_data/placement.rs) or one of the interface's own. */
+/** How the app was left, as the core keeps it in State.toml (user_data/ui_state.rs: the file's own key names). */
 /** Which columns the panel runs under (VS Code's workbench.panel.alignment). */
 export type PanelAlignment = 'left' | 'center' | 'right' | 'justify';
 
@@ -224,18 +228,6 @@ export interface Notice {
   /** The interface's own notices: a button that does what fixes it ("Open Settings (TOML)"), instead of "Don't Show
    *  Again". */
   action?: { label: string; run: () => void };
-}
-
-/** The first run's setup page (setup.rs SetupView): the folder Stroma.exe is in and what is wrong with it. */
-export interface SetupView {
-  folder: string;
-  notices: Notice[];
-  /** Better folders (only with notices): picking one sets Stroma up there. */
-  suggestions: { folder: string; detail: string }[];
-  /** Stroma set up elsewhere on this PC: Update It (when `older`) or Open It. */
-  installs: { folder: string; exe: string; version: string; older: boolean }[];
-  /** This exe's version. */
-  version: string;
 }
 
 // --- The interface's own

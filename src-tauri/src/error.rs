@@ -84,7 +84,7 @@ pub enum Error {
         /// Its name.
         name: String,
         /// Why not.
-        reason: &'static str,
+        reason: String,
     },
 
     /// A file given to install that isn't an archive Stroma installs.
@@ -134,9 +134,9 @@ pub enum Error {
         reason: String,
     },
 
-    /// Stroma couldn't set up its workspace (its folder next to Stroma.exe), so there is nothing to work on.
-    #[error("Stroma has no workspace: {reason}")]
-    NoWorkspace {
+    /// Stroma couldn't set up its data folder (`%APPDATA%\\Stroma`), so there is nothing to work on.
+    #[error("Stroma has no data folder: {reason}")]
+    NoUserData {
         /// Why, from when it started.
         reason: String,
     },
@@ -174,8 +174,8 @@ impl Error {
     }
 
     /// [`Error::Refused`].
-    pub fn refused(what: &'static str, name: impl Into<String>, reason: &'static str) -> Self {
-        Self::Refused { what, name: name.into(), reason }
+    pub fn refused(what: &'static str, name: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::Refused { what, name: name.into(), reason: reason.into() }
     }
 
     /// How bad it is, for the log (CONTRIBUTING.md, "Logging"): `Error` when something the user asked for didn't
@@ -187,7 +187,7 @@ impl Error {
             | Self::Parse { .. }
             | Self::Broken { .. }
             | Self::Serialize { .. }
-            | Self::NoWorkspace { .. } => log::Level::Error,
+            | Self::NoUserData { .. } => log::Level::Error,
             Self::Nexus { .. } | Self::Update { .. } | Self::SevenZip { .. } => log::Level::Warn,
             Self::InvalidName { .. }
             | Self::Exists { .. }
@@ -210,16 +210,16 @@ impl Error {
     }
 }
 
-/// The folder that holds the workspace, set once the workspace is found ([`set_root`]): files are named from it.
+/// The folder that holds the user data folder, set once it is found ([`set_root`]): its files are named from it.
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-/// Files in messages are named from the folder that holds the workspace `root`, from now on, so they start with the
-/// workspace's own name (`Stroma\System\Settings.toml`).
+/// Files in messages are named from the folder that holds the user data folder `root`, from now on, so they start with
+/// its name (`Stroma\User\Settings.toml`); a library's files are named whole (`D:\Stroma\Crimson Desert\...`).
 pub fn set_root(root: &Path) {
-    let _ = ROOT.set(root.parent().unwrap_or(root).to_owned()); // (once: a second workspace doesn't happen in a run)
+    let _ = ROOT.set(root.parent().unwrap_or(root).to_owned()); // (once: a second one doesn't happen in a run)
 }
 
-/// A path as messages show it: from the folder that holds the workspace when it is inside it, else whole (a game's
+/// A path as messages show it: from the folder that holds the user data folder when it is inside it, else whole (a game's
 /// folder).
 pub fn shown(path: &Path) -> String {
     ROOT.get().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path).display().to_string()
@@ -249,11 +249,11 @@ mod tests {
 
     #[test]
     fn an_io_error_reads_plainly_and_the_log_keeps_the_number() {
-        let path = std::env::temp_dir().join("Stroma").join("System").join("Settings.toml");
+        let path = std::env::temp_dir().join("Stroma").join("User").join("Settings.toml");
         set_root(&std::env::temp_dir().join("Stroma"));
         let e = io("write", &path)(std::io::Error::from_raw_os_error(5));
         let shown = e.to_string();
-        assert!(shown.starts_with(r"couldn't write Stroma\System\Settings.toml: "), "{shown}");
+        assert!(shown.starts_with(r"couldn't write Stroma\User\Settings.toml: "), "{shown}");
         assert!(!shown.contains("os error"), "{shown}");
         assert!(e.log_line().ends_with("(os error 5)"), "{}", e.log_line());
         assert_eq!(e.level(), log::Level::Error);

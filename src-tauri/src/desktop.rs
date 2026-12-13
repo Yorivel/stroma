@@ -9,7 +9,7 @@
 //! (Windows handles that key for every window); a right-click on the title bar shows Stroma's own menu, as VS Code's
 //! does.
 //!
-//! [`open_main_window`] opens the window as it was left and remembers it (`workspace::ui_state`, as VS Code's
+//! [`open_main_window`] opens the window as it was left and remembers it (`user_data::ui_state`, as VS Code's
 //! `windowsStateHandler.ts`).
 //!
 //! [`confirm`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tauri::{AppHandle, Runtime, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::files::Document;
-use crate::workspace::ui_state::{fit_window, WindowState, WorkArea};
+use crate::user_data::ui_state::{fit_window, WindowState, WorkArea};
 
 /// Switches off WebView2's browser shortcuts and its right-click menu.
 ///
@@ -53,13 +53,13 @@ pub fn make_app_like<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// VS Code's size for a window with no folder open (`DEFAULT_EMPTY_WINDOW_SIZE`, platform/window/common/window.ts),
-/// in logical pixels: the first run's setup page, before there is a workspace.
+/// in logical pixels: Stroma's window before it knows any library (the first start).
 pub const EMPTY_WINDOW_SIZE: (f64, f64) = (1200.0, 800.0);
 
 /// Opens the main window (tauri.conf.json's "main", which Tauri leaves to us: `"create": false`) where it was left:
 /// `file` (Window.toml), checked against today's screens by [`fit_window`]; with none, or one no screen shows any
 /// more, in the middle of the screen at VS Code's default size: 1440 x 900 (tauri.conf.json's, VS Code's window with a
-/// folder open), or with `empty` (the first run's setup page: no workspace yet) [`EMPTY_WINDOW_SIZE`]. It is built at
+/// folder open), or with `empty` (no library known yet: the first start) [`EMPTY_WINDOW_SIZE`]. It is built at
 /// that place, hidden: it shows once its page has drawn (`handoff.rs`), so neither the default place nor the page
 /// half-built is ever seen. Then it remembers its size and place whenever it loses focus or closes, as VS Code does (a
 /// crash or a power cut loses nothing). Taking over from another Stroma's window `from`, with no saved place, it is
@@ -334,40 +334,6 @@ pub fn close_window(hwnd: isize) {
     let _ = hwnd;
 }
 
-/// The window of the Stroma running from `exe` (the setup page updating a running install): a shown, titled top-level
-/// window of a process whose image is that file. None when no such process has one.
-pub fn window_of(exe: &Path) -> Option<isize> {
-    #[cfg(windows)]
-    {
-        win32::window_of(exe)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = exe;
-        None
-    }
-}
-
-/// Brings the window `hwnd` (another Stroma's: Open It on a running install) to the front, restored if minimized.
-pub fn bring_to_front(hwnd: isize) {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
-        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-        // SAFETY: each call takes the handle only; one that names no window makes them fail, harmlessly. Taking the
-        // foreground works because this process has it (the user just pressed its button).
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = hwnd;
-}
-
 /// Which file `path` is (its volume and file index, as Windows numbers them), so a file put in its place later
 /// (another install's exe copied over this one's) tells apart from it. None when it can't be read.
 pub fn file_id(path: &Path) -> Option<(u32, u64)> {
@@ -433,6 +399,70 @@ pub fn is_network_path(path: &Path) -> bool {
         },
         _ => false,
     }
+}
+
+/// Which volume `path` is on and where inside it: the volume's name (`\\?\Volume{GUID}\`, which stays the same when
+/// its drive letter changes) and the path from the volume's root (`Stroma` for `D:\Stroma`). None for a path Windows
+/// can't place (a network share, a missing drive).
+pub fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut root = [0u16; 1024];
+        // SAFETY: `wide` is NUL-terminated and outlives the call; `root` is a buffer the call writes, its length given.
+        unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut root) }.ok()?;
+        let mut volume = [0u16; 64];
+        // SAFETY: `root` is the NUL-terminated mount point the call above wrote; `volume` is written, length given.
+        unsafe { GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut volume) }.ok()?;
+        let root = PathBuf::from(from_wide(&root));
+        let inner = path.strip_prefix(&root).ok()?.to_owned();
+        Some((from_wide(&volume), inner))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Where a volume (named as [`volume_of`] names it) is mounted now: its drive letters and folders (`E:\`), the first
+/// one first. Empty when it isn't connected.
+pub fn mount_points(volume: &str) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetVolumePathNamesForVolumeNameW;
+        let wide: Vec<u16> = volume.encode_utf16().chain([0]).collect();
+        let mut names = vec![0u16; 1024];
+        let mut needed = 0u32;
+        // SAFETY: `wide` is NUL-terminated and outlives the call; `names` is written up to its length, `needed` is set.
+        if unsafe { GetVolumePathNamesForVolumeNameW(PCWSTR(wide.as_ptr()), Some(&mut names), &raw mut needed) }
+            .is_err()
+        {
+            return Vec::new();
+        }
+        // (a list of NUL-terminated names, ended by an empty one)
+        names
+            .split(|&c| c == 0)
+            .take_while(|n| !n.is_empty())
+            .map(|n| PathBuf::from(String::from_utf16_lossy(n)))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = volume;
+        Vec::new()
+    }
+}
+
+/// A NUL-terminated UTF-16 buffer as text.
+#[cfg(windows)]
+fn from_wide(buffer: &[u16]) -> String {
+    let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..end])
 }
 
 /// The PC's local hard drives (`D:\\`...), in letter order: no network, removable or optical drives.
@@ -845,64 +875,5 @@ mod win32 {
         // SAFETY: on success Windows points `ptr` at the value inside `data` (2-byte aligned, as version info is),
         // `units` UTF-16 units long; the slice borrows `data`, so it can't outlive it.
         Some(unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), units) })
-    }
-
-    /// See [`super::window_of`].
-    pub fn window_of(exe: &std::path::Path) -> Option<isize> {
-        use windows::core::{BOOL, PWSTR};
-        use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-        use windows::Win32::System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
-        };
-
-        /// What the callback looks for, and what it found.
-        struct Search {
-            exe: String,
-            found: Option<isize>,
-        }
-
-        /// The image of the process that owns `hwnd`, lower case.
-        fn image_of(hwnd: HWND) -> Option<String> {
-            let mut pid = 0_u32;
-            // SAFETY: `pid` outlives the call, which only writes it; the handle is EnumWindows' own.
-            unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-            // SAFETY: opens the process for its name only; the handle is closed below.
-            let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-            let mut buffer = [0_u16; 1024];
-            let mut len = u32::try_from(buffer.len()).unwrap_or(0);
-            // SAFETY: `buffer` holds `len` units and outlives the call, which writes at most that many and sets `len`.
-            let named = unsafe {
-                QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut len)
-            };
-            // SAFETY: `process` is the handle opened above, closed once.
-            let _ = unsafe { CloseHandle(process) };
-            named.ok()?;
-            Some(String::from_utf16_lossy(&buffer[..len as usize]).to_lowercase())
-        }
-
-        extern "system" fn visit(hwnd: HWND, search: LPARAM) -> BOOL {
-            // SAFETY: `search` is the `Search` passed to EnumWindows below, alive and not otherwise borrowed while it
-            // runs (the callback runs on this thread, inside the call).
-            let search = unsafe { &mut *(search.0 as *mut Search) };
-            // (a titled one: Tauri's event loop has a "visible" window of its own, untitled and never on screen)
-            // SAFETY: each takes the handle EnumWindows gave, of a live window.
-            let shown = unsafe {
-                IsWindowVisible(hwnd).as_bool() && GetWindow(hwnd, GW_OWNER).is_err() && GetWindowTextLengthW(hwnd) > 0
-            };
-            if shown && image_of(hwnd).as_deref() == Some(search.exe.as_str()) {
-                search.found = Some(hwnd.0 as isize);
-                return BOOL(0);
-            }
-            BOOL(1)
-        }
-
-        let mut search = Search { exe: exe.to_string_lossy().to_lowercase(), found: None };
-        // SAFETY: the callback only reads and writes `search`, which outlives the call. Stopping early makes it
-        // answer an error, which says nothing here.
-        let _ = unsafe { EnumWindows(Some(visit), LPARAM(std::ptr::from_mut(&mut search) as isize)) };
-        search.found
     }
 }

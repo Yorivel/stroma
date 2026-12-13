@@ -4,10 +4,10 @@
     python tools/perf/measure.py         (prints the numbers and checks them against BUDGET)
 
 It runs src-tauri/target/release/stroma.exe with its own WebView2 data folder (so a running dev build doesn't block
-it) and a DevTools port, in a workspace next to it set up for the run (target/release/Stroma, named with
-STROMA_WORKSPACE, so the exe doesn't move itself into it as an install from before 0.1.36 would): the dev workspace's
-game with a "Perf" profile of 600 entries (30 separators, 570 mods with empty folders). It never touches the dev
-workspace or the user's input: everything is driven through DevTools.
+it) and a DevTools port, with user data and a library next to it set up for the run (target/release/Stroma Data,
+named with STROMA_USER_DATA, and target/release/Library): the dev library's game with a "Perf" profile of 600 entries
+(30 separators, 570 mods with empty folders). It never touches the dev library or the user's input: everything is
+driven through DevTools.
 
 - Start-up: five launches; from starting the process to the window showing, and to the mod list on screen (the first
   run is cold, the budget uses the median of the others).
@@ -36,8 +36,10 @@ from parity import Page  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / 'src-tauri' / 'target' / 'release' / 'stroma.exe'
-WORKSPACE = EXE.parent / 'Stroma'
-DEV_WORKSPACE = ROOT / 'src-tauri' / 'target' / 'debug' / 'Stroma'
+DATA = EXE.parent / 'Stroma Data'
+LIBRARY = EXE.parent / 'Library'
+DEV_LIBRARY = ROOT / 'src-tauri' / 'target' / 'debug' / 'Library'
+DEV_GAMES = Path(os.environ['APPDATA']) / 'Stroma Dev' / 'User' / 'Games.toml'
 PORT = 9335
 WEBVIEW_DATA = Path(os.environ['LOCALAPPDATA']) / 'stroma-perf' / 'webview'
 
@@ -54,14 +56,19 @@ BUDGET = {
 #  page; a virtual list, as VS Code's, takes that to none: issue #31.)
 
 
-def set_up_workspace(workspace=WORKSPACE, use=True):
-    """The release build's own workspace: the dev workspace's game, with a 600-entry "Perf" profile (in use when `use`).
-    Only ever this workspace: its mod folders show up in every profile of the workspace they are in."""
-    if not (workspace / 'Library').exists():
-        shutil.copytree(DEV_WORKSPACE / 'Library', workspace / 'Library')
-        (workspace / 'System' / 'This PC').mkdir(parents=True, exist_ok=True)
-        shutil.copy2(DEV_WORKSPACE / 'System' / 'This PC' / 'Games.toml', workspace / 'System' / 'This PC' / 'Games.toml')
-    game = next(g for g in (workspace / 'Library').iterdir() if 'Crimson' in g.name)
+def set_up_library(library=LIBRARY, use=True):
+    """The release build's own library: the dev library's game, with a 600-entry "Perf" profile (in use when `use`).
+    Only ever this library: its mod folders show up in every profile of the game they are in."""
+    if not library.exists():
+        shutil.copytree(DEV_LIBRARY, library)
+        user = DATA / 'User'
+        user.mkdir(parents=True, exist_ok=True)
+        marker = (library / 'Library.stromalibrary').read_text(encoding='utf-8')
+        lib_id = next(l.split('"')[1] for l in marker.splitlines() if l.startswith('id ='))
+        (user / 'Libraries.toml').write_text(f"[[library]]\nid = \"{lib_id}\"\nlast-found = '{library}'\n",
+                                             encoding='utf-8')
+        shutil.copy2(DEV_GAMES, user / 'Games.toml')
+    game = next(g for g in library.iterdir() if 'Crimson' in g.name)
     mods = game / 'Mods'
     lines = ['# Performance profile (tools/perf/measure.py): 600 entries.', '']
     for group in range(30):
@@ -81,7 +88,7 @@ def set_up_workspace(workspace=WORKSPACE, use=True):
 
 
 def launch():
-    env = dict(os.environ, STROMA_WORKSPACE=str(WORKSPACE), WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA),
+    env = dict(os.environ, STROMA_USER_DATA=str(DATA), WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} '
                '--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding '
                '--disable-background-timer-throttling')
@@ -210,7 +217,7 @@ def drag_palette(page):
 def main():
     if not EXE.exists():
         sys.exit(f'no release build at {EXE}: npx tauri build --no-bundle')
-    set_up_workspace()
+    set_up_library()
     results = {}
     starts = []
     for _ in range(5):
@@ -260,7 +267,7 @@ def show():
     """Opens the release build on its 600-entry workspace, to look at it by hand (`--show`)."""
     if not EXE.exists():
         sys.exit(f'no release build at {EXE}: npx tauri build --no-bundle')
-    set_up_workspace()
+    set_up_library()
     subprocess.Popen([str(EXE)], cwd=EXE.parent, env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA)))
 
 

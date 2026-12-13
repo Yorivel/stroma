@@ -129,8 +129,11 @@ code.keys('Ctrl+Shift+E', settle=0.8)
 # profile first (the active one is read while no test mod exists), then the mods; afterwards the mods go before the
 # profile in use comes back, and the temporary profile is deleted.
 stroma = Page(DEVTOOLS_PORT)
-GAME = 'Crimson Desert'
-MODS = Path(__file__).resolve().parents[3] / 'src-tauri/target/debug/Stroma/Library' / GAME / 'Mods'
+LIBRARY = Path(__file__).resolve().parents[3] / 'src-tauri/target/debug/Library'
+MODS = LIBRARY / 'Crimson Desert' / 'Mods'
+# (a game is known by its library's id and its folder)
+GAME = next(l.split('"')[1] for l in (LIBRARY / 'Library.stromalibrary').read_text(encoding='utf-8').splitlines()
+            if l.startswith('id =')) + '/Crimson Desert'
 invoke = lambda cmd, **args: stroma.js(  # noqa: E731
     f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args)}).then(v => v?.game?.profile ?? true)", )
 was = stroma.js(f"window.__TAURI_INTERNALS__.invoke('game_view', {json.dumps({'game': GAME})}).then(v => v.game.profile)")

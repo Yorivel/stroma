@@ -1,8 +1,8 @@
 //! What Stroma remembers of how it was left (docs/ROADMAP.md, "UI state"), as VS Code restores it:
 //!
-//! - `System\State.toml` ([`UiState`]): what happens inside the app (side bar, sections, tabs, the command palette's
-//!   place, find history). It travels with the workspace. The interface owns its meaning; the core keeps it.
-//! - `System\This PC\Window.toml` ([`WindowState`]): the window's size, place and maximised state. They depend on this
+//! - `User\State.toml` ([`UiState`]): what happens inside the app (side bar, sections, tabs, the command palette's
+//!   place, find history). It is this PC's own. The interface owns its meaning; the core keeps it.
+//! - `User\Window.toml` ([`WindowState`]): the window's size, place and maximised state. They depend on this
 //!   PC's screens, so they stay with the PC; [`fit_window`] checks them against the screens as VS Code does
 //!   (platform/windows/electron-main/windows.ts validateWindowState).
 //!
@@ -17,7 +17,7 @@ use crate::files::Document;
 /// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
 pub const FIND_HISTORY_LIMIT: usize = 100;
 
-/// `System\State.toml`. Every field has a default, so a missing key means the app's default.
+/// `User\State.toml`. Every field has a default, so a missing key means the app's default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct UiState {
@@ -345,8 +345,8 @@ impl UiState {
 impl Document for UiState {
     const HEADER: &'static str =
         "How Stroma was left, so it opens the same way: written by Stroma whenever it changes. You can
-edit it while Stroma is closed, or delete it to start from the defaults. It travels with the
-workspace; the window's size and place are in This PC\\Window.toml instead.";
+edit it while Stroma is closed, or delete it to start from the defaults. The window's size and
+place are in Window.toml beside it.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("side-bar-width", "The side bar's width in pixels (170 or more; 300 is the default)."),
         ("side-bar-visible", "Whether the side bar shows (Ctrl+B toggles it)."),
@@ -423,7 +423,7 @@ of the window.",
     ];
 }
 
-/// `System\This PC\Window.toml`: the window as it was left, in physical pixels (this PC's screens).
+/// `User\Window.toml`: the window as it was left, in physical pixels (this PC's screens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct WindowState {
@@ -441,7 +441,7 @@ impl Document for WindowState {
     const HEADER: &'static str =
         "The window's size and place on this PC's screens, written by Stroma when the window loses
 focus or closes. Delete it to open at the default size; a place that no screen shows any
-more is ignored. Machine-specific, so it stays out of the workspace's own files.";
+more is ignored.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("x", "Left and top edges, width and height, in physical pixels (not maximised)."),
         ("maximized", "Whether the window was maximised (it keeps the size above to go back to)."),

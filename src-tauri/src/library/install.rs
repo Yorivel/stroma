@@ -10,7 +10,7 @@
 //! they read it: at the bottom, off (`LoadOrder::sync`).
 //!
 //! zip and 7z archives are unpacked by Stroma itself (the `zip` and `sevenz-rust2` crates), rar archives by 7-Zip
-//! (fetched into `Stroma\System\Tools\`, `tools.rs`). A mod with parts (a DMM pack's modules, variants) is
+//! (fetched into `%APPDATA%\Stroma\Tools\`, `tools.rs`). A mod with parts (a DMM pack's modules, variants) is
 //! installed whole, each part in its folder; which parts each profile uses is kept in its load order.
 
 use std::path::{Path, PathBuf};
@@ -223,7 +223,7 @@ fn content_root(staging: &Path) -> Result<PathBuf> {
         .collect::<std::io::Result<_>>()
         .map_err(io("read", staging))?;
     match entries.as_slice() {
-        [] => Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files" }),
+        [] => Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() }),
         [only] if only.path().is_dir() && !is_content_folder(&only.file_name().to_string_lossy()) => Ok(only.path()),
         _ => Ok(staging.to_owned()),
     }

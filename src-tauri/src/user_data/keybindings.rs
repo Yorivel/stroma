@@ -1,4 +1,4 @@
-//! `Stroma\System\Keybindings.toml`: the user's keyboard shortcuts over Stroma's own (VS Code's keybindings.json).
+//! `%APPDATA%\Stroma\User\Keybindings.toml`: the user's keyboard shortcuts over Stroma's own (VS Code's keybindings.json).
 //! Each `[[keybinding]]` names a key and the command it runs; a command with a `-` in front takes that key away from
 //! the command (a default the user doesn't want). The commands and their default keys live in the interface (its
 //! command table); the core keeps the file: [`load`] / [`reload`] read it, taking every entry that fits and naming the
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{io, Error, Result};
 use crate::files::{missing_ok, write_atomic};
-use crate::workspace::settings::line_of;
+use crate::user_data::settings::line_of;
 
 /// One entry of Keybindings.toml.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -2,16 +2,17 @@
 //! the interface calls. The interface only displays state and sends requests.
 //!
 //! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
-//! - [`workspace`]: the folder Stroma.exe is in, its folders, settings and placement warnings.
+//! - [`user_data`]: this PC's own data (`%APPDATA%\Stroma`): settings, keybindings, UI state, logs, tools.
+//! - [`libraries`]: the folders holding the games' mod setups (`X:\Stroma`, `Library.stromalibrary`), and this PC's
+//!   list of them.
 //! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
 //! - [`logging`]: the log setup shared by the core and the interface.
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
-//! - [`setup`]: the first run's setup page (Stroma.exe is its own installer) and the WebView2 check.
-//! - [`handoff`]: one Stroma's window handing over to the next (setup, updates) without a gap.
-//! - [`installs`]: where Stroma is set up on this PC (an index in AppData), for the setup page.
+//! - [`setup`]: the WebView2 check before start-up.
+//! - [`handoff`]: one Stroma's window handing over to the next (Restart to Update) without a gap.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
 mod commands;
@@ -20,7 +21,7 @@ mod error;
 mod files;
 mod games;
 mod handoff;
-mod installs;
+mod libraries;
 mod library;
 mod logging;
 mod net;
@@ -29,11 +30,11 @@ mod progress;
 mod setup;
 mod tools;
 mod update;
-mod workspace;
+mod user_data;
 
 use tauri::Manager;
 
-use workspace::Workspace;
+use user_data::UserData;
 
 /// Builds and runs the application. Called from `main.rs`; returns when the last window closes.
 ///
@@ -43,37 +44,28 @@ use workspace::Workspace;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Without WebView2 there is no window. In a folder with no workspace yet, nothing is written there until the setup
-    // page's answer (the log goes to the app's own log folder meanwhile).
+    // Without WebView2 there is no window.
     if setup::check_webview2() == setup::Outcome::Quit {
         return;
     }
-    if workspace::move_into_old_folder() {
-        return;
-    }
-    let pending = Workspace::locate().ok().and_then(|ws| setup::pending(&ws));
-    // The workspace comes first: the log goes into it. If its folders can't be made (a read-only folder, say), Stroma
-    // still starts, logging to the app's own log folder, and every command that needs the workspace says why.
-    let workspace = match pending {
-        Some(_) => Err(error::Error::NoWorkspace { reason: "Stroma isn't set up in this folder yet".into() }),
-        None => Workspace::locate().and_then(|ws| {
-            error::set_root(&ws.root);
-            ws.create_folders().map(|()| ws)
-        }),
-    };
-    let log_folder = workspace.as_ref().ok().map(Workspace::logs);
+    // The user data folder comes first: the log goes into it. If its folders can't be made, Stroma still starts,
+    // logging to the app's own log folder, and every command that needs it says why.
+    let user_data = UserData::locate().and_then(|data| {
+        error::set_root(&data.dir);
+        data.create_folders().map(|()| data)
+    });
+    let log_folder = user_data.as_ref().ok().map(UserData::logs);
 
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
         .plugin(tauri_plugin_opener::init())
-        .manage(pending)
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
         .manage(commands::PendingInstalls::default())
         .invoke_handler(tauri::generate_handler![
             desktop::open_devtools,
             desktop::show_window_menu,
-            commands::workspace_notices,
+            commands::library_notices,
             commands::dismiss_notice,
             commands::games,
             commands::game_candidates,
@@ -125,15 +117,10 @@ pub fn run() {
             commands::check_for_updates,
             commands::download_update,
             commands::restart_to_update,
-            commands::setup_view,
-            commands::set_up_here,
-            commands::set_up_elsewhere,
-            commands::set_up_in,
-            commands::use_install,
             commands::window_ready,
         ])
         .setup(|app| {
-            start(app, workspace);
+            start(app, user_data);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -148,15 +135,15 @@ pub fn run() {
         });
 }
 
-/// Start-up once Tauri runs: the window, the log, the workspace's state, its watched files, updates, tools and Nexus
+/// Start-up once Tauri runs: the window, the log, the user data's state, its watched files, updates, tools and Nexus
 /// Mods.
-fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
+fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
     // The window first: it shows at once, where it was left; the rest of start-up comes after.
-    // (the setup page: VS Code's size for a window with no folder; the workbench after it opens at the default size)
-    let window_file = workspace.as_ref().ok().map(workspace::Workspace::window_file);
-    let setting_up = app.state::<Option<setup::Pending>>().is_some();
+    // (VS Code's size for an empty window until a library is known: the first start)
+    let window_file = user_data.as_ref().ok().map(UserData::window_file);
+    let found = user_data.as_ref().map_or_default(libraries::known);
     let from = app.state::<handoff::Incoming>().window();
-    match desktop::open_main_window(app.handle(), window_file, setting_up, from) {
+    match desktop::open_main_window(app.handle(), window_file, found.is_empty(), from) {
         Ok(window) => {
             desktop::make_app_like(&window);
             handoff::show_by_then(app.handle(), &window);
@@ -172,38 +159,29 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
             let _ = handle.emit("log-line", line);
         });
     }
-    match &workspace {
-        Ok(ws) => match files::subfolders(&ws.library()) {
-            Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Library", games.len()),
-            Err(e) => log::warn!("workspace ready, but {e}"),
-        },
-        Err(_) if app.state::<Option<setup::Pending>>().is_some() => log::info!("first run: the setup page shows"),
-        Err(e) => log::error!("no workspace: {e}"),
+    match &user_data {
+        Ok(_) => {
+            let missing = found.iter().filter(|f| f.library.is_none()).count();
+            let libraries = if found.len() == 1 { "library" } else { "libraries" };
+            log::info!("user data ready: {} known {libraries}, {missing} not found", found.len());
+        }
+        Err(e) => log::error!("no user data: {e}"),
     }
-    let files = workspace.as_ref().ok().map(|ws| {
+    let files = user_data.as_ref().ok().map(|data| {
         [
-            (ws.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
-            (ws.keybindings_file(), commands::keybindings_file_changed),
+            (data.settings_file(), commands::settings_file_changed as fn(&tauri::AppHandle)),
+            (data.keybindings_file(), commands::keybindings_file_changed),
         ]
     });
-    if let Ok(ws) = &workspace {
-        // (this install, for a Stroma.exe downloaded later to find; development runs aren't installs)
-        if !cfg!(debug_assertions) && std::env::var_os(workspace::OVERRIDE_VAR).is_none() {
-            if let Err(e) = std::env::current_exe()
-                .map_err(error::io("find", "Stroma.exe"))
-                .and_then(|exe| installs::record(&exe, env!("CARGO_PKG_VERSION")))
-            {
-                log::warn!("this install isn't recorded for later downloads: {e}");
-            }
-        }
-        update::start(app, ws.updates(), |app| app.state::<commands::AppState>().update_mode());
-        tools::start(app, ws.tools());
+    if let Ok(data) = &user_data {
+        update::start(app, data.updates(), |app| app.state::<commands::AppState>().update_mode());
+        tools::start(app, data.tools());
     }
-    app.manage(commands::AppState::new(workspace));
+    app.manage(commands::AppState::new(user_data));
     let mut watches = Vec::new();
     for (path, changed) in files.into_iter().flatten() {
         let handle = app.handle().clone();
-        match workspace::settings::watch(&path, move || changed(&handle)) {
+        match user_data::settings::watch(&path, move || changed(&handle)) {
             Ok(watch) => watches.push(watch),
             Err(e) => log::warn!("{} edited outside Stroma won't be noticed: {e}", error::shown(&path)),
         }

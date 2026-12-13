@@ -1,10 +1,10 @@
 //! The games Stroma manages: finding them (Steam for now), adding one to the library, and where each is installed on
 //! this PC.
 //!
-//! A managed game has a folder in `Stroma\Library\` named after it, holding its setup (`crate::library`) and
-//! `Game.toml`: the store, the app id and the active profile, which travel with the workspace. Where the game is
-//! installed is machine-specific, so it lives in `Stroma\System\This PC\Games.toml`; on another PC the game is found
-//! again through its store by app id.
+//! A managed game has a folder in a library (`crate::libraries`) named after it, holding its setup (`crate::library`)
+//! and `Game.toml`: the store, the app id and the active profile, which travel with the library. Where the game is
+//! installed is this PC's own, so it lives in the user data folder's `User\Games.toml`; on another PC the game is
+//! found again through its store by app id. A game is known by its [`GameId`]: its library's id and its folder.
 //!
 //! [`ManagedGame`] is one game opened for work: its `Game.toml` read and its active profile checked. Everything that
 //! changes a game's profiles goes through it, so `Game.toml` always names a profile that exists.
@@ -22,9 +22,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::files::{self, name_key, Document, FolderName};
+use crate::libraries::{self, Library};
 use crate::library::load_order::{LoadOrder, SyncReport};
 use crate::library::{GameSetup, FIRST_PROFILE};
-use crate::workspace::Workspace;
+use crate::user_data::UserData;
 use steam::SteamApp;
 
 /// What Stroma knows about a game it supports by name (game support proper moves to plugins, milestone M7).
@@ -62,9 +63,9 @@ pub enum Store {
 }
 
 /// `Game.toml`'s name inside a game's folder.
-const GAME_FILE: &str = "Game.toml";
+pub const GAME_FILE: &str = "Game.toml";
 
-/// `Game.toml`: the game's identity and state that travel with the workspace.
+/// `Game.toml`: the game's identity and state that travel with the library.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct GameFile {
@@ -78,8 +79,8 @@ pub struct GameFile {
 
 impl Document for GameFile {
     const HEADER: &'static str =
-        "This game's identity and state. It travels with the workspace: where the game is installed on
-a PC is kept in Stroma\\System\\This PC\\Games.toml instead. Edit it while Stroma is closed.";
+        "This game's identity and state. It travels with the library: where the game is installed on a
+PC is kept in that PC's Stroma settings instead. Edit it while Stroma is closed.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("store", "The store it comes from: steam."),
         ("app-id", "The store's id for it (Steam: the number in its store page's address)."),
@@ -87,7 +88,7 @@ a PC is kept in Stroma\\System\\This PC\\Games.toml instead. Edit it while Strom
     ];
 }
 
-/// `This PC\Games.toml`: where each managed game is installed on this PC, by its library folder.
+/// `User\Games.toml`: where each managed game is installed on this PC, by its [`GameId`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ThisPc {
     #[serde(default)]
@@ -108,30 +109,26 @@ struct InstalledAt {
 
 impl Document for ThisPc {
     const HEADER: &'static str =
-        "Where the managed games are installed on this PC (the only file with full paths: it stays
-with this PC). Stroma fills it in by asking each game's store, and again when a game moves.";
+        "Where the managed games are installed on this PC, each by its library's id and its folder there.
+Stroma fills it in by asking each game's store, and again when a game moves.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("install", "The game's install folder (the one its store installs it to)."),
         (
             "downloads",
-            "The folder its downloads are kept in on this PC, when not the game's own Downloads folder in the
+            "The folder its downloads are kept in on this PC, when not the game's own Downloads folder in its
 library (left out: that one).",
         ),
     ];
 }
 
 impl ThisPc {
-    fn path(ws: &Workspace) -> PathBuf {
-        ws.this_pc().join("Games.toml")
+    fn load(data: &UserData) -> Self {
+        Self::read_or_default(&data.games_file())
     }
 
-    fn load(ws: &Workspace) -> Self {
-        Self::read_or_default(&Self::path(ws))
-    }
-
-    fn save_if_changed(&self, ws: &Workspace) -> Result<()> {
+    fn save_if_changed(&self, data: &UserData) -> Result<()> {
         if self.changed {
-            self.write(&Self::path(ws))?;
+            self.write(&data.games_file())?;
         }
         Ok(())
     }
@@ -161,12 +158,40 @@ impl ThisPc {
     }
 }
 
+/// How a managed game is known: its library's id and its folder there (`<library id>/<folder>`, as the interface and
+/// `Games.toml` name it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameId {
+    /// Its library's id.
+    pub library: String,
+    /// Its folder in the library.
+    pub folder: FolderName,
+}
+
+impl GameId {
+    /// Reads `<library id>/<folder>`.
+    pub fn parse(text: &str) -> Result<Self> {
+        let (library, folder) = text.split_once('/').ok_or_else(|| Error::not_found("game", text))?;
+        Ok(Self { library: library.to_owned(), folder: FolderName::new(folder)? })
+    }
+}
+
+impl std::fmt::Display for GameId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.library, self.folder)
+    }
+}
+
 /// A managed game as the interface sees it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Game {
-    /// Its folder name in `Stroma\Library\` (also its display name).
+    /// How it is known ([`GameId`] as text).
+    pub id: String,
+    /// Its folder name in its library (also its display name).
     pub name: String,
+    /// Its library's folder.
+    pub library: PathBuf,
     /// Where it comes from.
     pub store: Store,
     /// The store's id for it.
@@ -191,7 +216,7 @@ pub struct Candidate {
     pub app_id: u32,
     /// Whether Stroma has a definition for it.
     pub supported: bool,
-    /// Whether it is in the library already.
+    /// Whether Stroma manages it already.
     pub managed: bool,
 }
 
@@ -206,7 +231,9 @@ pub fn name_for(app: &SteamApp) -> FolderName {
 /// One managed game, opened: its `Game.toml` read and its active profile checked.
 #[derive(Debug, Clone)]
 pub struct ManagedGame {
-    /// Its folder name in `Stroma\Library\`.
+    /// How it is known.
+    pub id: GameId,
+    /// Its folder name in its library.
     pub name: FolderName,
     /// Its setup (mods, profiles, ...).
     pub setup: GameSetup,
@@ -243,15 +270,23 @@ impl ManagedGame {
         (self.file.store == Store::Steam).then(|| definition_for(self.file.app_id)).flatten()
     }
 
-    /// Opens the game named `name`. When `Game.toml` names a profile that isn't there (deleted or renamed outside
-    /// Stroma), the first profile becomes active (a game without any gets a new one) and `Game.toml` says so.
-    pub fn open(ws: &Workspace, name: &str) -> Result<Self> {
-        let name = FolderName::new(name)?;
-        let dir = ws.library().join(&name);
-        let file = GameFile::read(&dir.join(GAME_FILE))?.ok_or_else(|| Error::not_found("game", name.as_str()))?;
+    /// Opens the game `id` names (`<library id>/<folder>`), in its library wherever that is now.
+    pub fn open(data: &UserData, id: &str) -> Result<Self> {
+        let id = GameId::parse(id)?;
+        let library = libraries::find(data, &id.library)?;
+        Self::open_in(&library, id.folder)
+    }
+
+    /// Opens the game in `folder` of `library`. When `Game.toml` names a profile that isn't there (deleted or renamed
+    /// outside Stroma), the first profile becomes active (a game without any gets a new one) and `Game.toml` says so.
+    pub fn open_in(library: &Library, folder: FolderName) -> Result<Self> {
+        let dir = library.dir.join(&folder);
+        let file = GameFile::read(&dir.join(GAME_FILE))?.ok_or_else(|| Error::not_found("game", folder.as_str()))?;
         let setup = GameSetup::at(dir);
+        let id = GameId { library: library.id.clone(), folder: folder.clone() };
+        let name = folder;
         let mut game = match setup.existing_profile(&file.profile) {
-            Ok(profile) => Self { name, setup, file, profile },
+            Ok(profile) => Self { id, name, setup, file, profile },
             Err(e @ (Error::NotFound { .. } | Error::InvalidName { .. })) => {
                 setup.create_folders()?;
                 let first = setup
@@ -260,7 +295,7 @@ impl ManagedGame {
                     .next()
                     .ok_or_else(|| Error::not_found("profile", FIRST_PROFILE))?;
                 log::warn!("{name}: {e}; using profile {first}");
-                let mut game = Self { name, setup, file, profile: first.clone() };
+                let mut game = Self { id, name, setup, file, profile: first.clone() };
                 game.make_active(first)?;
                 game
             }
@@ -284,28 +319,30 @@ impl ManagedGame {
             Store::Steam => apps.iter().find(|a| a.app_id == self.file.app_id),
         };
         Game {
+            id: self.id.to_string(),
             name: self.name.to_string(),
+            library: self.setup.dir.parent().map_or_default(Path::to_path_buf),
             store: self.file.store,
             app_id: self.file.app_id,
             profile: self.profile.to_string(),
-            install: this_pc.locate(&self.name, app),
+            install: this_pc.locate(&self.id.to_string(), app),
             build_id: app.and_then(|a| a.build_id.clone()),
             supported: definition_for(self.file.app_id).is_some(),
         }
     }
 
     /// How the interface sees the game (see [`managed`]).
-    pub fn summary(&self, ws: &Workspace, apps: &[SteamApp]) -> Result<Game> {
-        let mut this_pc = ThisPc::load(ws);
+    pub fn summary(&self, data: &UserData, apps: &[SteamApp]) -> Result<Game> {
+        let mut this_pc = ThisPc::load(data);
         let game = self.describe(&mut this_pc, apps);
-        this_pc.save_if_changed(ws)?;
+        this_pc.save_if_changed(data)?;
         Ok(game)
     }
 
     /// Where the game's downloads are: the folder chosen on this PC while it is there, else `Downloads\` in its
     /// setup. The second answer says whether it is a chosen one.
-    pub fn downloads_dir(&self, ws: &Workspace) -> (PathBuf, bool) {
-        let chosen = ThisPc::load(ws).games.get(self.name.as_str()).and_then(|r| r.downloads.clone());
+    pub fn downloads_dir(&self, data: &UserData) -> (PathBuf, bool) {
+        let chosen = ThisPc::load(data).games.get(&self.id.to_string()).and_then(|r| r.downloads.clone());
         match chosen.filter(|dir| dir.is_dir()) {
             Some(dir) => (dir, true),
             None => (self.setup.downloads_dir(), false),
@@ -314,12 +351,12 @@ impl ManagedGame {
 
     /// Keeps `dir` as the game's downloads folder on this PC (the setup's own `Downloads\`, or none: back to that).
     /// Needs the game's record there, which describing the game makes (`summary`, `managed`).
-    pub fn set_downloads_dir(&self, ws: &Workspace, dir: Option<PathBuf>) -> Result<()> {
+    pub fn set_downloads_dir(&self, data: &UserData, dir: Option<PathBuf>) -> Result<()> {
         let dir = dir.filter(|d| !d.as_os_str().eq_ignore_ascii_case(self.setup.downloads_dir()));
-        let mut this_pc = ThisPc::load(ws);
+        let mut this_pc = ThisPc::load(data);
         let record = this_pc
             .games
-            .get_mut(self.name.as_str())
+            .get_mut(&self.id.to_string())
             .ok_or_else(|| Error::not_found("game installed on this PC", self.name.as_str()))?;
         if record.downloads != dir {
             log::info!(
@@ -330,7 +367,7 @@ impl ManagedGame {
             record.downloads = dir;
             this_pc.changed = true;
         }
-        this_pc.save_if_changed(ws)
+        this_pc.save_if_changed(data)
     }
 
     /// The active profile's load order, brought in step with the mod folders.
@@ -392,25 +429,27 @@ impl ManagedGame {
     }
 }
 
-/// The managed games, in name order, each with where it is installed on this PC (found again through the store when
-/// the record is missing or stale, and the record updated). A game folder that can't be opened is logged and left
-/// out, so one broken `Game.toml` doesn't hide the others.
-pub fn managed(ws: &Workspace, apps: &[SteamApp]) -> Result<Vec<Game>> {
-    let mut this_pc = ThisPc::load(ws);
+/// The managed games, library by library and in name order in each, each with where it is installed on this PC
+/// (found again through the store when the record is missing or stale, and the record updated). A game folder that
+/// can't be opened is logged and left out, so one broken `Game.toml` doesn't hide the others.
+pub fn managed(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Game>> {
+    let mut this_pc = ThisPc::load(data);
     let mut games = Vec::new();
-    for name in files::subfolders(&ws.library())? {
-        match ManagedGame::open(ws, &name) {
-            Ok(game) => games.push(game.describe(&mut this_pc, apps)),
-            Err(e) => log::warn!("games: {name} left out: {e}"),
+    for library in libraries::available(data) {
+        for folder in library.games()? {
+            match ManagedGame::open_in(&library, folder.clone()) {
+                Ok(game) => games.push(game.describe(&mut this_pc, apps)),
+                Err(e) => log::warn!("games: {} left out: {e}", library.dir.join(&folder).display()),
+            }
         }
     }
-    this_pc.save_if_changed(ws)?;
+    this_pc.save_if_changed(data)?;
     Ok(games)
 }
 
 /// The installed Steam games, for the "Add a Game" list: supported ones first, then by name.
-pub fn candidates(ws: &Workspace, apps: &[SteamApp]) -> Result<Vec<Candidate>> {
-    let managed: Vec<u32> = managed(ws, apps)?.iter().filter(|g| g.store == Store::Steam).map(|g| g.app_id).collect();
+pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> {
+    let managed: Vec<u32> = managed(data, apps)?.iter().filter(|g| g.store == Store::Steam).map(|g| g.app_id).collect();
     let mut list: Vec<Candidate> = apps
         .iter()
         .map(|app| Candidate {
@@ -424,44 +463,56 @@ pub fn candidates(ws: &Workspace, apps: &[SteamApp]) -> Result<Vec<Candidate>> {
     Ok(list)
 }
 
-/// Adds an installed Steam game to the library: its folder, setup and records. Adding one that is managed already
-/// answers with it as it is.
-pub fn add_steam_game(ws: &Workspace, apps: &[SteamApp], app_id: u32) -> Result<Game> {
-    if let Some(game) = managed(ws, apps)?.into_iter().find(|g| g.store == Store::Steam && g.app_id == app_id) {
+/// Starts managing an installed Steam game: its folder, setup and records, in the library [`libraries::for_game`]
+/// picks (made when there is none). Adding one that is managed already answers with it as it is.
+pub fn add_steam_game(data: &UserData, apps: &[SteamApp], app_id: u32) -> Result<Game> {
+    if let Some(game) = managed(data, apps)?.into_iter().find(|g| g.store == Store::Steam && g.app_id == app_id) {
         return Ok(game);
     }
-    let app = apps
-        .iter()
-        .find(|a| a.app_id == app_id)
-        .ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string()))?;
+    let app = find_app(apps, app_id)?;
+    let library = libraries::for_game(data, &app.folder)?;
+    add_steam_game_to(data, &library, apps, app_id)
+}
+
+/// The installed Steam game `app_id`.
+fn find_app(apps: &[SteamApp], app_id: u32) -> Result<&SteamApp> {
+    apps.iter().find(|a| a.app_id == app_id).ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string()))
+}
+
+/// [`add_steam_game`] into a given library.
+fn add_steam_game_to(data: &UserData, library: &Library, apps: &[SteamApp], app_id: u32) -> Result<Game> {
+    let app = find_app(apps, app_id)?;
     let base = name_for(app);
     let mut name = base.clone();
     let mut n = 2;
-    while ws.library().join(&name).exists() {
+    while library.dir.join(&name).exists() {
         name = FolderName::new(&format!("{base} ({n})"))?;
         n += 1;
     }
-    let dir = ws.library().join(&name);
+    let dir = library.dir.join(&name);
     // (Game.toml first: cut short after it, the game opens next time and makes its folders then, ManagedGame::open;
     // cut short before, there is no game folder to leave out)
     GameFile { store: Store::Steam, app_id, profile: FIRST_PROFILE.into() }.write(&dir.join(GAME_FILE))?;
     GameSetup::at(&dir).create_folders()?;
-    let mut this_pc = ThisPc::load(ws);
-    this_pc.record(&name, app.folder.clone());
-    this_pc.save_if_changed(ws)?;
-    log::info!("games: added {name} (Steam app {app_id})");
-    ManagedGame::open(ws, &name)?.summary(ws, apps)
+    let game = ManagedGame::open_in(library, name)?;
+    let mut this_pc = ThisPc::load(data);
+    this_pc.record(&game.id.to_string(), app.folder.clone());
+    this_pc.save_if_changed(data)?;
+    log::info!("games: added {} to {} (Steam app {app_id})", game.name, library.dir.display());
+    game.summary(data, apps)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn workspace() -> (tempfile::TempDir, Workspace) {
+    /// User data and one library, in a temporary folder.
+    fn setup() -> (tempfile::TempDir, UserData, Library) {
         let tmp = tempfile::tempdir().unwrap();
-        let ws = Workspace { root: tmp.path().to_owned() };
-        ws.create_folders().unwrap();
-        (tmp, ws)
+        let data = UserData { dir: tmp.path().join("AppData") };
+        data.create_folders().unwrap();
+        let library = libraries::add(&data, &tmp.path().join("Stroma")).unwrap();
+        (tmp, data, library)
     }
 
     fn steam_app(tmp: &tempfile::TempDir, app_id: u32, name: &str) -> SteamApp {
@@ -470,82 +521,101 @@ mod tests {
         SteamApp { app_id, name: name.into(), folder, build_id: Some("7".into()) }
     }
 
-    fn game_file(ws: &Workspace, game: &str) -> GameFile {
-        GameFile::read(&ws.library().join(game).join(GAME_FILE)).unwrap().unwrap()
+    fn game_file(library: &Library, game: &str) -> GameFile {
+        GameFile::read(&library.dir.join(game).join(GAME_FILE)).unwrap().unwrap()
+    }
+
+    fn id(library: &Library, game: &str) -> String {
+        format!("{}/{game}", library.id)
     }
 
     #[test]
     fn adding_a_game_twice_gives_the_same_game() {
-        let (tmp, ws) = workspace();
+        let (tmp, data, library) = setup();
         let apps = [steam_app(&tmp, 1, "The Game: Remastered")];
-        let game = add_steam_game(&ws, &apps, 1).unwrap();
+        let game = add_steam_game_to(&data, &library, &apps, 1).unwrap();
         assert_eq!(game.name, "The Game - Remastered");
+        assert_eq!(game.id, id(&library, "The Game - Remastered"));
+        assert_eq!(game.library, library.dir);
         assert_eq!((game.profile.as_str(), game.build_id.as_deref()), (FIRST_PROFILE, Some("7")));
         assert_eq!(game.install.as_deref(), Some(apps[0].folder.as_path()));
-        assert_eq!(add_steam_game(&ws, &apps, 1).unwrap().name, game.name);
-        assert_eq!(managed(&ws, &apps).unwrap().len(), 1);
-        assert!(candidates(&ws, &apps).unwrap()[0].managed);
-        assert!(matches!(add_steam_game(&ws, &apps, 2), Err(Error::NotFound { .. })));
+        assert_eq!(add_steam_game(&data, &apps, 1).unwrap().id, game.id);
+        assert_eq!(managed(&data, &apps).unwrap().len(), 1);
+        assert!(candidates(&data, &apps).unwrap()[0].managed);
+        assert!(matches!(add_steam_game(&data, &apps, 2), Err(Error::NotFound { .. })));
     }
 
     #[test]
     fn profiles_switch_only_to_existing_ones_and_delete_switches_first() {
-        let (tmp, ws) = workspace();
+        let (tmp, data, library) = setup();
         let apps = [steam_app(&tmp, 1, "Test Game")];
-        add_steam_game(&ws, &apps, 1).unwrap();
-        let mut game = ManagedGame::open(&ws, "Test Game").unwrap();
+        add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        let mut game = ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
         game.create_profile("Testing", None).unwrap();
-        assert_eq!(game_file(&ws, "Test Game").profile, "Testing");
+        assert_eq!(game_file(&library, "Test Game").profile, "Testing");
         game.switch_profile("default").unwrap();
-        assert_eq!(game_file(&ws, "Test Game").profile, FIRST_PROFILE, "named as the folder is");
+        assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE, "named as the folder is");
         assert!(matches!(game.switch_profile("Nope"), Err(Error::NotFound { .. })));
 
         game.rename_profile("Default", "Main").unwrap();
         assert_eq!(game.profile().as_str(), "Main");
         game.delete_profile("main").unwrap();
         assert_eq!(game.profile().as_str(), "Testing");
-        assert_eq!(game_file(&ws, "Test Game").profile, "Testing");
+        assert_eq!(game_file(&library, "Test Game").profile, "Testing");
         assert!(matches!(game.delete_profile("Testing"), Err(Error::Refused { .. })));
-        assert!(ManagedGame::open(&ws, "Other").is_err());
+        assert!(ManagedGame::open(&data, &id(&library, "Other")).is_err());
+        assert!(ManagedGame::open(&data, "no-such-library/Test Game").is_err());
     }
 
     #[test]
     fn a_missing_active_profile_falls_back_to_the_first() {
-        let (tmp, ws) = workspace();
+        let (tmp, data, library) = setup();
         let apps = [steam_app(&tmp, 1, "Test Game")];
-        add_steam_game(&ws, &apps, 1).unwrap();
-        let dir = ws.library().join("Test Game");
+        add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        let dir = library.dir.join("Test Game");
         GameFile { store: Store::Steam, app_id: 1, profile: "Gone".into() }.write(&dir.join(GAME_FILE)).unwrap();
-        assert_eq!(ManagedGame::open(&ws, "Test Game").unwrap().profile().as_str(), FIRST_PROFILE);
-        assert_eq!(game_file(&ws, "Test Game").profile, FIRST_PROFILE);
+        let open = || ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
+        assert_eq!(open().profile().as_str(), FIRST_PROFILE);
+        assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE);
 
         std::fs::remove_dir_all(dir.join("Profiles")).unwrap();
-        assert_eq!(ManagedGame::open(&ws, "Test Game").unwrap().profile().as_str(), FIRST_PROFILE, "made again");
+        assert_eq!(open().profile().as_str(), FIRST_PROFILE, "made again");
     }
 
     #[test]
     fn a_broken_game_doesnt_hide_the_others() {
-        let (tmp, ws) = workspace();
+        let (tmp, data, library) = setup();
         let apps = [steam_app(&tmp, 1, "Good"), steam_app(&tmp, 2, "Broken")];
-        add_steam_game(&ws, &apps, 1).unwrap();
-        add_steam_game(&ws, &apps, 2).unwrap();
-        std::fs::write(ws.library().join("Broken").join(GAME_FILE), "store = 5").unwrap();
-        std::fs::create_dir_all(ws.library().join("Not a game")).unwrap();
-        let names: Vec<_> = managed(&ws, &apps).unwrap().into_iter().map(|g| g.name).collect();
+        add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        add_steam_game_to(&data, &library, &apps, 2).unwrap();
+        std::fs::write(library.dir.join("Broken").join(GAME_FILE), "store = 5").unwrap();
+        std::fs::create_dir_all(library.dir.join("Not a game")).unwrap();
+        let names: Vec<_> = managed(&data, &apps).unwrap().into_iter().map(|g| g.name).collect();
         assert_eq!(names, ["Good"]);
     }
 
     #[test]
+    fn games_in_two_libraries_are_told_apart() {
+        let (tmp, data, first) = setup();
+        let second = libraries::add(&data, &tmp.path().join("Second")).unwrap();
+        let apps = [steam_app(&tmp, 1, "Test Game")];
+        add_steam_game_to(&data, &first, &apps, 1).unwrap();
+        add_steam_game_to(&data, &second, &apps, 1).unwrap();
+        let ids: Vec<_> = managed(&data, &apps).unwrap().into_iter().map(|g| g.id).collect();
+        assert_eq!(ids, [id(&first, "Test Game"), id(&second, "Test Game")]);
+    }
+
+    #[test]
     fn a_moved_game_is_found_again_through_the_store() {
-        let (tmp, ws) = workspace();
+        let (tmp, data, library) = setup();
         let mut apps = [steam_app(&tmp, 1, "Test Game")];
-        add_steam_game(&ws, &apps, 1).unwrap();
+        add_steam_game_to(&data, &library, &apps, 1).unwrap();
         apps[0] = steam_app(&tmp, 1, "Moved Here");
         std::fs::remove_dir_all(tmp.path().join("steamapps").join("common").join("Test Game")).unwrap();
-        let game = &managed(&ws, &apps).unwrap()[0];
+        let game = &managed(&data, &apps).unwrap()[0];
         assert_eq!(game.install.as_deref(), Some(apps[0].folder.as_path()));
-        let this_pc = ThisPc::load(&ws);
-        assert_eq!(this_pc.games["Test Game"].install, apps[0].folder);
-        assert!(managed(&ws, &[]).unwrap()[0].install.is_some(), "the record is used while its folder is there");
+        let this_pc = ThisPc::load(&data);
+        assert_eq!(this_pc.games[&id(&library, "Test Game")].install, apps[0].folder);
+        assert!(managed(&data, &[]).unwrap()[0].install.is_some(), "the record is used while its folder is there");
     }
 }

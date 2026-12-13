@@ -13,8 +13,8 @@ check they still hold with what we know now; change them here when they don't.
   development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
   existing uses are in unrelated fields (a 2023 US application for workplace-safety software, a UK building-compliance
   company, a plant-care app). Check the EU register (TMview) once more before release.
-- **One app per PC, libraries for the mods (decided 2026-12-13, #36; not built yet: the code still has the old
-  workspace, the folder `Stroma.exe` is in).** It replaces the 0.1.36 workspace: with several setups, drives and
+- **One app per PC, libraries for the mods (decided 2026-12-13, #36; the user data and libraries built the same
+  night, the installer next).** It replaces the 0.1.36 workspace: with several setups, drives and
   copies, users ended up with several Stromas. Now, as Steam does with its library folders:
 
   ```

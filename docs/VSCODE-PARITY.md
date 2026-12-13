@@ -702,7 +702,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `editorWidget.background`, the resize border colour, shadow; "Press desired key combination and then press ENTER.",
   the input showing `ctrl+k ctrl+s`, the keys under it ("chord to"), "N existing commands have this keybinding" (a
   click filters to them). Enter accepts, Escape or a click away cancels, a third key starts again.
-- The file: VS Code's keybindings.json rules in TOML (`System\Keybindings.toml`, `[[keybinding]]` with `key` and
+- The file: VS Code's keybindings.json rules in TOML (`User\Keybindings.toml`, `[[keybinding]]` with `key` and
   `command`; `-command` removes a default; the last binding wins). Written with the user's comments kept; watched.
 - Chords (`keybindingService` / `abstractKeybindingService.ts`): the status bar messages and their timings (the
   waiting one until the next key, the "is not a command" one 10 s), Escape cancelling.
@@ -780,12 +780,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Updates and first run (#27)
 
-- No installer, as VS Code's portable zip but setting itself up. VS Code has no first-run question; Stroma's is a
-  page in the window (`Setup.svelte`, decided 2026-12-12 over a Windows dialog before the window), on the Welcome
-  page's layout (`GettingStarted.svelte`) with VS Code's primary / secondary buttons (button.css; secondary colours
-  from button.secondary\*), the title bar bare (logo and window buttons). `placement::notices` are the reasons not to
-  set up there, and make "Choose Another Folder..." the primary button; it copies the exe there and starts it with
-  `--set-up`. With notices the page also suggests folders (`setup::suggest`: Steam libraries with games, then `Games\Stroma` on the other local drives; never on Windows' drive, the user's rule), listed as the Welcome page's Recent rows. Installs found on this PC (`installs.rs`, Stroma's own: VS Code's installer finds its install through the registry) come first, Update to <version> / Open It. A running one: VS Code's setup asks to close Code first (`code.iss` AppMutex, then `CloseApplications=force`); Stroma asks instead ("Stroma is running in <folder>. Do you want to update it to <version>?", Update and Restart / Cancel), puts this exe in place of the running one (renamed aside, as Restart to Update does) and starts it taking over the running one's window (`handoff::take_over`, the window found by its process image: `desktop::window_of`), the setup window quitting once it has; Open It brings the running one to the front. (The user's design, 2026-12-13; tested with a scratch `STROMA_INSTALLS` index.) Every hand-over to the next Stroma (setup, Update It, Restart to Update) is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the new one has drawn, centred on it. The setup window opens at VS Code's empty-window size (`DEFAULT_EMPTY_WINDOW_SIZE` 1200 x 800, window.ts); the workbench after it at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). WebView2 missing: a warning with its download, before any window.
+- One app per PC, as VS Code's User Setup (#36): this PC's data in `%APPDATA%\Stroma` as VS Code's in
+  `%APPDATA%\Code` (`User\` for the settings, keybindings, state and records; `Logs\` beside it); development builds
+  in `Stroma Dev` (VS Code's builds from source: `Code - OSS Dev`). The games' setups live in libraries
+  (`libraries.rs`), Steam's model, which VS Code has no counterpart for. The setup page of 0.1.0-0.1.41 and its
+  install index are gone: installing becomes `StromaSetup.exe`, VS Code's Inno Setup wizard (step 3 of #36). The first
+  window opens at VS Code's empty-window size (`DEFAULT_EMPTY_WINDOW_SIZE` 1200 x 800, window.ts) until a library is
+  known, then at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). Every hand-over to the next Stroma (Restart to Update)
+  is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the
+  new one has drawn, centred on it. WebView2 missing: a warning with its download, before any window.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
@@ -798,7 +801,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at an empty folder: the warning, Cancel quits).
 - Quitting with an update Ready installs it (Windows background updates apply on quit: `inno_updater` on shutdown);
   Stroma swaps the exe in on `RunEvent::Exit`, unless the exe was replaced while it ran (`desktop::file_id` differs
-  from the one at start: the setup page updated it). While Ready the checks go on (`readyStateCheck`): a newer
+  from the one at start). While Ready the checks go on (`readyStateCheck`): a newer
   version downloads in its place (VS Code's `Overwriting`, then Downloading, Ready), failing it is Ready again.
   Tested 2026-12-13 with a local `STROMA_UPDATE_URL`: 0.1.41 ready, 0.1.42 took its place, closing swapped it in; a
   replaced exe was left alone.
@@ -839,7 +842,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),
   Keep Both ("Cool Mod (2)"), a non-archive refused. 7z: the 14 7z mods in the user's downloads (LZMA2, BCJ, BCJ2)
   unpack byte for byte as 7-Zip unpacks them.
-- rar archives go through 7-Zip (as MO2, which ships the same `7z.dll`), fetched into `System\Tools\7-Zip\` at the
+- rar archives go through 7-Zip (as MO2, which ships the same `7z.dll`), fetched into `Tools\7-Zip\` at the
   first start or on demand. While it downloads the status bar shows VS Code's window progress
   (`progressService.ts` `withWindowProgress`): one item, last on the left before the status message, `$(loading~spin)`
   and "<title>: <message>" ("Setting up 7-Zip: Downloading (45%)", then "Installing"), shown 150 ms after the work
@@ -901,7 +904,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   `legacyModsByDomain` (no sign-in, 50 a request with `count`: the answer is paged by 20), kept for the run;
   Refresh asks again. Nexus out of reach: the notes' names stay.
 - The folder: the game's `Downloads\` in the library, or one chosen with Change Downloads Folder... (Windows' folder
-  picker), kept for this PC in `System\This PC\Games.toml` (`downloads`, ROADMAP). The open view is remembered
+  picker), kept for this PC in `User\Games.toml` (`downloads`, ROADMAP). The open view is remembered
   (`side-bar-view` in State.toml), as VS Code remembers the open viewlet.
 - Tested 2026-12-12 on a hidden desktop: five of the user's archives copied in, one installed from its row, the
   menus, search, then the user's CDDownloads (189 archives, read only) as the chosen folder: 55 rows, every page's

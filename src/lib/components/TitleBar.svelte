@@ -29,7 +29,6 @@
       'hidden-layout-controls': [],
     }),
     layout = [],
-    bare = false,
     canGoBack = false,
     canGoForward = false,
     label = '',
@@ -41,8 +40,6 @@
     onupdate = () => {},
     bell,
   }: {
-    /** Only the logo and the window's buttons (the first run's setup page: nothing else works yet). */
-    bare?: boolean;
     /** What it shows (its right-click menu's toggles; the menu bar also from Customize Layout). */
     shown?: TitleBarShown;
     /** The layout controls, in VS Code's order (Customize Layout..., then the toggles: Primary Side Bar, Panel,
@@ -128,11 +125,11 @@
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
-    {#if !bare}<MenuBar {menus} hidden={!shown['menu-bar']} />{/if}
+    <MenuBar {menus} hidden={!shown['menu-bar']} />
   </div>
 
   <div class="center">
-    <div class="command-center" class:hidden={bare || !shown['command-center']}>
+    <div class="command-center" class:hidden={!shown['command-center']}>
       <span class="contents" use:toolbar>
         <button
           class="icon-button action"
@@ -162,7 +159,7 @@
   </div>
 
   <div class="right">
-    {#if !bare && update.state !== 'none'}
+    {#if update.state !== 'none'}
       <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
       <div class="update" use:toolbar>
         <button
@@ -178,7 +175,7 @@
         </button>
       </div>
     {/if}
-    <div class="layout" class:hidden={bare || !shown['layout-controls']} use:toolbar={{ label: 'Title actions' }}>
+    <div class="layout" class:hidden={!shown['layout-controls']} use:toolbar={{ label: 'Title actions' }}>
       {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
         {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
         <button

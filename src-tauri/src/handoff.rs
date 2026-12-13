@@ -1,8 +1,7 @@
-//! Handing the screen from one Stroma to the next without a gap: Set Up Here, a suggested or chosen folder, Update It
-//! / Open It on another install, Restart to Update. The running Stroma starts the next one with [`ARG`] naming its
-//! window and stays on screen; the next one builds its window hidden (where it was left, else centred on the old
-//! one), and once its page has drawn ([`finish`], from the `window_ready` command) shows it and closes the old one.
-//! Both windows share their centre, so the setup window seems to grow into the workbench.
+//! Handing the screen from one Stroma to the next without a gap: Restart to Update. The running Stroma starts the
+//! next one with [`ARG`] naming its window and stays on screen; the next one builds its window hidden (where it was
+//! left, else centred on the old one), and once its page has drawn ([`finish`], from the `window_ready` command) shows
+//! it and closes the old one.
 //!
 //! Every start works this way, taking over or not: the window is built hidden and shows once its page has drawn, so
 //! the page is never seen half-built (a flash of the empty frame and the workbench filling in).
@@ -57,17 +56,6 @@ fn parse(args: impl IntoIterator<Item = String>) -> Option<isize> {
     args.into_iter().find_map(|a| a.strip_prefix(ARG)?.strip_prefix('=')?.parse().ok())
 }
 
-/// Waits until the window named in `args` (`--handoff=<n>`), if any, is gone, at most [`GIVE_UP`]: a run that only
-/// starts the real Stroma (`workspace::move_into_old_folder`) quits after that, so the old window, watching the run it
-/// started, sees it take over rather than fail.
-pub fn wait_until_gone(args: &[std::ffi::OsString]) {
-    let Some(hwnd) = parse(args.iter().map(|a| a.to_string_lossy().into_owned())) else { return };
-    let started = Instant::now();
-    while desktop::window_centre(hwnd).is_some() && started.elapsed() < GIVE_UP {
-        std::thread::sleep(Duration::from_millis(200));
-    }
-}
-
 /// Starts `exe` (in its folder, with `args`) to take over from `window`, which stays until it does. Without
 /// `takes_over` (a Stroma from before handoffs) this one simply quits once it has started.
 pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str], takes_over: bool) -> Result<()> {
@@ -75,9 +63,8 @@ pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str],
     take_over(app, window, hwnd, exe, args, takes_over)
 }
 
-/// [`start`], the new Stroma taking over from the window `from`: this one's own, or another Stroma's (the setup page
-/// updating a running install: that one's window turns into the updated one's, and this one quits once it has).
-pub fn take_over(
+/// [`start`], the new Stroma taking over from the window `from`.
+fn take_over(
     app: &AppHandle,
     window: &WebviewWindow,
     from: isize,

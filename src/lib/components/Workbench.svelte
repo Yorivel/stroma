@@ -321,9 +321,9 @@
   async function refresh() {
     const list = await call<Game[]>('games');
     if (list) games = list;
-    const name = games.find((g) => g.name === current?.game.name)?.name ?? games[0]?.name;
-    if (name) {
-      await showView(call<GameView>('game_view', { game: name }));
+    const id = games.find((g) => g.id === current?.game.id)?.id ?? games[0]?.id;
+    if (id) {
+      await showView(call<GameView>('game_view', { game: id }));
     } else {
       viewsAsked++;
       current = null;
@@ -336,7 +336,7 @@
    *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
   async function installMods(files?: string[]) {
     if (!current) return;
-    const game = current.game.name;
+    const game = current.game.id;
     const done = await call<InstallReport>('install_mods', { game, files });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
@@ -375,12 +375,12 @@
   /** Reads the game's downloads, then their Nexus pages (`fresh`: asked again). Nexus out of reach leaves the
    *  names the downloads' notes give, and is only logged. */
   async function loadDownloads(fresh = false) {
-    const game = current?.game.name;
+    const game = current?.game.id;
     if (!game) return;
     downloadsGame = game;
     if (fresh) pageFiles = {};
     const view = await call<DownloadsView>('downloads', { game });
-    if (!view || game !== current?.game.name) return;
+    if (!view || game !== current?.game.id) return;
     downloads = view;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
     if (!ids.length) return;
@@ -408,7 +408,7 @@
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
-    if (sidebarVisible && sideShown === 'downloads' && current && current.game.name !== downloadsGame)
+    if (sidebarVisible && sideShown === 'downloads' && current && current.game.id !== downloadsGame)
       void loadDownloads();
   });
 
@@ -421,7 +421,7 @@
   let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
     const modId = openDownload?.modId;
-    const game = current?.game.name;
+    const game = current?.game.id;
     if (modId == null || !game || pageFiles[modId] || !partVisible(partOf('download'))) return;
     invoke<ModFile[]>('nexus_files', { game, modId })
       .then((files) => (pageFiles = { ...pageFiles, [modId]: files }))
@@ -443,7 +443,7 @@
     ];
   }
   async function chooseDownloadsFolder() {
-    const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.name });
+    const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.id });
     if (view) {
       downloads = view;
       await loadDownloads();
@@ -501,7 +501,7 @@
 
   /** A change to the open game: the core saves it and answers with the new view. */
   async function edit(command: string, args: Record<string, unknown>) {
-    if (current) await showView(call<GameView>(command, { game: current.game.name, ...args }));
+    if (current) await showView(call<GameView>(command, { game: current.game.id, ...args }));
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
@@ -509,9 +509,9 @@
 
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   onMount(() => {
-    invoke<Notice[]>('workspace_notices')
+    invoke<Notice[]>('library_notices')
       .then((found) => notifications.add(...found))
-      .catch((e) => log.warn(`workspace notices: ${e}`));
+      .catch((e) => log.warn(`library notices: ${e}`));
     // (what didn't fit in Settings.toml: its default is used meanwhile)
     invoke<string[]>('settings_problems')
       .then((found) => found.forEach(showSettingsProblem))
@@ -767,7 +767,7 @@
         if (!game) return;
         const list = await call<Game[]>('games');
         if (list) games = list;
-        await showView(call<GameView>('game_view', { game: game.name }));
+        await showView(call<GameView>('game_view', { game: game.id }));
         openTab(MOD_LIST);
       },
     };
@@ -1457,7 +1457,7 @@
       id: 'open-downloads-folder',
       label: 'Downloads: Open Downloads Folder',
       enabled: () => hasGame,
-      run: () => void call('open_downloads_folder', { game: current?.game.name }),
+      run: () => void call('open_downloads_folder', { game: current?.game.id }),
     },
     {
       id: 'change-downloads-folder',
@@ -1968,7 +1968,7 @@
           'separator',
           menuEntry(command('install-mod'), bindings),
         ]}
-        onopendownloads={() => void call('open_downloads_folder', { game: current?.game.name })}
+        onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
         onopendownload={() => void openView('download')}
         updates={downloadUpdates}
         onupdate={updateDownload}

@@ -1,6 +1,6 @@
 //! The sign-in kept between runs: the tokens (or the personal API key standing in for them until Nexus registers
 //! Stroma) and the account details, as one entry in Windows' credential store (Credential Manager, "Stroma: Nexus
-//! Mods"), which Windows encrypts for this Windows account. They never go into Stroma's files, so a workspace copied
+//! Mods"), which Windows encrypts for this Windows account. They never go into Stroma's files, so a library copied
 //! or shared carries no sign-in, they are never logged or shown again, and they are sent nowhere but Nexus.
 
 use serde::{Deserialize, Serialize};

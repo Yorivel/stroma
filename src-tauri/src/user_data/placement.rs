@@ -1,6 +1,6 @@
-//! Where `Stroma.exe` was put, and why some places are a bad idea.
+//! Where a library was put, and why some places are a bad idea.
 //!
-//! [`check`] is a pure function of the workspace folder and the [`Places`] around it (Windows' known folders, cloud
+//! [`check`] is a pure function of a library's folder and the [`Places`] around it (Windows' known folders, cloud
 //! folders), so every rule is tested with made-up paths; [`Places::of_this_pc`] gathers the real ones. Each finding
 //! is a [`Notice`]: what's wrong and what to do, shown once in the interface until dismissed.
 
@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::files::{name_key, same_name};
 
-/// A place `Stroma.exe` shouldn't be.
+/// A place a library shouldn't be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Placement {
     /// At the root of a drive (`D:\`): Stroma would create its folder right there.
@@ -39,16 +39,16 @@ pub enum Placement {
 /// Every notice, in the order [`check`] reports them: its id, and its title where the Settings page lists dismissed
 /// notices (Settings.toml's note lists the ids too).
 pub const NOTICES: [NoticeInfo; 10] = [
-    NoticeInfo { id: "drive-root", title: "Stroma at the root of a drive" },
-    NoticeInfo { id: "user-folder", title: "Stroma loose in a personal folder" },
-    NoticeInfo { id: "program-files", title: "Stroma in Program Files" },
-    NoticeInfo { id: "windows-folder", title: "Stroma in the Windows folder" },
-    NoticeInfo { id: "cloud-sync", title: "Stroma in a cloud-synced folder" },
-    NoticeInfo { id: "desktop", title: "Stroma on the Desktop" },
-    NoticeInfo { id: "downloads", title: "Stroma in Downloads" },
-    NoticeInfo { id: "temp", title: "Stroma in a temporary folder" },
-    NoticeInfo { id: "network-drive", title: "Stroma on a network drive" },
-    NoticeInfo { id: "inside-game", title: "Stroma inside a game's folder" },
+    NoticeInfo { id: "drive-root", title: "A library that is a whole drive" },
+    NoticeInfo { id: "user-folder", title: "A library that is a personal folder" },
+    NoticeInfo { id: "program-files", title: "A library in Program Files" },
+    NoticeInfo { id: "windows-folder", title: "A library in the Windows folder" },
+    NoticeInfo { id: "cloud-sync", title: "A library in a cloud-synced folder" },
+    NoticeInfo { id: "desktop", title: "A library on the Desktop" },
+    NoticeInfo { id: "downloads", title: "A library in Downloads" },
+    NoticeInfo { id: "temp", title: "A library in a temporary folder" },
+    NoticeInfo { id: "network-drive", title: "A library on a network drive" },
+    NoticeInfo { id: "inside-game", title: "A library inside a game's folder" },
 ];
 
 /// A kind of notice: its stable id and a title naming it in a list.
@@ -94,47 +94,51 @@ impl Placement {
         }
     }
 
-    /// The notice for this placement of `root`.
-    pub fn notice(self, root: &Path) -> Notice {
+    /// The notice for a library at `dir` placed so.
+    pub fn notice(self, dir: &Path) -> Notice {
         // (the example's drive: this one, unless it is Windows' drive, where Stroma suggests nothing)
-        let drive = drive_of(root);
+        let drive = drive_of(dir);
         let windows = std::env::var("SystemDrive").is_ok_and(|d| drive.trim_end_matches('\\').eq_ignore_ascii_case(&d));
-        let example =
-            if windows { "on a drive other than Windows'".to_owned() } else { format!("like {drive}Games\\Stroma") };
-        let elsewhere = format!("Move Stroma.exe into a folder of its own, {example}.");
-        let own_folder = format!("Put Stroma.exe in a folder of its own, {example}, so everything stays together.");
+        let example = if windows {
+            "on a drive other than Windows'".to_owned()
+        } else {
+            format!("like {drive}{}", crate::libraries::FOLDER)
+        };
+        let shown = dir.display();
+        let elsewhere = format!("Move it to a folder of its own, {example}.");
         let (message, suggestion) = match self {
-            Self::DriveRoot => {
-                (format!("Stroma is at the root of {drive}, so it would put its folder right there."), own_folder)
-            }
-            Self::UserFolder(name) => {
-                (format!("Stroma is loose in {name}, so it would put its folder among your files."), own_folder)
-            }
+            Self::DriveRoot => (
+                format!("The library {shown} is a whole drive, so Stroma puts its games among everything else there."),
+                format!("Use a folder of its own instead, {example}."),
+            ),
+            Self::UserFolder(name) => (
+                format!("The library {shown} is {name} itself, so Stroma puts its games among your files."),
+                elsewhere,
+            ),
             Self::ProgramFiles => {
-                ("Stroma is in Program Files, where Windows only lets programs write with admin rights.".into(), elsewhere)
+                (format!("The library {shown} is in Program Files, where Windows only lets programs write with admin rights."), elsewhere)
             }
-            Self::WindowsFolder => ("Stroma is inside the Windows folder.".into(), elsewhere),
+            Self::WindowsFolder => (format!("The library {shown} is inside the Windows folder."), elsewhere),
             Self::CloudSync(service) => {
-                (format!("Stroma is in a {service} folder, which would upload every mod you install."), elsewhere)
+                (format!("The library {shown} is in a {service} folder, which would upload every mod you install."), elsewhere)
             }
-            Self::Desktop => ("Stroma is on the Desktop, which is often synced or tidied up.".into(), elsewhere),
-            Self::Downloads => ("Stroma is in Downloads, which often gets cleaned out.".into(), elsewhere),
-            Self::Temp => ("Stroma is in a temporary folder, which Windows cleans out.".into(), elsewhere),
+            Self::Desktop => (format!("The library {shown} is on the Desktop, which is often synced or tidied up."), elsewhere),
+            Self::Downloads => (format!("The library {shown} is in Downloads, which often gets cleaned out."), elsewhere),
+            Self::Temp => (format!("The library {shown} is in a temporary folder, which Windows cleans out."), elsewhere),
             Self::NetworkDrive => (
-                "Stroma is on a network drive: games load mods slowly from there, and it may not be there when the PC starts."
-                    .into(),
-                "Move Stroma.exe to a folder on the same drive as your games.".into(),
+                format!("The library {shown} is on a network drive: games load mods slowly from there, and it may not be there when the PC starts."),
+                "Move it to a local drive, ideally the one your games are on.".into(),
             ),
             Self::InsideGame => (
-                "Stroma is inside a game's folder, which it keeps untouched.".into(),
-                "Move Stroma.exe next to your games instead, for example into the Steam library folder as Stroma.".into(),
+                format!("The library {shown} is inside a game's folder, which Stroma never changes."),
+                elsewhere,
             ),
         };
         Notice { id: self.id(), message, suggestion }
     }
 }
 
-/// The folders around the workspace that matter for [`check`].
+/// The folders around a library that matter for [`check`].
 #[derive(Debug, Clone, Default)]
 pub struct Places {
     /// Program Files folders (64- and 32-bit).
@@ -151,12 +155,12 @@ pub struct Places {
     pub downloads: Option<PathBuf>,
     /// Temporary folders.
     pub temp: Vec<PathBuf>,
-    /// Whether the workspace is on a network drive.
+    /// Whether the library is on a network drive.
     pub network: bool,
 }
 
 impl Places {
-    /// The real places on this PC, for the workspace at `root`.
+    /// The real places on this PC, for a library at `root`.
     pub fn of_this_pc(root: &Path) -> Self {
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
         let vars = |names: &[&str]| names.iter().filter_map(|n| var(n)).collect::<Vec<_>>();
@@ -202,7 +206,7 @@ fn dropbox_folders() -> Vec<PathBuf> {
     out
 }
 
-/// What's wrong with the workspace at `root`, given the places around it, in the order of [`NOTICES`]. Empty when it's
+/// What's wrong with a library at `root`, given the places around it, in the order of [`NOTICES`]. Empty when it's
 /// fine.
 pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     let mut found = Vec::new();
@@ -238,7 +242,7 @@ pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     found
 }
 
-/// The notices for the workspace at `root` on this PC, leaving out the ones the user dismissed.
+/// The notices for a library at `root` on this PC, leaving out the ones the user dismissed.
 pub fn notices(root: &Path, dismissed: &[String]) -> Vec<Notice> {
     check(root, &Places::of_this_pc(root))
         .into_iter()
@@ -365,7 +369,7 @@ mod tests {
     #[test]
     fn notices_name_the_drive_and_the_service() {
         let n = Placement::DriveRoot.notice(Path::new(r"D:\"));
-        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Games\Stroma"), "{n:?}");
+        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Stroma"), "{n:?}");
         let n = Placement::CloudSync("OneDrive").notice(Path::new(r"C:\Users\me\OneDrive\S"));
         assert!(n.message.contains("OneDrive"));
         // (no example on Windows' drive: Stroma suggests nothing there)

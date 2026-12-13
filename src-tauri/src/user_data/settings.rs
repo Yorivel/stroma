@@ -1,4 +1,4 @@
-//! `Stroma\System\Settings.toml`: Stroma's own settings, readable and editable by hand, so treated as the user's
+//! `%APPDATA%\Stroma\User\Settings.toml`: Stroma's own settings, readable and editable by hand, so treated as the user's
 //! work (VS Code's settings.json): it holds only the settings set, a missing key is its default. [`Settings::load`]
 //! takes what it can, a value that doesn't fit only falls back to its own default; [`Settings::save_changes`] changes
 //! just the settings that changed, in place, so the user's own comments and lines stay (a setting put back to its
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{io, Error, Result};
 use crate::files::{missing_ok, push_comment, write_atomic, write_toml, Document};
-use crate::workspace::placement;
+use crate::user_data::placement;
 
 /// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,9 +4,8 @@
 //! `src/lib/log.ts`, which forwards to the same plugin. Everything ends up in one place:
 //!
 //! - the console (`npm run tauri dev`),
-//! - `stroma.log` in the workspace's `Stroma\System\Logs\` (the app's own log folder if the workspace couldn't be
-//!   made), rotated at
-//!   [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files,
+//! - `stroma.log` in the user data's `Logs\` (`%APPDATA%\Stroma\Logs`; the app's own log folder if that couldn't
+//!   be made), rotated at [`MAX_FILE_BYTES`], keeping [`KEEP_FILES`] old files,
 //! - this run's lines, kept for the Output view ([`lines`], the last [`KEEP_LINES`]) and handed to it as they come
 //!   ([`on_line`]).
 //!
