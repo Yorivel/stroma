@@ -336,9 +336,12 @@
      title bar through the backdrop below - while Windows' hover layers and the close button's red and white glyph
      stay as they are (measured on screen: tools/parity/checks/modal_window_buttons.py). */
   :global(:root[data-modal]) .controls {
+    --controls-fg: color-mix(in srgb, var(--title-fg) 50%, black);
+  }
+  /* (above the first start's onboarding too, not dimmed there: VS Code's own buttons stay as they are over it) */
+  :global(:root:is([data-modal], [data-onboarding])) .controls {
     position: relative;
     z-index: 945;
-    --controls-fg: color-mix(in srgb, var(--title-fg) 50%, black);
   }
   /* Windows' own caption buttons as VS Code shows them (measured live): 46 x 33 px from the window's top edge; the
      hover fades in over 150 ms and goes at once; pressed is lighter still; the glyph doesn't change (white on red). */

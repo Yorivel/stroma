@@ -230,6 +230,43 @@ pub fn add(data: &UserData, dir: &Path) -> Result<Library> {
     Ok(library)
 }
 
+/// The library a folder picked in Add Library... stands for: the folder when it is one, else its `Stroma` folder when
+/// that is one (the drive or the folder holding the library picked); None when neither is.
+pub fn picked(dir: &Path) -> Option<PathBuf> {
+    [dir.to_path_buf(), dir.join(FOLDER)].into_iter().find(|d| d.join(MARKER).is_file())
+}
+
+/// Looks for libraries where Stroma makes them on this PC's hard drives ([`likely_spots`]) and adds those it doesn't
+/// know yet: the ones added. (A copy of a known library stays out, as [`add`] refuses it.)
+pub fn find_likely(data: &UserData) -> Vec<Library> {
+    let known: Vec<String> = known(data).into_iter().map(|f| f.id).collect();
+    likely_spots(&crate::desktop::fixed_drives())
+        .into_iter()
+        .filter_map(|dir| Library::open(&dir).ok())
+        .filter(|library| !known.contains(&library.id))
+        .filter_map(|library| add(data, &library.dir).map_err(|e| log::info!("libraries: {e}")).ok())
+        .collect()
+}
+
+/// The libraries on `drives` (`D:\`) where Stroma makes them or a user is likely to put one: `Stroma` at the root and
+/// one folder down (`D:\Games\Stroma`). One look per top folder, so it is quick on any drive.
+fn likely_spots(drives: &[String]) -> Vec<PathBuf> {
+    drives
+        .iter()
+        .flat_map(|root| {
+            let root = Path::new(root);
+            let below = std::fs::read_dir(root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|entry| entry.path().join(FOLDER));
+            std::iter::once(root.join(FOLDER)).chain(below).collect::<Vec<_>>()
+        })
+        .filter(|dir| dir.join(MARKER).is_file())
+        .collect()
+}
+
 /// Whether two folders are the same (Windows: letter case doesn't matter).
 fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
@@ -293,6 +330,26 @@ mod tests {
         assert_eq!(Library::create(&dir).unwrap(), made, "(made once)");
         let text = std::fs::read_to_string(dir.join(MARKER)).unwrap();
         assert!(text.starts_with("# This folder is a Stroma library"), "{text}");
+    }
+
+    #[test]
+    fn libraries_are_looked_for_at_drive_roots_and_one_folder_down() {
+        let (tmp, data) = data();
+        let (c, d) = (tmp.path().join("C"), tmp.path().join("D"));
+        let root = Library::create(&c.join(FOLDER)).unwrap();
+        let below = Library::create(&d.join("Games").join(FOLDER)).unwrap();
+        Library::create(&d.join("Games").join("Deep").join(FOLDER)).unwrap(); // (two down: not looked at)
+        std::fs::create_dir_all(d.join("Other")).unwrap();
+        let drives = [c.display().to_string(), d.display().to_string()];
+        assert_eq!(likely_spots(&drives), vec![root.dir.clone(), below.dir.clone()]);
+
+        assert_eq!(picked(&c), Some(root.dir.clone()), "(the drive picked: its Stroma folder)");
+        assert_eq!(picked(&root.dir), Some(root.dir.clone()));
+        assert_eq!(picked(&d), None);
+
+        add(&data, &root.dir).unwrap();
+        let known: Vec<String> = known(&data).into_iter().map(|f| f.id).collect();
+        assert_eq!(known, vec![root.id]);
     }
 
     #[test]

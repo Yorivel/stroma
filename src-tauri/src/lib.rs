@@ -78,6 +78,8 @@ pub fn run() {
             desktop::open_devtools,
             desktop::show_window_menu,
             commands::library_notices,
+            commands::find_libraries,
+            commands::add_library,
             commands::dismiss_notice,
             commands::games,
             commands::game_candidates,

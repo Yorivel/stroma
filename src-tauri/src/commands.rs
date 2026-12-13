@@ -134,6 +134,52 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     }
 }
 
+/// "Find Libraries": adds the libraries where Stroma makes them on this PC's drives that it doesn't know yet (a new
+/// PC, a reinstall); their folders.
+#[tauri::command]
+pub async fn find_libraries(state: State<'_>) -> Answer<Vec<String>> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = crate::libraries::find_likely(&data);
+        found.into_iter().map(|l| l.dir.display().to_string()).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// "Add Library...": a folder picked in Windows' folder picker is added: the library it is or holds, else, asked
+/// first, a new library made there. The library's folder; None when cancelled.
+#[tauri::command]
+pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(dir) = crate::desktop::pick_folder(hwnd, "Add Library", std::path::Path::new("")) else {
+            return Ok(None);
+        };
+        let target = if let Some(library) = crate::libraries::picked(&dir) {
+            library
+        } else {
+            let make = crate::desktop::ask(
+                hwnd,
+                crate::desktop::DialogKind::Info,
+                &format!("Make '{}' a Stroma library?", dir.display()),
+                "A library keeps the mods, profiles and downloads of the games you add. Stroma puts a game in a \
+                 library on the game's own drive.",
+                &["&Make Library"],
+                0,
+            );
+            if make != Some(0) {
+                return Ok(None);
+            }
+            dir
+        };
+        answer(crate::libraries::add(&data, &target).map(|l| Some(l.dir.display().to_string())))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The notices about where the libraries were put that the user hasn't dismissed.
 #[tauri::command]
 pub fn library_notices(state: State) -> Answer<Vec<Notice>> {

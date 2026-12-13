@@ -2,7 +2,7 @@
 
 Per app: rows (box, inset, corners, twistie, indent, label), the fills (hover, selected with and without focus, the
 focus outline), indent guides, pointers, clicks (a group's row, its twistie), keys (what is focused and expanded
-after each), type to jump and multi-selection. Stroma shows the "Parity" profile of its dev workspace for the run
+after each), type to jump and multi-selection. Stroma shows the "Parity" profile of its dev library for the run
 (separators Armour / UI / Gameplay) and goes back to the profile it showed; the sandbox opens a folder with the same
 groups. Writes captures to out/modlist_<app>.png.
 
@@ -186,7 +186,7 @@ PICK = "(n => { const b = [...document.querySelectorAll('.pick')].find(b => b.te
 was = stroma.js("document.querySelector('.breadcrumbs .item:nth-child(2) .label')?.textContent.trim()") or 'Default'
 stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
-assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev workspace'
+assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
 stroma.js("""document.querySelectorAll('.area .monaco-list-row[aria-expanded="true"] .twistie').forEach(t => t.closest('.monaco-list-row').dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: t.getBoundingClientRect().left + 5, clientY: t.getBoundingClientRect().top + 5})))""")
 time.sleep(0.5)

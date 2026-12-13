@@ -31,3 +31,43 @@ export async function copyText(text: string): Promise<void> {
     log.warn(`copying failed: ${e}`);
   }
 }
+
+/** What can take focus (VS Code's modalEditorPart.ts MODAL_FOCUSABLE_SELECTOR). */
+const FOCUSABLE =
+  'a[href], area[href], button, input, select, textarea, iframe, object, embed, [contenteditable="true"], [tabindex]';
+
+/** What Tab stops at inside `root`, in Tab order (modalEditorPart.ts' getModalTabbableElements). */
+export function tabbable(root: HTMLElement): HTMLElement[] {
+  const visible = (e: HTMLElement) => {
+    for (let at: HTMLElement | null = e; at && at !== root; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (at.hidden || at.ariaHidden === 'true' || style.display === 'none' || style.visibility === 'hidden')
+        return false;
+    }
+    return true;
+  };
+  const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (e) => e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && visible(e),
+  );
+  // (positive tabindex first, in its order; then the rest in document order)
+  return [
+    ...all.filter((e) => e.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex),
+    ...all.filter((e) => !e.tabIndex),
+  ];
+}
+
+/**
+ * Keeps Tab inside `root` (a modal): past the last stop to the first, Shift+Tab before the first to the last. Also
+ * from `root` itself or from outside it (focused on opening: Shift+Tab there would leave).
+ */
+export function trapTab(e: KeyboardEvent, root: HTMLElement): void {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+  const stops = tabbable(root);
+  const target = e.shiftKey ? stops.at(-1) : stops[0];
+  const boundary = e.shiftKey ? stops[0] : stops.at(-1);
+  const at = document.activeElement as HTMLElement | null;
+  if (target && (at === boundary || !at || !stops.includes(at))) {
+    e.preventDefault();
+    target.focus();
+  }
+}

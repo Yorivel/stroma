@@ -809,6 +809,24 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   running Stroma, a message-only window takes the arguments (`WM_COPYDATA`), the sender lets it take the foreground
   (`AllowSetForegroundWindow`). A Stroma taking over in Restart to Update claims the mark without handing over.
   Tested 2026-12-13 on a hidden desktop: the second start quit in 0.1 s and the first logged it.
+- First start (#36): VS Code's "Welcome Onboarding 2026" (`contrib/welcomeOnboarding`), what a new VS Code install
+  shows (`workbench.welcomePage.experimentalOnboarding`, on by default, replaced opening the Get Started walkthrough:
+  `gettingStarted.ts` skips the walkthrough while it is on), over the Welcome page. Shown when no version ran before
+  with this user data (VS Code: its storage `isNew`), once: ending it any way counts. A card over the blurred window
+  (960 x 570 at most), two steps with progress dots: sign in (the logo, "Welcome to Stroma", Continue with Nexus Mods;
+  signed in: the check and "You're signed in."; footer "Continue without Signing In" or "Continue") and Make It Yours
+  (the Ctrl+Shift+P tip, the colour themes as preview cards picked at once, Back and Get Started, "Sign in with Nexus
+  Mods" in the footer while signed out). VS Code's CSS and strings (1.147), its keys (Escape, the close button and
+  the backdrop end it; Tab stays inside; arrows, Home and End move between the theme cards and pick them; the
+  window's shortcuts wait). Stroma's differences: one sign-in button (one provider), no terms notice (VS Code's is
+  GitHub's), four themes in one row (VS Code's four when it leaves out Solarized), cards previewing a mod list (VS
+  Code's show code), the window's buttons above it (VS Code's are Windows' own). Measured with
+  `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
+  start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
+  a reinstall, or libraries brought from another PC.
+- Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:
+  the library picked, or the `Stroma` folder in it, or, asked first, a new library there) and Find Libraries (the
+  first start's search on demand). Opening a `Library.stromalibrary` in Explorer adds its library too.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual

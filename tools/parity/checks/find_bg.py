@@ -3,7 +3,7 @@
 Per app: the widget's place in its part, size, border, corners, background, shadow, the opening motion; the input,
 its toggles, the count, the buttons and the close button (boxes, colours, pointers), empty, with matches and with
 none; keys (Enter, Shift+Enter, F3, Escape: the count and where the focus goes). The sandbox opens a text file with
-the mod names in it; Stroma shows its dev workspace's "Parity" profile for the run.
+the mod names in it; Stroma shows its dev library's "Parity" profile for the run.
 
     python tools/parity/checks/find_bg.py
 """
@@ -121,7 +121,7 @@ PICK = "(n => { const b = [...document.querySelectorAll('.pick')].find(b => b.te
 was = stroma.js("document.querySelector('.breadcrumbs .item:nth-child(2) .label')?.textContent.trim()") or 'Default'
 stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
-assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev workspace'
+assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
 r = stroma.box('.area .monaco-list-row', 1)
 stroma.click(r[0] + 150, r[1] + 11, settle=0.3)

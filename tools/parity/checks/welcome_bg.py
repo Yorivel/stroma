@@ -1,9 +1,10 @@
 """The welcome page, in the background (issue #16 / #17): Stroma with no game set up, and the sandbox VS Code's
 Welcome editor.
 
-Stroma shows its welcome page only while no game is set up, so the check starts a copy of the debug build from an
-empty folder (a workspace is the folder Stroma.exe is in) with its own WebView2 profile and DevTools port; it uses the
-running dev server (`npm run dev:parity`) and is closed again at the end. The dev workspace is never touched.
+Stroma shows its welcome page only while no game is set up, so the check starts the debug build with empty user data
+(STROMA_USER_DATA: a folder of its own, with a version recorded so the first start's onboarding stays away) and its
+own WebView2 profile and DevTools port; it uses the running dev server (`npm run dev:parity`) and is closed again at
+the end. The dev user data and library are never touched.
 
 Per app, against the editor area it sits in: the grid (columns, rows, maximum width, padding), the header's place
 (a fraction of the height), the title, subtitle and section headings (size, weight, colour, line height, margins),
@@ -24,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import OUT, CodeSandbox, Page, side_by_side  # noqa: E402
 
-PORT = 9335  # (the empty-workspace Stroma's DevTools)
+PORT = 9335  # (the DevTools of the Stroma with empty user data)
 REPO = Path(__file__).resolve().parents[3]
 
 SEL = {
@@ -75,11 +76,13 @@ def run(name, page, sel):
     return out, side_by_side(shots, ['link hovered'], OUT / f'welcome_{name}.png')
 
 
-# Stroma with an empty workspace
+# Stroma with empty user data
 folder = Path(tempfile.mkdtemp(prefix='stroma-welcome-'))
-exe = folder / 'stroma.exe'
-shutil.copy2(REPO / 'src-tauri/target/debug/stroma.exe', exe)
-env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(folder / 'webview'),
+(folder / 'data' / 'User').mkdir(parents=True)
+(folder / 'data' / 'User' / 'State.toml').write_text('last-version = "0.0.0"\n', encoding='utf-8')
+exe = REPO / 'src-tauri/target/debug/stroma.exe'
+env = {k: v for k, v in os.environ.items() if not k.startswith('STROMA_')}
+env.update(STROMA_USER_DATA=str(folder / 'data'), WEBVIEW2_USER_DATA_FOLDER=str(folder / 'webview'),
            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} --disable-features=CalculateNativeWinOcclusion '
                                                  '--disable-renderer-backgrounding --disable-background-timer-throttling')
 proc = subprocess.Popen([str(exe)], cwd=folder, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -93,7 +96,7 @@ try:
         except (RuntimeError, StopIteration, OSError):
             stroma._ws = None
         if time.monotonic() > deadline:
-            raise TimeoutError("the empty-workspace Stroma didn't show its welcome page")
+            raise TimeoutError("Stroma with empty user data didn't show its welcome page")
         time.sleep(1)
     time.sleep(1)
 

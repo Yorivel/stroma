@@ -117,7 +117,7 @@ PICK = "(n => { const b = [...document.querySelectorAll('.pick')].find(b => b.te
 was = stroma.js("document.querySelector('.breadcrumbs .item:nth-child(2) .label')?.textContent.trim()") or 'Default'
 stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
-assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev workspace'
+assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
 
 results, images = {}, []

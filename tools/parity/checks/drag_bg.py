@@ -4,7 +4,7 @@ Open Editors is the VS Code list that reorders by drag with a line between rows 
 mod list does. Per app: a drag from the first row over the third row's top, middle and bottom, and past the end;
 at each point which rows carry drop classes, the line's place, size and colour (the ::before / ::after), the dragged
 row's look, the pointer and a capture. VS Code's drag is the browser's own (HTML5), Stroma's follows the pointer;
-both are cancelled, nothing moves. Stroma shows its dev workspace's "Parity" profile for the run.
+both are cancelled, nothing moves. Stroma shows its dev library's "Parity" profile for the run.
 
     python tools/parity/checks/drag_bg.py
 """
@@ -97,7 +97,7 @@ PICK = "(n => { const b = [...document.querySelectorAll('.pick')].find(b => b.te
 was = stroma.js("document.querySelector('.breadcrumbs .item:nth-child(2) .label')?.textContent.trim()") or 'Default'
 stroma.js("document.querySelector('[aria-label=Refresh]').click()")
 time.sleep(1)
-assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev workspace'
+assert stroma.js(f'{PICK}("Parity")'), 'no Parity profile in the dev library'
 time.sleep(1)
 
 results, images = {}, []

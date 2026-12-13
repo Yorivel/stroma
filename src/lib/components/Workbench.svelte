@@ -55,6 +55,7 @@
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
+  import Onboarding from '$lib/components/Onboarding.svelte';
   import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
@@ -507,14 +508,7 @@
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
   // A library's marker opened from Explorer while Stroma runs (core: commands::open_paths): its games show.
-  $effect(() =>
-    unlisten(
-      listen<string>('library-added', (e) => {
-        void refresh();
-        notify('info', `Added the library ${e.payload}.`);
-      }),
-    ),
-  );
+  $effect(() => unlisten(listen<string>('library-added', (e) => libraryAdded(e.payload))));
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
 
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
@@ -759,6 +753,27 @@
       onpick: (item) => changeSetting('color-theme', item.id as ColorTheme),
       oncancel: () => showTheme(was),
     };
+  }
+
+  // --- Libraries (#36): where the games' mods live. Opening a library's marker in Explorer adds it too (the core's
+  // `library-added`).
+  function libraryAdded(dir: string) {
+    void refresh();
+    notify('info', `Added the library ${dir}.`);
+  }
+
+  /** "Add Library...": Windows' folder picker; the library picked (or, asked first, made there) is added. */
+  async function addLibrary() {
+    const dir = await call<string | null>('add_library');
+    if (dir) libraryAdded(dir);
+  }
+
+  /** "Find Libraries": the libraries where Stroma makes them on this PC's drives that it doesn't know yet (`quiet`:
+   *  nothing said when there are none: the first start's own look). */
+  async function findLibraries(quiet = false) {
+    const found = await call<string[]>('find_libraries');
+    found?.forEach(libraryAdded);
+    if (found && !found.length && !quiet) notify('info', "Found no other Stroma libraries on this PC's drives.");
   }
 
   async function addGame() {
@@ -1167,6 +1182,8 @@
   /** This build's version, and the one that ran last (State.toml): a major or minor change opens the release notes. */
   let appVersion = $state('');
   let lastVersion: string | undefined;
+  /** The first start's onboarding is open (Onboarding.svelte). */
+  let onboarding = $state(false);
 
   async function restoreUiState() {
     appVersion = await getVersion().catch(() => '');
@@ -1202,6 +1219,10 @@
       findHistory.restore(ui['find-history']);
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
+      // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
+      onboarding = !lastVersion;
+      // (and the libraries already on this PC's drives: a reinstall, or libraries brought from another PC)
+      if (onboarding) void findLibraries(true);
       reminderShown = ui['outdated-build-reminder-shown'];
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
@@ -1446,6 +1467,8 @@
   const commands: Command[] = [
     // (a game is Stroma's workspace: VS Code's Open Folder key)
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
+    { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
+    { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: newProfile },
     {
       id: 'open-mod-list',
@@ -1802,7 +1825,7 @@
     submenu: entries(ids),
   });
   const menus = $derived([
-    menu('File', ['add-game', '-', 'exit']),
+    menu('File', ['add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
     // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
@@ -1855,6 +1878,15 @@
     atPointer={!contextMenu.open.keyboard}
     selectFirst={contextMenu.open.keyboard}
     onclose={() => contextMenu.close()}
+  />
+{/if}
+{#if onboarding}
+  <Onboarding
+    {account}
+    theme={colorTheme}
+    onsignin={signIn}
+    onpicktheme={(theme) => changeSetting('color-theme', theme)}
+    ondone={() => (onboarding = false)}
   />
 {/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
@@ -2053,7 +2085,7 @@
         />
       {:else if !loading && activeTab === WELCOME.id}
         <Welcome
-          start={['add-game', 'open-mod-list', 'new-profile'].map(command)}
+          start={['add-game', 'add-library', 'open-mod-list', 'new-profile'].map(command)}
           {recent}
           showOnStartup={settings['startup-editor'] === 'welcome-page'}
           onshowonstartup={setShowWelcome}

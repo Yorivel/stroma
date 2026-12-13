@@ -19,6 +19,7 @@
    */
   import type { Snippet } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { trapTab } from '$lib/dom';
   import { hover } from '$lib/hover';
   import { trackPointer } from '$lib/pointer';
   import { sash } from '$lib/sash';
@@ -64,10 +65,6 @@
   const MIN_HEIGHT = 300;
   /** A dragged card snaps to the centre within this many px (MODAL_SNAP_THRESHOLD). */
   const SNAP = 20;
-  /** What can take focus (modalEditorPart.ts' MODAL_FOCUSABLE_SELECTOR). */
-  const FOCUSABLE =
-    'a[href], area[href], button, input, select, textarea, iframe, object, embed, [contenteditable="true"], [tabindex]';
-
   let windowWidth = $state(window.innerWidth);
   let windowHeight = $state(window.innerHeight);
   let titleHeight = $state(0);
@@ -257,43 +254,12 @@
     };
   });
 
-  /** What Tab stops at in the modal, in Tab order (modalEditorPart.ts' getModalTabbableElements). */
-  function tabbable(): HTMLElement[] {
-    const visible = (e: HTMLElement) => {
-      for (let at: HTMLElement | null = e; at && at !== part; at = at.parentElement) {
-        const style = getComputedStyle(at);
-        if (at.hidden || at.ariaHidden === 'true' || style.display === 'none' || style.visibility === 'hidden')
-          return false;
-      }
-      return true;
-    };
-    const all = [...part.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (e) => e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && visible(e),
-    );
-    // (positive tabindex first, in its order; then the rest in document order)
-    return [
-      ...all.filter((e) => e.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex),
-      ...all.filter((e) => !e.tabIndex),
-    ];
-  }
-
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       onclose();
-    } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      // Tab stays in the modal: past the last stop to the first, Shift+Tab before the first to the last. (Also from
-      // the card itself, focused on opening: Shift+Tab there would leave.)
-      const stops = tabbable();
-      const target = e.shiftKey ? stops.at(-1) : stops[0];
-      const boundary = e.shiftKey ? stops[0] : stops.at(-1);
-      const at = document.activeElement as HTMLElement | null;
-      if (target && (at === boundary || !at || !stops.includes(at))) {
-        e.preventDefault();
-        target.focus();
-      }
-    }
+    } else trapTab(e, part); // (Tab stays in the modal)
   }
 </script>
 
