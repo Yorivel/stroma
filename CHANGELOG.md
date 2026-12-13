@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-13
+
 ### Added
 
 - Maximize Secondary Side Bar, as in VS Code: the button beside Hide (or the command palette) gives the secondary side
