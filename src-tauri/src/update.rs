@@ -1,5 +1,6 @@
 //! Updates, as VS Code's (issue #27; `platform/update/electron-main/abstractUpdateService.ts`, `updateService.win32.ts`,
-//! `contrib/update/browser/update.ts`), for a Stroma.exe that is its own installer:
+//! `contrib/update/browser/update.ts`), for Stroma installed by StromaSetup.exe (VS Code's User Setup) in a folder of
+//! the user's:
 //!
 //! - **When:** `update-mode` in Settings.toml (VS Code's `update.mode`): `default` checks 30 s after start-up and then
 //!   every hour, `start` once 30 s after start-up, `manual` only on "Check for Updates...", `none` never.
@@ -9,10 +10,11 @@
 //!   Tauri's signer made; its private half never leaves the release PC): an exe that doesn't match is deleted.
 //! - **Restart to Update:** the running exe is renamed to `<name>.old.exe` (Windows lets a running exe be renamed),
 //!   the new one put in its place, and the new exe started; it takes over this window (`handoff.rs`). Its start-up
-//!   removes the old copy ([`clean_up`]).
+//!   removes the old copy ([`clean_up`]). VS Code updates by running its setup silently, which can't replace a running
+//!   exe (it installs beside it and swaps on quit); Stroma swaps itself, so Restart to Update keeps its window until
+//!   the new one has drawn, and then writes the new version into the installer's entry in Windows' Apps list.
 //! - **Quitting** with an update ready puts it in place the same way, for the next start (VS Code's Windows
-//!   background updates install when it quits): unless the exe was replaced meanwhile (the setup page updated this
-//!   install while it ran), which is newer already.
+//!   background updates install when it quits): unless the exe was replaced meanwhile, which is newer already.
 //! - **A newer one** while an update is ready: the checks go on, and a newer version replaces the one waiting (VS
 //!   Code's `Overwriting`: downloaded the same way, the waiting one ready again if that fails).
 //!
@@ -225,10 +227,11 @@ impl Updater {
         let new = self.folder.join(format!("Stroma-{version}.exe"));
         let exe = std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe"))?;
         self.set(app, UpdateState::Restarting);
-        if let Err(e) = swap(&exe, &new, false) {
+        if let Err(e) = swap(&exe, &new) {
             self.set(app, UpdateState::Ready { version });
             return Err(e);
         }
+        crate::desktop::record_installed_version(&exe, &version);
         log::info!("update {version} in place: restarting");
         Ok(exe)
     }
@@ -237,7 +240,7 @@ impl Updater {
 impl Updater {
     /// Stroma is quitting: an update that is ready takes this exe's place for the next start (VS Code on Windows
     /// installs a downloaded update when it quits). Not after Restart to Update (done already), and not when another
-    /// exe took this one's place while it ran (the setup page updated this install: that one is newer).
+    /// exe took this one's place while it ran (that one is newer).
     pub fn apply_on_quit(&self) {
         let UpdateState::Ready { version } = self.state() else { return };
         let Ok(exe) = std::env::current_exe() else { return };
@@ -245,8 +248,11 @@ impl Updater {
             log::info!("update {version} left for later: Stroma.exe was replaced while it ran");
             return;
         }
-        match swap(&exe, &self.folder.join(format!("Stroma-{version}.exe")), false) {
-            Ok(()) => log::info!("update {version} in place for the next start"),
+        match swap(&exe, &self.folder.join(format!("Stroma-{version}.exe"))) {
+            Ok(()) => {
+                crate::desktop::record_installed_version(&exe, &version);
+                log::info!("update {version} in place for the next start");
+            }
             Err(e) => log::warn!("update {version} not put in place on quit: {}", e.log_line()),
         }
     }
@@ -329,15 +335,13 @@ pub fn old_exe(exe: &Path) -> PathBuf {
     exe.with_file_name(format!("{stem}.old.exe"))
 }
 
-/// Puts `new` where `exe` is, `exe` renamed aside first (`Stroma.old.exe`, removed by that install's next start); on
-/// failure the old one is put back. `new` is moved there, or copied with `keep_new` (the setup page updating
-/// another install from a downloaded exe, which stays where it was).
-pub fn swap(exe: &Path, new: &Path, keep_new: bool) -> Result<()> {
+/// Puts `new` where `exe` is (moved, else copied), `exe` renamed aside first (`Stroma.old.exe`, removed by that
+/// install's next start); on failure the old one is put back.
+fn swap(exe: &Path, new: &Path) -> Result<()> {
     let old = old_exe(exe);
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old).map_err(crate::error::io("move aside", exe))?;
-    let copy = || std::fs::copy(new, exe).map(|_| ());
-    let put = if keep_new { copy() } else { std::fs::rename(new, exe).or_else(|_| copy()) };
+    let put = std::fs::rename(new, exe).or_else(|_| std::fs::copy(new, exe).map(|_| ()));
     if let Err(e) = put {
         let _ = std::fs::rename(&old, exe);
         return Err(crate::error::io("put the update in place of", exe)(e));
@@ -410,7 +414,7 @@ mod tests {
         let (exe, new) = (dir.path().join("Stroma.exe"), dir.path().join("Stroma-0.2.0.exe"));
         std::fs::write(&exe, "old").unwrap();
         std::fs::write(&new, "new").unwrap();
-        swap(&exe, &new, false).unwrap();
+        swap(&exe, &new).unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
         assert_eq!(std::fs::read_to_string(dir.path().join("Stroma.old.exe")).unwrap(), "old");
     }
@@ -424,7 +428,7 @@ mod tests {
         let ran = crate::desktop::file_id(&exe);
         assert!(ran.is_some());
         assert_eq!(crate::desktop::file_id(&exe), ran);
-        swap(&exe, &new, true).unwrap();
+        swap(&exe, &new).unwrap();
         assert_ne!(crate::desktop::file_id(&exe), ran);
     }
 

@@ -1,4 +1,4 @@
-"""Builds a Stroma release (issue #27): Stroma.exe, its signature and latest.json, in dist/<version>/.
+"""Builds a Stroma release (issue #27): Stroma.exe, its signature, latest.json and StromaSetup.exe, in dist/<version>/.
 
     python tools/release/release.py                  # build, sign, write latest.json
     python tools/release/release.py --skip-build     # sign and describe the exe already built
@@ -16,7 +16,11 @@ update whose signature doesn't match.
 latest.json (what Stroma reads, update.rs Manifest):
     {"version": "0.2.0", "url": ".../Stroma.exe", "signature": "<the .sig file's text>", "notes": "...", "pub-date": ...}
 
-Publishing (uploading dist/<version>/ as a GitHub release) is a separate step, once hosting is decided.
+StromaSetup.exe: the installer, VS Code's User Setup copied (StromaSetup.iss), built with Inno Setup 6's ISCC.exe
+(installed per user by `winget install JRSoftware.InnoSetup --scope user`, or for all users). Its wizard images are made
+here from Stroma's icon, at VS Code's sizes and place (wizard_images).
+
+Publishing (uploading dist/<version>/ as a GitHub release) is a separate step.
 """
 import argparse
 import datetime
@@ -52,6 +56,44 @@ def changelog_section(version: str) -> str | None:
     return '\n'.join(lines[start + 1:end]).strip()
 
 
+def wizard_images(out: Path) -> None:
+    """Inno's wizard images at every scale VS Code ships (resources/win32/inno-{big,small}-<scale>.bmp): a white
+    picture of that size with Stroma's icon where VS Code's logo is, fitted inside the same box."""
+    from PIL import Image
+    icon = Image.open(ROOT / 'src-tauri' / 'icons' / 'icon.png').convert('RGBA')
+    icon = icon.crop(icon.getbbox())
+    # (size, VS Code's logo box: left, top, right, bottom), measured from VS Code's own images
+    boxes = {
+        'big-100': ((164, 314), (22, 107, 141, 206)), 'big-125': ((192, 386), (26, 134, 165, 251)),
+        'big-150': ((246, 459), (33, 154, 212, 303)), 'big-175': ((273, 556), (37, 194, 236, 361)),
+        'big-200': ((328, 604), (43, 200, 284, 401)), 'big-225': ((355, 700), (48, 241, 305, 456)),
+        'big-250': ((410, 797), (55, 273, 354, 522)),
+        'small-100': ((55, 55), (7, 10, 48, 45)), 'small-125': ((64, 68), (7, 13, 56, 54)),
+        'small-150': ((83, 80), (12, 16, 71, 65)), 'small-175': ((92, 97), (10, 18, 81, 77)),
+        'small-200': ((110, 106), (14, 18, 95, 87)), 'small-225': ((119, 123), (10, 20, 107, 101)),
+        'small-250': ((138, 140), (14, 24, 123, 115)),
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    for name, (size, (left, top, right, bottom)) in boxes.items():
+        side = min(right - left + 1, bottom - top + 1)
+        logo = icon.resize((side, side), Image.LANCZOS)
+        picture = Image.new('RGB', size, (255, 255, 255))
+        x = (left + right + 1 - side) // 2
+        y = (top + bottom + 1 - side) // 2
+        picture.paste(logo, (x, y), logo)
+        picture.save(out / f'inno-{name}.bmp')
+
+
+def iscc() -> Path | None:
+    """Inno Setup 6's compiler, installed per user or for all users."""
+    for base in (os.environ.get('LOCALAPPDATA', ''), os.environ.get('ProgramFiles(x86)', ''),
+                 os.environ.get('ProgramFiles', '')):
+        found = Path(base) / ('Programs' if base == os.environ.get('LOCALAPPDATA') else '') / 'Inno Setup 6' / 'ISCC.exe'
+        if base and found.is_file():
+            return found
+    return None
+
+
 def run(command: str) -> None:
     print('>', command)
     subprocess.run(command, cwd=ROOT, check=True, shell=True)
@@ -76,6 +118,10 @@ def main() -> int:
     if not args.key.is_file():
         print(f'No update key at {args.key} (see this script\'s notes).')
         return 1
+    compiler = iscc()
+    if compiler is None:
+        print('No Inno Setup 6 (ISCC.exe): winget install JRSoftware.InnoSetup --scope user')
+        return 1
 
     if not args.skip_build:
         run('npx tauri build --no-bundle')
@@ -96,7 +142,13 @@ def main() -> int:
         'pub-date': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
     }
     (out / 'latest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
-    print(f'Stroma {version}: {out} (Stroma.exe, Stroma.exe.sig, latest.json)')
+
+    images = ROOT / 'src-tauri' / 'target' / 'setup-images'
+    wizard_images(images)
+    script = ROOT / 'tools' / 'release' / 'StromaSetup.iss'
+    run(f'"{compiler}" /Q /DVersion={version} /DSourceExe="{exe}" /DOutputDir="{out}" /DImagesDir="{images}" '
+        f'/DIconFile="{ROOT / "src-tauri" / "icons" / "icon.ico"}" "{script}"')
+    print(f'Stroma {version}: {out} (Stroma.exe, Stroma.exe.sig, latest.json, StromaSetup.exe)')
     return 0
 
 

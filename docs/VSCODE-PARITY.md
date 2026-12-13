@@ -789,6 +789,18 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   known, then at `DEFAULT_WORKSPACE_WINDOW_SIZE` (1440 x 900). Every hand-over to the next Stroma (Restart to Update)
   is Stroma's own (`handoff.rs`): VS Code's restart closes first and reopens, Stroma keeps the old window until the
   new one has drawn, centred on it. WebView2 missing: a warning with its download, before any window.
+- Installing: `StromaSetup.exe` (`tools/release/StromaSetup.iss`) is VS Code's User Setup script (`build/win32/code.iss`
+  with `InstallTarget` user) cut to what Stroma has: Inno Setup's modern wizard, `{userpf}\Stroma`
+  (`%LOCALAPPDATA%\Programs\Stroma`) with `PrivilegesRequired=lowest`, the Start Menu folder, the tasks "Create a
+  desktop icon" (unticked) and, for VS Code's "Register Code as an editor for supported file types", Stroma's one file
+  type (`.stromalibrary`, ticked), "Run Stroma after installation" for silent runs, the Launch checkbox at the end; the
+  app mutex (`StromaUser`, held by release builds as VS Code holds `vscodeuser`) with `CloseApplications=force`, the
+  setup mutex, and VS Code's warning when the user installer runs as an administrator. Messages beyond Inno's are VS
+  Code's (`messages.en.isl`: "Create a &desktop icon", "Additional icons:", "Other:", the finished label and the
+  uninstall question). Wizard images at VS Code's seven scales and sizes, Stroma's icon fitted in the box VS Code's logo
+  takes (white, as Code - OSS's). Left out: languages (English only), the licence page (no licence until #13), PATH and
+  the Explorer "Open with" entries (Stroma has no command line; "Install with Stroma" on archives is an open question
+  in #36), the Copilot pages, Quick Launch. Updates stay Stroma's own exe swap (see Updates).
 - A second start (`launchMainService.ts`: the running main process takes the new start's arguments): VS Code's
   `window.openWithoutArgumentsInNewWindow` decides, `on` by default on Windows (a new empty window), `off` focusing
   the last active window (`windowsMainService.openExistingWindow`). Stroma has one window, so it does what `off` does

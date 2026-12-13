@@ -59,7 +59,9 @@ check they still hold with what we know now; change them here when they don't.
 
 - **Install and uninstall exactly as VS Code (decided 2026-12-13, #27, #36):** a `StromaSetup.exe` built with Inno
   Setup (VS Code's): licence, destination, Start Menu folder, tasks (desktop icon, the `.stromalibrary` file type,
-  maybe "Install with Stroma" on archives), launch; updates run it silently. First start: an empty workbench and a
+  maybe "Install with Stroma" on archives), launch. Updates stay Stroma's own exe swap (built 2026-12-13: a silent
+  setup can't replace the running exe, and the swap keeps Restart to Update's window until the new one has drawn; the
+  Apps list's version is written after it). First start: an empty workbench and a
   "Get Started with Stroma" walkthrough (theme, Nexus sign-in, add games, find existing libraries). Uninstall: Stroma
   itself always goes; "Also remove my Stroma settings and sign-in" (off by default, VS Code keeps them) and "Also
   delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.

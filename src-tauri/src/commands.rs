@@ -115,6 +115,25 @@ fn answer<T>(result: Result<T>) -> Answer<T> {
 
 // --- User data and libraries
 
+/// Opens what Stroma was started with (Explorer's double-click, or a second start handing over its arguments): a
+/// library's marker (`Library.stromalibrary`) adds that library. Tells the interface (`library-added` with the
+/// folder, `open-failed` with why not); other arguments (`--handoff`) are left alone.
+pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
+    use tauri::{Emitter, Manager};
+    let markers = args.iter().map(std::path::Path::new).filter(|p| {
+        p.file_name().is_some_and(|n| crate::files::same_name(&n.to_string_lossy(), crate::libraries::MARKER))
+    });
+    for marker in markers {
+        let Some(dir) = marker.parent() else { continue };
+        let state = app.state::<AppState>();
+        let added = state.user_data().and_then(|data| crate::libraries::add(data, dir));
+        let _ = match answer(added) {
+            Ok(library) => app.emit("library-added", library.dir.display().to_string()),
+            Err(message) => app.emit("open-failed", message),
+        };
+    }
+}
+
 /// The notices about where the libraries were put that the user hasn't dismissed.
 #[tauri::command]
 pub fn library_notices(state: State) -> Answer<Vec<Notice>> {

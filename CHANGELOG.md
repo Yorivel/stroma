@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Stroma installs as VS Code does (#27, #36): `StromaSetup.exe`, VS Code's User Setup wizard, puts it in
+  `%LOCALAPPDATA%\Programs\Stroma` for the current user without admin rights, with a Start Menu folder, an optional
+  desktop icon and Stroma libraries opening in Stroma. Opening a library's `Library.stromalibrary` from Explorer adds
+  the library, also while Stroma runs. Running setup while Stroma is open asks to close it first. An update installed
+  from inside Stroma shows its version in Windows' Apps list too.
+
 ### Changed
 
 - One Stroma per PC with libraries for the mods, as Steam keeps its games in library folders (#36). Stroma's own data

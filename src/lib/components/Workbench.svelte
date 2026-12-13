@@ -506,6 +506,16 @@
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
+  // A library's marker opened from Explorer while Stroma runs (core: commands::open_paths): its games show.
+  $effect(() =>
+    unlisten(
+      listen<string>('library-added', (e) => {
+        void refresh();
+        notify('info', `Added the library ${e.payload}.`);
+      }),
+    ),
+  );
+  $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
 
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.
   onMount(() => {

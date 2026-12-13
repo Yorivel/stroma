@@ -360,6 +360,44 @@ pub fn listen_for_instances(key: &str, on_start: impl Fn(Vec<String>) + Send + S
     let _ = (key, on_start);
 }
 
+/// Marks Stroma as running for its installer for the rest of this run: a named mutex the installer's `AppMutex` asks
+/// about, so it asks to close Stroma first (VS Code holds `vscodeuser` the same way).
+pub fn mark_running(name: &str) {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Threading::CreateMutexW;
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: `wide` is NUL-terminated and outlives the call. The handle is never closed: Windows drops it when
+        // the process ends, which is when the mark should go.
+        if let Err(e) = unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr())) } {
+            log::warn!("the installer won't see Stroma running: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = name;
+}
+
+/// StromaSetup.exe's entry in Windows' Apps list (`AppId` in StromaSetup.iss, as Inno Setup names it).
+const UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{8AC39090-0BE8-46F7-99E9-1DD78E75FC8B}_is1";
+
+/// After an update put `version` in place of `exe`: the Apps list's entry says so, when the installer installed that
+/// exe (its `InstallLocation` is the exe's folder). An exe elsewhere (a copy, a development build) changes nothing.
+pub fn record_installed_version(exe: &Path, version: &str) {
+    #[cfg(windows)]
+    {
+        let Some(folder) = exe.parent() else { return };
+        match win32::set_installed_version(UNINSTALL_KEY, folder, version) {
+            Ok(true) => log::info!("Apps list: Stroma {version}"),
+            Ok(false) => {}
+            Err(e) => log::warn!("the Apps list still shows the version before {version}: {e}"),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (exe, version);
+}
+
 /// A short, stable name for `text` (FNV-1a, in hex): the user data folder in Windows object names.
 pub fn short_key(text: &str) -> String {
     let hash = text
@@ -1065,5 +1103,62 @@ mod win32 {
         if let Err(e) = spawned {
             log::warn!("a second start of Stroma won't find this one: {e}");
         }
+    }
+
+    /// See [`super::record_installed_version`]: sets `DisplayVersion` under `key` (in the user's registry) when its
+    /// `InstallLocation` is `folder`. Answers whether it did.
+    pub fn set_installed_version(key: &str, folder: &std::path::Path, version: &str) -> windows::core::Result<bool> {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+            KEY_SET_VALUE, REG_SZ,
+        };
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let mut hkey = HKEY::default();
+        let path = wide(key);
+        // SAFETY: `path` is NUL-terminated and outlives the call; `hkey` is written on success and closed below.
+        let opened = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(path.as_ptr()),
+                None,
+                KEY_QUERY_VALUE | KEY_SET_VALUE,
+                &raw mut hkey,
+            )
+        };
+        if opened.is_err() {
+            return Ok(false); // (not installed by StromaSetup.exe)
+        }
+        let mut buffer = [0u16; 1024];
+        let mut bytes = u32::try_from(std::mem::size_of_val(&buffer)).unwrap_or(0);
+        let name = wide("InstallLocation");
+        // SAFETY: `name` is NUL-terminated; `buffer` holds `bytes` bytes and outlives the call, which writes at most
+        // that many and sets `bytes` to what it wrote.
+        let read = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(name.as_ptr()),
+                None,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&raw mut bytes),
+            )
+        };
+        let location =
+            String::from_utf16_lossy(&buffer[..(bytes as usize / 2)]).trim_end_matches(['\0', '\\']).to_owned();
+        let ours = read.is_ok() && location.eq_ignore_ascii_case(folder.to_string_lossy().trim_end_matches('\\'));
+        let result = if ours {
+            let value = wide(version);
+            let name = wide("DisplayVersion");
+            // SAFETY: `value` and `name` are NUL-terminated and outlive the call; the data is `value`'s bytes.
+            let data = unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), value.len() * 2) };
+            // SAFETY: as above; `hkey` is the key opened for setting values.
+            unsafe { RegSetValueExW(hkey, PCWSTR(name.as_ptr()), None, REG_SZ, Some(data)) }.ok().map(|()| true)
+        } else {
+            Ok(false)
+        };
+        // SAFETY: `hkey` is the key opened above, closed once.
+        let _ = unsafe { RegCloseKey(hkey) };
+        result
     }
 }

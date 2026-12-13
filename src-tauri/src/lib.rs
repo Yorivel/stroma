@@ -63,6 +63,10 @@ pub fn run() {
     if desktop::hand_to_running(&instance, (!taking_over).then_some(&args)) {
         return;
     }
+    // (the installer's AppMutex, StromaSetup.iss; development builds aren't installs)
+    if !cfg!(debug_assertions) {
+        desktop::mark_running("StromaUser");
+    }
 
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
@@ -188,6 +192,9 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
         tools::start(app, data.tools());
     }
     app.manage(commands::AppState::new(user_data));
+    // (a library's marker double-clicked in Explorer: Stroma started with its path)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    commands::open_paths(app.handle(), &args);
     let mut watches = Vec::new();
     for (path, changed) in files.into_iter().flatten() {
         let handle = app.handle().clone();
@@ -206,7 +213,7 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
 }
 
 /// Stroma was started again while this one runs: as VS Code with `window.openWithoutArgumentsInNewWindow` off (Stroma
-/// has one window), this one comes to the front, restored if minimized.
+/// has one window), this one comes to the front, restored if minimized, and opens what the start was given.
 fn on_second_start(app: &tauri::AppHandle, args: &[String]) {
     log::info!("started again ({} argument(s)): coming to the front", args.len());
     if let Some(window) = app.get_webview_window("main") {
@@ -214,4 +221,5 @@ fn on_second_start(app: &tauri::AppHandle, args: &[String]) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    commands::open_paths(app, args);
 }
