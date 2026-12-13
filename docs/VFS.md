@@ -14,7 +14,8 @@ start.
 - **Stroma never writes into a game's folder**: not during a session, not for a loader, not through links.
 - **The game's own writes don't reach it either** while it runs modded: they go to `Game Output\`.
 - **Exception:** known setups with a proven method of their own keep it. Crimson Desert keeps its loader and ASI mods
-  in `bin64` for a session, recorded and removed after, as DMM does (ROADMAP.md, "How Stroma runs Crimson Desert").
+  in `bin64` for a session, recorded and removed after, as DMM does (ROADMAP.md, "How Stroma runs Crimson Desert"), until the VFS is proven there:
+  Crimson Desert is its first test ("Crimson Desert first" below).
 
 ## How it works
 
@@ -184,10 +185,42 @@ imports.
 
 - **Unproven until tested:** the early load must be checked on a real proxy loader (the Witcher 3 ASI loader, ReShade)
   before relying on it; if a game resists, that game falls back to a known-setup method.
-- **Crimson Desert stays a known setup:** its `bin64` session method is kept (the user's call); hooking its file calls
-  is tried only after the general VFS works elsewhere, given how touchy the game has been with probes.
-- **MO2 isn't helped by this:** MO2 runs its own USVFS; our VFS would serve MO2CrimsonDesert only if it were a separate
-  component MO2 could launch through, with USVFS out of the way.
+- **Crimson Desert is where this is proven first** (next section).
+
+## Crimson Desert first (decided 2026-12-13)
+
+The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.
+
+- **Hooks at this level already run there:** played through MO2, the ASIs' logs land in MO2's `overwritein64`, so
+  USVFS catches the game's file writes in-process without trouble (the logouts came from probe tools' memory scans
+  and hardware watches, not file hooks).
+- **A small scope that holds the hardest part:** the game's mods are packed data served by our loader's hooks on the
+  game's own pack lookups, not by file calls. What is left for the VFS is `bin64`: the ASI loader (a proxy DLL), the
+  `.asi` files, their `.ini` files and what they write. That is exactly the early-loading case above.
+- **A safe fallback:** the `bin64` session method stays; a launch the VFS can't serve falls back to it, so the
+  user's setup never breaks. Once the VFS is proven there, it replaces that method and Crimson Desert stops being an
+  exception.
+- **Something to compare with:** DMM's mount log, MO2CDLoader's log and the session method's results; and it is the
+  game the user plays daily.
+- **Two managers, one VFS:** the VFS is built as a standalone component (a launcher plus the hook DLL, reading a
+  compiled index), so Stroma uses it for every game and the MO2CrimsonDesert plugin starts the game through it
+  itself (not as an MO2 executable, so USVFS isn't involved). The plugin then compiles the index from MO2's active
+  mods. Which manager uses it first is still open; MO2's would test it where the user's setup runs today.
+
+## Browsing the virtual folder
+
+MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data` folder, each file's winning mod) and
+"Explore Virtual Folder", which starts a bundled Explorer++ inside USVFS. Windows Explorer itself can't be hooked.
+
+- **Built in, first:** the compiled index already holds the whole merged tree and every file's winner and losers,
+  so Stroma shows it as a view like VS Code's Explorer (the side bar tree): files with their winning mod, conflicts
+  marked, Reveal in File Explorer opening the real file (in the mod's folder or the game's). No new system, only a
+  view on the index.
+- **Real Explorer, later (research):** Windows' Projected File System (ProjFS, the optional "Windows Projected File
+  System" feature, used by VFS for Git) can show the merged tree as a folder of our own (in the library, never the
+  game folder) that Explorer and any other program browse; files come from the index on demand. Turning the feature
+  on needs admin once. Read-only for a start.
+- **Not taken:** bundling a third-party file browser run inside the VFS, as MO2 does.
 
 ## Open questions
 
@@ -197,8 +230,9 @@ imports.
 - Hooking code: our own trampolines, or a small permissive library (MinHook, BSD, as Outfit Manager uses).
 - Whether Windows bind links count as touching the game folder (no file written, but system-wide and admin): research
   only for now.
-- Early loading through the import table (see Root files): confirm it on a proxy-DLL loader first.
-- The first game: Witcher 3 (the general VFS, measured against MO2).
+- Early loading through the import table (see Root files): confirm it on Crimson Desert's ASI loader first.
+- Which manager uses the VFS first on Crimson Desert: the MO2CrimsonDesert plugin or Stroma.
+- ProjFS for browsing in Explorer: worth it, and read-only or not.
 - Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.
 
 ## Milestones (from #14, adjusted)
@@ -210,8 +244,11 @@ imports.
 4. The access log.
 5. Copy-on-write, the deleted list, and the per-session review.
 6. Child processes.
-7. Witcher 3 end to end, measured against MO2 on a large list.
-8. Bind-link prototype (parallel, small, research).
+7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
+   fallback.
+8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).
+9. The virtual folder view (the index as an Explorer-like tree).
+10. Bind-link prototype (parallel, small, research).
 
 If our own system ever couldn't be made to work, USVFS stays possible as a fallback: Stroma would then be released
 under GPL-3, as MO2 is (the planned MPL-2.0 allows that).

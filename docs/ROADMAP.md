@@ -67,7 +67,8 @@ check they still hold with what we know now; change them here when they don't.
   for a loader, not by links: mods reach the game through Stroma's own file system (#14, docs/VFS.md), with nothing put down,
   moved or linked in the game's folder. **Except known setups with a proven method of their own (the user, the same
   day):** Crimson Desert keeps its plan below (our loader and the ASI mods in `bin64` for a session, recorded and
-  removed after exit, replayed after a crash), as DMM also handles mods there.
+  removed after exit, replayed after a crash), as DMM also handles mods there, until the VFS is proven on it:
+  Crimson Desert is the VFS's first test, `bin64` and its ASI loader (decided 2026-12-13, docs/VFS.md).
 - **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
   integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
   one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
