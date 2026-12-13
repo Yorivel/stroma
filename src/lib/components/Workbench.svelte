@@ -11,7 +11,23 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount, tick, untrack } from 'svelte';
-  import { placeView, viewDrag, type PanePart, type ViewDrop } from '$lib/viewdrag.svelte';
+  import { placeView, viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '$lib/viewdrag.svelte';
+  import {
+    containerOf,
+    defaultLayout,
+    isBuiltIn,
+    isMovable,
+    locationOf,
+    moveContainer,
+    movableViews,
+    moveViews,
+    newContainer,
+    restoreLayout,
+    savedLayout,
+    type Layout,
+    type Location,
+  } from '$lib/views';
+  import ViewPanes from '$lib/components/ViewPanes.svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
@@ -74,7 +90,6 @@
     SettingInfo,
     SettingsView,
     SettingValues,
-    SideView,
     Tab,
     TitleBarShown,
     UiState,
@@ -388,7 +403,7 @@
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
-    if (sidebarVisible && sideView === 'downloads' && current && current.game.name !== downloadsGame)
+    if (sidebarVisible && sideShown === 'downloads' && current && current.game.name !== downloadsGame)
       void loadDownloads();
   });
 
@@ -825,7 +840,8 @@
   // --- Layout
   let sidebarVisible = $state(true);
   /** The side bar's view (the activity bar's open item). */
-  let sideView = $state<SideView>('mods');
+  /** The side bar's open container (src/lib/views.ts). */
+  let sideView = $state('mods');
   /** The side bar's width: VS Code's default 300 and minimum 170 (sidebarPart.ts, layout.ts). */
   const SIDEBAR_DEFAULT = 300;
   const SIDEBAR_MIN = 170;
@@ -968,80 +984,143 @@
   async function setPanel(visible: boolean) {
     panelVisible = visible;
     if (!visible) panelMaximized = false;
-    else if (shownView('panel') === 'output') {
+    else if (shownViews(shownView('panel')).includes('output')) {
       await tick();
       outputView?.focus();
     }
   }
 
-  // --- The views of the panel and the secondary side bar (VS Code's view containers): each part holds some, in its
-  // tabs' order, one of them showing; a view's tab drags it to the other part or along its own (lib/viewdrag.svelte.ts).
+  // --- Where the views are (VS Code's view containers, src/lib/views.ts): the side bar's containers are the activity
+  // bar's items, the panel's and the secondary side bar's are their tabs; each part shows one. A tab, an item or a
+  // pane's header drags (lib/viewdrag.svelte.ts) to another part, along its own, or onto a container's content.
   const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download' };
-  const VIEW_HOMES: Record<PanePart, string[]> = { panel: ['output'], secondary: ['download'] };
-  let viewOrder = $state<Record<PanePart, string[]>>(structuredClone(VIEW_HOMES));
+  /** A moved view's activity bar icon (VS Code's: the view's own; Download's is Stroma's). */
+  const VIEW_ICONS: Record<string, string> = { output: 'output', download: 'package' };
+  /** The view's command, whose shortcut its activity bar item names ("Output (Ctrl+Shift+U)"). */
+  const VIEW_COMMANDS: Record<string, string> = { output: 'output' };
+  const BUILT_IN_ITEMS: Record<string, { label: string; icon: string }> = {
+    mods: { label: 'Mods', icon: 'layers' },
+    downloads: { label: 'Downloads', icon: 'cloud-download' },
+    conflicts: { label: 'Conflicts', icon: 'git-compare' },
+    saves: { label: 'Saves', icon: 'save' },
+  };
+  let layout = $state<Layout>(defaultLayout());
+  /** The container the panel and the secondary side bar show. */
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
   /** A view that has something to show (a download's page only while a download is open). */
   const viewPresent = (id: string) => id !== 'download' || !!openDownload;
+  /** A container's views that show (a built-in one's sections with them). */
+  const shownViews = (c: string) => (layout.views[c] ?? []).filter((v) => !isMovable(v) || viewPresent(v));
+  const containerPresent = (c: string) => isBuiltIn(c) || shownViews(c).length > 0;
+  /** A container's name: a built-in one's, else its first view's (a container takes its view's name). */
+  const containerLabel = (c: string) =>
+    BUILT_IN_ITEMS[c]?.label ?? VIEW_LABELS[c.replace(/-\d+$/, '')] ?? VIEW_LABELS[layout.views[c]?.[0]] ?? c;
   const partViews = (part: PanePart): Tab[] =>
-    viewOrder[part].filter(viewPresent).map((id) => ({ id, label: VIEW_LABELS[id] }));
-  const partOf = (id: string): PanePart => (viewOrder.panel.includes(id) ? 'panel' : 'secondary');
-  const partVisible = (part: PanePart) => (part === 'panel' ? panelVisible : secondaryVisible);
-  /** The view a part shows: its active one, or its first while that has nothing to show. */
+    layout.order[part].filter(containerPresent).map((id) => ({ id, label: containerLabel(id) }));
+  /** Where a view is. */
+  const partOf = (view: string): Location => locationOf(layout, containerOf(layout, view));
+  const partVisible = (at: Location) =>
+    at === 'panel' ? panelVisible : at === 'secondary' ? secondaryVisible : sidebarVisible;
+  /** The container a part shows: its active one, or its first while that has nothing to show. */
   const shownView = (part: PanePart) => {
     const views = partViews(part);
     return views.find((v) => v.id === viewActive[part])?.id ?? views[0]?.id ?? '';
   };
-  function hidePart(part: PanePart) {
-    if (part === 'panel') void setPanel(false);
-    else secondaryVisible = false;
+  /** The side bar's: the open one while it is there, else Mods. */
+  const sideShown = $derived(layout.order.sidebar.includes(sideView) && containerPresent(sideView) ? sideView : 'mods');
+  /** The view shows now: its part shown, its container open there. */
+  function viewShowing(view: string) {
+    const c = containerOf(layout, view);
+    const at = locationOf(layout, c);
+    return partVisible(at) && (at === 'sidebar' ? sideShown === c : shownView(at) === c);
   }
-  /** Opens a view in its part, showing the part (VS Code's openView); with `focus`, into the view. */
+  const activityItems = $derived(
+    layout.order.sidebar.filter(containerPresent).map((id) => {
+      const view = layout.views[id]?.[0] ?? '';
+      const command = VIEW_COMMANDS[view];
+      return BUILT_IN_ITEMS[id]
+        ? { id, ...BUILT_IN_ITEMS[id] }
+        : {
+            id,
+            label: containerLabel(id),
+            icon: VIEW_ICONS[view] ?? 'window',
+            keybinding: command ? keyOf(command) : undefined,
+          };
+    }),
+  );
+  function hidePart(at: Location) {
+    if (at === 'panel') void setPanel(false);
+    else if (at === 'secondary') secondaryVisible = false;
+    else sidebarVisible = false;
+  }
+  /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
   async function openView(id: string, focus = false) {
-    const part = partOf(id);
-    viewActive[part] = id;
-    if (part === 'panel') panelVisible = true;
-    else secondaryVisible = true;
+    const c = containerOf(layout, id);
+    const at = locationOf(layout, c);
+    if (at === 'sidebar') {
+      sideView = c;
+      sidebarVisible = true;
+    } else {
+      viewActive[at] = c;
+      if (at === 'panel') panelVisible = true;
+      else secondaryVisible = true;
+    }
+    if (sections[`view:${id}`] === false) sections = { ...sections, [`view:${id}`]: true };
     if (focus && id === 'output') {
       await tick();
       outputView?.focus();
     }
   }
-  /** A view dropped by its tab (compositeBar.ts drop): moved, opened and its part shown; a part it leaves with
-   *  nothing to show hides (measured live: VS Code hides the secondary side bar its last view leaves). */
-  function moveView(id: string, drop: ViewDrop) {
+  /** What is dropped (compositeBar.ts, viewPaneContainer.ts drops): moved, opened, and a part it leaves with nothing to
+   *  show hidden (measured live: VS Code hides the secondary side bar its last view leaves). */
+  function moveView(dragged: ViewDragged, drop: ViewDrop) {
     if (drop.part === 'editor') {
       const order = placeView(
         tabs.map((t) => t.id),
-        id,
+        dragged.id,
         drop,
       );
       tabs = order.map((t) => tabs.find((u) => u.id === t)!);
       return;
     }
-    const from = partOf(id);
-    const rest = viewOrder[from].filter((v) => v !== id);
-    viewOrder = { ...viewOrder, [from]: rest };
-    viewOrder = { ...viewOrder, [drop.part]: placeView(viewOrder[drop.part], id, drop) };
-    if (from !== drop.part && viewActive[from] === id) viewActive[from] = rest.find(viewPresent) ?? '';
-    void openView(id);
-    if (from !== drop.part && !rest.some(viewPresent)) hidePart(from);
+    const was = layout;
+    const had = (['panel', 'secondary'] as const).filter((at) => layout.order[at].some(containerPresent));
+    const views = dragged.kind === 'view' ? [dragged.id] : movableViews(layout, dragged.id);
+    if (drop.part === 'pane') layout = moveViews(layout, views, drop.container ?? '', drop.target, drop.before);
+    else {
+      const to: Location = drop.part === 'activity' ? 'sidebar' : drop.part;
+      layout =
+        dragged.kind === 'container'
+          ? moveContainer(layout, dragged.id, to, drop.target, drop.before)
+          : newContainer(layout, dragged.id, to, drop.target, drop.before);
+    }
+    if (layout === was || (dragged.kind === 'container' && isBuiltIn(dragged.id))) return;
+    const shown = views.find(viewPresent);
+    if (shown) void openView(shown);
+    for (const at of had) if (partVisible(at) && !layout.order[at].some(containerPresent)) hidePart(at);
   }
   viewDrag.onmove = moveView;
-  viewDrag.onopen = (id, part) => (part === 'editor' ? (activeTab = id) : (viewActive[part] = id));
-  /** View: Reset View Locations (layoutActions.ts): every view back in its first part. */
+  /** The drop overlay glides once it has been placed (VS Code adds its transition a tick later: no first slide). */
+  const settled = (node: HTMLElement) => void setTimeout(() => node.classList.add('moving'));
+  viewDrag.onopen = (id, part) => {
+    if (part === 'editor') activeTab = id;
+    else if (part === 'activity') {
+      sideView = id;
+      sidebarVisible = true;
+    } else if (part !== 'pane') viewActive[part] = id;
+  };
+  /** The side bar's own containers stay on the activity bar; nothing drops onto its own content. */
+  viewDrag.takes = (dragged, part, container) => {
+    if (part === 'editor') return true;
+    if (dragged.kind === 'container' && isBuiltIn(dragged.id)) return part === 'activity';
+    if (part === 'pane') return !!container && !(dragged.kind === 'container' && container === dragged.id);
+    return true;
+  };
+  /** View: Reset View Locations (layoutActions.ts): every view back where it starts. */
   function resetViewLocations() {
-    viewOrder = structuredClone(VIEW_HOMES);
+    layout = defaultLayout();
     viewActive = { panel: 'output', secondary: 'download' };
-  }
-  /** The views a saved state lists, known ones only and each once; any it misses back in its first part. */
-  function restoredViews(saved: UiState['views']): Record<PanePart, string[]> {
-    const known = Object.keys(VIEW_LABELS);
-    const seen = new Set<string>();
-    const keep = (ids: string[]) => ids.filter((id) => known.includes(id) && !seen.has(id) && seen.add(id));
-    const views = { panel: keep(saved.panel), secondary: keep(saved['secondary-side-bar']) };
-    for (const part of ['panel', 'secondary'] as const)
-      for (const id of VIEW_HOMES[part]) if (!seen.has(id)) views[part].push(id);
-    return views;
+    if (!isBuiltIn(sideView)) sideView = 'mods';
   }
 
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
@@ -1093,7 +1172,10 @@
       const before = ui['secondary-side-bar'].maximized;
       if (before && secondaryVisible && !sidebarVisible && !panelVisible)
         secondaryMaximized = { sidebar: before['side-bar'], panel: before.panel };
-      viewOrder = restoredViews(ui.views);
+      layout = restoreLayout({
+        order: { sidebar: ui.views['side-bar'], panel: ui.views.panel, secondary: ui.views['secondary-side-bar'] },
+        views: ui.views.containers ?? {},
+      });
       titleBar = ui['title-bar'];
       activityBarVisible = ui['activity-bar'].visible;
       sections = ui.sections;
@@ -1132,7 +1214,12 @@
           ? { 'side-bar': secondaryMaximized.sidebar, panel: secondaryMaximized.panel }
           : undefined,
       },
-      views: { panel: viewOrder.panel, 'secondary-side-bar': viewOrder.secondary },
+      views: (({ order, views }) => ({
+        'side-bar': order.sidebar,
+        panel: order.panel,
+        'secondary-side-bar': order.secondary,
+        containers: views,
+      }))(savedLayout(layout)),
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
       sections,
@@ -1482,10 +1569,7 @@
       icon: 'output',
       keys: ['Ctrl+Shift+U'],
       inTextFields: true,
-      run: () =>
-        partVisible(partOf('output')) && shownView(partOf('output')) === 'output'
-          ? hidePart(partOf('output'))
-          : openView('output', true),
+      run: () => (viewShowing('output') ? hidePart(partOf('output')) : openView('output', true)),
     },
     {
       id: 'reset-view-locations',
@@ -1777,8 +1861,10 @@
     bind:clientHeight={bodyHeight}
   >
     {#if activityBarVisible}<ActivityBar
+        items={activityItems}
         right={sidebarRight}
-        bind:active={sideView}
+        active={sideShown}
+        onactive={(id) => (sideView = id)}
         bind:sidebarVisible
         manage={[
           menuEntry(command('command-palette'), bindings),
@@ -1794,7 +1880,17 @@
       />{/if}
     {#if sidebarVisible}
       <SideBar
-        view={sideView === 'downloads' ? 'downloads' : 'mods'}
+        view={sideShown === 'downloads' ? 'downloads' : isBuiltIn(sideShown) ? 'mods' : 'container'}
+        container={sideShown}
+        panes={sideShown === 'mods' || sideShown === 'downloads'
+          ? shownViews(sideShown)
+          : isBuiltIn(sideShown)
+            ? ['Profiles', 'Output', 'Saves', ...shownViews(sideShown)]
+            : undefined}
+        label={containerLabel(sideShown)}
+        paneLabel={(v) => VIEW_LABELS[v] ?? v}
+        paneBody={viewBody}
+        paneActions={viewActions}
         {downloads}
         pages={nexusPages}
         bind:selectedDownload
@@ -1824,12 +1920,15 @@
         onrenameprofile={renameProfile}
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
-        onrefresh={sideView === 'downloads' ? () => loadDownloads(true) : refresh}
-        more={[menuEntry(command('install-mod'), bindings)]}
+        onrefresh={sideShown === 'downloads' ? () => loadDownloads(true) : refresh}
+        more={isBuiltIn(sideShown) ? [menuEntry(command('install-mod'), bindings)] : []}
         bind:sections
         bind:hiddenSections
         onhide={() => (sidebarVisible = false)}
-      />
+      >
+        {#snippet titleActions()}{@render containerActions(sideShown)}{/snippet}
+        {@render containerBody(sideShown, 'sidebar')}
+      </SideBar>
     {/if}
     <!-- (kept while the side bar is hidden: dragging it out opens the side bar again, as in VS Code) -->
     <Sash
@@ -1940,8 +2039,8 @@
             { label: 'Hide Panel', keybinding: keyOf('toggle-panel'), run: () => setPanel(false) },
           ]}
         >
-          {#snippet actions()}{@render viewActions(shownView('panel'))}{/snippet}
-          {@render viewBody(shownView('panel'))}
+          {#snippet actions()}{@render containerActions(shownView('panel'))}{/snippet}
+          {@render containerBody(shownView('panel'), 'panel')}
         </Panel>
       </div>
     {/if}
@@ -1969,8 +2068,8 @@
           maximized={!!secondaryMaximized}
           onmaximize={() => maximizeSecondary(!secondaryMaximized)}
         >
-          {#snippet actions()}{@render viewActions(shownView('secondary'))}{/snippet}
-          {@render viewBody(shownView('secondary'))}
+          {#snippet actions()}{@render containerActions(shownView('secondary'))}{/snippet}
+          {@render containerBody(shownView('secondary'), 'secondary')}
         </Panel>
         {#if pageMenu && openDownload}
           <Menu
@@ -1985,6 +2084,23 @@
       </div>
     {/if}
   </div>
+  <!-- A container's content and, while it holds one view, that view's actions (its title's: VS Code's single view
+       has no header; several have theirs in their panes' headers). -->
+  {#snippet containerActions(c: string)}
+    {#if shownViews(c).length === 1}{@render viewActions(shownViews(c)[0])}{/if}
+  {/snippet}
+  {#snippet containerBody(c: string, at: Location)}
+    <ViewPanes
+      container={c}
+      views={shownViews(c)}
+      location={at}
+      horizontal={at === 'panel' && panelAcross}
+      label={(v) => VIEW_LABELS[v] ?? v}
+      body={viewBody}
+      paneActions={viewActions}
+      bind:sections
+    />
+  {/snippet}
   <!-- The views, whichever part holds them: their title actions and their content. -->
   {#snippet viewActions(id: string)}
     {#if id === 'output'}<OutputActions
@@ -2029,6 +2145,19 @@
       />
     {/if}
   {/snippet}
+  {#if viewDrag.overlay}
+    <!-- VS Code's drop overlay over a container's content (viewPaneContainer.ts ViewPaneDropOverlay): where the
+         dragged views would go; after its first place it glides from pane to pane (paneview.css:147-160). -->
+    <div
+      class="view-drop-overlay"
+      class:panel={viewDrag.overlay.panel}
+      style:left="{viewDrag.overlay.x}px"
+      style:top="{viewDrag.overlay.y}px"
+      style:width="{viewDrag.overlay.w}px"
+      style:height="{viewDrag.overlay.h}px"
+      use:settled
+    ></div>
+  {/if}
   {#if viewDrag.image}
     <!-- A dragged view's tab under the pointer (the browser's drag image of the tab, in VS Code). -->
     <div
@@ -2097,6 +2226,22 @@
   }
   /* The secondary side bar: a panel card in the side bar's colour (auxiliaryBarPart.css: sideBar.background;
      measured live, 1.146). */
+  .view-drop-overlay {
+    position: fixed;
+    z-index: 10000;
+    pointer-events: none;
+    background: var(--side-bar-drop);
+  }
+  .view-drop-overlay.panel {
+    background: var(--panel-section-drop);
+  }
+  .view-drop-overlay:global(.moving) {
+    transition:
+      top 70ms ease-out,
+      left 70ms ease-out,
+      width 70ms ease-out,
+      height 70ms ease-out;
+  }
   .view-drag-image {
     position: fixed;
     z-index: 1000;

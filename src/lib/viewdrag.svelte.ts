@@ -11,21 +11,48 @@
  * or after it (compositeBarActions.ts updateFromDragging: the outer 40 % of either side forces that side, the middle
  * keeps the side it had); past the last tab it goes at the end; over the tab being dragged nothing happens. A tab the
  * pointer stays on for 800 ms opens (DelayedDragHandler, base/browser/dnd.ts).
+ *
+ * The activity bar takes them too (`data-view-part="activity"`, its items `data-view-id`): the same rule top and
+ * bottom (updateFromDragging), the empty room under its items at the end. And a container's content
+ * (`data-drop-container`, its panes `data-drop-pane`; viewPaneContainer.ts): over a pane, the half the pointer is in
+ * (top / bottom, or left / right where the panes sit side by side: `data-orientation`) shows VS Code's drop overlay
+ * and the views go before or after that pane; past the last pane, the room left takes them at the end. What is
+ * dragged is a container (a tab, an activity bar item) or one view (a pane's header): src/lib/views.ts moves them.
  */
+import { hide as hideHover } from './hover';
 import { trackPointer } from './pointer';
 
-/** Where a view can be; 'editor': the editor's own tabs. */
-export type ViewPart = 'panel' | 'secondary' | 'editor';
-/** The parts views move between. */
-export type PanePart = Exclude<ViewPart, 'editor'>;
+/** Where a drag can land: a part's tab strip, the activity bar, a container's panes ('pane'), or the editor's own
+ *  tabs. */
+export type ViewPart = 'panel' | 'secondary' | 'activity' | 'pane' | 'editor';
+/** The parts with tabs that views move between. */
+export type PanePart = 'panel' | 'secondary';
 
 /** Where a drop would put the dragged view. */
 export interface ViewDrop {
   part: ViewPart;
-  /** The tab it lands next to (none: at the end, or into an empty part). */
+  /** The tab, item or pane it lands next to (none: at the end, or into an empty part). */
   target?: string;
   /** Before the target (else after it). */
   before: boolean;
+  /** For 'pane': the container it joins. */
+  container?: string;
+}
+
+/** What is dragged: a container (its tab or activity bar item) or one view (its pane's header). */
+export interface ViewDragged {
+  kind: 'container' | 'view';
+  id: string;
+}
+
+/** VS Code's drop overlay over a container's content: where it is (in the window) and whose colour it takes. */
+export interface DropOverlay {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The panel's colour (panelSection.dropBackground), else the side bars' (sideBar.dropBackground). */
+  panel: boolean;
 }
 
 /** How far the pointer moves before a press on a tab becomes a drag (Chromium's drag threshold, as the mod list's). */
@@ -33,20 +60,28 @@ const DRAG_THRESHOLD = 4;
 /** How a strip takes a tab: the share of each side that forces that side, and how long the pointer rests on a tab
  * before it opens (base/browser/dnd.ts DelayedDragHandler; multiEditorTabsControl.ts DRAG_OVER_OPEN_TAB_THRESHOLD). */
 const RULES = { pane: { edge: 0.4, open: 800 }, editor: { edge: 0.5, open: 1500 } };
+/** The overlay's smallest size (paneview.css: min-height 22px, min-width 19px). */
+const OVERLAY_MIN = { w: 19, h: 22 };
 const rules = (part: ViewPart) => (part === 'editor' ? RULES.editor : RULES.pane);
 
 class ViewDrag {
-  /** The view being dragged, once the press has become a drag. */
+  /** The view being dragged (a container's id, or a view's), once the press has become a drag. */
   view = $state<string | null>(null);
+  /** Whether that is a container or one view. */
+  kind = $state<ViewDragged['kind']>('container');
   /** Where it would land now; null over nowhere that takes it. */
   over = $state<ViewDrop | null>(null);
+  /** The drop overlay over a container's content, while over one. */
+  overlay = $state<DropOverlay | null>(null);
   /** The tab's picture following the pointer, its top-left corner on the pointer: VS Code hands the browser the tab
    * itself (`setDragImage(element, 0, 0)`, `CompositeDragAndDropObserver.registerDraggable`, dnd.ts). */
   image = $state<{ node: HTMLElement; x: number; y: number } | null>(null);
 
-  /** Moves the view (`onmove`) and opens a tab rested on (`onopen`): set by the workbench. */
-  onmove: (view: string, drop: ViewDrop) => void = () => {};
+  /** Moves the view (`onmove`) and opens a tab rested on (`onopen`): set by the workbench. `takes` says whether a
+   *  part takes what is dragged (the side bar's own containers stay in the activity bar). */
+  onmove: (dragged: ViewDragged, drop: ViewDrop) => void = () => {};
   onopen: (view: string, part: ViewPart) => void = () => {};
+  takes: (dragged: ViewDragged, part: ViewPart, container?: string) => boolean = () => true;
 
   /** The part the dragged tab comes from. */
   #from: ViewPart = 'panel';
@@ -54,8 +89,8 @@ class ViewDrag {
   #rest = 0;
   #restingOn: string | null = null;
 
-  /** A press on a view's tab: a drag once it moves far enough. */
-  press(e: PointerEvent, view: string, tab: HTMLElement, from: ViewPart) {
+  /** A press on a view's tab (or activity bar item, or pane header: `kind` 'view'): a drag once it moves far enough. */
+  press(e: PointerEvent, view: string, tab: HTMLElement, from: ViewPart, kind: ViewDragged['kind'] = 'container') {
     if (e.button !== 0) return;
     this.#from = from;
     const start = { x: e.clientX, y: e.clientY };
@@ -67,14 +102,17 @@ class ViewDrag {
         if (!moving) {
           moving = true;
           this.view = view;
+          this.kind = kind;
           document.documentElement.classList.add('dragging-view');
+          hideHover();
           node = snapshot(tab);
         }
         this.image = { node: node!, x: ev.clientX, y: ev.clientY };
         this.#track(ev.clientX, ev.clientY);
       },
       end: (_, released) => {
-        if (moving && released && this.over) this.onmove(view, this.over);
+        if (moving && released && this.over) this.onmove({ kind, id: view }, this.over);
+        if (moving) swallowClick(); // (a pane's header dragged isn't folded by its release)
         this.#end();
       },
     });
@@ -96,6 +134,7 @@ class ViewDrag {
     this.#restingOn = null;
     this.view = null;
     this.over = null;
+    this.overlay = null;
     this.image = null;
     document.documentElement.classList.remove('dragging-view', 'drop-here');
   }
@@ -103,8 +142,15 @@ class ViewDrag {
   #track(x: number, y: number) {
     const at = document.elementFromPoint(x, y);
     const strip = at?.closest<HTMLElement>('[data-view-part]');
+    if (!strip && this.#from !== 'editor') {
+      this.#restOn(null, undefined);
+      this.#trackPanes(at, x, y);
+      return;
+    }
+    this.overlay = null;
     const part = strip?.dataset.viewPart as ViewPart | undefined;
-    const takes = !!part && (part === 'editor') === (this.#from === 'editor');
+    const dragged = { kind: this.kind, id: this.view ?? '' };
+    const takes = !!part && (part === 'editor') === (this.#from === 'editor') && this.takes(dragged, part);
     document.documentElement.classList.toggle('drop-here', takes);
     if (!strip || !part || !takes) {
       this.#restOn(null, part);
@@ -124,11 +170,62 @@ class ViewDrag {
       return;
     }
     const r = tab.getBoundingClientRect();
-    const was = this.over?.target === target ? this.over.before : null;
+    const was = this.over?.part === part && this.over?.target === target ? this.over.before : null;
     const { edge } = rules(part);
+    // (the activity bar's items stack: top and bottom, compositeBarActions.ts updateFromDragging)
+    const [at0, size, pos] = part === 'activity' ? [r.top, r.height, y] : [r.left, r.width, x];
     const before =
-      x <= r.left + r.width * edge ? true : x > r.right - r.width * edge ? false : (was ?? x <= r.left + r.width / 2);
+      pos <= at0 + size * edge ? true : pos > at0 + size * (1 - edge) ? false : (was ?? pos <= at0 + size / 2);
     this.over = { part, target, before };
+  }
+
+  /** Over a container's content: the pane under the pointer and the half it is in, or the room past the last pane
+   *  (viewPaneContainer.ts ViewPaneDropOverlay.positionOverlay, getOverlayBounds). */
+  #trackPanes(at: Element | null, x: number, y: number) {
+    const host = at?.closest<HTMLElement>('[data-drop-container]');
+    const container = host?.dataset.dropContainer;
+    const dragged = { kind: this.kind, id: this.view ?? '' };
+    if (!host || !container || !this.takes(dragged, 'pane', container)) {
+      document.documentElement.classList.remove('drop-here');
+      this.over = null;
+      this.overlay = null;
+      return;
+    }
+    const across = host.dataset.orientation === 'horizontal';
+    const panel = host.dataset.location === 'panel';
+    const pane = at?.closest<HTMLElement>('[data-drop-pane]');
+    const panes = [...host.querySelectorAll<HTMLElement>('[data-drop-pane]')].filter(
+      (p) => p.closest('[data-drop-container]') === host,
+    );
+    let box: DropOverlay;
+    if (pane && host.contains(pane)) {
+      const target = pane.dataset.dropPane!;
+      if (this.kind === 'view' && target === this.view) {
+        this.over = null;
+        this.overlay = null;
+        document.documentElement.classList.remove('drop-here');
+        return;
+      }
+      const r = pane.getBoundingClientRect();
+      const before = across ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
+      box = across
+        ? { x: before ? r.left : r.left + r.width / 2, y: r.top, w: r.width / 2, h: r.height, panel }
+        : { x: r.left, y: before ? r.top : r.top + r.height / 2, w: r.width, h: r.height / 2, panel };
+      this.over = { part: 'pane', container, target, before };
+    } else {
+      // (the room past the last pane: the views go at the end)
+      const r = host.getBoundingClientRect();
+      const last = panes.at(-1)?.getBoundingClientRect();
+      const from = last ? (across ? last.right : last.bottom) : across ? r.left : r.top;
+      box = across
+        ? { x: from, y: r.top, w: r.right - from, h: r.height, panel }
+        : { x: r.left, y: from, w: r.width, h: r.bottom - from, panel };
+      this.over = { part: 'pane', container, before: false };
+    }
+    box.w = Math.max(box.w, OVERLAY_MIN.w);
+    box.h = Math.max(box.h, OVERLAY_MIN.h);
+    this.overlay = box;
+    document.documentElement.classList.add('drop-here');
   }
 
   /** Opens a tab the pointer rests on (not the dragged one's own). */
@@ -168,6 +265,13 @@ export function snapshot(el: HTMLElement): HTMLElement {
   style.textContent = pseudo.join('\n');
   box.append(style, copy);
   return box;
+}
+
+/** The click the browser sends after a drag's release (on the pressed element: the pointer is captured there). */
+function swallowClick() {
+  const stop = (e: MouseEvent) => e.stopPropagation();
+  window.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', stop, { capture: true }));
 }
 
 /** The one tab drag (one pointer, one drag at a time). */

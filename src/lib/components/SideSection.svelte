@@ -5,6 +5,10 @@
    * toggle, Left closes, Right opens, Up / Down move to the previous / next header (paneview.ts). Its buttons show only
    * while the section is open and the pointer is over it or something in it has focus. Opening and closing animate
    * over 0.15 s on CSS ease-out (paneview.css:121-136; checked live).
+   * A view's pane (src/lib/views.ts: a view dropped onto a container) is one too: `pane` names it for drops onto it,
+   * `onpress` lets its header be dragged, `fill` gives its body the room it has (a view sized by its pane, not by its
+   * content), and `horizontal` sets it beside the others (the bottom panel's panes: paneview.css `.pane.horizontal`,
+   * a 1 px panelSection.border left of every pane but the first, and folded it is a 28 px column).
    */
   import type { Snippet } from 'svelte';
   import { toolbar } from '$lib/keys';
@@ -20,6 +24,12 @@
     children,
     actions,
     badge,
+    pane,
+    onpress,
+    fill = false,
+    horizontal = false,
+    grow,
+    min,
   }: {
     title: string;
     open?: boolean;
@@ -30,6 +40,18 @@
     actions?: Snippet;
     /** A count after them (VS Code's view count badge: the Extensions view's sections). */
     badge?: number;
+    /** Its id for drops onto it (`data-drop-pane`, lib/viewdrag.svelte.ts). */
+    pane?: string;
+    /** A press on its header: the start of dragging it. */
+    onpress?: (e: PointerEvent, header: HTMLElement) => void;
+    /** Open, its body takes the room the pane has. */
+    fill?: boolean;
+    /** Beside the others rather than under them. */
+    horizontal?: boolean;
+    /** With `fill`, open: its share of the room (flex-grow; equal shares without it). */
+    grow?: number;
+    /** With `fill`, open: the least room it keeps, header and body, in px. */
+    min?: number;
   } = $props();
 
   /** Opening and closing take this long (paneview.css:121-136). */
@@ -62,7 +84,17 @@
   }
 </script>
 
-<section class="pane" class:expanded={open} data-section={title}>
+<section
+  class="pane"
+  class:expanded={open}
+  class:fill
+  class:horizontal
+  data-section={title}
+  data-drop-pane={pane}
+  style:flex-grow={fill && open ? grow : null}
+  style:min-width={fill && open && horizontal && min ? `${min}px` : null}
+  style:min-height={fill && open && !horizontal && min ? `${min}px` : null}
+>
   <div
     class="pane-header"
     role="button"
@@ -70,6 +102,7 @@
     aria-expanded={open}
     onclick={() => set(!open)}
     onkeydown={keydown}
+    onpointerdown={(e) => !(e.target as Element).closest('.actions') && onpress?.(e, e.currentTarget)}
   >
     <span class="codicon {open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></span>
     <h3 class="title">{title}</h3>
@@ -188,5 +221,51 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+  }
+  .pane.fill {
+    min-height: 0;
+    min-width: 0;
+  }
+  .pane.fill.expanded {
+    flex: 1 1 0;
+  }
+  .pane.fill > .pane-body {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+  /* Beside the others (paneview.css:21-61, paneview.ts style: leftBorder panelSection.border); every header has its
+     line (measured live: the first's too), folded the pane is a column of its header. */
+  .pane.horizontal {
+    height: 100%;
+  }
+  .pane.horizontal:not(:first-child) {
+    border-left: 1px solid var(--panel-section-border);
+  }
+  .pane.horizontal > .pane-header::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 4px;
+    right: 4px;
+    height: 1px;
+    background: var(--panel-section-border);
+    pointer-events: none;
+  }
+  .pane.horizontal:not(.expanded) {
+    flex-direction: row;
+  }
+  .pane.horizontal:not(.expanded) > .pane-header {
+    flex-direction: column;
+    height: 100%;
+    width: 28px;
+    margin: 0;
+    padding-left: 0;
+  }
+  .pane.horizontal:not(.expanded) > .pane-header > .codicon {
+    margin: 2px;
+  }
+  .pane.horizontal:not(.expanded) > .pane-header > :not(.codicon) {
+    display: none;
   }
 </style>

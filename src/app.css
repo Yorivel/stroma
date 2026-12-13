@@ -136,6 +136,9 @@
   --pane-tab-active-fg: #e7e7e7; /* panelTitle.activeForeground: a mod page's open tab */
   --pane-tab-active-border: #e7e7e7; /* panelTitle.activeBorder: the line under it */
   --panel-section-border: rgba(128, 128, 128, 0.35); /* panelSection.border: under a mod page's tabs */
+  --panel-section-drop: rgba(83, 89, 93, 0.5); /* panelSection.dropBackground: a view dropped onto the panel's views */
+  --side-bar-drop: rgba(83, 89, 93, 0.5); /* sideBar.dropBackground: ... onto a side bar's views */
+  --activity-drop: #ffffff; /* activityBar.dropBorder: where a view dropped on the activity bar goes */
   --pane-tabs-border: #252526; /* modernPanel.border: the panel's tab seam, outline and shoulders */
   --panel-bg: #1e1e1e; /* panel.background */
   --tab-hover-bg: #39393a; /* 6 % of the foreground over the strip */

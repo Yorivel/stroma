@@ -8,14 +8,22 @@
    * The gear at the bottom is VS Code's Manage: its menu opens beside it, its bottom on the gear's (measured live).
    * Above it, Accounts (globalCompositeBar.ts AccountsActivityActionViewItem): the person icon, or the account's picture
    * once signed in (`img.accounts-avatar`: 1 em, round, the icon back when it can't load); its menu opens the same way.
+   * The items are the side bar's view containers (src/lib/views.ts): pressed and dragged they move along it or out to
+   * the panel or the secondary side bar, and a view or container dragged onto it gets an item of its own there
+   * (lib/viewdrag.svelte.ts). Where it would land shows as a 2 px line in activityBar.dropBorder, the bar's width, at the
+   * top of the item it goes before or the bottom of the last (activityaction.css:11-42); while dragging, items don't
+   * light on hover (modernUI/activityBar.css:18).
    */
   import Menu from './Menu.svelte';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
-  import type { ActivityBadge, MenuEntry, SideView } from '$lib/types';
+  import type { ActivityBadge, MenuEntry } from '$lib/types';
+  import { viewDrag } from '$lib/viewdrag.svelte';
 
   let {
-    active = $bindable('mods'),
+    items,
+    active = 'mods',
+    onactive,
     sidebarVisible = $bindable(true),
     manage,
     badge = null,
@@ -23,8 +31,12 @@
     avatar = null,
     right = false,
   }: {
-    /** The open view. */
-    active?: SideView;
+    /** The side bar's containers, in order. */
+    items: { id: string; label: string; icon: string; keybinding?: string }[];
+    /** The open one. */
+    active?: string;
+    /** Another one was opened. */
+    onactive: (id: string) => void;
     /** Whether the side bar shows: clicking the open view's item hides or shows it. */
     sidebarVisible?: boolean;
     /** The Manage menu's entries (VS Code's: Command Palette, Settings, Keyboard Shortcuts, Themes...). */
@@ -66,22 +78,26 @@
   /** The item that takes the focus when Tab reaches the bar. */
   let tabStop = $state(0);
 
-  const items: { id: SideView; label: string; icon: string }[] = [
-    { id: 'mods', label: 'Mods', icon: 'layers' },
-    { id: 'downloads', label: 'Downloads', icon: 'cloud-download' },
-    { id: 'conflicts', label: 'Conflicts', icon: 'git-compare' },
-    { id: 'saves', label: 'Saves', icon: 'save' },
-  ];
+  /** Where a drag would land: a line at the top of item `i` (it goes before it, or after the one above), or at the
+   *  bottom of the last (after it, or past it). */
+  const drop = $derived(viewDrag.over?.part === 'activity' ? viewDrag.over : null);
+  function line(i: number): 'top' | 'bottom' | null {
+    if (!drop) return null;
+    const at = drop.target ? items.findIndex((it) => it.id === drop.target) : items.length - 1;
+    if (at < 0) return null;
+    if (drop.target && drop.before) return at === i ? 'top' : null;
+    return at === i - 1 ? 'top' : at === i && i === items.length - 1 ? 'bottom' : null;
+  }
 
   let lastClick = 0;
-  function pick(id: SideView) {
+  function pick(id: string) {
     const now = performance.now();
     if (now - lastClick < DOUBLE_CLICK_MS) return; // (a double-click doesn't toggle twice)
     lastClick = now;
     if (id === active) {
       sidebarVisible = !sidebarVisible;
     } else {
-      active = id;
+      onactive(id);
       sidebarVisible = true;
     }
   }
@@ -115,18 +131,22 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <nav class="activity" class:alone={!sidebarVisible} class:right aria-label="Views" bind:this={bar} onkeydown={keydown}>
-  <div class="items" role="tablist" aria-label="Active View Switcher">
-    {#each items as it, i}
+  <div class="items views" role="tablist" aria-label="Active View Switcher" data-view-part="activity">
+    {#each items as it, i (it.id)}
       <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->
       <button
         class:checked={sidebarVisible && active === it.id}
+        class:drop-top={line(i) === 'top'}
+        class:drop-bottom={line(i) === 'bottom'}
         role="tab"
         aria-label={it.label}
         aria-selected={sidebarVisible && active === it.id}
         tabindex={i === tabStop ? 0 : -1}
-        use:hover={{ text: it.label, placement: 'right' }}
+        data-view-id={it.id}
+        use:hover={{ text: it.keybinding ? `${it.label} (${it.keybinding})` : it.label, placement: 'right' }}
         onfocus={() => (tabStop = i)}
         onclick={() => pick(it.id)}
+        onpointerdown={(e) => viewDrag.press(e, it.id, e.currentTarget, 'activity')}
       >
         <span class="indicator"></span>
         <span class="codicon codicon-{it.icon}"></span>
@@ -277,6 +297,28 @@
   .items.global {
     padding: 0 0 3px 3px;
   }
+  /* (the views' group takes the room down to the bottom group: dropped there, a view goes at the end) */
+  .items.views {
+    flex: 1;
+  }
+  /* A drop's line (activityaction.css:11-42): 2 px, the bar's width inside its border, on the item's top or bottom. */
+  button.drop-top::after,
+  button.drop-bottom::after {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    left: -3px;
+    width: calc(var(--activity-width) - 2px);
+    height: 2px;
+    background: var(--activity-drop);
+    pointer-events: none;
+  }
+  button.drop-top::after {
+    top: 0;
+  }
+  button.drop-bottom::after {
+    bottom: 0;
+  }
   button {
     position: relative;
     width: 36px;
@@ -307,10 +349,10 @@
   button.checked .indicator {
     background: var(--activity-active-bg);
   }
-  button:not(.checked):hover {
+  :global(html:not(.dragging-view)) button:not(.checked):hover {
     color: var(--activity-active-fg);
   }
-  button:not(.checked):hover .indicator {
+  :global(html:not(.dragging-view)) button:not(.checked):hover .indicator {
     background: var(--activity-hover-bg);
   }
   /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active

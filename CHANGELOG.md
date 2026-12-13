@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Views merge as VS Code's do: drag a view's tab onto another view and the two share the part as panes (side by side in the panel, stacked in the side bars), each with its header to drag it out again. A grey overlay shows which half it lands in.
+- The activity bar takes views: drop the Output or Download view there and it gets its own icon and opens in the side bar; its items can be dragged into a new order, and a view's icon out to the panel or the secondary side bar.
+
 ### Fixed
 
 - The Settings page no longer jumps when a setting is right-clicked or its gear is used: its list scrolls under the header, as VS Code's does, instead of the whole page moving to show it (which also kept a long list from scrolling).

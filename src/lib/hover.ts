@@ -64,6 +64,7 @@ function element(): HTMLDivElement {
 
 function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   if (!target.isConnected) return; // (gone while its delay ran)
+  if (document.documentElement.classList.contains('dragging-view')) return; // (none mid-drag)
   const el = element();
   const placement = options.placement ?? 'bottom';
   box.textContent = options.text;
@@ -96,7 +97,8 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   owner = target;
 }
 
-function hide() {
+/** Hides the tooltip showing or about to (a view's drag starting: VS Code shows none mid-drag). */
+export function hide() {
   clearTimeout(timer);
   clearTimeout(leaveTimer);
   pending = null;

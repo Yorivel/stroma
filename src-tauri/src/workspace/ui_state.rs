@@ -28,8 +28,8 @@ pub struct UiState {
     /// Which side of the editor the side bar (and the activity bar with it) is on; the secondary side bar takes the
     /// other (VS Code's `workbench.sideBar.location`).
     pub side_bar_position: SideBarPosition,
-    /// The view the side bar shows (the activity bar's open item).
-    pub side_bar_view: SideView,
+    /// The view the side bar shows (the activity bar's open item: one of its own, or a container moved there by id).
+    pub side_bar_view: String,
     /// Whether the panel (Output) shows under the editor (VS Code's starts hidden).
     pub panel_visible: bool,
     /// The panel's height in pixels (VS Code's default 300).
@@ -83,7 +83,7 @@ impl Default for UiState {
             side_bar_width: 300,
             side_bar_visible: true,
             side_bar_position: SideBarPosition::Left,
-            side_bar_view: SideView::Mods,
+            side_bar_view: "mods".into(),
             panel_visible: false,
             panel_height: 300,
             panel_maximized: false,
@@ -117,21 +117,6 @@ pub enum SideBarPosition {
     Left,
     /// Right of the editor (the activity bar at the window's right edge).
     Right,
-}
-
-/// The side bar's views (the activity bar's items).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SideView {
-    /// The game's profiles.
-    #[default]
-    Mods,
-    /// The archives in the game's downloads folder.
-    Downloads,
-    /// Which mod wins each file (to come).
-    Conflicts,
-    /// Saves per profile (to come).
-    Saves,
 }
 
 /// Where the panel is: under or above the editor, or a column beside it.
@@ -194,19 +179,27 @@ pub struct BeforeMaximized {
     pub panel: bool,
 }
 
-/// Which views the panel and the secondary side bar hold, by id, in their tabs' order: VS Code's view container
-/// locations (`views.customizations`), changed by dragging a view's tab. Output is the panel's at first, a download's
-/// page the secondary side bar's.
+/// Where the views are (VS Code's `views.customizations`, src/lib/views.ts): the containers each part holds by id, in
+/// order (the activity bar's items, the panel's and the secondary side bar's tabs), and the panes of each container
+/// that holds something other than where it started. Output starts in the panel, a download's page in the secondary
+/// side bar, each in a container of its own name; dragging moves them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct ViewsState {
+    pub side_bar: Vec<String>,
     pub panel: Vec<String>,
     pub secondary_side_bar: Vec<String>,
+    pub containers: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for ViewsState {
     fn default() -> Self {
-        Self { panel: vec!["output".into()], secondary_side_bar: vec!["download".into()] }
+        Self {
+            side_bar: ["mods", "downloads", "conflicts", "saves"].map(String::from).to_vec(),
+            panel: vec!["output".into()],
+            secondary_side_bar: vec!["download".into()],
+            containers: BTreeMap::new(),
+        }
     }
 }
 
@@ -357,7 +350,11 @@ workspace; the window's size and place are in This PC\\Window.toml instead.";
             "Which side of the editor the side bar and the activity bar are on: left (the default) or
 right; the secondary side bar takes the other side.",
         ),
-        ("side-bar-view", "The view the side bar shows: mods (the default), downloads, conflicts or saves."),
+        (
+            "side-bar-view",
+            "The view the side bar shows: mods (the default), downloads, conflicts, saves, or a view moved
+to the activity bar (by its id: output, download).",
+        ),
         ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
         ("panel-maximized", "Whether the panel fills the editor area (Maximize Panel)."),
@@ -377,9 +374,13 @@ panel showed before, to show them again on Restore.",
         ),
         (
             "views",
-            "Which views the panel and the secondary side bar hold, in their tabs' order (drag a view's tab
-to move it; View: Reset View Locations puts them back): output (the panel's at first) and
-download (a download's page, the secondary side bar's at first).",
+            "Where the views are (drag a view's tab, activity bar item or section header to move it; View:
+Reset View Locations puts them all back). side-bar, panel and secondary-side-bar list the
+containers each holds, in order (the activity bar's items, the tabs): mods, downloads,
+conflicts and saves are the side bar's own; output and download (a download's page) start in
+the panel and the secondary side bar. [views.containers] lists the sections of a container
+that holds more than its own view (views dropped onto it), or a side bar view's sections in
+another order.",
         ),
         (
             "title-bar",
@@ -534,7 +535,7 @@ mod tests {
             side_bar_width: 380,
             side_bar_visible: false,
             side_bar_position: SideBarPosition::Right,
-            side_bar_view: SideView::Downloads,
+            side_bar_view: "downloads".into(),
             panel_visible: true,
             panel_height: 240,
             panel_maximized: true,
@@ -546,7 +547,12 @@ mod tests {
                 width: 420,
                 maximized: Some(BeforeMaximized { side_bar: true, panel: false }),
             },
-            views: ViewsState { panel: vec![], secondary_side_bar: vec!["download".into(), "output".into()] },
+            views: ViewsState {
+                side_bar: vec!["downloads".into(), "output".into(), "mods".into()],
+                panel: vec![],
+                secondary_side_bar: vec!["download".into()],
+                containers: BTreeMap::from([("mods".to_owned(), vec!["Profiles".to_owned(), "download".to_owned()])]),
+            },
             title_bar: TitleBarState {
                 menu_bar: false,
                 hidden_layout_controls: vec!["Toggle Panel".into()],

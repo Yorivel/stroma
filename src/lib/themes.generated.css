@@ -96,6 +96,9 @@
   --pane-tab-active-fg: #424242;
   --pane-tab-active-border: #424242;
   --panel-section-border: rgba(128, 128, 128, 0.35);
+  --panel-section-drop: rgba(38, 119, 203, 0.18);
+  --side-bar-drop: rgba(38, 119, 203, 0.18);
+  --activity-drop: #ffffff;
   --pane-tabs-border: #f3f3f3;
   --panel-bg: #ffffff;
   --tab-drop-border: #333333;
@@ -253,6 +256,9 @@
   --pane-tab-active-fg: #ffffff;
   --pane-tab-active-border: #6fc3df;
   --panel-section-border: #6fc3df;
+  --panel-section-drop: rgba(0, 0, 0, 0);
+  --side-bar-drop: rgba(0, 0, 0, 0);
+  --activity-drop: rgba(0, 0, 0, 0);
   --pane-tabs-border: #6fc3df;
   --panel-bg: #000000;
   --tab-drop-border: #f38518;
@@ -410,6 +416,9 @@
   --pane-tab-active-fg: #292929;
   --pane-tab-active-border: #b5200d;
   --panel-section-border: #0f4a85;
+  --panel-section-drop: rgba(15, 74, 133, 0.5);
+  --side-bar-drop: rgba(15, 74, 133, 0.5);
+  --activity-drop: rgba(0, 0, 0, 0);
   --pane-tabs-border: #0f4a85;
   --panel-bg: #ffffff;
   --tab-drop-border: #006bbd;

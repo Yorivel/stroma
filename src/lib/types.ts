@@ -139,7 +139,8 @@ export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
   'side-bar-position': 'left' | 'right';
-  'side-bar-view': SideView;
+  /** The side bar's open container (src/lib/views.ts). */
+  'side-bar-view': string;
   'panel-alignment': PanelAlignment;
   'panel-position': 'bottom' | 'top' | 'left' | 'right';
   'panel-width': number;
@@ -149,8 +150,13 @@ export interface UiState {
     /** While maximized: what showed before (given back on Restore). */
     maximized?: { 'side-bar': boolean; panel: boolean };
   };
-  /** The views each part holds, in their tabs' order (lib/viewdrag.svelte.ts). */
-  views: { panel: string[]; 'secondary-side-bar': string[] };
+  /** The view containers each part holds in order, and the views of those that moved (src/lib/views.ts). */
+  views: {
+    'side-bar': string[];
+    panel: string[];
+    'secondary-side-bar': string[];
+    containers: Record<string, string[]>;
+  };
   'title-bar': TitleBarShown;
   'activity-bar': { visible: boolean };
   /** The panel (Output): shown, its height, filling the editor area. */
@@ -395,10 +401,6 @@ export interface AccountView {
   /** Signed in with a personal API key (the fallback until Nexus registers Stroma). */
   apiKey: boolean;
 }
-
-/** The side bar's views (the activity bar's items): Mods and Downloads have their own; the others come with their
- *  milestones and show the Mods view until then. */
-export type SideView = 'mods' | 'downloads' | 'conflicts' | 'saves';
 
 /** An archive in the game's downloads folder (`library/downloads.rs`). */
 export interface DownloadArchive {

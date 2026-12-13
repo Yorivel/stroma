@@ -236,7 +236,21 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Resting 800ms on a tab opens it (`DelayedDragHandler`).
 - An empty part takes the drop on its title and its message (`editorGroup.dropBackground`, rgba(83,89,93,0.5)). A
   part a drop leaves empty hides itself. "View: Reset View Locations" puts every view home. Where views live is kept
-  in `State.toml` (`[views]`).
+  in `State.toml` (`[views]`: each part's containers, and the views of those that changed).
+- View containers (`viewDescriptorService.ts`, `viewPaneContainer.ts`; `lib/views.ts`, `ViewPanes.svelte`): a tab
+  or activity bar item is a container. Dropped on a container's content, its views join it as panes: the half of the
+  pane under the pointer (top / bottom; left / right in the bottom panel) shows the drop overlay
+  (`panelSection.dropBackground` / `sideBar.dropBackground`, Dark+ rgba(83,89,93,0.5); min 19x22; after its first
+  place it glides, 70ms ease-out: `paneview.css` 147-160), past the last pane the room left takes them at the end.
+  One view: no pane header, its actions in the part's title. Several: 28px pane headers, actions on hover or focus,
+  a header drags its view out; in the bottom panel they sit side by side (1px `panelSection.border` left of all but
+  the first, a line over every header, a folded pane a 28px column), equal shares, a 4px sash between open panes
+  (min body 200px across, 120px stacked). The side bar's own containers (Mods, Downloads, Conflicts, Saves) take
+  views among their sections and only move along the activity bar.
+- Activity bar drops (`activityaction.css` 11-42, `compositeBarActions.ts`): a container dropped there moves to the
+  side bar, a view gets a container of its own (its icon, "Output (Ctrl+Shift+U)" on hover). The line is 2px, the
+  bar's width, `activityBar.dropBorder` (#ffffff): at the top of the item it goes before, the bottom of the last;
+  the 40% edges force the side. No item hover box and no hovers while dragging; resting 800ms opens an item.
 - Tabs that don't fit fold into "Additional Views" (`compositeBar.ts` updateCompositeSwitcher; `fitTabs()`): tabs
   while they fit, the open one always (in place of the one before it), then room for the "..." item (44 in the
   panel, 40 in the secondary side bar), down to the "..." alone. The room is the title less 16, the secondary side
