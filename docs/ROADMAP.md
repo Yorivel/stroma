@@ -13,43 +13,59 @@ check they still hold with what we know now; change them here when they don't.
   development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
   existing uses are in unrelated fields (a 2023 US application for workplace-safety software, a UK building-compliance
   company, a plant-care app). Check the EU register (TMview) once more before release.
-- **Workspace = the folder `Stroma.exe` is in, named Stroma** (the setup page makes one; 0.1.36, the user: the exe
-  belongs inside it). Beside the exe, the games' setups (`Library`) and Stroma's own files (`System`) are kept apart,
-  with names people can read; nothing is made outside it:
+- **One app per PC, libraries for the mods (decided 2026-12-13, #36; not built yet: the code still has the old
+  workspace, the folder `Stroma.exe` is in).** It replaces the 0.1.36 workspace: with several setups, drives and
+  copies, users ended up with several Stromas. Now, as Steam does with its library folders:
 
   ```
-  Stroma\
-    Stroma.exe
-    Library\
-      Crimson Desert\           named from the exe's version info (ProductName), else the store's name
-        Mods\<Mod name>\        each mod in its own folder, with Mod.toml (version, Nexus id, source archive)
-        Profiles\<Profile>\     Load order.toml (order + what is enabled)
-        Downloads\              the archives (the default; the user may pick another folder)
-        Game Output\            what the game or its ASIs write while running
-        Generated\              merges and the serve list; rebuilt any time, never edited (a README says so)
-    System\
-      Settings.toml
-      Plugins\
-      Logs\
-      Tools\                   tools fetched rather than shipped: 7-Zip, for rar archives
-      This PC\                  the only machine-specific part: where each game is installed on this PC
+  %LOCALAPPDATA%\Programs\Stroma\   the app, per user (VS Code's User Setup); updates replace it
+  %APPDATA%\Stroma\                 this PC's own: settings, keybindings, UI state, window, logs, tools, the
+                                     known libraries, where each game is installed
+  X:\Stroma\                        a library: one per drive (Steam's X:\SteamLibrary), more where the user wants
+    Library.stromalibrary            the marker: the library's id and format version (TOML inside); a double-click
+                                     adds the library to Stroma
+    Crimson Desert\
+      Game.toml                      which game (store + app id) and its settings; a folder with one is a game
+      Mods\  Profiles\  Downloads\  Game Output\  Generated\
   ```
 
-- **Portable:** a workspace copied to another PC is the same setup. Nothing stores a full path; games are recorded by
-  store and app id (Crimson Desert: Steam 3321460) and found again through the store on a new PC, which fills in
-  `System\This PC\`.
-- **UI state (#20):** what happens inside the app (side bar width and visibility, open sections and tabs, the palette's
-  place, find history) is remembered in `System\State.toml` and travels with the workspace; the window's size, place
-  and maximised state depend on the PC's screens, so they stay in `System\This PC\Window.toml`.
-- **Downloads folder:** each game's `Downloads\` by default; the user may pick another folder (downloads are
-  temporary, so a fast or spare drive suits them). A chosen folder is machine-specific, so it is stored in
-  `System\This PC\`; a workspace copied to another PC falls back to the game's own `Downloads\`.
-- **Where `Stroma.exe` may live:** Stroma warns once, plainly, with a suggestion, when it sits at a drive's root,
-  under `Program Files` or `Windows`, in a OneDrive / Dropbox folder, on the Desktop, in Downloads or Temp, on a
-  network drive, or inside a game's own folder; and when it is on another drive than a game it manages (firm only
-  for games deployed with hard links, which need one drive; Crimson Desert's loader reads from any drive).
-- **The game folder stays vanilla.** Stroma writes there only during a session (bin64 for Crimson Desert), records
-  every file it puts down, removes them after exit, and replays the record after a crash.
+  - **A library holds per-game data only** (mods, profiles, load orders, part choices, downloads), nothing about the PC
+    or the user: no full paths, no Nexus tokens (downloads from other tools may carry `.meta` files with tokens: a
+    transfer leaves them out). Copied to another PC and added there, it works at once: the game is found by its store
+    id, and nothing is deployed anywhere (see "The game folder is never written").
+  - **Finding libraries:** each is known by its id plus its volume's id (Windows' volume GUID, which survives a drive
+    letter change) and its path inside the volume; the letter is only shown. Missing: its id is looked for at the
+    likely spots (drive roots, next to Steam libraries), then "drive not found"; plus Add Library..., the double-click
+    on the marker, and an on-demand Find Libraries... a few levels deep (never Windows or Program Files).
+  - **Windows' drive:** a library on C: is made only when a game there needs one, with a notice (a reset takes it
+    along; moving the game to another drive is suggested, never forced). (Its reason was hard links; with the game
+    folder never written, see below, a C: game's mods may live on another drive: to settle in #14.)
+  - **Downloads** live in the game's folder in its library by default; a transfer asks whether to take them along. A
+    custom download folder is this PC's own, with a one-time warning that it won't travel. Missing archives can be
+    downloaded again from Nexus (Mod.toml keeps the file id).
+  - **Moving and backing up:** a Storage page (Steam's storage manager: each drive's library, its games and sizes;
+    move a game to another library, back up or export one game, several or all) and a "Move your mods to another PC
+    or drive" walkthrough on the Welcome page, as VS Code's walkthroughs. A plain hand copy also works.
+  - **One Stroma, one manager per game:** a second launch, a double-clicked library or a game already open goes to
+    the running Stroma and its tab (VS Code focuses the window that has the folder). Between Stromas (another Windows
+    user, another PC on a shared drive) a lock file in the game's folder names the holder; the other one can look,
+    not change; Take Over only when the holder is provably gone (same PC: its process ended; another PC: the user
+    decides), never on a timer.
+  - **Edge cases settled:** the same game twice on a PC (Game.toml has the store too; ask which install); a game Steam
+    moved to another drive; a library from a newer Stroma ("update Stroma first"), older ones upgraded on open; saves
+    that belong to a profile travel, the game's own save folder doesn't; long paths checked early.
+  - **No migration:** the earlier workspaces were test setups (the user's included); Installs.toml and the setup
+    page's Update It / Open It go.
+- **Install and uninstall exactly as VS Code (decided 2026-12-13, #27, #36):** a `StromaSetup.exe` built with Inno
+  Setup (VS Code's): licence, destination, Start Menu folder, tasks (desktop icon, the `.stromalibrary` file type,
+  maybe "Install with Stroma" on archives), launch; updates run it silently. First start: an empty workbench and a
+  "Get Started with Stroma" walkthrough (theme, Nexus sign-in, add games, find existing libraries). Uninstall: Stroma
+  itself always goes; "Also remove my Stroma settings and sign-in" (off by default, VS Code keeps them) and "Also
+  delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.
+- **The game folder is never written (the user's rule, 2026-12-13: "never, ever").** Not during a session, not
+  for a loader, not by links: mods reach the game through Stroma's own file system (#14), with nothing put down,
+  moved or linked in the game's folder. This replaces the earlier rule (write during a session, record it, remove it
+  after exit).
 - **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
   integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
   one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
@@ -83,8 +99,9 @@ path, so it doesn't:
 1. **Build** (on launch, skipped when nothing changed): the winning file for every path; merges (`.xml` / `.css`
    `.merge`, xml-patch), JSON byte patches (format 2) and table edits (format 3) combined into `Generated\`; a
    **serve list** (game path to the real file).
-2. **Deploy:** the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the user's ASI mods into
-   `bin64`, recorded.
+2. **Deploy:** (superseded 2026-12-13: nothing goes into `bin64`; how our loader and the ASI mods get into the game
+   without it is #14's question) the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the
+   user's ASI mods into `bin64`, recorded.
 3. **Launch** from the tab strip's ▷. The loader serves files straight from the mod folders.
 4. **After exit:** remove what was deployed, move what the game or ASIs wrote into `Game Output\`, read the loader's
    log for a STOP (the game was patched and a lookup changed) and say so.
