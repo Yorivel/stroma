@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-13
+
 ### Added
 
 - Corner handles where the sashes meet, as in VS Code: drag the spot where the panel's edge meets a side bar's to
