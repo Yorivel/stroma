@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-13
+
 ### Fixed
 
 - The logo in the title bar and on tabs is the app icon's own 16 px image, as smooth as the taskbar's.
