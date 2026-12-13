@@ -64,8 +64,9 @@ check they still hold with what we know now; change them here when they don't.
   delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.
 - **The game folder is never written (the user's rule, 2026-12-13: "never, ever").** Not during a session, not
   for a loader, not by links: mods reach the game through Stroma's own file system (#14), with nothing put down,
-  moved or linked in the game's folder. This replaces the earlier rule (write during a session, record it, remove it
-  after exit).
+  moved or linked in the game's folder. **Except known setups with a proven method of their own (the user, the same
+  day):** Crimson Desert keeps its plan below (our loader and the ASI mods in `bin64` for a session, recorded and
+  removed after exit, replayed after a crash), as DMM also handles mods there.
 - **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
   integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
   one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
@@ -99,9 +100,8 @@ path, so it doesn't:
 1. **Build** (on launch, skipped when nothing changed): the winning file for every path; merges (`.xml` / `.css`
    `.merge`, xml-patch), JSON byte patches (format 2) and table edits (format 3) combined into `Generated\`; a
    **serve list** (game path to the real file).
-2. **Deploy:** (superseded 2026-12-13: nothing goes into `bin64`; how our loader and the ASI mods get into the game
-   without it is #14's question) the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the
-   user's ASI mods into `bin64`, recorded.
+2. **Deploy:** the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the user's ASI mods into
+   `bin64`, recorded (Crimson Desert is an allowed exception to "the game folder is never written").
 3. **Launch** from the tab strip's ▷. The loader serves files straight from the mod folders.
 4. **After exit:** remove what was deployed, move what the game or ASIs wrote into `Game Output\`, read the loader's
    log for a STOP (the game was patched and a lookup changed) and say so.
