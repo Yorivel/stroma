@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-13
+
 ### Fixed
 
 - The taskbar icon fills its square as VS Code's does: every size of the app icon is drawn edge to edge (Windows shrinks the largest to the taskbar's size, and its margin made the logo small and rough).
