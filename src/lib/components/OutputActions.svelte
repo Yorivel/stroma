@@ -3,9 +3,10 @@
    * The Output view's actions in the panel's strip (contrib/output/browser/output.contribution.ts, outputView.ts, the
    * view filter: browser/parts/views/viewFilter.ts, views.css; measured live, 1.150): the filter box (200 px, 150 to
    * 400 when focused, 24 px, 12 px text, "More Filters..." inside it: the levels shown), the channel picker
-   * (Stroma's own log is its only channel), Clear Output, Turn Auto Scrolling Off / On and the "..." menu. VS Code's
+   * (Stroma's own log is its only channel), Clear Output, Turn Auto Scrolling Off / On, Set Log Level... (the gear:
+   * the levels, the current one ticked, and Set As Default, the `log-level` setting) and the "..." menu. VS Code's
    * "..." holds Open Output in Editor and the like; Stroma's opens the log file and its folder, which is what those
-   * are for here. Left out: Set Log Level (the core logs at one level) and the filter's categories (one source).
+   * are for here. Left out: the filter's categories (one source).
    */
   import Menu from './Menu.svelte';
   import OutputFilter from './OutputFilter.svelte';
@@ -14,29 +15,61 @@
   import { toolbar } from '$lib/keys';
   import type { OutputState } from '$lib/output.svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import type { MenuEntry } from '$lib/types';
+  import type { MenuEntry, SettingValues } from '$lib/types';
+
+  type Level = SettingValues['log-level'];
 
   let {
     output,
     filterBox = $bindable(),
     filterInHeader = true,
+    defaultLevel,
+    onsetdefault,
   }: {
     output: OutputState;
     filterBox?: HTMLInputElement;
     /** The filter is in the title (else the view shows it: OutputFilter.svelte). */
     filterInHeader?: boolean;
+    /** The level Stroma starts with (the `log-level` setting). */
+    defaultLevel: Level;
+    /** Set As Default: makes the level logged now the one Stroma starts with. */
+    onsetdefault: (level: Level) => void;
   } = $props();
 
-  /** The "..." menu, from the button's right edge (measured). */
-  let menu = $state<{ entries: MenuEntry[]; x: number; y: number; keyboard: boolean } | null>(null);
-  function openMenu(e: MouseEvent, entries: MenuEntry[]) {
+  /** The gear's or the "..." menu, from the button's right edge (measured). */
+  let menu = $state<{ of: 'gear' | 'more'; entries: MenuEntry[]; x: number; y: number; keyboard: boolean } | null>(
+    null,
+  );
+  function openMenu(e: MouseEvent, of: 'gear' | 'more', entries: MenuEntry[]) {
     if (menu) {
       menu = null;
       return;
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = { entries, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
+    menu = { of, entries, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
   }
+
+  /** VS Code's levels and their names in the gear's menu (logLevelActions, setLogLevel). */
+  const LEVELS: [Level, string][] = [
+    ['trace', 'Trace'],
+    ['debug', 'Debug'],
+    ['info', 'Info'],
+    ['warning', 'Warning'],
+    ['error', 'Error'],
+    ['off', 'Off'],
+  ];
+  /** The level logged now (only this menu changes it while Stroma runs), read once from the core. */
+  let level = $state<Level>('info');
+  invoke<Level>('log_level').then((now) => (level = now));
+  const levelEntries = (): MenuEntry[] => [
+    ...LEVELS.map(([value, label]) => ({
+      label,
+      checked: value === level,
+      run: () => invoke('set_log_level', { level: value }).then(() => (level = value)),
+    })),
+    'separator',
+    { label: 'Set As Default', disabled: level === defaultLevel, run: () => onsetdefault(level) },
+  ];
 
   const moreEntries = (): MenuEntry[] => [
     { label: 'Open Log File', run: () => invoke('open_log_file') },
@@ -75,11 +108,21 @@
   </button>
   <button
     class="icon-button"
-    class:active={!!menu}
+    aria-label="Set Log Level..."
+    aria-haspopup="menu"
+    use:hover={{ text: 'Set Log Level...' }}
+    class:active={menu?.of === 'gear'}
+    onclick={(e) => openMenu(e, 'gear', levelEntries())}
+  >
+    <span class="codicon codicon-gear"></span>
+  </button>
+  <button
+    class="icon-button"
+    class:active={menu?.of === 'more'}
     aria-label="Views and More Actions..."
     aria-haspopup="menu"
     use:hover={{ text: 'Views and More Actions...' }}
-    onclick={(e) => openMenu(e, moreEntries())}
+    onclick={(e) => openMenu(e, 'more', moreEntries())}
   >
     <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
   </button>
@@ -104,6 +147,5 @@
     flex-basis: 170px;
     contain: inline-size;
     overflow: hidden;
-    margin-top: 2px;
   }
 </style>

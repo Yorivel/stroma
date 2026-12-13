@@ -5,9 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Output view's "Set Log Level..." (the gear, as VS Code's): Trace to Off for this session, and Set As Default for the level Stroma starts with (the new Developer: Log Level setting).
+
 ### Changed
 
 - Stroma.exe lives in its Stroma folder, beside Library and System. An install from before moves itself in when it starts (the old Stroma.exe beside the folder goes; a shortcut to it needs pointing at the new place).
+
+### Fixed
+
+- The panel's title lines up as VS Code's: the tab label, the filter, the channel picker and the buttons were each half a pixel off its centre line.
 
 ## [0.1.35] - 2026-12-13
 

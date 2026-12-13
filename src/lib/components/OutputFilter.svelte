@@ -87,7 +87,6 @@
     display: flex;
     width: 200px; /* (a width, not a basis: the strip is as wide as its actions' widths) */
     min-width: 150px;
-    margin-top: 2px; /* (VS Code's filter and channel picker sit 1 px under the buttons' centre line: measured) */
   }
   .viewpane-filter-container:not(.in-body):focus-within {
     width: 400px;

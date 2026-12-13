@@ -244,6 +244,7 @@
     'update-mode': 'default',
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
+    'log-level': 'info',
   };
   let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
   /** The settings Settings.toml sets (the Settings page's modified ones). */
@@ -1986,7 +1987,13 @@
   </div>
   <!-- The views, whichever part holds them: their title actions and their content. -->
   {#snippet viewActions(id: string)}
-    {#if id === 'output'}<OutputActions {output} bind:filterBox={outputFilter} filterInHeader={!outputNarrow} />
+    {#if id === 'output'}<OutputActions
+        {output}
+        bind:filterBox={outputFilter}
+        filterInHeader={!outputNarrow}
+        defaultLevel={settings['log-level']}
+        onsetdefault={(level) => changeSetting('log-level', level)}
+      />
     {:else if id === 'download' && openDownload}
       <button
         class="icon-button"

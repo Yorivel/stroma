@@ -47,6 +47,7 @@ impl AppState {
     /// The state for this run's workspace (its settings read now).
     pub fn new(workspace: Result<Workspace>) -> Self {
         let (settings, settings_problems) = workspace.as_ref().map_or_default(|ws| Settings::load(&ws.settings_file()));
+        crate::logging::set_level(settings.log_level.filter());
         for problem in &settings_problems {
             log::warn!("{problem}");
         }
@@ -237,6 +238,19 @@ async fn open_in_windows(window: tauri::WebviewWindow, path: std::path::PathBuf)
 #[tauri::command]
 pub fn log_lines() -> Vec<crate::logging::LogLine> {
     crate::logging::lines()
+}
+
+/// The Output view's gear ("Set Log Level..."): the level logged now (its menu ticks it).
+#[tauri::command]
+pub fn log_level() -> settings::LogLevel {
+    let now = crate::logging::level();
+    settings::LogLevel::ALL.into_iter().find(|l| l.filter() == now).unwrap_or_default()
+}
+
+/// One of the gear's levels: logged from now on, until Stroma closes.
+#[tauri::command]
+pub fn set_log_level(level: settings::LogLevel) {
+    crate::logging::set_level(level.filter());
 }
 
 /// The Output view's "Open Log File": `stroma.log` in the app Windows opens `.log` files with.

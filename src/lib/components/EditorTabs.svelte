@@ -405,6 +405,11 @@
     position: relative;
     z-index: 2; /* (above the fill) */
   }
+  /* (a view tab is 31 px over the seam's row; its label centres on the whole 32 px title, as VS Code's: measured
+     live 1.150) */
+  .tab.pane > .label {
+    margin-top: 1px;
+  }
   .icon {
     font-size: 16px;
     padding-right: 6px;
@@ -530,6 +535,7 @@
   .title.pane .editor-actions {
     flex: 1 1 0; /* (what the tabs leave, but never under its buttons' width) */
     justify-content: flex-end;
+    margin-bottom: 0; /* (centred on the whole 32 px title, as VS Code's: measured live 1.150) */
   }
   .title.pane .editor-actions :global(.shrinks) {
     flex-shrink: 1;

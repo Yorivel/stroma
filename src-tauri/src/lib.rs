@@ -111,6 +111,8 @@ pub fn run() {
             commands::open_keybindings_file,
             commands::log_lines,
             commands::open_log_file,
+            commands::log_level,
+            commands::set_log_level,
             commands::open_logs_folder,
             commands::confirm,
             commands::settings_problems,

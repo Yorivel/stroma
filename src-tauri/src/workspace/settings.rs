@@ -29,6 +29,8 @@ pub struct Settings {
     pub update_mode: UpdateMode,
     /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
     pub notifications_position: NotificationsPosition,
+    /// The level Stroma logs at from its start (VS Code's default log level: the Output view's gear, "Set As Default").
+    pub log_level: LogLevel,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
     /// their defaults and have no line in the file. Not a setting itself.
     #[serde(skip)]
@@ -87,6 +89,52 @@ pub enum NotificationsPosition {
     BottomLeft,
     /// The top right corner, the bell in the title bar.
     TopRight,
+}
+
+/// How much Stroma logs (VS Code's log levels, with its words and default: `Info`, `Debug` in debug builds as
+/// `logging::START`). Lines of a level below it aren't logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LogLevel {
+    /// Everything.
+    Trace,
+    /// Debug lines and up.
+    Debug,
+    /// Info lines and up.
+    Info,
+    /// Warnings and errors.
+    Warning,
+    /// Errors only.
+    Error,
+    /// Nothing.
+    Off,
+}
+
+impl Default for LogLevel {
+    fn default() -> Self {
+        if cfg!(debug_assertions) {
+            Self::Debug
+        } else {
+            Self::Info
+        }
+    }
+}
+
+impl LogLevel {
+    /// Every level, in the gear menu's order.
+    pub const ALL: [Self; 6] = [Self::Trace, Self::Debug, Self::Info, Self::Warning, Self::Error, Self::Off];
+
+    /// The `log` crate's filter for it.
+    pub fn filter(self) -> log::LevelFilter {
+        match self {
+            Self::Trace => log::LevelFilter::Trace,
+            Self::Debug => log::LevelFilter::Debug,
+            Self::Info => log::LevelFilter::Info,
+            Self::Warning => log::LevelFilter::Warn,
+            Self::Error => log::LevelFilter::Error,
+            Self::Off => log::LevelFilter::Off,
+        }
+    }
 }
 
 /// One setting, as the Settings page shows it and Settings.toml's note describes it. Every field of [`Settings`] has
@@ -225,6 +273,25 @@ pub const LIST: &[SettingInfo] = &[
             ],
         },
         set_by: "",
+    },
+    SettingInfo {
+        key: "log-level",
+        category: "Developer",
+        title: "Log Level",
+        description:
+            "The log level Stroma starts with. The Output view's \"Set Log Level...\" changes it until Stroma \
+                      closes.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice { value: "trace", label: "Trace", description: "" },
+                Choice { value: "debug", label: "Debug", description: "" },
+                Choice { value: "info", label: "Info", description: "" },
+                Choice { value: "warning", label: "Warning", description: "" },
+                Choice { value: "error", label: "Error", description: "" },
+                Choice { value: "off", label: "Off", description: "" },
+            ],
+        },
+        set_by: "The Output view's \"Set Log Level...\" > \"Set As Default\" sets it.",
     },
     SettingInfo {
         key: "dismissed-notices",

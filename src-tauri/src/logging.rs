@@ -10,12 +10,16 @@
 //! - this run's lines, kept for the Output view ([`lines`], the last [`KEEP_LINES`]) and handed to it as they come
 //!   ([`on_line`]).
 //!
+//! The level is the `log-level` setting at start ([`START`] until it is read) and the Output view's gear changes it
+//! while Stroma runs ([`set_level`]), for the core and the interface alike.
+//!
 //! Rules (also in `CONTRIBUTING.md`): log what happened and with what, not that a function ran; never log the user's
 //! name, account details or sign-in tokens; log paths relative to the folder they belong to where possible.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,8 +43,23 @@ const MAX_FILE_BYTES: u128 = 5 * 1024 * 1024;
 /// Rotated log files kept next to the current one.
 const KEEP_FILES: usize = 5;
 
-/// Debug builds log everything from our own code; release builds keep to `Info` and up.
-const LEVEL: LevelFilter = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
+/// The level until the `log-level` setting is read (also its default): VS Code's `Info`, `Debug` in debug builds.
+pub const START: LevelFilter = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
+
+/// The level logged now (a `LevelFilter` as its number). The interface's lines reach the logger without the `log`
+/// macros' check against [`log::max_level`], so the plugin filters by this too.
+static LEVEL: AtomicUsize = AtomicUsize::new(START as usize);
+
+/// The level logged now.
+pub fn level() -> LevelFilter {
+    LevelFilter::iter().nth(LEVEL.load(Ordering::Relaxed)).unwrap_or(START)
+}
+
+/// Logs at `level` from now on.
+pub fn set_level(level: LevelFilter) {
+    LEVEL.store(level as usize, Ordering::Relaxed);
+    log::set_max_level(level);
+}
 
 /// The log plugin with Stroma's targets, levels and rotation.
 pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin<R> {
@@ -51,7 +70,8 @@ pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin
     };
     tauri_plugin_log::Builder::new()
         .targets([Target::new(TargetKind::Stdout), Target::new(file), Target::new(TargetKind::Dispatch(session()))])
-        .level(LEVEL)
+        .level(LevelFilter::Trace)
+        .filter(|line| line.level() <= level())
         // Other crates (WebView, HTTP, ...) are noisy at Debug; keep them to warnings.
         .level_for("tao", LevelFilter::Warn)
         .level_for("wry", LevelFilter::Warn)

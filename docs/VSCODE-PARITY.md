@@ -635,8 +635,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   filter, 20px, flush right, `inputOption.active*` when a level is hidden) opens Trace / Debug / Info / Warning / Error
   from its left edge. The channel select (the `Select` component's `compact` size: 170x23, `2px 23px 2px 8px`,
   13.33px), Clear Output (clear-all), Turn Auto Scrolling Off / On (lock / unlock), "Views and More Actions..." (the
-  ellipsis glyph, VS Code's toolbar-more) opening from its right edge. The filter and select sit 1px lower than the
-  buttons (measured). Left out: Set Log Level (one level per build), the filter's categories (one source), Open
+  ellipsis glyph, VS Code's toolbar-more) opening from its right edge. Set Log Level... (codicon gear, between the
+  lock and "..."): Trace / Debug / Info / Warning / Error / Off, the current one checked, then Set As Default (disabled
+  while the current is the default), opening from its right edge, 194.6px as VS Code's; the level holds until Stroma
+  closes, Set As Default writes the `log-level` setting (VS Code keeps its default in argv.json). Everything in the
+  strip centres on its 32px: the tab label 5px down, the filter 5, the select 5.5, the buttons 6, as VS Code's
+  (measured live 1.150; each was half a pixel off before 0.1.36). Left out: the filter's categories (one source), Open
   Output in Editor / New Window, Save Output As, Export / Import Logs, Add Compound Log: the "..." menu opens the log
   file and its folder instead.
 - Narrow (`FilterViewPane`): under 600 wide and over 100 tall the filter moves into the body (margin 10px 20px, 44px

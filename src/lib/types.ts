@@ -343,6 +343,7 @@ export interface SettingValues {
   'update-mode': 'none' | 'manual' | 'start' | 'default';
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
+  'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';
 }
 
 /** One setting as the Settings page shows it (the core's `SettingInfo`, from its one list of settings). */
