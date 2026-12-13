@@ -17,7 +17,6 @@
   import { log } from '$lib/log';
   import { unlisten } from '$lib/tauri';
   import type { LayoutToggle, MenuBarMenu, MenuEntry, TitleBarShown, UpdateState } from '$lib/types';
-  import Logo from './Logo.svelte';
   import MenuBar from './MenuBar.svelte';
 
   let {
@@ -127,7 +126,7 @@
 <header class="titlebar" oncontextmenu={windowMenu} use:contextmenu={menu}>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
-    <div class="app-icon" data-tauri-drag-region><Logo /></div>
+    <div class="app-icon stroma-logo" data-tauri-drag-region></div>
     {#if !bare}<MenuBar {menus} hidden={!shown['menu-bar']} />{/if}
   </div>
 
@@ -270,11 +269,6 @@
   .app-icon {
     width: 35px;
     height: 100%;
-    display: grid;
-    place-items: center;
-  }
-  .app-icon :global(img) {
-    pointer-events: none; /* (a press on the logo drags the window like the rest of the bar) */
   }
   .hidden {
     display: none !important;

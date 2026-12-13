@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The logo is drawn as VS Code draws its own: in the title bar and on tabs the drawing itself at 16 px, and the app icon in VS Code's sizes (16, 20, 24, 32, 40, 48, 64 and 256 px).
+
 ## [0.1.32] - 2026-12-13
 
 ### Fixed
