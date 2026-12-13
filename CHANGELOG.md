@@ -22,6 +22,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Uninstalling Stroma keeps your settings, sign-in and libraries, as VS Code keeps its data, and asks whether to
   remove them too (#36): the settings and Nexus Mods sign-in, or those and libraries, each library on its own, with
   its downloads kept if you like. The games are never touched.
+- The first part of Stroma's own virtual file system (#14): the index of which mod's file wins each path, and how
+  each folder lists with the mods in it, as Windows names and sorts files. Not used yet: it is what the game will see
+  once the VFS is running.
 
 ### Changed
 

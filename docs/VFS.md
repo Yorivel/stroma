@@ -1,7 +1,7 @@
 # Stroma's virtual file system (design)
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Design only: nothing here is
-built yet.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
+How Stroma will put mods over a game without writing anything into the game's folder. **Milestone 1 is built
+(2026-12-14, `src-tauri/vfs/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
 Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
@@ -237,7 +237,12 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 
 ## Milestones (from #14, adjusted)
 
-1. The index compiler in the core, with tests (pure logic, no game).
+1. The index compiler in the core, with tests (pure logic, no game). **Done 2026-12-14** (`src-tauri/vfs/`, crate
+   `stroma-vfs`): mods as layers (a folder and the game folder it goes to, `bin64` for Crimson Desert's ASIs); only
+   what mods provide and the folders they add to are in it (the rest falls through to the real folder); names
+   compared and sorted as NTFS does (one-unit upcase, so `ß` stays); a stored form the DLL searches in place. Still
+   open here: 8.3 short names, saving and reusing it until the mods change (and redoing only changed mods), a mod
+   file where the game has a folder (or the other way round).
 2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
    run in CI without a game.
 3. Directory listings from the index, batched.

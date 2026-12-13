@@ -1,0 +1,77 @@
+//! Paths as NTFS compares them: case-insensitive through its upcase table, one UTF-16 unit to one, and sorted by
+//! the upcased units (the order a folder listing comes in).
+
+use std::cmp::Ordering;
+
+/// One UTF-16 unit upcased as NTFS's `$UpCase` table does: one unit to one unit, so `ß` stays `ß` where Unicode's
+/// full uppercase makes it `SS`. Uses each character's uppercase when that is a single unit (the table is built from
+/// the same Unicode data); surrogates and the rest stay as they are.
+pub fn upcase_unit(unit: u16) -> u16 {
+    let Some(c) = char::from_u32(u32::from(unit)) else { return unit };
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => u16::try_from(u32::from(one)).unwrap_or(unit),
+        _ => unit,
+    }
+}
+
+/// A path written the one way the index keeps it: `\` between parts, none doubled, none at either end (`""`: the
+/// game folder itself). `/` counts as `\`, as Windows takes it.
+pub fn normalize(path: &str) -> String {
+    path.split(['\\', '/']).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\\")
+}
+
+/// A path's key: normalized, in UTF-16, upcased. Two paths name the same file exactly when their keys are equal,
+/// and keys sort as NTFS lists.
+pub fn key(path: &str) -> Vec<u16> {
+    normalize(path).encode_utf16().map(upcase_unit).collect()
+}
+
+/// How NTFS orders two names (or paths): by their upcased UTF-16 units.
+pub fn compare(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().map(upcase_unit).cmp(b.encode_utf16().map(upcase_unit))
+}
+
+/// `path` with `name` under it (`""` is the game folder).
+pub fn join(path: &str, name: &str) -> String {
+    if path.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{path}\\{name}")
+    }
+}
+
+/// The folder `path` is in and its last part (`"a\b"` -> `("a", "b")`, `"a"` -> `("", "a")`).
+pub fn split(path: &str) -> (&str, &str) {
+    path.rsplit_once('\\').unwrap_or(("", path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn case_goes_as_ntfs_takes_it() {
+        assert_eq!(key("Textures/sky.dds"), key("TEXTURES\\SKY.DDS"));
+        assert_eq!(key("éa"), key("ÉA"));
+        assert_ne!(key("ß"), key("SS"), "(one unit to one unit)");
+        assert_eq!(upcase_unit(0xD83D), 0xD83D, "(a surrogate stays)");
+    }
+
+    #[test]
+    fn paths_are_written_one_way() {
+        assert_eq!(normalize("\\a//b\\c\\"), "a\\b\\c");
+        assert_eq!(normalize(""), "");
+        assert_eq!(join("", "a"), "a");
+        assert_eq!(join("a", "b"), "a\\b");
+        assert_eq!(split("a\\b\\c"), ("a\\b", "c"));
+        assert_eq!(split("a"), ("", "a"));
+    }
+
+    #[test]
+    fn names_sort_as_ntfs_lists_them() {
+        let mut names = vec!["b.txt", "A.txt", "_x", "a.dds", "Ä"];
+        names.sort_by(|a, b| compare(a, b));
+        assert_eq!(names, ["a.dds", "A.txt", "b.txt", "_x", "Ä"]);
+    }
+}

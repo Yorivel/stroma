@@ -1,3 +1,7 @@
+# The app and the virtual file system's crate (vfs/: shared later with its hook DLL and other managers' launchers).
+[workspace]
+members = [".", "vfs"]
+
 [package]
 name = "stroma"
 version = "0.1.41"

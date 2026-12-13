@@ -14,10 +14,10 @@
     "format": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "test": "npm run test:ui && npm run test:core",
     "test:ui": "vitest run",
-    "test:core": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:core": "cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "lint": "npm run lint:ui && npm run lint:core",
     "lint:ui": "prettier --check . && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint:core": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"
+    "lint:core": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check && cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings"
   },
   "license": "UNLICENSED",
   "dependencies": {

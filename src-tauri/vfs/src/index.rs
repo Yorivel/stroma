@@ -1,0 +1,232 @@
+//! The index compiled from a profile's mods: which file wins each path a mod provides, which mods lost it, and the
+//! merged listing of every folder a mod adds to.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::name;
+
+/// A mod as the index sees it: a folder whose contents appear in the game's folder at `target`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layer {
+    /// Its name (for the conflicts it is in).
+    pub name: String,
+    /// Its folder.
+    pub dir: PathBuf,
+    /// The folder in the game its contents go to (`""`: the game folder; `bin64` for Crimson Desert's ASIs).
+    pub target: String,
+}
+
+/// A path a mod provides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provided {
+    /// The path in the game's folder, as the first mod to provide it spells it.
+    pub path: String,
+    /// The real file the game gets: the winning mod's.
+    pub source: PathBuf,
+    /// The winning layer (its position in the list given to [`Index::compile`]).
+    pub winner: usize,
+    /// The layers it beat, lowest priority first.
+    pub losers: Vec<usize>,
+    /// Whether it replaces one of the game's own files.
+    pub over_game: bool,
+}
+
+/// An entry of a folder's merged listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Child {
+    /// Its name, spelt as on disk (the game's spelling when the game has it too).
+    pub name: String,
+    /// Whether it is a folder.
+    pub dir: bool,
+}
+
+/// The compiled index. Keys are [`name::key`]s, so the maps are in NTFS's order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Index {
+    pub(crate) files: BTreeMap<Vec<u16>, Provided>,
+    /// Every folder a mod adds to, with its path and merged listing (sorted as NTFS lists).
+    pub(crate) dirs: BTreeMap<Vec<u16>, (String, Vec<Child>)>,
+}
+
+impl Index {
+    /// Compiles the index for the game in `game` with `layers`, lowest priority first (a later layer wins a path).
+    ///
+    /// # Errors
+    ///
+    /// When a layer's folder, or a folder of the game a mod adds to, can't be read.
+    pub fn compile(game: &Path, layers: &[Layer]) -> io::Result<Self> {
+        let mut index = Self::default();
+        for (at, layer) in layers.iter().enumerate() {
+            let target = name::normalize(&layer.target);
+            index.add_dir(&target, true);
+            for (relative, dir) in walk(&layer.dir)? {
+                let path = name::join(&target, &relative);
+                index.add_dir(&path, dir);
+                if !dir {
+                    index.provide(game, &path, &layer.dir.join(&relative), at);
+                }
+            }
+        }
+        index.merge_game_listings(game)?;
+        Ok(index)
+    }
+
+    /// What wins `path`, if a mod provides it.
+    pub fn file(&self, path: &str) -> Option<&Provided> {
+        self.files.get(&name::key(path))
+    }
+
+    /// The merged listing of folder `path`, if a mod adds to it (else the real folder's listing stands).
+    pub fn list(&self, path: &str) -> Option<&[Child]> {
+        self.dirs.get(&name::key(path)).map(|(_, children)| children.as_slice())
+    }
+
+    /// Every path a mod provides, in NTFS's order.
+    pub fn files(&self) -> impl Iterator<Item = &Provided> {
+        self.files.values()
+    }
+
+    /// The paths more than one layer provides: the conflicts.
+    pub fn conflicts(&self) -> impl Iterator<Item = &Provided> {
+        self.files.values().filter(|p| !p.losers.is_empty())
+    }
+
+    /// Records that `path` (a folder when `dir`) exists in the virtual tree: in its folder's listing, and every folder
+    /// above it as a folder a mod adds to.
+    fn add_dir(&mut self, path: &str, dir: bool) {
+        if dir {
+            self.dirs.entry(name::key(path)).or_insert_with(|| (path.to_owned(), Vec::new()));
+        }
+        if path.is_empty() {
+            return;
+        }
+        let (parent, last) = name::split(path);
+        self.add_dir(parent, true);
+        let (_, children) = self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)");
+        if !children.iter().any(|c| name::compare(&c.name, last).is_eq()) {
+            children.push(Child { name: last.to_owned(), dir });
+        }
+    }
+
+    /// Layer `at` provides `path` from `source`: it wins it, the previous winner (if any) lost it.
+    fn provide(&mut self, game: &Path, path: &str, source: &Path, at: usize) {
+        self.files
+            .entry(name::key(path))
+            .and_modify(|p| {
+                p.losers.push(p.winner);
+                p.winner = at;
+                source.clone_into(&mut p.source);
+            })
+            .or_insert_with(|| Provided {
+                path: path.to_owned(),
+                source: source.to_path_buf(),
+                winner: at,
+                losers: Vec::new(),
+                over_game: game.join(path).is_file(),
+            });
+    }
+
+    /// Adds the game's own entries to every folder a mod adds to (the game's spelling wins), then sorts each listing
+    /// as NTFS lists it.
+    fn merge_game_listings(&mut self, game: &Path) -> io::Result<()> {
+        for (path, children) in self.dirs.values_mut() {
+            let real = game.join(path.as_str());
+            if real.is_dir() {
+                for entry in std::fs::read_dir(&real)? {
+                    let entry = entry?;
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let dir = entry.file_type()?.is_dir();
+                    match children.iter_mut().find(|c| name::compare(&c.name, &name).is_eq()) {
+                        Some(child) => child.name = name,
+                        None => children.push(Child { name, dir }),
+                    }
+                }
+            }
+            children.sort_by(|a, b| name::compare(&a.name, &b.name));
+        }
+        Ok(())
+    }
+}
+
+/// Everything under `dir`, as paths relative to it (`\` between parts) and whether each is a folder; folders before
+/// what is in them.
+fn walk(dir: &Path) -> io::Result<Vec<(String, bool)>> {
+    let mut found = Vec::new();
+    let mut pending = vec![String::new()];
+    while let Some(relative) = pending.pop() {
+        for entry in std::fs::read_dir(dir.join(&relative))? {
+            let entry = entry?;
+            let path = name::join(&relative, &entry.file_name().to_string_lossy());
+            let is_dir = entry.file_type()?.is_dir();
+            if is_dir {
+                pending.push(path.clone());
+            }
+            found.push((path, is_dir));
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Makes files (empty) under `root`.
+    pub(crate) fn files(root: &Path, paths: &[&str]) {
+        for path in paths {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("(a file in a folder)")).expect("(a temp folder)");
+            std::fs::write(path, b"").expect("(a temp folder)");
+        }
+    }
+
+    pub(crate) fn layer(root: &Path, name: &str, target: &str) -> Layer {
+        Layer { name: name.into(), dir: root.join(name), target: target.into() }
+    }
+
+    pub(crate) fn example() -> (tempfile::TempDir, Index) {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["textures\\sky.dds", "textures\\grass.dds", "readme.txt", "bin64\\game.exe"]);
+        files(&root.join("A"), &["Textures\\sky.dds", "textures\\New.dds"]);
+        files(&root.join("B"), &["TEXTURES\\SKY.DDS"]);
+        files(&root.join("C"), &["loader.asi", "loader.ini"]);
+        let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "bin64")];
+        let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
+        (tmp, index)
+    }
+
+    #[test]
+    fn the_highest_priority_mod_wins_a_path() {
+        let (tmp, index) = example();
+        let sky = index.file("textures/SKY.dds").expect("(a mod provides it)");
+        assert_eq!((sky.winner, sky.losers.as_slice(), sky.over_game), (1, &[0][..], true));
+        assert_eq!(sky.source, tmp.path().join("B").join("TEXTURES\\SKY.DDS"));
+        assert_eq!(sky.path, "Textures\\sky.dds", "(spelt as the first mod spelt it)");
+        let new = index.file("textures\\new.dds").expect("(a mod provides it)");
+        assert!(!new.over_game && new.losers.is_empty());
+        assert!(index.file("textures\\grass.dds").is_none(), "(vanilla only: the real folder answers)");
+        assert_eq!(index.conflicts().count(), 1);
+        assert_eq!(index.file("bin64\\loader.asi").map(|p| p.winner), Some(2), "(a layer with a target)");
+    }
+
+    #[test]
+    fn a_folder_a_mod_adds_to_lists_both_in_ntfs_order() {
+        let (_tmp, index) = example();
+        let names = |dir: &str| -> Vec<(String, bool)> {
+            index.list(dir).expect("(a mod adds to it)").iter().map(|c| (c.name.clone(), c.dir)).collect()
+        };
+        assert_eq!(
+            names("TEXTURES"),
+            [("grass.dds".into(), false), ("New.dds".into(), false), ("sky.dds".into(), false)],
+            "(the game's spelling of sky.dds)"
+        );
+        assert_eq!(names(""), [("bin64".into(), true), ("readme.txt".into(), false), ("textures".into(), true)]);
+        assert_eq!(
+            names("bin64"),
+            [("game.exe".into(), false), ("loader.asi".into(), false), ("loader.ini".into(), false)]
+        );
+    }
+}

@@ -62,6 +62,14 @@ first, which refuses slashes, `..`, device names and everything else Windows ref
 have edited never loses their work silently: settings and records fall back to their defaults with a warning and
 keep the file as it is until it is written again; a load order that can't be read is an error.
 
+## Virtual file system (`src-tauri/vfs/`, crate `stroma-vfs`)
+
+Its own crate in the Cargo workspace, so the launcher and hook DLL to come (and other managers' launchers) share it
+(docs/VFS.md). Milestone 1, built 2026-12-14: `name.rs` (paths as NTFS compares and sorts them), `index.rs` (the
+index compiled from a profile's mods as layers: each path's winner and losers, the merged listing of every folder a
+mod adds to) and `stored.rs` (the index as one flat buffer of sorted tables and UTF-16 strings, searched in place by
+the hook; versioned, every bound checked on reading). Not used by the app yet.
+
 ## Interface (`src/`)
 
 | Path                          | Job                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
