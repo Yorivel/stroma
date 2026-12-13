@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.39] - 2026-12-13
+
 ### Fixed
 
 - A menu's border no longer flickers as it opens: it stayed faint while the menu grew in and sharpened at the end. The menu now grows in as VS Code's does, its frosted background and its content each on their own.
