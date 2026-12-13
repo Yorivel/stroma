@@ -76,6 +76,16 @@ impl Library {
         Ok(Self { id: marker.id, dir: dir.to_owned() })
     }
 
+    /// Makes this library one of its own: a new id in its marker (a copy of another library, kept as a separate
+    /// one; its games become new games to this PC).
+    pub fn make_separate(&mut self) -> Result<()> {
+        let id = new_id()?;
+        Marker { id: id.clone(), format: FORMAT }.write(&self.dir.join(MARKER))?;
+        log::info!("libraries: {} made separate ({} -> {id})", self.dir.display(), self.id);
+        self.id = id;
+        Ok(())
+    }
+
     /// The games in it: its folders with a `Game.toml`, sorted as Windows sorts them.
     pub fn games(&self) -> Result<Vec<FolderName>> {
         Ok(files::subfolders(&self.dir)?
@@ -267,6 +277,13 @@ fn likely_spots(drives: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The known library that the library at `dir` is a copy of (the same id, found somewhere else), if any: adding it
+/// is refused until it is made separate ([`Library::make_separate`]) or the other one is gone.
+pub fn copy_of(data: &UserData, dir: &Path) -> Option<Library> {
+    let library = Library::open(dir).ok()?;
+    available(data).into_iter().find(|known| known.id == library.id && !same_dir(&known.dir, dir))
+}
+
 /// Whether two folders are the same (Windows: letter case doesn't matter).
 fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
@@ -330,6 +347,24 @@ mod tests {
         assert_eq!(Library::create(&dir).unwrap(), made, "(made once)");
         let text = std::fs::read_to_string(dir.join(MARKER)).unwrap();
         assert!(text.starts_with("# This folder is a Stroma library"), "{text}");
+    }
+
+    #[test]
+    fn a_copied_library_is_told_and_can_be_made_separate() {
+        let (tmp, data) = data();
+        let first = add(&data, &tmp.path().join("D").join(FOLDER)).unwrap();
+        let copy_dir = tmp.path().join("E").join(FOLDER);
+        std::fs::create_dir_all(&copy_dir).unwrap();
+        std::fs::copy(first.dir.join(MARKER), copy_dir.join(MARKER)).unwrap();
+        assert_eq!(copy_of(&data, &copy_dir), Some(first.clone()));
+        assert!(add(&data, &copy_dir).is_err(), "(a copy isn't added as it is)");
+        assert_eq!(copy_of(&data, &first.dir), None, "(the known one isn't a copy of itself)");
+        let mut copy = Library::open(&copy_dir).unwrap();
+        copy.make_separate().unwrap();
+        assert_ne!(copy.id, first.id);
+        assert_eq!(copy_of(&data, &copy_dir), None);
+        assert_eq!(add(&data, &copy_dir).unwrap(), copy);
+        assert_eq!(available(&data).len(), 2);
     }
 
     #[test]

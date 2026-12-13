@@ -147,12 +147,42 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     for marker in markers {
         let Some(dir) = marker.parent() else { continue };
         let state = app.state::<AppState>();
-        let added = state.user_data().and_then(|data| crate::libraries::add(data, dir));
+        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+        let added = state.user_data().and_then(|data| add_library_asking(data, hwnd, dir));
         let _ = match answer(added) {
-            Ok(library) => app.emit("library-added", library.dir.display().to_string()),
+            Ok(Some(library)) => app.emit("library-added", library.dir.display().to_string()),
+            Ok(None) => Ok(()),
             Err(message) => app.emit("open-failed", message),
         };
     }
+}
+
+/// Adds the library at `dir`; a copy of a known library (the same id) is asked about first: kept as a separate
+/// library (a new id), or not added. None when not added.
+fn add_library_asking(
+    data: &UserData,
+    hwnd: isize,
+    dir: &std::path::Path,
+) -> Result<Option<crate::libraries::Library>> {
+    if let Some(original) = crate::libraries::copy_of(data, dir) {
+        let separate = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Info,
+            &format!("'{}' is a copy of the library {}.", dir.display(), original.dir.display()),
+            &format!(
+                "Stroma can keep the copy as a library of its own, its games as separate games. To use it instead of \
+                 {} (it moved), remove or rename that one first.",
+                original.dir.display()
+            ),
+            &["Keep It as a &Separate Library"],
+            0,
+        );
+        if separate != Some(0) {
+            return Ok(None);
+        }
+        crate::libraries::Library::open(dir)?.make_separate()?;
+    }
+    crate::libraries::add(data, dir).map(Some)
 }
 
 /// "Find Libraries": adds the libraries where Stroma makes them on this PC's drives that it doesn't know yet (a new
@@ -195,7 +225,7 @@ pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answ
             }
             dir
         };
-        answer(crate::libraries::add(&data, &target).map(|l| Some(l.dir.display().to_string())))
+        answer(add_library_asking(&data, hwnd, &target).map(|l| l.map(|l| l.dir.display().to_string())))
     })
     .await
     .map_err(|e| e.to_string())?
