@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-13
+
 ### Fixed
 
 - The logo in the title bar and on the Welcome tab is crisp again instead of jagged.
