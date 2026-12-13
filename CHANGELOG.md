@@ -17,6 +17,9 @@ All notable changes to Stroma are recorded here. The format follows
   by themselves.
 - Add Library... and Find Libraries in the File menu (#36): add a library from anywhere, or look again for the
   libraries on this PC's drives.
+- Uninstalling Stroma keeps your settings, sign-in and libraries, as VS Code keeps its data, and asks whether to
+  remove them too (#36): the settings and Nexus Mods sign-in, or those and libraries, each library on its own, with
+  its downloads kept if you like. The games are never touched.
 
 ### Changed
 

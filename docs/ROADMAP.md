@@ -63,7 +63,7 @@ check they still hold with what we know now; change them here when they don't.
   setup can't replace the running exe, and the swap keeps Restart to Update's window until the new one has drawn; the
   Apps list's version is written after it). First start (built 2026-12-13): VS Code's current
   onboarding instead of the walkthrough first planned (VS Code itself moved to it: sign in, then the colour theme),
-  over the Welcome page; existing libraries are found by themselves (and by Find Libraries). Uninstall: Stroma
+  over the Welcome page; existing libraries are found by themselves (and by Find Libraries). Uninstall (built 2026-12-14, `uninstall.rs`): Stroma
   itself always goes; "Also remove my Stroma settings and sign-in" (off by default, VS Code keeps them) and "Also
   delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.
 - **The game folder is never written (the user's rule, 2026-12-13: "never, ever").** Not during a session, not

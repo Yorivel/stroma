@@ -801,6 +801,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   takes (white, as Code - OSS's). Left out: languages (English only), the licence page (no licence until #13), PATH and
   the Explorer "Open with" entries (Stroma has no command line; "Install with Stroma" on archives is an open question
   in #36), the Copilot pages, Quick Launch. Updates stay Stroma's own exe swap (see Updates).
+- Uninstalling: Inno's uninstaller as VS Code's (its question "Are you sure you want to completely remove Stroma and
+  all of its components?", the program, the shortcuts, the file type and the Apps list entry removed). VS Code keeps
+  its user data and asks nothing more; Stroma keeps everything by default too and then asks once (`Stroma.exe
+--uninstall`, Windows' task dialogs, Keep Them as the default): remove the settings and the Nexus Mods sign-in, or
+  those and libraries, each library asked for on its own with its downloads deleted or kept. The games are never
+  touched. Silent uninstalls ask nothing.
 - A second start (`launchMainService.ts`: the running main process takes the new start's arguments): VS Code's
   `window.openWithoutArgumentsInNewWindow` decides, `on` by default on Windows (a new empty window), `off` focusing
   the last active window (`windowsMainService.openExistingWindow`). Stroma has one window, so it does what `off` does

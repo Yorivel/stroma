@@ -93,3 +93,14 @@ function WizardNotSilent(): Boolean;
 begin
   Result := not WizardSilent();
 end;
+
+// After "Are you sure you want to completely remove Stroma?", before the program goes: Stroma asks whether to remove
+// its data too (settings and sign-in, libraries; src-tauri/src/uninstall.rs). VS Code's uninstaller keeps its user
+// data and asks nothing; Stroma keeps everything by default too. A silent uninstall (an update, a script) asks nothing.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurUninstallStep = usUninstall) and not UninstallSilent() then
+    Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--uninstall', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
+end;

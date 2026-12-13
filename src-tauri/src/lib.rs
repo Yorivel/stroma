@@ -29,6 +29,7 @@ mod nexus;
 mod progress;
 mod setup;
 mod tools;
+mod uninstall;
 mod update;
 mod user_data;
 
@@ -44,6 +45,10 @@ use user_data::UserData;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == uninstall::ARG) {
+        return uninstall::run(UserData::locate().ok().as_ref()); // (the uninstaller's question: no window, nothing made)
+    }
     // Without WebView2 there is no window.
     if setup::check_webview2() == setup::Outcome::Quit {
         return;
@@ -58,7 +63,6 @@ pub fn run() {
     // One Stroma per user data folder, as VS Code: a second start brings the running one to the front and quits (one
     // taking over in Restart to Update starts beside it on purpose).
     let instance = desktop::short_key(&user_data.as_ref().map_or_default(|d| d.dir.to_string_lossy().into_owned()));
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let taking_over = args.iter().any(|a| a.starts_with(handoff::ARG));
     if desktop::hand_to_running(&instance, (!taking_over).then_some(&args)) {
         return;

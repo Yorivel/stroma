@@ -279,3 +279,12 @@ impl Nexus {
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
+
+/// Forgets the saved sign-in without asking Nexus (the uninstaller's "Remove Settings and Sign-In": no network then).
+///
+/// # Errors
+///
+/// When the credential store refuses to remove it.
+pub fn forget_sign_in() -> Result<()> {
+    tokens::delete()
+}
