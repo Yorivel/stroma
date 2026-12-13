@@ -114,6 +114,11 @@ pub fn open_main_window<R: Runtime>(
         centre_on = from.and_then(window_centre);
     }
     let window = builder.build()?;
+    #[cfg(windows)]
+    match window.hwnd() {
+        Ok(hwnd) => win32::clear_window_icon(hwnd.0),
+        Err(e) => log::warn!("window icon left as Tauri set it: {e}"),
+    }
     if let Some((x, y)) = centre_on {
         // (hidden still: moved before anyone sees it)
         let size = window.outer_size()?;
@@ -718,6 +723,24 @@ mod win32 {
             if chosen.0 != 0 {
                 #[allow(clippy::cast_sign_loss)] // (a command id: always positive)
                 let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));
+            }
+        }
+    }
+
+    /// Takes back the icon Tauri gives the window (one frame of the exe's icon, 32 px at 96 DPI), so that Windows
+    /// draws the window's icon from the exe's icon file, at the size it needs: the taskbar scales a window's own
+    /// icon to its icon size with hard edges, where from the file it takes the frame made for that size
+    /// (`scripts/make_icons.py`). The title bar is our own, so the window shows no icon of its own anywhere. Done
+    /// while the window is still hidden: the taskbar reads the icon when it makes the window's button.
+    pub fn clear_window_icon(hwnd: *mut core::ffi::c_void) {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, ICON_BIG, ICON_SMALL, WM_SETICON};
+
+        for which in [ICON_SMALL, ICON_BIG] {
+            // SAFETY: `hwnd` is this app's own live window, handed over by Tauri on the thread that owns it; the
+            // message only clears its icon (Tauri keeps and frees its own).
+            unsafe {
+                let _ = SendMessageW(HWND(hwnd), WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(0)));
             }
         }
     }
