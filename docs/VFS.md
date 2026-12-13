@@ -168,6 +168,27 @@ folder untouched, even with the manager writing nothing.
 - **USVFS's years of real use are its lead:** ours is a better design, and becomes a better system only once the test
   program and real games prove it.
 
+## Root files and DLL loaders (no Root Builder)
+
+MO2 maps mods onto the game's `Data` folder only, so files for the game's root (script extenders, ASI loaders,
+`dxgi.dll`/ReShade, `.ini` beside the exe) need a third-party plugin, Root Builder, which mostly copies or links them
+into the game folder. Stroma maps mods onto the whole game folder, so a root file is an ordinary entry in the index.
+
+The hard case is a DLL the game imports directly (`dinput8.dll`, `winmm.dll`, `version.dll`, `dxgi.dll` proxies that
+ASI loaders and ReShade use): Windows loads those while the process starts, before code injected by a remote thread
+runs, so the hooks miss them. That is why Root Builder copies DLLs even in its link mode. Stroma's answer is to load
+first: start the game suspended and add our DLL as the first entry of its import table in memory (the method Microsoft
+Detours ships as `DetourCreateProcessWithDlls`), so the hooks are in place before Windows looks for the next import.
+Not covered either way: Windows' KnownDLLs (system DLLs no mod replaces) and anything loaded before the game's own
+imports.
+
+- **Unproven until tested:** the early load must be checked on a real proxy loader (the Witcher 3 ASI loader, ReShade)
+  before relying on it; if a game resists, that game falls back to a known-setup method.
+- **Crimson Desert stays a known setup:** its `bin64` session method is kept (the user's call); hooking its file calls
+  is tried only after the general VFS works elsewhere, given how touchy the game has been with probes.
+- **MO2 isn't helped by this:** MO2 runs its own USVFS; our VFS would serve MO2CrimsonDesert only if it were a separate
+  component MO2 could launch through, with USVFS out of the way.
+
 ## Open questions
 
 - Injection: a stub that runs before the game's own code, or a remote thread.
@@ -176,6 +197,7 @@ folder untouched, even with the manager writing nothing.
 - Hooking code: our own trampolines, or a small permissive library (MinHook, BSD, as Outfit Manager uses).
 - Whether Windows bind links count as touching the game folder (no file written, but system-wide and admin): research
   only for now.
+- Early loading through the import table (see Root files): confirm it on a proxy-DLL loader first.
 - The first game: Witcher 3 (the general VFS, measured against MO2).
 - Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.
 
