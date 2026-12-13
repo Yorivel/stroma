@@ -56,6 +56,7 @@ check they still hold with what we know now; change them here when they don't.
     that belong to a profile travel, the game's own save folder doesn't; long paths checked early.
   - **No migration:** the earlier workspaces were test setups (the user's included); Installs.toml and the setup
     page's Update It / Open It go.
+
 - **Install and uninstall exactly as VS Code (decided 2026-12-13, #27, #36):** a `StromaSetup.exe` built with Inno
   Setup (VS Code's): licence, destination, Start Menu folder, tasks (desktop icon, the `.stromalibrary` file type,
   maybe "Install with Stroma" on archives), launch; updates run it silently. First start: an empty workbench and a
@@ -63,7 +64,7 @@ check they still hold with what we know now; change them here when they don't.
   itself always goes; "Also remove my Stroma settings and sign-in" (off by default, VS Code keeps them) and "Also
   delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.
 - **The game folder is never written (the user's rule, 2026-12-13: "never, ever").** Not during a session, not
-  for a loader, not by links: mods reach the game through Stroma's own file system (#14), with nothing put down,
+  for a loader, not by links: mods reach the game through Stroma's own file system (#14, docs/VFS.md), with nothing put down,
   moved or linked in the game's folder. **Except known setups with a proven method of their own (the user, the same
   day):** Crimson Desert keeps its plan below (our loader and the ASI mods in `bin64` for a session, recorded and
   removed after exit, replayed after a crash), as DMM also handles mods there.

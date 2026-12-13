@@ -1,0 +1,195 @@
+# Stroma's virtual file system (design)
+
+How Stroma will put mods over a game without writing anything into the game's folder. **Design only: nothing here is
+built yet.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
+never written"). Decisions here are never final: review them before each step.
+
+Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
+`57f1ea5`, plus its issue tracker). USVFS was read for what it handles and how it is arranged; **no code was copied**,
+and everything here is in our own words. The user chose to build our own: the long-term gains outweigh USVFS's head
+start.
+
+## The rule
+
+- **Stroma never writes into a game's folder**: not during a session, not for a loader, not through links.
+- **The game's own writes don't reach it either** while it runs modded: they go to `Game Output\`.
+- **Exception:** known setups with a proven method of their own keep it. Crimson Desert keeps its loader and ASI mods
+  in `bin64` for a session, recorded and removed after, as DMM does (ROADMAP.md, "How Stroma runs Crimson Desert").
+
+## How it works
+
+1. **Before launch:** the core compiles one **read-only index** from the profile: every path the game can see and the
+   file that wins it (decided by mod priority), plus every folder's merged listing, sorted as NTFS sorts, with 8.3
+   short names resolved. Saved, and reused until the mods change; then only the changed mods are redone.
+2. **Launch:** Stroma starts the game paused, injects its hook DLL, maps the index into it, and resumes it. Steam can
+   launch through Stroma with its launch options (`"...\Stroma.exe" --launch %command%`); games that restart
+   themselves through Steam get the `SteamAppId` environment variable, never a file in the game folder.
+3. **In the game:** the DLL intercepts file calls at the lowest level (ntdll). Every path lookup goes, in order:
+   1. **the session's deleted list:** on it → "not found";
+   2. **`Game Output\`:** written or created this session → that copy;
+   3. **the index:** a mod provides it → the mod's file;
+   4. **the real game folder:** vanilla.
+4. **Writes are copy-on-write:** the first real write to an existing file (a mod's or a vanilla one) copies it to
+   `Game Output\` and writes the copy. On the first actual write, not on open: many games ask for write access they
+   never use, and copying a 4 GB archive on open would be ruinous. New files go straight to `Game Output\`.
+5. **Deletes and renames are virtual:** the path goes on the deleted list (kept in memory, saved to `Game Output\` for
+   the review); nothing on disk changes. A file the game created this session lives in `Game Output\` (ours), so
+   deleting it really deletes it, plus a deleted-list entry if a mod or vanilla file sits under it. Creating the path
+   again takes it off the list.
+6. **Child processes** (launchers, tools the game starts) are started paused and injected the same way, from the same
+   index.
+7. **After exit:** nothing to undo. The review shows what the game read (the access log: mods used, never touched,
+   which conflicting files really loaded, what was read before a crash) and what it wrote or deleted: keep, move into
+   a mod, or throw away / undo.
+8. **A crash or power cut leaves nothing behind:** there is nothing on disk to repair.
+
+## Compared: links, USVFS, Stroma
+
+```
+                    LINKS                  USVFS                  STROMA
+                    ─────                  ─────                  ──────
+BEFORE LAUNCH       put links into the     build a tree of        compile ONE read-only index
+                    game folder, move      mappings in shared     (reused until mods change)
+                    vanilla files aside    memory, every launch
+GAME READS          real file (the link)   tree → mod's file      index → mod's file
+GAME LISTS          real folder            real listing + mod     precomputed, in batches
+a folder                                   entries, one per call
+GAME WRITES         changes the mod or     changes the mod or     copy to Game Output on the
+an existing file    vanilla file           vanilla file IN PLACE  first write, write the copy
+GAME CREATES        in the game folder     to Overwrite           to Game Output
+a new file
+GAME DELETES        really deleted         really deleted;        deleted list only; nothing
+or renames                                 handle-based ones      on disk changes
+                                           missed entirely
+CHILD PROCESSES     (n/a)                  paused + injected      paused + injected
+AFTER EXIT          remove links, put      nothing to undo        nothing to undo; review reads
+                    vanilla back                                  and writes
+CRASH               half-modded folder     nothing left           nothing left
+```
+
+|                              | Links                                                                    | USVFS                                                        | Stroma                                                             |
+| ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Reading                      | files really in the game folder                                          | only the hooked game sees them                               | only the hooked game sees them                                     |
+| Steam update / verify        | can replace links or write through them; vanilla backups go stale        | not affected                                                 | not affected                                                       |
+| Vanilla files a mod replaces | moved aside, put back later                                              | untouched                                                    | untouched                                                          |
+| Game writes / deletes        | real, into mods or vanilla                                               | real, into mods or vanilla                                   | into `Game Output\` / deleted list                                 |
+| Own risks                    | same drive, symlinks need admin or Developer Mode, games rejecting links | Windows changing under its hooks, antivirus, debuggers, Wine | the same as USVFS, plus the copy-on-write and deleted-list surface |
+
+### A mod replacing a vanilla file (`textures\sky.dds`)
+
+- **Reading, the same in both:** the lookup finds the mod's file and opens it; the vanilla file stays on disk,
+  untouched. Size and dates come from the mod's file; "where is this file?" answers the game-folder path; a listing
+  shows `sky.dds` once. Several mods replacing it: USVFS lets the last one linked win (MO2 links in priority order);
+  Stroma decides when compiling the index, and the conflicts view reads the same index, so it shows exactly what the
+  game gets. A Steam update rewriting the vanilla file changes nothing: the mod still wins next launch.
+- **The game writes to it:** USVFS writes the mod's file in place (the mod is changed for good). Stroma copies it to
+  `Game Output\` and writes the copy; mod and vanilla stay untouched.
+- **The game deletes it:** USVFS deletes the mod's file and drops its mapping, so the path falls through to the real
+  folder and **the vanilla `sky.dds` reappears**: the delete undid the mod and damaged it. Stroma puts the path on the
+  deleted list: the game sees no `sky.dds`, both files stay, and the review offers Keep (hide it next time too) or Undo.
+
+```
+                    USVFS                                  STROMA
+game: "delete       mod's file → DELETE it from disk       mod's file → delete nothing; put the
+sky.dds"            → drop the mapping                     path on the deleted list; "deleted OK"
+game: "exists?"     not mapped → falls through to the      on the deleted list → "not found"
+                    game folder → VANILLA sky.dds
+game lists folder   shows vanilla sky.dds                  leaves sky.dds out
+after the session   mod missing a file; nothing says so    both untouched; review: Keep / Undo
+```
+
+## Performance (expected, not measured)
+
+Size doesn't matter, counts do: neither system copies file contents to make them visible, so a 500 GB list costs what
+a 5 GB one does with the same number of files and folders (a 500 GB Skyrim list is a few hundred thousand files).
+
+| Step                     | USVFS (with MO2)                         | Stroma                                                           | Likely winner                  |
+| ------------------------ | ---------------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
+| Mapping the mods         | walks every mod folder, every launch     | first launch the same; later the saved index (changed mods only) | Stroma, from the second launch |
+| Opening a file           | tree lookup, microseconds                | hash lookup, microseconds                                        | even                           |
+| Reading data             | straight from the real file              | straight from the real file                                      | even: zero overhead in both    |
+| Listing folders          | real listing + merge, one entry per call | precomputed, batched                                             | **Stroma, clearly**            |
+| Writing an existing file | in place, free                           | copy on the first write                                          | USVFS (rare: configs, saves)   |
+| Deleted list             | (none)                                   | a set lookup per open                                            | negligible                     |
+
+The folder listing is the known one: USVFS's own issue #95 measured batching on Skyrim (start-up file scan 21.4 s →
+2.8 s, time to main menu down about a third). Expected: about even or slightly ahead on a first launch, ahead on every
+launch after, tens of seconds on folder-heavy games. To be proven: Witcher 3 against MO2 on a large list (#14).
+
+## What reading USVFS taught
+
+**How it works.** The manager links each mod folder over the game folder before launch; one folder (Overwrite) is
+the target for new files. The mappings are a mutable tree in shared memory: when it fills, a new block is allocated
+and copied, the old one marked outdated, and other processes hunt for the newest by name. Hooks at two levels: ntdll
+(create/open, attribute queries, directory listings, the path-of-handle queries, close, terminate) and
+kernelbase/kernel32 (attributes, directories, delete, current directory, move, copy, ini files, full path names,
+find-first, DLL loading, module file names, process creation, exit). Relative opens through a handle-to-path tracker.
+Listings: the real listing first (skipping names a mod provides), then each mapped mod folder's entries, with a skip
+list. Children: created paused, a small machine-code stub injected (by redirecting the main thread's start, or a
+remote thread), resumed; an executable blacklist. Extras: skip suffixes and directories, force-loading a DLL into
+named processes, a dump, a shared-memory log. Tests: hook library, injector, fixture trees before and after.
+
+**What it doesn't do.** No copy-on-write (its header lists it under "maybe"): an existing file opened for writing is
+written in place, a mod's or a vanilla one. Deletes are real. No virtual delete or hide (their #92 asks for one). Not
+hooked: renames and deletes through a handle (`NtSetInformationFile` rename and disposition, delete-on-close),
+`NtDeleteFile`, open by file id, hard-link creation, `ReplaceFile`, change notifications. So it can't keep the game
+folder untouched, even with the manager writing nothing.
+
+**Its issues.**
+
+- #73: relying on which Win32 call uses which broke with Windows 11 24H2. Hook at the bottom and cover every call that
+  takes or returns a path.
+- #95: one listing entry per call is the main slowness; batching cut Skyrim's start-up scan by 87 %.
+- #105: the tree is keyed on long names, so 8.3 short paths (`PROGRA~2`) miss it.
+- #106: clean-up at process exit crashes or deadlocks exiting processes; Windows reclaims everything anyway.
+- #102: the `NtQueryObject` hook breaks `GetFinalPathNameByHandle` under Wine.
+- #89: hooks break call stacks for debuggers and profilers.
+- #100: a handle leaked per exited thread.
+
+## Where Stroma does better, and what it costs
+
+**Better:**
+
+1. Copy-on-write and virtual deletes/renames: mods and the game folder never change.
+2. Every hook in ntdll, including the calls USVFS misses: Win32's internals don't matter.
+3. The compiled, read-only index: no reallocation dance; listings precomputed and batched; reused across launches.
+4. Short names resolved; no clean-up at exit.
+5. The access log and the post-session review.
+
+**Harder (where it could end up worse if done carelessly):**
+
+- **Copy on the first real write**, including memory-mapped writes: subtle.
+- **Hidden deletes must look real everywhere:** listings, attributes, opens, renames, folder-is-empty checks. One place
+  that forgets makes a file reappear.
+- **More hooks, more risk:** each extra call intercepted is a new way to crash a game.
+- **The index can't change mid-session:** a mod installed while the game runs applies next launch.
+- **Real-world surprises** (launchers, anti-tamper, odd engines, Wine/Proton): USVFS has met most of them; we meet them
+  one by one.
+- **USVFS's years of real use are its lead:** ours is a better design, and becomes a better system only once the test
+  program and real games prove it.
+
+## Open questions
+
+- Injection: a stub that runs before the game's own code, or a remote thread.
+- Unwind information for the hooks, so debuggers and profilers keep working (USVFS #89).
+- Answering "what path is this handle" without breaking under Wine (USVFS #102).
+- Hooking code: our own trampolines, or a small permissive library (MinHook, BSD, as Outfit Manager uses).
+- Whether Windows bind links count as touching the game folder (no file written, but system-wide and admin): research
+  only for now.
+- The first game: Witcher 3 (the general VFS, measured against MO2).
+- Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.
+
+## Milestones (from #14, adjusted)
+
+1. The index compiler in the core, with tests (pure logic, no game).
+2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
+   run in CI without a game.
+3. Directory listings from the index, batched.
+4. The access log.
+5. Copy-on-write, the deleted list, and the per-session review.
+6. Child processes.
+7. Witcher 3 end to end, measured against MO2 on a large list.
+8. Bind-link prototype (parallel, small, research).
+
+If our own system ever couldn't be made to work, USVFS stays possible as a fallback: Stroma would then be released
+under GPL-3, as MO2 is (the planned MPL-2.0 allows that).
