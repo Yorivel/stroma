@@ -13,12 +13,13 @@ check they still hold with what we know now; change them here when they don't.
   development: almost the same word in the same niche. Checked: no game, mod or modding tool uses Stroma; the
   existing uses are in unrelated fields (a 2023 US application for workplace-safety software, a UK building-compliance
   company, a plant-care app). Check the EU register (TMview) once more before release.
-- **Workspace = the folder `Stroma.exe` is in.** Stroma creates one folder, `Stroma\`, next to it and nothing else.
-  Inside, the games' setups (`Library`) and Stroma's own files (`System`) are kept apart, with names people can read:
+- **Workspace = the folder `Stroma.exe` is in, named Stroma** (the setup page makes one; 0.1.36, the user: the exe
+  belongs inside it). Beside the exe, the games' setups (`Library`) and Stroma's own files (`System`) are kept apart,
+  with names people can read; nothing is made outside it:
 
   ```
-  Stroma.exe
   Stroma\
+    Stroma.exe
     Library\
       Crimson Desert\           named from the exe's version info (ProductName), else the store's name
         Mods\<Mod name>\        each mod in its own folder, with Mod.toml (version, Nexus id, source archive)

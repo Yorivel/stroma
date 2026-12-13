@@ -1,6 +1,7 @@
 //! The first run: Stroma.exe is its own installer (issue #27). Started in a folder that has no workspace yet, it writes
 //! nothing there and opens on its setup page (`Setup.svelte`): set up here, or choose another folder (Stroma copies
-//! itself there and starts from the copy; the hand-over between the two windows is `handoff.rs`). The placement check's findings are on the page, so a bad spot (Downloads,
+//! itself there and starts from the copy). Stroma is always set up in a folder named Stroma, with the exe inside
+//! ([`home`]): a folder of another name gets one (the copy goes there; the hand-over between the two windows is `handoff.rs`). The placement check's findings are on the page, so a bad spot (Downloads,
 //! Documents, a synced folder...) is caught before a workspace exists there; with them come suggested folders (next to
 //! a Steam library, or a `Games\Stroma` of its own on another local drive; never on Windows' drive), each one click away. Setting up restarts Stroma into the new
 //! workspace.
@@ -125,7 +126,7 @@ const HANDOFF_SINCE: &str = "0.1.5";
 /// copy "Choose Another Folder..." started, in a good spot). None when the workspace exists or [`OVERRIDE_VAR`]
 /// points elsewhere (development, tests).
 pub fn pending(ws: &Workspace) -> Option<Pending> {
-    if std::env::var_os(OVERRIDE_VAR).is_some() || ws.stroma().exists() {
+    if std::env::var_os(OVERRIDE_VAR).is_some() || ws.exists() {
         return None;
     }
     let chosen = std::env::args().any(|a| a == SET_UP_ARG);
@@ -135,7 +136,8 @@ pub fn pending(ws: &Workspace) -> Option<Pending> {
 impl Pending {
     /// The page's content: the folder and what the placement check finds there.
     pub fn view(&self) -> SetupView {
-        let notices = placement::notices(&self.root, &[]);
+        let home = home(&self.root);
+        let notices = placement::notices(&home, &[]);
         let suggestions = if notices.is_empty() { Vec::new() } else { suggestions() };
         let installs = crate::installs::list()
             .into_iter()
@@ -146,7 +148,7 @@ impl Pending {
                 version: i.version,
             })
             .collect();
-        SetupView { folder: self.root.display().to_string(), notices, suggestions, installs, version: VERSION }
+        SetupView { folder: home.display().to_string(), notices, suggestions, installs, version: VERSION }
     }
 
     /// "Choose Another Folder...": Windows' folder picker over the window `hwnd`; another folder gets a copy of
@@ -155,15 +157,30 @@ impl Pending {
         let Some(dir) = desktop::pick_folder(hwnd, "Choose a folder for Stroma", &self.root) else {
             return Ok(Chosen::Cancelled);
         };
+        let dir = home(&dir);
         if same_folder(&dir, &self.root) {
             return Ok(Chosen::Here);
         }
         Ok(Chosen::Copied(copy_to(&dir)?))
     }
 
-    /// "Set Up Here": the workspace's folders (the caller restarts Stroma into them).
-    pub fn set_up_here(&self) -> Result<()> {
-        Workspace { root: self.root.clone() }.create_folders()
+    /// "Set Up Here": the workspace's folders, in the folder Stroma is in when that is its [`home`] (the caller
+    /// restarts Stroma into them: None); else Stroma is copied into its home here, answered for the caller to start.
+    pub fn set_up_here(&self) -> Result<Option<PathBuf>> {
+        let dir = home(&self.root);
+        if same_folder(&dir, &self.root) {
+            return Workspace { root: dir }.create_folders().map(|()| None);
+        }
+        copy_to(&dir).map(Some)
+    }
+}
+
+/// The folder Stroma sets up in for `dir`: `dir` itself when it is named Stroma, else its `Stroma` folder.
+fn home(dir: &Path) -> PathBuf {
+    if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Stroma")) {
+        dir.to_owned()
+    } else {
+        dir.join("Stroma")
     }
 }
 
@@ -199,9 +216,7 @@ pub fn set_up_in(folder: &str) -> Result<PathBuf> {
             reason: "it isn't one of the suggested folders",
         });
     };
-    let dir = PathBuf::from(chosen.folder);
-    std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
-    copy_to(&dir)
+    copy_to(&PathBuf::from(chosen.folder))
 }
 
 /// The suggested folders on this PC: Steam's libraries that have games, then the local drives; none on Windows'
@@ -268,9 +283,10 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// Copies the running exe into `dir` (under its own name); answers the copy (started with [`SET_UP_ARG`], it sets up
-/// there).
+/// Copies the running exe into `dir` (made if missing; under its own name); answers the copy (started with
+/// [`SET_UP_ARG`], it sets up there).
 fn copy_to(dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(dir).map_err(io("create", dir))?;
     let exe = std::env::current_exe().map_err(io("find", "Stroma.exe"))?;
     let target: PathBuf = dir.join(exe.file_name().unwrap_or_else(|| "Stroma.exe".as_ref()));
     std::fs::copy(&exe, &target).map_err(io("copy Stroma.exe to", &target))?;
@@ -280,6 +296,12 @@ fn copy_to(dir: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stroma_sets_up_in_a_folder_named_stroma() {
+        assert_eq!(home(Path::new(r"D:\Games")), Path::new(r"D:\Games\Stroma"));
+        assert_eq!(home(Path::new(r"D:\Games\stroma")), Path::new(r"D:\Games\stroma"));
+    }
 
     #[test]
     fn suggestions_put_libraries_with_games_first_then_a_games_folder_never_on_windows_drive() {

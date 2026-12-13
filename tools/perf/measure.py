@@ -4,9 +4,10 @@
     python tools/perf/measure.py         (prints the numbers and checks them against BUDGET)
 
 It runs src-tauri/target/release/stroma.exe with its own WebView2 data folder (so a running dev build doesn't block
-it) and a DevTools port, in a workspace next to it set up for the run: the dev workspace's game with a "Perf" profile
-of 600 entries (30 separators, 570 mods with empty folders). It never touches the dev workspace or the user's input:
-everything is driven through DevTools.
+it) and a DevTools port, in a workspace next to it set up for the run (target/release/Stroma, named with
+STROMA_WORKSPACE, so the exe doesn't move itself into it as an install from before 0.1.36 would): the dev workspace's
+game with a "Perf" profile of 600 entries (30 separators, 570 mods with empty folders). It never touches the dev
+workspace or the user's input: everything is driven through DevTools.
 
 - Start-up: five launches; from starting the process to the window showing, and to the mod list on screen (the first
   run is cold, the budget uses the median of the others).
@@ -80,7 +81,7 @@ def set_up_workspace(workspace=WORKSPACE, use=True):
 
 
 def launch():
-    env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA),
+    env = dict(os.environ, STROMA_WORKSPACE=str(WORKSPACE), WEBVIEW2_USER_DATA_FOLDER=str(WEBVIEW_DATA),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={PORT} '
                '--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding '
                '--disable-background-timer-throttling')

@@ -1,9 +1,9 @@
 //! Where Stroma is set up on this PC: `%LOCALAPPDATA%\Stroma\Installs.toml`, an index of the installs (each one's
 //! Stroma.exe and version), so a newly downloaded Stroma.exe can find an install and update or open it (the setup
-//! page, `setup.rs`) instead of setting up a second one. Everything else stays in each install's own `Stroma\`
+//! page, `setup.rs`) instead of setting up a second one. Everything else stays in each install's own
 //! folder; this file is the only thing Stroma writes outside it.
 //!
-//! Each start of a release build with a workspace records itself; an install whose exe or `Stroma\` folder is gone
+//! Each start of a release build with a workspace records itself; an install whose exe or workspace is gone
 //! is left out when the list is read, and dropped the next time it is written.
 
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ impl Document for Installs {
         "Where Stroma is set up on this PC, so a newly downloaded Stroma.exe can update an install
 instead of setting up a second one. Each install records itself when it starts; one whose
 folder is gone is dropped. Nothing else is kept here: each install keeps its own files in
-the Stroma folder next to its Stroma.exe.";
+its Stroma folder, beside its Stroma.exe.";
     const NOTES: &'static [(&'static str, &'static str)] =
         &[("exe", "The install's Stroma.exe."), ("version", "The version that last ran there.")];
 }
@@ -45,9 +45,11 @@ impl Install {
         self.exe.parent().unwrap_or(&self.exe)
     }
 
-    /// Whether it is still there: its exe and its `Stroma\` folder.
+    /// Whether it is still there: its exe and its workspace (beside it, or in its `Stroma\` folder: the layout
+    /// before 0.1.36, which moves in when it next starts).
     fn exists(&self) -> bool {
-        self.exe.is_file() && self.folder().join("Stroma").is_dir()
+        let folder = self.folder();
+        self.exe.is_file() && (folder.join("System").is_dir() || folder.join("Stroma").join("System").is_dir())
     }
 
     /// Whether it is running now (Windows doesn't let a running exe be opened for writing).
@@ -117,8 +119,11 @@ mod tests {
         let install = Install { exe: dir.path().join("Stroma.exe"), version: "0.1.3".into() };
         assert!(!install.exists());
         std::fs::write(&install.exe, b"").unwrap();
-        assert!(!install.exists(), "no Stroma folder yet");
-        std::fs::create_dir(dir.path().join("Stroma")).unwrap();
+        assert!(!install.exists(), "no workspace yet");
+        std::fs::create_dir_all(dir.path().join("Stroma").join("System")).unwrap();
+        assert!(install.exists(), "(the layout before 0.1.36)");
+        std::fs::remove_dir_all(dir.path().join("Stroma")).unwrap();
+        std::fs::create_dir(dir.path().join("System")).unwrap();
         assert!(install.exists());
         assert!(!install.is_running());
     }

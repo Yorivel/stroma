@@ -1198,8 +1198,10 @@ pub fn setup_view(pending: SetupState) -> Option<crate::setup::SetupView> {
 #[tauri::command]
 pub fn set_up_here(app: tauri::AppHandle, window: tauri::WebviewWindow, pending: SetupState) -> Answer<()> {
     let Some(pending) = pending.as_ref() else { return Ok(()) };
-    answer(pending.set_up_here())?;
-    answer(this_exe().and_then(|exe| crate::handoff::start(&app, &window, &exe, &[], true)))
+    match answer(pending.set_up_here())? {
+        Some(copy) => answer(crate::handoff::start(&app, &window, &copy, &[crate::setup::SET_UP_ARG], true)),
+        None => answer(this_exe().and_then(|exe| crate::handoff::start(&app, &window, &exe, &[], true))),
+    }
 }
 
 /// A suggested folder was picked: Stroma is copied there and started.

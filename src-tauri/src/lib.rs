@@ -2,7 +2,7 @@
 //! the interface calls. The interface only displays state and sends requests.
 //!
 //! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
-//! - [`workspace`]: the folder Stroma.exe is in, its `Stroma\` folders, settings and placement warnings.
+//! - [`workspace`]: the folder Stroma.exe is in, its folders, settings and placement warnings.
 //! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
@@ -46,6 +46,9 @@ pub fn run() {
     // Without WebView2 there is no window. In a folder with no workspace yet, nothing is written there until the setup
     // page's answer (the log goes to the app's own log folder meanwhile).
     if setup::check_webview2() == setup::Outcome::Quit {
+        return;
+    }
+    if workspace::move_into_old_folder() {
         return;
     }
     let pending = Workspace::locate().ok().and_then(|ws| setup::pending(&ws));
@@ -161,7 +164,7 @@ fn start(app: &mut tauri::App, workspace: error::Result<Workspace>) {
     }
     match &workspace {
         Ok(ws) => match files::subfolders(&ws.library()) {
-            Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Stroma\Library", games.len()),
+            Ok(games) => log::info!(r"workspace ready: {} game folder(s) in Library", games.len()),
             Err(e) => log::warn!("workspace ready, but {e}"),
         },
         Err(_) if app.state::<Option<setup::Pending>>().is_some() => log::info!("first run: the setup page shows"),

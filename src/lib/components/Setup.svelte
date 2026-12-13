@@ -1,6 +1,7 @@
 <script lang="ts">
   /*
-   * The first run's setup page (setup.rs, issue #27), on the Welcome page's layout: the folder Stroma.exe is in, what
+   * The first run's setup page (setup.rs, issue #27), on the Welcome page's layout: the folder Stroma sets up in (the
+   * one Stroma.exe is in when it is named Stroma, else a Stroma folder in it), what
    * the placement check finds wrong with it, and the two ways on: Set Up Here (the folders are made, Stroma starts
    * again in them) or Choose Another Folder... (Windows' folder picker; Stroma copies itself there and the copy takes
    * over). The primary button is Set Up Here, or Choose Another Folder... when the folder is a bad place; then the
@@ -87,8 +88,8 @@
         {#each view.folder.split('\\') as part, i (i)}{#if i}\<wbr />{/if}{part}{/each}
       </p>
       <p>
-        Your games' mods, profiles and settings will be kept here, in a Stroma folder next to Stroma.exe. Nothing is
-        written until you choose.
+        Stroma.exe and your games' mods, profiles and settings will be kept in this folder. Nothing is written until you
+        choose.
       </p>
       {#each view.notices as n (n.id)}
         <p class="notice">
@@ -132,8 +133,8 @@
     <div class="index-list">
       <h2>What goes there</h2>
       <ul class="tree">
-        <li><span class="icon-widget codicon codicon-file-binary"></span>Stroma.exe</li>
         <li><span class="icon-widget codicon codicon-folder"></span>Stroma</li>
+        <li class="nested"><span class="icon-widget codicon codicon-file-binary"></span>Stroma.exe</li>
         <li class="nested">
           <span class="icon-widget codicon codicon-folder"></span>Library<span class="description-small">
             one folder per game: its mods and profiles</span

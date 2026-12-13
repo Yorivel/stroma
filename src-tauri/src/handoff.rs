@@ -57,6 +57,17 @@ fn parse(args: impl IntoIterator<Item = String>) -> Option<isize> {
     args.into_iter().find_map(|a| a.strip_prefix(ARG)?.strip_prefix('=')?.parse().ok())
 }
 
+/// Waits until the window named in `args` (`--handoff=<n>`), if any, is gone, at most [`GIVE_UP`]: a run that only
+/// starts the real Stroma (`workspace::move_into_old_folder`) quits after that, so the old window, watching the run it
+/// started, sees it take over rather than fail.
+pub fn wait_until_gone(args: &[std::ffi::OsString]) {
+    let Some(hwnd) = parse(args.iter().map(|a| a.to_string_lossy().into_owned())) else { return };
+    let started = Instant::now();
+    while desktop::window_centre(hwnd).is_some() && started.elapsed() < GIVE_UP {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// Starts `exe` (in its folder, with `args`) to take over from `window`, which stays until it does. Without
 /// `takes_over` (a Stroma from before handoffs) this one simply quits once it has started.
 pub fn start(app: &AppHandle, window: &WebviewWindow, exe: &Path, args: &[&str], takes_over: bool) -> Result<()> {

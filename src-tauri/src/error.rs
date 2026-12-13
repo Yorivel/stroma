@@ -210,15 +210,17 @@ impl Error {
     }
 }
 
-/// The folder Stroma.exe is in, set once its workspace is found ([`set_root`]): files are named from it.
+/// The folder that holds the workspace, set once the workspace is found ([`set_root`]): files are named from it.
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-/// Files in messages are named from the folder Stroma.exe is in, from now on (`Stroma\System\Settings.toml`).
+/// Files in messages are named from the folder that holds the workspace `root`, from now on, so they start with the
+/// workspace's own name (`Stroma\System\Settings.toml`).
 pub fn set_root(root: &Path) {
-    let _ = ROOT.set(root.to_owned()); // (once: a second workspace doesn't happen in a run)
+    let _ = ROOT.set(root.parent().unwrap_or(root).to_owned()); // (once: a second workspace doesn't happen in a run)
 }
 
-/// A path as messages show it: from the folder Stroma.exe is in when it is inside it, else whole (a game's folder).
+/// A path as messages show it: from the folder that holds the workspace when it is inside it, else whole (a game's
+/// folder).
 pub fn shown(path: &Path) -> String {
     ROOT.get().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path).display().to_string()
 }
@@ -248,7 +250,7 @@ mod tests {
     #[test]
     fn an_io_error_reads_plainly_and_the_log_keeps_the_number() {
         let path = std::env::temp_dir().join("Stroma").join("System").join("Settings.toml");
-        set_root(&std::env::temp_dir());
+        set_root(&std::env::temp_dir().join("Stroma"));
         let e = io("write", &path)(std::io::Error::from_raw_os_error(5));
         let shown = e.to_string();
         assert!(shown.starts_with(r"couldn't write Stroma\System\Settings.toml: "), "{shown}");

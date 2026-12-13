@@ -277,7 +277,7 @@ fn clean_up(folder: &Path) {
 }
 
 /// Where the running exe goes while the new one takes its place: `Stroma.exe` -> `Stroma.old.exe`.
-fn old_exe(exe: &Path) -> PathBuf {
+pub fn old_exe(exe: &Path) -> PathBuf {
     let stem = exe.file_stem().map_or_else(|| "Stroma".into(), |s| s.to_string_lossy().into_owned());
     exe.with_file_name(format!("{stem}.old.exe"))
 }

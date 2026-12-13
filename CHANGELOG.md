@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Stroma.exe lives in its Stroma folder, beside Library and System. An install from before moves itself in when it starts (the old Stroma.exe beside the folder goes; a shortcut to it needs pointing at the new place).
+
 ## [0.1.35] - 2026-12-13
 
 ### Fixed
