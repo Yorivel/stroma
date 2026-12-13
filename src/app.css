@@ -572,3 +572,14 @@ html.resizing,
 html.resizing * {
   cursor: var(--resize-cursor, ew-resize) !important;
 }
+
+/* While a view's tab is dragged (lib/viewdrag.svelte.ts), Windows' drag cursors: the "no" sign where it can't drop,
+   the arrow over a strip or an empty part that takes it. */
+html.dragging-view,
+html.dragging-view * {
+  cursor: no-drop !important;
+}
+html.dragging-view [data-view-part],
+html.dragging-view [data-view-part] * {
+  cursor: default !important;
+}

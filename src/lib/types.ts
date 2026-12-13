@@ -144,6 +144,8 @@ export interface UiState {
   'panel-position': 'bottom' | 'top' | 'left' | 'right';
   'panel-width': number;
   'secondary-side-bar': { visible: boolean; width: number };
+  /** The views each part holds, in their tabs' order (lib/viewdrag.svelte.ts). */
+  views: { panel: string[]; 'secondary-side-bar': string[] };
   'title-bar': TitleBarShown;
   'activity-bar': { visible: boolean };
   /** The panel (Output): shown, its height, filling the editor area. */

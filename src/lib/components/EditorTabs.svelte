@@ -21,6 +21,7 @@
   import { scrollbar } from '$lib/scrollbar';
   import { tick, type Snippet } from 'svelte';
   import type { MenuEntry, Tab } from '$lib/types';
+  import { viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
 
   let {
     tabs = $bindable(),
@@ -28,6 +29,8 @@
     actions,
     pane = false,
     keyOf = () => undefined,
+    dropPart,
+    dropping = false,
   }: {
     tabs: Tab[];
     active: string;
@@ -37,7 +40,19 @@
     pane?: boolean;
     /** A command's keys in force, for the context menu (lib/commands.ts shownKey). */
     keyOf?: (command: string) => string | undefined;
+    /** A pane's part: its tabs drag views to the other part or along the strip, which takes them (lib/viewdrag). */
+    dropPart?: ViewPart;
+    /** A view is dragged over the part while it has none: the strip takes the drop background. */
+    dropping?: boolean;
   } = $props();
+
+  /** Where a dragged view would land on this strip (compositeBarActions.ts: the line on a tab's near edge). */
+  const over = $derived(dropPart && viewDrag.view && viewDrag.over?.part === dropPart ? viewDrag.over : null);
+  function dropEdge(id: string, i: number): 'before' | 'after' | null {
+    if (!over) return null;
+    if (!over.target) return i === tabs.length - 1 ? 'after' : null;
+    return over.target === id ? (over.before ? 'before' : 'after') : null;
+  }
 
   /** Most recently used first, for which tab opens when the open one closes. */
   let used = $state<string[]>([]);
@@ -106,8 +121,9 @@
   }
 </script>
 
-<div class="title" class:pane bind:this={strip}>
+<div class="title" class:pane class:dropping bind:this={strip}>
   <div
+    data-view-part={dropPart}
     class="tabs-scroller"
     bind:this={scroller}
     onwheel={wheel}
@@ -127,12 +143,15 @@
           class:pane
           role="tab"
           data-id={t.id}
+          data-view-id={dropPart ? t.id : undefined}
+          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, t.label, e.currentTarget)}
           tabindex={!pane || t.id === active ? 0 : -1}
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           onkeydown={(e) => keydown(e, i)}
         >
+          {#if dropEdge(t.id, i)}<span class="drop-line {dropEdge(t.id, i)}" class:first={i === 0}></span>{/if}
           <span class="tab-fill"></span>
           <span class="tab-connected-edge"></span>
           <span class="tab-divider"></span>
@@ -212,6 +231,33 @@
   }
   .tab.has-icon {
     padding-left: 6px;
+  }
+  /* A dragged view's landing line (paneCompositePart.css:116-185, measured live): 2 x 24 in the active title's
+     colour, centred down the tab, on its near edge: 1 px over the edge between tabs, inside it at the strip's ends. */
+  .drop-line {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    width: 2px;
+    height: 24px;
+    transform: translateY(-50%);
+    background: var(--pane-tab-active-fg);
+    pointer-events: none;
+  }
+  .drop-line.before {
+    left: -1px;
+  }
+  .drop-line.before.first {
+    left: 0;
+  }
+  .drop-line.after {
+    right: -1px;
+  }
+  .tab:last-child > .drop-line.after {
+    right: 0;
+  }
+  .title.dropping {
+    background: var(--editor-drop);
   }
   /* A pane's view tab (connectedPaneTabs.css: padding-inline spacing-size160; measured live 1.150) */
   .tab.pane {
@@ -354,6 +400,19 @@
     pointer-events: none;
   }
   /* Editor actions (padding.css:86-94, multieditortabscontrol.css:563-565). */
+  /* A pane's strip short of room (measured live with Output in the secondary side bar): the actions give way first
+     (only what can shrink, `.shrinks`: the channel picker; buttons keep their size), then the tabs, which keep their own width till then. */
+  .title.pane .tabs-scroller {
+    flex: 0 1 auto;
+  }
+  .title.pane .editor-actions {
+    flex: 1 1 0; /* (what the tabs leave, but never under its buttons' width) */
+    justify-content: flex-end;
+  }
+  .title.pane .editor-actions :global(.shrinks) {
+    flex-shrink: 1;
+    min-width: 31px; /* (its chevron: the compact picker's 8 + 23 px padding) */
+  }
   .editor-actions {
     position: relative;
     display: flex;

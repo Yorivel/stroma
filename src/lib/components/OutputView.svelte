@@ -5,8 +5,10 @@
    * `log` grammar's colours (lib/logsyntax.ts), the filter's matches highlighted as find matches (measured live, 1.150).
    * New lines scroll into view unless auto scrolling is off; as VS Code's smart scroll, a click on a line other than
    * the last turns it off and a click on the last turns it on. The text can be selected and copied; Ctrl+A selects the
-   * log only; Ctrl+F goes to the filter box.
+   * log only; Ctrl+F goes to the filter box. Under 600 px wide (and over 100 px tall) the filter is at its top rather
+   * than in its title (viewPane.ts FilterViewPane): `narrow` says so.
    */
+  import OutputFilter from './OutputFilter.svelte';
   import { formatLine, parseFilter, type OutputState } from '$lib/output.svelte';
   import { tokenizeLog, type LogPiece } from '$lib/logsyntax';
   import { scrollbar } from '$lib/scrollbar';
@@ -15,7 +17,22 @@
   let {
     output,
     onfind,
-  }: { output: OutputState; /** Ctrl+F: to the filter box (VS Code's output Find). */ onfind: () => void } = $props();
+    narrow = $bindable(false),
+    filterBox = $bindable(),
+  }: {
+    output: OutputState;
+    /** Ctrl+F: to the filter box (VS Code's output Find). */
+    onfind: () => void;
+    /** It shows the filter itself (FilterViewPane.shouldShowFilterInHeader's opposite). */
+    narrow?: boolean;
+    filterBox?: HTMLInputElement;
+  } = $props();
+
+  let width = $state(0);
+  let height = $state(0);
+  $effect(() => {
+    narrow = width > 0 && width < 600 && height > 100;
+  });
 
   let view = $state<HTMLDivElement>();
 
@@ -77,33 +94,50 @@
   }
 </script>
 
-<!-- (a read-only multi-line text box, as Monaco's editor presents itself to screen readers) -->
-<div
-  class="output"
-  role="textbox"
-  aria-readonly="true"
-  aria-multiline="true"
-  aria-label="Output"
-  tabindex="0"
-  bind:this={view}
-  onmousedown={mousedown}
-  onkeydown={keydown}
-  use:scrollbar={{ size: 14 }}
->
-  {#each output.shown as line, i (i)}
-    <div class="line">
-      {#each formatLine(line).split('\n') as row, r (r)}
-        <div class="row">
-          {#each pieces(row, terms) as piece, p (p)}<span class="log-{piece.token ?? 'text'}" class:match={piece.match}
-              >{piece.text}</span
-            >{/each}
+<div class="output-view" bind:clientWidth={width} bind:clientHeight={height}>
+  {#if narrow}<OutputFilter {output} bind:filterBox inBody />{/if}
+  <!-- (a read-only multi-line text box, as Monaco's editor presents itself to screen readers) -->
+  <div class="log-place">
+    <div
+      class="output"
+      role="textbox"
+      aria-readonly="true"
+      aria-multiline="true"
+      aria-label="Output"
+      tabindex="0"
+      bind:this={view}
+      onmousedown={mousedown}
+      onkeydown={keydown}
+      use:scrollbar={{ size: 14 }}
+    >
+      {#each output.shown as line, i (i)}
+        <div class="line">
+          {#each formatLine(line).split('\n') as row, r (r)}
+            <div class="row">
+              {#each pieces(row, terms) as piece, p (p)}<span
+                  class="log-{piece.token ?? 'text'}"
+                  class:match={piece.match}>{piece.text}</span
+                >{/each}
+            </div>
+          {/each}
         </div>
       {/each}
     </div>
-  {/each}
+  </div>
 </div>
 
 <style>
+  .output-view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .log-place {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
   .output {
     position: absolute;
     inset: 0;

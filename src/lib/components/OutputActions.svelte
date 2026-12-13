@@ -8,46 +8,35 @@
    * are for here. Left out: Set Log Level (the core logs at one level) and the filter's categories (one source).
    */
   import Menu from './Menu.svelte';
+  import OutputFilter from './OutputFilter.svelte';
   import Select from './Select.svelte';
   import { hover } from '$lib/hover';
   import { toolbar } from '$lib/keys';
-  import { LOG_LEVELS, type LogLevel, type OutputState } from '$lib/output.svelte';
+  import type { OutputState } from '$lib/output.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { MenuEntry } from '$lib/types';
 
-  let { output, filterBox = $bindable() }: { output: OutputState; filterBox?: HTMLInputElement } = $props();
+  let {
+    output,
+    filterBox = $bindable(),
+    filterInHeader = true,
+  }: {
+    output: OutputState;
+    filterBox?: HTMLInputElement;
+    /** The filter is in the title (else the view shows it: OutputFilter.svelte). */
+    filterInHeader?: boolean;
+  } = $props();
 
-  const LEVEL_LABELS: Record<LogLevel, string> = {
-    trace: 'Trace',
-    debug: 'Debug',
-    info: 'Info',
-    warning: 'Warning',
-    error: 'Error',
-  };
-
-  /** A level is hidden: the funnel shows as checked (views.css, inputOption.active*). */
-  const filtered = $derived(LOG_LEVELS.some((l) => !output.levels[l]));
-
-  let menu = $state<{ entries: MenuEntry[]; x: number; y: number; alignRight: boolean; keyboard: boolean } | null>(
-    null,
-  );
-
-  /** Opens a menu under its button: the filter's from the button's left edge, "..."'s from its right (measured). */
-  function openMenu(e: MouseEvent, entries: MenuEntry[], alignRight: boolean) {
+  /** The "..." menu, from the button's right edge (measured). */
+  let menu = $state<{ entries: MenuEntry[]; x: number; y: number; keyboard: boolean } | null>(null);
+  function openMenu(e: MouseEvent, entries: MenuEntry[]) {
     if (menu) {
       menu = null;
       return;
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = { entries, x: alignRight ? r.right : r.left, y: r.bottom, alignRight, keyboard: e.detail === 0 };
+    menu = { entries, x: r.right, y: r.bottom, keyboard: e.detail === 0 };
   }
-
-  const levelEntries = (): MenuEntry[] =>
-    LOG_LEVELS.map((level) => ({
-      label: LEVEL_LABELS[level],
-      checked: output.levels[level],
-      run: () => (output.levels = { ...output.levels, [level]: !output.levels[level] }),
-    }));
 
   const moreEntries = (): MenuEntry[] => [
     { label: 'Open Log File', run: () => invoke('open_log_file') },
@@ -55,33 +44,12 @@
   ];
 </script>
 
-<div class="viewpane-filter-container">
-  <div class="viewpane-filter monaco-inputbox">
-    <input
-      placeholder="Filter (e.g. text, !excludeText, text1,text2)"
-      aria-label="Filter (e.g. text, !excludeText, text1,text2)"
-      spellcheck="false"
-      bind:value={output.filter}
-      bind:this={filterBox}
-    />
-    <div class="viewpane-filter-controls" use:toolbar>
-      <button
-        class="icon-button small codicon codicon-filter"
-        class:checked={filtered}
-        class:active={menu?.entries.length === LOG_LEVELS.length}
-        aria-label="More Filters..."
-        use:hover={{ text: 'More Filters...' }}
-        onpointerdown={(e) => e.preventDefault()}
-        onclick={(e) => openMenu(e, levelEntries(), false)}
-      ></button>
-    </div>
-  </div>
-</div>
+{#if filterInHeader}<OutputFilter {output} bind:filterBox />{/if}
 <span class="contents" use:toolbar={{ label: 'Output actions' }}>
-  <div class="channel">
+  <div class="channel shrinks">
     <Select
       compact
-      width={170}
+      width="fill"
       label="Output Channels"
       options={[{ value: 'stroma', label: 'Stroma' }]}
       value="stroma"
@@ -107,11 +75,11 @@
   </button>
   <button
     class="icon-button"
-    class:active={!!menu && menu.entries.length !== LOG_LEVELS.length}
+    class:active={!!menu}
     aria-label="Views and More Actions..."
     aria-haspopup="menu"
     use:hover={{ text: 'Views and More Actions...' }}
-    onclick={(e) => openMenu(e, moreEntries(), true)}
+    onclick={(e) => openMenu(e, moreEntries())}
   >
     <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
   </button>
@@ -122,56 +90,20 @@
     entries={menu.entries}
     x={menu.x}
     y={menu.y}
-    alignRight={menu.alignRight}
+    alignRight
     selectFirst={menu.keyboard}
     onclose={() => (menu = null)}
   />
 {/if}
 
 <style>
-  /* The filter (views.css:302-382): 200 px wide (150 at least, 400 while focused), the strip's 4 px before the next
-     action (views.css's 10 px margin doesn't apply in Modern UI: measured);
-     the box 24 px with 12 px text, the input 4 px 25 px 4 px 6 px (room for the funnel), the funnel (20 px) flush
-     with its right end. */
-  .viewpane-filter-container {
-    display: flex;
-    width: 200px; /* (a width, not a basis: the strip is as wide as its actions' widths) */
-    min-width: 150px;
-    margin-top: 2px; /* (VS Code's filter and channel picker sit 1 px under the buttons' centre line: measured) */
-  }
+  /* 170 px (measured live), down to its chevron when the title is short of room (EditorTabs' `.shrinks`); its
+     content doesn't count toward the title's size, so the tabs keep theirs. */
   .channel {
     display: flex;
+    flex-basis: 170px;
+    contain: inline-size;
+    overflow: hidden;
     margin-top: 2px;
-  }
-  .viewpane-filter-container:focus-within {
-    width: 400px;
-  }
-  .viewpane-filter {
-    position: relative;
-    flex: 1;
-    height: 24px;
-    font-size: 12px;
-    align-items: center;
-  }
-  .viewpane-filter input {
-    height: 100%;
-    padding: 4px 25px 4px 6px;
-    font: inherit;
-  }
-  .viewpane-filter-controls {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    display: flex;
-    align-items: center;
-  }
-  .viewpane-filter-controls .icon-button {
-    color: var(--fg-icon);
-  }
-  .viewpane-filter-controls .icon-button.checked {
-    color: var(--toggle-on-fg);
-    background: var(--toggle-on-bg);
-    box-shadow: inset 0 0 0 1px var(--toggle-on-border);
   }
 </style>

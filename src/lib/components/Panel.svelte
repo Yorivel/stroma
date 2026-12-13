@@ -15,6 +15,7 @@
   import { toolbar } from '$lib/keys';
   import type { Snippet } from 'svelte';
   import type { MenuEntry, Tab } from '$lib/types';
+  import { viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
 
   let {
     name = 'Panel',
@@ -27,6 +28,7 @@
     actions,
     children,
     menu,
+    part,
   }: {
     /** The part, for its labels: "Panel", or "Secondary Side Bar". */
     name?: string;
@@ -47,7 +49,13 @@
     children?: Snippet;
     /** The title strip's right-click menu (VS Code's panel title: Panel Position, Align Panel, Hide Panel). */
     menu?: MenuEntry[];
+    /** Which part it is, for dragging views' tabs to and from it (lib/viewdrag.svelte.ts). */
+    part?: ViewPart;
   } = $props();
+
+  /** A view dragged over it while it has none (paneCompositePart.ts setDropBackgroundFeedback: the title and the
+   *  empty message take `editorGroup.dropBackground`). */
+  const dropping = $derived(!!part && !views.length && viewDrag.over?.part === part);
 
   const closeLabel = $derived(`Hide ${name}${closeKey ? ` (${closeKey})` : ''}`);
 </script>
@@ -57,7 +65,7 @@
   aria-label={name}
   use:contextmenu={(target) => (target.closest('.title') ? (menu ?? null) : null)}
 >
-  <EditorTabs pane tabs={views} bind:active>
+  <EditorTabs pane tabs={views} bind:active dropPart={part} {dropping}>
     {#snippet actions()}
       {@render actions?.()}
       {#if actions}<span class="separator" role="separator"></span>{/if}
@@ -81,7 +89,11 @@
     {/snippet}
   </EditorTabs>
   <div class="content">
-    {#if children && views.length}{@render children()}{:else}<div class="empty-pane-message">
+    {#if children && views.length}{@render children()}{:else}<div
+        class="empty-pane-message"
+        class:dropping
+        data-view-part={part}
+      >
         Drag a view here to display.
       </div>{/if}
   </div>
@@ -126,5 +138,8 @@
     justify-content: center;
     padding: 12px;
     text-align: center;
+  }
+  .empty-pane-message.dropping {
+    background: var(--editor-drop);
   }
 </style>

@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parity import DEVTOOLS_PORT, OUT, CodeSandbox, Page  # noqa: E402
 
 SEL = {
-    'stroma': dict(panel='section.panel', title='section.panel .title', tab='section.panel .tab',
-                   actions='section.panel .editor-actions', editor='main.editor', text='.output',
+    'stroma': dict(panel='section.panel[aria-label=Panel]', title='section.panel[aria-label=Panel] .title',
+                   tab='section.panel[aria-label=Panel] .tab', actions='section.panel[aria-label=Panel] .editor-actions', editor='main.editor', text='.output',
                    line='.output .line'),
     'code': dict(panel='.part.panel', title='.part.panel > .title', tab='.part.panel .composite-bar .action-item.checked',
                  actions='.part.panel > .title > .title-actions', editor='.part.editor',
@@ -51,14 +51,14 @@ def measure(page: Page, name: str) -> dict:
 def main() -> None:
     results = {}
     stroma = Page(DEVTOOLS_PORT)
-    if not stroma.js("!!document.querySelector('section.panel')"):
+    if not (stroma.box('section.panel[aria-label=Panel]') or [0, 0, 0])[2]:
         stroma.keys('Ctrl+J')
         time.sleep(0.5)
     results['stroma'] = measure(stroma, 'stroma')
 
     code = CodeSandbox()
     code.start()
-    if not code.page.js("!!document.querySelector('.part.panel .output-view')"):
+    if not (code.page.box('.part.panel .output-view') or [0, 0, 0])[2]:
         code.page.keys('Ctrl+Shift+U')
         time.sleep(1.5)
     results['code'] = measure(code.page, 'code')

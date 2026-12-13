@@ -9,6 +9,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Corner handles where the sashes meet, as in VS Code: drag the spot where the panel's edge meets a side bar's to
   resize both at once; double-click it to put both back.
+- Drag Output and Download between the panel and the secondary side bar by their tabs, or reorder them; where they
+  live is remembered. "View: Reset View Locations" puts them back.
+- Output's filter moves below its title when the view is narrow, as in VS Code.
 
 ## [0.1.27] - 2026-12-13
 

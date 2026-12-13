@@ -218,8 +218,21 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   visible, width), as VS Code keeps `auxiliaryBar.size` and its hidden state.
 - Command "View: Toggle Secondary Side Bar Visibility" (Ctrl+Alt+B; View > Secondary Side Bar, checked while shown),
   and the title bar's "Toggle Secondary Side Bar (Ctrl+Alt+B)" (codicon layout-sidebar-right, `-off` while hidden;
-  pressed while shown). Not yet: Views and More Actions, dragging view tabs between the parts (VS Code's tabs are
-  draggable: `draggable="true"` on each composite bar item, checked live), moving it left.
+  pressed while shown). Not yet: Views and More Actions, moving it left.
+
+## Dragging views
+
+- View tabs (`compositeBarActions.ts`, `paneCompositeBar.ts`, `dnd.ts`; `lib/viewdrag.svelte.ts`) drag between the
+  panel and the secondary side bar and reorder within one. Pointer events, not HTML5 drag and drop (Tauri's file
+  drop swallows it in WebView2); a 4px threshold starts it, Escape cancels.
+- Insertion line (measured live): 2x24, `#e7e7e7`, 4px down in the 32px tab; at the tab's left -1 between tabs, at 0
+  before the first, right -2 after the last. The outer 40% of a tab picks its side, the middle keeps the last side.
+  Resting 800ms on a tab opens it (`DelayedDragHandler`).
+- An empty part takes the drop on its title and its message (`editorGroup.dropBackground`, rgba(83,89,93,0.5)). A
+  part a drop leaves empty hides itself. "View: Reset View Locations" puts every view home. Where views live is kept
+  in `State.toml` (`[views]`).
+- Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar, the
+  composite bar's "Additional Views" overflow, editor tab dragging. The drag image (the label at 60%) is unmeasured.
 
 ## Sash
 
@@ -607,6 +620,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   buttons (measured). Left out: Set Log Level (one level per build), the filter's categories (one source), Open
   Output in Editor / New Window, Save Output As, Export / Import Logs, Add Compound Log: the "..." menu opens the log
   file and its folder instead.
+- Narrow (`FilterViewPane`): under 600 wide and over 100 tall the filter moves into the body (margin 10px 20px, 44px
+  high), as in the secondary side bar. The channel select shrinks with the strip down to 31px (VS Code 26, the
+  `Select`'s own floor); tabs keep their width and the actions stay flush right.
 - The view (`OutputView.svelte`): the output editor's look - Consolas 14/19 (`--font-editor`), wrapped, no line
   numbers, a 20px margin, a 14px scrollbar; lines as VS Code's log channels write them (`YYYY-MM-DD HH:MM:SS.mmm
 [level] message`, other crates' lines with their name in brackets); colours from the `log` grammar

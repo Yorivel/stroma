@@ -11,6 +11,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount, tick, untrack } from 'svelte';
+  import { placeView, viewDrag, type ViewDrop, type ViewPart } from '$lib/viewdrag.svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
@@ -400,7 +401,7 @@
   $effect(() => {
     const modId = openDownload?.modId;
     const game = current?.game.name;
-    if (modId == null || !game || pageFiles[modId] || !secondaryVisible) return;
+    if (modId == null || !game || pageFiles[modId] || !partVisible(partOf('download'))) return;
     invoke<ModFile[]>('nexus_files', { game, modId })
       .then((files) => (pageFiles = { ...pageFiles, [modId]: files }))
       .catch((e) => console.warn(`Nexus Mods files: ${e}`));
@@ -953,15 +954,77 @@
   onMount(() => output.follow());
   let outputView = $state<OutputView>();
   let outputFilter = $state<HTMLInputElement>();
+  /** The Output view is narrow: its filter is at its top, not in its title (OutputView.svelte). */
+  let outputNarrow = $state(false);
 
   /** Shows or hides the panel; shown by a command, the focus goes into its view (VS Code's toggle does that). */
   async function setPanel(visible: boolean) {
     panelVisible = visible;
     if (!visible) panelMaximized = false;
-    else {
+    else if (shownView('panel') === 'output') {
       await tick();
       outputView?.focus();
     }
+  }
+
+  // --- The views of the panel and the secondary side bar (VS Code's view containers): each part holds some, in its
+  // tabs' order, one of them showing; a view's tab drags it to the other part or along its own (lib/viewdrag.svelte.ts).
+  const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download' };
+  const VIEW_HOMES: Record<ViewPart, string[]> = { panel: ['output'], secondary: ['download'] };
+  let viewOrder = $state<Record<ViewPart, string[]>>(structuredClone(VIEW_HOMES));
+  let viewActive = $state<Record<ViewPart, string>>({ panel: 'output', secondary: 'download' });
+  /** A view that has something to show (a download's page only while a download is open). */
+  const viewPresent = (id: string) => id !== 'download' || !!openDownload;
+  const partViews = (part: ViewPart): Tab[] =>
+    viewOrder[part].filter(viewPresent).map((id) => ({ id, label: VIEW_LABELS[id] }));
+  const partOf = (id: string): ViewPart => (viewOrder.panel.includes(id) ? 'panel' : 'secondary');
+  const partVisible = (part: ViewPart) => (part === 'panel' ? panelVisible : secondaryVisible);
+  /** The view a part shows: its active one, or its first while that has nothing to show. */
+  const shownView = (part: ViewPart) => {
+    const views = partViews(part);
+    return views.find((v) => v.id === viewActive[part])?.id ?? views[0]?.id ?? '';
+  };
+  function hidePart(part: ViewPart) {
+    if (part === 'panel') void setPanel(false);
+    else secondaryVisible = false;
+  }
+  /** Opens a view in its part, showing the part (VS Code's openView); with `focus`, into the view. */
+  async function openView(id: string, focus = false) {
+    const part = partOf(id);
+    viewActive[part] = id;
+    if (part === 'panel') panelVisible = true;
+    else secondaryVisible = true;
+    if (focus && id === 'output') {
+      await tick();
+      outputView?.focus();
+    }
+  }
+  /** A view dropped by its tab (compositeBar.ts drop): moved, opened and its part shown; a part it leaves with
+   *  nothing to show hides (measured live: VS Code hides the secondary side bar its last view leaves). */
+  function moveView(id: string, drop: ViewDrop) {
+    const from = partOf(id);
+    const rest = viewOrder[from].filter((v) => v !== id);
+    viewOrder = { ...viewOrder, [from]: rest };
+    viewOrder = { ...viewOrder, [drop.part]: placeView(viewOrder[drop.part], id, drop) };
+    void openView(id);
+    if (from !== drop.part && !rest.some(viewPresent)) hidePart(from);
+  }
+  viewDrag.onmove = moveView;
+  viewDrag.onopen = (id) => (viewActive[partOf(id)] = id);
+  /** View: Reset View Locations (layoutActions.ts): every view back in its first part. */
+  function resetViewLocations() {
+    viewOrder = structuredClone(VIEW_HOMES);
+    viewActive = { panel: 'output', secondary: 'download' };
+  }
+  /** The views a saved state lists, known ones only and each once; any it misses back in its first part. */
+  function restoredViews(saved: UiState['views']): Record<ViewPart, string[]> {
+    const known = Object.keys(VIEW_LABELS);
+    const seen = new Set<string>();
+    const keep = (ids: string[]) => ids.filter((id) => known.includes(id) && !seen.has(id) && seen.add(id));
+    const views = { panel: keep(saved.panel), secondary: keep(saved['secondary-side-bar']) };
+    for (const part of ['panel', 'secondary'] as const)
+      for (const id of VIEW_HOMES[part]) if (!seen.has(id)) views[part].push(id);
+    return views;
   }
 
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
@@ -1010,6 +1073,7 @@
       panelMaximized = ui['panel-maximized'] && canMaximize;
       secondaryVisible = ui['secondary-side-bar'].visible;
       secondaryWidth = ui['secondary-side-bar'].width;
+      viewOrder = restoredViews(ui.views);
       titleBar = ui['title-bar'];
       activityBarVisible = ui['activity-bar'].visible;
       sections = ui.sections;
@@ -1042,6 +1106,7 @@
       'panel-position': panelPosition,
       'panel-width': panelWidth,
       'secondary-side-bar': { visible: secondaryVisible, width: secondaryWidth },
+      views: { panel: viewOrder.panel, 'secondary-side-bar': viewOrder.secondary },
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
       sections,
@@ -1391,7 +1456,15 @@
       icon: 'output',
       keys: ['Ctrl+Shift+U'],
       inTextFields: true,
-      run: () => setPanel(!panelVisible),
+      run: () =>
+        partVisible(partOf('output')) && shownView(partOf('output')) === 'output'
+          ? hidePart(partOf('output'))
+          : openView('output', true),
+    },
+    {
+      id: 'reset-view-locations',
+      label: 'View: Reset View Locations', // (workbench.action.resetViewLocations)
+      run: resetViewLocations,
     },
     {
       id: 'settings',
@@ -1707,7 +1780,7 @@
           menuEntry(command('install-mod'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.name })}
-        onopendownload={() => (secondaryVisible = true)}
+        onopendownload={() => void openView('download')}
         updates={downloadUpdates}
         onupdate={updateDownload}
         profiles={current?.profiles ?? []}
@@ -1823,8 +1896,9 @@
         style:margin-right={grid.panelGap === 'right' ? `${GUTTER}px` : null}
       >
         <Panel
-          views={[{ id: 'output', label: 'Output' }]}
-          active="output"
+          part="panel"
+          views={partViews('panel')}
+          bind:active={viewActive.panel}
           maximized={panelMaximized}
           onmaximize={canMaximize ? () => (panelMaximized = !panelMaximized) : undefined}
           onclose={() => setPanel(false)}
@@ -1840,8 +1914,8 @@
             { label: 'Hide Panel', keybinding: keyOf('toggle-panel'), run: () => setPanel(false) },
           ]}
         >
-          {#snippet actions()}<OutputActions {output} bind:filterBox={outputFilter} />{/snippet}
-          <OutputView bind:this={outputView} {output} onfind={() => outputFilter?.focus()} />
+          {#snippet actions()}{@render viewActions(shownView('panel'))}{/snippet}
+          {@render viewBody(shownView('panel'))}
         </Panel>
       </div>
     {/if}
@@ -1861,40 +1935,16 @@
       <div class="secondary-place" style:width={secondaryMaximized ? null : `${secondaryWidth - GUTTER}px`}>
         <Panel
           name="Secondary Side Bar"
-          views={openDownload ? [{ id: 'download', label: 'Download' }] : []}
-          active={openDownload ? 'download' : ''}
+          part="secondary"
+          views={partViews('secondary')}
+          bind:active={viewActive.secondary}
           onclose={() => (secondaryVisible = false)}
           closeKey={keyOf('toggle-secondary-side-bar')}
           maximized={!!secondaryMaximized}
           onmaximize={() => maximizeSecondary(!secondaryMaximized)}
         >
-          {#snippet actions()}
-            {#if openDownload}
-              <button
-                class="icon-button"
-                aria-label="Open on Nexus Mods"
-                use:hover={{ text: 'Open on Nexus Mods' }}
-                disabled={openDownload.modId === null || !downloads?.nexusDomain}
-                onclick={() => openDownload && openOnNexus(openDownload)}
-              >
-                <span class="codicon codicon-link-external"></span>
-              </button>
-            {/if}
-          {/snippet}
-          {#if openDownload}
-            <ModPage
-              download={openDownload}
-              page={openDownload.modId === null ? undefined : nexusPages[openDownload.modId]}
-              nexusDomain={downloads?.nexusDomain ?? null}
-              oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
-              onmanage={(at) => (pageMenu = at)}
-              onlink={(url) => void call('open_link', { url })}
-              update={downloadUpdates[openDownload.key]}
-              files={openDownload.modId === null ? null : (pageFiles[openDownload.modId] ?? null)}
-              bind:tab={pageTab}
-              onupdate={() => openDownload && updateDownload(openDownload)}
-            />
-          {/if}
+          {#snippet actions()}{@render viewActions(shownView('secondary'))}{/snippet}
+          {@render viewBody(shownView('secondary'))}
         </Panel>
         {#if pageMenu && openDownload}
           <Menu
@@ -1909,6 +1959,56 @@
       </div>
     {/if}
   </div>
+  <!-- The views, whichever part holds them: their title actions and their content. -->
+  {#snippet viewActions(id: string)}
+    {#if id === 'output'}<OutputActions {output} bind:filterBox={outputFilter} filterInHeader={!outputNarrow} />
+    {:else if id === 'download' && openDownload}
+      <button
+        class="icon-button"
+        aria-label="Open on Nexus Mods"
+        use:hover={{ text: 'Open on Nexus Mods' }}
+        disabled={openDownload.modId === null || !downloads?.nexusDomain}
+        onclick={() => openDownload && openOnNexus(openDownload)}
+      >
+        <span class="codicon codicon-link-external"></span>
+      </button>
+    {/if}
+  {/snippet}
+  {#snippet viewBody(id: string)}
+    {#if id === 'output'}<OutputView
+        bind:this={outputView}
+        bind:narrow={outputNarrow}
+        bind:filterBox={outputFilter}
+        {output}
+        onfind={() => outputFilter?.focus()}
+      />
+    {:else if id === 'download' && openDownload}
+      <ModPage
+        download={openDownload}
+        page={openDownload.modId === null ? undefined : nexusPages[openDownload.modId]}
+        nexusDomain={downloads?.nexusDomain ?? null}
+        oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
+        onmanage={(at) => (pageMenu = at)}
+        onlink={(url) => void call('open_link', { url })}
+        update={downloadUpdates[openDownload.key]}
+        files={openDownload.modId === null ? null : (pageFiles[openDownload.modId] ?? null)}
+        bind:tab={pageTab}
+        onupdate={() => openDownload && updateDownload(openDownload)}
+      />
+    {/if}
+  {/snippet}
+  {#if viewDrag.image}
+    <!-- A dragged view's tab under the pointer (the browser's drag image of the tab, in VS Code). -->
+    <div
+      class="view-drag-image"
+      style:left="{viewDrag.image.x}px"
+      style:top="{viewDrag.image.y}px"
+      style:width="{viewDrag.image.width}px"
+      style:height="{viewDrag.image.height}px"
+    >
+      {viewDrag.image.label}
+    </div>
+  {/if}
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}
       game={gameLabel}
@@ -1968,6 +2068,17 @@
   }
   /* The secondary side bar: a panel card in the side bar's colour (auxiliaryBarPart.css: sideBar.background;
      measured live, 1.146). */
+  .view-drag-image {
+    position: fixed;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--tab-active-fg);
+    opacity: 0.6;
+    pointer-events: none;
+    white-space: nowrap;
+  }
   .secondary-place {
     grid-area: aux;
     --panel-bg: var(--surface);

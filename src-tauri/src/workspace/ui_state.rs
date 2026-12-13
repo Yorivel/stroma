@@ -44,6 +44,9 @@ pub struct UiState {
     pub panel_width: u32,
     /// The secondary side bar (VS Code's auxiliary bar, right of the editor).
     pub secondary_side_bar: SecondarySideBarState,
+    /// Which views the panel and the secondary side bar hold, in their tabs' order (dragged there, as VS Code keeps
+    /// its views' locations).
+    pub views: ViewsState,
     /// What the title bar shows.
     pub title_bar: TitleBarState,
     /// The activity bar.
@@ -88,6 +91,7 @@ impl Default for UiState {
             panel_position: PanelPosition::Bottom,
             panel_width: 300,
             secondary_side_bar: SecondarySideBarState::default(),
+            views: ViewsState::default(),
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
             sections: BTreeMap::new(),
@@ -173,6 +177,22 @@ pub struct SecondarySideBarState {
 impl Default for SecondarySideBarState {
     fn default() -> Self {
         Self { visible: false, width: 300 }
+    }
+}
+
+/// Which views the panel and the secondary side bar hold, by id, in their tabs' order: VS Code's view container
+/// locations (`views.customizations`), changed by dragging a view's tab. Output is the panel's at first, a download's
+/// page the secondary side bar's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ViewsState {
+    pub panel: Vec<String>,
+    pub secondary_side_bar: Vec<String>,
+}
+
+impl Default for ViewsState {
+    fn default() -> Self {
+        Self { panel: vec!["output".into()], secondary_side_bar: vec!["download".into()] }
     }
 }
 
@@ -340,6 +360,12 @@ that side), justify (all); the activity bar always goes down past it.",
 and its width in pixels (width: 170 or more; 300 is the default).",
         ),
         (
+            "views",
+            "Which views the panel and the secondary side bar hold, in their tabs' order (drag a view's tab
+to move it; View: Reset View Locations puts them back): output (the panel's at first) and
+download (a download's page, the secondary side bar's at first).",
+        ),
+        (
             "title-bar",
             "What the title bar shows (its right-click menu): the menu bar (hidden, Alt shows it), the
 command center, the back / forward arrows and the layout controls; and the layout controls
@@ -500,6 +526,7 @@ mod tests {
             panel_position: PanelPosition::Left,
             panel_width: 420,
             secondary_side_bar: SecondarySideBarState { visible: true, width: 420 },
+            views: ViewsState { panel: vec![], secondary_side_bar: vec!["download".into(), "output".into()] },
             title_bar: TitleBarState {
                 menu_bar: false,
                 hidden_layout_controls: vec!["Toggle Panel".into()],

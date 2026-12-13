@@ -39,8 +39,8 @@
     defaultValue?: string;
     /** Its accessible name. */
     label: string;
-    /** Its width in px (the Settings editor's: 320). */
-    width?: number;
+    /** Its width in px (the Settings editor's: 320), or 'fill': its container's. */
+    width?: number | 'fill';
     /** The panel toolbar's size (panel.css: 23 px, 2 px 23 px 2 px 8 px, 13.33 px text). */
     compact?: boolean;
     onchange: (value: string) => void;
@@ -140,7 +140,7 @@
 <button
   class="monaco-select-box"
   class:compact
-  style:width="{width}px"
+  style:width={width === 'fill' ? '100%' : `${width}px`}
   bind:this={box}
   role="combobox"
   aria-label={label}
@@ -214,6 +214,7 @@
     cursor: pointer;
   }
   .monaco-select-box.compact {
+    min-width: 0; /* (a title's picker gives way to the tabs, down to its chevron: measured live) */
     height: 23px;
     padding: 2px 23px 2px 8px;
     font-size: 13.33px;
