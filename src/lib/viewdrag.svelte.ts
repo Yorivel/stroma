@@ -1,6 +1,8 @@
 /**
  * Dragging a view's tab between the panel and the secondary side bar (VS Code's composite bar drag and drop:
- * workbench/browser/parts/compositeBar.ts, compositeBarActions.ts). VS Code's tabs drag with HTML5 drag and drop;
+ * workbench/browser/parts/compositeBar.ts, compositeBarActions.ts), and an editor's tab along the editor's strip
+ * (multiEditorTabsControl.ts: there the tab's halves pick the side, a tab rested on opens after 1500 ms, the dragged
+ * tab's own edges count too, and only the editor's strip takes it). VS Code's tabs drag with HTML5 drag and drop;
  * Stroma's window takes file drops from Windows, which leaves HTML5 drags in the page dead (WebView2), so a press on
  * a tab is followed with pointer events instead (lib/pointer.ts), as the mod list's rows are.
  *
@@ -12,8 +14,10 @@
  */
 import { trackPointer } from './pointer';
 
-/** Where a view can be. */
-export type ViewPart = 'panel' | 'secondary';
+/** Where a view can be; 'editor': the editor's own tabs. */
+export type ViewPart = 'panel' | 'secondary' | 'editor';
+/** The parts views move between. */
+export type PanePart = Exclude<ViewPart, 'editor'>;
 
 /** Where a drop would put the dragged view. */
 export interface ViewDrop {
@@ -26,8 +30,10 @@ export interface ViewDrop {
 
 /** How far the pointer moves before a press on a tab becomes a drag (Chromium's drag threshold, as the mod list's). */
 const DRAG_THRESHOLD = 4;
-/** How long the pointer rests on a tab during a drag before that tab opens (base/browser/dnd.ts DelayedDragHandler). */
-export const OPEN_ON_DRAG_OVER_MS = 800;
+/** How a strip takes a tab: the share of each side that forces that side, and how long the pointer rests on a tab
+ * before it opens (base/browser/dnd.ts DelayedDragHandler; multiEditorTabsControl.ts DRAG_OVER_OPEN_TAB_THRESHOLD). */
+const RULES = { pane: { edge: 0.4, open: 800 }, editor: { edge: 0.5, open: 1500 } };
+const rules = (part: ViewPart) => (part === 'editor' ? RULES.editor : RULES.pane);
 
 class ViewDrag {
   /** The view being dragged, once the press has become a drag. */
@@ -40,14 +46,18 @@ class ViewDrag {
 
   /** Moves the view (`onmove`) and opens a tab rested on (`onopen`): set by the workbench. */
   onmove: (view: string, drop: ViewDrop) => void = () => {};
-  onopen: (view: string) => void = () => {};
+  onopen: (view: string, part: ViewPart) => void = () => {};
+
+  /** The part the dragged tab comes from. */
+  #from: ViewPart = 'panel';
 
   #rest = 0;
   #restingOn: string | null = null;
 
   /** A press on a view's tab: a drag once it moves far enough. */
-  press(e: PointerEvent, view: string, tab: HTMLElement) {
+  press(e: PointerEvent, view: string, tab: HTMLElement, from: ViewPart) {
     if (e.button !== 0) return;
+    this.#from = from;
     const start = { x: e.clientX, y: e.clientY };
     let moving = false;
     let node: HTMLElement | null = null;
@@ -87,46 +97,49 @@ class ViewDrag {
     this.view = null;
     this.over = null;
     this.image = null;
-    document.documentElement.classList.remove('dragging-view');
+    document.documentElement.classList.remove('dragging-view', 'drop-here');
   }
 
   #track(x: number, y: number) {
     const at = document.elementFromPoint(x, y);
     const strip = at?.closest<HTMLElement>('[data-view-part]');
-    const tab = at?.closest<HTMLElement>('[data-view-id]');
-    this.#restOn(tab?.dataset.viewId ?? null);
-    if (!strip) {
+    const part = strip?.dataset.viewPart as ViewPart | undefined;
+    const takes = !!part && (part === 'editor') === (this.#from === 'editor');
+    document.documentElement.classList.toggle('drop-here', takes);
+    if (!strip || !part || !takes) {
+      this.#restOn(null, part);
       this.over = null;
       return;
     }
-    const part = strip.dataset.viewPart as ViewPart;
+    const tab = at?.closest<HTMLElement>('[data-view-id]');
+    this.#restOn(tab?.dataset.viewId ?? null, part);
     if (!tab) {
       // (past the last tab, or an empty part: at the end)
       this.over = { part, before: false };
       return;
     }
     const target = tab.dataset.viewId!;
-    if (target === this.view) {
+    if (target === this.view && part !== 'editor') {
       this.over = null;
       return;
     }
     const r = tab.getBoundingClientRect();
     const was = this.over?.target === target ? this.over.before : null;
+    const { edge } = rules(part);
     const before =
-      x <= r.left + r.width * 0.4 ? true : x > r.right - r.width * 0.4 ? false : (was ?? x <= r.left + r.width / 2);
+      x <= r.left + r.width * edge ? true : x > r.right - r.width * edge ? false : (was ?? x <= r.left + r.width / 2);
     this.over = { part, target, before };
   }
 
   /** Opens a tab the pointer rests on (not the dragged one's own). */
-  #restOn(id: string | null) {
+  #restOn(id: string | null, part: ViewPart | undefined) {
     if (id === this.#restingOn) return;
     clearTimeout(this.#rest);
     this.#restingOn = id;
-    if (id && id !== this.view) this.#rest = window.setTimeout(() => this.onopen(id), OPEN_ON_DRAG_OVER_MS);
+    if (id && part && id !== this.view) this.#rest = window.setTimeout(() => this.onopen(id, part), rules(part).open);
   }
 }
 
-/** The one view drag (one pointer, one drag at a time). */
 /** A copy of `el` that looks as it does where it is: every element's computed style written onto it, so it renders
  * the same anywhere (the browser's picture of an element, for a drag image). Drop lines are left out. */
 export function snapshot(el: HTMLElement): HTMLElement {
@@ -138,6 +151,7 @@ export function snapshot(el: HTMLElement): HTMLElement {
   from.forEach((f, i) => {
     to[i].removeAttribute('class');
     to[i].style.cssText = css(getComputedStyle(f));
+    to[i].style.pointerEvents = 'none'; // (never under the pointer: the strip below is what it's over)
     for (const which of ['::before', '::after']) {
       const cs = getComputedStyle(f, which);
       if (cs.content === 'none') continue;
@@ -156,6 +170,7 @@ export function snapshot(el: HTMLElement): HTMLElement {
   return box;
 }
 
+/** The one tab drag (one pointer, one drag at a time). */
 export const viewDrag = new ViewDrag();
 
 /** Where `view` goes in `order` for a drop next to `target` (VS Code's getTargetIndex: before it, or after it). */

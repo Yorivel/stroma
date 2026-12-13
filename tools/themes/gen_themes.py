@@ -124,6 +124,7 @@ TOKENS = {
     '--panel-section-border': 'panelSection.border',
     '--pane-tabs-border': 'modernPanel.border',
     '--panel-bg': 'panel.background',
+    '--tab-drop-border': 'tab.dragAndDropBorder',
     '--tab-active-fg': 'modernEditorTab.activeForeground',  # (Modern UI draws the active tab with it: Dark+ #cccccc)
     '--tab-divider': 'tab.border',
     '--breadcrumb-fg': 'breadcrumb.foreground',

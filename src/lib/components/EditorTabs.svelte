@@ -42,7 +42,8 @@
     pane?: boolean;
     /** A command's keys in force, for the context menu (lib/commands.ts shownKey). */
     keyOf?: (command: string) => string | undefined;
-    /** A pane's part: its tabs drag views to the other part or along the strip, which takes them (lib/viewdrag). */
+    /** Its tabs drag (lib/viewdrag): a pane's views to the other pane or along the strip ('panel', 'secondary'), the
+     *  editor's along the strip ('editor'). */
     dropPart?: ViewPart;
     /** A view is dragged over the part while it has none: the strip takes the drop background. */
     dropping?: boolean;
@@ -132,7 +133,7 @@
     }, 8);
   }
   function fit() {
-    if (!dropPart || !strip || !scroller) return;
+    if (!pane || !dropPart || !strip || !scroller) return;
     for (const el of scroller.querySelectorAll<HTMLElement>('.tab[data-id]')) sizes.set(el.dataset.id!, el.offsetWidth);
     const border = dropPart === 'secondary' ? 1 : 0;
     const limit = Math.max(50, strip.clientWidth - 16 - border - (actionsBox ? toolbarWidth(actionsBox) : 0));
@@ -142,7 +143,7 @@
     if (next.join('\n') !== folded.join('\n')) folded = next;
   }
   $effect(() => {
-    if (!dropPart || !strip) return;
+    if (!pane || !dropPart || !strip) return;
     void [tabs, active];
     const watch = new ResizeObserver(() => fit());
     watch.observe(strip);
@@ -193,7 +194,7 @@
           role="tab"
           data-id={t.id}
           data-view-id={dropPart ? t.id : undefined}
-          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget)}
+          onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
           tabindex={!pane || t.id === active ? 0 : -1}
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
@@ -335,6 +336,27 @@
   }
   .tab:last-child > .drop-line.after {
     right: 0;
+  }
+  /* An editor tab's (multieditortabscontrol.css:600-625, Modern UI tabs.css:837-845; measured live): the tab's full
+     height in tab.dragAndDropBorder; between two tabs 3 px left of the next one's edge, inside the first, past the
+     last. */
+  .tab:not(.pane) > .drop-line {
+    top: 0;
+    height: 100%;
+    transform: none;
+    background: var(--tab-drop-border);
+  }
+  .tab:not(.pane) > .drop-line.before {
+    left: -3px;
+  }
+  .tab:not(.pane) > .drop-line.before.first {
+    left: 0;
+  }
+  .tab:not(.pane) > .drop-line.after {
+    right: 1px;
+  }
+  .tab:not(.pane):last-child > .drop-line.after {
+    right: -2px;
   }
   .title.dropping {
     background: var(--editor-drop);

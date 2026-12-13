@@ -241,8 +241,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   its menu, from its bottom-left corner, lists the folded views, the open one checked. Measured live (1.146: the
   panel at 548 shows Problems, Terminal, "..."; the secondary side bar at 292 only "...").
 - A view leaving a part opens the next one there.
-- Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar, editor
-  tab dragging.
+- Not yet: dropping onto a part's content (VS Code's pane overlay, merging views), onto the activity bar.
 - The drag image: the tab itself, its top-left corner on the pointer (`setDragImage(element, 0, 0)`,
   `CompositeDragAndDropObserver.registerDraggable`): Stroma draws a copy with every computed style, pseudo-elements
   too (`snapshot()`), checked pixel for pixel against the tab. Its 60% opacity is a guess: the browser's own drag
@@ -278,6 +277,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Enter / Space on a focused tab also focus the editor; middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
   the wheel scrolls the strip; 3px overlay scrollbar at the top.
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
+- Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
+  `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the
+  tab's full height in `tab.dragAndDropBorder` (`#FFFFFF`), between two tabs 3 px left of the next one's edge, at the
+  first tab's left edge, 2 px past the last; the dragged tab's own edges count; a tab rested on opens after 1500 ms;
+  only the editor's strip takes it (a view's tab shows "no" there). Measured live 2026-12-13 against three untitled
+  editors. Not yet: VS Code's drop overlay over the editor (splitting into groups: one group in Stroma).
 - Checked in the background (`tools/parity/checks/tabs_bg.py`, 2026-11-15): strip, fills, hover pill `#39393A`, divider,
   seam, close button (box, hover `#434445`), label colours, text rows and width to the subpixel, pointers, keys.
 
@@ -737,8 +742,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (each part's section says which). Right-clicks everywhere: `contextmenus_bg.py` (2026-11-19). VS Code opens a
   context menu on tabs, the tab strip, list rows, the activity bar, the side bar title, section headers and the
   status bar; Stroma only on the title bar: #34 (with VS Code's entries per part).
-- Not yet in Stroma, tracked with the work they belong to: dragging tabs to reorder (#29, tabs per profile); moving
-  focus with Tab through the Welcome page and the watermark (#25, accessibility).
+- Not yet in Stroma, tracked with the work they belong to: moving focus with Tab through the Welcome page and the watermark (#25, accessibility).
 
 ## Updates and first run (#27)
 

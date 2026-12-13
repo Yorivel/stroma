@@ -11,7 +11,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount, tick, untrack } from 'svelte';
-  import { placeView, viewDrag, type ViewDrop, type ViewPart } from '$lib/viewdrag.svelte';
+  import { placeView, viewDrag, type PanePart, type ViewDrop } from '$lib/viewdrag.svelte';
   import ActivityBar from '$lib/components/ActivityBar.svelte';
   import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
   import EditorTabs from '$lib/components/EditorTabs.svelte';
@@ -976,21 +976,21 @@
   // --- The views of the panel and the secondary side bar (VS Code's view containers): each part holds some, in its
   // tabs' order, one of them showing; a view's tab drags it to the other part or along its own (lib/viewdrag.svelte.ts).
   const VIEW_LABELS: Record<string, string> = { output: 'Output', download: 'Download' };
-  const VIEW_HOMES: Record<ViewPart, string[]> = { panel: ['output'], secondary: ['download'] };
-  let viewOrder = $state<Record<ViewPart, string[]>>(structuredClone(VIEW_HOMES));
-  let viewActive = $state<Record<ViewPart, string>>({ panel: 'output', secondary: 'download' });
+  const VIEW_HOMES: Record<PanePart, string[]> = { panel: ['output'], secondary: ['download'] };
+  let viewOrder = $state<Record<PanePart, string[]>>(structuredClone(VIEW_HOMES));
+  let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
   /** A view that has something to show (a download's page only while a download is open). */
   const viewPresent = (id: string) => id !== 'download' || !!openDownload;
-  const partViews = (part: ViewPart): Tab[] =>
+  const partViews = (part: PanePart): Tab[] =>
     viewOrder[part].filter(viewPresent).map((id) => ({ id, label: VIEW_LABELS[id] }));
-  const partOf = (id: string): ViewPart => (viewOrder.panel.includes(id) ? 'panel' : 'secondary');
-  const partVisible = (part: ViewPart) => (part === 'panel' ? panelVisible : secondaryVisible);
+  const partOf = (id: string): PanePart => (viewOrder.panel.includes(id) ? 'panel' : 'secondary');
+  const partVisible = (part: PanePart) => (part === 'panel' ? panelVisible : secondaryVisible);
   /** The view a part shows: its active one, or its first while that has nothing to show. */
-  const shownView = (part: ViewPart) => {
+  const shownView = (part: PanePart) => {
     const views = partViews(part);
     return views.find((v) => v.id === viewActive[part])?.id ?? views[0]?.id ?? '';
   };
-  function hidePart(part: ViewPart) {
+  function hidePart(part: PanePart) {
     if (part === 'panel') void setPanel(false);
     else secondaryVisible = false;
   }
@@ -1008,6 +1008,15 @@
   /** A view dropped by its tab (compositeBar.ts drop): moved, opened and its part shown; a part it leaves with
    *  nothing to show hides (measured live: VS Code hides the secondary side bar its last view leaves). */
   function moveView(id: string, drop: ViewDrop) {
+    if (drop.part === 'editor') {
+      const order = placeView(
+        tabs.map((t) => t.id),
+        id,
+        drop,
+      );
+      tabs = order.map((t) => tabs.find((u) => u.id === t)!);
+      return;
+    }
     const from = partOf(id);
     const rest = viewOrder[from].filter((v) => v !== id);
     viewOrder = { ...viewOrder, [from]: rest };
@@ -1017,14 +1026,14 @@
     if (from !== drop.part && !rest.some(viewPresent)) hidePart(from);
   }
   viewDrag.onmove = moveView;
-  viewDrag.onopen = (id) => (viewActive[partOf(id)] = id);
+  viewDrag.onopen = (id, part) => (part === 'editor' ? (activeTab = id) : (viewActive[part] = id));
   /** View: Reset View Locations (layoutActions.ts): every view back in its first part. */
   function resetViewLocations() {
     viewOrder = structuredClone(VIEW_HOMES);
     viewActive = { panel: 'output', secondary: 'download' };
   }
   /** The views a saved state lists, known ones only and each once; any it misses back in its first part. */
-  function restoredViews(saved: UiState['views']): Record<ViewPart, string[]> {
+  function restoredViews(saved: UiState['views']): Record<PanePart, string[]> {
     const known = Object.keys(VIEW_LABELS);
     const seen = new Set<string>();
     const keep = (ids: string[]) => ids.filter((id) => known.includes(id) && !seen.has(id) && seen.add(id));
@@ -1838,7 +1847,7 @@
     <main class="editor" class:hidden={(panelVisible && panelMaximized) || secondaryMaximized}>
       <div class="drop-overlay" class:dropping></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-      {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf}>
+      {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf} dropPart="editor">
           {#snippet actions()}
             {#if current}
               <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->

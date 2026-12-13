@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Drag editor tabs to reorder them, as in VS Code: a tab rested on during a drag opens.
 - View tabs that don't fit fold into an "Additional Views" (...) item whose menu opens them, as in VS Code.
 - A maximized Secondary Side Bar stays maximized after a restart, as in VS Code; Restore brings back what showed
   before.

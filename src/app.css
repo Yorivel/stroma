@@ -131,6 +131,7 @@
   --tabs-border: #303031; /* editorGroupHeader.tabsBorder: outline and shoulders (invisible in Dark+) */
   --tab-fg: #a6a6a6; /* tab.inactiveForeground */
   --tab-active-fg: #cccccc;
+  --tab-drop-border: #ffffff; /* tab.dragAndDropBorder: where a dragged editor tab lands */
   --pane-tab-fg: rgba(231, 231, 231, 0.6); /* panelTitle.inactiveForeground: the panel's inactive view tabs */
   --pane-tab-active-fg: #e7e7e7; /* panelTitle.activeForeground: a mod page's open tab */
   --pane-tab-active-border: #e7e7e7; /* panelTitle.activeBorder: the line under it */
@@ -573,13 +574,13 @@ html.resizing * {
   cursor: var(--resize-cursor, ew-resize) !important;
 }
 
-/* While a view's tab is dragged (lib/viewdrag.svelte.ts), Windows' drag cursors: the "no" sign where it can't drop,
-   the arrow over a strip or an empty part that takes it. */
+/* While a tab is dragged (lib/viewdrag.svelte.ts), Windows' drag cursors: the "no" sign where it can't drop, the
+   arrow over a strip or an empty part that takes it (`drop-here`). */
 html.dragging-view,
 html.dragging-view * {
   cursor: no-drop !important;
 }
-html.dragging-view [data-view-part],
-html.dragging-view [data-view-part] * {
+html.dragging-view.drop-here,
+html.dragging-view.drop-here * {
   cursor: default !important;
 }
