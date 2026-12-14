@@ -356,6 +356,13 @@ impl ManagedGame {
         self.setup.save_load_order(&self.profile, order)
     }
 
+    /// Works on `profile` (it must exist) without making it the one in use: a tab showing another profile than
+    /// `Game.toml`'s (#29). Nothing is written.
+    pub fn show_profile(&mut self, profile: &str) -> Result<()> {
+        self.profile = self.setup.existing_profile(profile)?;
+        Ok(())
+    }
+
     /// Switches to another profile (it must exist).
     pub fn switch_profile(&mut self, profile: &str) -> Result<()> {
         let profile = self.setup.existing_profile(profile)?;
@@ -645,6 +652,11 @@ mod tests {
         game.switch_profile("default").unwrap();
         assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE, "named as the folder is");
         assert!(matches!(game.switch_profile("Nope"), Err(Error::NotFound { .. })));
+        game.show_profile("testing").unwrap();
+        assert_eq!(game.profile().as_str(), "Testing", "a tab's profile is worked on");
+        assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE, "the one in use stays");
+        assert!(matches!(game.show_profile("Nope"), Err(Error::NotFound { .. })));
+        game.switch_profile("Default").unwrap();
 
         game.rename_profile("Default", "Main").unwrap();
         assert_eq!(game.profile().as_str(), "Main");

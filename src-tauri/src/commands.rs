@@ -605,13 +605,20 @@ fn installed(state: &AppState, managed: &ManagedGame, fresh: bool) -> Result<Ste
         .ok_or_else(|| Error::not_found("installed Steam game", managed.name.as_str()))
 }
 
-/// The conflicts among the enabled mods of a game's active profile (M4, `conflicts.rs`): per mod, the files it wins
+/// The conflicts among the enabled mods of a game's profile (`profile`, else the one in use; M4, `conflicts.rs`): per mod, the files it wins
 /// and loses and against whom.
 #[tauri::command]
-pub async fn conflicts(state: State<'_>, game: String) -> Answer<Vec<crate::conflicts::ModConflicts>> {
+pub async fn conflicts(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<Vec<crate::conflicts::ModConflicts>> {
     let found = (|| {
         let data = state.user_data()?.clone();
-        let managed = ManagedGame::open(&data, &game)?;
+        let mut managed = ManagedGame::open(&data, &game)?;
+        if let Some(profile) = &profile {
+            managed.show_profile(profile)?;
+        }
         let folder = installed(&state, &managed, false)?.folder;
         Ok::<_, Error>((managed, folder))
     })();
@@ -763,10 +770,18 @@ struct GameEnded {
 /// plugin puts into the folder is put there, and the game's exe starts. When it ends (and any process of that exe
 /// Steam started anew), the session ends: `game-ended` says what went to Game Output.
 #[tauri::command]
-pub async fn launch_game(app: tauri::AppHandle, state: State<'_>, game: String) -> Answer<Launch> {
+pub async fn launch_game(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+) -> Answer<Launch> {
     use crate::session;
     use tauri::Emitter;
-    let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    if let Some(profile) = &profile {
+        answer(managed.show_profile(profile))?;
+    }
     answer(state.hold(&data, &managed))?;
     let name = managed.name.to_string();
     let plugin = answer(
@@ -1305,10 +1320,19 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
     Ok(GameView { game: game.summary(data, apps)?, profiles, entries })
 }
 
-/// Opens a game, lets `change` work on it, and answers with its view afterwards.
-fn change_game(state: &AppState, name: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Answer<GameView> {
+/// Opens a game on `profile` (a tab's, #29; none: the one in use), lets `change` work on it, and answers with its view
+/// afterwards. Every command answering with a game's view takes that `profile`.
+fn change_game(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
     answer(state.user_data().and_then(|data| {
         let mut game = ManagedGame::open(data, name)?;
+        if let Some(profile) = profile {
+            game.show_profile(profile)?;
+        }
         state.hold(data, &game)?;
         change(&mut game)?;
         view(data, &state.steam_apps(false), &game)
@@ -1319,10 +1343,11 @@ fn change_game(state: &AppState, name: &str, change: impl FnOnce(&mut ManagedGam
 fn edit_order(
     state: &AppState,
     name: &str,
+    profile: Option<&str>,
     what: &str,
     edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
 ) -> Answer<GameView> {
-    change_game(state, name, |game| {
+    change_game(state, name, profile, |game| {
         let (mut order, _) = game.load_order()?;
         edit(&mut order)?;
         game.save_load_order(&order)?;
@@ -1331,29 +1356,35 @@ fn edit_order(
     })
 }
 
-/// The mod list of a game's active profile.
+/// The mod list of a game's profile: `profile` (a tab's, #29), else the one in use.
 #[tauri::command]
-pub fn game_view(state: State, game: String) -> Answer<GameView> {
-    change_game(&state, &game, |_| Ok(()))
+pub fn game_view(state: State, game: String, profile: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |_| Ok(()))
 }
 
 /// Turns mods on or off (one, the ones selected, or a separator's), saved once.
 #[tauri::command]
-pub fn set_mod_enabled(state: State, game: String, names: Vec<String>, enabled: bool) -> Answer<GameView> {
+pub fn set_mod_enabled(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    names: Vec<String>,
+    enabled: bool,
+) -> Answer<GameView> {
     let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
-    edit_order(&state, &game, &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+    edit_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
 }
 
 /// Renames a mod: its folder and its entry in every profile.
 #[tauri::command]
-pub fn rename_mod(state: State, game: String, old: String, new: String) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.setup.rename_mod(&old, &new).map(drop))
+pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.rename_mod(&old, &new).map(drop))
 }
 
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
 #[tauri::command]
-pub fn delete_mod(state: State, game: String, name: String) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.setup.delete_mod(&name))
+pub fn delete_mod(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.delete_mod(&name))
 }
 
 /// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).
@@ -1371,50 +1402,78 @@ pub async fn reveal_mod(state: State<'_>, game: String, name: Option<String>) ->
 
 /// Moves an entry (positions in the list as it is).
 #[tauri::command]
-pub fn move_entry(state: State, game: String, from: usize, to: usize) -> Answer<GameView> {
-    edit_order(&state, &game, &format!("entry {from} moved to {to}"), |o| o.move_entry(from, to))
+pub fn move_entry(state: State, game: String, profile: Option<String>, from: usize, to: usize) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("entry {from} moved to {to}"), |o| o.move_entry(from, to))
 }
 
 /// Adds a separator at a position.
 #[tauri::command]
-pub fn add_separator(state: State, game: String, label: String, at: usize) -> Answer<GameView> {
-    edit_order(&state, &game, &format!("separator {label} added at {at}"), |o| o.add_separator(&label, at))
+pub fn add_separator(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    label: String,
+    at: usize,
+) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added at {at}"), |o| {
+        o.add_separator(&label, at)
+    })
 }
 
 /// Renames a separator.
 #[tauri::command]
-pub fn rename_separator(state: State, game: String, old: String, new: String) -> Answer<GameView> {
-    edit_order(&state, &game, &format!("separator {old} renamed {new}"), |o| o.rename_separator(&old, &new))
+pub fn rename_separator(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    old: String,
+    new: String,
+) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |o| {
+        o.rename_separator(&old, &new)
+    })
 }
 
 /// Removes a separator (its mods stay where they are).
 #[tauri::command]
-pub fn remove_separator(state: State, game: String, label: String) -> Answer<GameView> {
-    edit_order(&state, &game, &format!("separator {label} removed"), |o| o.remove_separator(&label))
+pub fn remove_separator(state: State, game: String, profile: Option<String>, label: String) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} removed"), |o| o.remove_separator(&label))
 }
 
 /// Switches the active profile.
 #[tauri::command]
 pub fn switch_profile(state: State, game: String, profile: String) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.switch_profile(&profile))
+    change_game(&state, &game, None, |g| g.switch_profile(&profile))
 }
 
 /// Creates a profile (empty, or a copy of another) and switches to it.
 #[tauri::command]
-pub fn create_profile(state: State, game: String, name: String, copy_of: Option<String>) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.create_profile(&name, copy_of.as_deref()))
+pub fn create_profile(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    copy_of: Option<String>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.create_profile(&name, copy_of.as_deref()))
 }
 
 /// Renames a profile (and keeps it active if it was).
 #[tauri::command]
-pub fn rename_profile(state: State, game: String, old: String, new: String) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.rename_profile(&old, &new))
+pub fn rename_profile(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    old: String,
+    new: String,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.rename_profile(&old, &new))
 }
 
 /// Deletes a profile; when it was active, another one becomes active first.
 #[tauri::command]
 pub fn delete_profile(state: State, game: String, profile: String) -> Answer<GameView> {
-    change_game(&state, &game, |g| g.delete_profile(&profile))
+    change_game(&state, &game, None, |g| g.delete_profile(&profile))
 }
 
 /// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for the
@@ -1694,6 +1753,7 @@ pub async fn install_mods(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     game: String,
+    profile: Option<String>,
     files: Option<Vec<String>>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
@@ -1719,7 +1779,7 @@ pub async fn install_mods(
     tauri::async_runtime::spawn_blocking(move || {
         let (mut installed, mut pending) = (0, Vec::new());
         let waiting = app.state::<PendingInstalls>();
-        let view = change_game(&app.state::<AppState>(), &game, |g| {
+        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             // (ended once all are in, or one failed: the progress shows for the whole run)
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             for (n, archive) in archives.iter().enumerate() {
@@ -1746,6 +1806,7 @@ pub async fn finish_install(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     game: String,
+    profile: Option<String>,
     id: u64,
     choice: Choice,
 ) -> Answer<InstallReport> {
@@ -1765,7 +1826,7 @@ pub async fn finish_install(
     tauri::async_runtime::spawn_blocking(move || {
         let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
         let mut installed = 0;
-        let view = change_game(&app.state::<AppState>(), &game, |g| {
+        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             let (mut staged, found) = taken?;
             report_install(&app, staged.archive(), (1, 1));
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
@@ -1811,8 +1872,14 @@ pub fn cancel_install(pending: tauri::State<PendingInstalls>, id: u64) {
 
 /// Sets which parts of a mod the active profile uses (the mod list's checkboxes and radios, the dialog's Save).
 #[tauri::command]
-pub fn choose_parts(state: State, game: String, name: String, choice: Choice) -> Answer<GameView> {
-    change_game(&state, &game, |g| {
+pub fn choose_parts(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    choice: Choice,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
         let name = FolderName::new(&name)?;
         g.setup.choose_parts(&name, Some(g.profile()), choice)?;
         log::info!("{}, {}: parts of {name} chosen", g.name, g.profile());
