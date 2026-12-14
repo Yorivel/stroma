@@ -317,6 +317,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   next one clicked takes its place. A double-click on the profile or the tab, the tab menu's Keep Open (Ctrl+K Enter,
   View: Keep Editor) or any edit in it keeps it. Clicking an open profile only switches to it. New tabs open right of
   the open one (openPositioning "right"), a new preview there too. New Tab... and Welcome's Recent open kept tabs.
+- The side bar's Profiles (#29): the profile shown carries VS Code's Profiles editor mark for the one in use, a tick
+  and "Active" (`.profile-list-item-description`: .9em, opacity .7, 2 px after the name's 5 px margin, the tick
+  16 px; measured live 2026-12-15, equal to the pixel). The number after each profile says what it is in its hover:
+  "2 of 4 mods on".
   Restored tabs come back kept (VS Code keeps the preview state; not worth a stored field here).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI

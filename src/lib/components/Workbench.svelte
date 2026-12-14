@@ -2791,6 +2791,7 @@
         onupdate={updateDownload}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
+        modCount={current?.entries.filter((e) => !e.isSeparator).length ?? 0}
         width={sidebarWidth - (sidebarRight || !activityBarVisible ? GUTTER : 0)}
         right={sidebarRight}
         alone={!activityBarVisible}

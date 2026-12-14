@@ -34,6 +34,7 @@
     view = 'mods',
     profiles,
     activeProfile,
+    modCount,
     width,
     onswitch,
     onnewprofile,
@@ -74,6 +75,8 @@
     /** The open game's profiles (none while no game is set up). */
     profiles: Profile[];
     activeProfile: string;
+    /** The game's mods, for each profile's count of those it has on ("2 of 4 mods on"). */
+    modCount: number;
     /** Its width in px (the sash beside it sets it). */
     width: number;
     /** A profile was clicked: make it active and show its mod list. */
@@ -388,6 +391,9 @@
             onkeydown={(e) => listKeydown(e, p.name)}
           >
             <span class="name">{p.name}</span>
+            <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
+            {#if p.name === activeProfile}<span class="active"><span class="codicon codicon-check"></span>Active</span
+              >{/if}
           </button>
           <span class="inline">
             <button
@@ -411,7 +417,11 @@
             </button>
           </span>
           {#if p.enabledCount !== null}
-            <span class="count">{p.enabledCount}</span>
+            <span
+              class="count"
+              use:hover={{ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` }}
+              aria-label="{p.enabledCount} of {modCount} mods on">{p.enabledCount}</span
+            >
           {/if}
         </div>
       {/each}
@@ -529,6 +539,17 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-right: 5px;
+  }
+  /* (userDataProfilesEditor.css .profile-list-item-description: .9em at .7 opacity, 2 px in, the tick 16 px) */
+  .active {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    margin: 0 5px 0 2px;
+    font-size: 0.9em;
+    opacity: 0.7;
     white-space: nowrap;
   }
   /* Inline buttons: shown while the row is hovered or has focus (VS Code's tree row actions). */
