@@ -2,8 +2,9 @@
 //! the game's own entries included, whole and in NTFS's order, as many entries per call as fit (batched, never one
 //! per call).
 //!
-//! An open of such a folder is remembered by its handle ([`track`]); `NtQueryDirectoryFile(Ex)` on that handle is
-//! answered here ([`query`]) and the handle forgotten at `NtClose` ([`forget`]). Each entry's sizes, times and
+//! Every folder in the game's folder a hook sees opened is remembered by its handle ([`track`]; opens relative to it
+//! use its path, [`path_of`]); `NtQueryDirectoryFile(Ex)` on that handle is answered here ([`query`]) when a mod adds
+//! to the folder or the session made or deleted something in it, and the handle forgotten at `NtClose` ([`forget`]). Each entry's sizes, times and
 //! attributes are the real file's (the winning mod's, or the game's), read once, at the listing's first query.
 //! Information classes answered: the six Win32 asks for (`FindFirstFileEx`, `GetFileInformationByHandleEx`); any
 //! other goes to the real folder.
@@ -24,6 +25,8 @@ use crate::{ObjectAttributes, State, UnicodeString, NT_PREFIX};
 struct Listing {
     /// Its path in the game's folder (`""`: the game's folder).
     path: String,
+    /// Whether the listing is answered from the index (decided at the first query; None before it).
+    merged: Option<bool>,
     /// The pattern the first query gave, upcased (None: every entry).
     pattern: Option<Vec<u16>>,
     /// The entries, read at the first query.
@@ -71,10 +74,19 @@ const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 /// Remembers that `handle` is folder `path` (in the game's folder), a folder a mod adds to.
 pub(crate) fn track(handle: usize, path: String) {
     if let Ok(mut listings) = LISTINGS.lock() {
-        if listings.insert(handle, Listing { path, pattern: None, entries: None, next: 0 }).is_none() {
+        let listing = Listing { path, merged: None, pattern: None, entries: None, next: 0 };
+        if listings.insert(handle, listing).is_none() {
             TRACKED.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+/// The path in the game's folder of folder `handle`, if a hook saw it opened.
+pub(crate) fn path_of(handle: usize) -> Option<String> {
+    if TRACKED.load(Ordering::Relaxed) == 0 {
+        return None;
+    }
+    LISTINGS.lock().ok()?.get(&handle).map(|l| l.path.clone())
 }
 
 /// `handle` is being closed.
@@ -114,6 +126,15 @@ pub(crate) unsafe fn query(state: &State, query: &Query) -> Option<NTSTATUS> {
     }
     // (taken out while it is worked on: reading the entries calls ntdll, which must never wait on this lock)
     let mut listing = LISTINGS.lock().ok()?.remove(&query.handle)?;
+    if listing.merged.is_none() || query.restart {
+        listing.merged = Some(crate::merged(state, &listing.path));
+    }
+    if listing.merged == Some(false) {
+        if let Ok(mut listings) = LISTINGS.lock() {
+            listings.insert(query.handle, listing);
+        }
+        return None;
+    }
     let first = listing.entries.is_none();
     if query.restart {
         listing.next = 0;

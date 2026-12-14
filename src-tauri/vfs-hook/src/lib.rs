@@ -18,8 +18,11 @@
 //!
 //! Programs the game starts get the DLL too ([`child`], milestone 6).
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, renaming a folder the game or a mod
-//! has, the review (5).
+//! A name relative to an open folder of the game's (`OBJECT_ATTRIBUTES.RootDirectory`, as Rust's `remove_dir_all`
+//! uses) is resolved through that folder's path ([`listing::path_of`]).
+//!
+//! Still to come (VFS.md's milestones): renaming a folder the game or a mod has, renames relative to a handle, the
+//! review (5).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
 mod child;
@@ -210,14 +213,18 @@ pub(crate) const NT_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, 
 /// `attributes` is null or points at a valid `OBJECT_ATTRIBUTES` (as ntdll's callers pass it).
 unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Option<String> {
     let attributes = unsafe { attributes.as_ref()? };
-    if !attributes.root_directory.is_null() {
-        return None; // (relative to an open folder: later)
-    }
     let name = unsafe { attributes.object_name.as_ref()? };
     if name.buffer.is_null() {
         return None;
     }
     let units = unsafe { std::slice::from_raw_parts(name.buffer, usize::from(name.length) / 2) };
+    if !attributes.root_directory.is_null() {
+        // (relative to an open folder: one of the game's that a hook saw opened)
+        let folder = listing::path_of(attributes.root_directory as usize)?;
+        let relative = String::from_utf16(units).ok()?;
+        let relative = relative.trim_matches('\\');
+        return Some(if relative.is_empty() { folder } else { stroma_vfs::name::join(&folder, relative) });
+    }
     let path = units.strip_prefix(&NT_PREFIX[..])?;
     let game = &state.game;
     if path.len() < game.len() || path.get(game.len()).is_some_and(|&u| u != u16::from(b'\\')) {
@@ -278,7 +285,11 @@ fn redirected(attributes: &ObjectAttributes, source: Vec<u16>, layer: Option<u32
     let length = u16::try_from(buffer.len() * 2).ok()?;
     let mut redirected = Box::new(Redirected {
         layer,
-        attributes: ObjectAttributes { object_name: std::ptr::null_mut(), ..*attributes },
+        attributes: ObjectAttributes {
+            object_name: std::ptr::null_mut(),
+            root_directory: std::ptr::null_mut(), // (the new name is a full path)
+            ..*attributes
+        },
         name: UnicodeString { length, maximum_length: length, buffer: buffer.as_mut_ptr() },
         _buffer: buffer,
     });
@@ -368,19 +379,37 @@ fn chosen(redirected: Option<&Redirected>, attributes: *const ObjectAttributes) 
 ///
 /// # Safety
 /// `handle` points at the handle the open wrote.
-unsafe fn opened(status: NTSTATUS, inside: Option<String>, redirected: Option<&Redirected>, handle: *mut c_void) {
+unsafe fn opened(
+    status: NTSTATUS,
+    inside: Option<String>,
+    redirected: Option<&Redirected>,
+    options: u32,
+    handle: *mut c_void,
+) {
     let (Some(state), Some(inside)) = (STATE.get(), inside) else { return };
     if !status.is_ok() {
         return;
     }
     if let Some(layer) = redirected.and_then(|r| r.layer) {
         state.log_opened(layer, &inside);
-    } else if Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some())
-        || !output::children(&inside).is_empty()
-        || output::has_deleted_children(&inside)
-    {
+        return;
+    }
+    // (perhaps a folder: not opened as a file only, as `CreateFileW` opens every file; a file taken for one costs
+    // nothing: it is never listed or opened from)
+    let folder = options & FILE_DIRECTORY_FILE != 0
+        || options & FILE_NON_DIRECTORY_FILE == 0
+        || Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some());
+    if folder {
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
     }
+}
+
+/// Whether folder `path`'s listing is answered from the index: a mod adds to it, or this session made or deleted
+/// something in it (else the real folder's listing stands).
+pub(crate) fn merged(state: &State, path: &str) -> bool {
+    Stored::new(&state.index).is_ok_and(|s| s.list(path).is_some())
+        || !output::children(path).is_empty()
+        || output::has_deleted_children(path)
 }
 
 #[allow(clippy::too_many_arguments)] // (NtCreateFile's own)
@@ -437,7 +466,7 @@ unsafe extern "system" fn nt_create_file(
         }
     }
     unsafe { plan.track(result, handle) };
-    unsafe { opened(result, inside, redirected.as_deref(), handle) };
+    unsafe { opened(result, inside, redirected.as_deref(), options, handle) };
     result
 }
 
@@ -480,7 +509,8 @@ fn plan_open(inside: Option<&str>, access: u32, share: u32, options: u32, dispos
     if access & deletes::DELETE != 0 || options & cow::FILE_DELETE_ON_CLOSE != 0 {
         let real = making || output::find(path).is_some();
         if !real {
-            plan.access &= !deletes::DELETE;
+            // (reading its attributes kept: an open that asked only to delete still opens)
+            plan.access = (plan.access & !deletes::DELETE) | FILE_READ_ATTRIBUTES;
             plan.options &= !cow::FILE_DELETE_ON_CLOSE;
         }
         let dir = if making { options & FILE_DIRECTORY_FILE != 0 } else { exists(state, path) == Some(true) };
@@ -509,8 +539,11 @@ impl OpenPlan {
     }
 }
 
-/// `NtCreateFile`'s option for a folder.
+/// `NtCreateFile`'s options: a folder, not a folder.
 const FILE_DIRECTORY_FILE: u32 = 1;
+const FILE_NON_DIRECTORY_FILE: u32 = 0x40;
+/// The access right to read attributes (what a stripped open keeps).
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
 
 /// When an open of `inside` (a path in the game's folder) may write a file that exists there (the game's or a mod's,
 /// not one already in `Game Output\`): what to track so the first real write copies it ([`cow`]).
@@ -567,7 +600,7 @@ unsafe extern "system" fn nt_open_file(
     let (access, share, options) = (plan.access, plan.share, plan.options);
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
     unsafe { plan.track(result, handle) };
-    unsafe { opened(result, inside, redirected.as_deref(), handle) };
+    unsafe { opened(result, inside, redirected.as_deref(), options, handle) };
     result
 }
 

@@ -10,7 +10,7 @@
 //! file that exists: `stdwrite:` (`std::fs::write`: opened, truncated, written), `append:` (appends `+more`), `rw:`
 //! (reads it all through a read-write handle, then writes `!`: the position carries over), `map:` (a writable mapping
 //! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
-//! `rmdir:` (a folder) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
+//! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
 //! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. Each `ok` or `failed`; paths
 //! are taken in order.
@@ -56,6 +56,7 @@ fn main() {
                 "map" => std::fs::OpenOptions::new().read(true).write(true).open(&full).and_then(|f| map_first(&f)),
                 "del" => std::fs::remove_file(&full),
                 "rmdir" => std::fs::remove_dir(&full),
+                "rmtree" => std::fs::remove_dir_all(&full),
                 "child" | "childenv" => {
                     let child_out = format!("{out}.{way}");
                     let mut command = std::process::Command::new(std::env::current_exe().expect("(its own path)"));

@@ -318,3 +318,29 @@ fn a_program_the_game_starts_sees_the_mods_files_too() {
         assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "from the mod", "{way}");
     }
 }
+
+#[test]
+fn removing_a_tree_works_through_opens_relative_to_a_folder() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("tree\\a.txt", "vanilla"), ("tree\\sub\\b.txt", "vanilla"), ("kept.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("tree\\m.txt", "from the mod"), ("tree\\sub\\c.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = ["rmtree:tree", "tree", "tree\\sub\\c.txt", "*"];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    assert_eq!(seen[&("rmtree".into(), "tree".into())], "ok");
+    assert_eq!(seen[&("attributes".into(), "tree".into())], "(none)");
+    assert_eq!(seen[&("std".into(), "tree\\sub\\c.txt".into())], "(none)");
+    assert_eq!(seen[&("find".into(), "*".into())], "./|../|kept.txt:7");
+    for path in ["tree\\a.txt", "tree\\sub\\b.txt"] {
+        assert!(game.join(path).is_file(), "the game's {path} is still there");
+    }
+    for path in ["tree\\m.txt", "tree\\sub\\c.txt"] {
+        assert!(root.join("Mod").join(path).is_file(), "the mod's {path} is still there");
+    }
+}
