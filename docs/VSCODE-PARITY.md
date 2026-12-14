@@ -315,7 +315,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Preview tabs (#29; workbench.editor.enablePreview, checked live 2026-12-15): a profile clicked in the side bar opens
   in a preview tab, its label italic (this VS Code's only mark: `font-style: italic` on `.label-name`, no class); the
   next one clicked takes its place. A double-click on the profile or the tab, the tab menu's Keep Open (Ctrl+K Enter,
-  View: Keep Editor) or any edit in it keeps it. Clicking an open profile only switches to it. New tabs open right of
+  View: Keep Editor), dragging it to another place on the strip or any edit in it keeps it. Clicking an open profile only switches to it. New tabs open right of
   the open one (openPositioning "right"), a new preview there too. New Tab... and Welcome's Recent open kept tabs.
 - The side bar's Profiles (#29): the profile shown carries VS Code's Profiles editor mark for the one in use, a tick
   and "Active" (`.profile-list-item-description`: .9em, opacity .7, 2 px after the name's 5 px margin, the tick

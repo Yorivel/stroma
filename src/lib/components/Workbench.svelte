@@ -1800,7 +1800,11 @@
         dragged.id,
         drop,
       );
-      tabs = order.map((t) => tabs.find((u) => u.id === t)!);
+      if (order.join('\n') === tabs.map((t) => t.id).join('\n')) return;
+      // (a moved preview is kept, as VS Code's: checked live 2026-12-15)
+      tabs = order
+        .map((t) => tabs.find((u) => u.id === t)!)
+        .map((t) => (t.id === dragged.id ? { ...t, preview: false } : t));
       return;
     }
     const was = layout;
