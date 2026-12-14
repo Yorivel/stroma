@@ -7,19 +7,22 @@
 //! `NtQueryFullAttributesFile` (`GetFileAttributes(Ex)W`). A full path inside the game's folder that a mod provides is
 //! opened at the mod's file instead (a folder only mods have, at the first mod's folder); everything else goes through
 //! untouched. Folders a mod adds to are listed from the index (milestone 3, [`listing`]): `NtQueryDirectoryFile(Ex)`,
-//! with `NtClose` to forget their handles. Without the variables (a program started some other way) the DLL does
-//! nothing.
+//! with `NtClose` to forget their handles. The first open of each mod's file is written to the access log
+//! (`STROMA_VFS_LOG`, milestone 4, `stroma_vfs::access`). Without the variables (a program started some other way) the
+//! DLL does nothing.
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, the access log (4), copy-on-write
-//! (5), child processes (6).
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, copy-on-write (5), child processes
+//! (6).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
 mod listing;
 
+use std::collections::HashSet;
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::io::Write as _;
+use std::sync::{Mutex, OnceLock};
 
-use stroma_vfs::launch::{GAME_VAR, INDEX_VAR};
+use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR};
 use stroma_vfs::stored::Stored;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, NTSTATUS};
@@ -32,6 +35,24 @@ pub(crate) struct State {
     index: Vec<u8>,
     game: Vec<u16>,
     game_path: Vec<u16>,
+    /// The access log, when one could be opened.
+    log: Option<Mutex<Log>>,
+}
+
+/// The access log and the paths (keys) already in it.
+struct Log {
+    file: std::fs::File,
+    seen: HashSet<Vec<u16>>,
+}
+
+impl State {
+    /// Writes `path`'s first open, served from `layer`, to the access log (to disk at once: a crash keeps it).
+    fn log(&self, layer: u32, path: &str) {
+        let Some(Ok(mut log)) = self.log.as_ref().map(Mutex::lock) else { return };
+        if log.seen.insert(stroma_vfs::name::key(path)) {
+            let _ = log.file.write_all(stroma_vfs::access::line(layer, path).as_bytes());
+        }
+    }
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
@@ -58,7 +79,11 @@ fn start() {
     }
     let game = game.to_string_lossy();
     let game = game.trim_end_matches('\\');
-    let state = State { index: bytes, game: stroma_vfs::name::key(game), game_path: game.encode_utf16().collect() };
+    let log = std::env::var_os(LOG_VAR)
+        .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
+        .map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
+    let state =
+        State { index: bytes, game: stroma_vfs::name::key(game), game_path: game.encode_utf16().collect(), log };
     if STATE.set(state).is_err() {
         return;
     }
@@ -114,6 +139,8 @@ pub(crate) struct ObjectAttributes {
 /// The attributes of an open redirected to a mod's file: a copy of the caller's with another name. Boxed, so the
 /// pointers inside stay put while the call runs.
 struct Redirected {
+    /// The winning layer, when it is a mod's file (not a folder).
+    layer: Option<u32>,
     attributes: ObjectAttributes,
     name: UnicodeString,
     _buffer: Vec<u16>,
@@ -153,13 +180,14 @@ unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Opt
 /// like the caller's.
 fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
     let stored = Stored::new(&state.index).ok()?;
-    let source = match stored.file(inside) {
-        Some(hit) => hit.source,
-        None => stored.folder_source(inside)?,
+    let (source, layer) = match stored.file(inside) {
+        Some(hit) => (hit.source, Some(hit.layer)),
+        None => (stored.folder_source(inside)?, None),
     };
     let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(source).collect();
     let length = u16::try_from(buffer.len() * 2).ok()?;
     let mut redirected = Box::new(Redirected {
+        layer,
         attributes: ObjectAttributes { object_name: std::ptr::null_mut(), ..*attributes },
         name: UnicodeString { length, maximum_length: length, buffer: buffer.as_mut_ptr() },
         _buffer: buffer,
@@ -246,13 +274,18 @@ fn chosen(redirected: Option<&Redirected>, attributes: *const ObjectAttributes) 
     redirected.map_or(attributes, |r| &raw const r.attributes)
 }
 
-/// After an open succeeded: remembers the handle when it is a folder a mod adds to, for its listing.
+/// After an open: logs a mod's file opened; remembers the handle when it is a folder a mod adds to, for its listing.
 ///
 /// # Safety
 /// `handle` points at the handle the open wrote.
-unsafe fn opened(status: NTSTATUS, inside: Option<String>, handle: *mut c_void) {
+unsafe fn opened(status: NTSTATUS, inside: Option<String>, redirected: Option<&Redirected>, handle: *mut c_void) {
     let (Some(state), Some(inside)) = (STATE.get(), inside) else { return };
-    if status.is_ok() && Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some()) {
+    if !status.is_ok() {
+        return;
+    }
+    if let Some(layer) = redirected.and_then(|r| r.layer) {
+        state.log(layer, &inside);
+    } else if Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some()) {
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
     }
 }
@@ -290,7 +323,7 @@ unsafe extern "system" fn nt_create_file(
             ea_length,
         )
     };
-    unsafe { opened(result, inside, handle) };
+    unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
 }
 
@@ -305,7 +338,7 @@ unsafe extern "system" fn nt_open_file(
     let (inside, redirected) = unsafe { resolve(attributes) };
     let attributes = chosen(redirected.as_deref(), attributes);
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
-    unsafe { opened(result, inside, handle) };
+    unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
 }
 

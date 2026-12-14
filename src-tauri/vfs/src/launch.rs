@@ -6,8 +6,8 @@
 //! Nothing on disk changes. The import names the DLL by its file name only: the folder it is in goes first in the
 //! game's `PATH`, so a user folder with any letters in it works (import names are ANSI).
 //!
-//! The DLL reads where its index is and which folder is the game's from the environment ([`INDEX_VAR`],
-//! [`GAME_VAR`]). 64-bit games only.
+//! The DLL reads where its index is, which folder is the game's and where to write its access log from the
+//! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`]). 64-bit games only.
 #![allow(unsafe_code)] // (Win32 process and memory calls; each block says why it is sound)
 
 use std::ffi::{c_void, OsStr, OsString};
@@ -35,6 +35,21 @@ pub const EXPORT: &str = "StromaVFS";
 pub const INDEX_VAR: &str = "STROMA_VFS_INDEX";
 /// The environment variable with the game's folder.
 pub const GAME_VAR: &str = "STROMA_VFS_GAME";
+/// The environment variable with the access log's path ([`crate::access`]).
+pub const LOG_VAR: &str = "STROMA_VFS_LOG";
+
+/// What the DLL is told: where it is, the stored index, the game's folder and the access log.
+#[derive(Debug, Clone, Copy)]
+pub struct Vfs<'a> {
+    /// The folder `StromaVFS.dll` is in.
+    pub dll_dir: &'a Path,
+    /// The stored index.
+    pub index: &'a Path,
+    /// The game's folder.
+    pub game: &'a Path,
+    /// The access log (appended to; made when missing).
+    pub log: &'a Path,
+}
 
 /// A process started with the DLL.
 #[derive(Debug)]
@@ -74,26 +89,18 @@ impl Drop for Process {
     }
 }
 
-/// Starts `exe` with `args` in `dir`, `StromaVFS.dll` (in `dll_dir`) loaded first, reading the index at `index` for
-/// the game in `game`.
+/// Starts `exe` with `args` in `dir`, `StromaVFS.dll` loaded first as `vfs` says.
 ///
 /// # Errors
 /// The exe can't be started, isn't a 64-bit program, or its memory can't be read or written (it is then ended).
-pub fn launch(
-    exe: &Path,
-    args: &[&OsStr],
-    dir: &Path,
-    dll_dir: &Path,
-    index: &Path,
-    game: &Path,
-) -> io::Result<Process> {
+pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vfs: &Vfs) -> io::Result<Process> {
     let mut command = quote(exe.as_os_str());
     for arg in args {
         command.push(" ");
         command.push(quote(arg));
     }
     let mut command: Vec<u16> = command.encode_wide().chain([0]).collect();
-    let environment = environment(dll_dir, index, game);
+    let environment = environment(vfs);
     let exe_w = wide(exe.as_os_str());
     let dir_w = wide(dir.as_os_str());
     let startup =
@@ -132,11 +139,12 @@ pub fn launch(
     Ok(process)
 }
 
-/// The child's environment: ours, with the DLL's folder first in `PATH` and the two variables for the DLL.
-fn environment(dll_dir: &Path, index: &Path, game: &Path) -> Vec<u16> {
+/// The child's environment: ours, with the DLL's folder first in `PATH` and the DLL's variables.
+fn environment(vfs: &Vfs) -> Vec<u16> {
+    let ours = [INDEX_VAR, GAME_VAR, LOG_VAR];
     let mut vars: Vec<(OsString, OsString)> =
-        std::env::vars_os().filter(|(k, _)| ![INDEX_VAR, GAME_VAR].iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
-    let mut path = dll_dir.as_os_str().to_owned();
+        std::env::vars_os().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
+    let mut path = vfs.dll_dir.as_os_str().to_owned();
     match vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
         Some((_, value)) => {
             path.push(";");
@@ -145,8 +153,9 @@ fn environment(dll_dir: &Path, index: &Path, game: &Path) -> Vec<u16> {
         }
         None => vars.push(("PATH".into(), path)),
     }
-    vars.push((INDEX_VAR.into(), index.as_os_str().to_owned()));
-    vars.push((GAME_VAR.into(), game.as_os_str().to_owned()));
+    for (var, value) in ours.into_iter().zip([vfs.index, vfs.game, vfs.log]) {
+        vars.push((var.into(), value.as_os_str().to_owned()));
+    }
     let mut block = Vec::new();
     for (k, v) in vars {
         block.extend(k.encode_wide());

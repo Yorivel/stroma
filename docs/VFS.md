@@ -1,6 +1,6 @@
 # Stroma's virtual file system (design)
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 3 are
+How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 4 are
 built (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
@@ -277,7 +277,10 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    IdFullDirectory); any other, and calls with an APC routine, get the real folder's listing. A folder only mods have
    opens at the first mod's folder (stored index v2: folders carry a source). Short names and file ids are 0 (8.3
    names are still open from milestone 1). Tested by `vfs-probe` (`FindFirstFileW`, `std::fs::read_dir`).
-4. The access log.
+4. The access log. **Done 2026-12-14** (`stroma_vfs::access`): the DLL appends `<layer>\t<path>` to
+   `STROMA_VFS_LOG` the first time each mod's file is opened, written to disk at once so a crash keeps it; the app
+   reads it back for the review (to come with milestone 5's review). Opens of the game's own files aren't logged
+   (the review asks which mods were used, not what the game read).
 5. Copy-on-write, the deleted list, and the per-session review.
 6. Child processes.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as

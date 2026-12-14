@@ -33,7 +33,8 @@ fn dll_dir() -> PathBuf {
         .expect("cargo names StromaVFS.dll")
 }
 
-/// The probe's lines for `paths`, by (way, path): started through the VFS with `index`, or plainly.
+/// The probe's lines for `paths`, by (way, path): started through the VFS with `index` (its access log beside it,
+/// `Access.log`), or plainly.
 fn probe(game: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, String), String> {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
     let out = tempfile::NamedTempFile::new().expect("(a temp file)");
@@ -41,7 +42,9 @@ fn probe(game: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, 
     args.extend(paths.iter().map(OsStr::new));
     match index {
         Some(index) => {
-            let child = stroma_vfs::launch::launch(&exe, &args, game, &dll_dir(), index, game).expect("(it starts)");
+            let (dll_dir, log) = (dll_dir(), index.with_file_name("Access.log"));
+            let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log };
+            let child = stroma_vfs::launch::launch(&exe, &args, game, &vfs).expect("(it starts)");
             assert_eq!(child.wait().expect("(it ends)"), 0);
         }
         None => assert!(std::process::Command::new(&exe).args(&args).status().expect("(it runs)").success()),
@@ -81,6 +84,9 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     }
     assert_eq!(seen[&("attributes".into(), "DATA\\NEW.TXT".into())], "found");
     assert_eq!(seen[&("attributesex".into(), "data\\replaced.txt".into())], "12");
+    let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its access log)");
+    let logged: Vec<_> = stroma_vfs::access::read(&log).into_iter().map(|a| (a.layer, a.path)).collect();
+    assert_eq!(logged, [(0, "data\\replaced.txt".into()), (0, "DATA\\NEW.TXT".into())], "each mod file once");
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
 }
 

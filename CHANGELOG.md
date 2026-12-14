@@ -59,8 +59,9 @@ All notable changes to Stroma are recorded here. The format follows
   Crimson Desert's packed mods wait for its loader: until then a launch with them says so and doesn't start.
 
 - A launch waits when a name is a file in one mod and a folder in another (or in the game), and says which (#40).
-- Stroma VFS milestones 2 and 3 (#14): `StromaVFS.dll` serves mods' files to a program started through it, and lists
-  folders with the mods' files merged in, with nothing written to the game's folder; tested on a test program in CI,
+- Stroma VFS milestones 2 to 4 (#14): `StromaVFS.dll` serves mods' files to a program started through it, lists
+  folders with the mods' files merged in and logs which mods' files were opened, with nothing written to the game's
+  folder; tested on a test program in CI,
   not used to launch games yet.
 
 ### Changed
