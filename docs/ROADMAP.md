@@ -98,6 +98,11 @@ check they still hold with what we know now; change them here when they don't.
 - **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
   any license).
 
+- **The Crimson Desert loader is rewritten in Rust (user, 2026-12-14)** on `stroma-vfs`, sharing the hook groundwork
+  with `StromaVFS.dll`; MO2CDLoader stays the reference for which game functions to hook. A scripting API for game
+  support (in Stroma and/or inside the game: scripts set hooks up, the hot path stays native; Lua or WebAssembly) is an
+  idea for later, to be weighed with M7's plugin interface.
+
 ## How Stroma runs Crimson Desert
 
 MO2 needed its virtual file system only to show the loader the mod files. Stroma knows which file wins for every
@@ -106,7 +111,7 @@ path, so it doesn't:
 1. **Build** (on launch, skipped when nothing changed): the winning file for every path; merges (`.xml` / `.css`
    `.merge`, xml-patch), JSON byte patches (format 2) and table edits (format 3) combined into `Generated\`; a
    **serve list** (game path to the real file).
-2. **Deploy:** the ASI loader, our loader (MO2CDLoader, adapted to read the serve list) and the user's ASI mods into
+2. **Deploy:** the ASI loader, our loader (rewritten in Rust, reading the serve list; MO2CDLoader as the reference) and the user's ASI mods into
    `bin64`, recorded (Crimson Desert is an allowed exception to "the game folder is never written").
 3. **Launch** from the tab strip's ▷. The loader serves files straight from the mod folders.
 4. **After exit:** remove what was deployed, move what the game or ASIs wrote into `Game Output\`, read the loader's
