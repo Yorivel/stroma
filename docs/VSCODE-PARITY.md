@@ -306,6 +306,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Activate on mouse-down (left button) and focus the editor, never the tab (`multiEditorTabsControl.ts:1087-1130`);
   Enter / Space on a focused tab also focus the editor; middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
   the wheel scrolls the strip; 3px overlay scrollbar at the top.
+- A tab per profile (#29): the game's name as the title, and when the game has another tab open the profile after it
+  as VS Code tells two files of one name apart (`.label-description`: .9em, .7, .5em after; measured live 2026-12-15
+  with two `Crimson.txt` from different folders). Picking an open profile switches to its tab, as opening an open
+  file does.
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the

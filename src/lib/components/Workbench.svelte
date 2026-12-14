@@ -246,10 +246,25 @@
 
   // --- The core's data
   let games = $state<Game[]>([]);
-  /** The open game's mod list, or null while no game is set up. */
-  let current = $state<GameView | null>(null);
-  /** Only changes when a game is set up or the last one goes (not with every edit, as `current` does). */
-  const hasGame = $derived(current !== null);
+  // A profile's tab (#29): an editor tab is one game's profile, as a file's tab in VS Code; each keeps its view.
+  const PROFILE_TAB = 'profile:';
+  /** A profile tab's id: its game and its profile (`|` can't be in a folder's name). */
+  const profileTabId = (game: string, profile: string) => `${PROFILE_TAB}${game}|${profile}`;
+  /** The game and profile of a profile tab's id; null for the other tabs. */
+  function profileOf(id: string): { game: string; profile: string } | null {
+    if (!id.startsWith(PROFILE_TAB)) return null;
+    const bar = id.lastIndexOf('|');
+    return { game: id.slice(PROFILE_TAB.length, bar), profile: id.slice(bar + 1) };
+  }
+  /** The views of the open profiles (and the one shown without a tab), by tab id. */
+  let views = $state<Record<string, GameView>>({});
+  /** The profile shown: the active tab's, or the last one shown while another kind of tab is in front (the side bar
+   *  and the status bar keep showing its game). */
+  let profileTab = $state('');
+  /** The shown profile's mod list, or null while no game is set up. */
+  const current = $derived<GameView | null>(views[profileTab] ?? null);
+  /** Whether a game is set up (not with every edit or tab, as `current` changes). */
+  const hasGame = $derived(games.length > 0);
   let loading = $state(true);
 
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
@@ -322,15 +337,75 @@
     }
   }
 
-  /** Shows the core's answer with a game's view; a failure (already notified) keeps what shows. */
-  async function showView(answer: Promise<GameView | null>) {
+  /** Shows the core's answer with a game's view in profile tab `tab` (the shown one; its id follows the answer's
+   *  profile, as after a rename); a failure (already notified) keeps what shows. */
+  async function showView(answer: Promise<GameView | null>, tab = profileTab) {
     const asked = ++viewsAsked;
     const view = await answer;
-    if (view && asked === viewsAsked) {
-      current = view;
-      void loadConflicts(view.game.id, asked);
+    if (!view) return;
+    const id = profileTabId(view.game.id, view.game.profile);
+    const { [tab]: _old, ...others } = views;
+    views = { ...(id === tab ? views : others), [id]: view };
+    if (id !== tab) {
+      tabs = tabs.map((t) => (t.id === tab ? { ...t, id } : t));
+      if (activeTab === tab) activeTab = id;
+    }
+    if (asked !== viewsAsked) return;
+    profileTab = id;
+    void loadConflicts(view.game.id, view.game.profile, asked);
+  }
+
+  /** A profile tab's view from the core; its profile gone (deleted outside Stroma), the game's profile in use. */
+  async function viewOf(id: string): Promise<GameView | null> {
+    const p = profileOf(id);
+    if (!p) return null;
+    try {
+      return await invoke<GameView>('game_view', p);
+    } catch (e) {
+      log.warn(`profile tab ${id}: ${e}`);
+      return call<GameView>('game_view', { game: p.game });
     }
   }
+
+  /** Opens a game's profile in its tab (switching to it when it is open, as VS Code does with a file). */
+  function openProfile(game: string, profile: string) {
+    const id = profileTabId(game, profile);
+    openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' });
+    if (views[id]) show(id);
+    else void showView(viewOf(id), id);
+  }
+
+  /** Shows profile tab `id`'s view, read already (its conflicts read again). */
+  function show(id: string) {
+    if (id === profileTab) return;
+    profileTab = id;
+    void loadConflicts(views[id].game.id, views[id].game.profile, ++viewsAsked);
+  }
+
+  // The active tab a profile's: it is the one shown (its view read when it hasn't been yet).
+  $effect(() => {
+    const id = activeTab;
+    untrack(() => {
+      if (!profileOf(id) || id === profileTab) return;
+      if (views[id]) show(id);
+      else void showView(viewOf(id), id);
+    });
+  });
+
+  // The tabs' titles: the game's name, and the profile after it (dimmed) when the game has another tab open (as VS
+  // Code tells files of the same name apart).
+  $effect(() => {
+    const titled = tabs.map((t) => {
+      const p = profileOf(t.id);
+      if (!p) return t;
+      const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
+      const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
+      return { ...t, label, description: twin ? p.profile : undefined };
+    });
+    untrack(() => {
+      if (titled.some((t, i) => t.label !== tabs[i].label || t.description !== tabs[i].description)) tabs = titled;
+    });
+  });
 
   /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; none known while a
    *  game isn't installed (only logged: the mod list works without it). */
@@ -353,7 +428,7 @@
 
   /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
   async function showInModList(name: string) {
-    openTab(MOD_LIST);
+    if (current) openProfile(current.game.id, current.game.profile);
     await tick();
     await modList?.reveal(name);
   }
@@ -370,9 +445,9 @@
     return entries;
   }
 
-  async function loadConflicts(game: string, asked: number) {
+  async function loadConflicts(game: string, profile: string, asked: number) {
     try {
-      const found = await invoke<ModConflicts[]>('conflicts', { game });
+      const found = await invoke<ModConflicts[]>('conflicts', { game, profile });
       if (asked === viewsAsked) conflicts = found;
     } catch (e) {
       log.warn(`conflicts of ${game}: ${e}`);
@@ -380,16 +455,20 @@
     }
   }
 
-  /** Reads the games and the open game's view again (the first game's when the open one is gone). */
+  /** Reads the games and the shown profile's view again; the others are read when they show next. A game gone
+   *  closes its tabs; with the shown one gone, the first game shows. */
   async function refresh() {
     const list = await call<Game[]>('games');
     if (list) games = list;
-    const id = games.find((g) => g.id === current?.game.id)?.id ?? games[0]?.id;
-    if (id) {
-      await showView(call<GameView>('game_view', { game: id }));
-    } else {
+    const there = (id: string) => games.some((g) => g.id === profileOf(id)?.game);
+    for (const t of tabs) if (profileOf(t.id) && !there(t.id)) closeTab(t.id);
+    const shown = there(profileTab) ? profileTab : '';
+    views = shown && views[shown] ? { [shown]: views[shown] } : {};
+    if (shown) await showView(viewOf(shown), shown);
+    else if (games.length) await showView(call<GameView>('game_view', { game: games[0].id }), '');
+    else {
       viewsAsked++;
-      current = null;
+      profileTab = '';
     }
     loading = false;
   }
@@ -400,7 +479,8 @@
   async function installMods(files?: string[]) {
     if (!current) return;
     const game = current.game.id;
-    const done = await call<InstallReport>('install_mods', { game, files });
+    const profile = current.game.profile;
+    const done = await call<InstallReport>('install_mods', { game, profile, files });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
     let installed = done.installed;
@@ -416,7 +496,7 @@
         await call('cancel_install', { id: pending.id });
         continue;
       }
-      const placed = await call<InstallReport>('finish_install', { game, id: pending.id, choice });
+      const placed = await call<InstallReport>('finish_install', { game, profile, id: pending.id, choice });
       if (!placed) return refresh();
       await showView(Promise.resolve(placed.view));
       installed += placed.installed;
@@ -713,7 +793,8 @@
 
   /** A change to the open game: the core saves it and answers with the new view. */
   async function edit(command: string, args: Record<string, unknown>) {
-    if (current) await showView(call<GameView>(command, { game: current.game.id, ...args }));
+    if (current)
+      await showView(call<GameView>(command, { game: current.game.id, profile: current.game.profile, ...args }));
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
@@ -1050,6 +1131,7 @@
   async function launchGame(game: Game) {
     const answer = await call<{ kind: 'started' } | { kind: 'notVanilla'; report: VanillaReport }>('launch_game', {
       game: game.id,
+      profile: game.profile,
     });
     if (answer?.kind === 'notVanilla') tellReport(game, answer.report, false, true);
   }
@@ -1327,8 +1409,11 @@
         if (!game) return;
         const list = await call<Game[]>('games');
         if (list) games = list;
-        await showView(call<GameView>('game_view', { game: game.id }));
-        openTab(MOD_LIST);
+        const view = await call<GameView>('game_view', { game: game.id });
+        if (view) {
+          views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
+          openProfile(game.id, view.game.profile);
+        }
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -1356,7 +1441,7 @@
       title: 'New Profile',
       placeholder: `Name of the new profile (a copy of ${from})`,
       validate: profileName(current.profiles.map((p) => p.name)),
-      onsubmit: (name) => edit('create_profile', { name, copyOf: from }),
+      onsubmit: (name) => void profileChange('create_profile', { name, copyOf: from }),
     };
   }
 
@@ -1370,7 +1455,7 @@
         current.profiles.map((p) => p.name),
         old,
       ),
-      onsubmit: (name) => name !== old && edit('rename_profile', { old, new: name }),
+      onsubmit: (name) => name !== old && void profileChange('rename_profile', { old, new: name }, old, name),
     };
   }
 
@@ -1382,12 +1467,41 @@
       'The mods themselves stay.',
       '&Delete',
     );
-    if (sure) await edit('delete_profile', { profile });
+    if (sure) await profileChange('delete_profile', { profile }, profile);
   }
 
+  /** A profile created, renamed or deleted: a change to the game, not to a tab's profile. A new profile opens in its
+   *  tab; a renamed one's tab follows it (`old` -> `renamed`); a deleted one's (`old`) closes. */
+  async function profileChange(command: string, args: Record<string, unknown>, old?: string, renamed?: string) {
+    if (!current) return;
+    const game = current.game.id;
+    const view = await call<GameView>(command, { game, ...args });
+    if (!view) return;
+    const before = old && profileTabId(game, old);
+    if (before && renamed) {
+      const after = profileTabId(game, renamed);
+      // (its view moves along first: the tab never shows without one)
+      if (views[before]) views = { ...views, [after]: views[before] };
+      tabs = tabs.map((t) => (t.id === before ? { ...t, id: after } : t));
+      if (profileTab === before) profileTab = after;
+      if (activeTab === before) activeTab = after;
+    } else if (before) closeTab(before);
+    // (the game's other tabs: read again when they show; the shown one's stays until its answer is in)
+    views = Object.fromEntries(
+      Object.entries(views).filter(([id]) => profileOf(id)?.game !== game || id === profileTab),
+    );
+    if (command === 'create_profile') {
+      views = { ...views, [profileTabId(game, view.game.profile)]: view };
+      openProfile(game, view.game.profile);
+    } else {
+      const shown = profileOf(profileTab)?.game === game && profileTab !== before;
+      await showView(shown ? viewOf(profileTab) : Promise.resolve(view), profileTab);
+    }
+  }
+
+  /** A profile picked in the side bar or on the Welcome page: its tab. */
   function switchProfile(profile: string) {
-    openTab(MOD_LIST);
-    if (profile !== current?.game.profile) edit('switch_profile', { profile });
+    if (current) openProfile(current.game.id, profile);
   }
 
   async function about() {
@@ -1815,7 +1929,6 @@
 
   // --- Editor tabs
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
-  const MOD_LIST: Tab = { id: 'modlist', label: 'Mod List', icon: 'layers' };
   const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
@@ -1874,7 +1987,10 @@
   });
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
-  const knownTabs = () => [MOD_LIST, WELCOME, RELEASE_NOTES];
+  const knownTabs = () => [WELCOME, RELEASE_NOTES];
+  /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's. */
+  const savedTabId = (id: string) =>
+    id === 'modlist' && current ? profileTabId(current.game.id, current.game.profile) : id;
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
   let modList = $state<ModList>();
@@ -1889,11 +2005,18 @@
       if (startedUp) return;
       startedUp = true;
       const fits = (id: string) =>
-        id === WELCOME.id || (id === MOD_LIST.id && hasGame) || (id === RELEASE_NOTES.id && !!releaseNotes);
+        id === WELCOME.id ||
+        games.some((g) => g.id === profileOf(id)?.game) ||
+        (id === RELEASE_NOTES.id && !!releaseNotes);
       const saved = savedTabs;
       savedTabs = null;
-      tabs = (saved?.tabs ?? []).filter(fits).flatMap((id) => knownTabs().filter((t) => t.id === id));
-      activeTab = saved && tabs.some((t) => t.id === saved.active) ? saved.active : (tabs[0]?.id ?? '');
+      tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))]
+        .filter(fits)
+        .flatMap((id) =>
+          profileOf(id) ? [{ id, label: '', icon: 'layers' }] : knownTabs().filter((t) => t.id === id),
+        );
+      const active = saved && savedTabId(saved.active);
+      activeTab = active && tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME);
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
@@ -1906,9 +2029,9 @@
     });
   });
 
-  // The last game gone: its mod list closes (a game set up opens it: addGame).
+  // The last game gone: its profiles' tabs close (a game set up opens one: addGame).
   $effect(() => {
-    if (!hasGame && !loading) untrack(() => closeTab(MOD_LIST.id));
+    if (!hasGame && !loading) untrack(() => tabs.filter((t) => profileOf(t.id)).forEach((t) => closeTab(t.id)));
   });
 
   /** Shows a tab, opening it again if it was closed. */
@@ -2030,7 +2153,7 @@
       menuLabel: 'Mod List',
       icon: 'layers',
       enabled: () => hasGame,
-      run: () => openTab(MOD_LIST),
+      run: () => current && openProfile(current.game.id, current.game.profile),
     },
     { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME) },
     { id: 'refresh', label: 'Refresh', run: refresh },
@@ -2057,7 +2180,7 @@
       id: 'find',
       label: 'Find',
       keys: ['Ctrl+F'],
-      enabled: () => hasGame && activeTab === MOD_LIST.id,
+      enabled: () => hasGame && activeTab === profileTab,
       run: () => modList?.openFind(),
     },
     {
@@ -2652,7 +2775,7 @@
             {/if}
           {/snippet}
         </EditorTabs>{/if}
-      {#if current && activeTab === MOD_LIST.id}
+      {#if current && activeTab === profileTab}
         <Breadcrumbs
           items={[{ label: current.game.name }, { label: current.game.profile }, { label: 'Mod List', icon: 'layers' }]}
         />

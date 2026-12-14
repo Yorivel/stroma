@@ -309,6 +309,8 @@ export interface Tab {
   icon?: string;
   /** Stroma's logo before the label instead (the Welcome page, as VS Code's shows its product logo). */
   logo?: boolean;
+  /** Dimmed after the label, as VS Code tells files of the same name apart (a profile tab's profile, #29). */
+  description?: string;
 }
 
 /** One step of the path above the editor; the last one is what the editor shows. */

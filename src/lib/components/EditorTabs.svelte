@@ -209,6 +209,7 @@
           {#if t.logo}<span class="icon logo"><Logo /></span>
           {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
           <span class="label">{t.label}</span>
+          {#if t.description}<span class="label-description">{t.description}</span>{/if}
           {#if !pane}
             <span class="tab-actions">
               <button class="icon-button small" aria-label="Close {t.label}" onclick={() => close(t.id)}>
