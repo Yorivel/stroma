@@ -1920,6 +1920,7 @@
     theme={colorTheme}
     onsignin={signIn}
     onpicktheme={(theme) => changeSetting('color-theme', theme)}
+    onlink={(url) => void call('open_link', { url })}
     ondone={() => (onboarding = false)}
   />
 {/if}

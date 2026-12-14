@@ -34,7 +34,8 @@ SNAPSHOT = r"""(() => {
              colour: c.color, bg: c.backgroundColor, border: `${c.borderTopWidth} ${c.borderTopColor}`, radius: c.borderTopLeftRadius }; };
   return Object.fromEntries(['.onboarding-a-card', '.onboarding-a-close-btn', '.onboarding-a-progress-dot.active',
     '.onboarding-a-progress-dot:not(.active)', '.onboarding-a-signin-brand-icon', '.onboarding-a-signin-title',
-    '.onboarding-a-signin-subtitle', '.onboarding-a-step-title', '.onboarding-a-step-subtitle', '.onboarding-a-kbd',
+    '.onboarding-a-signin-subtitle', '.onboarding-a-signin-footer', '.onboarding-a-signin-disclaimer',
+    '.onboarding-a-signin-disclaimer a', '.onboarding-a-step-title', '.onboarding-a-step-subtitle', '.onboarding-a-kbd',
     '.onboarding-a-section-label', '.onboarding-a-theme-hint', '.onboarding-a-theme-card', '.onboarding-a-theme-label',
     '.onboarding-a-footer', '.onboarding-a-footer-right .onboarding-a-btn-secondary',
     '.onboarding-a-footer-right .onboarding-a-btn-primary'].map(s => [s, look(s)]));

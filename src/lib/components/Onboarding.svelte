@@ -25,6 +25,7 @@
     theme,
     onsignin,
     onpicktheme,
+    onlink,
     ondone,
   }: {
     /** The Nexus Mods account (null until the core answers). */
@@ -32,6 +33,8 @@
     theme: ColorTheme;
     onsignin: () => void;
     onpicktheme: (theme: ColorTheme) => void;
+    /** A link was clicked: opened in the browser (the core's open_link). */
+    onlink: (url: string) => void;
     /** It closed: finished (Get Started) or skipped. */
     ondone: () => void;
   } = $props();
@@ -50,6 +53,15 @@
     ['Sharper Shadows', '0.9.1', false],
     ['Calm Weather', '1.0.0', true],
   ];
+  /** Nexus Mods' terms and privacy statement, linked under the sign-in as VS Code links GitHub's. */
+  const NEXUS_TERMS = 'https://help.nexusmods.com/article/18-terms-of-service';
+  const NEXUS_PRIVACY = 'https://help.nexusmods.com/article/20-privacy-policy';
+  /** A link opens in the browser, never in Stroma's window. */
+  function link(e: MouseEvent) {
+    e.preventDefault();
+    onlink((e.currentTarget as HTMLAnchorElement).href);
+  }
+
   const STEP_INDEXES = [0, 1];
   const STEPS = STEP_INDEXES.length;
 
@@ -175,6 +187,16 @@
                       <span class="onboarding-a-signin-btn-label">Continue with Nexus Mods</span>
                     </button>
                   {/if}
+                </div>
+              </div>
+            </div>
+            <!-- (VS Code's disclaimer under its sign-in: the service's terms and privacy statement; Copilot's own
+                 lines about public code and data use have no Stroma counterpart) -->
+            <div class="onboarding-a-signin-footer">
+              <div class="onboarding-a-signin-disclaimer-col">
+                <div class="onboarding-a-signin-disclaimer">
+                  By signing in, you agree to Nexus Mods' <a href={NEXUS_TERMS} onclick={link}>Terms</a>
+                  and <a href={NEXUS_PRIVACY} onclick={link}>Privacy Statement</a>.
                 </div>
               </div>
             </div>
@@ -460,6 +482,37 @@
     padding: 4px 0 60px;
     min-height: 0;
     flex: 1;
+    position: relative;
+  }
+  /* The disclaimer at the sign-in step's foot (the step keeps 60px free under its content for it). */
+  .onboarding-a-signin-footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 8px;
+  }
+  .onboarding-a-signin-disclaimer-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .onboarding-a-signin-disclaimer {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--fg-description);
+    white-space: normal;
+  }
+  .onboarding-a-signin-disclaimer a {
+    color: var(--fg-link);
+    text-decoration: none;
+  }
+  .onboarding-a-signin-disclaimer a:hover {
+    text-decoration: underline;
   }
   .onboarding-a-signin-brand {
     display: flex;

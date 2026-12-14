@@ -13,7 +13,7 @@ All notable changes to Stroma are recorded here. The format follows
   the library, also while Stroma runs. Running setup while Stroma is open asks to close it first. An update installed
   from inside Stroma shows its version in Windows' Apps list too.
 - The first start welcomes you as VS Code's does (#36): sign in to Nexus Mods and pick a colour theme, seen live in
-  the window. Stroma libraries already on the PC's drives (after a reinstall, or brought from another PC) are added
+  the window. The sign-in step links Nexus Mods' terms and privacy statement, as VS Code's links GitHub's (#38). Stroma libraries already on the PC's drives (after a reinstall, or brought from another PC) are added
   by themselves.
 - Add Library... and Find Libraries in the File menu (#36): add an existing library from anywhere, or look again for
   the libraries on this PC's drives.

@@ -323,10 +323,11 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
     }
 }
 
-/// Opens a Nexus Mods page in the browser (a link in the install dialog). Only Nexus's own https pages are opened.
+/// Opens a Nexus Mods page in the browser (a link in the install dialog, the sign-in's terms). Only Nexus's own https
+/// pages are opened: the site and its help pages.
 #[tauri::command]
 pub async fn open_link(window: tauri::WebviewWindow, url: String) -> Answer<()> {
-    if !url.starts_with("https://www.nexusmods.com/") {
+    if !["https://www.nexusmods.com/", "https://help.nexusmods.com/"].iter().any(|site| url.starts_with(site)) {
         return Err(Error::refused("Link", url, "only Nexus Mods pages open from here").to_string());
     }
     open_in_windows(window, url.into()).await
@@ -552,7 +553,9 @@ pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
 pub fn add_game(state: State, app_id: u32, own: Option<String>) -> Answer<Game> {
     let own = own.map(std::path::PathBuf::from);
     answer(
-        state.user_data().and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id, own.as_deref())),
+        state
+            .user_data()
+            .and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id, own.as_deref())),
     )
 }
 
