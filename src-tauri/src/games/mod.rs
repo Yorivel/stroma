@@ -14,6 +14,7 @@
 
 pub mod lock;
 pub mod steam;
+pub mod vanilla;
 pub mod vdf;
 
 use std::collections::BTreeMap;
@@ -225,6 +226,11 @@ pub struct ManagedGame {
 }
 
 impl ManagedGame {
+    /// Its Steam app id, for a Steam game.
+    pub fn steam_app_id(&self) -> Option<u32> {
+        (self.file.store == Store::Steam).then_some(self.file.app_id)
+    }
+
     /// The game's plugin, when Stroma has one: how its mods' archives are laid out, its names on Nexus Mods.
     pub fn plugin(&self) -> Option<&'static dyn GamePlugin> {
         (self.file.store == Store::Steam).then(|| plugin_for(self.file.app_id)).flatten()
@@ -492,7 +498,7 @@ mod tests {
     fn steam_app(tmp: &tempfile::TempDir, app_id: u32, name: &str) -> SteamApp {
         let folder = tmp.path().join("steamapps").join("common").join(files::to_folder_name(name, "app"));
         std::fs::create_dir_all(&folder).unwrap();
-        SteamApp { app_id, name: name.into(), folder, build_id: Some("7".into()) }
+        SteamApp { app_id, name: name.into(), folder, build_id: Some("7".into()), depots: Vec::new() }
     }
 
     fn game_file(library: &Library, game: &str) -> GameFile {

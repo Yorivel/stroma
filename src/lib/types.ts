@@ -24,7 +24,6 @@ export interface Game {
   supported: boolean;
 }
 
-/** An installed game that could be added (core: games::Candidate). */
 /** Where a game's mods go unless the user picks a folder of their own (core: commands::GamePlace). */
 export interface GamePlace {
   /** Its drive's library, `D:\\StromaLibrary`. */
@@ -33,6 +32,7 @@ export interface GamePlace {
   free: number | null;
 }
 
+/** An installed game that could be added (core: games::Candidate). */
 export interface Candidate {
   /** The name it will get in the library. */
   name: string;
@@ -42,6 +42,49 @@ export interface Candidate {
   supported: boolean;
   /** It is in the library already. */
   managed: boolean;
+}
+
+/** What the vanilla check found in a game's folder (core: games::vanilla::Report); paths relative to the folder. */
+export interface VanillaReport {
+  /** Steam's files that differ from what Steam installed. */
+  changed: string[];
+  /** Steam's files that aren't there. */
+  missing: string[];
+  /** Files Steam didn't install (mods, logs, settings files the game wrote). */
+  extra: string[];
+  /** How many files Steam installed. */
+  checked: number;
+}
+
+/** A library as the Storage page shows it (core: storage::LibraryView). */
+export interface LibraryView {
+  id: string;
+  /** Where it is (where it was last found, when not connected). */
+  dir: string;
+  /** Its drive is there now. */
+  connected: boolean;
+  /** A folder of the user's own, not the drive's `StromaLibrary`. */
+  own: boolean;
+  /** Its drive; null when not connected or Windows doesn't say. */
+  drive: { root: string; label: string | null; total: number; free: number } | null;
+  games: StorageGame[];
+}
+
+/** A game in a library, counted (core: storage::GameEntry). */
+export interface StorageGame {
+  id: string;
+  name: string;
+  mods: number;
+  profiles: number;
+}
+
+/** The room a game takes, in bytes (core: storage::Sizes). */
+export interface GameSizes {
+  mods: number;
+  downloads: number;
+  profiles: number;
+  /** All of it: what removing it frees. */
+  total: number;
 }
 
 /** A profile, with how many mods it has on (core: commands::ProfileView). */

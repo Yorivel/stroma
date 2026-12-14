@@ -49,6 +49,10 @@ check they still hold with what we know now; change them here when they don't.
   - **Moving and backing up:** a Storage page (Steam's storage manager: each drive's library, its games and sizes;
     move a game to another library, back up or export one game, several or all) and a "Move your mods to another PC
     or drive" walkthrough on the Welcome page, as VS Code's walkthroughs. A plain hand copy also works.
+    **Storage page, first part (2026-12-14, #39):** it opens in the modal, where VS Code opens its Profiles editor now
+    (checked live), in that editor's layout: libraries left under "Add Game..." (its arrow: Add Library..., Find
+    Libraries), the selected one's drive (usage bar) and games (sizes counted after it shows). Back Up, Import, Move
+    and Remove come next, as in `docs/mockups/storage.html`.
   - **One Stroma, one manager per game:** a second launch, a double-clicked library or a game already open goes to
     the running Stroma and its tab (VS Code focuses the window that has the folder). Between Stromas (another Windows
     user, another PC on a shared drive) a lock file in the game's folder names the holder; the other one can look,
@@ -80,6 +84,9 @@ check they still hold with what we know now; change them here when they don't.
   the cleanup moves extra and modified files into the game's library folder (original paths mirrored) to put back or
   make into a mod, and Steam's repair (`steam://validate/<appid>`) restores the rest. Files a game writes itself (crash
   logs and the like) go to Game Output. Steam first; other stores before release.
+  **Built (2026-12-14):** Check Game Files (quick: only files changed since the last check are read; Read Every
+  File on demand) and Clean Up (asked, files moved to `Found in Game Folder\<date>\`, then Steam's repair). Refusing
+  the launch comes with the launch (M3).
 - **Plugins, as in VS Code:** game definitions as plain files (paths, exe, store ids, where mods go); code plugins in
   WebAssembly (sandboxed, any language, only what Stroma grants them); interface contributions declared in the
   plugin's manifest (commands, menu items, status bar items, views). Crimson Desert support is built on the same

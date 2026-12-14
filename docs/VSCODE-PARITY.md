@@ -648,6 +648,27 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   colours and chevron (pixel crop), the open list's place, border, shadow, rows and description pane, and the focus
   after Escape match.
 
+## Storage page (#39)
+
+`StorageEditor.svelte`, from `userDataProfilesEditor.ts` / `.css`; checked live 2026-12-14 against "Profiles: Open
+Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to the pixel at 958 x 577 in the modal):
+
+- In the modal editor part, as VS Code opens its Profiles editor now; Manage menu entry in Profiles' place.
+- Sidebar 300 px (padding-left 20); the split button row 40 high (padding 0 20 0 18): the button 217 x 24 at (38, 8),
+  the separator (`button.css` `.monaco-button-dropdown-separator`: 1 px `button.separator` with 4 px above and below
+  on the button colour), the arrow 24 x 24. The list 15 px below; rows 22 high, 20 px in, 4 px corners, the 16 px icon,
+  5 px gaps, the description at 0.9 em / 0.7. Hover `list.hoverBackground`; selected `list.inactiveSelectionBackground`,
+  with focus `list.activeSelectionBackground` and a 1 px `focusBorder` outline at -1.
+- The split line `profiles.sashBorder`, from 55 px down. Header 27 px in, 40 high: the title 26 px / 600, the italic
+  16 px label 10 px after it (VS Code's "Built-in"; here the drive or "Own folder"). Rows 30 px into the body (15 px
+  down), padding 12 0, label 600 with 5 px below, description at 0.9 opacity.
+- The games table as the Folders & Workspaces one (`table.css`): header 30 px, bold, `keybindingTable.headerBackground`;
+  rows 24 px with 4 px corners; cells padded 0 5. Colours VS Code has for charts (`charts.blue`, `charts.purple`,
+  `charts.lines`) draw the drive's usage bar, the one part the Profiles editor has no counterpart for (the approved
+  mockup's).
+- Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
+  right-click menus carry the actions).
+
 ## Panel and Output view (#24)
 
 - The panel (`workbench/browser/parts/panel/panelPart.ts`, `paneCompositePart.ts`, Modern UI's cards; Stroma's
@@ -707,8 +728,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Chords (`keybindingService` / `abstractKeybindingService.ts`): the status bar messages and their timings (the
   waiting one until the next key, the "is not a command" one 10 s), Escape cancelling.
 - Manage menu (`activitybarPart.ts` global activity): the gear opens it beside itself, bottom on the gear's bottom
-  (measured equal), with Command Palette | Settings, Keyboard Shortcuts, Color Theme (VS Code's extensions, profiles,
-  snippets, tasks and updates have no counterpart yet).
+  (measured equal), with Command Palette | Storage (in Profiles' place), Settings, Keyboard Shortcuts, Color Theme (VS
+  Code's extensions, snippets, tasks and updates have no counterpart yet).
 
 ## Accessibility (#25)
 

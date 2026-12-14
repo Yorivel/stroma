@@ -323,6 +323,212 @@ pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) 
     }
 }
 
+// --- The Storage page (#39, storage.rs)
+
+/// The libraries this PC knows, with their drives and games counted.
+#[tauri::command]
+pub async fn storage(state: State<'_>) -> Answer<Vec<crate::storage::LibraryView>> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::storage::libraries(&data)).await.map_err(|e| e.to_string())
+}
+
+/// The room a game takes (every file walked, off the main thread).
+#[tauri::command]
+pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::storage::Sizes> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    tauri::async_runtime::spawn_blocking(move || crate::storage::sizes(&data, &managed))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Opens a library's folder (or the folder of its game `game`) in Explorer.
+#[tauri::command]
+pub async fn open_library_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    library: String,
+    game: Option<String>,
+) -> Answer<()> {
+    let data = answer(state.user_data())?.clone();
+    let found = answer(crate::libraries::find(&data, &library))?;
+    let dir = match game {
+        Some(name) => found.dir.join(answer(FolderName::new(&name))?),
+        None => found.dir,
+    };
+    open_in_windows(window, dir).await
+}
+
+// --- The vanilla check (#41, games/vanilla.rs)
+
+/// The status bar's task while a game's files are checked.
+const VANILLA_TASK: &str = "vanilla-check";
+
+/// The game's Steam install (with its depots), Steam's folder and the game opened: what the vanilla check needs.
+fn vanilla_target(state: &AppState, game: &str) -> Result<(UserData, ManagedGame, SteamApp, std::path::PathBuf)> {
+    let data = state.user_data()?.clone();
+    let managed = ManagedGame::open(&data, game)?;
+    let app_id = managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", game))?;
+    let app = state
+        .steam_apps(true)
+        .iter()
+        .find(|a| a.app_id == app_id)
+        .cloned()
+        .ok_or_else(|| Error::not_found("installed Steam game", managed.name.as_str()))?;
+    let steam = steam::steam_folder().ok_or_else(|| Error::not_found("Steam", "on this PC"))?;
+    Ok((data, managed, app, steam))
+}
+
+/// Checks the game's folder against Steam's record of the installed build, quickly or every file (`full`); the
+/// status bar shows how far. What was found is logged file by file.
+#[tauri::command]
+pub async fn check_game_files(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    full: bool,
+) -> Answer<crate::games::vanilla::Report> {
+    let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    let checked = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        move || check_files(&app, &data, managed.name.as_str(), &steam_app, &steam, full)
+    })
+    .await
+    .map_err(|e| e.to_string());
+    crate::progress::done(&app, VANILLA_TASK);
+    answer(checked?)
+}
+
+/// The games being checked now (Steam app ids): one check of a game at a time, as each writes its record.
+static CHECKING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// A game's check running: its place in [`CHECKING`], given up when dropped.
+struct Checking(u32);
+
+impl Checking {
+    fn start(app_id: u32, name: &str) -> Result<Self> {
+        let mut running = lock(&CHECKING);
+        if running.contains(&app_id) {
+            return Err(Error::refused("Game", name, "its files are being checked already"));
+        }
+        running.push(app_id);
+        Ok(Self(app_id))
+    }
+}
+
+impl Drop for Checking {
+    fn drop(&mut self) {
+        lock(&CHECKING).retain(|id| *id != self.0);
+    }
+}
+
+/// [`check_game_files`]' work, off the main thread.
+fn check_files(
+    app: &tauri::AppHandle,
+    data: &UserData,
+    name: &str,
+    steam_app: &SteamApp,
+    steam: &std::path::Path,
+    full: bool,
+) -> Result<crate::games::vanilla::Report> {
+    use crate::games::vanilla::{self, Mode, Verified};
+    let _checking = Checking::start(steam_app.app_id, name)?;
+    let expected = vanilla::expected(steam, steam_app)?;
+    let record = data.verified_file(steam_app.app_id);
+    let mut verified = Verified::read_or_default(&record);
+    if verified.build != steam_app.build_id {
+        verified = Verified { build: steam_app.build_id.clone(), ..Verified::default() };
+    }
+    let mode = if full { Mode::Full } else { Mode::Quick };
+    let mut shown = None;
+    let report = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, |done, total| {
+        let percent = (done * 100).checked_div(total).unwrap_or(100);
+        if shown != Some(percent) {
+            shown = Some(percent);
+            crate::progress::report(app, VANILLA_TASK, "Checking Game Files", Some(format!("{name} ({percent}%)")));
+        }
+    })?;
+    verified.write(&record)?;
+    log::info!(
+        "vanilla check, {name}: {} files, {} changed, {} missing, {} extra",
+        report.checked,
+        report.changed.len(),
+        report.missing.len(),
+        report.extra.len()
+    );
+    for (kind, list) in [("changed", &report.changed), ("missing", &report.missing), ("extra", &report.extra)] {
+        for path in list {
+            log::info!("vanilla check, {name}: {kind} {path}");
+        }
+    }
+    Ok(report)
+}
+
+/// The vanilla check's clean-up, asked first: the extra and changed files move out of the game's folder into
+/// `Found in Game Folder\<date>\` in its library folder (paths kept), then Steam's own repair restores the changed and
+/// missing ones. How many files moved; None when not asked to.
+#[tauri::command]
+pub async fn clean_up_game_files(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    game: String,
+) -> Answer<Option<usize>> {
+    let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let app = tauri::Manager::app_handle(&window).clone();
+    let moved = tauri::async_runtime::spawn_blocking(move || -> Result<Option<usize>> {
+        let name = managed.name.as_str();
+        let report = check_files(&app, &data, name, &steam_app, &steam, false)?;
+        crate::progress::done(&app, VANILLA_TASK);
+        if report.is_vanilla() {
+            return Ok(Some(0));
+        }
+        let to_move = report.extra.len() + report.changed.len();
+        let repair = !report.changed.is_empty() || !report.missing.is_empty();
+        let into = found_folder(&managed.setup.dir);
+        let ask = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Warning,
+            &format!("Clean up {name}'s folder?"),
+            &format!(
+                "{to_move} file(s) that aren't as Steam installed them move to {}, where you can put them back or \
+                 make a mod of them.{}",
+                into.display(),
+                if repair { " Steam then restores the game's own files." } else { "" }
+            ),
+            &["&Clean Up"],
+            0,
+        );
+        if ask != Some(0) {
+            return Ok(None);
+        }
+        let moved = crate::games::vanilla::clean_up(&steam_app.folder, &report, &into)?;
+        log::info!("vanilla check, {name}: moved {moved} file(s) to {}", into.display());
+        if repair {
+            let url = format!("steam://validate/{}", steam_app.app_id);
+            crate::desktop::open_url(&url);
+        }
+        Ok(Some(moved))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    answer(moved)
+}
+
+/// A new `Found in Game Folder\<date>\` in the game's library folder (` (2)` and on when one exists already).
+fn found_folder(game_dir: &std::path::Path) -> std::path::PathBuf {
+    let date = crate::library::install::now().date.map_or_else(|| "found".to_owned(), |d| d.to_string());
+    let base = game_dir.join("Found in Game Folder");
+    let mut dir = base.join(&date);
+    let mut n = 2;
+    while dir.exists() {
+        dir = base.join(format!("{date} ({n})"));
+        n += 1;
+    }
+    dir
+}
+
 /// Opens a Nexus Mods page in the browser (a link in the install dialog, the sign-in's terms). Only Nexus's own https
 /// pages are opened: the site and its help pages.
 #[tauri::command]
@@ -576,7 +782,7 @@ pub fn game_place(state: State, app_id: u32) -> Answer<GamePlace> {
     let app = apps.iter().find(|a| a.app_id == app_id);
     answer(app.ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string())).map(|app| {
         let dir = crate::user_data::placement::default_library(&app.folder);
-        GamePlace { free: crate::desktop::free_space(&dir), dir: dir.display().to_string() }
+        GamePlace { free: crate::desktop::disk_space(&dir).map(|s| s.free), dir: dir.display().to_string() }
     }))
 }
 

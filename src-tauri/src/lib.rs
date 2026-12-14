@@ -30,6 +30,7 @@ mod nexus;
 mod plugins;
 mod progress;
 mod setup;
+mod storage;
 mod tools;
 mod uninstall;
 mod update;
@@ -80,67 +81,7 @@ pub fn run() {
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
         .manage(commands::PendingInstalls::default())
-        .invoke_handler(tauri::generate_handler![
-            desktop::open_devtools,
-            desktop::show_window_menu,
-            commands::library_notices,
-            commands::find_libraries,
-            commands::add_library,
-            commands::dismiss_notice,
-            commands::games,
-            commands::game_candidates,
-            commands::add_game,
-            commands::game_place,
-            commands::pick_own_folder,
-            commands::game_view,
-            commands::set_mod_enabled,
-            commands::move_entry,
-            commands::add_separator,
-            commands::rename_separator,
-            commands::remove_separator,
-            commands::switch_profile,
-            commands::create_profile,
-            commands::rename_profile,
-            commands::delete_profile,
-            commands::install_mods,
-            commands::finish_install,
-            commands::cancel_install,
-            commands::choose_parts,
-            commands::nexus_lookup,
-            commands::downloads,
-            commands::nexus_pages,
-            commands::nexus_files,
-            commands::download_updates,
-            commands::choose_downloads_folder,
-            commands::open_downloads_folder,
-            commands::open_link,
-            commands::progress_tasks,
-            commands::ui_state,
-            commands::save_ui_state,
-            commands::settings,
-            commands::set_setting,
-            commands::open_settings_file,
-            commands::keybindings,
-            commands::edit_keybindings,
-            commands::open_keybindings_file,
-            commands::log_lines,
-            commands::open_log_file,
-            commands::log_level,
-            commands::set_log_level,
-            commands::open_logs_folder,
-            commands::confirm,
-            commands::settings_problems,
-            commands::nexus_account,
-            commands::nexus_sign_in,
-            commands::nexus_use_api_key,
-            commands::nexus_cancel_sign_in,
-            commands::nexus_sign_out,
-            commands::update_state,
-            commands::check_for_updates,
-            commands::download_update,
-            commands::restart_to_update,
-            commands::window_ready,
-        ])
+        .invoke_handler(handlers())
         .setup(move |app| {
             let handle = app.handle().clone();
             desktop::listen_for_instances(&instance, move |args| on_second_start(&handle, &args));
@@ -154,6 +95,76 @@ pub fn run() {
                 on_exit(app);
             }
         });
+}
+
+/// Every command the window can call.
+fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        desktop::open_devtools,
+        desktop::show_window_menu,
+        commands::library_notices,
+        commands::find_libraries,
+        commands::add_library,
+        commands::dismiss_notice,
+        commands::games,
+        commands::game_candidates,
+        commands::add_game,
+        commands::game_place,
+        commands::pick_own_folder,
+        commands::game_view,
+        commands::set_mod_enabled,
+        commands::move_entry,
+        commands::add_separator,
+        commands::rename_separator,
+        commands::remove_separator,
+        commands::switch_profile,
+        commands::create_profile,
+        commands::rename_profile,
+        commands::delete_profile,
+        commands::install_mods,
+        commands::finish_install,
+        commands::cancel_install,
+        commands::choose_parts,
+        commands::nexus_lookup,
+        commands::downloads,
+        commands::nexus_pages,
+        commands::nexus_files,
+        commands::download_updates,
+        commands::choose_downloads_folder,
+        commands::open_downloads_folder,
+        commands::open_link,
+        commands::storage,
+        commands::storage_sizes,
+        commands::open_library_folder,
+        commands::check_game_files,
+        commands::clean_up_game_files,
+        commands::progress_tasks,
+        commands::ui_state,
+        commands::save_ui_state,
+        commands::settings,
+        commands::set_setting,
+        commands::open_settings_file,
+        commands::keybindings,
+        commands::edit_keybindings,
+        commands::open_keybindings_file,
+        commands::log_lines,
+        commands::open_log_file,
+        commands::log_level,
+        commands::set_log_level,
+        commands::open_logs_folder,
+        commands::confirm,
+        commands::settings_problems,
+        commands::nexus_account,
+        commands::nexus_sign_in,
+        commands::nexus_use_api_key,
+        commands::nexus_cancel_sign_in,
+        commands::nexus_sign_out,
+        commands::update_state,
+        commands::check_for_updates,
+        commands::download_update,
+        commands::restart_to_update,
+        commands::window_ready,
+    ]
 }
 
 /// Quitting: the games' locks let go (their files deleted), and an update that is ready goes in place for the next

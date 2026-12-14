@@ -33,6 +33,8 @@
   import EditorTabs from '$lib/components/EditorTabs.svelte';
   import KeyboardShortcutsEditor from '$lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '$lib/components/Modal.svelte';
+  import StorageEditor from '$lib/components/StorageEditor.svelte';
+  import { copyText } from '$lib/dom';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
@@ -98,6 +100,10 @@
     TitleBarShown,
     UiState,
     UpdateState,
+    VanillaReport,
+    LibraryView,
+    GameSizes,
+    StorageGame,
   } from '$lib/types';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
@@ -778,6 +784,101 @@
     if (found && !found.length && !quiet) notify('info', "Found no other Stroma libraries on this PC's drives.");
   }
 
+  /** "Check Game Files": the game's folder against Steam's record of the installed build (core: games/vanilla.rs);
+   *  quick unless `full` (every file read again, not only those changed since the last check). The files found are
+   *  listed in the log. */
+  async function checkGameFiles(game: Game, full = false) {
+    const report = await call<VanillaReport>('check_game_files', { game: game.id, full });
+    if (!report) return;
+    const found = [
+      [report.changed.length, 'changed'],
+      [report.missing.length, 'missing'],
+      [report.extra.length, 'not from Steam'],
+    ].filter(([n]) => n) as [number, string][];
+    if (!found.length) {
+      notify(
+        'info',
+        `${game.name}'s folder is as Steam installed it (${report.checked} files).`,
+        full ? '' : 'Only files changed since the last check were read.',
+        full ? undefined : { label: 'Read Every File', run: () => void checkGameFiles(game, true) },
+      );
+      return;
+    }
+    notify(
+      'warning',
+      `${game.name}'s folder isn't as Steam installed it: ${found.map(([n, what]) => `${n} ${n === 1 ? 'file' : 'files'} ${what}`).join(', ')}.`,
+      'The log lists them. Clean Up moves them out of the game into its library folder and lets Steam restore its own.',
+      { label: 'Clean Up...', run: () => void cleanUpGameFiles(game) },
+    );
+  }
+
+  /** The vanilla check's Clean Up (asked first, in a dialog of the core's). */
+  async function cleanUpGameFiles(game: Game) {
+    const moved = await call<number | null>('clean_up_game_files', { game: game.id });
+    if (moved === null || moved === undefined) return;
+    notify(
+      'info',
+      moved
+        ? `Moved ${moved} ${moved === 1 ? 'file' : 'files'} from ${game.name}'s folder to "Found in Game Folder" in its library folder.`
+        : `${game.name}'s folder is as Steam installed it.`,
+      moved ? 'Check again once Steam has restored the game.' : '',
+      moved ? { label: 'Check Again', run: () => void checkGameFiles(game) } : undefined,
+    );
+  }
+
+  // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
+  let storage = $state<LibraryView[]>([]);
+  let storageSizes = $state<Record<string, GameSizes | undefined>>({});
+
+  async function openStorage() {
+    modal = 'storage';
+    await loadStorage();
+  }
+
+  async function loadStorage() {
+    const libraries = await call<LibraryView[]>('storage');
+    if (!libraries) return;
+    storage = libraries;
+    for (const game of libraries.flatMap((l) => l.games)) void countSizes(game);
+  }
+
+  async function countSizes(game: StorageGame) {
+    storageSizes = { ...storageSizes, [game.id]: undefined };
+    const sizes = await call<GameSizes>('storage_sizes', { game: game.id });
+    if (sizes) storageSizes = { ...storageSizes, [game.id]: sizes };
+  }
+
+  /** A library's or a game's folder in Explorer. */
+  const revealFolder = (library: string, game?: string) => void call('open_library_folder', { library, game });
+
+  const libraryMenu = (library: LibraryView): MenuEntry[] => [
+    { label: 'Reveal in File Explorer', disabled: !library.connected, run: () => revealFolder(library.id) },
+    { label: 'Copy Path', run: () => void copyText(library.dir) },
+  ];
+
+  const storageGameMenu = (library: LibraryView, picked: StorageGame[]): MenuEntry[] => [
+    {
+      label: 'Reveal in File Explorer',
+      disabled: picked.length !== 1,
+      run: () => revealFolder(library.id, picked[0].name),
+    },
+    {
+      label: 'Copy Path',
+      disabled: picked.length !== 1,
+      run: () => void copyText(`${library.dir}\\${picked[0].name}`),
+    },
+    'separator',
+    {
+      label: 'Check Game Files',
+      disabled: picked.length !== 1,
+      run: () => {
+        const game = games.find((g) => g.id === picked[0]?.id);
+        if (game) void checkGameFiles(game);
+      },
+    },
+    { label: 'Recount Sizes', run: () => picked.forEach((g) => void countSizes(g)) },
+  ];
+
   async function addGame() {
     const found = await call<Candidate[]>('game_candidates');
     if (!found) return;
@@ -1446,7 +1547,7 @@
   }
 
   // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
-  let modal = $state<'settings' | 'keybindings' | null>(null);
+  let modal = $state<'settings' | 'keybindings' | 'storage' | null>(null);
 
   // --- Keyboard shortcuts (#22): the command table's keys with Keybindings.toml's entries over them
   let userKeybindings = $state.raw<UserKeybinding[]>([]);
@@ -1503,6 +1604,14 @@
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
+    { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
+    {
+      id: 'check-game-files',
+      label: 'Check Game Files',
+      icon: 'verified',
+      enabled: () => hasGame,
+      run: () => current && void checkGameFiles(current.game),
+    },
     { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: newProfile },
     {
       id: 'open-mod-list',
@@ -1954,6 +2063,20 @@
       onchange={(key, value) => changeSetting(key, value as never)}
     />
   </Modal>
+{:else if modal === 'storage'}
+  <Modal title="Storage" icon="database" bind:place={modalPlace} onclose={() => (modal = null)}>
+    <StorageEditor
+      libraries={storage}
+      sizes={storageSizes}
+      onaddgame={addGame}
+      addMenu={() => [
+        { label: 'Add Library...', run: () => void addLibrary().then(loadStorage) },
+        { label: 'Find Libraries', run: () => void findLibraries().then(loadStorage) },
+      ]}
+      {libraryMenu}
+      gameMenu={storageGameMenu}
+    />
+  </Modal>
 {:else if modal === 'keybindings'}
   <Modal
     title="Keyboard Shortcuts"
@@ -2013,6 +2136,7 @@
         manage={[
           menuEntry(command('command-palette'), bindings),
           'separator',
+          menuEntry(command('storage'), bindings, 'Storage'), // (where VS Code's Profiles is)
           menuEntry(command('settings'), bindings, 'Settings'),
           menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
           menuEntry(command('color-theme'), bindings, 'Color Theme'),

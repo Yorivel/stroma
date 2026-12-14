@@ -20,6 +20,9 @@ pub struct SteamApp {
     pub folder: PathBuf,
     /// The installed build (changes with every update).
     pub build_id: Option<String>,
+    /// The installed depots (the game, its DLC, languages) and each one's manifest id: Steam's record of every file
+    /// that build has (`depotcache\<depot>_<manifest>.manifest`, the vanilla check's).
+    pub depots: Vec<(u32, u64)>,
 }
 
 /// Apps Steam installs that aren't games (they would only clutter a game list).
@@ -111,6 +114,12 @@ fn manifest(text: &str, steamapps: &Path) -> Option<SteamApp> {
         name: state.str("name")?.to_owned(),
         folder: steamapps.join("common").join(state.str("installdir")?),
         build_id: state.str("buildid").map(str::to_owned),
+        depots: state
+            .get("InstalledDepots")
+            .map_or_default(vdf::Value::pairs)
+            .iter()
+            .filter_map(|(depot, v)| Some((depot.parse().ok()?, v.str("manifest")?.parse().ok()?)))
+            .collect(),
     })
 }
 

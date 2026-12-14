@@ -74,6 +74,11 @@
   --badge-fg: #333333;
   --keybinding-table-header-bg: rgba(97, 97, 97, 0.04);
   --keybinding-table-rows-bg: rgba(97, 97, 97, 0.04);
+  --button-separator: rgba(255, 255, 255, 0.4);
+  --profiles-sash-border: rgba(128, 128, 128, 0.35);
+  --charts-blue: #0063d3;
+  --charts-purple: #652d90;
+  --charts-lines: rgba(97, 97, 97, 0.5);
   --widget-shadow: rgba(0, 0, 0, 0.16);
   --widget-bg: #f3f3f3;
   --widget-border: #d4d4d4;
@@ -234,6 +239,11 @@
   --badge-fg: #ffffff;
   --keybinding-table-header-bg: rgba(0, 0, 0, 0);
   --keybinding-table-rows-bg: rgba(0, 0, 0, 0);
+  --button-separator: #6fc3df;
+  --profiles-sash-border: #6fc3df;
+  --charts-blue: #59a4f9;
+  --charts-purple: #b180d7;
+  --charts-lines: rgba(255, 255, 255, 0.5);
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
@@ -394,6 +404,11 @@
   --badge-fg: #ffffff;
   --keybinding-table-header-bg: rgba(0, 0, 0, 0);
   --keybinding-table-rows-bg: rgba(0, 0, 0, 0);
+  --button-separator: #0f4a85;
+  --profiles-sash-border: #0f4a85;
+  --charts-blue: #0063d3;
+  --charts-purple: #652d90;
+  --charts-lines: rgba(41, 41, 41, 0.5);
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;

@@ -272,7 +272,7 @@ pub fn copy_of(data: &UserData, dir: &Path) -> Option<Library> {
 }
 
 /// Whether two folders are the same (Windows: letter case doesn't matter).
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
 }
 

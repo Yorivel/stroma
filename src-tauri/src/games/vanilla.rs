@@ -1,0 +1,439 @@
+//! The vanilla check (#41): whether a Steam game's folder holds exactly what Steam installed, before Stroma runs it
+//! modded (docs/ROADMAP.md, "Vanilla check, refusing").
+//!
+//! Steam keeps a record of every file of the installed build: the appmanifest names each installed depot's manifest
+//! (`SteamApp::depots`), and `<Steam>\depotcache\<depot>_<manifest>.manifest` lists the files with their size and
+//! SHA-1 ([`read_manifest`]). No account and no network: Steam's own record of this exact build.
+//!
+//! - [`check`]: every file compared. Changed (size or SHA-1), missing, or extra (on disk, in no installed depot).
+//!   Quick mode hashes only the files whose size or modified time differ from the last check that found them
+//!   unchanged ([`Verified`], this PC's record per game); a full check hashes all.
+//! - [`clean_up`]: the extra and changed files moved out of the game's folder into the game's folder in its library
+//!   (`Found in Game Folder\<when>\`, their paths kept), to put back or make into a mod; Steam's own repair
+//!   (`steam://validate/<app id>`) then restores the changed and missing ones. The one time Stroma writes into a
+//!   game's folder, and only when asked.
+//!
+//! Files Steam marks as the user's configuration may change; only that they exist is checked.
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha1::{Digest as _, Sha1};
+
+use super::steam::SteamApp;
+use crate::error::{io, Error, Result};
+use crate::files::{name_key, Document};
+
+/// The manifest's file list section (`ContentManifestPayload`), as `SteamKit` names it.
+const PAYLOAD_MAGIC: u32 = 0x71F6_17D0;
+/// The section after it (`ContentManifestMetadata`): whether the names are encrypted.
+const METADATA_MAGIC: u32 = 0x1F48_12BE;
+
+/// A file's flags in a manifest (`SteamKit`'s `EDepotFileFlag`).
+mod flag {
+    /// The user's configuration: may change.
+    pub const USER_CONFIG: u32 = 1;
+    /// The same, kept per version.
+    pub const VERSIONED_USER_CONFIG: u32 = 2;
+    /// A folder, not a file.
+    pub const DIRECTORY: u32 = 64;
+    /// A link to another file.
+    pub const SYMLINK: u32 = 512;
+}
+
+/// One file of a depot's manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestFile {
+    /// Its path in the game's folder (`bin64\CrimsonDesert.exe`).
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its SHA-1.
+    pub sha1: [u8; 20],
+    /// The user's configuration: only that it exists is checked.
+    pub user_config: bool,
+}
+
+/// Reads a depot manifest as Steam keeps it in `depotcache\` (`path`, for errors): its files (folders and links left
+/// out).
+pub fn read_manifest(bytes: &[u8], path: &Path) -> Result<Vec<ManifestFile>> {
+    let broken = |why: &str| Error::Parse { path: path.to_owned(), message: why.into() };
+    let (magic, payload, rest) = section(bytes).ok_or_else(|| broken("too short"))?;
+    if magic != PAYLOAD_MAGIC {
+        return Err(broken("not a depot manifest"));
+    }
+    // (the names are plain in Steam's own cache; encrypted ones would need the depot's key)
+    if let Some((METADATA_MAGIC, metadata, _)) = section(rest) {
+        let encrypted = fields(metadata).any(|(field, value)| field == 4 && matches!(value, Field::Int(1)));
+        if encrypted {
+            return Err(broken("its file names are encrypted"));
+        }
+    }
+    let mut files = Vec::new();
+    for (field, value) in fields(payload) {
+        let (1, Field::Bytes(mapping)) = (field, value) else { continue };
+        let (mut path, mut size, mut flags, mut sha1) = (String::new(), 0, 0, None);
+        for (field, value) in fields(mapping) {
+            match (field, value) {
+                (1, Field::Bytes(name)) => {
+                    path = String::from_utf8_lossy(name).trim_end_matches('\0').replace('/', "\\");
+                }
+                (2, Field::Int(n)) => size = n,
+                (3, Field::Int(n)) => flags = u32::try_from(n).unwrap_or_default(),
+                (5, Field::Bytes(hash)) => sha1 = <[u8; 20]>::try_from(hash).ok(),
+                _ => {}
+            }
+        }
+        if flags & (flag::DIRECTORY | flag::SYMLINK) != 0 || path.is_empty() {
+            continue;
+        }
+        let sha1 = sha1.ok_or_else(|| broken("a file without its SHA-1"))?;
+        let user_config = flags & (flag::USER_CONFIG | flag::VERSIONED_USER_CONFIG) != 0;
+        files.push(ManifestFile { path, size, sha1, user_config });
+    }
+    Ok(files)
+}
+
+/// A manifest section: its magic number, its bytes, and what follows it.
+fn section(bytes: &[u8]) -> Option<(u32, &[u8], &[u8])> {
+    let magic = u32::from_le_bytes(bytes.get(0..4)?.try_into().ok()?);
+    let len = usize::try_from(u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?)).ok()?;
+    let body = bytes.get(8..8 + len)?;
+    Some((magic, body, &bytes[8 + len..]))
+}
+
+/// A protobuf field's value, as far as the manifest needs.
+enum Field<'a> {
+    Int(u64),
+    Bytes(&'a [u8]),
+    Other,
+}
+
+/// A protobuf message's fields, in order; stops at the first one it can't read.
+fn fields(mut bytes: &[u8]) -> impl Iterator<Item = (u32, Field<'_>)> {
+    std::iter::from_fn(move || {
+        let key = varint(&mut bytes)?;
+        let field = u32::try_from(key >> 3).ok()?;
+        let value = match key & 7 {
+            0 => Field::Int(varint(&mut bytes)?),
+            1 => take(&mut bytes, 8).map(|_| Field::Other)?,
+            2 => {
+                let len = usize::try_from(varint(&mut bytes)?).ok()?;
+                Field::Bytes(take(&mut bytes, len)?)
+            }
+            5 => take(&mut bytes, 4).map(|_| Field::Other)?,
+            _ => return None,
+        };
+        Some((field, value))
+    })
+}
+
+fn varint(bytes: &mut &[u8]) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let (&byte, rest) = bytes.split_first()?;
+        *bytes = rest;
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte < 0x80 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn take<'a>(bytes: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+    let (head, rest) = (bytes.get(..n)?, bytes.get(n..)?);
+    *bytes = rest;
+    Some(head)
+}
+
+/// Every file Steam installed for `app` (each installed depot's manifest from `steam`'s `depotcache\`), by
+/// [`name_key`] of its path. An error when Steam has no record of the build here (its cache was cleared): Steam's own
+/// Verify brings it back.
+pub fn expected(steam: &Path, app: &SteamApp) -> Result<HashMap<String, ManifestFile>> {
+    if app.depots.is_empty() {
+        return Err(Error::not_found("Steam's record of the installed files of", &app.name));
+    }
+    let mut all = HashMap::new();
+    for (depot, manifest) in &app.depots {
+        let path = steam.join("depotcache").join(format!("{depot}_{manifest}.manifest"));
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::not_found("Steam's record of the installed files of", &app.name));
+            }
+            Err(e) => return Err(io("read", &path)(e)),
+        };
+        for file in read_manifest(&bytes, &path)? {
+            all.insert(name_key(&file.path), file);
+        }
+    }
+    Ok(all)
+}
+
+/// How thorough a [`check`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Hash only what changed since the last check found it unchanged.
+    Quick,
+    /// Hash every file.
+    Full,
+}
+
+/// What a [`check`] found (paths in the game's folder, sorted).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    /// Steam's files that differ from what it installed.
+    pub changed: Vec<String>,
+    /// Steam's files that aren't there.
+    pub missing: Vec<String>,
+    /// Files that aren't Steam's.
+    pub extra: Vec<String>,
+    /// How many of Steam's files there are.
+    pub checked: usize,
+}
+
+impl Report {
+    /// Whether the folder is as Steam installed it.
+    pub fn is_vanilla(&self) -> bool {
+        self.changed.is_empty() && self.missing.is_empty() && self.extra.is_empty()
+    }
+}
+
+/// This PC's record of a game's files the last check found unchanged: each one's size and modified time, so a quick
+/// check hashes only what changed since (`User\Verified\<app id>.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Verified {
+    /// The build these files are of: another build (a game update) starts over.
+    pub build: Option<String>,
+    /// Path (as [`name_key`]) to `[size, modified]`, modified in seconds since 1970.
+    pub files: BTreeMap<String, (u64, u64)>,
+}
+
+impl Document for Verified {
+    const HEADER: &'static str =
+        "The files of this game that Stroma's last vanilla check found as Steam installed them,
+with each one's size and modified time: a later check only reads the files that changed since. Safe to delete (the
+next check reads every file).";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("build", "The game's build these are of."),
+        ("files", "Each file: [size in bytes, modified time in seconds since 1970]."),
+    ];
+}
+
+/// Compares the game's `folder` with Steam's `expected` files. `verified` is this PC's record (updated with what was
+/// found unchanged); `progress` is told the bytes hashed so far and the bytes to hash.
+pub fn check(
+    folder: &Path,
+    expected: &HashMap<String, ManifestFile>,
+    mode: Mode,
+    verified: &mut Verified,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<Report> {
+    let on_disk = walk(folder)?;
+    let mut report = Report { checked: expected.len(), ..Report::default() };
+    let mut to_hash = Vec::new();
+    for (key, file) in expected {
+        let Some((path, size, modified)) = on_disk.get(key) else {
+            report.missing.push(file.path.clone());
+            continue;
+        };
+        if file.user_config {
+            continue;
+        }
+        if *size != file.size {
+            report.changed.push(file.path.clone());
+            verified.files.remove(key);
+        } else if mode == Mode::Full || verified.files.get(key) != Some(&(*size, *modified)) {
+            to_hash.push((key, file, path, *size, *modified));
+        }
+    }
+    report.extra =
+        on_disk.iter().filter(|(k, _)| !expected.contains_key(*k)).map(|(_, (p, ..))| relative(folder, p)).collect();
+    let total: u64 = to_hash.iter().map(|(_, _, _, size, _)| size).sum();
+    let mut done = 0;
+    progress(0, total);
+    for (key, file, path, size, modified) in to_hash {
+        if sha1_of(path, |n| progress(done + n, total))? == file.sha1 {
+            verified.files.insert(key.clone(), (size, modified));
+        } else {
+            report.changed.push(file.path.clone());
+            verified.files.remove(key);
+        }
+        done += size;
+    }
+    for list in [&mut report.changed, &mut report.missing, &mut report.extra] {
+        list.sort_by_key(|p| name_key(p));
+    }
+    Ok(report)
+}
+
+/// Every file under `folder`: by [`name_key`] of its path inside it, its full path, size and modified time.
+fn walk(folder: &Path) -> Result<HashMap<String, (PathBuf, u64, u64)>> {
+    let mut found = HashMap::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(io("read", &dir))? {
+            let entry = entry.map_err(io("read", &dir))?;
+            let path = entry.path();
+            let meta = entry.metadata().map_err(io("read", &path))?;
+            if meta.is_dir() {
+                stack.push(path);
+            } else {
+                let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                found.insert(
+                    name_key(&relative(folder, &path)),
+                    (path, meta.len(), modified.map_or(0, |d| d.as_secs())),
+                );
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// `path`'s path inside `folder` (`bin64\x.dll`).
+fn relative(folder: &Path, path: &Path) -> String {
+    path.strip_prefix(folder).unwrap_or(path).display().to_string()
+}
+
+/// A file's SHA-1; `read` is told the bytes read so far.
+fn sha1_of(path: &Path, mut read: impl FnMut(u64)) -> Result<[u8; 20]> {
+    let mut file = std::fs::File::open(path).map_err(io("read", path))?;
+    let mut hasher = Sha1::new();
+    let mut buffer = vec![0; 1 << 20];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buffer).map_err(io("read", path))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        total += n as u64;
+        read(total);
+    }
+    Ok(hasher.finalize().into())
+}
+
+/// Moves the extra and changed files of `report` out of the game's `folder` into `into`, each at its path inside the
+/// folder (`into\bin64\x.ini`); folders left empty by it are removed. How many files were moved.
+pub fn clean_up(folder: &Path, report: &Report, into: &Path) -> Result<usize> {
+    let mut moved = 0;
+    for path in report.extra.iter().chain(&report.changed) {
+        let (from, to) = (folder.join(path), into.join(path));
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(io("create", parent))?;
+        }
+        // (another drive: copied, then removed)
+        if std::fs::rename(&from, &to).is_err() {
+            std::fs::copy(&from, &to).map_err(io("copy", &from))?;
+            std::fs::remove_file(&from).map_err(io("remove", &from))?;
+        }
+        moved += 1;
+        let mut dir = from.parent();
+        while let Some(d) = dir.filter(|d| *d != folder && d.starts_with(folder)) {
+            if std::fs::remove_dir(d).is_err() {
+                break;
+            }
+            dir = d.parent();
+        }
+    }
+    Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A protobuf varint.
+    fn v(mut n: u64, out: &mut Vec<u8>) {
+        while n >= 0x80 {
+            out.push(u8::try_from(n & 0x7F).unwrap() | 0x80);
+            n >>= 7;
+        }
+        out.push(u8::try_from(n).unwrap());
+    }
+
+    /// A manifest with `files` (path, content, flags) as Steam keeps one.
+    fn manifest(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut payload = Vec::new();
+        for (path, content, flags) in files {
+            let mut m = Vec::new();
+            m.push(0x0A);
+            v(path.len() as u64, &mut m);
+            m.extend_from_slice(path.as_bytes());
+            m.push(0x10);
+            v(content.len() as u64, &mut m);
+            m.push(0x18);
+            v(u64::from(*flags), &mut m);
+            m.push(0x2A);
+            m.push(20);
+            m.extend_from_slice(&Sha1::digest(content));
+            payload.push(0x0A);
+            v(m.len() as u64, &mut payload);
+            payload.extend(m);
+        }
+        let mut out = PAYLOAD_MAGIC.to_le_bytes().to_vec();
+        out.extend(u32::try_from(payload.len()).unwrap().to_le_bytes());
+        out.extend(payload);
+        out
+    }
+
+    #[test]
+    fn reads_a_manifest_leaving_out_folders() {
+        let bytes = manifest(&[("bin64/a.dll", b"aa", 0), ("bin64", b"", flag::DIRECTORY), ("cfg.ini", b"c", 1)]);
+        let files = read_manifest(&bytes, Path::new("m")).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!((files[0].path.as_str(), files[0].size), (r"bin64\a.dll", 2));
+        assert!(files[1].user_config);
+        assert!(read_manifest(b"nope", Path::new("m")).is_err());
+    }
+
+    #[test]
+    fn finds_changed_missing_and_extra_files_and_moves_them_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        let write = |p: &str, c: &str| {
+            let p = game.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, c).unwrap();
+        };
+        write(r"bin64\a.dll", "aa");
+        write(r"bin64\b.dll", "XX"); // (same size, other content)
+        write(r"bin64\mod.asi", "m");
+        write(r"cfg.ini", "edited by the user");
+        let files = read_manifest(
+            &manifest(&[
+                ("bin64\\a.dll", b"aa", 0),
+                ("bin64\\b.dll", b"bb", 0),
+                ("data\\c.paz", b"cc", 0),
+                ("cfg.ini", b"c", flag::USER_CONFIG),
+            ]),
+            Path::new("m"),
+        )
+        .unwrap();
+        let expected: HashMap<_, _> = files.into_iter().map(|f| (name_key(&f.path), f)).collect();
+        let mut verified = Verified::default();
+        let report = check(&game, &expected, Mode::Quick, &mut verified, |_, _| {}).unwrap();
+        assert_eq!(report.changed, [r"bin64\b.dll"]);
+        assert_eq!(report.missing, [r"data\c.paz"]);
+        assert_eq!(report.extra, [r"bin64\mod.asi"]);
+        assert_eq!(report.checked, 4);
+        assert!(verified.files.contains_key(&name_key(r"bin64\a.dll")), "(unchanged: recorded)");
+
+        // (a quick check again hashes only what changed since; a full one hashes all)
+        let mut hashed = 0;
+        check(&game, &expected, Mode::Quick, &mut verified, |_, total| hashed = total).unwrap();
+        assert_eq!(hashed, 2, "(only b.dll, still not recorded)");
+        check(&game, &expected, Mode::Full, &mut verified, |_, total| hashed = total).unwrap();
+        assert_eq!(hashed, 4);
+
+        let out = tmp.path().join("Found");
+        assert_eq!(clean_up(&game, &report, &out).unwrap(), 2);
+        assert!(out.join(r"bin64\mod.asi").is_file() && out.join(r"bin64\b.dll").is_file());
+        assert!(!game.join(r"bin64\mod.asi").exists() && game.join(r"bin64\a.dll").is_file());
+    }
+}

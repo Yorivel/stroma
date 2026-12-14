@@ -57,8 +57,8 @@ fn ask_library(library: &Library) {
     let games = library.games().unwrap_or_default();
     let downloads: Vec<PathBuf> =
         games.iter().map(|g| library.dir.join(g.as_str()).join("Downloads")).filter(|d| d.is_dir()).collect();
-    let downloads_size: u64 = downloads.iter().map(|d| size_of(d)).sum();
-    let total = size_of(&library.dir);
+    let downloads_size: u64 = downloads.iter().map(|d| crate::files::size_of(d)).sum();
+    let total = crate::files::size_of(&library.dir);
     let detail = format!(
         "Its {} ({}) are deleted for good. The games themselves stay.",
         match games.len() {
@@ -130,18 +130,6 @@ fn remove_settings(data: &UserData) {
     }
 }
 
-/// The size of the files under `path`.
-fn size_of(path: &Path) -> u64 {
-    std::fs::read_dir(path).into_iter().flatten().flatten().fold(0, |sum, entry| {
-        let size = match entry.file_type() {
-            Ok(t) if t.is_dir() => size_of(&entry.path()),
-            Ok(_) => entry.metadata().map_or(0, |m| m.len()),
-            Err(_) => 0,
-        };
-        sum + size
-    })
-}
-
 /// A size as Explorer writes it: KB, MB or GB, one decimal below 10.
 fn size_text(bytes: u64) -> String {
     #[allow(clippy::cast_precision_loss)] // (a size to show: rounding is fine)
@@ -184,6 +172,6 @@ mod tests {
         assert!(game.join("Downloads").join("a.zip").is_file());
         assert!(!game.join("Mods").exists() && !game.join("Game.toml").exists());
         assert!(!library.dir.join(libraries::MARKER).exists(), "(no longer a library)");
-        assert_eq!(size_of(&library.dir), 3);
+        assert_eq!(crate::files::size_of(&library.dir), 3);
     }
 }

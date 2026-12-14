@@ -106,6 +106,12 @@ impl UserData {
         self.user().join("Games.toml")
     }
 
+    /// `User\Verified\<app id>.toml`: a Steam game's files the last vanilla check found unchanged
+    /// (`crate::games::vanilla::Verified`).
+    pub fn verified_file(&self, app_id: u32) -> PathBuf {
+        self.user().join("Verified").join(format!("{app_id}.toml"))
+    }
+
     /// Creates the folders that are missing.
     pub fn create_folders(&self) -> Result<()> {
         files::create_dirs([self.user(), self.logs(), self.plugins()])

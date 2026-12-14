@@ -164,6 +164,18 @@ pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
     Ok(stroma_game_api::subfolders(dir)?)
 }
 
+/// The size of the files under `path` (0 for what can't be read).
+pub fn size_of(path: &Path) -> u64 {
+    fs::read_dir(path).into_iter().flatten().flatten().fold(0, |sum, entry| {
+        let size = match entry.file_type() {
+            Ok(t) if t.is_dir() => size_of(&entry.path()),
+            Ok(_) => entry.metadata().map_or(0, |m| m.len()),
+            Err(_) => 0,
+        };
+        sum + size
+    })
+}
+
 /// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is
 /// skipped silently).
 pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {

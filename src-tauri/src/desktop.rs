@@ -538,20 +538,50 @@ fn from_wide(buffer: &[u16]) -> String {
     String::from_utf16_lossy(&buffer[..end])
 }
 
-/// The free space, in bytes, on the drive holding `path` (which needn't exist yet: its drive is asked); None when
+/// A drive's size and free space, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    /// Free for this user (Windows' answer with quotas applied).
+    pub free: u64,
+    /// The drive's size.
+    pub total: u64,
+}
+
+/// The size and free space of the drive holding `path` (which needn't exist yet: its drive is asked); None when
 /// Windows doesn't say.
-pub fn free_space(path: &Path) -> Option<u64> {
+pub fn disk_space(path: &Path) -> Option<Space> {
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
         use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
         let root = crate::user_data::placement::drive_of(path);
         let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
-        let mut free = 0u64;
-        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `free` is a valid u64 to write to;
-        // the other two answers aren't asked for (None).
-        unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&raw mut free), None, None) }.ok()?;
-        Some(free)
+        let (mut free, mut total) = (0u64, 0u64);
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `free` and `total` are valid u64s
+        // to write to; the drive's whole free space isn't asked for (None).
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&raw mut free), Some(&raw mut total), None) }.ok()?;
+        Some(Space { free, total })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The name the user gave the drive holding `path` ("Games"), as Explorer shows it; None for a drive without one.
+pub fn drive_label(path: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
+        let root = crate::user_data::placement::drive_of(path);
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        let mut name = [0u16; 261];
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `name` is a buffer Windows writes
+        // the label into (its length passed with it); nothing else is asked for.
+        unsafe { GetVolumeInformationW(PCWSTR(wide.as_ptr()), Some(&mut name), None, None, None, None) }.ok()?;
+        Some(from_wide(&name)).filter(|label| !label.is_empty())
     }
     #[cfg(not(windows))]
     {
