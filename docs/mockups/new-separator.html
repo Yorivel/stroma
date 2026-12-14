@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stroma - New Separator mockups</title>
+    <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
+    <style>
+      /* Stroma's Dark+ tokens (src/app.css): list rows 22 px, the rename input box, the quick input widget */
+      :root {
+        --shell: #3c3c3c;
+        --editor-bg: #1e1e1e;
+        --fg: #cccccc;
+        --fg-description: rgba(204, 204, 204, 0.7);
+        --fg-deemph: #8c8c8c;
+        --list-hover: #2a2d2e;
+        --list-selected: #04395e;
+        --focus: #007fd4;
+        --input-bg: #3c3c3c;
+        --checkbox-bg: #3c3c3c;
+        --checkbox-border: #6b6b6b;
+        --widget-bg: #252526;
+        --widget-shadow: rgba(0, 0, 0, 0.36);
+        --picker-border: #3f3f46;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #111;
+        color: var(--fg);
+        font:
+          13px/1.4 'Segoe WPC',
+          'Segoe UI',
+          sans-serif;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      .note {
+        color: #9d9d9d;
+        max-width: 1100px;
+        margin: 0 0 16px;
+      }
+      .options {
+        display: flex;
+        gap: 24px;
+        flex-wrap: wrap;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin: 8px 0 0;
+        max-width: 560px;
+        color: #b5b5b5;
+      }
+      figcaption b {
+        color: var(--fg);
+      }
+      /* The editor with the mod list in it (the game tab's content) */
+      .editor {
+        position: relative;
+        width: 560px;
+        height: 330px;
+        background: var(--editor-bg);
+        border: 1px solid #454545;
+        overflow: hidden;
+      }
+      .tabs {
+        height: 35px;
+        background: #252526;
+        display: flex;
+      }
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 30px 0 8px;
+        background: var(--editor-bg);
+        border-radius: 7px 7px 0 0;
+        margin-top: 4px;
+      }
+      .list {
+        padding-top: 4px;
+      }
+      .row {
+        height: 22px;
+        display: flex;
+        align-items: center;
+        margin: 0 4px;
+        border-radius: 4px;
+        padding-left: 8px;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .row .twistie {
+        width: 16px;
+        color: var(--fg);
+      }
+      .row .check {
+        width: 16px;
+        height: 16px;
+        border: 1px solid var(--checkbox-border);
+        background: var(--checkbox-bg);
+        border-radius: 3px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+      }
+      .row.child {
+        padding-left: 30px;
+      }
+      .row.separator .name {
+        font-weight: 600;
+      }
+      .row .prio {
+        margin-left: auto;
+        margin-right: 8px;
+        color: var(--fg-deemph);
+      }
+      .row.selected {
+        background: var(--list-selected);
+      }
+      /* The in-list input (as rename, F2, already draws it: the Explorer's input box) */
+      .row.editing {
+        background: transparent;
+      }
+      .inputbox {
+        flex: 1;
+        height: 22px;
+        margin-right: 8px;
+        background: var(--input-bg);
+        outline: 1px solid var(--focus);
+        outline-offset: -1px;
+        display: flex;
+        align-items: center;
+        padding: 0 4px;
+        font-weight: 600;
+      }
+      .caret {
+        display: inline-block;
+        width: 1px;
+        height: 15px;
+        background: var(--fg);
+        margin-left: 1px;
+      }
+      .placeholder {
+        color: var(--fg-deemph);
+        font-weight: 400;
+      }
+      /* The quick input widget at the top of the window */
+      .quick {
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        width: 440px;
+        transform: translateX(-50%);
+        background: var(--widget-bg);
+        box-shadow: 0 0 8px 2px var(--widget-shadow);
+        border: 1px solid var(--picker-border);
+        border-radius: 6px;
+        padding: 6px;
+      }
+      .quick .box {
+        height: 26px;
+        background: var(--input-bg);
+        outline: 1px solid var(--focus);
+        outline-offset: -1px;
+        border-radius: 2px;
+        display: flex;
+        align-items: center;
+        padding: 0 6px;
+      }
+      .quick .msg {
+        padding: 6px 4px 2px;
+        color: var(--fg-description);
+      }
+      .dim {
+        opacity: 0.55;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>New Separator...: where the name is typed</h1>
+    <p class="note">
+      Both start the same way: right-click a mod (here: Weapon Walk), New Separator... (or the empty list's menu, or the
+      command palette). The separator goes above the mod right-clicked. Enter makes it, Escape cancels, a name already
+      used says so under the box (VS Code's input box message).
+    </p>
+    <div class="options">
+      <figure>
+        <div class="editor">
+          <div class="tabs">
+            <div class="tab"><i class="codicon codicon-layers"></i>Crimson Desert</div>
+          </div>
+          <div class="list">
+            <div class="row separator">
+              <i class="twistie codicon codicon-chevron-down"></i><span class="name">Gameplay</span>
+            </div>
+            <div class="row child">
+              <span class="check"><i class="codicon codicon-check"></i></span>Outfit Manager<span class="prio">1</span>
+            </div>
+            <div class="row child">
+              <span class="check"><i class="codicon codicon-check"></i></span>Mouse &amp; Window Fixes<span class="prio"
+                >2</span
+              >
+            </div>
+            <div class="row editing">
+              <i class="twistie codicon codicon-chevron-down"></i>
+              <div class="inputbox">Animations<span class="caret"></span></div>
+            </div>
+            <div class="row child selected">
+              <span class="check"><i class="codicon codicon-check"></i></span>Weapon Walk<span class="prio">3</span>
+            </div>
+            <div class="row child"><span class="check"></span>Dark Leather<span class="prio">4</span></div>
+          </div>
+        </div>
+        <figcaption>
+          <b>A. In the list</b> (VS Code's New Folder in the Explorer, and how Rename, F2, already works in Stroma): a
+          new separator row appears where it will go, with the input box in place of its name. The mods below it already
+          show under it while you type.
+        </figcaption>
+      </figure>
+      <figure>
+        <div class="editor">
+          <div class="tabs">
+            <div class="tab"><i class="codicon codicon-layers"></i>Crimson Desert</div>
+          </div>
+          <div class="list dim">
+            <div class="row separator">
+              <i class="twistie codicon codicon-chevron-down"></i><span class="name">Gameplay</span>
+            </div>
+            <div class="row child">
+              <span class="check"><i class="codicon codicon-check"></i></span>Outfit Manager<span class="prio">1</span>
+            </div>
+            <div class="row child">
+              <span class="check"><i class="codicon codicon-check"></i></span>Mouse &amp; Window Fixes<span class="prio"
+                >2</span
+              >
+            </div>
+            <div class="row child selected">
+              <span class="check"><i class="codicon codicon-check"></i></span>Weapon Walk<span class="prio">3</span>
+            </div>
+            <div class="row child"><span class="check"></span>Dark Leather<span class="prio">4</span></div>
+          </div>
+          <div class="quick">
+            <div class="box">Animations<span class="caret"></span></div>
+            <div class="msg">The separator's name (it goes above Weapon Walk). Press Enter to add it.</div>
+          </div>
+        </div>
+        <figcaption>
+          <b>B. Quick input (as now)</b>: the box at the top of the window asks for the name; the list shows nothing new
+          until Enter.
+        </figcaption>
+      </figure>
+    </div>
+  </body>
+</html>
