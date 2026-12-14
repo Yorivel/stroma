@@ -51,6 +51,13 @@ All notable changes to Stroma are recorded here. The format follows
   the Recycle Bin, asked first; a separator's mods stay), duplicate a profile. Shift+F10 or the Menu key opens them
   from the keyboard.
 
+- Launch Game (the tab strip's ▷, Ctrl+F5, a game's menu on the Storage page) runs the game with its mods (M3): the
+  game's folder must be as Steam installed it (else nothing starts, and Clean Up is offered), mods that must be real
+  files in the game's folder (Crimson Desert's ASI mods in `bin64`) go in for the session and come out after, and what
+  the game or its mods wrote there moves to the game's Game Output folder, so the folder is as it was. A session cut
+  short by a crash is undone at the next launch. The status bar turns VS Code's debugging orange while the game runs.
+  Crimson Desert's packed mods wait for its loader: until then a launch with them says so and doesn't start.
+
 ### Changed
 
 - Stroma's core knows no game any more: what is Crimson Desert's (its facts and DMM's mod format) is a game plugin of

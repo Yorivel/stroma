@@ -937,7 +937,11 @@
    *  listed in the log. */
   async function checkGameFiles(game: Game, full = false) {
     const report = await call<VanillaReport>('check_game_files', { game: game.id, full });
-    if (!report) return;
+    if (report) tellReport(game, report, full);
+  }
+
+  /** What a vanilla check found, told (`launch`: it stopped a launch). */
+  function tellReport(game: Game, report: VanillaReport, full: boolean, launch = false) {
     const found = [
       [report.changed.length, 'changed'],
       [report.missing.length, 'missing'],
@@ -954,10 +958,45 @@
     }
     notify(
       'warning',
-      `${game.name}'s folder isn't as Steam installed it: ${found.map(([n, what]) => `${n} ${n === 1 ? 'file' : 'files'} ${what}`).join(', ')}.`,
+      `${launch ? `${game.name} wasn't started: its` : `${game.name}'s`} folder isn't as Steam installed it: ${found.map(([n, what]) => `${n} ${n === 1 ? 'file' : 'files'} ${what}`).join(', ')}.`,
       'The log lists them. Clean Up moves them out of the game into its library folder and lets Steam restore its own.',
       { label: 'Clean Up...', run: () => void cleanUpGameFiles(game) },
     );
+  }
+
+  // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
+  /** The games running now (ids). */
+  let running = $state<string[]>([]);
+  const isRunning = $derived(!!current && running.includes(current.game.id));
+  $effect(() => {
+    document.documentElement.classList.toggle('game-running', isRunning);
+  });
+  $effect(() => unlisten(listen<string>('game-started', (e) => (running = [...new Set([...running, e.payload])]))));
+  $effect(() =>
+    unlisten(
+      listen<{ game: string; ended: { removed: number; output: string[] } | null; error: string | null }>(
+        'game-ended',
+        ({ payload }) => {
+          running = running.filter((id) => id !== payload.game);
+          const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
+          const written = payload.ended?.output.length ?? 0;
+          if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
+          else if (written)
+            notify(
+              'info',
+              `${name} ended. ${written} ${written === 1 ? 'file' : 'files'} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
+              'The log lists them.',
+            );
+        },
+      ),
+    ),
+  );
+
+  async function launchGame(game: Game) {
+    const answer = await call<{ kind: 'started' } | { kind: 'notVanilla'; report: VanillaReport }>('launch_game', {
+      game: game.id,
+    });
+    if (answer?.kind === 'notVanilla') tellReport(game, answer.report, false, true);
   }
 
   /** The vanilla check's Clean Up (asked first, in a dialog of the core's). */
@@ -1149,6 +1188,15 @@
   }
 
   const storageGameMenu = (library: LibraryView, picked: StorageGame[]): MenuEntry[] => [
+    {
+      label: 'Launch',
+      disabled: picked.length !== 1 || running.includes(picked[0].id),
+      run: () => {
+        const game = games.find((g) => g.id === picked[0]?.id);
+        if (game) void launchGame(game);
+      },
+    },
+    'separator',
     {
       label: 'Reveal in File Explorer',
       disabled: picked.length !== 1,
@@ -1905,6 +1953,15 @@
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
     {
+      // (VS Code's Run Without Debugging, Ctrl+F5)
+      id: 'launch-game',
+      label: 'Launch Game',
+      icon: 'play',
+      keys: ['Ctrl+F5'],
+      enabled: () => hasGame && !isRunning,
+      run: () => current && void launchGame(current.game),
+    },
+    {
       id: 'check-game-files',
       label: 'Check Game Files',
       icon: 'verified',
@@ -2523,12 +2580,13 @@
       {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf} dropPart="editor">
           {#snippet actions()}
             {#if current}
-              <!-- VS Code puts Run here; launching comes with the game support (milestone M3). -->
+              <!-- (where VS Code puts Run; disabled while the game runs, as Run is while debugging) -->
               <button
                 class="icon-button"
                 aria-label="Launch {current.game.name}"
-                use:hover={{ text: `Launch ${current.game.name}` }}
-                onclick={() => log.info(`launch requested: ${current?.game.name} (not wired yet)`)}
+                disabled={isRunning}
+                use:hover={{ text: isRunning ? `${current.game.name} is running` : `Launch ${current.game.name}` }}
+                onclick={() => current && void launchGame(current.game)}
               >
                 <span class="codicon codicon-play"></span>
               </button>

@@ -16,6 +16,9 @@ pub struct Layer {
     pub dir: PathBuf,
     /// The folder in the game its contents go to (`""`: the game folder; `bin64` for Crimson Desert's ASIs).
     pub target: String,
+    /// Names at the top of its folder that aren't the game's files (the manager's own notes, a mod's parts that are
+    /// layers of their own), compared without regard to case.
+    pub skip: Vec<String>,
 }
 
 /// A path a mod provides.
@@ -61,7 +64,7 @@ impl Index {
         for (at, layer) in layers.iter().enumerate() {
             let target = name::normalize(&layer.target);
             index.add_dir(&target, true);
-            for (relative, dir) in walk(&layer.dir)? {
+            for (relative, dir) in walk(&layer.dir, &layer.skip)? {
                 let path = name::join(&target, &relative);
                 index.add_dir(&path, dir);
                 if !dir {
@@ -150,15 +153,19 @@ impl Index {
     }
 }
 
-/// Everything under `dir`, as paths relative to it (`\` between parts) and whether each is a folder; folders before
-/// what is in them.
-fn walk(dir: &Path) -> io::Result<Vec<(String, bool)>> {
+/// Everything under `dir` but the top-level names in `skip`, as paths relative to it (`\` between parts) and whether
+/// each is a folder; folders before what is in them.
+fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
     let mut found = Vec::new();
     let mut pending = vec![String::new()];
     while let Some(relative) = pending.pop() {
         for entry in std::fs::read_dir(dir.join(&relative))? {
             let entry = entry?;
-            let path = name::join(&relative, &entry.file_name().to_string_lossy());
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if relative.is_empty() && skip.iter().any(|s| name::compare(s, &file_name).is_eq()) {
+                continue;
+            }
+            let path = name::join(&relative, &file_name);
             let is_dir = entry.file_type()?.is_dir();
             if is_dir {
                 pending.push(path.clone());
@@ -183,7 +190,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn layer(root: &Path, name: &str, target: &str) -> Layer {
-        Layer { name: name.into(), dir: root.join(name), target: target.into() }
+        Layer { name: name.into(), dir: root.join(name), target: target.into(), skip: Vec::new() }
     }
 
     pub(crate) fn example() -> (tempfile::TempDir, Index) {
@@ -196,6 +203,19 @@ pub(crate) mod tests {
         let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "bin64")];
         let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
         (tmp, index)
+    }
+
+    #[test]
+    fn a_layer_leaves_out_what_it_skips_at_its_top_only() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["readme.txt"]);
+        files(&root.join("A"), &["Mod.toml", "Part 1\\x.dds", "data\\mod.toml", "y.dds"]);
+        let mut a = layer(root, "A", "");
+        a.skip = vec!["mod.toml".into(), "PART 1".into()];
+        let index = Index::compile(&root.join("game"), &[a]).expect("(it compiles)");
+        let paths: Vec<_> = index.files().map(|p| p.path.as_str()).collect();
+        assert_eq!(paths, ["data\\mod.toml", "y.dds"]);
     }
 
     #[test]

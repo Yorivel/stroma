@@ -165,6 +165,10 @@
 :root[data-theme='light-plus'].window-inactive.has-game {
   --status-bg: #1476b8;
 }
+:root[data-theme='light-plus'].has-game.game-running {
+  --status-bg: #cc6633;
+  --status-fg: #ffffff;
+}
 :root[data-theme='dark-hc'] {
   --shell: #000000;
   --title-fg: #ffffff;
@@ -330,6 +334,10 @@
 :root[data-theme='dark-hc'].window-inactive.has-game {
   --status-bg: #000000;
 }
+:root[data-theme='dark-hc'].has-game.game-running {
+  --status-bg: #ba592c;
+  --status-fg: #ffffff;
+}
 :root[data-theme='light-hc'] {
   --shell: #ffffff;
   --title-fg: #292929;
@@ -494,6 +502,10 @@
 }
 :root[data-theme='light-hc'].window-inactive.has-game {
   --status-bg: #ffffff;
+}
+:root[data-theme='light-hc'].has-game.game-running {
+  --status-bg: #b5200d;
+  --status-fg: #ffffff;
 }
 [data-theme-preview='dark-plus'] {
   --shell: #3c3c3c;

@@ -384,7 +384,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - 28px (22 + 6), padding `2px 12px`, items `margin 0 3px; padding 0 5px` (ends `0 6px`, no margin), radius 4, 12px,
   hover `rgba(255,255,255,.12)`, pressed `.18`, background transition .15s; icon and text joined by a space.
 - Colour: no game set up → `#68217A` (VS Code's no-folder colour, same in an inactive window); a game → `#007ACC`,
-  inactive window `#1476B8`; plus `box-shadow 0 1px 0 <background>`.
+  inactive window `#1476B8`; a game running → VS Code's debugging colours (`statusBar.debuggingBackground` /
+  `Foreground`, `#CC6633` / white in Dark+), in an inactive window too, as VS Code keeps them while debugging. The
+  tab strip's ▷ is greyed meanwhile, as Run is while debugging; Launch Game is Ctrl+F5 (Run Without Debugging).
 - Hovers appear above, with the pointer like every hover (checked live).
 - Checked in the background (`tools/parity/checks/statusbar_bg.py`, 2026-11-15): bar box, padding, shadow,
   transition, item boxes, spacing, corners, font, icon place, text rows, pointer, hover and pressed fills, the hover's

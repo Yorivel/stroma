@@ -221,6 +221,17 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Waits until no process runs the exe at `exe` (each one found is waited for, then the list is looked at again: a
+/// game Steam starts anew is caught too). Blocks: call it off the main thread.
+pub fn wait_for_exe(exe: &Path) {
+    #[cfg(windows)]
+    while let Some(pid) = win32::process_running(exe) {
+        win32::wait_for_process(pid);
+    }
+    #[cfg(not(windows))]
+    let _ = exe;
+}
+
 /// The dialog's icon (VS Code's dialog `type`).
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -895,6 +906,67 @@ mod win32 {
         }
     }
 
+    /// A process whose image is `exe` (letters' case aside), if one runs.
+    pub fn process_running(exe: &std::path::Path) -> Option<u32> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        };
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let wanted = exe.as_os_str().to_string_lossy().to_lowercase();
+        let file = exe.file_name()?.to_string_lossy().to_lowercase();
+        // SAFETY: the snapshot and each process handle are closed after use; the entry struct is sized as the API
+        // asks; the name buffer's length is passed with it.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut entry = PROCESSENTRY32W {
+                dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+                ..Default::default()
+            };
+            let mut found = None;
+            let mut more = Process32FirstW(snapshot, &raw mut entry).is_ok();
+            while more && found.is_none() {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                if String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase() == file {
+                    if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID) {
+                        let mut name = [0u16; 1024];
+                        let mut size = u32::try_from(name.len()).unwrap_or(0);
+                        let named = QueryFullProcessImageNameW(
+                            process,
+                            PROCESS_NAME_WIN32,
+                            windows::core::PWSTR(name.as_mut_ptr()),
+                            &raw mut size,
+                        );
+                        if named.is_ok() && String::from_utf16_lossy(&name[..size as usize]).to_lowercase() == wanted {
+                            found = Some(entry.th32ProcessID);
+                        }
+                        let _ = CloseHandle(process);
+                    }
+                }
+                more = Process32NextW(snapshot, &raw mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+            found
+        }
+    }
+
+    /// Waits until the process `pid` ends (at once when it can't be opened: it ended already).
+    pub fn wait_for_process(pid: u32) {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+
+        // SAFETY: the handle is opened for waiting only and closed after.
+        unsafe {
+            if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                WaitForSingleObject(process, INFINITE);
+                let _ = CloseHandle(process);
+            }
+        }
+    }
+
     /// See [`super::reveal`].
     pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
         use windows::Win32::System::Com::{
@@ -1288,5 +1360,26 @@ mod win32 {
         // SAFETY: `hkey` is the key opened above, closed once.
         let _ = unsafe { RegCloseKey(hkey) };
         result
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn waiting_for_an_exe_lasts_until_its_last_process_ends() {
+        // (a copy of ping.exe stands in for a game: it runs about two seconds)
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("Fake Game.exe");
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let mut child = std::process::Command::new(&exe)
+            .args(["-n", "3", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(super::win32::process_running(&exe), Some(child.id()));
+        assert_eq!(super::win32::process_running(&tmp.path().join("Other.exe")), None);
+        super::wait_for_exe(&exe);
+        assert_eq!(super::win32::process_running(&exe), None);
+        child.wait().unwrap();
     }
 }

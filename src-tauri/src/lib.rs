@@ -30,6 +30,7 @@ mod net;
 mod nexus;
 mod plugins;
 mod progress;
+mod session;
 mod setup;
 mod storage;
 mod tools;
@@ -151,6 +152,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::cancel_task,
         commands::check_game_files,
         commands::clean_up_game_files,
+        commands::launch_game,
         commands::progress_tasks,
         commands::ui_state,
         commands::save_ui_state,

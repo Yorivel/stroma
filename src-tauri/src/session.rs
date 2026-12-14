@@ -1,0 +1,370 @@
+//! A game session (M3, docs/ROADMAP.md "How Stroma runs Crimson Desert"): what happens around a launch.
+//!
+//! 1. [`build`]: the active profile's enabled mods (load order, then `Game Output\` on top) compiled into the
+//!    virtual file system's index (`stroma-vfs`), which wins each path; written to `Generated\Index.bin` for the
+//!    loaders that read it. Every path must have a way into the game: put into the game's folder for the session
+//!    (the plugin's [`deploys`](stroma_game_api::GamePlugin::deploys)) or served by the plugin's loader
+//!    ([`serves`](stroma_game_api::GamePlugin::serves)); the virtual file system serves the rest once it exists.
+//! 2. [`deploy`]: those files copied into the game's folder, a game file in the way set aside, and the folder's
+//!    file list taken; all of it recorded in `Generated\Session.toml` before anything is written, so a session cut
+//!    short (a crash, a power cut) is undone by the next [`end`].
+//! 3. The game runs (`commands::launch_game`).
+//! 4. [`end`]: the deployed files taken out (one the game changed goes to `Game Output\`), the files set aside put
+//!    back, and every file that is new in the game's folder moved to `Game Output\` (paths kept), as MO2's
+//!    overwrite folder collects them. The game's folder is as it was.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use stroma_game_api::GamePlugin;
+use stroma_vfs::{Index, Layer};
+
+use crate::error::{io, Error, Result};
+use crate::files::{self, name_key, Document};
+use crate::library::load_order::{Entry, LoadOrder};
+use crate::library::mod_info::{self, PartsChoice as _};
+use crate::library::GameSetup;
+
+/// The session's record in `Generated\`.
+const RECORD: &str = "Session.toml";
+/// The compiled index in `Generated\`, as `stroma_vfs::stored` writes it.
+const INDEX: &str = "Index.bin";
+/// Where game files a mod replaces wait in `Generated\` during a session.
+const SET_ASIDE: &str = "Set Aside";
+
+/// The layers of the profile's `order`: each enabled mod (its files; a mod with parts: its own files, then each part
+/// it uses), in load order, then `Game Output\` above them all.
+pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
+    let mut layers = Vec::new();
+    for entry in &order.entries {
+        let Entry::Mod { name, enabled: true, choice } = entry else { continue };
+        let dir = setup.mods_dir().join(name);
+        if !dir.is_dir() {
+            continue; // (a mod folder gone: the mod list says so)
+        }
+        let info = setup.mod_info(name);
+        let parts = info.parts();
+        let mut skip = vec![mod_info::FILE.to_owned()];
+        skip.extend(info.picture.clone());
+        if let Some(parts) = &parts {
+            skip.extend(parts.list.iter().map(|p| p.folder.clone()));
+        }
+        layers.push(Layer { name: name.to_string(), dir: dir.clone(), target: String::new(), skip });
+        if let Some(parts) = parts {
+            let used = match parts.resolve(choice.as_ref()) {
+                crate::library::load_order::Choice::Modules(on) => on,
+                crate::library::load_order::Choice::Variant(v) => vec![v],
+            };
+            for part in used {
+                let name = format!("{name} > {part}");
+                layers.push(Layer { name, dir: dir.join(&part), target: String::new(), skip: Vec::new() });
+            }
+        }
+    }
+    let output = setup.output_dir();
+    if output.is_dir() {
+        layers.push(Layer { name: "Game Output".into(), dir: output, target: String::new(), skip: Vec::new() });
+    }
+    layers
+}
+
+/// What a launch builds.
+#[derive(Debug)]
+pub struct Built {
+    /// The game paths put into the game's folder for the session, with the file each comes from.
+    pub deployed: Vec<(String, PathBuf)>,
+    /// How many paths the plugin's loader serves.
+    pub served: usize,
+    /// The game paths nothing can put into the game yet (no virtual file system, no loader for them).
+    pub unserved: Vec<String>,
+}
+
+/// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
+pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
+    let index = Index::compile(folder, &layers(setup, order)).map_err(io("read the mods for", folder))?;
+    let path = setup.generated_dir().join(INDEX);
+    files::write_atomic(&path, &index.to_bytes())?;
+    let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
+    for file in index.files() {
+        if plugin.is_some_and(|p| p.deploys(&file.path)) {
+            deployed.push((file.path.clone(), file.source.clone()));
+        } else if plugin.is_some_and(|p| p.serves(&file.path)) {
+            served += 1;
+        } else {
+            unserved.push(file.path.clone());
+        }
+    }
+    Ok(Built { deployed, served, unserved })
+}
+
+/// A session's record (`Generated\Session.toml`): what [`end`] undoes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Session {
+    /// The game's folder.
+    pub game: PathBuf,
+    /// The files put into it: game path, and its size and modified time as written (a change means the game wrote it).
+    pub deployed: Vec<(String, u64, u64)>,
+    /// The game's own files set aside for the session (game paths).
+    pub set_aside: Vec<String>,
+    /// The folders made for deployed files (removed again when left empty), deepest last.
+    pub made: Vec<String>,
+    /// Every file in the game's folder before the session (as [`name_key`] of its game path).
+    pub before: Vec<String>,
+}
+
+impl Document for Session {
+    const HEADER: &'static str = "A game session Stroma started: what it put into the game's folder, to take out again
+when the game ends. Stroma reads this at the next launch if it couldn't finish (a crash). Don't edit it.";
+}
+
+/// Puts the built files into the game's `folder` for a session (see the module notes).
+pub fn deploy(setup: &GameSetup, folder: &Path, built: &Built) -> Result<Session> {
+    let record = setup.generated_dir().join(RECORD);
+    if record.exists() {
+        return Err(Error::refused("Session", setup.dir.display().to_string(), "the last one isn't finished"));
+    }
+    let mut session = Session { game: folder.to_owned(), before: game_files(folder)?, ..Session::default() };
+    let before: HashSet<&String> = session.before.iter().collect();
+    for (path, _) in &built.deployed {
+        if before.contains(&name_key(path)) {
+            session.set_aside.push(path.clone());
+        }
+        let mut dir = Path::new(path).parent();
+        while let Some(d) = dir.filter(|d| !d.as_os_str().is_empty()) {
+            if !folder.join(d).is_dir() {
+                let d = d.display().to_string();
+                if !session.made.contains(&d) {
+                    session.made.push(d);
+                }
+            }
+            dir = d.parent();
+        }
+    }
+    session.made.sort_by_key(|d| d.matches('\\').count());
+    session.write(&record)?; // (first: what follows is undone from it)
+    for path in &session.set_aside {
+        move_file(&folder.join(path), &setup.generated_dir().join(SET_ASIDE).join(path))?;
+    }
+    for (path, source) in &built.deployed {
+        let to = folder.join(path);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(io("create", parent))?;
+        }
+        std::fs::copy(source, &to).map_err(io("copy", source))?;
+        let (size, modified) = stamp(&to).map_err(io("read", &to))?;
+        session.deployed.push((path.clone(), size, modified));
+        session.write(&record)?;
+    }
+    log::info!(
+        "session: {} file(s) put into {}, {} set aside",
+        built.deployed.len(),
+        folder.display(),
+        session.set_aside.len()
+    );
+    Ok(session)
+}
+
+/// What [`end`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ended {
+    /// Files the session put in, taken out again.
+    pub removed: usize,
+    /// Files the game wrote or changed, now in `Game Output\` (game paths).
+    pub output: Vec<String>,
+}
+
+/// Ends the game's session, if one is recorded (see the module notes). None: there was none.
+pub fn end(setup: &GameSetup) -> Result<Option<Ended>> {
+    let record = setup.generated_dir().join(RECORD);
+    let Some(session) = Session::read(&record)? else { return Ok(None) };
+    let folder = &session.game;
+    let output_dir = setup.output_dir();
+    let mut ended = Ended::default();
+    let deployed: HashSet<String> = session.deployed.iter().map(|(p, ..)| name_key(p)).collect();
+    for (path, size, modified) in &session.deployed {
+        let at = folder.join(path);
+        match stamp(&at) {
+            Ok(now) if now == (*size, *modified) => {
+                std::fs::remove_file(&at).map_err(io("remove", &at))?;
+                ended.removed += 1;
+            }
+            Ok(_) => {
+                move_file(&at, &output_dir.join(path))?;
+                ended.output.push(path.clone());
+            }
+            Err(_) => {} // (gone already: the game or the user removed it)
+        }
+    }
+    for path in &session.set_aside {
+        let aside = setup.generated_dir().join(SET_ASIDE).join(path);
+        if aside.is_file() {
+            move_file(&aside, &folder.join(path))?;
+        }
+    }
+    let before: HashSet<&String> = session.before.iter().collect();
+    for path in game_paths(folder)? {
+        let key = name_key(&path);
+        if !before.contains(&key) && !deployed.contains(&key) {
+            move_file(&folder.join(&path), &output_dir.join(&path))?;
+            ended.output.push(path);
+        }
+    }
+    for dir in session.made.iter().rev() {
+        let _ = std::fs::remove_dir(folder.join(dir)); // (only when empty)
+    }
+    let _ = std::fs::remove_dir_all(setup.generated_dir().join(SET_ASIDE));
+    std::fs::remove_file(&record).map_err(io("remove", &record))?;
+    ended.output.sort_by_key(|p| name_key(p));
+    log::info!("session ended: {} file(s) taken out, {} into Game Output", ended.removed, ended.output.len());
+    for path in &ended.output {
+        log::info!("session ended: Game Output gets {path}");
+    }
+    Ok(Some(ended))
+}
+
+/// Every file in `folder`, as [`name_key`] of its path inside it.
+fn game_files(folder: &Path) -> Result<Vec<String>> {
+    Ok(game_paths(folder)?.iter().map(|p| name_key(p)).collect())
+}
+
+/// Every file in `folder`, as its path inside it.
+fn game_paths(folder: &Path) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(io("read", &dir))? {
+            let entry = entry.map_err(io("read", &dir))?;
+            let path = entry.path();
+            if entry.file_type().map_err(io("read", &path))?.is_dir() {
+                stack.push(path);
+            } else {
+                found.push(path.strip_prefix(folder).unwrap_or(&path).display().to_string());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A file's size and modified time (seconds since 1970).
+fn stamp(path: &Path) -> std::io::Result<(u64, u64)> {
+    let meta = std::fs::metadata(path)?;
+    let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    Ok((meta.len(), modified))
+}
+
+/// Moves a file to `to` (its folder made; a file there replaced; another drive: copied, then removed).
+fn move_file(from: &Path, to: &Path) -> Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(io("create", parent))?;
+    }
+    if std::fs::rename(from, to).is_err() {
+        std::fs::copy(from, to).map_err(io("copy", from))?;
+        std::fs::remove_file(from).map_err(io("remove", from))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::FolderName;
+
+    /// Puts files with `text` under `root`.
+    fn files(root: &Path, paths: &[(&str, &str)]) {
+        for (path, text) in paths {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    /// Every file under `root` with its text, sorted.
+    fn contents(root: &Path) -> Vec<(String, String)> {
+        let mut all: Vec<_> = game_paths(root)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(root.join(&p)).unwrap();
+                (p, text)
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    struct Bin64;
+    impl GamePlugin for Bin64 {
+        fn game(&self) -> &stroma_game_api::Game {
+            &stroma_crimson_desert::GAME
+        }
+        fn deploys(&self, path: &str) -> bool {
+            stroma_game_api::is_under(path, "bin64")
+        }
+    }
+
+    #[test]
+    fn a_session_leaves_the_game_folder_as_it_was_and_keeps_what_the_game_wrote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        files(&game, &[("bin64\\game.exe", "exe"), ("bin64\\dinput8.dll", "game's own"), ("data\\a.pak", "pak")]);
+        let vanilla = contents(&game);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let mods = setup.mods_dir();
+        files(
+            &mods.join("Loader"),
+            &[("bin64\\dinput8.dll", "loader"), ("bin64\\scripts\\x.asi", "asi"), ("Mod.toml", "")],
+        );
+        files(&mods.join("Off"), &[("bin64\\off.asi", "off")]);
+        files(&mods.join("Packed"), &[("files\\gamedata\\x.xml", "xml")]);
+        files(&setup.output_dir(), &[("bin64\\x.ini", "kept from last time")]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("Loader", true).unwrap();
+        order.set_enabled("Packed", true).unwrap();
+
+        let built = build(&setup, &order, &game, Some(&Bin64)).unwrap();
+        let deployed: Vec<_> = built.deployed.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(deployed, ["bin64\\dinput8.dll", "bin64\\scripts\\x.asi", "bin64\\x.ini"]);
+        assert_eq!(built.unserved, ["files\\gamedata\\x.xml"]);
+        assert!(setup.generated_dir().join(INDEX).is_file());
+
+        deploy(&setup, &game, &built).unwrap();
+        assert!(setup.generated_dir().join(RECORD).exists());
+        assert!(deploy(&setup, &game, &built).is_err(), "one session at a time");
+        assert_eq!(std::fs::read_to_string(game.join("bin64\\dinput8.dll")).unwrap(), "loader");
+        // The game runs: an ASI rewrites its ini, writes a log, and the game a crash dump.
+        std::fs::write(game.join("bin64\\x.ini"), "changed by the ASI, longer").unwrap();
+        files(&game, &[("bin64\\scripts\\x.log", "log"), ("crash.dmp", "dump")]);
+
+        let ended = end(&setup).unwrap().unwrap();
+        assert_eq!(ended.removed, 2);
+        assert_eq!(ended.output, ["bin64\\scripts\\x.log", "bin64\\x.ini", "crash.dmp"]);
+        assert_eq!(contents(&game), vanilla, "the game's folder is as it was");
+        assert_eq!(
+            std::fs::read_to_string(setup.output_dir().join("bin64\\x.ini")).unwrap(),
+            "changed by the ASI, longer"
+        );
+        assert!(!setup.generated_dir().join(RECORD).exists());
+        assert_eq!(end(&setup).unwrap(), None);
+    }
+
+    #[test]
+    fn a_session_cut_short_is_undone_from_its_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        files(&game, &[("bin64\\game.exe", "exe")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        files(&setup.mods_dir().join("A"), &[("bin64\\a.asi", "a")]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("A", true).unwrap();
+        let built = build(&setup, &order, &game, Some(&Bin64)).unwrap();
+        deploy(&setup, &game, &built).unwrap();
+        // (Stroma ends here: a crash. The next start ends the session from its record.)
+        assert_eq!(end(&setup).unwrap().unwrap().removed, 1);
+        assert_eq!(contents(&game), [("bin64\\game.exe".to_owned(), "exe".to_owned())]);
+    }
+}

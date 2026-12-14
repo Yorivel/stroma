@@ -3925,6 +3925,7 @@ dependencies = [
  "sha2",
  "stroma-crimson-desert",
  "stroma-game-api",
+ "stroma-vfs",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",

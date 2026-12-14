@@ -143,6 +143,14 @@ path, so it doesn't:
 4. **After exit:** remove what was deployed, move what the game or ASIs wrote into `Game Output\`, read the loader's
    log for a STOP (the game was patched and a lookup changed) and say so.
 
+**Built (2026-12-14, `session.rs`):** the generic part of 1-4. The index is compiled from the enabled mods (parts as
+layers of their own, Game Output on top) and written to `Generated\Index.bin`; the plugin says per path whether it is
+deployed (Crimson Desert: `bin64\`) or served by its loader (none yet); a path with neither stops the launch. The
+deploy is recorded before anything is written (`Session.toml`), a game file in the way is set aside, and the folder's
+file list is taken; after exit (the exe's process, and any process of the same exe that Steam started anew) deployed
+files the game changed and every new file go to Game Output. The vanilla check gates each launch. Still to come: the
+loader and the build's merges and patches (the plugin's), the STOP check, the ASI loader as the plugin's own file.
+
 ## Milestones
 
 |       | What                                                                                                                                                                                                                                                                                                          | Done when                                                               |

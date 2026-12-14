@@ -7,7 +7,10 @@
 //! - [`GamePlugin::prepare`]: how an unpacked mod archive is laid out for this game (wrapper folders, metadata,
 //!   modules and variants), turned into the files at their game paths that every mod in `Mods\` holds.
 //!
-//! More (merges, load-order files, launching, an in-game loader) joins as the core gets those steps. Plugins are
+//! - [`GamePlugin::deploys`] / [`GamePlugin::serves`]: which of the mods' files a session puts into the game's folder,
+//!   and which the plugin's in-game loader serves (the rest is the virtual file system's).
+//!
+//! More (merges, load-order files) joins as the core gets those steps. Plugins are
 //! fetched when Stroma finds their game (asked first, as VS Code offers an extension); until that exists, the app links
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
@@ -49,6 +52,29 @@ pub trait GamePlugin: Sync {
         let _ = root;
         Ok(Prepared::default())
     }
+
+    /// Whether the mods' file at game path `path` (`bin64\x.asi`) is put into the game's folder for a session, as a
+    /// real file, and taken out after (Crimson Desert's ASI loader and ASIs, which load before anything could serve
+    /// them). None by default: the virtual file system serves mods' files.
+    fn deploys(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+
+    /// Whether the plugin's own loader serves the mods' file at `path` to the game, from the index Stroma writes
+    /// (Crimson Desert's packed data). None by default.
+    fn serves(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+}
+
+/// Whether game path `path` is inside the folder `folder` (`bin64`), letters' case aside.
+#[must_use]
+pub fn is_under(path: &str, folder: &str) -> bool {
+    path.len() > folder.len()
+        && path.as_bytes()[folder.len()] == b'\\'
+        && path.get(..folder.len()).is_some_and(|start| start.eq_ignore_ascii_case(folder))
 }
 
 /// What preparing a mod's archive learnt about the mod (its own metadata file, which is then removed).

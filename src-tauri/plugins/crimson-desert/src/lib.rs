@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::{Game, GamePlugin, Prepared, Result};
+use stroma_game_api::{is_under, Game, GamePlugin, Prepared, Result};
 
 pub mod dmm;
 
@@ -35,5 +35,27 @@ impl GamePlugin for CrimsonDesert {
     /// Crimson Desert's mods come in DMM's format: wrapper folders, a metadata file, modules and variants.
     fn prepare(&self, root: &Path) -> Result<Prepared> {
         dmm::prepare(root)
+    }
+
+    /// `bin64\`: the ASI loader and the ASI mods with their files, real files there for a session (DMM puts them
+    /// there too). The packed data (`files\`) waits for this plugin's loader, which serves it from the game's own
+    /// pack lookups (`MO2CDLoader` is the reference); until it exists, nothing is served.
+    fn deploys(&self, path: &str) -> bool {
+        is_under(path, "bin64")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asi_mods_go_into_bin64_for_a_session() {
+        assert!(PLUGIN.deploys(r"bin64\OutfitManager.asi"));
+        assert!(PLUGIN.deploys(r"BIN64\sub\x.ini"));
+        assert!(!PLUGIN.deploys("bin64"));
+        assert!(!PLUGIN.deploys(r"bin64x\a"));
+        assert!(!PLUGIN.deploys(r"files\gamedata\x.xml"));
+        assert!(!PLUGIN.serves(r"files\gamedata\x.xml"), "no loader yet");
     }
 }

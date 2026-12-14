@@ -302,11 +302,13 @@ DERIVED = {
 
 # The app's states with colours of their own (app.css's `:root.<state>` blocks): state classes -> token -> VS Code id.
 # (`window-inactive`: the window lost focus, the frame dims; `has-game`: a game is set up, the status bar turns from
-# VS Code's "no folder" purple to its blue.)
+# VS Code's "no folder" purple to its blue; `game-running`: its debugging orange.)
 STATES = {
     'window-inactive': {'--shell': 'modernUI.inactiveShellBackground', '--title-fg': 'titleBar.inactiveForeground'},
     'has-game': {'--status-bg': 'statusBar.background'},
     'window-inactive.has-game': {'--status-bg': 'statusBar.inactiveBackground'},
+    # (a game running: the status bar is VS Code's while debugging, also in an inactive window)
+    'has-game.game-running': {'--status-bg': 'statusBar.debuggingBackground', '--status-fg': 'statusBar.debuggingForeground'},
 }
 
 
