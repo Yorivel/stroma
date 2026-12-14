@@ -1,319 +1,976 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Stroma - Storage page mockups</title>
-<link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css">
-<style>
-  /* Stroma's Dark+ tokens (src/app.css) and the Profiles editor's measurements (userDataProfilesEditor.css) */
-  :root {
-    --shell:#3c3c3c; --surface:#252526; --editor-bg:#1e1e1e; --activity-bg:#333333; --fg:#cccccc;
-    --fg-description:rgba(204,204,204,.7); --fg-deemph:#8c8c8c; --fg-link:#3794ff; --fg-icon:#c5c5c5;
-    --button-bg:#0e639c; --button-hover:#1177bb; --button-fg:#fff;
-    --button-secondary-bg:#2a2d2e; --button-secondary-fg:#cccccc; --button-secondary-border:rgba(204,204,204,.15);
-    --list-hover:#2a2d2e; --list-selected:#04395e; --list-selected-inactive:#37373d; --focus:#007fd4;
-    --input-bg:#3c3c3c; --checkbox-bg:#3c3c3c; --checkbox-border:#6b6b6b; --toolbar-hover:#5a5d5e50;
-    --table-header:rgba(128,128,128,.04); --row-hover:rgba(42,45,46,.5); --progress:#0e70c0;
-    --widget-bg:#252526; --widget-shadow:rgba(0,0,0,.36); --picker-border:#3f3f46; --border:#2b2b2b;
-    --bar-mods:#3794ff; --bar-dl:#b180d7; --bar-other:#6c6c6c; --bar-free:#3c3c3c;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:#111; color:var(--fg); font:13px/1.4 "Segoe WPC","Segoe UI",sans-serif; }
-  .picker { display:flex; gap:6px; padding:12px 16px; align-items:center; flex-wrap:wrap; }
-  .picker b { margin-right:8px; font-weight:600; }
-  .picker button { background:#2a2d2e; color:#ccc; border:1px solid #444; padding:5px 12px; border-radius:2px; cursor:pointer; font:inherit; }
-  .picker button.on { background:var(--button-bg); border-color:var(--button-bg); color:#fff; }
-  .note { padding:0 16px 12px; color:#9d9d9d; max-width:1100px; }
+  <head>
+    <meta charset="utf-8" />
+    <title>Stroma - Storage page mockups</title>
+    <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
+    <style>
+      /* Stroma's Dark+ tokens (src/app.css) and the Profiles editor's measurements (userDataProfilesEditor.css) */
+      :root {
+        --shell: #3c3c3c;
+        --surface: #252526;
+        --editor-bg: #1e1e1e;
+        --activity-bg: #333333;
+        --fg: #cccccc;
+        --fg-description: rgba(204, 204, 204, 0.7);
+        --fg-deemph: #8c8c8c;
+        --fg-link: #3794ff;
+        --fg-icon: #c5c5c5;
+        --button-bg: #0e639c;
+        --button-hover: #1177bb;
+        --button-fg: #fff;
+        --button-secondary-bg: #2a2d2e;
+        --button-secondary-fg: #cccccc;
+        --button-secondary-border: rgba(204, 204, 204, 0.15);
+        --list-hover: #2a2d2e;
+        --list-selected: #04395e;
+        --list-selected-inactive: #37373d;
+        --focus: #007fd4;
+        --input-bg: #3c3c3c;
+        --checkbox-bg: #3c3c3c;
+        --checkbox-border: #6b6b6b;
+        --toolbar-hover: #5a5d5e50;
+        --table-header: rgba(128, 128, 128, 0.04);
+        --row-hover: rgba(42, 45, 46, 0.5);
+        --progress: #0e70c0;
+        --widget-bg: #252526;
+        --widget-shadow: rgba(0, 0, 0, 0.36);
+        --picker-border: #3f3f46;
+        --border: #2b2b2b;
+        --bar-mods: #3794ff;
+        --bar-dl: #b180d7;
+        --bar-other: #6c6c6c;
+        --bar-free: #3c3c3c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #111;
+        color: var(--fg);
+        font:
+          13px/1.4 'Segoe WPC',
+          'Segoe UI',
+          sans-serif;
+      }
+      .picker {
+        display: flex;
+        gap: 6px;
+        padding: 12px 16px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .picker b {
+        margin-right: 8px;
+        font-weight: 600;
+      }
+      .picker button {
+        background: #2a2d2e;
+        color: #ccc;
+        border: 1px solid #444;
+        padding: 5px 12px;
+        border-radius: 2px;
+        cursor: pointer;
+        font: inherit;
+      }
+      .picker button.on {
+        background: var(--button-bg);
+        border-color: var(--button-bg);
+        color: #fff;
+      }
+      .note {
+        padding: 0 16px 12px;
+        color: #9d9d9d;
+        max-width: 1100px;
+      }
 
-  .window { width:1240px; height:760px; margin:0 16px 24px; background:var(--shell); display:grid;
-    grid-template-rows:35px 1fr 22px; grid-template-columns:48px 1fr; position:relative; overflow:hidden;
-    border:1px solid #454545; }
-  .titlebar { grid-column:1/3; display:flex; align-items:center; padding-left:10px; gap:12px; font-size:12px; }
-  .titlebar .menu span { margin-right:10px; }
-  .titlebar .cc { margin:0 auto; width:420px; height:22px; border:1px solid rgba(204,204,204,.2); border-radius:6px;
-    display:flex; align-items:center; justify-content:center; color:#ccc; font-size:12px; gap:6px; }
-  .titlebar .ctl { display:flex; }
-  .titlebar .ctl i { width:46px; text-align:center; }
-  .activity { background:var(--shell); display:flex; flex-direction:column; align-items:center; padding-top:4px; gap:2px; }
-  .activity i { width:40px; height:40px; display:flex; align-items:center; justify-content:center; font-size:22px; color:rgba(255,255,255,.4); border-radius:6px; }
-  .activity i.on { color:#ccc; }
-  .editor { background:var(--editor-bg); border-radius:6px 6px 0 0; margin-right:6px; display:flex; flex-direction:column; overflow:hidden; position:relative; }
-  .tabs { height:35px; background:var(--surface); display:flex; flex:none; }
-  .tab { display:flex; align-items:center; gap:6px; padding:0 10px 0 12px; height:35px; background:var(--editor-bg); color:#fff; min-width:120px; border-top:1px solid var(--focus); }
-  .tab .codicon-close { margin-left:auto; font-size:14px; }
-  .status { grid-column:1/3; display:flex; align-items:center; font-size:12px; padding:0 8px; gap:14px; background:var(--shell); }
-  .status .grow { flex:1; }
+      .window {
+        width: 1240px;
+        height: 760px;
+        margin: 0 16px 24px;
+        background: var(--shell);
+        display: grid;
+        grid-template-rows: 35px 1fr 22px;
+        grid-template-columns: 48px 1fr;
+        position: relative;
+        overflow: hidden;
+        border: 1px solid #454545;
+      }
+      .titlebar {
+        grid-column: 1/3;
+        display: flex;
+        align-items: center;
+        padding-left: 10px;
+        gap: 12px;
+        font-size: 12px;
+      }
+      .titlebar .menu span {
+        margin-right: 10px;
+      }
+      .titlebar .cc {
+        margin: 0 auto;
+        width: 420px;
+        height: 22px;
+        border: 1px solid rgba(204, 204, 204, 0.2);
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #ccc;
+        font-size: 12px;
+        gap: 6px;
+      }
+      .titlebar .ctl {
+        display: flex;
+      }
+      .titlebar .ctl i {
+        width: 46px;
+        text-align: center;
+      }
+      .activity {
+        background: var(--shell);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-top: 4px;
+        gap: 2px;
+      }
+      .activity i {
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
+        color: rgba(255, 255, 255, 0.4);
+        border-radius: 6px;
+      }
+      .activity i.on {
+        color: #ccc;
+      }
+      .editor {
+        background: var(--editor-bg);
+        border-radius: 6px 6px 0 0;
+        margin-right: 6px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+      .tabs {
+        height: 35px;
+        background: var(--surface);
+        display: flex;
+        flex: none;
+      }
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px 0 12px;
+        height: 35px;
+        background: var(--editor-bg);
+        color: #fff;
+        min-width: 120px;
+        border-top: 1px solid var(--focus);
+      }
+      .tab .codicon-close {
+        margin-left: auto;
+        font-size: 14px;
+      }
+      .status {
+        grid-column: 1/3;
+        display: flex;
+        align-items: center;
+        font-size: 12px;
+        padding: 0 8px;
+        gap: 14px;
+        background: var(--shell);
+      }
+      .status .grow {
+        flex: 1;
+      }
 
-  /* --- the Profiles editor layout */
-  .profiles-editor { flex:1; display:grid; grid-template-columns:300px 1fr; max-width:1400px; width:100%; margin:20px auto 0; overflow:hidden; }
-  .sidebar-container { padding-left:20px; border-right:1px solid var(--border); }
-  .new-button { padding:0 20px 0 18px; height:40px; display:flex; align-items:center; }
-  .btn { background:var(--button-bg); color:var(--button-fg); border:1px solid transparent; border-radius:2px; padding:4px 10px;
-    font:inherit; line-height:18px; display:inline-flex; align-items:center; justify-content:center; gap:4px; cursor:pointer; }
-  .btn:hover { background:var(--button-hover); }
-  .btn.secondary { background:var(--button-secondary-bg); color:var(--button-secondary-fg); border-color:var(--button-secondary-border); }
-  .split { display:flex; flex:1; }
-  .split .btn:first-child { flex:1; border-radius:2px 0 0 2px; }
-  .split .btn.drop { border-radius:0 2px 2px 0; padding:0 4px; border-left:1px solid rgba(255,255,255,.4); }
-  .list { margin-top:15px; }
-  .row { height:22px; display:flex; align-items:center; padding-left:20px; padding-right:10px; gap:5px; cursor:default; }
-  .row:hover { background:var(--list-hover); }
-  .row.sel { background:var(--list-selected); color:#fff; outline:1px solid var(--focus); outline-offset:-1px; }
-  .row .desc { font-size:.9em; opacity:.7; margin-left:2px; }
-  .row .acts { margin-left:auto; display:none; gap:2px; }
-  .row:hover .acts, .row.sel .acts { display:flex; }
-  .row .acts i, .header-acts i { padding:3px; border-radius:5px; }
-  .row .acts i:hover, .header-acts i:hover { background:var(--toolbar-hover); }
-  .group-label { padding:14px 20px 4px 20px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--fg-description); }
+      /* --- the Profiles editor layout */
+      .profiles-editor {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 300px 1fr;
+        max-width: 1400px;
+        width: 100%;
+        margin: 20px auto 0;
+        overflow: hidden;
+      }
+      .sidebar-container {
+        padding-left: 20px;
+        border-right: 1px solid var(--border);
+      }
+      .new-button {
+        padding: 0 20px 0 18px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+      }
+      .btn {
+        background: var(--button-bg);
+        color: var(--button-fg);
+        border: 1px solid transparent;
+        border-radius: 2px;
+        padding: 4px 10px;
+        font: inherit;
+        line-height: 18px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--button-hover);
+      }
+      .btn.secondary {
+        background: var(--button-secondary-bg);
+        color: var(--button-secondary-fg);
+        border-color: var(--button-secondary-border);
+      }
+      .split {
+        display: flex;
+        flex: 1;
+      }
+      .split .btn:first-child {
+        flex: 1;
+        border-radius: 2px 0 0 2px;
+      }
+      .split .btn.drop {
+        border-radius: 0 2px 2px 0;
+        padding: 0 4px;
+        border-left: 1px solid rgba(255, 255, 255, 0.4);
+      }
+      .list {
+        margin-top: 15px;
+      }
+      .row {
+        height: 22px;
+        display: flex;
+        align-items: center;
+        padding-left: 20px;
+        padding-right: 10px;
+        gap: 5px;
+        cursor: default;
+      }
+      .row:hover {
+        background: var(--list-hover);
+      }
+      .row.sel {
+        background: var(--list-selected);
+        color: #fff;
+        outline: 1px solid var(--focus);
+        outline-offset: -1px;
+      }
+      .row .desc {
+        font-size: 0.9em;
+        opacity: 0.7;
+        margin-left: 2px;
+      }
+      .row .acts {
+        margin-left: auto;
+        display: none;
+        gap: 2px;
+      }
+      .row:hover .acts,
+      .row.sel .acts {
+        display: flex;
+      }
+      .row .acts i,
+      .header-acts i {
+        padding: 3px;
+        border-radius: 5px;
+      }
+      .row .acts i:hover,
+      .header-acts i:hover {
+        background: var(--toolbar-hover);
+      }
+      .group-label {
+        padding: 14px 20px 4px 20px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--fg-description);
+      }
 
-  .contents { overflow:auto; padding-right:20px; }
-  .profile-header { margin-left:27px; height:40px; display:flex; align-items:center; }
-  .profile-title { font-size:26px; font-weight:600; }
-  .profile-label { font-size:16px; font-style:italic; margin-left:10px; color:var(--fg-description); }
-  .header-acts { margin-left:auto; display:flex; gap:2px; }
-  .header-acts i { padding:6px; font-size:16px; }
-  .profile-body { margin:15px 0 0 28px; }
-  .prow { padding:12px 0; }
-  .plabel { font-weight:600; padding-bottom:5px; }
-  .pdesc { opacity:.9; }
-  .pdesc a { color:var(--fg-link); text-decoration:none; }
+      .contents {
+        overflow: auto;
+        padding-right: 20px;
+      }
+      .profile-header {
+        margin-left: 27px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+      }
+      .profile-title {
+        font-size: 26px;
+        font-weight: 600;
+      }
+      .profile-label {
+        font-size: 16px;
+        font-style: italic;
+        margin-left: 10px;
+        color: var(--fg-description);
+      }
+      .header-acts {
+        margin-left: auto;
+        display: flex;
+        gap: 2px;
+      }
+      .header-acts i {
+        padding: 6px;
+        font-size: 16px;
+      }
+      .profile-body {
+        margin: 15px 0 0 28px;
+      }
+      .prow {
+        padding: 12px 0;
+      }
+      .plabel {
+        font-weight: 600;
+        padding-bottom: 5px;
+      }
+      .pdesc {
+        opacity: 0.9;
+      }
+      .pdesc a {
+        color: var(--fg-link);
+        text-decoration: none;
+      }
 
-  .usage { height:14px; display:flex; border-radius:2px; overflow:hidden; margin:8px 0 6px; width:640px; }
-  .legend { display:flex; gap:18px; font-size:12px; color:var(--fg-description); }
-  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+      .usage {
+        height: 14px;
+        display: flex;
+        border-radius: 2px;
+        overflow: hidden;
+        margin: 8px 0 6px;
+        width: 640px;
+      }
+      .legend {
+        display: flex;
+        gap: 18px;
+        font-size: 12px;
+        color: var(--fg-description);
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
 
-  .table { margin-top:6px; width:100%; max-width:860px; }
-  .thead, .trow { display:grid; grid-template-columns:30px 1fr 110px 110px 90px 100px 60px; align-items:center; }
-  .thead { height:30px; font-weight:bold; background:var(--table-header); }
-  .thead span, .trow span { padding:0 5px; }
-  .thead span.n, .trow span.n { text-align:right; }
-  .trow { height:28px; }
-  .trow:hover { background:var(--row-hover); }
-  .trow.sel { background:rgba(14,99,156,.25); }
-  .trow .ra { display:none; justify-content:flex-end; padding-right:6px; }
-  .trow:hover .ra { display:flex; }
-  .cb { width:18px; height:18px; border:1px solid var(--checkbox-border); background:var(--checkbox-bg); border-radius:3px;
-    display:inline-flex; align-items:center; justify-content:center; font-size:14px; margin-left:6px; }
-  .cb.on::before { font:16px/1 codicon; content:"\eab2"; color:#f0f0f0; }
-  .muted { color:var(--fg-deemph); }
-  .buttons { margin:10px 0 0 30px; display:flex; gap:10px; }
+      .table {
+        margin-top: 6px;
+        width: 100%;
+        max-width: 860px;
+      }
+      .thead,
+      .trow {
+        display: grid;
+        grid-template-columns: 30px 1fr 110px 110px 90px 100px 60px;
+        align-items: center;
+      }
+      .thead {
+        height: 30px;
+        font-weight: bold;
+        background: var(--table-header);
+      }
+      .thead span,
+      .trow span {
+        padding: 0 5px;
+      }
+      .thead span.n,
+      .trow span.n {
+        text-align: right;
+      }
+      .trow {
+        height: 28px;
+      }
+      .trow:hover {
+        background: var(--row-hover);
+      }
+      .trow.sel {
+        background: rgba(14, 99, 156, 0.25);
+      }
+      .trow .ra {
+        display: none;
+        justify-content: flex-end;
+        padding-right: 6px;
+      }
+      .trow:hover .ra {
+        display: flex;
+      }
+      .cb {
+        width: 18px;
+        height: 18px;
+        border: 1px solid var(--checkbox-border);
+        background: var(--checkbox-bg);
+        border-radius: 3px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        margin-left: 6px;
+      }
+      .cb.on::before {
+        font: 16px/1 codicon;
+        content: '\eab2';
+        color: #f0f0f0;
+      }
+      .muted {
+        color: var(--fg-deemph);
+      }
+      .buttons {
+        margin: 10px 0 0 30px;
+        display: flex;
+        gap: 10px;
+      }
 
-  /* --- overlays */
-  .quick { position:absolute; top:6px; left:50%; transform:translateX(-50%); width:600px; background:var(--widget-bg);
-    border-radius:6px; box-shadow:0 0 8px 2px var(--widget-shadow); padding:6px 0 6px; z-index:5; }
-  .quick .title { text-align:center; font-size:12px; padding:2px 0 6px; color:var(--fg); }
-  .quick .input { margin:0 6px 6px; height:26px; background:var(--input-bg); border:1px solid var(--focus); border-radius:2px; padding:0 6px; display:flex; align-items:center; color:#a6a6a6; }
-  .qrow { height:22px; display:flex; align-items:center; gap:6px; padding:0 11px; margin:0 6px; border-radius:3px; }
-  .qrow.sel { background:var(--list-selected); color:#fff; }
-  .qrow .desc { opacity:.7; font-size:.9em; }
-  .qrow .det { margin-left:auto; opacity:.7; font-size:.9em; }
-  .qsep { border-top:1px solid var(--picker-border); margin:4px 6px; position:relative; }
-  .qsep span { position:absolute; right:6px; top:-9px; font-size:11px; color:var(--fg-description); background:var(--widget-bg); padding-left:4px; }
+      /* --- overlays */
+      .quick {
+        position: absolute;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 600px;
+        background: var(--widget-bg);
+        border-radius: 6px;
+        box-shadow: 0 0 8px 2px var(--widget-shadow);
+        padding: 6px 0 6px;
+        z-index: 5;
+      }
+      .quick .title {
+        text-align: center;
+        font-size: 12px;
+        padding: 2px 0 6px;
+        color: var(--fg);
+      }
+      .quick .input {
+        margin: 0 6px 6px;
+        height: 26px;
+        background: var(--input-bg);
+        border: 1px solid var(--focus);
+        border-radius: 2px;
+        padding: 0 6px;
+        display: flex;
+        align-items: center;
+        color: #a6a6a6;
+      }
+      .qrow {
+        height: 22px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 11px;
+        margin: 0 6px;
+        border-radius: 3px;
+      }
+      .qrow.sel {
+        background: var(--list-selected);
+        color: #fff;
+      }
+      .qrow .desc {
+        opacity: 0.7;
+        font-size: 0.9em;
+      }
+      .qrow .det {
+        margin-left: auto;
+        opacity: 0.7;
+        font-size: 0.9em;
+      }
+      .qsep {
+        border-top: 1px solid var(--picker-border);
+        margin: 4px 6px;
+        position: relative;
+      }
+      .qsep span {
+        position: absolute;
+        right: 6px;
+        top: -9px;
+        font-size: 11px;
+        color: var(--fg-description);
+        background: var(--widget-bg);
+        padding-left: 4px;
+      }
 
-  .toasts { position:absolute; right:12px; bottom:10px; display:flex; flex-direction:column; gap:8px; z-index:5; }
-  .toast { width:450px; background:var(--widget-bg); border-radius:4px; box-shadow:0 0 8px 2px var(--widget-shadow); overflow:hidden; }
-  .toast .body { padding:10px 10px 6px 12px; display:flex; gap:8px; align-items:flex-start; }
-  .toast .body .codicon { margin-top:1px; }
-  .toast .src { padding:0 12px 8px 34px; font-size:12px; color:var(--fg-description); display:flex; align-items:center; }
-  .toast .src .btns { margin-left:auto; display:flex; gap:6px; }
-  .toast .bar { height:2px; background:var(--progress); width:38%; }
+      .toasts {
+        position: absolute;
+        right: 12px;
+        bottom: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        z-index: 5;
+      }
+      .toast {
+        width: 450px;
+        background: var(--widget-bg);
+        border-radius: 4px;
+        box-shadow: 0 0 8px 2px var(--widget-shadow);
+        overflow: hidden;
+      }
+      .toast .body {
+        padding: 10px 10px 6px 12px;
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .toast .body .codicon {
+        margin-top: 1px;
+      }
+      .toast .src {
+        padding: 0 12px 8px 34px;
+        font-size: 12px;
+        color: var(--fg-description);
+        display: flex;
+        align-items: center;
+      }
+      .toast .src .btns {
+        margin-left: auto;
+        display: flex;
+        gap: 6px;
+      }
+      .toast .bar {
+        height: 2px;
+        background: var(--progress);
+        width: 38%;
+      }
 
-  .dim { position:absolute; inset:0; background:rgba(0,0,0,.35); z-index:4; }
-  .dialog { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); width:520px; background:#fff; color:#000;
-    z-index:6; font:12px "Segoe UI",sans-serif; border:1px solid #888; box-shadow:0 8px 30px rgba(0,0,0,.5); }
-  .dialog .cap { height:30px; display:flex; align-items:center; padding-left:10px; }
-  .dialog .cap span:last-child { margin-left:auto; width:46px; text-align:center; }
-  .dialog .main { padding:16px 20px 18px; display:flex; gap:12px; }
-  .dialog .main .ic { width:32px; height:32px; border-radius:50%; background:#ffb900; color:#000; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:20px; flex:none; }
-  .dialog h3 { margin:2px 0 8px; font-weight:400; font-size:15px; color:#003399; }
-  .dialog .foot { background:#f0f0f0; border-top:1px solid #dfdfdf; padding:10px 12px; display:flex; justify-content:flex-end; gap:8px; }
-  .dialog .cmd { display:block; padding:8px 12px; color:#003399; }
-  .dialog .cmd b { font-weight:400; font-size:13px; }
-  .dialog .cmd small { display:block; color:#333; margin-top:2px; }
-  .dialog .wbtn { min-width:74px; height:23px; border:1px solid #adadad; background:#e1e1e1; padding:0 10px; font:inherit; }
+      .dim {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.35);
+        z-index: 4;
+      }
+      .dialog {
+        position: absolute;
+        left: 50%;
+        top: 42%;
+        transform: translate(-50%, -50%);
+        width: 520px;
+        background: #fff;
+        color: #000;
+        z-index: 6;
+        font:
+          12px 'Segoe UI',
+          sans-serif;
+        border: 1px solid #888;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      }
+      .dialog .cap {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        padding-left: 10px;
+      }
+      .dialog .cap span:last-child {
+        margin-left: auto;
+        width: 46px;
+        text-align: center;
+      }
+      .dialog .main {
+        padding: 16px 20px 18px;
+        display: flex;
+        gap: 12px;
+      }
+      .dialog .main .ic {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #ffb900;
+        color: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 20px;
+        flex: none;
+      }
+      .dialog h3 {
+        margin: 2px 0 8px;
+        font-weight: 400;
+        font-size: 15px;
+        color: #003399;
+      }
+      .dialog .foot {
+        background: #f0f0f0;
+        border-top: 1px solid #dfdfdf;
+        padding: 10px 12px;
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .dialog .cmd {
+        display: block;
+        padding: 8px 12px;
+        color: #003399;
+      }
+      .dialog .cmd b {
+        font-weight: 400;
+        font-size: 13px;
+      }
+      .dialog .cmd small {
+        display: block;
+        color: #333;
+        margin-top: 2px;
+      }
+      .dialog .wbtn {
+        min-width: 74px;
+        height: 23px;
+        border: 1px solid #adadad;
+        background: #e1e1e1;
+        padding: 0 10px;
+        font: inherit;
+      }
 
-  .cmenu { position:absolute; z-index:7; background:var(--menu-bg,#252526); border:1px solid #454545; border-radius:5px;
-    box-shadow:0 2px 8px rgba(0,0,0,.36); padding:4px 0; min-width:270px; font-size:13px; }
-  .mi { height:24px; display:flex; align-items:center; margin:0 4px; padding:0 8px 0 26px; border-radius:3px; }
-  .mi.sel { background:#04395e; color:#fff; }
-  .mi .k { margin-left:auto; padding-left:52px; opacity:.7; font-size:12px; }
-  .mi.dis { opacity:.45; }
-  .msep { border-top:1px solid #454545; margin:4px 0; }
-  .screen { display:none; }
-  .screen.on { display:block; }
-  .callout { position:absolute; background:#ffcc00; color:#000; font-size:11px; padding:2px 6px; border-radius:3px; z-index:9; font-weight:600; }
-</style>
-</head>
-<body>
-<div class="picker">
-  <b>Storage page mockups</b>
-  <button data-s="1" class="on">1 · Storage</button>
-  <button data-s="2">2 · Back Up</button>
-  <button data-s="3">3 · Import</button>
-  <button data-s="4">4 · Move to Library</button>
-  <button data-s="5">5 · Remove from Stroma</button>
-  <button data-s="6">6 · Add game: where mods live</button>
-  <button data-s="7">7 · Right-click a game</button>
-  <button data-s="8">8 · Right-click a library</button>
-</div>
-<div class="note" id="note"></div>
+      .cmenu {
+        position: absolute;
+        z-index: 7;
+        background: var(--menu-bg, #252526);
+        border: 1px solid #454545;
+        border-radius: 5px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+        padding: 4px 0;
+        min-width: 270px;
+        font-size: 13px;
+      }
+      .mi {
+        height: 24px;
+        display: flex;
+        align-items: center;
+        margin: 0 4px;
+        padding: 0 8px 0 26px;
+        border-radius: 3px;
+      }
+      .mi.sel {
+        background: #04395e;
+        color: #fff;
+      }
+      .mi .k {
+        margin-left: auto;
+        padding-left: 52px;
+        opacity: 0.7;
+        font-size: 12px;
+      }
+      .mi.dis {
+        opacity: 0.45;
+      }
+      .msep {
+        border-top: 1px solid #454545;
+        margin: 4px 0;
+      }
+      .screen {
+        display: none;
+      }
+      .screen.on {
+        display: block;
+      }
+      .callout {
+        position: absolute;
+        background: #ffcc00;
+        color: #000;
+        font-size: 11px;
+        padding: 2px 6px;
+        border-radius: 3px;
+        z-index: 9;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="picker">
+      <b>Storage page mockups</b>
+      <button data-s="1" class="on">1 · Storage</button>
+      <button data-s="2">2 · Back Up</button>
+      <button data-s="3">3 · Import</button>
+      <button data-s="4">4 · Move to Library</button>
+      <button data-s="5">5 · Remove from Stroma</button>
+      <button data-s="6">6 · Add game: where mods live</button>
+      <button data-s="7">7 · Right-click a game</button>
+      <button data-s="8">8 · Right-click a library</button>
+    </div>
+    <div class="note" id="note"></div>
 
-<div class="window">
-  <div class="titlebar">
-    <span class="codicon codicon-layers" style="font-size:16px;color:#3794ff"></span>
-    <span class="menu"><span>File</span><span>Edit</span><span>View</span><span>Help</span></span>
-    <span class="cc"><span class="codicon codicon-search"></span>Stroma</span>
-    <span class="ctl"><i class="codicon codicon-chrome-minimize"></i><i class="codicon codicon-chrome-maximize"></i><i class="codicon codicon-chrome-close"></i></span>
-  </div>
-  <div class="activity">
-    <i class="codicon codicon-extensions on"></i><i class="codicon codicon-cloud-download"></i><i class="codicon codicon-git-compare"></i><i class="codicon codicon-save"></i>
-    <span style="flex:1"></span><i class="codicon codicon-account"></i><i class="codicon codicon-settings-gear"></i>
-  </div>
-  <div class="editor">
-    <div class="tabs"><div class="tab"><span class="codicon codicon-database"></span>Storage<span class="codicon codicon-close"></span></div></div>
-
-    <div class="profiles-editor">
-      <div class="sidebar-container">
-        <div class="new-button"><div class="split"><button class="btn">Add Game...</button><button class="btn drop"><span class="codicon codicon-chevron-down"></span></button></div></div>
-        <div class="list">
-          <div class="group-label">Libraries</div>
-          <div class="row sel"><span class="codicon codicon-library"></span><span>D:\StromaLibrary</span><span class="desc">2 games</span><span class="acts"><i class="codicon codicon-folder-opened" title="Reveal in File Explorer"></i><i class="codicon codicon-ellipsis"></i></span></div>
-          <div class="row"><span class="codicon codicon-library"></span><span>C:\StromaLibrary</span><span class="desc">1 game</span><span class="acts"><i class="codicon codicon-folder-opened"></i><i class="codicon codicon-ellipsis"></i></span></div>
-          <div class="row"><span class="codicon codicon-folder"></span><span>E:\MyMods</span><span class="desc">own folder · 1 game</span><span class="acts"><i class="codicon codicon-folder-opened"></i><i class="codicon codicon-ellipsis"></i></span></div>
-          <div class="row" style="opacity:.6"><span class="codicon codicon-warning"></span><span>G:\StromaLibrary</span><span class="desc">drive not connected</span></div>
-        </div>
+    <div class="window">
+      <div class="titlebar">
+        <span class="codicon codicon-layers" style="font-size: 16px; color: #3794ff"></span>
+        <span class="menu"><span>File</span><span>Edit</span><span>View</span><span>Help</span></span>
+        <span class="cc"><span class="codicon codicon-search"></span>Stroma</span>
+        <span class="ctl"
+          ><i class="codicon codicon-chrome-minimize"></i><i class="codicon codicon-chrome-maximize"></i
+          ><i class="codicon codicon-chrome-close"></i
+        ></span>
       </div>
-
-      <div class="contents">
-        <div class="profile-header">
-          <span class="profile-title">D:\StromaLibrary</span><span class="profile-label">Games (D:)</span>
-          <span class="header-acts"><i class="codicon codicon-folder-opened" title="Reveal in File Explorer"></i><i class="codicon codicon-cloud-upload" title="Back Up..."></i><i class="codicon codicon-ellipsis"></i></span>
-        </div>
-        <div class="profile-body">
-          <div class="prow">
-            <div class="plabel">Drive</div>
-            <div class="pdesc">Games (D:) · 1.82 TB · <b>412 GB free</b></div>
-            <div class="usage"><span style="width:6%;background:var(--bar-mods)"></span><span style="width:3%;background:var(--bar-dl)"></span><span style="width:68%;background:var(--bar-other)"></span><span style="flex:1;background:var(--bar-free)"></span></div>
-            <div class="legend"><span><i style="background:var(--bar-mods)"></i>Mods 108 GB</span><span><i style="background:var(--bar-dl)"></i>Downloads 51 GB</span><span><i style="background:var(--bar-other)"></i>Other 1.25 TB</span><span><i style="background:var(--bar-free)"></i>Free 412 GB</span></div>
+      <div class="activity">
+        <i class="codicon codicon-extensions on"></i><i class="codicon codicon-cloud-download"></i
+        ><i class="codicon codicon-git-compare"></i><i class="codicon codicon-save"></i> <span style="flex: 1"></span
+        ><i class="codicon codicon-account"></i><i class="codicon codicon-settings-gear"></i>
+      </div>
+      <div class="editor">
+        <div class="tabs">
+          <div class="tab">
+            <span class="codicon codicon-database"></span>Storage<span class="codicon codicon-close"></span>
           </div>
-          <div class="prow">
-            <div class="plabel">Games</div>
-            <div class="pdesc">Each game's mods, profiles and downloads in this library. Select games to move, back up or remove them.</div>
-            <div class="table">
-              <div class="thead"><span><span class="cb"></span></span><span>Game</span><span class="n">Mods</span><span class="n">Downloads</span><span class="n">Profiles</span><span class="n">Total</span><span></span></div>
-              <div class="trow sel"><span><span class="cb on"></span></span><span><span class="codicon codicon-game" style="vertical-align:-3px;margin-right:6px"></span>Crimson Desert <span class="muted">· 137 mods</span></span><span class="n">84.2 GB</span><span class="n">38.9 GB</span><span class="n">3</span><span class="n">123 GB</span><span class="ra"><span class="codicon codicon-ellipsis"></span></span></div>
-              <div class="trow"><span><span class="cb"></span></span><span><span class="codicon codicon-game" style="vertical-align:-3px;margin-right:6px"></span>The Witcher 3 <span class="muted">· 64 mods</span></span><span class="n">23.8 GB</span><span class="n">12.1 GB</span><span class="n">2</span><span class="n">35.9 GB</span><span class="ra"><span class="codicon codicon-ellipsis"></span></span></div>
+        </div>
+
+        <div class="profiles-editor">
+          <div class="sidebar-container">
+            <div class="new-button">
+              <div class="split">
+                <button class="btn">Add Game...</button
+                ><button class="btn drop"><span class="codicon codicon-chevron-down"></span></button>
+              </div>
+            </div>
+            <div class="list">
+              <div class="group-label">Libraries</div>
+              <div class="row sel">
+                <span class="codicon codicon-library"></span><span>D:\StromaLibrary</span
+                ><span class="desc">2 games</span
+                ><span class="acts"
+                  ><i class="codicon codicon-folder-opened" title="Reveal in File Explorer"></i
+                  ><i class="codicon codicon-ellipsis"></i
+                ></span>
+              </div>
+              <div class="row">
+                <span class="codicon codicon-library"></span><span>C:\StromaLibrary</span
+                ><span class="desc">1 game</span
+                ><span class="acts"
+                  ><i class="codicon codicon-folder-opened"></i><i class="codicon codicon-ellipsis"></i
+                ></span>
+              </div>
+              <div class="row">
+                <span class="codicon codicon-folder"></span><span>E:\MyMods</span
+                ><span class="desc">own folder · 1 game</span
+                ><span class="acts"
+                  ><i class="codicon codicon-folder-opened"></i><i class="codicon codicon-ellipsis"></i
+                ></span>
+              </div>
+              <div class="row" style="opacity: 0.6">
+                <span class="codicon codicon-warning"></span><span>G:\StromaLibrary</span
+                ><span class="desc">drive not connected</span>
+              </div>
             </div>
           </div>
-          <div class="buttons"><button class="btn">Back Up...</button><button class="btn secondary">Move to Library...</button><button class="btn secondary">Remove from Stroma...</button></div>
+
+          <div class="contents">
+            <div class="profile-header">
+              <span class="profile-title">D:\StromaLibrary</span><span class="profile-label">Games (D:)</span>
+              <span class="header-acts"
+                ><i class="codicon codicon-folder-opened" title="Reveal in File Explorer"></i
+                ><i class="codicon codicon-cloud-upload" title="Back Up..."></i><i class="codicon codicon-ellipsis"></i
+              ></span>
+            </div>
+            <div class="profile-body">
+              <div class="prow">
+                <div class="plabel">Drive</div>
+                <div class="pdesc">Games (D:) · 1.82 TB · <b>412 GB free</b></div>
+                <div class="usage">
+                  <span style="width: 6%; background: var(--bar-mods)"></span
+                  ><span style="width: 3%; background: var(--bar-dl)"></span
+                  ><span style="width: 68%; background: var(--bar-other)"></span
+                  ><span style="flex: 1; background: var(--bar-free)"></span>
+                </div>
+                <div class="legend">
+                  <span><i style="background: var(--bar-mods)"></i>Mods 108 GB</span
+                  ><span><i style="background: var(--bar-dl)"></i>Downloads 51 GB</span
+                  ><span><i style="background: var(--bar-other)"></i>Other 1.25 TB</span
+                  ><span><i style="background: var(--bar-free)"></i>Free 412 GB</span>
+                </div>
+              </div>
+              <div class="prow">
+                <div class="plabel">Games</div>
+                <div class="pdesc">
+                  Each game's mods, profiles and downloads in this library. Select games to move, back up or remove
+                  them.
+                </div>
+                <div class="table">
+                  <div class="thead">
+                    <span><span class="cb"></span></span><span>Game</span><span class="n">Mods</span
+                    ><span class="n">Downloads</span><span class="n">Profiles</span><span class="n">Total</span
+                    ><span></span>
+                  </div>
+                  <div class="trow sel">
+                    <span><span class="cb on"></span></span
+                    ><span
+                      ><span class="codicon codicon-game" style="vertical-align: -3px; margin-right: 6px"></span>Crimson
+                      Desert <span class="muted">· 137 mods</span></span
+                    ><span class="n">84.2 GB</span><span class="n">38.9 GB</span><span class="n">3</span
+                    ><span class="n">123 GB</span><span class="ra"><span class="codicon codicon-ellipsis"></span></span>
+                  </div>
+                  <div class="trow">
+                    <span><span class="cb"></span></span
+                    ><span
+                      ><span class="codicon codicon-game" style="vertical-align: -3px; margin-right: 6px"></span>The
+                      Witcher 3 <span class="muted">· 64 mods</span></span
+                    ><span class="n">23.8 GB</span><span class="n">12.1 GB</span><span class="n">2</span
+                    ><span class="n">35.9 GB</span
+                    ><span class="ra"><span class="codicon codicon-ellipsis"></span></span>
+                  </div>
+                </div>
+              </div>
+              <div class="buttons">
+                <button class="btn">Back Up...</button><button class="btn secondary">Move to Library...</button
+                ><button class="btn secondary">Remove from Stroma...</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- overlays per screen -->
+        <div class="screen" data-for="2">
+          <div class="toasts">
+            <div class="toast">
+              <div class="body">
+                <span class="codicon codicon-info" style="color: #3794ff"></span
+                ><span>Backing up Crimson Desert to <b>Crimson Desert 2026-12-14.zip</b>... (41 of 123 GB)</span>
+              </div>
+              <div class="src">
+                Source: Storage<span class="btns"><button class="btn secondary">Cancel</button></span>
+              </div>
+              <div class="bar"></div>
+            </div>
+          </div>
+        </div>
+        <div class="screen" data-for="2b"></div>
+        <div class="screen" data-for="3">
+          <div class="quick">
+            <div class="title">Import "Crimson Desert 2026-12-14.zip" into</div>
+            <div class="input">Pick a library</div>
+            <div class="qrow sel">
+              <span class="codicon codicon-library"></span>D:\StromaLibrary<span class="desc">the game's drive</span
+              ><span class="det">412 GB free</span>
+            </div>
+            <div class="qrow">
+              <span class="codicon codicon-library"></span>C:\StromaLibrary<span class="det">96 GB free</span>
+            </div>
+            <div class="qrow">
+              <span class="codicon codicon-folder"></span>E:\MyMods<span class="desc">own folder</span
+              ><span class="det">1.1 TB free</span>
+            </div>
+            <div class="qsep"></div>
+            <div class="qrow"><span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...</div>
+          </div>
+        </div>
+        <div class="screen" data-for="4">
+          <div class="quick">
+            <div class="title">Move Crimson Desert (123 GB) to</div>
+            <div class="input">Pick a library</div>
+            <div class="qrow sel">
+              <span class="codicon codicon-folder"></span>E:\MyMods<span class="desc">own folder</span
+              ><span class="det">1.1 TB free</span>
+            </div>
+            <div class="qrow">
+              <span class="codicon codicon-library"></span>C:\StromaLibrary<span class="det"
+                >96 GB free · not enough room</span
+              >
+            </div>
+            <div class="qsep"></div>
+            <div class="qrow"><span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...</div>
+          </div>
+        </div>
+        <div class="screen" data-for="7">
+          <div class="cmenu" style="left: 900px; top: 300px">
+            <div class="mi">Reveal in File Explorer<span class="k">Shift+Alt+R</span></div>
+            <div class="mi">Copy Path</div>
+            <div class="msep"></div>
+            <div class="mi sel">Back Up...</div>
+            <div class="mi">Move to Library...</div>
+            <div class="msep"></div>
+            <div class="mi">Open Profiles</div>
+            <div class="mi">Recount Sizes</div>
+            <div class="msep"></div>
+            <div class="mi">Remove from Stroma...</div>
+          </div>
+        </div>
+        <div class="screen" data-for="8">
+          <div class="cmenu" style="left: 200px; top: 120px">
+            <div class="mi">Reveal in File Explorer<span class="k">Shift+Alt+R</span></div>
+            <div class="mi">Copy Path</div>
+            <div class="msep"></div>
+            <div class="mi sel">Back Up All Games...</div>
+            <div class="mi">Import Backup Here...</div>
+            <div class="msep"></div>
+            <div class="mi dis">Make Default for This Drive</div>
+            <div class="mi">Forget Library...</div>
+          </div>
+        </div>
+        <div class="screen" data-for="5"><div class="dim"></div></div>
+        <div class="screen" data-for="6">
+          <div class="quick">
+            <div class="title">Where should Elden Ring's mods live?</div>
+            <div class="input">Pick a place</div>
+            <div class="qrow sel">
+              <span class="codicon codicon-library"></span>D:\StromaLibrary<span class="desc"
+                >recommended: the game's drive</span
+              ><span class="det">412 GB free</span>
+            </div>
+            <div class="qsep"></div>
+            <div class="qrow">
+              <span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...<span class="det"
+                >another PC has to add it by hand</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="status">
+        <span><span class="codicon codicon-library"></span> D:\StromaLibrary</span><span class="grow"></span>
+        <span class="screen" data-for="4"
+          ><span class="codicon codicon-loading codicon-modifier-spin"></span> Moving Crimson Desert: 38%</span
+        >
+        <span><span class="codicon codicon-bell"></span></span>
+      </div>
+
+      <div class="screen" data-for="5">
+        <div class="dialog">
+          <div class="cap"><span>Stroma</span><span>✕</span></div>
+          <div class="main">
+            <div class="ic">!</div>
+            <div>
+              <h3>Remove Crimson Desert from Stroma?</h3>
+              <div>
+                Its 137 mods, 3 profiles and downloads in D:\StromaLibrary are deleted. The game itself stays installed.
+              </div>
+              <span class="cmd">➜ <b>Remove Mods and Downloads</b><small>Frees 123 GB.</small></span>
+              <span class="cmd"
+                >➜ <b>Remove Mods, Keep Downloads (38.9 GB)</b
+                ><small>The archives can be installed again later.</small></span
+              >
+            </div>
+          </div>
+          <div class="foot"><button class="wbtn">Back Up First...</button><button class="wbtn">Cancel</button></div>
         </div>
       </div>
     </div>
 
-    <!-- overlays per screen -->
-    <div class="screen" data-for="2">
-      <div class="toasts">
-        <div class="toast"><div class="body"><span class="codicon codicon-info" style="color:#3794ff"></span><span>Backing up Crimson Desert to <b>Crimson Desert 2026-12-14.zip</b>... (41 of 123 GB)</span></div><div class="src">Source: Storage<span class="btns"><button class="btn secondary">Cancel</button></span></div><div class="bar"></div></div>
-      </div>
-    </div>
-    <div class="screen" data-for="2b">
-    </div>
-    <div class="screen" data-for="3">
-      <div class="quick">
-        <div class="title">Import "Crimson Desert 2026-12-14.zip" into</div>
-        <div class="input">Pick a library</div>
-        <div class="qrow sel"><span class="codicon codicon-library"></span>D:\StromaLibrary<span class="desc">the game's drive</span><span class="det">412 GB free</span></div>
-        <div class="qrow"><span class="codicon codicon-library"></span>C:\StromaLibrary<span class="det">96 GB free</span></div>
-        <div class="qrow"><span class="codicon codicon-folder"></span>E:\MyMods<span class="desc">own folder</span><span class="det">1.1 TB free</span></div>
-        <div class="qsep"></div>
-        <div class="qrow"><span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...</div>
-      </div>
-    </div>
-    <div class="screen" data-for="4">
-      <div class="quick">
-        <div class="title">Move Crimson Desert (123 GB) to</div>
-        <div class="input">Pick a library</div>
-        <div class="qrow sel"><span class="codicon codicon-folder"></span>E:\MyMods<span class="desc">own folder</span><span class="det">1.1 TB free</span></div>
-        <div class="qrow"><span class="codicon codicon-library"></span>C:\StromaLibrary<span class="det">96 GB free · not enough room</span></div>
-        <div class="qsep"></div>
-        <div class="qrow"><span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...</div>
-      </div>
-    </div>
-    <div class="screen" data-for="7">
-      <div class="cmenu" style="left:900px;top:300px">
-        <div class="mi">Reveal in File Explorer<span class="k">Shift+Alt+R</span></div>
-        <div class="mi">Copy Path</div>
-        <div class="msep"></div>
-        <div class="mi sel">Back Up...</div>
-        <div class="mi">Move to Library...</div>
-        <div class="msep"></div>
-        <div class="mi">Open Profiles</div>
-        <div class="mi">Recount Sizes</div>
-        <div class="msep"></div>
-        <div class="mi">Remove from Stroma...</div>
-      </div>
-    </div>
-    <div class="screen" data-for="8">
-      <div class="cmenu" style="left:200px;top:120px">
-        <div class="mi">Reveal in File Explorer<span class="k">Shift+Alt+R</span></div>
-        <div class="mi">Copy Path</div>
-        <div class="msep"></div>
-        <div class="mi sel">Back Up All Games...</div>
-        <div class="mi">Import Backup Here...</div>
-        <div class="msep"></div>
-        <div class="mi dis">Make Default for This Drive</div>
-        <div class="mi">Forget Library...</div>
-      </div>
-    </div>
-    <div class="screen" data-for="5"><div class="dim"></div></div>
-    <div class="screen" data-for="6">
-      <div class="quick">
-        <div class="title">Where should Elden Ring's mods live?</div>
-        <div class="input">Pick a place</div>
-        <div class="qrow sel"><span class="codicon codicon-library"></span>D:\StromaLibrary<span class="desc">recommended: the game's drive</span><span class="det">412 GB free</span></div>
-        <div class="qsep"></div>
-        <div class="qrow"><span class="codicon codicon-folder-opened"></span>Choose a Folder of Your Own...<span class="det">another PC has to add it by hand</span></div>
-      </div>
-    </div>
-  </div>
-  <div class="status">
-    <span><span class="codicon codicon-library"></span> D:\StromaLibrary</span><span class="grow"></span>
-    <span class="screen" data-for="4"><span class="codicon codicon-loading codicon-modifier-spin"></span> Moving Crimson Desert: 38%</span>
-    <span><span class="codicon codicon-bell"></span></span>
-  </div>
-
-  <div class="screen" data-for="5">
-    <div class="dialog">
-      <div class="cap"><span>Stroma</span><span>✕</span></div>
-      <div class="main"><div class="ic">!</div><div>
-        <h3>Remove Crimson Desert from Stroma?</h3>
-        <div>Its 137 mods, 3 profiles and downloads in D:\StromaLibrary are deleted. The game itself stays installed.</div>
-        <span class="cmd">➜ <b>Remove Mods and Downloads</b><small>Frees 123 GB.</small></span>
-        <span class="cmd">➜ <b>Remove Mods, Keep Downloads (38.9 GB)</b><small>The archives can be installed again later.</small></span>
-      </div></div>
-      <div class="foot"><button class="wbtn">Back Up First...</button><button class="wbtn">Cancel</button></div>
-    </div>
-  </div>
-</div>
-
-<script>
-const notes = {
-  1: 'The Storage editor tab, laid out like VS Code\'s Profiles editor (20px margins, 300px list, 26px/600 title, 22px rows, row actions on hover). Left: libraries; an own folder and a disconnected drive shown as such. Right: the drive\'s usage (Steam-style bar, our addition: VS Code has no sizes), the games table (keybinding-table header colour) and the actions. Opened from the Command Palette "Storage" or File > Storage... Sizes are made up.',
-  2: 'Back Up writes ONE file, as VS Code\'s Export Profile writes one .code-profile: a "Save As" picks where. Progress is a notification with Cancel, as VS Code\'s long tasks. A plain .zip. Before it, a multi-select quick pick asks what goes in each time (Mods, Profiles, Downloads with their size, unticked).',
-  3: 'Import: File > Import Backup..., or double-clicking the backup file. A quick pick asks which library it goes into, the game\'s drive first, as VS Code\'s Import Profile asks for a name.',
-  4: 'Move to Library: quick pick of the other libraries with free space; one without enough room is shown but explained. Progress in the status bar (copy, check, then remove the old copy; the game\'s lock is held meanwhile).',
-  5: 'Remove from Stroma: a native task dialog, the same style as the uninstaller\'s. "Back Up First..." offered in the dialog.',
-  7: 'Right-click a game row: the page\'s actions also live in its context menu (VS Code style: groups split by lines, shortcut column, same order as the buttons). The same menu on the game in the Mods view\'s title or tab could reach Back Up / Move too.',
-  8: 'Right-click a library in the list: library-wide actions. Forget Library removes it from Stroma\'s list without deleting anything (a library on a drive that is gone). Make Default is greyed: one library per drive means the drive\'s StromaLibrary is always the default.',
-  6: 'Adding a game (your answer to #38): one question, the drive\'s StromaLibrary first, or an own folder with the note that another PC must add it by hand.'
-};
-function show(s) {
-  document.querySelectorAll('.picker button').forEach(b => b.classList.toggle('on', b.dataset.s == s));
-  document.querySelectorAll('.screen').forEach(e => e.classList.toggle('on', e.dataset.for == s));
-  document.getElementById('note').textContent = notes[s];
-}
-document.querySelectorAll('.picker button').forEach(b => b.onclick = () => show(b.dataset.s));
-show(new URLSearchParams(location.search).get("s") || 1);
-</script>
-</body>
+    <script>
+      const notes = {
+        1: 'The Storage editor tab, laid out like VS Code\'s Profiles editor (20px margins, 300px list, 26px/600 title, 22px rows, row actions on hover). Left: libraries; an own folder and a disconnected drive shown as such. Right: the drive\'s usage (Steam-style bar, our addition: VS Code has no sizes), the games table (keybinding-table header colour) and the actions. Opened from the Command Palette "Storage" or File > Storage... Sizes are made up.',
+        2: 'Back Up writes ONE file, as VS Code\'s Export Profile writes one .code-profile: a "Save As" picks where. Progress is a notification with Cancel, as VS Code\'s long tasks. A plain .zip. Before it, a multi-select quick pick asks what goes in each time (Mods, Profiles, Downloads with their size, unticked).',
+        3: "Import: File > Import Backup..., or double-clicking the backup file. A quick pick asks which library it goes into, the game's drive first, as VS Code's Import Profile asks for a name.",
+        4: "Move to Library: quick pick of the other libraries with free space; one without enough room is shown but explained. Progress in the status bar (copy, check, then remove the old copy; the game's lock is held meanwhile).",
+        5: 'Remove from Stroma: a native task dialog, the same style as the uninstaller\'s. "Back Up First..." offered in the dialog.',
+        7: "Right-click a game row: the page's actions also live in its context menu (VS Code style: groups split by lines, shortcut column, same order as the buttons). The same menu on the game in the Mods view's title or tab could reach Back Up / Move too.",
+        8: "Right-click a library in the list: library-wide actions. Forget Library removes it from Stroma's list without deleting anything (a library on a drive that is gone). Make Default is greyed: one library per drive means the drive's StromaLibrary is always the default.",
+        6: "Adding a game (your answer to #38): one question, the drive's StromaLibrary first, or an own folder with the note that another PC must add it by hand.",
+      };
+      function show(s) {
+        document.querySelectorAll('.picker button').forEach((b) => b.classList.toggle('on', b.dataset.s == s));
+        document.querySelectorAll('.screen').forEach((e) => e.classList.toggle('on', e.dataset.for == s));
+        document.getElementById('note').textContent = notes[s];
+      }
+      document.querySelectorAll('.picker button').forEach((b) => (b.onclick = () => show(b.dataset.s)));
+      show(new URLSearchParams(location.search).get('s') || 1);
+    </script>
+  </body>
 </html>

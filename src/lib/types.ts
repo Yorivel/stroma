@@ -25,6 +25,14 @@ export interface Game {
 }
 
 /** An installed game that could be added (core: games::Candidate). */
+/** Where a game's mods go unless the user picks a folder of their own (core: commands::GamePlace). */
+export interface GamePlace {
+  /** Its drive's library, `D:\\StromaLibrary`. */
+  dir: string;
+  /** Free space on that drive in bytes; null when Windows doesn't say. */
+  free: number | null;
+}
+
 export interface Candidate {
   /** The name it will get in the library. */
   name: string;

@@ -1,4 +1,4 @@
-//! A managed game's setup in its library (`X:\Stroma\<Game>\`, `crate::libraries`), with its mods, profiles and the folders Stroma
+//! A managed game's setup in its library (`X:\StromaLibrary\<Game>\`, `crate::libraries`), with its mods, profiles and the folders Stroma
 //! uses for it (see docs/ROADMAP.md):
 //!
 //! ```text
@@ -43,7 +43,7 @@ const GENERATED_README: &[u8] =
 /// One game's setup in the library.
 #[derive(Debug, Clone)]
 pub struct GameSetup {
-    /// `X:\Stroma\<Game>\`: the game's folder in its library.
+    /// `X:\StromaLibrary\<Game>\`: the game's folder in its library.
     pub dir: PathBuf,
 }
 

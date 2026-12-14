@@ -475,7 +475,7 @@ pub fn is_network_path(path: &Path) -> bool {
 }
 
 /// Which volume `path` is on and where inside it: the volume's name (`\\?\Volume{GUID}\`, which stays the same when
-/// its drive letter changes) and the path from the volume's root (`Stroma` for `D:\Stroma`). None for a path Windows
+/// its drive letter changes) and the path from the volume's root (`StromaLibrary` for `D:\StromaLibrary`). None for a path Windows
 /// can't place (a network share, a missing drive).
 pub fn volume_of(path: &Path) -> Option<(String, PathBuf)> {
     #[cfg(windows)]
@@ -536,6 +536,28 @@ pub fn mount_points(volume: &str) -> Vec<PathBuf> {
 fn from_wide(buffer: &[u16]) -> String {
     let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     String::from_utf16_lossy(&buffer[..end])
+}
+
+/// The free space, in bytes, on the drive holding `path` (which needn't exist yet: its drive is asked); None when
+/// Windows doesn't say.
+pub fn free_space(path: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let root = crate::user_data::placement::drive_of(path);
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        let mut free = 0u64;
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; `free` is a valid u64 to write to;
+        // the other two answers aren't asked for (None).
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&raw mut free), None, None) }.ok()?;
+        Some(free)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 /// The PC's local hard drives (`D:\\`...), in letter order: no network, removable or optical drives.

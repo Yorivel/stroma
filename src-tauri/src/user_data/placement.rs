@@ -34,11 +34,14 @@ pub enum Placement {
     NetworkDrive,
     /// Inside a game's folder, which Stroma keeps vanilla.
     InsideGame,
+    /// A folder of the user's own, not a drive's `StromaLibrary`: Stroma doesn't look there, so another PC (or a
+    /// reinstall) has to add it by hand.
+    OwnFolder,
 }
 
 /// Every notice, in the order [`check`] reports them: its id, and its title where the Settings page lists dismissed
 /// notices (Settings.toml's note lists the ids too).
-pub const NOTICES: [NoticeInfo; 10] = [
+pub const NOTICES: [NoticeInfo; 11] = [
     NoticeInfo { id: "drive-root", title: "A library that is a whole drive" },
     NoticeInfo { id: "user-folder", title: "A library that is a personal folder" },
     NoticeInfo { id: "program-files", title: "A library in Program Files" },
@@ -49,6 +52,7 @@ pub const NOTICES: [NoticeInfo; 10] = [
     NoticeInfo { id: "temp", title: "A library in a temporary folder" },
     NoticeInfo { id: "network-drive", title: "A library on a network drive" },
     NoticeInfo { id: "inside-game", title: "A library inside a game's folder" },
+    NoticeInfo { id: "own-folder", title: "A library in a folder of your own" },
 ];
 
 /// A kind of notice: its stable id and a title naming it in a list.
@@ -91,19 +95,14 @@ impl Placement {
             Self::Temp => "temp",
             Self::NetworkDrive => "network-drive",
             Self::InsideGame => "inside-game",
+            Self::OwnFolder => "own-folder",
         }
     }
 
     /// The notice for a library at `dir` placed so.
     pub fn notice(self, dir: &Path) -> Notice {
-        // (the example's drive: this one, unless it is Windows' drive, where Stroma suggests nothing)
-        let drive = drive_of(dir);
-        let windows = std::env::var("SystemDrive").is_ok_and(|d| drive.trim_end_matches('\\').eq_ignore_ascii_case(&d));
-        let example = if windows {
-            "on a drive other than Windows'".to_owned()
-        } else {
-            format!("like {drive}{}", crate::libraries::FOLDER)
-        };
+        // (the example: this drive's own library folder, Windows' drive too: one library per drive)
+        let example = format!("like {}", default_library(dir).display());
         let shown = dir.display();
         let elsewhere = format!("Move it to a folder of its own, {example}.");
         let (message, suggestion) = match self {
@@ -132,6 +131,13 @@ impl Placement {
             Self::InsideGame => (
                 format!("The library {shown} is inside a game's folder, which Stroma never changes."),
                 elsewhere,
+            ),
+            Self::OwnFolder => (
+                format!("The library {shown} is a folder of your own, where Stroma doesn't look for libraries."),
+                format!(
+                    "On another PC, or after reinstalling Windows, add it by hand: Add Library..., or open its {}.",
+                    crate::libraries::MARKER
+                ),
             ),
         };
         Notice { id: self.id(), message, suggestion }
@@ -239,7 +245,15 @@ pub fn check(root: &Path, places: &Places) -> Vec<Placement> {
     if is_in_steam_game(root) {
         found.push(Placement::InsideGame);
     }
+    if !found.contains(&Placement::DriveRoot) && !same_folder(root, &default_library(root)) {
+        found.push(Placement::OwnFolder);
+    }
     found
+}
+
+/// The library folder Stroma makes and looks for on `path`'s drive: `D:\StromaLibrary`.
+pub fn default_library(path: &Path) -> PathBuf {
+    Path::new(&drive_of(path)).join(crate::libraries::FOLDER)
 }
 
 /// The notices for a library at `root` on this PC, leaving out the ones the user dismissed.
@@ -309,8 +323,9 @@ mod tests {
         }
     }
 
+    /// What [`check`] finds besides [`Placement::OwnFolder`] (tested on its own).
     fn found(root: &str) -> Vec<Placement> {
-        check(Path::new(root), &places())
+        check(Path::new(root), &places()).into_iter().filter(|p| *p != Placement::OwnFolder).collect()
     }
 
     #[test]
@@ -339,7 +354,17 @@ mod tests {
         assert_eq!(found(r"D:\SteamLibrary\steamapps\common\Crimson Desert\Stroma"), [Placement::InsideGame]);
         assert_eq!(found(r"D:\SteamLibrary\SteamApps\Common\Crimson Desert"), [Placement::InsideGame]);
         let net = Places { network: true, ..places() };
-        assert_eq!(check(Path::new(r"\\server\share\Stroma"), &net), [Placement::NetworkDrive]);
+        assert_eq!(check(Path::new(r"\\server\share\StromaLibrary"), &net), [Placement::NetworkDrive]);
+    }
+
+    #[test]
+    fn a_library_other_than_its_drives_stroma_library_is_an_own_folder() {
+        let all = |root: &str| check(Path::new(root), &places());
+        assert_eq!(all(r"D:\StromaLibrary"), Vec::<Placement>::new());
+        assert_eq!(all(r"c:\stromalibrary"), Vec::<Placement>::new(), "Windows' drive too");
+        assert_eq!(all(r"D:\Games\Stroma"), [Placement::OwnFolder]);
+        assert_eq!(all(r"D:\Games\StromaLibrary"), [Placement::OwnFolder], "only at the drive's root");
+        assert_eq!(all(r"D:\"), [Placement::DriveRoot], "a drive root is told as such");
     }
 
     #[test]
@@ -362,6 +387,7 @@ mod tests {
             Placement::Temp,
             Placement::NetworkDrive,
             Placement::InsideGame,
+            Placement::OwnFolder,
         ];
         assert_eq!(all.map(Placement::id), NOTICES.map(|n| n.id));
     }
@@ -369,13 +395,13 @@ mod tests {
     #[test]
     fn notices_name_the_drive_and_the_service() {
         let n = Placement::DriveRoot.notice(Path::new(r"D:\"));
-        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\Stroma"), "{n:?}");
+        assert!(n.message.contains(r"D:\") && n.suggestion.contains(r"D:\StromaLibrary"), "{n:?}");
         let n = Placement::CloudSync("OneDrive").notice(Path::new(r"C:\Users\me\OneDrive\S"));
         assert!(n.message.contains("OneDrive"));
-        // (no example on Windows' drive: Stroma suggests nothing there)
-        if std::env::var("SystemDrive").is_ok_and(|d| d.eq_ignore_ascii_case("C:")) {
-            let n = Placement::Downloads.notice(Path::new(r"C:\Users\me\Downloads"));
-            assert!(n.suggestion.contains("other than Windows'") && !n.suggestion.contains(r"C:\"), "{n:?}");
-        }
+        // (Windows' drive gets its own library too)
+        let n = Placement::Downloads.notice(Path::new(r"C:\Users\me\Downloads"));
+        assert!(n.suggestion.contains(r"C:\StromaLibrary"), "{n:?}");
+        let n = Placement::OwnFolder.notice(Path::new(r"E:\MyMods"));
+        assert!(n.message.contains(r"E:\MyMods") && n.suggestion.contains("Add Library..."), "{n:?}");
     }
 }

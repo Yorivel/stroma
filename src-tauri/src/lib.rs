@@ -3,7 +3,7 @@
 //!
 //! Module layout (grows with the milestones, see `docs/ARCHITECTURE.md`):
 //! - [`user_data`]: this PC's own data (`%APPDATA%\Stroma`): settings, keybindings, UI state, logs, tools.
-//! - [`libraries`]: the folders holding the games' mod setups (`X:\Stroma`, `Library.stromalibrary`), and this PC's
+//! - [`libraries`]: the folders holding the games' mod setups (`X:\StromaLibrary`, `Library.stromalibrary`), and this PC's
 //!   list of them.
 //! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
@@ -88,6 +88,8 @@ pub fn run() {
             commands::games,
             commands::game_candidates,
             commands::add_game,
+            commands::game_place,
+            commands::pick_own_folder,
             commands::game_view,
             commands::set_mod_enabled,
             commands::move_entry,

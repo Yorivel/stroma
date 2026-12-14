@@ -198,8 +198,9 @@ pub async fn find_libraries(state: State<'_>) -> Answer<Vec<String>> {
     .map_err(|e| e.to_string())
 }
 
-/// "Add Library...": a folder picked in Windows' folder picker is added: the library it is or holds, else, asked
-/// first, a new library made there. The library's folder; None when cancelled.
+/// "Add Library...": a folder picked in Windows' folder picker is added: the library it is or holds (a drive picked:
+/// its `StromaLibrary`). A folder that isn't one is refused: libraries are made where a game's mods go (Add Game).
+/// The library's folder; None when cancelled.
 #[tauri::command]
 pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answer<Option<String>> {
     let data = answer(state.user_data())?.clone();
@@ -208,22 +209,12 @@ pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answ
         let Some(dir) = crate::desktop::pick_folder(hwnd, "Add Library", std::path::Path::new("")) else {
             return Ok(None);
         };
-        let target = if let Some(library) = crate::libraries::picked(&dir) {
-            library
-        } else {
-            let make = crate::desktop::ask(
-                hwnd,
-                crate::desktop::DialogKind::Info,
-                &format!("Make '{}' a Stroma library?", dir.display()),
-                "A library keeps the mods, profiles and downloads of the games you add. Stroma puts a game in a \
-                 library on the game's own drive.",
-                &["&Make Library"],
-                0,
-            );
-            if make != Some(0) {
-                return Ok(None);
-            }
-            dir
+        let Some(target) = crate::libraries::picked(&dir) else {
+            return Err(format!(
+                "'{}' isn't a Stroma library: there's no {} in it.",
+                dir.display(),
+                crate::libraries::MARKER
+            ));
         };
         answer(add_library_asking(&data, hwnd, &target).map(|l| l.map(|l| l.dir.display().to_string())))
     })
@@ -556,10 +547,46 @@ pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
     answer(state.user_data().and_then(|data| games::candidates(data, &state.steam_apps(true))))
 }
 
-/// Adds an installed Steam game to the library.
+/// Adds an installed Steam game: its mods in `own` (a folder of the user's own) or, without one, its drive's library.
 #[tauri::command]
-pub fn add_game(state: State, app_id: u32) -> Answer<Game> {
-    answer(state.user_data().and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id)))
+pub fn add_game(state: State, app_id: u32, own: Option<String>) -> Answer<Game> {
+    let own = own.map(std::path::PathBuf::from);
+    answer(
+        state.user_data().and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id, own.as_deref())),
+    )
+}
+
+/// Where a game's mods go unless the user picks a folder of their own: its drive's library, for Add Game's question.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GamePlace {
+    /// `D:\StromaLibrary`.
+    dir: String,
+    /// Free space on that drive, in bytes; None when Windows doesn't say.
+    free: Option<u64>,
+}
+
+/// [`GamePlace`] for the installed Steam game `app_id`.
+#[tauri::command]
+pub fn game_place(state: State, app_id: u32) -> Answer<GamePlace> {
+    let apps = state.steam_apps(false);
+    let app = apps.iter().find(|a| a.app_id == app_id);
+    answer(app.ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string())).map(|app| {
+        let dir = crate::user_data::placement::default_library(&app.folder);
+        GamePlace { free: crate::desktop::free_space(&dir), dir: dir.display().to_string() }
+    }))
+}
+
+/// Windows' folder picker for a folder of the user's own to keep a game's mods in; None when cancelled.
+#[tauri::command]
+pub async fn pick_own_folder(window: tauri::WebviewWindow, game: String) -> Answer<Option<String>> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let title = format!("Choose a Folder for {game}'s Mods");
+        crate::desktop::pick_folder(hwnd, &title, std::path::Path::new("")).map(|d| d.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 // --- A game's mod list

@@ -21,7 +21,7 @@ check they still hold with what we know now; change them here when they don't.
   %LOCALAPPDATA%\Programs\Stroma\   the app, per user (VS Code's User Setup); updates replace it
   %APPDATA%\Stroma\                 this PC's own: settings, keybindings, UI state, window, logs, tools, the
                                      known libraries, where each game is installed
-  X:\Stroma\                        a library: one per drive (Steam's X:\SteamLibrary), more where the user wants
+  X:\StromaLibrary\                 a library: one per drive (Steam's X:\SteamLibrary), or a folder of the user's own
     Library.stromalibrary            the marker: the library's id and format version (TOML inside); a double-click
                                      adds the library to Stroma
     Crimson Desert\

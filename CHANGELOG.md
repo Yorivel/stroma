@@ -15,8 +15,11 @@ All notable changes to Stroma are recorded here. The format follows
 - The first start welcomes you as VS Code's does (#36): sign in to Nexus Mods and pick a colour theme, seen live in
   the window. Stroma libraries already on the PC's drives (after a reinstall, or brought from another PC) are added
   by themselves.
-- Add Library... and Find Libraries in the File menu (#36): add a library from anywhere, or look again for the
-  libraries on this PC's drives.
+- Add Library... and Find Libraries in the File menu (#36): add an existing library from anywhere, or look again for
+  the libraries on this PC's drives.
+- Adding a game asks where its mods live (#38): its drive's `StromaLibrary` (with the free space there), or a folder
+  of your own. A folder of your own says once that another PC has to add it by hand, since Stroma only looks for
+  libraries at drive roots.
 - Adding a copy of a library Stroma already knows asks whether to keep it as a library of its own (#36), so a backup
   copy and the original never get mixed up.
 - Uninstalling Stroma keeps your settings, sign-in and libraries, as VS Code keeps its data, and asks whether to
@@ -30,10 +33,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 - One Stroma per PC with libraries for the mods, as Steam keeps its games in library folders (#36). Stroma's own data
   (settings, keybindings, how it was left, logs, tools) is in `%APPDATA%\Stroma`, as VS Code's is in
-  `%APPDATA%\Code`, wherever Stroma.exe is. The games' mods, profiles and downloads are in libraries: a `Stroma`
+  `%APPDATA%\Code`, wherever Stroma.exe is. The games' mods, profiles and downloads are in libraries: a
   folder at a drive's root, marked by a `Library.stromalibrary` file, so a library copied to another drive or PC is
-  found and works there. A new game goes into the library on its own drive (one is made when there is none), never
-  on Windows' drive while there is another. Libraries are known by their drive's volume, so a changed drive letter
+  found and works there. One library per drive, `StromaLibrary` at its root (#37): a new game goes into its own
+  drive's library (made when there is none, Windows' drive too, which needs no admin rights). Libraries are known by their drive's volume, so a changed drive letter
   doesn't lose them. Notices about a bad place (a synced folder, Downloads, a network drive) are about libraries now.
 
 - One Stroma at a time, as VS Code: starting it again while it runs brings the running one to the front (restored

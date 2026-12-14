@@ -214,7 +214,7 @@ impl Error {
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// Files in messages are named from the folder that holds the user data folder `root`, from now on, so they start with
-/// its name (`Stroma\User\Settings.toml`); a library's files are named whole (`D:\Stroma\Crimson Desert\...`).
+/// its name (`Stroma\User\Settings.toml`); a library's files are named whole (`D:\StromaLibrary\Crimson Desert\...`).
 pub fn set_root(root: &Path) {
     let _ = ROOT.set(root.parent().unwrap_or(root).to_owned()); // (once: a second one doesn't happen in a run)
 }

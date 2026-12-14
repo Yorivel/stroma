@@ -37,6 +37,7 @@
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
+  import { bytes } from '$lib/format';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -68,6 +69,7 @@
     AccountView,
     ActivityBadge,
     Candidate,
+    GamePlace,
     Choice,
     ColorTheme,
     Download,
@@ -787,13 +789,45 @@
         description: c.managed ? 'Added' : c.supported ? 'Supported' : undefined,
         disabled: c.managed,
       })),
+      onpick: (item) => askPlace(Number(item.id), item.label),
+    };
+  }
+
+  /** Add Game's second question: where the game's mods live, its drive's library (the default) or a folder of the
+   *  user's own (core: libraries::own_folder), which another PC has to add by hand (its notice says so once). */
+  async function askPlace(appId: number, name: string) {
+    const place = await call<GamePlace>('game_place', { appId });
+    if (!place) return;
+    const free = place.free === null ? '' : ` · ${bytes(place.free)} free`;
+    quick = {
+      title: `Where should ${name}'s mods live?`,
+      placeholder: 'Pick a place',
+      items: [
+        { id: 'default', label: place.dir, icon: 'library', description: `Recommended: the game's drive${free}` },
+        {
+          id: 'own',
+          label: 'Choose a Folder of Your Own...',
+          icon: 'folder-opened',
+          description: 'Another PC has to add it by hand',
+        },
+      ],
       onpick: async (item) => {
-        const game = await call<Game>('add_game', { appId: Number(item.id) });
+        let own: string | null = null;
+        if (item.id === 'own') {
+          own = (await call<string | null>('pick_own_folder', { game: name })) ?? null;
+          if (!own) return;
+        }
+        const game = await call<Game>('add_game', { appId, own });
         if (!game) return;
         const list = await call<Game[]>('games');
         if (list) games = list;
         await showView(call<GameView>('game_view', { game: game.id }));
         openTab(MOD_LIST);
+        // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
+        if (own) {
+          const found = await call<Notice[]>('library_notices');
+          notifications.add(...(found ?? []).filter((n) => n.message.includes(game.library)));
+        }
       },
     };
   }

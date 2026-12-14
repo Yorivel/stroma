@@ -2,7 +2,7 @@
 //! docs/ROADMAP.md, "One app per PC, libraries for the mods").
 //!
 //! ```text
-//! X:\Stroma\                 a library: one per drive by default, more where the user wants
+//! X:\StromaLibrary\          a library: one per drive, at its root; or a folder of the user's own for a game
 //!   Library.stromalibrary    the marker: the library's id and format (TOML inside)
 //!   <Game>\                  a game's setup (crate::library): Game.toml, Mods\, Profiles\, Downloads\ ...
 //! ```
@@ -23,8 +23,8 @@ use crate::user_data::UserData;
 /// The marker's file name: a folder with it is a library.
 pub const MARKER: &str = "Library.stromalibrary";
 
-/// A new library's folder name, at a drive's root (Steam's `SteamLibrary`).
-pub const FOLDER: &str = "Stroma";
+/// A library's folder name at a drive's root (Steam's `SteamLibrary`): one per drive, Windows' drive too.
+pub const FOLDER: &str = "StromaLibrary";
 
 /// The library format this Stroma writes; a library with a newer one is left alone ("update Stroma first").
 const FORMAT: u32 = 1;
@@ -240,14 +240,15 @@ pub fn add(data: &UserData, dir: &Path) -> Result<Library> {
     Ok(library)
 }
 
-/// The library a folder picked in Add Library... stands for: the folder when it is one, else its `Stroma` folder when
-/// that is one (the drive or the folder holding the library picked); None when neither is.
+/// The library a folder picked in Add Library... stands for: the folder when it is one, else its `StromaLibrary`
+/// folder when that is one (the drive picked); None when neither is.
 pub fn picked(dir: &Path) -> Option<PathBuf> {
     [dir.to_path_buf(), dir.join(FOLDER)].into_iter().find(|d| d.join(MARKER).is_file())
 }
 
-/// Looks for libraries where Stroma makes them on this PC's hard drives ([`likely_spots`]) and adds those it doesn't
-/// know yet: the ones added. (A copy of a known library stays out, as [`add`] refuses it.)
+/// Looks for libraries where Stroma makes them (each hard drive's `StromaLibrary`) and adds those it doesn't know yet:
+/// the ones added. (A copy of a known library stays out, as [`add`] refuses it. A folder of the user's own is added by
+/// hand: its notice says so, `placement::Placement::OwnFolder`.)
 pub fn find_likely(data: &UserData) -> Vec<Library> {
     let known: Vec<String> = known(data).into_iter().map(|f| f.id).collect();
     likely_spots(&crate::desktop::fixed_drives())
@@ -258,23 +259,9 @@ pub fn find_likely(data: &UserData) -> Vec<Library> {
         .collect()
 }
 
-/// The libraries on `drives` (`D:\`) where Stroma makes them or a user is likely to put one: `Stroma` at the root and
-/// one folder down (`D:\Games\Stroma`). One look per top folder, so it is quick on any drive.
+/// The libraries on `drives` (`D:\`) where Stroma makes them: `StromaLibrary` at each root.
 fn likely_spots(drives: &[String]) -> Vec<PathBuf> {
-    drives
-        .iter()
-        .flat_map(|root| {
-            let root = Path::new(root);
-            let below = std::fs::read_dir(root)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
-                .map(|entry| entry.path().join(FOLDER));
-            std::iter::once(root.join(FOLDER)).chain(below).collect::<Vec<_>>()
-        })
-        .filter(|dir| dir.join(MARKER).is_file())
-        .collect()
+    drives.iter().map(|root| Path::new(root).join(FOLDER)).filter(|dir| dir.join(MARKER).is_file()).collect()
 }
 
 /// The known library that the library at `dir` is a copy of (the same id, found somewhere else), if any: adding it
@@ -289,41 +276,24 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
-/// The library a game installed at `install` goes into: a known library on the game's drive; else `Stroma` at that
-/// drive's root, unless it is Windows' drive; for a game on Windows' drive, a known library elsewhere, else `Stroma`
-/// on the first other hard drive, and only when there is none, on Windows' drive.
+/// The library a game installed at `install` goes into by default: its drive's `StromaLibrary`, made when there is
+/// none (Windows' drive too: one library per drive).
 pub fn for_game(data: &UserData, install: &Path) -> Result<Library> {
-    let windows = std::env::var("SystemDrive").map_or_default(|d| format!("{d}\\"));
-    let choice = choose(&available(data), install, &crate::desktop::fixed_drives(), &windows);
-    match choice {
-        Choice::Known(library) => Ok(library),
-        Choice::New(dir) => add(data, &dir),
+    let dir = crate::user_data::placement::default_library(install);
+    match available(data).into_iter().find(|l| same_dir(&l.dir, &dir)) {
+        Some(library) => Ok(library),
+        None => add(data, &dir),
     }
 }
 
-/// What [`for_game`] picked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Choice {
-    Known(Library),
-    New(PathBuf),
-}
-
-/// [`for_game`]'s rule, on given libraries and drives (`D:\`) so it is tested without a PC's.
-fn choose(libraries: &[Library], install: &Path, drives: &[String], windows: &str) -> Choice {
-    let drive = crate::user_data::placement::drive_of(install);
-    let on = |d: &str| libraries.iter().find(|l| same_name(&crate::user_data::placement::drive_of(&l.dir), d)).cloned();
-    if let Some(library) = on(&drive) {
-        return Choice::Known(library);
+/// A folder of the user's own picked for a game's mods: the library it is, or a new one made there.
+pub fn own_folder(data: &UserData, dir: &Path) -> Result<Library> {
+    match picked(dir) {
+        Some(library) => add(data, &library),
+        // (a whole drive picked: its `StromaLibrary`, never the drive's root itself)
+        None if dir.parent().is_none() => add(data, &dir.join(FOLDER)),
+        None => add(data, dir),
     }
-    if !drive.is_empty() && !same_name(&drive, windows) {
-        return Choice::New(Path::new(&drive).join(FOLDER));
-    }
-    if let Some(library) = libraries.first() {
-        return Choice::Known(library.clone());
-    }
-    let other = drives.iter().find(|d| !same_name(d, windows)).cloned();
-    let root = other.unwrap_or_else(|| if windows.is_empty() { drive } else { windows.to_owned() });
-    Choice::New(Path::new(&root).join(FOLDER))
 }
 
 #[cfg(test)]
@@ -368,17 +338,15 @@ mod tests {
     }
 
     #[test]
-    fn libraries_are_looked_for_at_drive_roots_and_one_folder_down() {
+    fn libraries_are_looked_for_at_drive_roots_only() {
         let (tmp, data) = data();
         let (c, d) = (tmp.path().join("C"), tmp.path().join("D"));
         let root = Library::create(&c.join(FOLDER)).unwrap();
-        let below = Library::create(&d.join("Games").join(FOLDER)).unwrap();
-        Library::create(&d.join("Games").join("Deep").join(FOLDER)).unwrap(); // (two down: not looked at)
-        std::fs::create_dir_all(d.join("Other")).unwrap();
+        Library::create(&d.join("Games").join(FOLDER)).unwrap(); // (one down: an own folder, added by hand)
         let drives = [c.display().to_string(), d.display().to_string()];
-        assert_eq!(likely_spots(&drives), vec![root.dir.clone(), below.dir.clone()]);
+        assert_eq!(likely_spots(&drives), vec![root.dir.clone()]);
 
-        assert_eq!(picked(&c), Some(root.dir.clone()), "(the drive picked: its Stroma folder)");
+        assert_eq!(picked(&c), Some(root.dir.clone()), "(the drive picked: its StromaLibrary)");
         assert_eq!(picked(&root.dir), Some(root.dir.clone()));
         assert_eq!(picked(&d), None);
 
@@ -430,26 +398,13 @@ mod tests {
     }
 
     #[test]
-    fn a_game_goes_to_a_library_on_its_drive_never_windows_drive_when_there_is_another() {
-        let lib = |dir: &str| Library { id: dir.into(), dir: dir.into() };
-        let drives = [r"C:\".to_owned(), r"D:\".to_owned(), r"E:\".to_owned()];
-        let game = |p: &str| PathBuf::from(p);
-        // (a library on the game's drive)
-        assert_eq!(
-            choose(&[lib(r"E:\Stroma")], &game(r"E:\Steam\common\G"), &drives, r"C:\"),
-            Choice::Known(lib(r"E:\Stroma"))
-        );
-        // (none there: a new one at that drive's root)
-        assert_eq!(choose(&[], &game(r"D:\Steam\common\G"), &drives, r"C:\"), Choice::New(r"D:\Stroma".into()));
-        // (a game on Windows' drive: a library elsewhere, else the first other drive, else Windows')
-        assert_eq!(
-            choose(&[lib(r"E:\Stroma")], &game(r"C:\Steam\common\G"), &drives, r"C:\"),
-            Choice::Known(lib(r"E:\Stroma"))
-        );
-        assert_eq!(choose(&[], &game(r"C:\Steam\common\G"), &drives, r"c:\"), Choice::New(r"D:\Stroma".into()));
-        assert_eq!(
-            choose(&[], &game(r"C:\Steam\common\G"), &[r"C:\".to_owned()], r"C:\"),
-            Choice::New(r"C:\Stroma".into())
-        );
+    fn an_own_folder_is_the_library_it_is_or_holds_or_a_new_one() {
+        let (tmp, data) = data();
+        let mine = own_folder(&data, &tmp.path().join("MyMods")).unwrap();
+        assert_eq!(mine.dir, tmp.path().join("MyMods"), "(a plain folder: made a library)");
+        let holder = tmp.path().join("E");
+        let inner = Library::create(&holder.join(FOLDER)).unwrap();
+        assert_eq!(own_folder(&data, &holder).unwrap(), inner, "(a folder holding a StromaLibrary: that one)");
+        assert_eq!(available(&data).len(), 2);
     }
 }

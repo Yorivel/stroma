@@ -12,6 +12,7 @@
    * rest fold under "Earlier Versions" (not installed: the newest opens). Every entry folds; the text can be copied.
    */
   import { scrollbar } from '$lib/scrollbar';
+  import { bytes } from '$lib/format';
   import { hover } from '$lib/hover';
   import type { Download, DownloadArchive, DownloadUpdate, ModFile, NexusPage } from '$lib/types';
 
@@ -93,8 +94,6 @@
   );
   const installedVersion = $derived(download.installed[0]?.version ?? null);
 
-  const size = (bytes: number) =>
-    bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
 </script>
 
@@ -226,7 +225,7 @@
                   >{/if}
               </div>
               <div class="file-meta">
-                {size(archive.size)} · {date(archive.modified)}{archive.installed.length ? ' · installed' : ''}
+                {bytes(archive.size)} · {date(archive.modified)}{archive.installed.length ? ' · installed' : ''}
               </div>
             </div>
             <button class="label" onclick={() => oninstall(archive)}>

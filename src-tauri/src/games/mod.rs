@@ -464,14 +464,18 @@ pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> 
     Ok(list)
 }
 
-/// Starts managing an installed Steam game: its folder, setup and records, in the library [`libraries::for_game`]
-/// picks (made when there is none). Adding one that is managed already answers with it as it is.
-pub fn add_steam_game(data: &UserData, apps: &[SteamApp], app_id: u32) -> Result<Game> {
+/// Starts managing an installed Steam game: its folder, setup and records, in `own` (a folder of the user's own:
+/// [`libraries::own_folder`]) or else its drive's library ([`libraries::for_game`], made when there is none). Adding
+/// one that is managed already answers with it as it is.
+pub fn add_steam_game(data: &UserData, apps: &[SteamApp], app_id: u32, own: Option<&Path>) -> Result<Game> {
     if let Some(game) = managed(data, apps)?.into_iter().find(|g| g.store == Store::Steam && g.app_id == app_id) {
         return Ok(game);
     }
     let app = find_app(apps, app_id)?;
-    let library = libraries::for_game(data, &app.folder)?;
+    let library = match own {
+        Some(dir) => libraries::own_folder(data, dir)?,
+        None => libraries::for_game(data, &app.folder)?,
+    };
     add_steam_game_to(data, &library, apps, app_id)
 }
 
@@ -540,10 +544,10 @@ mod tests {
         assert_eq!(game.library, library.dir);
         assert_eq!((game.profile.as_str(), game.build_id.as_deref()), (FIRST_PROFILE, Some("7")));
         assert_eq!(game.install.as_deref(), Some(apps[0].folder.as_path()));
-        assert_eq!(add_steam_game(&data, &apps, 1).unwrap().id, game.id);
+        assert_eq!(add_steam_game(&data, &apps, 1, None).unwrap().id, game.id);
         assert_eq!(managed(&data, &apps).unwrap().len(), 1);
         assert!(candidates(&data, &apps).unwrap()[0].managed);
-        assert!(matches!(add_steam_game(&data, &apps, 2), Err(Error::NotFound { .. })));
+        assert!(matches!(add_steam_game(&data, &apps, 2, None), Err(Error::NotFound { .. })));
     }
 
     #[test]
