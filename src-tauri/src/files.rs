@@ -194,8 +194,8 @@ pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
 
 /// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete).
 pub fn recycle(path: &Path) -> Result<()> {
-    #[cfg(test)] // (the tests' folders don't go into the user's Recycle Bin)
-    return fs::remove_dir_all(path).map_err(io("delete", path));
+    #[cfg(test)] // (the tests' files don't go into the user's Recycle Bin)
+    return if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(io("delete", path));
     #[cfg(not(test))]
     trash::delete(path).map_err(|e| Error::Io {
         action: "move to the Recycle Bin",

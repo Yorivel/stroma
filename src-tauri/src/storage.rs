@@ -130,7 +130,7 @@ fn view(library: &Library) -> LibraryView {
 }
 
 /// How many folders `dir` holds (0 when it can't be read).
-fn count(dir: &Path) -> usize {
+pub fn count(dir: &Path) -> usize {
     files::subfolders(dir).map_or(0, |names| names.len())
 }
 

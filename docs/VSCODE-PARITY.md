@@ -666,6 +666,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   rows 24 px with 4 px corners; cells padded 0 5. Colours VS Code has for charts (`charts.blue`, `charts.purple`,
   `charts.lines`) draw the drive's usage bar, the one part the Profiles editor has no counterpart for (the approved
   mockup's).
+- Buttons under the table in VS Code's `profile-button-container` (10 px above, 10 px apart): Remove from Stroma...
+  asks in Windows' task dialog, as VS Code's native confirmations (warning icon, the question, the detail, the
+  choices and Cancel), checked live on the hidden desktop.
 - Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
   right-click menus carry the actions).
 

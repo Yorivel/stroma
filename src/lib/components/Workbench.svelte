@@ -877,7 +877,15 @@
       },
     },
     { label: 'Recount Sizes', run: () => picked.forEach((g) => void countSizes(g)) },
+    'separator',
+    { label: 'Remove from Stroma...', disabled: picked.length !== 1, run: () => void removeGame(picked[0]) },
   ];
+
+  /** "Remove from Stroma...": the core asks first; then the page and the games are read again. */
+  async function removeGame(game: StorageGame) {
+    if (!(await call<boolean>('remove_game', { game: game.id }))) return;
+    await Promise.all([loadStorage(), refresh()]);
+  }
 
   async function addGame() {
     const found = await call<Candidate[]>('game_candidates');
@@ -2075,6 +2083,7 @@
       ]}
       {libraryMenu}
       gameMenu={storageGameMenu}
+      onremove={removeGame}
     />
   </Modal>
 {:else if modal === 'keybindings'}

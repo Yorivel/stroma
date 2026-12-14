@@ -18,6 +18,7 @@
     addMenu,
     libraryMenu,
     gameMenu,
+    onremove,
   }: {
     libraries: LibraryView[];
     /** Each game's sizes by its id; undefined while counted. */
@@ -29,6 +30,8 @@
     libraryMenu: (library: LibraryView) => MenuEntry[];
     /** A game's right-click menu (with the games selected with it). */
     gameMenu: (library: LibraryView, games: StorageGame[]) => MenuEntry[];
+    /** "Remove from Stroma..." for the game selected. */
+    onremove: (game: StorageGame) => void;
   } = $props();
 
   let selectedId = $state('');
@@ -36,6 +39,7 @@
   /** The games selected in the table (their ids). */
   let picked = $state<string[]>([]);
   let anchor = '';
+  const pickedGames = $derived(library?.games.filter((g) => picked.includes(g.id)) ?? []);
   $effect(() => {
     void library?.id;
     picked = [];
@@ -237,6 +241,14 @@
                     <span role="gridcell">{s ? bytes(s.total) : '…'}</span>
                   </div>
                 {/each}
+              </div>
+              <!-- (VS Code's profile-button-container: the buttons under the table, for the games selected) -->
+              <div class="profile-button-container">
+                <button
+                  class="monaco-button secondary"
+                  disabled={pickedGames.length !== 1}
+                  onclick={() => onremove(pickedGames[0])}>Remove from Stroma...</button
+                >
               </div>
             {:else}
               <div class="profile-description-element empty">No games in this library yet.</div>
@@ -475,6 +487,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .profile-button-container {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+  }
+  .profile-button-container .monaco-button {
+    margin-right: 10px;
   }
   .row-description {
     margin-left: 10px;

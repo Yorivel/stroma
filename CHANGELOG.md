@@ -31,7 +31,8 @@ All notable changes to Stroma are recorded here. The format follows
   game's own. After the first check only files changed since are read again.
 - Storage (#39), in the Manage menu: every library this PC knows with the drive it is on, and each game's mods,
   downloads and profiles with the room they take, laid out as VS Code's Profiles editor. Right-click a library or a
-  game to reveal it in File Explorer, copy its path, check its files or count its sizes again.
+  game to reveal it in File Explorer, copy its path, check its files or count its sizes again. Remove from Stroma...
+  sends a game's mods and profiles to the Recycle Bin, its downloads too or kept, and leaves the game installed.
 - The first part of Stroma's own virtual file system (#14): the index of which mod's file wins each path, and how
   each folder lists with the mods in it, as Windows names and sorts files. Not used yet: it is what the game will see
   once the VFS is running.

@@ -342,6 +342,49 @@ pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::stor
         .map_err(|e| e.to_string())
 }
 
+/// "Remove from Stroma...": asks first (the mods and profiles go, the downloads in the game's own folder go too or
+/// stay), then takes the game out (`ManagedGame::remove`); the game itself stays installed. Whether it was removed.
+#[tauri::command]
+pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<bool> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let downloads = managed.setup.downloads_dir();
+    let has_downloads = crate::files::size_of(&downloads) > 0;
+    let library = managed.setup.dir.parent().map_or_default(std::path::Path::to_path_buf);
+    let (mods, profiles) =
+        (crate::storage::count(&managed.setup.mods_dir()), crate::storage::count(&managed.setup.profiles_dir()));
+    let name = managed.name.to_string();
+    let message = format!("Remove {name} from Stroma?");
+    let detail = format!(
+        "Its {mods} {} and {profiles} {} in {} go to the Recycle Bin{}. The game itself stays installed.",
+        if mods == 1 { "mod" } else { "mods" },
+        if profiles == 1 { "profile" } else { "profiles" },
+        library.display(),
+        if has_downloads { ", and its downloads too unless you keep them" } else { "" },
+    );
+    let buttons: &[&str] =
+        if has_downloads { &["&Remove Mods and Downloads", "Remove Mods, &Keep Downloads"] } else { &["&Remove"] };
+    let asked = tauri::async_runtime::spawn_blocking({
+        let buttons: Vec<String> = buttons.iter().map(|b| (*b).to_owned()).collect();
+        move || {
+            let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+            crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &buttons, 0)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(choice) = asked else { return Ok(false) };
+    // (its lock file is in the folder: given up first)
+    lock(&state.locks).remove(&managed.id.to_string());
+    let removed = tauri::async_runtime::spawn_blocking(move || managed.remove(&data, choice == 1))
+        .await
+        .map_err(|e| e.to_string())?;
+    answer(removed)?;
+    Ok(true)
+}
+
 /// Opens a library's folder (or the folder of its game `game`) in Explorer.
 #[tauri::command]
 pub async fn open_library_folder(
