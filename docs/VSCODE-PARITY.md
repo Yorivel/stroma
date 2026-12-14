@@ -617,10 +617,18 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checked live 2026-11-19 (`tools/parity/checks/welcome_bg.py`: a copy of the debug build in an empty workspace
   against the sandbox's Welcome editor): every size, weight, colour, margin and offset above matches; the header's
   height fraction differs only with the two windows' sizes.
+- Recent (#29; `gettingStarted.ts` buildRecentlyOpenedList, checked live 2026-12-15 with 7 folders opened): the
+  profiles opened (any game; State.toml `recent`), most recent first, without the one shown (VS Code leaves out the
+  window's folder), 5 at most, then More... (a 24 px row; hover "Show All Profiles (Ctrl+N)", as VS Code's "Show All
+  Recent Folders (Ctrl+R)"; opens New Tab...). A row: the link its text's height (17 px, `line-height: normal`, 2 px
+  margin) centred on the 24 px row, the game after it (13 px in), and at the row's end a 24 px x (16 px codicon, 4 px
+  padding, toolbar hover) shown while the row is hovered or focused: Remove from Recent. Empty: "You have no recent
+  profiles, open one to start." (VS Code's "...folders, open a folder to start."). Its context menu (Stroma's: every
+  action on what it acts on) has Open and Remove from Recent.
 
 - As a tab (#33; `startupPage.ts`): opens at start-up only when no editor was restored and `workbench.startupEditor`
-  is `welcomePage` (the default; Settings.toml `startup-editor`), and from Help > Welcome; VS Code opens it as a
-  preview tab (italic), which waits for preview tabs (#29). Footer `.showOnStartup`: centred, 8px gap, 4px padding,
+  is `welcomePage` (the default; Settings.toml `startup-editor`), and from Help > Welcome; both open it as a
+  preview tab (italic; checked live 2026-12-15), as VS Code does. Footer `.showOnStartup`: centred, 8px gap, 4px padding,
   an 18px checkbox (1px `#6B6B6B` border, 3px corners, `#3C3C3C`, tick 16px `#F0F0F0`, margin-right 2), the label
   toggles it too. The tab carries the product logo (VS Code's `vscode_getting_started_page` file icon).
 

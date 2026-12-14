@@ -1521,6 +1521,10 @@
       if (profileTab === before) profileTab = after;
       if (activeTab === before) activeTab = after;
     } else if (before) closeTab(before);
+    if (before)
+      recentProfiles = renamed
+        ? recentProfiles.map((r) => (r === before ? profileTabId(game, renamed) : r))
+        : recentProfiles.filter((r) => r !== before);
     // (the game's other tabs: read again when they show; the shown one's stays until its answer is in)
     views = Object.fromEntries(
       Object.entries(views).filter(([id]) => profileOf(id)?.game !== game || id === profileTab),
@@ -1903,6 +1907,7 @@
       palettePlace = ui.palette ?? null;
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
+      recentProfiles = ui.recent;
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
       // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
@@ -1953,6 +1958,7 @@
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
+      recent: recentProfiles,
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(reminderShown !== undefined ? { 'outdated-build-reminder-shown': reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
@@ -2052,7 +2058,7 @@
         );
       const active = saved && savedTabId(saved.active);
       activeTab = active && tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? '');
-      if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME);
+      if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME, true);
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
         settings['update-show-release-notes'] &&
@@ -2092,15 +2098,30 @@
   /** The Welcome page's "Show welcome page on startup". */
   const setShowWelcome = (show: boolean) => changeSetting('startup-editor', show ? 'welcome-page' : 'none');
 
-  /** The Welcome page's Recent: the open game's profiles, as VS Code lists recent folders (picking one opens it). */
+  /** The profiles opened, by tab id, most recent first (ui state `recent`): a profile tab shown goes first. */
+  let recentProfiles = $state<string[]>([]);
+  $effect(() => {
+    const id = activeTab;
+    if (profileOf(id))
+      untrack(() => recentProfiles[0] !== id && (recentProfiles = [id, ...recentProfiles.filter((r) => r !== id)]));
+  });
+  /** The Welcome page's Recent, as VS Code's recent folders: the profiles opened, of games still here, but the one
+   *  shown (VS Code leaves out the window's own folder); the game after each, as VS Code the folder's path. */
   const recent = $derived(
-    current
-      ? current.profiles.map((p) => ({
-          name: p.name,
-          detail: `${current!.game.name}${p.enabledCount === null ? '' : ` · ${p.enabledCount} enabled`}`,
-          open: () => switchProfile(p.name),
-        }))
-      : [],
+    recentProfiles.flatMap((id) => {
+      const p = profileOf(id);
+      const game = p && games.find((g) => g.id === p.game);
+      if (!p || !game || id === profileTab) return [];
+      return [
+        {
+          id,
+          name: p.profile,
+          detail: game.name,
+          open: () => openProfile(game.id, p.profile),
+          remove: () => (recentProfiles = recentProfiles.filter((r) => r !== id)),
+        },
+      ];
+    }),
   );
 
   // Back / forward through the tabs shown (the title bar's arrows).
@@ -2200,7 +2221,7 @@
       enabled: () => hasGame,
       run: () => current && openProfile(current.game.id, current.game.profile),
     },
-    { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME) },
+    { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME, true) },
     { id: 'refresh', label: 'Refresh', run: refresh },
     {
       id: 'install-mod',
@@ -2849,6 +2870,9 @@
         <Welcome
           start={['add-game', 'add-library', 'open-mod-list', 'new-profile'].map(command)}
           {recent}
+          hasGames={hasGame}
+          onmore={newTab}
+          moreKey={keyOf('new-tab')}
           showOnStartup={settings['startup-editor'] === 'welcome-page'}
           onshowonstartup={setShowWelcome}
         />

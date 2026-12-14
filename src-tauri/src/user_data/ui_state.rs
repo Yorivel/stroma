@@ -17,6 +17,9 @@ use crate::files::Document;
 /// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
 pub const FIND_HISTORY_LIMIT: usize = 100;
 
+/// How many profiles Recent remembers: the Welcome page shows 5, the rest step in for removed or gone ones.
+pub const RECENT_LIMIT: usize = 20;
+
 /// `User\State.toml`. Every field has a default, so a missing key means the app's default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -70,6 +73,8 @@ pub struct UiState {
     pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
+    /// The profiles opened, by tab id, most recent first (the Welcome page's Recent, as VS Code's recent folders).
+    pub recent: Vec<String>,
     /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
@@ -106,6 +111,7 @@ impl Default for UiState {
             palette: None,
             modal: None,
             find_history: Vec::new(),
+            recent: Vec::new(),
             last_version: None,
             outdated_build_reminder_shown: None,
             notifications: NotificationsState::default(),
@@ -318,6 +324,7 @@ impl UiState {
         self.secondary_side_bar.width = self.secondary_side_bar.width.clamp(170, 2000);
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
+        self.recent.truncate(RECENT_LIMIT);
         // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
         let fraction = |v: f64| (v.clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
         if let Some(p) = &mut self.palette {
@@ -395,7 +402,11 @@ hidden one by one (hidden-layout-controls), by label.",
         ),
         ("activity-bar", "Whether the activity bar shows (Customize Layout, View > Appearance)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
-        ("tabs", "The open editor tabs (modlist, welcome) and the active one."),
+        ("tabs", "The open editor tabs (profile:<game>|<profile>, welcome) and the active one."),
+        (
+            "recent",
+            "The profiles opened, most recent first, as tab ids: the Welcome page's Recent (its x removes one).",
+        ),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -582,6 +593,7 @@ mod tests {
                 maximized: true,
             }),
             find_history: vec!["walk".into()],
+            recent: vec!["profile:dev/Game|Default".into()],
             last_version: Some("0.1.0".into()),
             outdated_build_reminder_shown: Some(1_765_000_000_000),
             notifications: NotificationsState { do_not_disturb: true },
@@ -603,6 +615,7 @@ mod tests {
         let state = UiState {
             side_bar_width: 5,
             find_history: (0..150).map(|i| i.to_string()).collect(),
+            recent: (0..30).map(|i| i.to_string()).collect(),
             palette: Some(PalettePlace { top: 3.0, centre: -1.0 }),
             ..UiState::default()
         }
@@ -613,6 +626,8 @@ mod tests {
         assert_eq!(state.side_bar_width, 170);
         assert_eq!(state.find_history.len(), FIND_HISTORY_LIMIT);
         assert_eq!(state.find_history[0], "50");
+        assert_eq!(state.recent.len(), RECENT_LIMIT);
+        assert_eq!(state.recent[0], "0");
         assert_eq!(state.palette, Some(PalettePlace { top: 1.0, centre: 0.0 }));
         // a modal place needs both halves of each pair, and VS Code's smallest size
         let modal = |m: ModalPlace| UiState { modal: Some(m), ..UiState::default() }.tidied().modal;

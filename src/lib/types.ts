@@ -247,6 +247,8 @@ export interface UiState {
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
   modal?: ModalPlace;
   'find-history': string[];
+  /** The profiles opened, by tab id, most recent first (the Welcome page's Recent). */
+  recent: string[];
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */

@@ -127,13 +127,15 @@
     color: var(--fg-link);
     line-height: 24px;
   }
-  /* A link and its details taking what is left, as a Recent row (gettingStarted.css:240-255). */
+  /* A link and its details taking what is left, as a Recent row (gettingStarted.css:240-255): the link its text's
+     height, centred on the 24 px row (measured live 2026-12-15). */
   .categories-column :global(.link-row) {
     display: flex;
-    align-items: baseline; /* (the details on the link's line, also beside an icon) */
+    align-items: center;
   }
   .categories-column :global(.link-row .button-link) {
     flex-shrink: 0;
+    line-height: normal;
   }
   .categories-column :global(.link-row .path) {
     flex: 1;
