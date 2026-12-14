@@ -16,6 +16,9 @@ Stroma uses it first (user, 2026-12-14): Stroma is the core and sets everything 
 Crimson Desert plugin) adopt it afterwards as ordinary users of the finished component.
 The first live game test (Crimson Desert, with M3) runs with the user at the PC, starting it from Stroma while the logs
 are watched live; prepared builds the user runs alone are for later regression checks.
+A mod file with the name of a folder (or the other way round) is not decided by the VFS (user, 2026-12-14): Stroma
+names both sides and the user fixes it (usually a badly packed mod: an empty folder stored as a 0-byte file); the
+launch waits until then. **Reproduce it with the user once a build runs games** (a test archive with such a file).
 
 Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
 `57f1ea5`, plus its issue tracker). USVFS was read for what it handles and how it is arranged; **no code was copied**,
