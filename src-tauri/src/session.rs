@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use stroma_game_api::GamePlugin;
-use stroma_vfs::{Index, Layer};
+use stroma_vfs::{Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, Document};
@@ -82,7 +82,34 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = Index::compile(folder, &layers(setup, order)).map_err(io("read the mods for", folder))?;
+    let layers = layers(setup, order);
+    let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+    for c in index.clashes() {
+        log::warn!(
+            "mod list: {} is a file in one place and a folder in another ({:?} / {:?})",
+            c.path,
+            c.file,
+            c.folder
+        );
+    }
+    if let Some(clash) = index.clashes().first() {
+        let side = |s: Side| match s {
+            Side::Game => "the game's folder".to_owned(),
+            Side::Layer(i) => format!("\"{}\"", layers[i].name),
+        };
+        let more = index.clashes().len() - 1;
+        return Err(Error::refused(
+            "Mod list",
+            setup.dir.display().to_string(),
+            format!(
+                "{} is a file in {} but a folder in {}{}: change one of them (the log lists every clash)",
+                clash.path,
+                side(clash.file),
+                side(clash.folder),
+                if more > 0 { format!(", and {more} more like it") } else { String::new() }
+            ),
+        ));
+    }
     let path = setup.generated_dir().join(INDEX);
     files::write_atomic(&path, &index.to_bytes())?;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
@@ -349,6 +376,22 @@ mod tests {
         );
         assert!(!setup.generated_dir().join(RECORD).exists());
         assert_eq!(end(&setup).unwrap(), None);
+    }
+
+    #[test]
+    fn a_name_that_is_a_file_and_a_folder_stops_the_build() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        files(&game, &[("bin64\\game.exe", "exe")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        files(&setup.mods_dir().join("A"), &[("bin64\\scripts", "a file")]);
+        files(&setup.mods_dir().join("B"), &[("bin64\\scripts\\x.asi", "b")]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("A", true).unwrap();
+        order.set_enabled("B", true).unwrap();
+        let error = build(&setup, &order, &game, Some(&Bin64)).unwrap_err().to_string();
+        assert!(error.contains(r#"bin64\scripts is a file in "A" but a folder in "B""#), "{error}");
     }
 
     #[test]

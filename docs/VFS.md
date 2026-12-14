@@ -257,8 +257,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    `stroma-vfs`): mods as layers (a folder and the game folder it goes to, `bin64` for Crimson Desert's ASIs); only
    what mods provide and the folders they add to are in it (the rest falls through to the real folder); names
    compared and sorted as NTFS does (one-unit upcase, so `ß` stays); a stored form the DLL searches in place. Still
-   open here: 8.3 short names, saving and reusing it until the mods change (and redoing only changed mods), a mod
-   file where the game has a folder (or the other way round).
+   open here: 8.3 short names, saving and reusing it until the mods change (and redoing only changed mods). File /
+   folder clashes are found (2026-12-14: `Index::clashes`, each side named; the launch waits until the mod list is
+   fixed).
 2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
    run in CI without a game.
 3. Directory listings from the index, batched.

@@ -58,6 +58,8 @@ All notable changes to Stroma are recorded here. The format follows
   short by a crash is undone at the next launch. The status bar turns VS Code's debugging orange while the game runs.
   Crimson Desert's packed mods wait for its loader: until then a launch with them says so and doesn't start.
 
+- A launch waits when a name is a file in one mod and a folder in another (or in the game), and says which (#40).
+
 ### Changed
 
 - Stroma's core knows no game any more: what is Crimson Desert's (its facts and DMM's mod format) is a game plugin of

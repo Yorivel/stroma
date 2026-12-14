@@ -45,12 +45,36 @@ pub struct Child {
     pub dir: bool,
 }
 
+/// Who has one side of a [`Clash`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The game's own folder.
+    Game,
+    /// A layer (its position in the list given to [`Index::compile`]).
+    Layer(usize),
+}
+
+/// A name that is a file on one side and a folder on the other (a mod's file where the game or a lower mod has a
+/// folder, or the other way round). The index doesn't decide these: the manager names both sides and the user fixes
+/// the mod list (docs/VFS.md, #40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash {
+    /// The path, as the later side spells it.
+    pub path: String,
+    /// Who has it as a file.
+    pub file: Side,
+    /// Who has it as a folder.
+    pub folder: Side,
+}
+
 /// The compiled index. Keys are [`name::key`]s, so the maps are in NTFS's order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Index {
     pub(crate) files: BTreeMap<Vec<u16>, Provided>,
     /// Every folder a mod adds to, with its path and merged listing (sorted as NTFS lists).
     pub(crate) dirs: BTreeMap<Vec<u16>, (String, Vec<Child>)>,
+    /// The file / folder clashes found (see [`Clash`]).
+    pub(crate) clashes: Vec<Clash>,
 }
 
 impl Index {
@@ -61,11 +85,29 @@ impl Index {
     /// When a layer's folder, or a folder of the game a mod adds to, can't be read.
     pub fn compile(game: &Path, layers: &[Layer]) -> io::Result<Self> {
         let mut index = Self::default();
+        // (the layer that first made each folder: one side of a clash)
+        let mut made_by: BTreeMap<Vec<u16>, usize> = BTreeMap::new();
         for (at, layer) in layers.iter().enumerate() {
             let target = name::normalize(&layer.target);
             index.add_dir(&target, true);
             for (relative, dir) in walk(&layer.dir, &layer.skip)? {
                 let path = name::join(&target, &relative);
+                let key = name::key(&path);
+                let clash = if dir {
+                    made_by.entry(key.clone()).or_insert(at);
+                    match index.files.get(&key) {
+                        Some(lower) => Some((Side::Layer(lower.winner), Side::Layer(at))),
+                        None => game.join(&path).is_file().then_some((Side::Game, Side::Layer(at))),
+                    }
+                } else {
+                    match made_by.get(&key) {
+                        Some(&lower) => Some((Side::Layer(at), Side::Layer(lower))),
+                        None => game.join(&path).is_dir().then_some((Side::Layer(at), Side::Game)),
+                    }
+                };
+                if let Some((file, folder)) = clash {
+                    index.clashes.push(Clash { path: path.clone(), file, folder });
+                }
                 index.add_dir(&path, dir);
                 if !dir {
                     index.provide(game, &path, &layer.dir.join(&relative), at);
@@ -89,6 +131,11 @@ impl Index {
     /// Every path a mod provides, in NTFS's order.
     pub fn files(&self) -> impl Iterator<Item = &Provided> {
         self.files.values()
+    }
+
+    /// The names that are a file on one side and a folder on the other, in the order found.
+    pub fn clashes(&self) -> &[Clash] {
+        &self.clashes
     }
 
     /// The paths more than one layer provides: the conflicts.
@@ -203,6 +250,27 @@ pub(crate) mod tests {
         let layers = [layer(root, "A", ""), layer(root, "B", ""), layer(root, "C", "bin64")];
         let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
         (tmp, index)
+    }
+
+    #[test]
+    fn a_file_where_the_other_side_has_a_folder_is_a_clash() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["shaders\\a.fx", "readme.txt"]);
+        files(&root.join("A"), &["Shaders", "readme.txt\\x.txt", "fine\\x.txt"]);
+        files(&root.join("B"), &["FINE", "ok.txt"]);
+        let layers = [layer(root, "A", ""), layer(root, "B", "")];
+        let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
+        let mut found: Vec<_> = index.clashes().iter().map(|c| (c.path.to_lowercase(), c.file, c.folder)).collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            found,
+            [
+                ("fine".into(), Side::Layer(1), Side::Layer(0)),
+                ("readme.txt".into(), Side::Game, Side::Layer(0)),
+                ("shaders".into(), Side::Layer(0), Side::Game),
+            ]
+        );
     }
 
     #[test]

@@ -15,4 +15,4 @@ pub mod index;
 pub mod name;
 pub mod stored;
 
-pub use index::{Child, Index, Layer, Provided};
+pub use index::{Child, Clash, Index, Layer, Provided, Side};
