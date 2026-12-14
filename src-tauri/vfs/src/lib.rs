@@ -1,6 +1,6 @@
 //! Stroma's virtual file system (docs/VFS.md): mods put over a game without writing into the game's folder.
 //!
-//! Milestone 1 (this crate so far): the **compiled index**, pure logic with no game. From a profile's mods, in
+//! Milestone 1: the **compiled index**, pure logic with no game. From a profile's mods, in
 //! priority order ([`Layer`]s), [`Index::compile`] works out every path a mod provides and the file that wins it, and
 //! the merged listing of every folder a mod adds to (the game's own entries included), as NTFS names and sorts them.
 //! What no mod touches isn't in it: the hook falls through to the real game folder there.
@@ -8,10 +8,15 @@
 //! [`stored`] is the index as the hook DLL will read it: one flat, versioned buffer of sorted tables and UTF-16
 //! strings, searched where it lies (mapped into the game's process), never parsed into objects.
 //!
-//! Its own crate (a workspace member beside the app) so the launcher and hook DLL to come, and other managers'
-//! launchers (the MO2 Crimson Desert plugin), share it.
+//! Milestone 2: [`launch`] starts a game paused with `StromaVFS.dll` (crate `stroma-vfs-hook`) first in its import
+//! table, so the hook is in before any of the game's own code or DLLs.
+//!
+//! Its own crate (a workspace member beside the app) so the hook DLL, and other managers' launchers (the MO2 Crimson
+//! Desert plugin), share it.
 
 pub mod index;
+#[cfg(windows)]
+pub mod launch;
 pub mod name;
 pub mod stored;
 

@@ -1,0 +1,38 @@
+[package]
+name = "stroma-vfs-hook"
+version = "0.1.0"
+description = "StromaVFS.dll: loaded first into a game, it serves the mods' files from the compiled index (docs/VFS.md)"
+authors = ["Yorivel"]
+edition = "2021"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[lib]
+# (the DLL's file name, as the game's import table names it: stroma_vfs::launch::DLL)
+name = "StromaVFS"
+crate-type = ["cdylib"]
+
+[[bin]]
+# A program that opens files through Win32's ways in; the tests start it through the VFS (tests/inject.rs).
+name = "vfs-probe"
+path = "src/bin/vfs-probe.rs"
+
+[dependencies]
+stroma-vfs = { path = "../vfs" }
+# MinHook (BSD-2), compiled into the DLL (#40 Q1)
+minhook = "0.9"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_Security"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[lints.rust]
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

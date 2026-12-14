@@ -1,0 +1,232 @@
+//! `StromaVFS.dll`, Stroma's virtual file system inside the game (docs/VFS.md, milestone 2).
+//!
+//! `stroma_vfs::launch` starts the game with this DLL as its first import, so it loads before any of the game's own
+//! code. On load it reads the compiled index (`STROMA_VFS_INDEX`) and the game's folder (`STROMA_VFS_GAME`) and hooks
+//! ntdll's file calls with `MinHook`: `NtCreateFile` and `NtOpenFile` (every Win32 way of opening a file ends there:
+//! `CreateFileW`, the C runtime's `fopen`, Rust's `std::fs`), `NtQueryAttributesFile` and
+//! `NtQueryFullAttributesFile` (`GetFileAttributes(Ex)W`). A full path inside the game's folder that a mod provides is
+//! opened at the mod's file instead; everything else goes through untouched. Without the variables (a program started
+//! some other way) the DLL does nothing.
+//!
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, folder listings (3), the access log
+//! (4), copy-on-write (5), child processes (6).
+#![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
+
+use std::ffi::c_void;
+use std::sync::OnceLock;
+
+use stroma_vfs::launch::{GAME_VAR, INDEX_VAR};
+use stroma_vfs::stored::Stored;
+use windows::core::{s, w, BOOL};
+use windows::Win32::Foundation::{HINSTANCE, NTSTATUS};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+
+/// What the hooks need: the stored index's bytes and the game's folder as an upcased key (`name::key`), without a
+/// trailing backslash.
+struct State {
+    index: Vec<u8>,
+    game: Vec<u16>,
+}
+
+static STATE: OnceLock<State> = OnceLock::new();
+
+/// The function the game's import table asks for: the DLL's work starts when it loads, so it does nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn StromaVFS() {}
+
+/// Windows calls this as the DLL loads: the hooks go in then, before the game's code runs.
+#[unsafe(no_mangle)]
+pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
+    if reason == DLL_PROCESS_ATTACH {
+        start();
+    }
+    BOOL(1)
+}
+
+/// Reads the index and hooks the file calls (nothing when the variables aren't set or the index can't be read).
+fn start() {
+    let (Some(index), Some(game)) = (std::env::var_os(INDEX_VAR), std::env::var_os(GAME_VAR)) else { return };
+    let Ok(bytes) = std::fs::read(&index) else { return };
+    if Stored::new(&bytes).is_err() {
+        return;
+    }
+    let game = game.to_string_lossy();
+    let game = stroma_vfs::name::key(game.trim_end_matches('\\'));
+    if STATE.set(State { index: bytes, game }).is_err() {
+        return;
+    }
+    // SAFETY: the targets are ntdll's exports, found by name; the detours have their exact signatures; the
+    // trampolines are stored before the hooks are enabled, so a detour never runs without its original.
+    unsafe {
+        let Ok(ntdll) = GetModuleHandleW(w!("ntdll.dll")) else { return };
+        let hook = |name: windows::core::PCSTR, detour: *mut c_void, original: &OnceLock<usize>| {
+            if let Some(target) = GetProcAddress(ntdll, name) {
+                if let Ok(trampoline) = minhook::MinHook::create_hook(target as *mut c_void, detour) {
+                    let _ = original.set(trampoline as usize);
+                }
+            }
+        };
+        hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
+        hook(s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE);
+        hook(s!("NtQueryAttributesFile"), nt_query_attributes_file as *mut c_void, &NT_QUERY_ATTRIBUTES_FILE);
+        hook(
+            s!("NtQueryFullAttributesFile"),
+            nt_query_full_attributes_file as *mut c_void,
+            &NT_QUERY_FULL_ATTRIBUTES_FILE,
+        );
+        let _ = minhook::MinHook::enable_all_hooks();
+    }
+}
+
+// --- ntdll's structures, as far as the hooks read them
+
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: *mut u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ObjectAttributes {
+    length: u32,
+    root_directory: *mut c_void,
+    object_name: *mut UnicodeString,
+    attributes: u32,
+    security_descriptor: *mut c_void,
+    security_quality_of_service: *mut c_void,
+}
+
+/// The attributes of an open redirected to a mod's file: a copy of the caller's with another name. Boxed, so the
+/// pointers inside stay put while the call runs.
+struct Redirected {
+    attributes: ObjectAttributes,
+    name: UnicodeString,
+    _buffer: Vec<u16>,
+}
+
+/// NT's prefix for a Win32 path (`\??\`).
+const NT_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, b'\\' as u16];
+
+/// The mod's file to open instead, when `attributes` name a full path in the game's folder that the index has.
+///
+/// # Safety
+/// `attributes` is null or points at a valid `OBJECT_ATTRIBUTES` (as ntdll's callers pass it).
+unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box<Redirected>> {
+    let state = STATE.get()?;
+    let attributes = unsafe { attributes.as_ref()? };
+    if !attributes.root_directory.is_null() {
+        return None; // (relative to an open folder: later)
+    }
+    let name = unsafe { attributes.object_name.as_ref()? };
+    if name.buffer.is_null() {
+        return None;
+    }
+    let units = unsafe { std::slice::from_raw_parts(name.buffer, usize::from(name.length) / 2) };
+    let path = units.strip_prefix(&NT_PREFIX[..])?;
+    let game = &state.game;
+    if path.len() <= game.len() + 1 || path[game.len()] != u16::from(b'\\') {
+        return None;
+    }
+    let inside = String::from_utf16(&path[game.len() + 1..]).ok()?;
+    if stroma_vfs::name::key(&String::from_utf16_lossy(&path[..game.len()])) != *game {
+        return None;
+    }
+    let hit = Stored::new(&state.index).ok()?.file(&inside)?;
+    let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(hit.source).collect();
+    let length = u16::try_from(buffer.len() * 2).ok()?;
+    let mut redirected = Box::new(Redirected {
+        attributes: ObjectAttributes { object_name: std::ptr::null_mut(), ..*attributes },
+        name: UnicodeString { length, maximum_length: length, buffer: buffer.as_mut_ptr() },
+        _buffer: buffer,
+    });
+    redirected.attributes.object_name = &raw mut redirected.name;
+    Some(redirected)
+}
+
+// --- The hooks: each calls the original with the mod's file's name when `redirect` has one
+
+static NT_CREATE_FILE: OnceLock<usize> = OnceLock::new();
+static NT_OPEN_FILE: OnceLock<usize> = OnceLock::new();
+static NT_QUERY_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
+static NT_QUERY_FULL_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
+
+type NtCreateFile = unsafe extern "system" fn(
+    *mut c_void,
+    u32,
+    *const ObjectAttributes,
+    *mut c_void,
+    *mut i64,
+    u32,
+    u32,
+    u32,
+    u32,
+    *mut c_void,
+    u32,
+) -> NTSTATUS;
+type NtOpenFile =
+    unsafe extern "system" fn(*mut c_void, u32, *const ObjectAttributes, *mut c_void, u32, u32) -> NTSTATUS;
+type NtQueryAttributes = unsafe extern "system" fn(*const ObjectAttributes, *mut c_void) -> NTSTATUS;
+
+/// The attributes to pass on: the redirected ones, or the caller's.
+fn chosen(redirected: Option<&Redirected>, attributes: *const ObjectAttributes) -> *const ObjectAttributes {
+    redirected.map_or(attributes, |r| &raw const r.attributes)
+}
+
+#[allow(clippy::too_many_arguments)] // (NtCreateFile's own)
+unsafe extern "system" fn nt_create_file(
+    handle: *mut c_void,
+    access: u32,
+    attributes: *const ObjectAttributes,
+    status: *mut c_void,
+    size: *mut i64,
+    file_attributes: u32,
+    share: u32,
+    disposition: u32,
+    options: u32,
+    ea: *mut c_void,
+    ea_length: u32,
+) -> NTSTATUS {
+    // SAFETY: set before the hook was enabled; the trampoline has NtCreateFile's signature.
+    let original: NtCreateFile = unsafe { std::mem::transmute(*NT_CREATE_FILE.get().unwrap_unchecked()) };
+    let redirected = unsafe { redirect(attributes) };
+    let attributes = chosen(redirected.as_deref(), attributes);
+    unsafe {
+        original(handle, access, attributes, status, size, file_attributes, share, disposition, options, ea, ea_length)
+    }
+}
+
+unsafe extern "system" fn nt_open_file(
+    handle: *mut c_void,
+    access: u32,
+    attributes: *const ObjectAttributes,
+    status: *mut c_void,
+    share: u32,
+    options: u32,
+) -> NTSTATUS {
+    // SAFETY: as in nt_create_file.
+    let original: NtOpenFile = unsafe { std::mem::transmute(*NT_OPEN_FILE.get().unwrap_unchecked()) };
+    let redirected = unsafe { redirect(attributes) };
+    unsafe { original(handle, access, chosen(redirected.as_deref(), attributes), status, share, options) }
+}
+
+unsafe extern "system" fn nt_query_attributes_file(attributes: *const ObjectAttributes, info: *mut c_void) -> NTSTATUS {
+    // SAFETY: as in nt_create_file.
+    let original: NtQueryAttributes =
+        unsafe { std::mem::transmute(*NT_QUERY_ATTRIBUTES_FILE.get().unwrap_unchecked()) };
+    let redirected = unsafe { redirect(attributes) };
+    unsafe { original(chosen(redirected.as_deref(), attributes), info) }
+}
+
+unsafe extern "system" fn nt_query_full_attributes_file(
+    attributes: *const ObjectAttributes,
+    info: *mut c_void,
+) -> NTSTATUS {
+    // SAFETY: as in nt_create_file.
+    let original: NtQueryAttributes =
+        unsafe { std::mem::transmute(*NT_QUERY_FULL_ATTRIBUTES_FILE.get().unwrap_unchecked()) };
+    let redirected = unsafe { redirect(attributes) };
+    unsafe { original(chosen(redirected.as_deref(), attributes), info) }
+}

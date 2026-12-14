@@ -85,7 +85,12 @@ Its own crate in the Cargo workspace, so the launcher and hook DLL to come (and 
 (docs/VFS.md). Milestone 1, built 2026-12-14: `name.rs` (paths as NTFS compares and sorts them), `index.rs` (the
 index compiled from a profile's mods as layers: each path's winner and losers, the merged listing of every folder a
 mod adds to) and `stored.rs` (the index as one flat buffer of sorted tables and UTF-16 strings, searched in place by
-the hook; versioned, every bound checked on reading). Not used by the app yet.
+the hook; versioned, every bound checked on reading). Milestone 2: `launch.rs` (a game started paused with
+`StromaVFS.dll` first in its import table, in memory only). Not used by the app yet.
+
+`src-tauri/vfs-hook/` (crate `stroma-vfs-hook`) is `StromaVFS.dll`: loaded before the game's own DLLs, it hooks
+ntdll's open and attribute calls with MinHook and serves the index's winning files; `vfs-probe` is the test program
+its CI test starts through the VFS.
 
 ## Interface (`src/`)
 

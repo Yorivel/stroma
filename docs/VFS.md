@@ -1,7 +1,7 @@
 # Stroma's virtual file system (design)
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Milestone 1 is built
-(2026-12-14, `src-tauri/vfs/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
+How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 and 2 are
+built (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
 **Name (user, 2026-12-14): Stroma VFS.** The hook DLL is `StromaVFS.dll` (with MinHook compiled in, no separate file),
@@ -261,7 +261,14 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    folder clashes are found (2026-12-14: `Index::clashes`, each side named; the launch waits until the mod list is
    fixed).
 2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
-   run in CI without a game.
+   run in CI without a game. **Done 2026-12-14**: `stroma_vfs::launch` starts the game paused, puts `StromaVFS.dll`
+   first in a copy of its import table (placed within 4 GB after the image; bound imports cleared), the DLL's folder
+   first in its `PATH`, and the index and game folder in `STROMA_VFS_INDEX` / `STROMA_VFS_GAME`; nothing on disk
+   changes. The DLL (crate `stroma-vfs-hook`, MinHook compiled in) hooks ntdll's `NtCreateFile`, `NtOpenFile`,
+   `NtQueryAttributesFile` and `NtQueryFullAttributesFile` and hands the original the winning mod file's name when
+   the index has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,
+   GetFileAttributesExW) plainly and through the VFS. Not yet used by Stroma's launch (the session method still
+   runs games).
 3. Directory listings from the index, batched.
 4. The access log.
 5. Copy-on-write, the deleted list, and the per-session review.
