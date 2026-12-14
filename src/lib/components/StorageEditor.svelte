@@ -20,6 +20,7 @@
     gameMenu,
     onremove,
     onbackup,
+    onmove,
   }: {
     libraries: LibraryView[];
     /** Each game's sizes by its id; undefined while counted. */
@@ -35,6 +36,8 @@
     onremove: (game: StorageGame) => void;
     /** "Back Up..." for the game selected. */
     onbackup: (game: StorageGame) => void;
+    /** "Move to Library..." for the game selected, from this library. */
+    onmove: (game: StorageGame, from: LibraryView) => void;
   } = $props();
 
   let selectedId = $state('');
@@ -251,6 +254,11 @@
                   class="monaco-button primary"
                   disabled={pickedGames.length !== 1}
                   onclick={() => onbackup(pickedGames[0])}>Back Up...</button
+                >
+                <button
+                  class="monaco-button secondary"
+                  disabled={pickedGames.length !== 1}
+                  onclick={() => onmove(pickedGames[0], library)}>Move to Library...</button
                 >
                 <button
                   class="monaco-button secondary"

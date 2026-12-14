@@ -141,6 +141,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::back_up_game,
         commands::pick_backup,
         commands::import_backup,
+        commands::move_game,
         commands::cancel_task,
         commands::check_game_files,
         commands::clean_up_game_files,

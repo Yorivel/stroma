@@ -418,6 +418,54 @@ impl ManagedGame {
         Ok(())
     }
 
+    /// Moves the game's folder into the library `to` (a rename on the same drive; else copied as `<name>.moving`
+    /// there, renamed when complete, and the old folder deleted), and this PC's record of it with it. A chosen
+    /// downloads folder elsewhere stays where it is. `cancel` stops a copy (nothing is left at `to` then);
+    /// `progress` is told the bytes copied and the bytes to copy. The game's new id, or None if cancelled. The caller
+    /// has given up the game's lock (the folder can't be renamed while it is open).
+    pub fn move_to(
+        self,
+        data: &UserData,
+        to: &Library,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<String>> {
+        let from = self.setup.dir.clone();
+        let target = to.dir.join(self.name.as_str());
+        if target.exists() {
+            return Err(Error::exists("Game folder", target.display().to_string()));
+        }
+        let same_drive = name_key(&crate::user_data::placement::drive_of(&from))
+            == name_key(&crate::user_data::placement::drive_of(&target));
+        if same_drive {
+            std::fs::rename(&from, &target).map_err(crate::error::io("move", &from))?;
+        } else {
+            let partial = to.dir.join(format!("{}.moving", self.name));
+            let _ = std::fs::remove_dir_all(&partial);
+            let total = files::size_of(&from);
+            let mut done = 0;
+            let copied = files::copy_dir_with(&from, &partial, cancel, &mut |n| {
+                done += n;
+                progress(done, total);
+            });
+            if !matches!(copied, Ok(true)) {
+                let _ = std::fs::remove_dir_all(&partial);
+                return copied.map(|_| None);
+            }
+            std::fs::rename(&partial, &target).map_err(crate::error::io("rename", &partial))?;
+            std::fs::remove_dir_all(&from).map_err(crate::error::io("delete", &from))?;
+        }
+        let new_id = GameId { library: to.id.clone(), folder: self.name.clone() }.to_string();
+        let mut this_pc = ThisPc::load(data);
+        if let Some(record) = this_pc.games.remove(&self.id.to_string()) {
+            this_pc.games.insert(new_id.clone(), record);
+            this_pc.changed = true;
+        }
+        this_pc.save_if_changed(data)?;
+        log::info!("games: moved {} from {} to {}", self.name, from.display(), target.display());
+        Ok(Some(new_id))
+    }
+
     /// Makes `profile` (which exists) the active one, in `Game.toml` too.
     fn make_active(&mut self, profile: FolderName) -> Result<()> {
         if self.file.profile != profile.as_str() {
@@ -532,6 +580,24 @@ mod tests {
 
     fn id(library: &Library, game: &str) -> String {
         format!("{}/{game}", library.id)
+    }
+
+    #[test]
+    fn moving_a_game_takes_its_record_along() {
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 7, "Game")];
+        let added = add_steam_game_to(&data, &library, &apps, 7).unwrap();
+        let game = ManagedGame::open(&data, &added.id).unwrap();
+        std::fs::create_dir_all(game.setup.mods_dir().join("A")).unwrap();
+        std::fs::write(game.setup.mods_dir().join("A").join("a.bin"), "mod").unwrap();
+        let other = libraries::add(&data, &tmp.path().join("Other")).unwrap();
+        let new_id = game.move_to(&data, &other, &std::sync::atomic::AtomicBool::new(false), &mut |_, _| {});
+        let new_id = new_id.unwrap().unwrap();
+        assert!(other.dir.join("Game").join("Mods").join("A").join("a.bin").is_file());
+        assert!(!library.dir.join("Game").exists());
+        assert!(ThisPc::load(&data).games.contains_key(&new_id));
+        let moved = managed(&data, &apps).unwrap();
+        assert_eq!((moved.len(), moved[0].id.as_str()), (1, new_id.as_str()));
     }
 
     #[test]

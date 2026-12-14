@@ -179,17 +179,33 @@ pub fn size_of(path: &Path) -> u64 {
 /// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is
 /// skipped silently).
 pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
+    copy_dir_with(src, dst, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).map(|_| ())
+}
+
+/// [`copy_dir`], telling `copied` each file's size once it is copied and stopping when `cancel` is set (what was
+/// copied stays: the caller removes it). Whether it completed.
+pub fn copy_dir_with(
+    src: &Path,
+    dst: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+    copied: &mut dyn FnMut(u64),
+) -> Result<bool> {
     fs::create_dir_all(dst).map_err(io("create", dst))?;
     for entry in fs::read_dir(src).map_err(io("read", src))? {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(false);
+        }
         let entry = entry.map_err(io("read", src))?;
         let (from, to) = (entry.path(), dst.join(entry.file_name()));
         if entry.file_type().map_err(io("read", &from))?.is_dir() {
-            copy_dir(&from, &to)?;
+            if !copy_dir_with(&from, &to, cancel, copied)? {
+                return Ok(false);
+            }
         } else {
-            fs::copy(&from, &to).map_err(io("copy", &from))?;
+            copied(fs::copy(&from, &to).map_err(io("copy", &from))?);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete).

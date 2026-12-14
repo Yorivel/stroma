@@ -478,6 +478,37 @@ pub async fn back_up_game(
     .and_then(answer)
 }
 
+/// "Move to Library...": moves the game into the library `library`, or a folder of the user's own `own` (made a
+/// library first, as Add Game's own folder), as `ManagedGame::move_to` (task id `move:<game>`, its progress on
+/// `progress`). The game's new id, or None if cancelled.
+#[tauri::command]
+pub async fn move_game(
+    state: State<'_>,
+    game: String,
+    library: Option<String>,
+    own: Option<String>,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?; // (refused when another Stroma has it)
+    let to = answer(match (library, own) {
+        (Some(id), _) => crate::libraries::find(&data, &id),
+        (None, Some(dir)) => crate::libraries::own_folder(&data, std::path::Path::new(&dir)),
+        (None, None) => Err(Error::not_found("library", "to move to")),
+    })?;
+    // (its lock file is in the folder: given up for the move)
+    lock(&state.locks).remove(&managed.id.to_string());
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
+        let task = Cancellable::start(format!("move:{game}"));
+        let mut report = progress_to(progress);
+        managed.move_to(&data, &to, &task.1, &mut report)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
 /// "Import Backup...": Windows' file picker for a backup; the file and the game it holds (its folder name), or None
 /// when nothing was picked.
 #[tauri::command]

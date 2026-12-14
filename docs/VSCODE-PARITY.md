@@ -685,6 +685,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   as VS Code's pick has no locked rows), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
   its progress. Import Backup... (the split button's arrow, a library's menu) opens Windows' file picker, then a
   library pick (the drive's free space), then the progress.
+- Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled
+  with "not enough room" on another drive) and Choose a Folder of Your Own...; a copy shows the same progress
+  notification (per file, so one large file shows at its end).
 - Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
   right-click menus carry the actions).
 

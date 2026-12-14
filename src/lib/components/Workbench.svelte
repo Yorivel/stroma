@@ -907,6 +907,48 @@
     };
   }
 
+  /** "Move to Library...": the libraries to move to (those without room for it on another drive disabled), or a
+   *  folder of the user's own; then the move, with its progress when it copies. */
+  function moveGame(game: StorageGame, from: LibraryView) {
+    const size = storageSizes[game.id]?.total;
+    const room = (l: LibraryView) =>
+      size === undefined || !l.drive || l.drive.root === from.drive?.root || l.drive.free > size;
+    const others = storage.filter((l) => l.connected && l.id !== from.id);
+    const run = async (target: { library?: string; own?: string }, dir: string) => {
+      const id = await withProgress(`move:${game.id}`, `Moving ${game.name}`, (progress) =>
+        call<string | null>('move_game', { game: game.id, library: target.library, own: target.own, progress }),
+      );
+      if (!id) return;
+      await Promise.all([loadStorage(), refresh()]);
+      notify('info', `Moved ${game.name} to ${games.find((g) => g.id === id)?.library ?? dir}.`);
+    };
+    quick = {
+      title: `Move ${game.name}${size === undefined ? '' : ` (${bytes(size)})`} to`,
+      placeholder: 'Pick a library',
+      items: [
+        ...others.map((l) => ({
+          id: l.id,
+          label: l.dir,
+          icon: 'library',
+          disabled: !room(l),
+          description: [
+            l.own ? 'own folder' : '',
+            l.drive ? `${bytes(l.drive.free)} free` : '',
+            room(l) ? '' : 'not enough room',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        })),
+        { id: 'own', label: 'Choose a Folder of Your Own...', icon: 'folder-opened' },
+      ],
+      onpick: async (item) => {
+        if (item.id !== 'own') return void run({ library: item.id }, item.label);
+        const dir = await call<string | null>('pick_own_folder', { game: game.name });
+        if (dir) void run({ own: dir }, dir);
+      },
+    };
+  }
+
   /** "Import Backup...": the backup picked, then the library (asked unless `into` is given), then the copy. */
   async function importBackup(into?: LibraryView) {
     const picked = await call<[string, string] | null>('pick_backup');
@@ -973,6 +1015,7 @@
     { label: 'Recount Sizes', run: () => picked.forEach((g) => void countSizes(g)) },
     'separator',
     { label: 'Back Up...', disabled: picked.length !== 1, run: () => backUpGame(picked[0]) },
+    { label: 'Move to Library...', disabled: picked.length !== 1, run: () => moveGame(picked[0], library) },
     { label: 'Remove from Stroma...', disabled: picked.length !== 1, run: () => void removeGame(picked[0]) },
   ];
 
@@ -2182,6 +2225,7 @@
       gameMenu={storageGameMenu}
       onremove={removeGame}
       onbackup={backUpGame}
+      onmove={moveGame}
     />
   </Modal>
 {:else if modal === 'keybindings'}
