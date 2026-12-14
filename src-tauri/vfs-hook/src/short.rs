@@ -38,7 +38,8 @@ fn longest(path: &[u16]) -> Option<Vec<u16>> {
     let mut end = path.len();
     loop {
         let head = &path[..end];
-        if let Some(mut long) = long_path(head) {
+        if let Some(long) = long_path(head) {
+            let mut long = keep_spelling(head, &long);
             long.extend_from_slice(&path[end..]);
             return Some(long);
         }
@@ -47,6 +48,21 @@ fn longest(path: &[u16]) -> Option<Vec<u16>> {
             return None;
         }
     }
+}
+
+/// `long` (Windows' long form of `head`) with only the short parts taken from it: every other part keeps the caller's
+/// spelling, as Windows writes those in the disk's case (`DATA` would come back `data`; the index ignores case, the
+/// access log and the program don't). When the parts don't pair up, `long` as it is.
+fn keep_spelling(head: &[u16], long: &[u16]) -> Vec<u16> {
+    let slash = u16::from(b'\\');
+    let (given, found): (Vec<&[u16]>, Vec<&[u16]>) =
+        (head.split(|&u| u == slash).collect(), long.split(|&u| u == slash).collect());
+    if given.len() != found.len() {
+        return long.to_vec();
+    }
+    let parts: Vec<&[u16]> =
+        given.iter().zip(&found).map(|(g, f)| if g.contains(&u16::from(b'~')) { *f } else { *g }).collect();
+    parts.join(&slash)
 }
 
 /// Windows' long form of `path`, when all of it is on the disk.
@@ -60,4 +76,22 @@ fn long_path(path: &[u16]) -> Option<Vec<u16>> {
         buffer.truncate(length);
         buffer
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn only_the_short_parts_are_written_long() {
+        let head = wide(r"C:\Users\RUNNER~1\Temp\Game\DATA");
+        let long = wide(r"C:\Users\runneradmin\Temp\Game\data");
+        assert_eq!(String::from_utf16_lossy(&keep_spelling(&head, &long)), r"C:\Users\runneradmin\Temp\Game\DATA");
+        let odd = wide(r"C:\x");
+        assert_eq!(keep_spelling(&head, &odd), odd, "parts that don't pair up: Windows' answer");
+    }
 }
