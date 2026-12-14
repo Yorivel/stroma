@@ -37,9 +37,10 @@ check they still hold with what we know now; change them here when they don't.
     letter change) and its path inside the volume; the letter is only shown. Missing: its id is looked for at the
     likely spots (drive roots, next to Steam libraries), then "drive not found"; plus Add Library..., the double-click
     on the marker, and an on-demand Find Libraries... a few levels deep (never Windows or Program Files).
-  - **Windows' drive:** a library on C: is made only when a game there needs one, with a notice (a reset takes it
-    along; moving the game to another drive is suggested, never forced). (Its reason was hard links; with the game
-    folder never written, see below, a C: game's mods may live on another drive: to settle in #14.)
+  - **One library per drive, at its root, named `StromaLibrary` (user, 2026-12-14, #37):** `D:\StromaLibrary`; a
+    game on Windows' drive gets `C:\StromaLibrary` (a folder at C:'s root needs no admin rights; to confirm), made
+    only when a game there needs one, with a notice (a reset takes it along). A game's library follows from its drive,
+    so adding a game asks nothing.
   - **Downloads** live in the game's folder in its library by default; a transfer asks whether to take them along. A
     custom download folder is this PC's own, with a one-time warning that it won't travel. Missing archives can be
     downloaded again from Nexus (Mod.toml keeps the file id).
