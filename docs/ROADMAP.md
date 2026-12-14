@@ -72,10 +72,11 @@ check they still hold with what we know now; change them here when they don't.
   day):** Crimson Desert keeps its plan below (our loader and the ASI mods in `bin64` for a session, recorded and
   removed after exit, replayed after a crash), as DMM also handles mods there, until the VFS is proven on it:
   Crimson Desert is the VFS's first test, `bin64` and its ASI loader (decided 2026-12-13, docs/VFS.md).
-- **Vanilla check, kept simple:** file hashes recorded when the folder is known clean (right after Steam's "Verify
-  integrity"); the check finds stray, missing and changed files. It is quiet: a status bar shield that turns yellow,
-  one notification only when something new turns up or after a game update, never blocking a launch. Strays can be
-  moved to a quarantine folder; changed and missing files go to Steam's own repair (`steam://validate/<appid>`).
+- **Vanilla check, refusing (changed 2026-12-14, #41):** the expected files come from Steam's own manifest of the
+  installed build (`depotcache`, a SHA-1 per file, no account). A modified, missing or extra file stops the launch;
+  the cleanup moves extra and modified files into the game's library folder (original paths mirrored) to put back or
+  make into a mod, and Steam's repair (`steam://validate/<appid>`) restores the rest. Files a game writes itself (crash
+  logs and the like) go to Game Output. Steam first; other stores before release.
 - **Plugins, as in VS Code:** game definitions as plain files (paths, exe, store ids, where mods go); code plugins in
   WebAssembly (sandboxed, any language, only what Stroma grants them); interface contributions declared in the
   plugin's manifest (commands, menu items, status bar items, views). Crimson Desert support is built on the same
