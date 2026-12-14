@@ -37,7 +37,7 @@ start.
 
 1. **Before launch:** the core compiles one **read-only index** from the profile: every path the game can see and the
    file that wins it (decided by mod priority), plus every folder's merged listing, sorted as NTFS sorts, with 8.3
-   short names resolved. Saved, and reused until the mods change; then only the changed mods are redone.
+   short names resolved. Compiled again at every launch (see milestone 1: a saved one saves nothing).
 2. **Launch:** Stroma starts the game paused, injects its hook DLL, maps the index into it, and resumes it. Steam can
    launch through Stroma with its launch options (`"...\Stroma.exe" --launch %command%`); games that restart
    themselves through Steam get the `SteamAppId` environment variable, never a file in the game folder.
@@ -256,8 +256,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 1. The index compiler in the core, with tests (pure logic, no game). **Done 2026-12-14** (`src-tauri/vfs/`, crate
    `stroma-vfs`): mods as layers (a folder and the game folder it goes to, `bin64` for Crimson Desert's ASIs); only
    what mods provide and the folders they add to are in it (the rest falls through to the real folder); names
-   compared and sorted as NTFS does (one-unit upcase, so `ß` stays); a stored form the DLL searches in place. Still
-   open here: saving and reusing it until the mods change (and redoing only changed mods). File /
+   compared and sorted as NTFS does (one-unit upcase, so `ß` stays); a stored form the DLL searches in place. **Not
+   saved for reuse (measured 2026-12-15):** knowing whether the mods changed takes the same walk as compiling, and
+   a real Crimson Desert mod set (3,431 files in 1,121 folders) walks in 1.8 s cold, 0.03 s warm. File /
    folder clashes are found (2026-12-14: `Index::clashes`, each side named; the launch waits until the mod list is
    fixed).
 2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
