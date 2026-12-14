@@ -202,10 +202,14 @@ fn matches(pattern: &[u16], name: &[u16]) -> bool {
     unsafe { function(&raw const pattern, &raw const name, 1, std::ptr::null()) != 0 }
 }
 
-/// `.`, `..` and the folder's merged listing, each with its real file's information.
+/// `.`, `..` and the folder's merged listing with what this session made in it, each with its real file's
+/// information.
 fn read_entries(state: &State, path: &str) -> Vec<Entry> {
     let Ok(stored) = Stored::new(&state.index) else { return Vec::new() };
-    let real_folder = |path: &str| -> Vec<u16> { stored.folder_source(path).unwrap_or_else(|| in_game(state, path)) };
+    let made = |path: &str| crate::output::find(path).and_then(|_| crate::in_output(state, path));
+    let real_folder = |path: &str| -> Vec<u16> {
+        made(path).or_else(|| stored.folder_source(path)).unwrap_or_else(|| in_game(state, path))
+    };
     let parent = if path.is_empty() {
         let game = String::from_utf16_lossy(&state.game_path);
         std::path::Path::new(&game)
@@ -220,20 +224,28 @@ fn read_entries(state: &State, path: &str) -> Vec<Entry> {
         Entry { name: vec![u16::from(b'.')], info: info(&real_folder(path), true) },
         Entry { name: vec![u16::from(b'.'); 2], info: info(&parent, true) },
     ];
-    for child in stored.list(path).unwrap_or_default() {
-        let at = name::join(path, &child.name);
-        let real = if child.dir {
+    let mut children: Vec<(String, bool)> =
+        stored.list(path).unwrap_or_default().into_iter().map(|c| (c.name, c.dir)).collect();
+    for (name, dir) in crate::output::children(path) {
+        if !children.iter().any(|(n, _)| name::compare(n, &name).is_eq()) {
+            children.push((name, dir));
+        }
+    }
+    children.sort_by(|a, b| name::compare(&a.0, &b.0));
+    for (child, dir) in children {
+        let at = name::join(path, &child);
+        let real = if dir {
             real_folder(&at)
         } else {
-            stored.file(&at).map_or_else(|| in_game(state, &at), |hit| hit.source)
+            made(&at).or_else(|| stored.file(&at).map(|hit| hit.source)).unwrap_or_else(|| in_game(state, &at))
         };
-        entries.push(Entry { name: child.name.encode_utf16().collect(), info: info(&real, child.dir) });
+        entries.push(Entry { name: child.encode_utf16().collect(), info: info(&real, dir) });
     }
     entries
 }
 
 /// `path` (in the game's folder) as a real path.
-fn in_game(state: &State, path: &str) -> Vec<u16> {
+pub(crate) fn in_game(state: &State, path: &str) -> Vec<u16> {
     let mut real = state.game_path.clone();
     if !path.is_empty() {
         real.push(u16::from(b'\\'));
@@ -244,15 +256,25 @@ fn in_game(state: &State, path: &str) -> Vec<u16> {
 
 /// The real file's information (a plain folder or file when it can't be read).
 fn info(real: &[u16], dir: bool) -> NetworkOpenInfo {
-    let fallback = NetworkOpenInfo {
+    real_info(real).unwrap_or(NetworkOpenInfo {
         attributes: if dir { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL },
         ..NetworkOpenInfo::default()
-    };
-    let Some(&original) = crate::NT_QUERY_FULL_ATTRIBUTES_FILE.get() else { return fallback };
+    })
+}
+
+impl NetworkOpenInfo {
+    pub(crate) fn is_dir(&self) -> bool {
+        self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0
+    }
+}
+
+/// The real file's information, read past the hooks; None when it isn't there.
+pub(crate) fn real_info(real: &[u16]) -> Option<NetworkOpenInfo> {
+    let &original = crate::NT_QUERY_FULL_ATTRIBUTES_FILE.get()?;
     // SAFETY: the trampoline to ntdll's NtQueryFullAttributesFile, set before any hook ran.
     let original: crate::NtQueryAttributes = unsafe { std::mem::transmute(original) };
     let mut units: Vec<u16> = NT_PREFIX.iter().copied().chain(real.iter().copied()).collect();
-    let Ok(length) = u16::try_from(units.len() * 2) else { return fallback };
+    let length = u16::try_from(units.len() * 2).ok()?;
     let mut name = UnicodeString { length, maximum_length: length, buffer: units.as_mut_ptr() };
     let attributes = ObjectAttributes {
         length: u32::try_from(std::mem::size_of::<ObjectAttributes>()).unwrap_or(0),
@@ -265,11 +287,7 @@ fn info(real: &[u16], dir: bool) -> NetworkOpenInfo {
     let mut info = NetworkOpenInfo::default();
     // SAFETY: the attributes, name and info are locals that outlive the call.
     let status = unsafe { original(&raw const attributes, (&raw mut info).cast()) };
-    if status.is_ok() {
-        info
-    } else {
-        fallback
-    }
+    status.is_ok().then_some(info)
 }
 
 /// Where an information class puts its fields (byte offsets; None: the class hasn't the field).

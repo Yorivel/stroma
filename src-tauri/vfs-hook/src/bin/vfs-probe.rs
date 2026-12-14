@@ -5,16 +5,18 @@
 //! `CreateFileW` + `ReadFile`, with Rust's `std::fs` (also `CreateFileW` underneath, other flags), its attributes asked
 //! with `GetFileAttributesW` and its size with `GetFileAttributesExW`. A path with a wildcard is listed instead
 //! (milestone 3): with `FindFirstFileW` (`find`: each entry `name/` or `name:size`, `|` between) and, when it ends in
-//! `\*`, with `std::fs::read_dir` on its folder (`readdir`: names only).
+//! `\*`, with `std::fs::read_dir` on its folder (`readdir`: names only). `write:<path>` writes `written!` to the path
+//! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole) and `mkdir:<path>` makes a folder (milestone 5), each `ok` or
+//! `failed`; paths are taken in order.
 
 use std::path::Path;
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FindClose, FindFirstFileW, FindNextFileW, GetFileAttributesExW, GetFileAttributesW,
-    GetFileExInfoStandard, ReadFile, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
-    INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, WIN32_FILE_ATTRIBUTE_DATA, WIN32_FIND_DATAW,
+    GetFileExInfoStandard, ReadFile, WriteFile, CREATE_ALWAYS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+    FILE_SHARE_READ, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, WIN32_FILE_ATTRIBUTE_DATA, WIN32_FIND_DATAW,
 };
 
 use std::fmt::Write as _;
@@ -24,6 +26,15 @@ fn main() {
     let [out, folder, paths @ ..] = args.as_slice() else { return };
     let mut lines = String::new();
     for path in paths {
+        if let Some((way, target)) = path.split_once(':') {
+            let full = Path::new(folder).join(target);
+            let done = match way {
+                "write" => write(&full),
+                _ => std::fs::create_dir(&full),
+            };
+            let _ = writeln!(lines, "{way}\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" });
+            continue;
+        }
         let full = Path::new(folder).join(path);
         let wide: Vec<u16> = full.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
         if path.contains(['*', '?']) {
@@ -83,6 +94,28 @@ fn find(wide: &[u16]) -> String {
         }
         let _ = FindClose(search);
         entries.join("|")
+    }
+}
+
+/// Writes `written!` to `path` as a game replacing a file does: `CreateFileW` with `CREATE_ALWAYS`, then `WriteFile`.
+/// (Rust's `std::fs::write` opens an existing file and truncates it instead: a write to the file that exists.)
+fn write(path: &Path) -> std::io::Result<()> {
+    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    // SAFETY: `wide` is NUL-terminated; the handle is closed after use.
+    unsafe {
+        let file = CreateFileW(
+            PCWSTR(wide.as_ptr()),
+            GENERIC_WRITE.0,
+            FILE_SHARE_READ,
+            None,
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )?;
+        let mut written = 0u32;
+        let done = WriteFile(file, Some(b"written!"), Some(&raw mut written), None);
+        let _ = CloseHandle(file);
+        done.map_err(Into::into)
     }
 }
 

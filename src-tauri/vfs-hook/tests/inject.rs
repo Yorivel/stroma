@@ -33,8 +33,8 @@ fn dll_dir() -> PathBuf {
         .expect("cargo names StromaVFS.dll")
 }
 
-/// The probe's lines for `paths`, by (way, path): started through the VFS with `index` (its access log beside it,
-/// `Access.log`), or plainly.
+/// The probe's lines for `paths`, by (way, path): started through the VFS with `index` (its access log and
+/// `Game Output` beside it), or plainly.
 fn probe(game: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, String), String> {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
     let out = tempfile::NamedTempFile::new().expect("(a temp file)");
@@ -42,8 +42,9 @@ fn probe(game: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, 
     args.extend(paths.iter().map(OsStr::new));
     match index {
         Some(index) => {
-            let (dll_dir, log) = (dll_dir(), index.with_file_name("Access.log"));
-            let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log };
+            let (dll_dir, log, output) =
+                (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
+            let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output };
             let child = stroma_vfs::launch::launch(&exe, &args, game, &vfs).expect("(it starts)");
             assert_eq!(child.wait().expect("(it ends)"), 0);
         }
@@ -122,4 +123,55 @@ fn a_program_started_through_the_vfs_lists_the_merged_folders() {
     assert_eq!(seen[&("readdir".into(), "Extra".into())], "deep.txt");
     assert_eq!(seen[&("std".into(), "extra\\deep.txt".into())], "deep");
     assert!(!game.join("Extra").exists(), "nothing was written into the game's folder");
+}
+
+#[test]
+fn what_a_program_makes_goes_to_game_output() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\replaced.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = [
+        "write:data\\vanilla.txt",
+        "write:data\\replaced.txt",
+        "write:data\\created.txt",
+        "mkdir:Made",
+        "write:Made\\inside.txt",
+        "write:nowhere\\x.txt",
+        "data\\vanilla.txt",
+        "data\\replaced.txt",
+        "data\\created.txt",
+        "made\\inside.txt",
+        "data\\*",
+        "Made\\*",
+        "*",
+    ];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    for path in ["data\\vanilla.txt", "data\\replaced.txt", "data\\created.txt", "Made\\inside.txt"] {
+        assert_eq!(seen[&("write".into(), path.into())], "ok", "{path}");
+    }
+    assert_eq!(seen[&("mkdir".into(), "Made".into())], "ok");
+    assert_eq!(seen[&("write".into(), "nowhere\\x.txt".into())], "failed", "(no such folder, as without the VFS)");
+    for path in ["data\\vanilla.txt", "data\\replaced.txt", "data\\created.txt", "made\\inside.txt"] {
+        assert_eq!(seen[&("std".into(), path.into())], "written!", "{path}");
+    }
+    let find = |path: &str| seen[&("find".into(), path.into())].clone();
+    assert_eq!(find("data\\*"), "./|../|created.txt:8|replaced.txt:8|vanilla.txt:8");
+    assert_eq!(find("Made\\*"), "./|../|inside.txt:8");
+    assert_eq!(find("*"), "./|../|data/|Made/");
+
+    let read = |path: &Path| std::fs::read_to_string(path).expect("(it is there)");
+    assert_eq!(read(&game.join("data\\vanilla.txt")), "vanilla", "the game's file is untouched");
+    assert_eq!(read(&root.join("Mod\\data\\replaced.txt")), "from the mod", "the mod's file is untouched");
+    assert!(!game.join("data\\created.txt").exists() && !game.join("Made").exists() && !game.join("nowhere").exists());
+    let output = root.join("Game Output");
+    for path in ["data\\vanilla.txt", "data\\replaced.txt", "data\\created.txt", "Made\\inside.txt"] {
+        assert_eq!(read(&output.join(path)), "written!", "{path}");
+    }
 }

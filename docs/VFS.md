@@ -281,7 +281,12 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    `STROMA_VFS_LOG` the first time each mod's file is opened, written to disk at once so a crash keeps it; the app
    reads it back for the review (to come with milestone 5's review). Opens of the game's own files aren't logged
    (the review asks which mods were used, not what the game read).
-5. Copy-on-write, the deleted list, and the per-session review.
+5. Copy-on-write, the deleted list, and the per-session review. **First part done 2026-12-14** (`vfs-hook`'s
+   `output.rs`): what the game makes goes to `Game Output\` (`STROMA_VFS_OUTPUT`): a new file or folder, and a file
+   replaced whole (`CREATE_ALWAYS`, `TRUNCATE_EXISTING`, supersede: its content is thrown away, so nothing is copied).
+   What this session made comes before the index in every lookup and is merged into listings; a create in a folder
+   that doesn't exist still fails as it would. Still open: writing a file that exists (opened, not replaced: Rust's
+   `File::create` and `OPEN_ALWAYS` + truncate) copied on the first real write, deletes and renames, the review.
 6. Child processes.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.

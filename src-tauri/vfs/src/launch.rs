@@ -7,7 +7,7 @@
 //! game's `PATH`, so a user folder with any letters in it works (import names are ANSI).
 //!
 //! The DLL reads where its index is, which folder is the game's and where to write its access log from the
-//! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`]). 64-bit games only.
+//! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`], [`OUTPUT_VAR`]). 64-bit games only.
 #![allow(unsafe_code)] // (Win32 process and memory calls; each block says why it is sound)
 
 use std::ffi::{c_void, OsStr, OsString};
@@ -37,8 +37,10 @@ pub const INDEX_VAR: &str = "STROMA_VFS_INDEX";
 pub const GAME_VAR: &str = "STROMA_VFS_GAME";
 /// The environment variable with the access log's path ([`crate::access`]).
 pub const LOG_VAR: &str = "STROMA_VFS_LOG";
+/// The environment variable with `Game Output\`'s path: where what the game makes goes.
+pub const OUTPUT_VAR: &str = "STROMA_VFS_OUTPUT";
 
-/// What the DLL is told: where it is, the stored index, the game's folder and the access log.
+/// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
 pub struct Vfs<'a> {
     /// The folder `StromaVFS.dll` is in.
@@ -49,6 +51,8 @@ pub struct Vfs<'a> {
     pub game: &'a Path,
     /// The access log (appended to; made when missing).
     pub log: &'a Path,
+    /// `Game Output\`: what the game makes goes there.
+    pub output: &'a Path,
 }
 
 /// A process started with the DLL.
@@ -141,7 +145,7 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vfs: &Vfs) -> io::Result<
 
 /// The child's environment: ours, with the DLL's folder first in `PATH` and the DLL's variables.
 fn environment(vfs: &Vfs) -> Vec<u16> {
-    let ours = [INDEX_VAR, GAME_VAR, LOG_VAR];
+    let ours = [INDEX_VAR, GAME_VAR, LOG_VAR, OUTPUT_VAR];
     let mut vars: Vec<(OsString, OsString)> =
         std::env::vars_os().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
     let mut path = vfs.dll_dir.as_os_str().to_owned();
@@ -153,7 +157,7 @@ fn environment(vfs: &Vfs) -> Vec<u16> {
         }
         None => vars.push(("PATH".into(), path)),
     }
-    for (var, value) in ours.into_iter().zip([vfs.index, vfs.game, vfs.log]) {
+    for (var, value) in ours.into_iter().zip([vfs.index, vfs.game, vfs.log, vfs.output]) {
         vars.push((var.into(), value.as_os_str().to_owned()));
     }
     let mut block = Vec::new();

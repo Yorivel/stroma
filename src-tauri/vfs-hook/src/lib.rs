@@ -8,21 +8,23 @@
 //! opened at the mod's file instead (a folder only mods have, at the first mod's folder); everything else goes through
 //! untouched. Folders a mod adds to are listed from the index (milestone 3, [`listing`]): `NtQueryDirectoryFile(Ex)`,
 //! with `NtClose` to forget their handles. The first open of each mod's file is written to the access log
-//! (`STROMA_VFS_LOG`, milestone 4, `stroma_vfs::access`). Without the variables (a program started some other way) the
-//! DLL does nothing.
+//! (`STROMA_VFS_LOG`, milestone 4, `stroma_vfs::access`). What the game makes goes to `Game Output\`
+//! (`STROMA_VFS_OUTPUT`, milestone 5's first part, [`output`]). Without the variables (a program started some other
+//! way) the DLL does nothing.
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, copy-on-write (5), child processes
-//! (6).
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, writes to existing files, deletes and
+//! renames (5), child processes (6).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
 mod listing;
+mod output;
 
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::io::Write as _;
 use std::sync::{Mutex, OnceLock};
 
-use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR};
+use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use stroma_vfs::stored::Stored;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, NTSTATUS};
@@ -37,6 +39,8 @@ pub(crate) struct State {
     game_path: Vec<u16>,
     /// The access log, when one could be opened.
     log: Option<Mutex<Log>>,
+    /// `Game Output\`, as spelt, without a trailing backslash (None: the game's writes aren't redirected).
+    output: Option<Vec<u16>>,
 }
 
 /// The access log and the paths (keys) already in it.
@@ -82,8 +86,16 @@ fn start() {
     let log = std::env::var_os(LOG_VAR)
         .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
         .map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
-    let state =
-        State { index: bytes, game: stroma_vfs::name::key(game), game_path: game.encode_utf16().collect(), log };
+    let output = std::env::var_os(OUTPUT_VAR)
+        .map(|o| o.to_string_lossy().trim_end_matches('\\').encode_utf16().collect::<Vec<u16>>())
+        .filter(|o| !o.is_empty());
+    let state = State {
+        index: bytes,
+        game: stroma_vfs::name::key(game),
+        game_path: game.encode_utf16().collect(),
+        log,
+        output,
+    };
     if STATE.set(state).is_err() {
         return;
     }
@@ -176,14 +188,47 @@ unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Opt
     Some(inside.trim_end_matches('\\').to_owned())
 }
 
-/// The mod's file (or folder only mods have) to open instead of `inside` (a path in the game's folder), as attributes
-/// like the caller's.
+/// What to open instead of `inside` (a path in the game's folder), as attributes like the caller's: what this session
+/// made in `Game Output\`, else the mod's file (or folder only mods have).
 fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
+    if output::find(inside).is_some() {
+        return redirected(attributes, in_output(state, inside)?, None);
+    }
     let stored = Stored::new(&state.index).ok()?;
     let (source, layer) = match stored.file(inside) {
         Some(hit) => (hit.source, Some(hit.layer)),
         None => (stored.folder_source(inside)?, None),
     };
+    redirected(attributes, source, layer)
+}
+
+/// `path` (in the game's folder) in `Game Output\`, when the game's writes go there.
+fn in_output(state: &State, path: &str) -> Option<Vec<u16>> {
+    let mut real = state.output.clone()?;
+    if !path.is_empty() {
+        real.push(u16::from(b'\\'));
+        real.extend(path.encode_utf16());
+    }
+    Some(real)
+}
+
+/// Whether `path` (in the game's folder) is there as the game sees it: Some(whether a folder), None when it isn't.
+fn exists(state: &State, path: &str) -> Option<bool> {
+    if let Some(made) = output::find(path) {
+        return Some(made.dir);
+    }
+    let stored = Stored::new(&state.index).ok()?;
+    if stored.file(path).is_some() {
+        return Some(false);
+    }
+    if stored.list(path).is_some() {
+        return Some(true);
+    }
+    listing::real_info(&listing::in_game(state, path)).map(|info| info.is_dir())
+}
+
+/// Attributes like the caller's, naming the real path `source` (and the layer it came from, when a mod's file).
+fn redirected(attributes: &ObjectAttributes, source: Vec<u16>, layer: Option<u32>) -> Option<Box<Redirected>> {
     let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(source).collect();
     let length = u16::try_from(buffer.len() * 2).ok()?;
     let mut redirected = Box::new(Redirected {
@@ -285,7 +330,9 @@ unsafe fn opened(status: NTSTATUS, inside: Option<String>, redirected: Option<&R
     }
     if let Some(layer) = redirected.and_then(|r| r.layer) {
         state.log(layer, &inside);
-    } else if Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some()) {
+    } else if Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some())
+        || !output::children(&inside).is_empty()
+    {
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
     }
 }
@@ -306,7 +353,16 @@ unsafe extern "system" fn nt_create_file(
 ) -> NTSTATUS {
     // SAFETY (every hook): the trampoline was set before the hook was enabled, with this function's signature; the
     // arguments are the caller's, passed on as they came (the attributes perhaps replaced by an equal-shaped copy).
-    let (inside, redirected) = unsafe { resolve(attributes) };
+    let (inside, mut redirected) = unsafe { resolve(attributes) };
+    let mut disposition = disposition;
+    let made = match (STATE.get(), inside.as_deref(), unsafe { attributes.as_ref() }) {
+        (Some(state), Some(path), Some(caller)) => make(state, path, caller, disposition),
+        _ => None,
+    };
+    let making = made.is_some();
+    if let Some((into, attributes)) = made {
+        (disposition, redirected) = (into, Some(attributes));
+    }
     let attributes = chosen(redirected.as_deref(), attributes);
     let result = unsafe {
         original::<NtCreateFile>(&NT_CREATE_FILE)(
@@ -323,8 +379,31 @@ unsafe extern "system" fn nt_create_file(
             ea_length,
         )
     };
+    if making && result.is_ok() {
+        if let Some(path) = &inside {
+            output::add(path, options & FILE_DIRECTORY_FILE != 0);
+        }
+    }
     unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
+}
+
+/// `NtCreateFile`'s option for a folder.
+const FILE_DIRECTORY_FILE: u32 = 1;
+
+/// When an open with `disposition` makes `path` (new, or a file replaced whole: [`output::plan`]): the disposition and
+/// attributes to make it in `Game Output\` with, its folder made there first. None: the usual lookup.
+fn make(state: &State, path: &str, caller: &ObjectAttributes, disposition: u32) -> Option<(u32, Box<Redirected>)> {
+    if path.is_empty() || state.output.is_none() {
+        return None;
+    }
+    let output::Plan::Make(into) = output::plan(disposition, exists(state, path)) else { return None };
+    let parent = stroma_vfs::name::split(path).0;
+    if exists(state, parent) != Some(true) {
+        return None; // (the real call fails as it would: no such folder)
+    }
+    std::fs::create_dir_all(String::from_utf16_lossy(&in_output(state, parent)?)).ok()?;
+    Some((into, redirected(caller, in_output(state, path)?, None)?))
 }
 
 unsafe extern "system" fn nt_open_file(
