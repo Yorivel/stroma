@@ -187,6 +187,8 @@ pub struct Game {
     pub build_id: Option<String>,
     /// Whether Stroma has a definition for it.
     pub supported: bool,
+    /// Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it).
+    pub nexus_domain: Option<&'static str>,
 }
 
 /// An installed game that could be added, for the "Add a Game" list.
@@ -305,6 +307,7 @@ impl ManagedGame {
             install: this_pc.locate(&self.id.to_string(), app),
             build_id: app.and_then(|a| a.build_id.clone()),
             supported: plugin_for(self.file.app_id).is_some(),
+            nexus_domain: self.nexus_domain(),
         }
     }
 

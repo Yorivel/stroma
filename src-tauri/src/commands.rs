@@ -43,6 +43,8 @@ pub struct AppState {
     steam: Mutex<Option<Arc<[SteamApp]>>>,
     /// The games this Stroma has changed or shown this run, by id: their locks, held until it quits (games/lock.rs).
     locks: Mutex<HashMap<String, crate::games::lock::GameLock>>,
+    /// "Mod Manager Download" links Stroma was started with, until the interface takes them (`take_nxm_links`).
+    nxm_links: Mutex<Vec<String>>,
 }
 
 impl AppState {
@@ -84,6 +86,7 @@ impl AppState {
             reload_problems: Mutex::default(),
             steam: Mutex::default(),
             locks: Mutex::default(),
+            nxm_links: Mutex::default(),
         }
     }
 
@@ -137,10 +140,17 @@ fn answer<T>(result: Result<T>) -> Answer<T> {
 // --- User data and libraries
 
 /// Opens what Stroma was started with (Explorer's double-click, or a second start handing over its arguments): a
-/// library's marker (`Library.stromalibrary`) adds that library. Tells the interface (`library-added` with the
-/// folder, `open-failed` with why not); other arguments (`--handoff`) are left alone.
+/// library's marker (`Library.stromalibrary`) adds that library; a "Mod Manager Download" link (`nxm://`, #10) waits
+/// for the interface to download it. Tells the interface (`library-added` with the folder, `open-failed` with why
+/// not, `nxm-links`); other arguments (`--handoff`) are left alone.
 pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     use tauri::{Emitter, Manager};
+    let links: Vec<String> =
+        args.iter().filter(|a| a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("nxm://"))).cloned().collect();
+    if !links.is_empty() {
+        lock(&app.state::<AppState>().nxm_links).extend(links);
+        let _ = app.emit("nxm-links", ());
+    }
     let markers = args.iter().map(std::path::Path::new).filter(|p| {
         p.file_name().is_some_and(|n| crate::files::same_name(&n.to_string_lossy(), crate::libraries::MARKER))
     });
@@ -650,6 +660,44 @@ pub async fn check_game_files(
     .map_err(|e| e.to_string());
     crate::progress::done(&app, VANILLA_TASK);
     answer(checked?)
+}
+
+/// The "Mod Manager Download" links Stroma was given and the interface hasn't taken yet (they are its to download).
+#[tauri::command]
+pub fn take_nxm_links(state: State) -> Vec<String> {
+    std::mem::take(&mut *lock(&state.nxm_links))
+}
+
+/// Downloads the file a "Mod Manager Download" link names (#10, `nexus/download.rs`) into game `game`'s downloads
+/// folder (task id `download:<game>`, its progress on `progress`). The file's path; None when cancelled.
+#[tauri::command]
+pub async fn download_nxm(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    link: String,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<Option<String>> {
+    use crate::nexus::{download, nxm};
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let nxm::Link::File(file) = answer(nxm::parse(&link))? else {
+        return Err("Collections can't be downloaded yet.".into());
+    };
+    if managed.nexus_domain() != Some(file.game.as_str()) {
+        return Err(format!("The link is for another game on Nexus Mods ({}), not {}.", file.game, managed.name));
+    }
+    let (dir, _) = managed.downloads_dir(&data);
+    let credential = answer(nexus.credential().await)?;
+    let task = Cancellable::start(format!("download:{game}"));
+    log::info!("downloading file {} of mod {} for {}", file.file_id, file.mod_id, managed.name);
+    match answer(download::file(nexus.client(), &credential, &file, &dir, &task.1, progress_to(progress)).await)? {
+        download::Done::Saved(path) => {
+            log::info!("downloaded {}", path.display());
+            Ok(Some(path.display().to_string()))
+        }
+        download::Done::Cancelled => Ok(None),
+    }
 }
 
 /// Whether Steam updated a game since Stroma last saw it (M6, #11; `games/update.rs`): the mods that replace files the

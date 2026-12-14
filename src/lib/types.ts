@@ -22,6 +22,8 @@ export interface Game {
   buildId: string | null;
   /** Stroma has a definition for it. */
   supported: boolean;
+  /** Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it). */
+  nexusDomain: string | null;
 }
 
 /** Where a game's mods go unless the user picks a folder of their own (core: commands::GamePlace). */

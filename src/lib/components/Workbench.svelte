@@ -635,6 +635,50 @@
     await call('delete_download', { game: current?.game.id, files: d.archives.map((a) => a.file) });
     await loadDownloads();
   }
+  // --- "Mod Manager Download" links (#10, core: nexus/download.rs)
+  /** Downloads each link Stroma was given (the core keeps them until taken: one given at start waits for the window). */
+  async function takeLinks() {
+    for (const link of await invoke<string[]>('take_nxm_links')) await downloadLink(link);
+  }
+
+  /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
+   *  the progress in a notification, then offers to install it. */
+  async function downloadLink(link: string) {
+    const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
+    const found = games.filter((g) => g.nexusDomain === domain);
+    if (!found.length)
+      return notify(
+        'error',
+        `No game here takes Nexus Mods' "${domain}" downloads.`,
+        'Add the game first, then download again.',
+      );
+    const game =
+      found.length === 1
+        ? found[0]
+        : await new Promise<Game | undefined>((done) => {
+            quick = {
+              placeholder: 'Which game should the download go to?',
+              items: found.map((g) => ({ id: g.id, label: g.name, icon: 'layers', description: g.library })),
+              onpick: (item) => done(found.find((g) => g.id === item.id)),
+              oncancel: () => done(undefined),
+            };
+          });
+    if (!game) return;
+    const path = await withProgress(`download:${game.id}`, 'Downloading', (progress) =>
+      call<string | null>('download_nxm', { game: game.id, link, progress }),
+    );
+    if (!path) return;
+    if (downloadsGame === game.id) void loadDownloads();
+    const name = path.split('\\').pop() ?? path;
+    const here = current?.game.id === game.id;
+    notify(
+      'info',
+      `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`,
+      '',
+      here ? { label: 'Install', run: () => void installMods([path]) } : undefined,
+    );
+  }
+
   async function chooseDownloadsFolder() {
     const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.id });
     if (view) {
@@ -829,6 +873,12 @@
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
   // A library's marker opened from Explorer while Stroma runs (core: commands::open_paths): its games show.
   $effect(() => unlisten(listen<string>('library-added', (e) => libraryAdded(e.payload))));
+  // "Mod Manager Download" links Stroma was started with, or handed by a second start (#10): taken once the games are
+  // read (the core keeps them until then).
+  $effect(() => unlisten(listen('nxm-links', () => !loading && void takeLinks())));
+  $effect(() => {
+    if (!loading) untrack(() => void takeLinks());
+  });
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
 
   // At start: where Stroma.exe was put (notices, once until dismissed), and the games.

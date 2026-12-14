@@ -76,6 +76,10 @@ All notable changes to Stroma are recorded here. The format follows
   Recent lists the profiles you opened last, of every game, with an x to remove one and More... for the rest.
   In the side bar the profile shown says "Active", and the number after each profile explains itself on hover
   ("2 of 4 mods on").
+- Nexus Mods' "Mod Manager Download" links download into Stroma (#10): started with an `nxm://` link (or handed one
+  while it runs), Stroma downloads the file into the game's downloads with its progress in a notification (Cancel
+  stops it, nothing half is kept), named as Nexus names it, then offers to install it. Stroma doesn't make itself
+  the handler of these links yet.
 - After Steam updates a game, Stroma says which mods replace files the update changed or removed (#11), once per
   update, with the files in Output: those mods may undo the update's changes or no longer fit. It compares Steam's
   own record of the two builds, so nothing is read from the game but that record.

@@ -23,6 +23,7 @@
 pub mod account;
 pub mod client;
 pub mod config;
+pub mod download;
 pub mod files;
 pub mod lookup;
 pub mod loopback;
