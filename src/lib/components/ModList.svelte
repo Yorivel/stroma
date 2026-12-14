@@ -73,6 +73,8 @@
     onrename,
     ondelete,
     onreveal,
+    conflicts = {},
+    onconflicts,
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
@@ -90,6 +92,10 @@
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
     onreveal: (entry: Entry) => void;
+    /** Each enabled mod's shared files (the Conflicts view's counts), by name: the note at its row's end. */
+    conflicts?: Record<string, { wins: number; loses: number }>;
+    /** A click on that note: the mod in the Conflicts view. */
+    onconflicts?: (entry: Entry) => void;
   } = $props();
 
   /** How far the pointer moves before a press becomes a drag (listView.ts). */
@@ -362,6 +368,16 @@
       // "singleClick")
       if (foldable(row)) fold(row.entry);
     }
+  }
+
+  /** The conflicts note's hover. */
+  function conflictTip(shared: { wins: number; loses: number }): string {
+    const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    const parts = [
+      shared.wins && `the game gets ${files(shared.wins)} from it that other mods have too`,
+      shared.loses && `${files(shared.loses)} of it come from later mods`,
+    ].filter(Boolean);
+    return `${parts.join('; ')}. Click to see them in Conflicts.`.replace(/^./, (c) => c.toUpperCase());
   }
 
   // Type to jump (tree.ts TypeAhead).
@@ -706,6 +722,23 @@
               {#if entry.missing}
                 <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
               {/if}
+              {@const shared = part ? undefined : conflicts[entry.name]}
+              {#if shared && !entry.isSeparator}
+                <!-- (yellow, as conflicts are throughout; a click shows them in the Conflicts view) -->
+                <button
+                  class="note conflict"
+                  tabindex="-1"
+                  use:hover={{ text: conflictTip(shared) }}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    onconflicts?.(entry);
+                  }}
+                >
+                  {[shared.wins && `overwrites ${shared.wins}`, shared.loses && `overwritten ${shared.loses}`]
+                    .filter(Boolean)
+                    .join(', ')}
+                </button>
+              {/if}
               {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
             {/if}
           </div>
@@ -866,8 +899,19 @@
   .note .codicon {
     font-size: 14px;
   }
-  .note.warn {
+  .note.warn,
+  .note.conflict {
     color: var(--warning);
+  }
+  .note.conflict {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+  .monaco-list:focus .monaco-list-row.selected .note.conflict {
+    color: inherit;
   }
   /* A mod with parts: its ⚙ shows on hover, or while the row is selected or focused (VS Code's tree item actions). */
   .actions {

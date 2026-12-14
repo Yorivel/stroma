@@ -67,7 +67,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The Conflicts view (#9): every enabled mod that shares files with another, the files it wins and loses and against
   which mods, laid out as VS Code's Search results. Show in Mod List and Copy Path from a row; the status bar counts
-  the mods that overwrite others' files and opens the view.
+  the mods that overwrite others' files and opens the view, and each mod in the mod list notes how many files it
+  overwrites or loses (a click shows them).
 - The mod list stays fast however long it gets (#31): as VS Code's lists, it keeps only the rows in view in the page.
 
 ### Changed

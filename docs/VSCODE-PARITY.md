@@ -380,6 +380,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Show in Mod List select the mod in the mod list; Copy Path on a file. Collapse All in the title, as Search's.
 - The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
   problems item opens Problems).
+- The mod list: a yellow note at a mod's row end ("overwrites 2, overwritten 1"; white in a focused selection), its
+  hover saying what it means; a click on it, or the row's Show Conflicts, opens the view at the mod. In a narrow side
+  bar a file's name gives way last.
 
 ## Find widget
 

@@ -70,6 +70,14 @@
     folded = { ...folded, [row.key]: open === undefined ? !folded[row.key] : !open };
   }
 
+  /** Focuses mod `name`'s row, unfolded (the mod list's Show Conflicts). */
+  export function reveal(name: string) {
+    const key = `m:${name}`;
+    if (folded[key]) folded = { ...folded, [key]: false };
+    tree?.focus({ preventScroll: true });
+    setFocus(key);
+  }
+
   /** Folds every mod (the view's Collapse All, as the Search view's). */
   export function collapseAll() {
     folded = Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true]));
@@ -209,17 +217,30 @@
     padding: 5px 9px 5px 20px;
     overflow-wrap: anywhere;
   }
-  .name {
+  /* In a narrow side bar the name gives way last: the folder and the other mods shorten first. */
+  .name,
+  .aside {
     overflow: hidden;
     text-overflow: ellipsis;
-    flex-shrink: 1;
     min-width: 0;
+  }
+  .name {
+    flex-shrink: 0;
+    max-width: 70%;
+  }
+  .name.label-description {
+    flex-shrink: 1;
   }
   /* (the badge and the other mods at the row's end: 12 px in from it, as Search's file count) */
   .count-badge,
   .aside {
     margin-left: auto;
     margin-right: 2px;
+  }
+  .count-badge {
     flex-shrink: 0;
+  }
+  .aside {
+    padding-left: 8px;
   }
 </style>

@@ -338,6 +338,18 @@
   /** How many mods win files of others: the status bar's count. */
   const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
   let conflictsTree = $state<ConflictsTree>();
+  /** Each mod's counts, for the mod list's notes. */
+  const conflictCounts = $derived(
+    Object.fromEntries(conflicts.map((m) => [m.name, { wins: m.wins.length, loses: m.loses.length }])),
+  );
+
+  /** The mod list's "Show Conflicts" (its note, its menu): the Conflicts view, at the mod. */
+  async function showConflicts(name: string) {
+    sideView = 'conflicts';
+    sidebarVisible = true;
+    await tick();
+    conflictsTree?.reveal(name);
+  }
 
   /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
   async function showInModList(name: string) {
@@ -597,6 +609,7 @@
         : [
             { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
             'separator' as const,
+            ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
             { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealMod(at) },
           ]),
       'separator',
@@ -2654,6 +2667,8 @@
           onrename={renameEntry}
           ondelete={deleteEntries}
           onreveal={revealMod}
+          conflicts={conflictCounts}
+          onconflicts={(e) => void showConflicts(e.name)}
         />
       {:else if !loading && activeTab === WELCOME.id}
         <Welcome
