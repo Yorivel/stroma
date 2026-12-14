@@ -7,7 +7,8 @@ never written"). Decisions here are never final: review them before each step.
 **Name (user, 2026-12-14): Stroma VFS.** The hook DLL is `StromaVFS.dll` (with MinHook compiled in, no separate file),
 loaded from Stroma's own folder, never copied beside the game; a standalone launcher, if one is made, `StromaVFS.exe`;
 the crate stays `stroma-vfs`. Being loaded first, it can load ASI mods itself, so no `dinput8.dll`-style ASI loader is
-needed under it.
+needed under it. Written in Rust (user, 2026-12-14), reading the index through `stroma-vfs` itself; the hooks
+never let a panic cross into the game, and guard against re-entering themselves.
 
 Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
 `57f1ea5`, plus its issue tracker). USVFS was read for what it handles and how it is arranged; **no code was copied**,
