@@ -367,10 +367,11 @@
     }
   }
 
-  /** Opens a game's profile in its tab (switching to it when it is open, as VS Code does with a file). */
-  function openProfile(game: string, profile: string) {
+  /** Opens a game's profile in its tab (switching to it when it is open, as VS Code does with a file); a `preview`
+   *  takes the preview tab's place. */
+  function openProfile(game: string, profile: string, preview = false) {
     const id = profileTabId(game, profile);
-    openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' });
+    openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' }, preview);
     if (views[id]) show(id);
     else void showView(viewOf(id), id);
   }
@@ -480,6 +481,7 @@
     if (!current) return;
     const game = current.game.id;
     const profile = current.game.profile;
+    editorTabs?.keep(profileTab);
     const done = await call<InstallReport>('install_mods', { game, profile, files });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
@@ -793,6 +795,7 @@
 
   /** A change to the open game: the core saves it and answers with the new view. */
   async function edit(command: string, args: Record<string, unknown>) {
+    editorTabs?.keep(profileTab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     if (current)
       await showView(call<GameView>(command, { game: current.game.id, profile: current.game.profile, ...args }));
   }
@@ -1532,8 +1535,8 @@
   }
 
   /** A profile picked in the side bar or on the Welcome page: its tab. */
-  function switchProfile(profile: string) {
-    if (current) openProfile(current.game.id, profile);
+  function switchProfile(profile: string, preview = false) {
+    if (current) openProfile(current.game.id, profile, preview);
   }
 
   async function about() {
@@ -2066,9 +2069,17 @@
     if (!hasGame && !loading) untrack(() => tabs.filter((t) => profileOf(t.id)).forEach((t) => closeTab(t.id)));
   });
 
-  /** Shows a tab, opening it again if it was closed. */
-  function openTab(tab: Tab) {
-    if (!tabs.some((t) => t.id === tab.id)) tabs = [...tabs, tab];
+  /** Shows a tab, opening it again if it was closed: right of the open one (VS Code's workbench.editor.openPositioning
+   *  "right"). A `preview` takes the place of the preview tab there is (closing it); opened as no preview, an open
+   *  preview is kept. */
+  function openTab(tab: Tab, preview = false) {
+    if (tabs.some((t) => t.id === tab.id)) {
+      if (!preview) editorTabs?.keep(tab.id);
+    } else {
+      const at = tabs.findIndex((t) => t.id === activeTab) + 1 || tabs.length;
+      const next = [...tabs.slice(0, at), { ...tab, preview }, ...tabs.slice(at)];
+      tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
+    }
     activeTab = tab.id;
   }
 
@@ -2364,6 +2375,13 @@
       id: 'toggle-maximized-secondary-side-bar',
       label: 'View: Toggle Maximized Secondary Side Bar', // (workbench.action.toggleMaximizedAuxiliaryBar)
       run: () => maximizeSecondary(!secondaryMaximized),
+    },
+    {
+      id: 'keep-editor',
+      label: 'View: Keep Editor', // (workbench.action.keepEditor; the tab menu's "Keep Open")
+      keys: ['Ctrl+K Enter'],
+      enabled: () => tabs.some((t) => t.id === activeTab && t.preview),
+      run: () => editorTabs?.keep(),
     },
     {
       id: 'close-all-editors',

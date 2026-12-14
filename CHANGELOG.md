@@ -70,7 +70,9 @@ All notable changes to Stroma are recorded here. The format follows
   in the side bar opens or switches to its tab; launching, installing and every edit work on the tab's profile, and
   the game's profile in use only changes when you say so. A new profile opens in its tab, a renamed one's tab follows
   it, a deleted one's closes. The Mod List tab from before opens as its profile's tab. File > New Tab... (Ctrl+N)
-  picks any game's profile to open, so another game is a pick away; typing finds games by name too.
+  picks any game's profile to open, so another game is a pick away; typing finds games by name too. As in VS Code,
+  a profile clicked in the side bar opens in a preview tab (in italics) that the next one replaces; double-click it,
+  pick Keep Open or change something in it to keep it. New tabs open next to the one you are on.
 - The Conflicts view (#9): every enabled mod that shares files with another, the files it wins and loses and against
   which mods, laid out as VS Code's Search results. Show in Mod List and Copy Path from a row; the status bar counts
   the mods that overwrite others' files and opens the view, and each mod in the mod list notes how many files it

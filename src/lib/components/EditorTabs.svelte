@@ -10,8 +10,9 @@
    * does on Enter / Space; middle-click closes; Left / Right / Home / End open the next tab and keep focus on the strip;
    * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group). A tab's context menu (right-click,
-   * Shift+F10) has VS Code's Close, Close Others, Close to the Right and Close All (editorCommands.ts; Close Saved,
-   * Keep Open, Pin, Split and the window moves have no counterpart: every tab is saved and the window is one).
+   * Shift+F10) has VS Code's Close, Close Others, Close to the Right and Close All, and Keep Open on a preview
+   * (editorCommands.ts; Close Saved, Pin, Split and the window moves have no counterpart: every tab is saved and the
+   * window is one). A preview tab's label is italic (the only mark this VS Code gives it); a double-click keeps it.
    * `pane`: a pane's view tabs (the panel's), as Modern UI's connected pane tabs draw them (connectedPaneTabs.css):
    * the same strip and cut-out, 16 px each side, inactive labels in panelTitle.inactiveForeground, no close buttons.
    */
@@ -79,6 +80,12 @@
   }
   const close = (id: string) => closeTabs([id]);
 
+  /** Keeps a preview tab open: it is no longer replaced by the next preview (workbench.action.keepEditor). */
+  export function keep(id = active) {
+    if (tabs.some((t) => t.id === id && t.preview))
+      tabs = tabs.map((t) => (t.id === id ? { ...t, preview: false } : t));
+  }
+
   /** Close Editor (Ctrl+F4) and Close All Editors (Ctrl+K Ctrl+W), the window's commands. */
   export const closeActive = () => active && close(active);
   export const closeAll = () => closeTabs(tabs.map((t) => t.id));
@@ -90,12 +97,16 @@
     if (pane || !id || at < 0) return null;
     const others = tabs.filter((t) => t.id !== id).map((t) => t.id);
     const right = tabs.slice(at + 1).map((t) => t.id);
-    return [
+    const entries: MenuEntry[] = [
       { label: 'Close', keybinding: keyOf('close-editor'), run: () => close(id) },
       { label: 'Close Others', disabled: !others.length, run: () => closeTabs(others, id) },
       { label: 'Close to the Right', disabled: !right.length, run: () => closeTabs(right, id) },
       { label: 'Close All', keybinding: keyOf('close-all-editors'), run: closeAll },
     ];
+    // (VS Code's next group: Keep Open on a preview, then Pin, which has no counterpart)
+    if (tabs[at].preview)
+      entries.push('separator', { label: 'Keep Open', keybinding: keyOf('keep-editor'), run: () => keep(id) });
+    return entries;
   }
 
   function mousedown(e: MouseEvent, id: string) {
@@ -199,6 +210,7 @@
           aria-selected={t.id === active}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
+          ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
           onkeydown={(e) => keydown(e, i)}
         >
           {#if dropEdge(t.id, i)}<span class="drop-line {dropEdge(t.id, i)}" class:first={i === 0} data-drop-line
@@ -208,7 +220,7 @@
           <span class="tab-divider"></span>
           {#if t.logo}<span class="icon logo"><Logo /></span>
           {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
-          <span class="label">{t.label}</span>
+          <span class="label" class:preview={t.preview}>{t.label}</span>
           {#if t.description}<span class="label-description">{t.description}</span>{/if}
           {#if !pane}
             <span class="tab-actions">
@@ -410,6 +422,9 @@
      live 1.150) */
   .tab.pane > .label {
     margin-top: 1px;
+  }
+  .label.preview {
+    font-style: italic;
   }
   .icon {
     font-size: 16px;

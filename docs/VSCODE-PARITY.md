@@ -312,6 +312,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   file does. New Tab... (Ctrl+N, VS Code's New Text File key; no blank tabs): a quick pick of every game's profiles,
   the game as the description (as Quick Open names a file's folder) and matched too (`matchOnDescription`), then
   Add a Game... under a line (a separator without a label).
+- Preview tabs (#29; workbench.editor.enablePreview, checked live 2026-12-15): a profile clicked in the side bar opens
+  in a preview tab, its label italic (this VS Code's only mark: `font-style: italic` on `.label-name`, no class); the
+  next one clicked takes its place. A double-click on the profile or the tab, the tab menu's Keep Open (Ctrl+K Enter,
+  View: Keep Editor) or any edit in it keeps it. Clicking an open profile only switches to it. New tabs open right of
+  the open one (openPositioning "right"), a new preview there too. New Tab... and Welcome's Recent open kept tabs.
+  Restored tabs come back kept (VS Code keeps the preview state; not worth a stored field here).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the

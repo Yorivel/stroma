@@ -311,6 +311,8 @@ export interface Tab {
   logo?: boolean;
   /** Dimmed after the label, as VS Code tells files of the same name apart (a profile tab's profile, #29). */
   description?: string;
+  /** A preview (VS Code's italic tab): the next preview opened takes its place; a double-click or an edit keeps it. */
+  preview?: boolean;
 }
 
 /** One step of the path above the editor; the last one is what the editor shows. */

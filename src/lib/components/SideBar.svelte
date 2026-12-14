@@ -77,7 +77,8 @@
     /** Its width in px (the sash beside it sets it). */
     width: number;
     /** A profile was clicked: make it active and show its mod list. */
-    onswitch: (profile: string) => void;
+    /** A profile picked: a click previews its tab, a double-click keeps it open (`preview` false). */
+    onswitch: (profile: string, preview: boolean) => void;
     onnewprofile: () => void;
     onrenameprofile: (profile: string) => void;
     /** A new profile, a copy of this one. */
@@ -382,7 +383,8 @@
           <button
             class="pick"
             tabindex={p.name === activeProfile ? 0 : -1}
-            onclick={() => onswitch(p.name)}
+            onclick={() => onswitch(p.name, true)}
+            ondblclick={() => onswitch(p.name, false)}
             onkeydown={(e) => listKeydown(e, p.name)}
           >
             <span class="name">{p.name}</span>
