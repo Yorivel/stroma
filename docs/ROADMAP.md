@@ -113,7 +113,14 @@ check they still hold with what we know now; change them here when they don't.
 - **Stroma ships no game plugin (user, 2026-12-14).** A fresh install is the core only; when Stroma finds a game, it
   fetches that game's plugin, if one exists, as VS Code offers the extension for a file type it recognises. Crimson
   Desert's plugin is published the same way. Open: where plugins are listed and hosted, how they are trusted (they
-  bring in-game code), and installing silently vs asking first.
+  bring in-game code). Installing asks (user, 2026-12-14), as VS Code's recommended-extension notification does:
+  "Install the plugin for <game>?" with Install / Not Now. Without its plugin a game's mod list can still be set up,
+  and Stroma says plainly that the game can't run properly modded until the plugin is installed.
+- **Stroma VFS is the general mechanism; plugins are mostly knowledge.** Laying mod files over a game folder is the
+  same for every game, so it is the core's. A game's plugin adds what only that game needs: which store app and exe it
+  is, where an archive's files go (the game root or `Data\`), load-order files (`plugins.txt`-style), merges, script
+  extenders or launchers, and only where the game packs its data out of reach of plain files (Crimson Desert's
+  archives) an in-game loader.
 
 ## How Stroma runs Crimson Desert
 
