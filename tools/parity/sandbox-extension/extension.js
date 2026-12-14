@@ -52,4 +52,38 @@ exports.activate = (context) => {
       }),
     ),
   );
+
+  // A multi-select quick pick, as Stroma's Back Up asks what goes in (canPickMany: checkboxes, OK, the count).
+  context.subscriptions.push(
+    vscode.commands.registerCommand('stromaParity.pickMany', () =>
+      vscode.window.showQuickPick(
+        [
+          { label: 'Profiles', description: '3 profiles', picked: true },
+          { label: 'Downloads', description: '38.9 GB' },
+        ],
+        { canPickMany: true, title: 'Back Up Crimson Desert', placeHolder: 'What goes in with its mods?' },
+      ),
+    ),
+  );
+
+  // A cancellable progress notification, as Stroma's backups show theirs.
+  context.subscriptions.push(
+    vscode.commands.registerCommand('stromaParity.progress', () =>
+      vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Backing up Crimson Desert', cancellable: true },
+        (progress, token) =>
+          new Promise((resolve) => {
+            let done = 0;
+            const tick = setInterval(() => {
+              done += 5;
+              progress.report({ increment: 5, message: `${done} of 100 GB` });
+              if (done >= 100 || token.isCancellationRequested) {
+                clearInterval(tick);
+                resolve();
+              }
+            }, 1000);
+          }),
+      ),
+    ),
+  );
 };

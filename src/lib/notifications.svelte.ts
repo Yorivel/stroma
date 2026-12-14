@@ -40,6 +40,11 @@ export class NotificationsModel {
     }
   }
 
+  /** Changes a notification in place (a task's message and progress). */
+  update(id: string, change: Partial<Notice>) {
+    this.all = this.all.map((n) => (n.id === id ? { ...n, ...change } : n));
+  }
+
   /** The toast hides; the notification stays in the centre. */
   hideToast(id: string) {
     this.toasts = this.toasts.filter((t) => t !== id);

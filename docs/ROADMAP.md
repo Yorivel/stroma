@@ -51,8 +51,8 @@ check they still hold with what we know now; change them here when they don't.
     or drive" walkthrough on the Welcome page, as VS Code's walkthroughs. A plain hand copy also works.
     **Storage page, first part (2026-12-14, #39):** it opens in the modal, where VS Code opens its Profiles editor now
     (checked live), in that editor's layout: libraries left under "Add Game..." (its arrow: Add Library..., Find
-    Libraries), the selected one's drive (usage bar) and games (sizes counted after it shows). Back Up, Import, Move
-    and Remove come next, as in `docs/mockups/storage.html`.
+    Libraries, Import Backup...), the selected one's drive (usage bar) and games (sizes counted after it shows). Remove,
+    Back Up (plain `.zip`, mods always, profiles and downloads asked) and Import are built; Move to Library is next.
   - **One Stroma, one manager per game:** a second launch, a double-clicked library or a game already open goes to
     the running Stroma and its tab (VS Code focuses the window that has the folder). Between Stromas (another Windows
     user, another PC on a shared drive) a lock file in the game's folder names the holder; the other one can look,

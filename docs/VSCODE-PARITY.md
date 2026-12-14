@@ -414,6 +414,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Hover: a toast is a row of the notifications list (`notificationsList.ts`, a WorkbenchList), so it takes
   `list.hoverBackground` `#2A2D2E` at once, over the glass (checked live 2026-11-19: (43,45,46) in both).
 
+### Progress notifications
+
+- A task in a notification (VS Code's `withProgress` at `ProgressLocation.Notification`, cancellable), checked live
+  2026-12-14 against the sandbox extension's Parity: Show Test Progress: the info icon, "<title>: <message>", Cancel as
+  its button, no close button, the toast staying while the task runs, a discrete 2 px `progressBar.background` bar along
+  the bottom (its width the fraction done). Used by Back Up and Import (Workbench `withProgress`).
+
 ### Notification centre and bell (#30)
 
 - From the source (1.150: `notificationsCenter.ts`, `notificationsStatus.ts`, `notificationsActions.ts/.css`,
@@ -474,6 +481,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 ## Quick input
 
+- Multi-select (`canPickMany`), checked live 2026-12-14 against `showQuickPick({ canPickMany })` from the sandbox
+  extension (Parity: Show Test Pick Many), every box equal relative to the widget: the toggle-all checkbox (15 px) before
+  the field, the field 5 px after it, "N Selected" in the badge 4 px from the filter's right end (10 px text, 4 x 6
+  padding, fully rounded: Modern UI), OK 6 px after the field (24 px), rows with a 15 px checkbox 4 px down and the
+  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts.
 - Checked in the background (`tools/parity/checks/palette_bg.py`, 2026-11-15): the width is the content's
   (`min(62%, 600px)` plus the 1px border: 602px in all); a 2px progress strip between the header and the list; the list
   at most `floor(0.4 * window height / 44) * 44 + 6` px tall (quickInputController.ts:1020, quickInputList.ts:1388),
@@ -669,6 +681,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Buttons under the table in VS Code's `profile-button-container` (10 px above, 10 px apart): Remove from Stroma...
   asks in Windows' task dialog, as VS Code's native confirmations (warning icon, the question, the detail, the
   choices and Cancel), checked live on the hidden desktop.
+- Back Up... asks what goes in with the mods (the multi-select pick: Profiles on, Downloads off; the mods always go in,
+  as VS Code's pick has no locked rows), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
+  its progress. Import Backup... (the split button's arrow, a library's menu) opens Windows' file picker, then a
+  library pick (the drive's free space), then the progress.
 - Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
   right-click menus carry the actions).
 

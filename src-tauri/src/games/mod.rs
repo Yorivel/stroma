@@ -485,7 +485,7 @@ fn find_app(apps: &[SteamApp], app_id: u32) -> Result<&SteamApp> {
 }
 
 /// [`add_steam_game`] into a given library.
-fn add_steam_game_to(data: &UserData, library: &Library, apps: &[SteamApp], app_id: u32) -> Result<Game> {
+pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[SteamApp], app_id: u32) -> Result<Game> {
     let app = find_app(apps, app_id)?;
     let base = name_for(app);
     let mut name = base.clone();

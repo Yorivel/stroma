@@ -33,6 +33,9 @@ All notable changes to Stroma are recorded here. The format follows
   downloads and profiles with the room they take, laid out as VS Code's Profiles editor. Right-click a library or a
   game to reveal it in File Explorer, copy its path, check its files or count its sizes again. Remove from Stroma...
   sends a game's mods and profiles to the Recycle Bin, its downloads too or kept, and leaves the game installed.
+- Back Up... in Storage (#39) saves a game's mods, with its profiles and downloads if you like, into a plain `.zip`,
+  showing its progress with Cancel; Import Backup... puts one back into any library. A cancelled backup leaves nothing
+  behind.
 - The first part of Stroma's own virtual file system (#14): the index of which mod's file wins each path, and how
   each folder lists with the mods in it, as Windows names and sorts files. Not used yet: it is what the game will see
   once the VFS is running.

@@ -280,13 +280,20 @@ pub fn pick_files(hwnd: isize, title: &str, filter: (&str, &[&str]), ok: &str) -
     open_dialog(hwnd, title, &Pick::Files { filter, ok })
 }
 
+/// Windows' save dialog over the window `hwnd` (VS Code's Export: its title, a file name to start with, one file
+/// type), starting in `start`; it asks before replacing a file. The file chosen, or None if cancelled.
+pub fn save_file(hwnd: isize, title: &str, start: &Path, name: &str, filter: (&str, &[&str])) -> Option<PathBuf> {
+    open_dialog(hwnd, title, &Pick::Save { start, name, filter }).into_iter().next()
+}
+
 /// What [`open_dialog`] picks.
 enum Pick<'a> {
     Folder { start: &'a Path },
     Files { filter: (&'a str, &'a [&'a str]), ok: &'a str },
+    Save { start: &'a Path, name: &'a str, filter: (&'a str, &'a [&'a str]) },
 }
 
-/// Windows' open dialog (`IFileOpenDialog`), shared by both pickers.
+/// Windows' open and save dialogs (`IFileOpenDialog`, `IFileSaveDialog`), shared by the pickers.
 fn open_dialog(hwnd: isize, title: &str, pick: &Pick) -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -767,8 +774,9 @@ mod win32 {
         };
         use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
         use windows::Win32::UI::Shell::{
-            FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_ALLOWMULTISELECT,
-            FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+            FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName,
+            FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+            SIGDN_FILESYSPATH,
         };
 
         let title = wide(OsStr::new(title));
@@ -777,6 +785,10 @@ mod win32 {
             super::Pick::Files { filter: (name, extensions), ok } => {
                 let spec = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
                 (wide(OsStr::new(&format!("{name} ({spec})"))), wide(OsStr::new(&spec)), wide(OsStr::new(ok)))
+            }
+            super::Pick::Save { filter: (name, extensions), .. } => {
+                let spec = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+                (wide(OsStr::new(&format!("{name} ({spec})"))), wide(OsStr::new(&spec)), Vec::new())
             }
             super::Pick::Folder { .. } => (Vec::new(), Vec::new(), Vec::new()),
         };
@@ -791,7 +803,30 @@ mod win32 {
                 Ok(path)
             };
             let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let owner = (hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _));
             let picked = (|| -> windows::core::Result<Vec<std::path::PathBuf>> {
+                if let super::Pick::Save { start, name, filter: (_, extensions) } = pick {
+                    let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+                    dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+                    dialog.SetTitle(PCWSTR(title.as_ptr()))?;
+                    let spec = COMDLG_FILTERSPEC {
+                        pszName: PCWSTR(filter_name.as_ptr()),
+                        pszSpec: PCWSTR(filter_spec.as_ptr()),
+                    };
+                    dialog.SetFileTypes(&[spec])?;
+                    if let Some(extension) = extensions.first() {
+                        let extension = wide(OsStr::new(extension));
+                        dialog.SetDefaultExtension(PCWSTR(extension.as_ptr()))?;
+                    }
+                    let name = wide(OsStr::new(name));
+                    dialog.SetFileName(PCWSTR(name.as_ptr()))?;
+                    let start = wide(start.as_os_str());
+                    if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(start.as_ptr()), None) {
+                        dialog.SetFolder(&folder)?;
+                    }
+                    dialog.Show(owner)?;
+                    return Ok(vec![path_of(&dialog.GetResult()?)?]);
+                }
                 let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
                 let options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
                 dialog.SetTitle(PCWSTR(title.as_ptr()))?;
@@ -805,7 +840,7 @@ mod win32 {
                             dialog.SetFolder(&folder)?;
                         }
                     }
-                    super::Pick::Files { .. } => {
+                    super::Pick::Files { .. } | super::Pick::Save { .. } => {
                         dialog.SetOptions(options | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST)?;
                         let spec = COMDLG_FILTERSPEC {
                             pszName: PCWSTR(filter_name.as_ptr()),
@@ -815,7 +850,7 @@ mod win32 {
                         dialog.SetOkButtonLabel(PCWSTR(ok.as_ptr()))?;
                     }
                 }
-                dialog.Show((hwnd != 0).then_some(windows::Win32::Foundation::HWND(hwnd as *mut _)))?;
+                dialog.Show(owner)?;
                 let items = dialog.GetResults()?;
                 (0..items.GetCount()?).map(|i| path_of(&items.GetItemAt(i)?)).collect()
             })();

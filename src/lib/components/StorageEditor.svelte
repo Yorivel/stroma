@@ -19,6 +19,7 @@
     libraryMenu,
     gameMenu,
     onremove,
+    onbackup,
   }: {
     libraries: LibraryView[];
     /** Each game's sizes by its id; undefined while counted. */
@@ -32,6 +33,8 @@
     gameMenu: (library: LibraryView, games: StorageGame[]) => MenuEntry[];
     /** "Remove from Stroma..." for the game selected. */
     onremove: (game: StorageGame) => void;
+    /** "Back Up..." for the game selected. */
+    onbackup: (game: StorageGame) => void;
   } = $props();
 
   let selectedId = $state('');
@@ -244,6 +247,11 @@
               </div>
               <!-- (VS Code's profile-button-container: the buttons under the table, for the games selected) -->
               <div class="profile-button-container">
+                <button
+                  class="monaco-button primary"
+                  disabled={pickedGames.length !== 1}
+                  onclick={() => onbackup(pickedGames[0])}>Back Up...</button
+                >
                 <button
                   class="monaco-button secondary"
                   disabled={pickedGames.length !== 1}

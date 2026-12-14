@@ -108,7 +108,7 @@
     const wait = () => timers.set(n.id, window.setTimeout(check, STAY_MS[severityOf(n)]));
     const check = () => {
       if (!document.hasFocus()) window.addEventListener('focus', wait, { once: true });
-      else if (held[n.id] || (severityOf(n) === 'error' && hasButtons(n))) wait();
+      else if (held[n.id] || (severityOf(n) === 'error' && hasButtons(n)) || byId(n.id)?.progress !== undefined) wait();
       else model.hideToast(n.id);
     };
     wait();
@@ -210,15 +210,15 @@
       <span class="icon codicon {ICONS[severityOf(n)]}"></span>
       <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
       <div class="toolbar">
-        <button
-          class="icon-button"
-          tabindex="-1"
-          aria-label="Clear Notification (Del)"
-          use:hover={{ text: 'Clear Notification (Del)' }}
-          onclick={clear}
-        >
-          <span class="codicon codicon-close"></span>
-        </button>
+        {#if n.progress === undefined}<button
+            class="icon-button"
+            tabindex="-1"
+            aria-label="Clear Notification (Del)"
+            use:hover={{ text: 'Clear Notification (Del)' }}
+            onclick={clear}
+          >
+            <span class="codicon codicon-close"></span>
+          </button>{/if}
       </div>
     </div>
     {#if hasButtons(n)}
@@ -238,6 +238,19 @@
             <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
           {/if}
         </div>
+      </div>
+    {/if}
+    {#if n.progress !== undefined}
+      <!-- (VS Code's discrete progress bar along the bottom: progressbar.css, 2 px, progressBar.background) -->
+      <div
+        class="monaco-progress-container"
+        role="progressbar"
+        aria-label="Progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={n.progress === null ? undefined : Math.round(n.progress * 100)}
+      >
+        <div class="progress-bit" style:width="{(n.progress ?? 0) * 100}%"></div>
       </div>
     {/if}
   </div>
@@ -398,6 +411,20 @@
     padding: 6px 2px;
     line-height: 22px;
     cursor: pointer; /* (as VS Code's: a click focuses the toast) */
+    position: relative;
+  }
+  /* A task's progress, along the item's bottom edge (measured live: 2 px, the toast's width). */
+  .monaco-progress-container {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    overflow: hidden;
+  }
+  .progress-bit {
+    height: 100%;
+    background: var(--progress);
   }
   .main-row {
     display: flex;

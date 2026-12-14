@@ -28,6 +28,14 @@
       {
         "command": "stromaParity.inputBox",
         "title": "Parity: Show Test Input Box"
+      },
+      {
+        "command": "stromaParity.pickMany",
+        "title": "Parity: Show Test Pick Many"
+      },
+      {
+        "command": "stromaParity.progress",
+        "title": "Parity: Show Test Progress"
       }
     ]
   }

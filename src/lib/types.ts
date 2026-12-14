@@ -279,6 +279,9 @@ export interface Notice {
   /** The interface's own notices: a button that does what fixes it ("Open Settings (TOML)"), instead of "Don't Show
    *  Again". */
   action?: { label: string; run: () => void };
+  /** A task running (VS Code's withProgress in a notification): how far, 0-1 (null while it doesn't say). Its toast
+   *  stays until the task ends and has no close button; the action is its Cancel. */
+  progress?: number | null;
 }
 
 // --- The interface's own
@@ -321,6 +324,8 @@ export interface PickItem {
   ariaLabel?: string;
   /** A button at the row's right end, shown on the active or hovered row (VS Code's item buttons). */
   button?: { icon: string; tooltip: string };
+  /** In a multi-select pick: checked when it opens (VS Code's `picked`). */
+  picked?: boolean;
 }
 
 /** What the quick input is asked for: a pick from a list (`items`) or a typed value (without them). */
@@ -359,6 +364,9 @@ export interface QuickRequest {
   oncancel?: () => void;
   /** A value was entered (trimmed). */
   onsubmit?: (value: string) => void;
+  /** Checkboxes on the rows, OK to accept them (VS Code's `canPickMany`): `onaccept` gets the checked items. */
+  canPickMany?: boolean;
+  onaccept?: (items: PickItem[]) => void;
 }
 
 /** One entry of a menu: an action, or a separator line. */

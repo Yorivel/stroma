@@ -5,7 +5,7 @@
    * Every action is a command (lib/commands.ts), defined once below: the menus, the command palette and the keyboard
    * all take it from there.
    */
-  import { invoke } from '@tauri-apps/api/core';
+  import { Channel, invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -848,12 +848,106 @@
     if (sizes) storageSizes = { ...storageSizes, [game.id]: sizes };
   }
 
+  /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
+   *  shows once the core reports (after its own dialogs), says "<title>: <done> of <total>" with the bar, and goes
+   *  when the task ends. */
+  async function withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>) {
+    const notice = `progress-${id}`;
+    const progress = new Channel<[number, number]>();
+    let ended = false; // (the channel's last messages can come after the command's answer)
+    progress.onmessage = ([done, total]) => {
+      if (ended) return;
+      const change = { message: `${title}: ${bytes(done)} of ${bytes(total)}`, progress: total ? done / total : null };
+      if (notifications.all.some((n) => n.id === notice)) notifications.update(notice, change);
+      else
+        notifications.add({
+          id: notice,
+          severity: 'info',
+          suggestion: '',
+          ...change,
+          action: { label: 'Cancel', run: () => void call('cancel_task', { id }) },
+        });
+    };
+    try {
+      return await run(progress);
+    } finally {
+      ended = true;
+      notifications.clear(notice);
+    }
+  }
+
+  /** "Back Up...": what goes in with the mods (a multi-select pick), then the core's save dialog and the copy. */
+  function backUpGame(game: StorageGame) {
+    const downloads = storageSizes[game.id]?.downloads;
+    quick = {
+      title: `Back Up ${game.name}`,
+      placeholder: 'What goes in with its mods?',
+      canPickMany: true,
+      items: [
+        {
+          id: 'profiles',
+          label: 'Profiles',
+          description: `${game.profiles} ${game.profiles === 1 ? 'profile' : 'profiles'}`,
+          picked: true,
+        },
+        { id: 'downloads', label: 'Downloads', description: downloads === undefined ? undefined : bytes(downloads) },
+      ],
+      onaccept: async (picked) => {
+        const has = (id: string) => picked.some((p) => p.id === id);
+        const file = await withProgress(`backup:${game.id}`, `Backing up ${game.name}`, (progress) =>
+          call<string | null>('back_up_game', {
+            game: game.id,
+            profiles: has('profiles'),
+            downloads: has('downloads'),
+            progress,
+          }),
+        );
+        if (file) notify('info', `Backed up ${game.name} to ${file}.`);
+      },
+    };
+  }
+
+  /** "Import Backup...": the backup picked, then the library (asked unless `into` is given), then the copy. */
+  async function importBackup(into?: LibraryView) {
+    const picked = await call<[string, string] | null>('pick_backup');
+    if (!picked) return;
+    const [file, name] = picked;
+    const run = async (library: LibraryView) => {
+      const id = await withProgress(`import:${file}`, `Importing ${name}`, (progress) =>
+        call<string | null>('import_backup', { file, library: library.id, progress }),
+      );
+      if (!id) return;
+      await Promise.all([loadStorage(), refresh()]);
+      notify('info', `Imported ${name} into ${library.dir}.`);
+    };
+    if (into) return void run(into);
+    const libraries = storage.filter((l) => l.connected);
+    quick = {
+      title: `Import "${file.split('\\').pop()}" into`,
+      placeholder: 'Pick a library',
+      items: libraries.map((l) => ({
+        id: l.id,
+        label: l.dir,
+        icon: 'library',
+        description: [l.own ? 'own folder' : '', l.drive ? `${bytes(l.drive.free)} free` : '']
+          .filter(Boolean)
+          .join(' · '),
+      })),
+      onpick: (item) => {
+        const library = libraries.find((l) => l.id === item.id);
+        if (library) void run(library);
+      },
+    };
+  }
+
   /** A library's or a game's folder in Explorer. */
   const revealFolder = (library: string, game?: string) => void call('open_library_folder', { library, game });
 
   const libraryMenu = (library: LibraryView): MenuEntry[] => [
     { label: 'Reveal in File Explorer', disabled: !library.connected, run: () => revealFolder(library.id) },
     { label: 'Copy Path', run: () => void copyText(library.dir) },
+    'separator',
+    { label: 'Import Backup Here...', disabled: !library.connected, run: () => void importBackup(library) },
   ];
 
   const storageGameMenu = (library: LibraryView, picked: StorageGame[]): MenuEntry[] => [
@@ -878,6 +972,7 @@
     },
     { label: 'Recount Sizes', run: () => picked.forEach((g) => void countSizes(g)) },
     'separator',
+    { label: 'Back Up...', disabled: picked.length !== 1, run: () => backUpGame(picked[0]) },
     { label: 'Remove from Stroma...', disabled: picked.length !== 1, run: () => void removeGame(picked[0]) },
   ];
 
@@ -2080,10 +2175,13 @@
       addMenu={() => [
         { label: 'Add Library...', run: () => void addLibrary().then(loadStorage) },
         { label: 'Find Libraries', run: () => void findLibraries().then(loadStorage) },
+        'separator',
+        { label: 'Import Backup...', run: () => void importBackup() },
       ]}
       {libraryMenu}
       gameMenu={storageGameMenu}
       onremove={removeGame}
+      onbackup={backUpGame}
     />
   </Modal>
 {:else if modal === 'keybindings'}

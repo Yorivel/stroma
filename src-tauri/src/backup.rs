@@ -1,0 +1,281 @@
+//! Backups of a game's setup (#39): a plain `.zip` holding the game's folder as it is in its library (its mods, its
+//! profiles when asked, `Game.toml` and the rest; never its lock), with its downloads under `Downloads\` when asked,
+//! wherever they are on this PC. Files are stored as they are: mods are mostly archives already, and a 100 GB backup
+//! stays a copy's speed. Import puts such a `.zip` back into a library as the game's folder.
+//!
+//! A backup is written as `<name>.partial` beside the file asked for and renamed when complete, so a cancelled or
+//! failed one never leaves a broken `.zip` under the real name.
+
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::error::{io as io_error, Error, Result};
+use crate::files::{self, FolderName};
+use crate::games::{ManagedGame, GAME_FILE};
+use crate::libraries::Library;
+use crate::user_data::UserData;
+
+/// What goes into a backup besides the mods (which always do).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Include {
+    pub profiles: bool,
+    pub downloads: bool,
+}
+
+/// How far a backup or an import is, in bytes.
+pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
+
+/// The files to copy: where each is and its name in the `.zip` (`/`-separated), with the total size.
+fn plan(data: &UserData, game: &ManagedGame, include: Include) -> Result<(Vec<(PathBuf, String)>, u64)> {
+    let top = game.name.to_string();
+    let (downloads_dir, _) = game.downloads_dir(data);
+    let own_downloads = game.setup.downloads_dir();
+    let mut list = Vec::new();
+    for entry in std::fs::read_dir(&game.setup.dir).map_err(io_error("read", &game.setup.dir))? {
+        let path = entry.map_err(io_error("read", &game.setup.dir))?.path();
+        let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        let skip = files::name_key(&name) == files::name_key(crate::games::lock::FILE)
+            || (!include.profiles && crate::libraries::same_dir(&path, &game.setup.profiles_dir()))
+            || crate::libraries::same_dir(&path, &own_downloads);
+        if !skip {
+            walk(&path, &format!("{top}/{name}"), &mut list)?;
+        }
+    }
+    if include.downloads && downloads_dir.is_dir() {
+        walk(&downloads_dir, &format!("{top}/Downloads"), &mut list)?;
+    }
+    let total = list.iter().map(|(path, _)| path.metadata().map_or(0, |m| m.len())).sum();
+    Ok((list, total))
+}
+
+/// `path` (a file, or a folder and everything in it) as `name` in the `.zip`.
+fn walk(path: &Path, name: &str, list: &mut Vec<(PathBuf, String)>) -> Result<()> {
+    if path.is_dir() {
+        list.push((path.to_owned(), format!("{name}/")));
+        for entry in std::fs::read_dir(path).map_err(io_error("read", path))? {
+            let entry = entry.map_err(io_error("read", path))?;
+            walk(&entry.path(), &format!("{name}/{}", entry.file_name().to_string_lossy()), list)?;
+        }
+    } else {
+        list.push((path.to_owned(), name.to_owned()));
+    }
+    Ok(())
+}
+
+/// Backs `game` up into the `.zip` at `to` (replaced if there). `cancel` set stops it (nothing is left behind then);
+/// `progress` is told the bytes copied and the bytes to copy. Whether it completed (false: cancelled).
+pub fn back_up(
+    data: &UserData,
+    game: &ManagedGame,
+    include: Include,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: Progress,
+) -> Result<bool> {
+    let (list, total) = plan(data, game, include)?;
+    let partial = to.with_extension("zip.partial");
+    let written = write_zip(&list, total, &partial, cancel, progress);
+    if let Ok(true) = written {
+        std::fs::rename(&partial, to).map_err(io_error("rename", &partial))?;
+        log::info!("backup: {} -> {} ({total} bytes)", game.name, to.display());
+        return Ok(true);
+    }
+    let _ = std::fs::remove_file(&partial);
+    if written.is_ok() {
+        log::info!("backup: {} cancelled", game.name);
+    }
+    written
+}
+
+fn write_zip(
+    list: &[(PathBuf, String)],
+    total: u64,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: Progress,
+) -> Result<bool> {
+    let file = File::create(to).map_err(io_error("create", to))?;
+    let mut zip = ZipWriter::new(BufWriter::new(file));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored).large_file(true);
+    let zip_error =
+        |e: zip::result::ZipError| Error::Io { action: "write", path: to.to_owned(), source: io::Error::other(e) };
+    let mut done = 0;
+    let mut buffer = vec![0u8; 1 << 20];
+    for (path, name) in list {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        if name.ends_with('/') {
+            zip.add_directory(name.as_str(), options).map_err(zip_error)?;
+            continue;
+        }
+        zip.start_file(name.as_str(), options).map_err(zip_error)?;
+        let mut source = File::open(path).map_err(io_error("read", path))?;
+        loop {
+            let n = source.read(&mut buffer).map_err(io_error("read", path))?;
+            if n == 0 {
+                break;
+            }
+            zip.write_all(&buffer[..n]).map_err(io_error("write", to))?;
+            done += n as u64;
+            progress(done, total);
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+        }
+    }
+    zip.finish().map_err(zip_error)?.flush().map_err(io_error("write", to))?;
+    Ok(true)
+}
+
+/// The game a backup holds: the name of its one top folder, which must have a `Game.toml`.
+pub fn game_in(archive: &Path) -> Result<FolderName> {
+    let bad = |message: &str| Error::Parse { path: archive.to_owned(), message: message.to_owned() };
+    let zip = ZipArchive::new(BufReader::new(File::open(archive).map_err(io_error("read", archive))?))
+        .map_err(|e| bad(&e.to_string()))?;
+    let mut top = None;
+    for name in zip.file_names() {
+        let name = name.map_err(|e| bad(&e.to_string()))?;
+        let first = name.split(['/', '\\']).next().unwrap_or_default();
+        match &top {
+            None => top = Some(first.to_owned()),
+            Some(t) if t != first => return Err(bad("it isn't a Stroma backup (it holds more than one folder)")),
+            Some(_) => {}
+        }
+    }
+    let top = top.ok_or_else(|| bad("it is empty"))?;
+    if zip.index_for_name(&format!("{top}/{GAME_FILE}")).is_none() {
+        return Err(bad("it isn't a Stroma backup (no Game.toml)"));
+    }
+    FolderName::new(&top)
+}
+
+/// Imports the backup `archive` into `library` as the folder of the game it holds, refused when the library has a
+/// folder of that name. `cancel` and `progress` as for [`back_up`]. The game's folder name, or None if cancelled.
+pub fn import(
+    archive: &Path,
+    library: &Library,
+    cancel: &AtomicBool,
+    progress: Progress,
+) -> Result<Option<FolderName>> {
+    let name = game_in(archive)?;
+    let target = library.dir.join(name.as_str());
+    if target.exists() {
+        return Err(Error::exists("Game folder", target.display().to_string()));
+    }
+    let partial = library.dir.join(format!("{name}.importing"));
+    let _ = std::fs::remove_dir_all(&partial);
+    let extracted = extract(archive, &partial, cancel, progress);
+    if let Ok(true) = extracted {
+        std::fs::rename(&partial, &target).map_err(io_error("rename", &partial))?;
+        log::info!("backup: imported {} into {}", archive.display(), library.dir.display());
+        return Ok(Some(name));
+    }
+    let _ = std::fs::remove_dir_all(&partial);
+    extracted.map(|_| None)
+}
+
+/// Unpacks `archive`'s top folder into `into` (each path checked to stay inside it).
+fn extract(archive: &Path, into: &Path, cancel: &AtomicBool, progress: Progress) -> Result<bool> {
+    let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
+    let mut zip = ZipArchive::new(BufReader::new(File::open(archive).map_err(io_error("read", archive))?))
+        .map_err(|e| bad(e.to_string()))?;
+    let total = (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|f| f.size())).sum();
+    let mut done = 0;
+    let mut buffer = vec![0u8; 1 << 20];
+    for i in 0..zip.len() {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        let mut entry = zip.by_index(i).map_err(|e| bad(e.to_string()))?;
+        let inside = entry
+            .enclosed_name()
+            .ok_or_else(|| bad(format!("{} points outside its folder", entry.name().unwrap_or_default())))?;
+        let relative: PathBuf = inside.components().skip(1).collect();
+        let path = into.join(relative);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&path).map_err(io_error("create", &path))?;
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(io_error("create", parent))?;
+        }
+        let mut out = BufWriter::new(File::create(&path).map_err(io_error("create", &path))?);
+        loop {
+            let n = entry.read(&mut buffer).map_err(io_error("read", archive))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buffer[..n]).map_err(io_error("write", &path))?;
+            done += n as u64;
+            progress(done, total);
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+        }
+        out.flush().map_err(io_error("write", &path))?;
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_holds_what_was_asked_and_imports_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = UserData { dir: tmp.path().join("AppData") };
+        data.create_folders().unwrap();
+        let library = crate::libraries::add(&data, &tmp.path().join("A")).unwrap();
+        let folder = tmp.path().join("steamapps").join("common").join("Game");
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = crate::games::steam::SteamApp {
+            app_id: 7,
+            name: "Game".into(),
+            folder,
+            build_id: None,
+            depots: Vec::new(),
+        };
+        let added = crate::games::add_steam_game_to(&data, &library, &[app], 7).unwrap();
+        let game = ManagedGame::open(&data, &added.id).unwrap();
+        std::fs::create_dir_all(game.setup.mods_dir().join("A Mod")).unwrap();
+        std::fs::write(game.setup.mods_dir().join("A Mod").join("a.bin"), [1u8; 3000]).unwrap();
+        std::fs::create_dir_all(game.setup.downloads_dir()).unwrap();
+        std::fs::write(game.setup.downloads_dir().join("a.zip"), [2u8; 10]).unwrap();
+        std::fs::write(game.setup.dir.join(crate::games::lock::FILE), "").unwrap();
+
+        let to = tmp.path().join("backup.zip");
+        let mut seen = (0, 0);
+        let include = Include { profiles: true, downloads: false };
+        assert!(back_up(&data, &game, include, &to, &AtomicBool::new(false), &mut |done, total| seen = (done, total))
+            .unwrap());
+        assert!(seen.0 == seen.1 && seen.0 > 3000, "{seen:?}");
+        let names: Vec<String> =
+            ZipArchive::new(File::open(&to).unwrap()).unwrap().file_names().map(|n| n.unwrap().into_owned()).collect();
+        assert!(names.contains(&"Game/Mods/A Mod/a.bin".to_owned()));
+        assert!(names.iter().any(|n| n.starts_with("Game/Profiles/")));
+        assert!(!names.iter().any(|n| n.contains("Downloads") || n.contains("Stroma.lock")), "{names:?}");
+        assert!(!to.with_extension("zip.partial").exists());
+
+        // (cancelled: nothing left)
+        let stopped = tmp.path().join("stopped.zip");
+        assert!(!back_up(&data, &game, include, &stopped, &AtomicBool::new(true), &mut |_, _| {}).unwrap());
+        assert!(!stopped.exists() && !stopped.with_extension("zip.partial").exists());
+
+        // Into another library; the same library refuses (the folder is there).
+        let other = crate::libraries::add(&data, &tmp.path().join("B")).unwrap();
+        assert_eq!(game_in(&to).unwrap().as_str(), "Game");
+        let name = import(&to, &other, &AtomicBool::new(false), &mut |_, _| {}).unwrap().unwrap();
+        assert_eq!(
+            std::fs::read(other.dir.join(name.as_str()).join("Mods").join("A Mod").join("a.bin")).unwrap().len(),
+            3000
+        );
+        assert!(import(&to, &library, &AtomicBool::new(false), &mut |_, _| {}).is_err());
+    }
+}

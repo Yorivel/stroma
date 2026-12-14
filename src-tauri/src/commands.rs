@@ -402,6 +402,123 @@ pub async fn open_library_folder(
     open_in_windows(window, dir).await
 }
 
+// --- Backups (#39, backup.rs)
+
+/// The long tasks the interface can cancel (a backup, an import), by id: each one's flag.
+static CANCELS: Mutex<Vec<(String, Arc<std::sync::atomic::AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// A cancellable task running: its flag in [`CANCELS`], taken out when dropped.
+struct Cancellable(String, Arc<std::sync::atomic::AtomicBool>);
+
+impl Cancellable {
+    fn start(id: String) -> Self {
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        lock(&CANCELS).push((id.clone(), flag.clone()));
+        Self(id, flag)
+    }
+}
+
+impl Drop for Cancellable {
+    fn drop(&mut self) {
+        lock(&CANCELS).retain(|(id, _)| *id != self.0);
+    }
+}
+
+/// Cancels the task `id` (its notification's Cancel).
+#[tauri::command]
+pub fn cancel_task(id: String) {
+    if let Some((_, flag)) = lock(&CANCELS).iter().find(|(t, _)| *t == id) {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A progress callback for a channel: sends `[done, total]` when the per mille changes (not per buffer).
+fn progress_to(channel: tauri::ipc::Channel<(u64, u64)>) -> impl FnMut(u64, u64) {
+    let mut last = u64::MAX;
+    move |done, total| {
+        let now = (done * 1000).checked_div(total).unwrap_or(1000);
+        if now != last {
+            last = now;
+            let _ = channel.send((done, total));
+        }
+    }
+}
+
+/// "Back Up...": Windows' save dialog (`<game> <date>.zip` in Documents to start), then the backup (task id
+/// `backup:<game>`, its progress on `progress`). The file written; None when not saved or cancelled.
+#[tauri::command]
+pub async fn back_up_game(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    game: String,
+    profiles: bool,
+    downloads: bool,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
+        let start =
+            std::env::var_os("USERPROFILE").map_or_default(|home| std::path::PathBuf::from(home).join("Documents"));
+        let name = format!("{} {today}.zip", managed.name);
+        let title = format!("Back Up {}", managed.name);
+        let Some(to) = crate::desktop::save_file(hwnd, &title, &start, &name, ("Zip Archives", &["zip"])) else {
+            return Ok(None);
+        };
+        let task = Cancellable::start(format!("backup:{game}"));
+        let include = crate::backup::Include { profiles, downloads };
+        let done = crate::backup::back_up(&data, &managed, include, &to, &task.1, &mut progress_to(progress))?;
+        Ok(done.then(|| to.display().to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// "Import Backup...": Windows' file picker for a backup; the file and the game it holds (its folder name), or None
+/// when nothing was picked.
+#[tauri::command]
+pub async fn pick_backup(window: tauri::WebviewWindow) -> Answer<Option<(String, String)>> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<(String, String)>> {
+        let Some(file) = crate::desktop::pick_files(hwnd, "Import Backup", ("Stroma Backups", &["zip"]), "&Import")
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+        let game = crate::backup::game_in(&file)?;
+        Ok(Some((file.display().to_string(), game.to_string())))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Imports the backup `file` into the library `library` (task id `import:<file>`, its progress on `progress`). The
+/// game's id, or None if cancelled.
+#[tauri::command]
+pub async fn import_backup(
+    state: State<'_>,
+    file: String,
+    library: String,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let found = answer(crate::libraries::find(&data, &library))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
+        let task = Cancellable::start(format!("import:{file}"));
+        let name = crate::backup::import(std::path::Path::new(&file), &found, &task.1, &mut progress_to(progress))?;
+        Ok(name.map(|n| crate::games::GameId { library: found.id.clone(), folder: n }.to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
 // --- The vanilla check (#41, games/vanilla.rs)
 
 /// The status bar's task while a game's files are checked.

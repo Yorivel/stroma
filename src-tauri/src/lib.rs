@@ -16,6 +16,7 @@
 //! - [`handoff`]: one Stroma's window handing over to the next (Restart to Update) without a gap.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
+mod backup;
 mod commands;
 mod desktop;
 mod error;
@@ -137,6 +138,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::storage_sizes,
         commands::open_library_folder,
         commands::remove_game,
+        commands::back_up_game,
+        commands::pick_backup,
+        commands::import_backup,
+        commands::cancel_task,
         commands::check_game_files,
         commands::clean_up_game_files,
         commands::progress_tasks,
