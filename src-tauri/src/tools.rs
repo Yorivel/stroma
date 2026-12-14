@@ -84,7 +84,7 @@ impl Tools {
             for (name, bytes) in taken {
                 crate::files::write_atomic(&dir.join(name), &bytes)?;
             }
-            Ok(())
+            Ok::<_, Error>(())
         })
         .await
         .map_err(|e| Error::seven_zip("installing", e.to_string()))??;

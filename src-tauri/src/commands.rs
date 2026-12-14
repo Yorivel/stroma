@@ -18,7 +18,7 @@ use crate::files::{Document, FolderName};
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
-use crate::library::mod_info::{ModInfo, Part, Parts, PartsKind};
+use crate::library::mod_info::{ModInfo, Part, Parts, PartsChoice as _, PartsKind};
 use crate::nexus::lookup::Found;
 use crate::nexus::{AccountView, Nexus};
 use crate::user_data::keybindings::{self, Keybinding};
@@ -1204,7 +1204,7 @@ fn stage_one(
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    game.setup.stage(archive, game.mod_format(), seven_zip)
+    game.setup.stage(archive, game.plugin(), seven_zip)
 }
 
 /// Puts a staged mod into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer

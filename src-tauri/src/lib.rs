@@ -6,6 +6,7 @@
 //! - [`libraries`]: the folders holding the games' mod setups (`X:\StromaLibrary`, `Library.stromalibrary`), and this PC's
 //!   list of them.
 //! - [`games`]: the managed games, finding them through Steam, where each is installed on this PC.
+//! - [`plugins`]: the game plugins, what Stroma knows of each game it supports (the core knows no game itself).
 //! - [`library`]: a game's setup: mods (`Mod.toml`), profiles and their load order (`Load order.toml`).
 //! - [`files`], [`error`]: safe, readable files and the core's error type.
 //! - [`logging`]: the log setup shared by the core and the interface.
@@ -26,6 +27,7 @@ mod library;
 mod logging;
 mod net;
 mod nexus;
+mod plugins;
 mod progress;
 mod setup;
 mod tools;

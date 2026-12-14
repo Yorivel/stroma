@@ -28,31 +28,11 @@ use crate::library::load_order::{LoadOrder, SyncReport};
 use crate::library::{GameSetup, FIRST_PROFILE};
 use crate::user_data::UserData;
 use steam::SteamApp;
+use stroma_game_api::GamePlugin;
 
-/// What Stroma knows about a game it supports by name (game support proper moves to plugins, milestone M7).
-#[derive(Debug, Clone, Copy)]
-pub struct Definition {
-    /// Steam's app id.
-    pub steam_app_id: u32,
-    /// The game's exe, relative to its install folder (its version info names the game).
-    pub exe: &'static str,
-    /// The game's name on Nexus Mods (in its pages' addresses).
-    pub nexus_domain: &'static str,
-    /// Nexus Mods' number for the game (its API asks for it with a page's files).
-    pub nexus_game_id: u64,
-}
-
-/// The games Stroma has a definition for.
-pub const DEFINITIONS: &[Definition] = &[Definition {
-    steam_app_id: 3_321_460,
-    exe: r"bin64\CrimsonDesert.exe",
-    nexus_domain: "crimsondesert",
-    nexus_game_id: 8969,
-}];
-
-/// The definition for a Steam app, if Stroma has one.
-pub fn definition_for(app_id: u32) -> Option<&'static Definition> {
-    DEFINITIONS.iter().find(|d| d.steam_app_id == app_id)
+/// The game plugin for a Steam app, if Stroma has one (`crate::plugins`).
+pub fn plugin_for(app_id: u32) -> Option<&'static dyn GamePlugin> {
+    crate::plugins::for_steam(app_id)
 }
 
 /// Where a game comes from.
@@ -224,7 +204,8 @@ pub struct Candidate {
 /// The folder name a Steam game gets: the exe's own name for a supported game, else Steam's (`The Witcher 3: Wild
 /// Hunt` becomes `The Witcher 3 - Wild Hunt`).
 pub fn name_for(app: &SteamApp) -> FolderName {
-    let from_exe = definition_for(app.app_id).and_then(|d| crate::desktop::exe_product_name(&app.folder.join(d.exe)));
+    let from_exe =
+        plugin_for(app.app_id).and_then(|p| crate::desktop::exe_product_name(&app.folder.join(p.game().exe)));
     let name = from_exe.unwrap_or_else(|| app.name.clone());
     files::to_folder_name(&name, &format!("Steam app {}", app.app_id))
 }
@@ -243,32 +224,20 @@ pub struct ManagedGame {
     profile: FolderName,
 }
 
-/// Crimson Desert's Steam app id: its mods come in DMM's format.
-pub const CRIMSON_DESERT: u32 = 3_321_460;
-
 impl ManagedGame {
-    /// How this game's mods are laid out in their archives.
-    pub fn mod_format(&self) -> crate::library::install::Format {
-        use crate::library::install::Format;
-        if self.file.store == Store::Steam && self.file.app_id == CRIMSON_DESERT {
-            Format::Dmm
-        } else {
-            Format::Plain
-        }
+    /// The game's plugin, when Stroma has one: how its mods' archives are laid out, its names on Nexus Mods.
+    pub fn plugin(&self) -> Option<&'static dyn GamePlugin> {
+        (self.file.store == Store::Steam).then(|| plugin_for(self.file.app_id)).flatten()
     }
 
     /// The game's name on Nexus Mods, when Stroma knows it.
     pub fn nexus_domain(&self) -> Option<&'static str> {
-        self.definition().map(|d| d.nexus_domain)
+        self.plugin().map(|p| p.game().nexus_domain)
     }
 
     /// Nexus Mods' number for the game, when Stroma knows it.
     pub fn nexus_game_id(&self) -> Option<u64> {
-        self.definition().map(|d| d.nexus_game_id)
-    }
-
-    fn definition(&self) -> Option<&'static Definition> {
-        (self.file.store == Store::Steam).then(|| definition_for(self.file.app_id)).flatten()
+        self.plugin().map(|p| p.game().nexus_game_id)
     }
 
     /// Opens the game `id` names (`<library id>/<folder>`), in its library wherever that is now.
@@ -328,7 +297,7 @@ impl ManagedGame {
             profile: self.profile.to_string(),
             install: this_pc.locate(&self.id.to_string(), app),
             build_id: app.and_then(|a| a.build_id.clone()),
-            supported: definition_for(self.file.app_id).is_some(),
+            supported: plugin_for(self.file.app_id).is_some(),
         }
     }
 
@@ -456,7 +425,7 @@ pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> 
         .map(|app| Candidate {
             name: name_for(app).into(),
             app_id: app.app_id,
-            supported: definition_for(app.app_id).is_some(),
+            supported: plugin_for(app.app_id).is_some(),
             managed: managed.contains(&app.app_id),
         })
         .collect();

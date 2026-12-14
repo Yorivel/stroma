@@ -26,9 +26,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::error::{io, Error, Result};
-use crate::files;
-use crate::library::mod_info::{Part, Parts, PartsKind};
+use stroma_game_api::{io, subfolders, Error, Part, Parts, PartsKind, Prepared, Result};
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
 const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
@@ -71,25 +69,17 @@ const GAME_ROOTS: &[&str] = &[
     "ui",
 ];
 
-/// What a DMM metadata file says about its mod.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Metadata {
-    pub title: Option<String>,
-    pub version: Option<String>,
-    pub author: Option<String>,
-    pub description: Option<String>,
-    /// Its modules or variants, each in its own folder at the top.
-    pub parts: Option<Parts>,
-}
-
 /// Prepares an unpacked DMM mod at `root`: its metadata read and removed, its wrapper folders flattened (in each
 /// module or variant, when it has them).
-pub fn prepare(root: &Path) -> Result<Metadata> {
+///
+/// # Errors
+/// A file or folder that can't be read or moved, or two of the archive's folders holding the same file.
+pub fn prepare(root: &Path) -> Result<Prepared> {
     let is_pack = root.join(PACK).is_file();
     let mut metadata = take_metadata(root)?;
     // (wrapper folders are never parts: a pack's are joined into it as anywhere)
     let folders: Vec<String> =
-        files::subfolders(root)?.into_iter().filter(|f| !is_wrapper_name(&f.to_ascii_lowercase())).collect();
+        subfolders(root)?.into_iter().filter(|f| !is_wrapper_name(&f.to_ascii_lowercase())).collect();
     let kind = if is_pack && !folders.is_empty() {
         PartsKind::Modules
     } else if variants(root, &folders)? {
@@ -111,7 +101,7 @@ pub fn prepare(root: &Path) -> Result<Metadata> {
 }
 
 /// One module or variant: its own metadata read and removed, its wrappers flattened.
-fn prepare_part(dir: &Path) -> Result<Metadata> {
+fn prepare_part(dir: &Path) -> Result<Prepared> {
     let metadata = take_metadata(dir)?;
     flatten(dir)?;
     native_to_bin64(dir)?;
@@ -122,7 +112,7 @@ fn prepare_part(dir: &Path) -> Result<Metadata> {
 /// folders side by side, `character\` and `ui\`, hold different paths.) Readmes and metadata don't count;
 /// with a wrapper folder among them (`0009\` and `0012\`) the mod is laid out in groups, not variants.
 fn variants(root: &Path, folders: &[String]) -> Result<bool> {
-    if folders.len() < 2 || files::subfolders(root)?.len() != folders.len() {
+    if folders.len() < 2 || subfolders(root)?.len() != folders.len() {
         return Ok(false);
     }
     let paths: Vec<HashSet<String>> = folders.iter().map(|f| game_paths(&root.join(f))).collect::<Result<_>>()?;
@@ -191,7 +181,7 @@ fn native_to_bin64(root: &Path) -> Result<()> {
             std::fs::remove_dir(&path).map_err(io("remove", &path))?;
         } else if target.exists() {
             let shown = target.strip_prefix(root).unwrap_or(&target).display().to_string();
-            return Err(Error::refused("File", shown, "two of the archive's DMM folders hold it"));
+            return Err(refused(shown));
         } else {
             std::fs::rename(&path, &target).map_err(io("move", &path))?;
         }
@@ -201,7 +191,7 @@ fn native_to_bin64(root: &Path) -> Result<()> {
 
 /// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
 /// them all.
-fn take_metadata(root: &Path) -> Result<Metadata> {
+fn take_metadata(root: &Path) -> Result<Prepared> {
     let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(root)
         .map_err(io("read", root))?
         .flatten()
@@ -220,7 +210,7 @@ fn take_metadata(root: &Path) -> Result<Metadata> {
 }
 
 /// A metadata file's facts (JSON, perhaps with a byte order mark; `title`, else `name`).
-fn parse(bytes: &[u8]) -> Option<Metadata> {
+fn parse(bytes: &[u8]) -> Option<Prepared> {
     let text = String::from_utf8_lossy(bytes);
     let value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     let text_of = |key: &str| {
@@ -230,7 +220,7 @@ fn parse(bytes: &[u8]) -> Option<Metadata> {
             _ => None,
         })
     };
-    Some(Metadata {
+    Some(Prepared {
         title: text_of("title").or_else(|| text_of("name")),
         version: text_of("version"),
         author: text_of("author"),
@@ -290,10 +280,15 @@ fn merge_into(from: &Path, into: &Path, root: &Path) -> Result<()> {
             std::fs::remove_dir(&source).map_err(io("remove", &source))?;
         } else {
             let path = target.strip_prefix(root).unwrap_or(&target).display().to_string();
-            return Err(Error::refused("File", path, "two of the archive's DMM folders hold it"));
+            return Err(refused(path));
         }
     }
     Ok(())
+}
+
+/// Two of an archive's folders hold the same file (`path`, inside the mod): it can't be laid out.
+fn refused(path: String) -> Error {
+    Error::Refused { what: "File", name: path, reason: "two of the archive's DMM folders hold it".into() }
 }
 
 #[cfg(test)]
@@ -361,7 +356,7 @@ mod tests {
         let meta = prepare(dir.path()).unwrap();
         assert_eq!(
             meta,
-            Metadata {
+            Prepared {
                 title: Some("DamiElf".into()),
                 version: Some("2.4".into()),
                 author: None,

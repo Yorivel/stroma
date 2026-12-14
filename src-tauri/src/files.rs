@@ -160,16 +160,8 @@ pub fn create_dirs(dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<(
 /// The names of the folders in `dir` (none if it doesn't exist), sorted as Windows sorts them (without regard to
 /// case).
 pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
-    let Some(entries) = missing_ok(fs::read_dir(dir)).map_err(io("read", dir))? else { return Ok(Vec::new()) };
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(io("read", dir))?;
-        if entry.file_type().map_err(io("read", entry.path()))?.is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    names.sort_by_key(|n| name_key(n));
-    Ok(names)
+    // (one implementation, the plugin interface's, which game plugins use too)
+    Ok(stroma_game_api::subfolders(dir)?)
 }
 
 /// Copies a folder and everything in it. Any file that can't be read stops the copy with an error (nothing is

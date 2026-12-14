@@ -45,49 +45,32 @@ pub struct ModInfo {
     pub part: Vec<Part>,
 }
 
-/// What a mod's parts are to each other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PartsKind {
-    /// Each is switched on and off by itself (a DMM pack's modules).
-    Modules,
-    /// They replace each other: one is used.
-    Variants,
-}
+// (a mod's parts come from its game's plugin, which lays the archive out: the types are the plugin interface's)
+pub use stroma_game_api::{Part, Parts, PartsKind};
 
-/// One module or variant of a mod.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Part {
-    /// Its folder, next to `Mod.toml`; also its name.
-    pub folder: String,
-    /// What it does, in its author's words.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// A module that is always on.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub required: bool,
-}
-
-/// A mod's parts and what they are, as an archive brings them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Parts {
-    pub kind: PartsKind,
-    pub list: Vec<Part>,
-}
-
-impl Parts {
+/// What a profile may choose of a mod's [`Parts`]: Stroma's own rules, on the plugin interface's type.
+pub trait PartsChoice {
     /// What a profile uses when it hasn't chosen: every module, or the first variant.
-    pub fn default_choice(&self) -> Choice {
+    fn default_choice(&self) -> Choice;
+    /// `choice` checked against these parts, in their order, required modules on: a part that isn't one of them, or
+    /// a choice of the other kind, is refused.
+    ///
+    /// # Errors
+    /// A part that isn't one of them, or a choice of the other kind.
+    fn check(&self, choice: Choice) -> Result<Choice>;
+    /// What a profile's `choice` comes to: checked, or the default when there is none or it no longer fits.
+    fn resolve(&self, choice: Option<&Choice>) -> Choice;
+}
+
+impl PartsChoice for Parts {
+    fn default_choice(&self) -> Choice {
         match self.kind {
             PartsKind::Modules => Choice::Modules(self.list.iter().map(|p| p.folder.clone()).collect()),
             PartsKind::Variants => Choice::Variant(self.list.first().map_or_default(|p| p.folder.clone())),
         }
     }
 
-    /// `choice` checked against these parts, in their order, required modules on: a part that isn't one of them, or
-    /// a choice of the other kind, is refused.
-    pub fn check(&self, choice: Choice) -> Result<Choice> {
+    fn check(&self, choice: Choice) -> Result<Choice> {
         let known = |folder: &str| self.list.iter().find(|p| p.folder.eq_ignore_ascii_case(folder));
         match (self.kind, choice) {
             (PartsKind::Modules, Choice::Modules(on)) => {
@@ -112,8 +95,7 @@ impl Parts {
         }
     }
 
-    /// What a profile's `choice` comes to: checked, or the default when there is none or it no longer fits.
-    pub fn resolve(&self, choice: Option<&Choice>) -> Choice {
+    fn resolve(&self, choice: Option<&Choice>) -> Choice {
         choice.and_then(|c| self.check(c.clone()).ok()).unwrap_or_else(|| self.default_choice())
     }
 }

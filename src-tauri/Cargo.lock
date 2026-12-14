@@ -3911,6 +3911,8 @@ dependencies = [
  "serde_json",
  "sevenz-rust2",
  "sha2",
+ "stroma-crimson-desert",
+ "stroma-game-api",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
@@ -3926,6 +3928,22 @@ dependencies = [
  "windows",
  "winreg 0.55.0",
  "zip",
+]
+
+[[package]]
+name = "stroma-crimson-desert"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "stroma-game-api",
+ "tempfile",
+]
+
+[[package]]
+name = "stroma-game-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

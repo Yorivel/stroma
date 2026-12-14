@@ -31,6 +31,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Stroma's core knows no game any more: what is Crimson Desert's (its facts and DMM's mod format) is a game plugin of
+  its own, `src-tauri/plugins/crimson-desert`, on the plugin interface `stroma-game-api`, and written as the example
+  for adding a game. Mods install as before. A folder alone in an archive is only kept as content when the game's
+  plugin says so (Crimson Desert's `bin64\` and `files\`); for other games it is a wrapper, as it always was.
+
 - One Stroma per PC with libraries for the mods, as Steam keeps its games in library folders (#36). Stroma's own data
   (settings, keybindings, how it was left, logs, tools) is in `%APPDATA%\Stroma`, as VS Code's is in
   `%APPDATA%\Code`, wherever Stroma.exe is. The games' mods, profiles and downloads are in libraries: a

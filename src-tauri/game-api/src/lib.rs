@@ -1,0 +1,171 @@
+//! What a Stroma game plugin implements (docs/ROADMAP.md, "The core knows no game").
+//!
+//! Stroma's core manages libraries, mods, profiles and load orders for any game, and lays mod files over a game
+//! folder the same way for all of them. What only one game needs comes from that game's plugin:
+//!
+//! - [`Game`]: which game it is (its store id and exe) and its Nexus Mods names;
+//! - [`GamePlugin::prepare`]: how an unpacked mod archive is laid out for this game (wrapper folders, metadata,
+//!   modules and variants), turned into the files at their game paths that every mod in `Mods\` holds.
+//!
+//! More (merges, load-order files, launching, an in-game loader) joins as the core gets those steps. Plugins are
+//! fetched when Stroma finds their game (asked first, as VS Code offers an extension); until that exists, the app links
+//! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The facts about a game that Stroma needs to find and name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Game {
+    /// Steam's app id.
+    pub steam_app_id: u32,
+    /// The game's exe, relative to its install folder (its version info names the game).
+    pub exe: &'static str,
+    /// The game's name on Nexus Mods, as in its pages' addresses (`crimsondesert`).
+    pub nexus_domain: &'static str,
+    /// Nexus Mods' number for the game (its API asks for it with a page's files).
+    pub nexus_game_id: u64,
+}
+
+/// A game plugin. One static value per game; the core asks it, never the other way round.
+pub trait GamePlugin: Sync {
+    /// Which game it is for.
+    fn game(&self) -> &Game;
+
+    /// Folders a mod's content can start with: one of them alone in an archive is kept, not taken for a wrapping
+    /// folder around the mod (Crimson Desert's `bin64\`). None by default.
+    fn content_folders(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Lays out an unpacked mod archive whose content starts at `root` (one wrapping folder already removed) so its
+    /// files are at their game paths, and says what the archive told about the mod. Plain archives (the files as the
+    /// game sees them) need nothing: the default leaves them as they are.
+    ///
+    /// # Errors
+    /// A file or folder that can't be read or moved, or an archive that can't be laid out ([`Error::Refused`]).
+    fn prepare(&self, root: &Path) -> Result<Prepared> {
+        let _ = root;
+        Ok(Prepared::default())
+    }
+}
+
+/// What preparing a mod's archive learnt about the mod (its own metadata file, which is then removed).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prepared {
+    /// Its title: the mod's name.
+    pub title: Option<String>,
+    /// Its version.
+    pub version: Option<String>,
+    /// Its author.
+    pub author: Option<String>,
+    /// What it does.
+    pub description: Option<String>,
+    /// Its modules or variants, when the archive has them.
+    pub parts: Option<Parts>,
+}
+
+/// How a mod's parts relate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PartsKind {
+    /// Each is switched on and off by itself (a DMM pack's modules).
+    Modules,
+    /// They replace each other: one is used.
+    Variants,
+}
+
+/// One module or variant of a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Part {
+    /// Its folder, next to `Mod.toml`; also its name.
+    pub folder: String,
+    /// What it does, in its author's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A module that is always on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+}
+
+/// A mod's parts and what they are, as an archive brings them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parts {
+    /// Modules or variants.
+    pub kind: PartsKind,
+    /// Each part, in the archive's order.
+    pub list: Vec<Part>,
+}
+
+/// Why a plugin couldn't do what it was asked.
+#[derive(Debug)]
+pub enum Error {
+    /// Reading, moving or removing a file failed.
+    Io {
+        /// What was being done ("read", "move").
+        action: &'static str,
+        /// The file or folder.
+        path: PathBuf,
+        /// Windows' reason.
+        source: std::io::Error,
+    },
+    /// The archive can't be laid out (two of its folders hold the same file).
+    Refused {
+        /// What kind of thing ("File").
+        what: &'static str,
+        /// Which.
+        name: String,
+        /// Why.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { action, path, source } => write!(f, "couldn't {action} {}: {source}", path.display()),
+            Self::Refused { what, name, reason } => write!(f, "{what} \"{name}\": {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Refused { .. } => None,
+        }
+    }
+}
+
+/// A plugin's result.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// For `.map_err`: an I/O error while doing `action` to `path`.
+pub fn io(action: &'static str, path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Error {
+    let path = path.into();
+    move |source| Error::Io { action, path, source }
+}
+
+/// The folders in `dir`, sorted as Windows' Explorer lists them (letter case aside); none when `dir` is missing.
+///
+/// # Errors
+/// `dir` can't be read.
+pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(io("read", dir)(e)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(io("read", dir))?;
+        if entry.file_type().map_err(io("read", entry.path()))?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    Ok(names)
+}

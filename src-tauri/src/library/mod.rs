@@ -18,7 +18,6 @@
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
-pub mod dmm;
 pub mod downloads;
 pub mod install;
 pub mod load_order;
@@ -30,7 +29,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{io, Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
 use load_order::{Choice, LoadOrder, SyncReport};
-use mod_info::ModInfo;
+use mod_info::{ModInfo, PartsChoice as _};
 
 /// The profile a new game setup starts with.
 pub const FIRST_PROFILE: &str = "Default";

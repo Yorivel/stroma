@@ -237,6 +237,16 @@ fn reason(source: &std::io::Error) -> String {
 /// The core's result type.
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl From<stroma_game_api::Error> for Error {
+    /// A game plugin's error, as the core's own.
+    fn from(e: stroma_game_api::Error) -> Self {
+        match e {
+            stroma_game_api::Error::Io { action, path, source } => Self::Io { action, path, source },
+            stroma_game_api::Error::Refused { what, name, reason } => Self::Refused { what, name, reason },
+        }
+    }
+}
+
 /// Makes an I/O error carry what was being done and to which path: `fs::read(p).map_err(io("read", p))?`.
 pub fn io(action: &'static str, path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Error {
     let path = path.into();

@@ -1,8 +1,8 @@
 //! Installing a mod from an archive (#5), in two parts:
 //!
 //! 1. [`GameSetup::stage`]: the archive is unpacked into its own staging folder next to `Mods\` (same drive, so the
-//!    finished mod moves into place whole), the folder its files start in found, and the game's mod format applied
-//!    ([`Format`]: DMM's for Crimson Desert, `dmm.rs`). The result ([`Staged`]) knows the mod's name and facts.
+//!    finished mod moves into place whole), the folder its files start in found, and the game's plugin lays it out
+//!    (`GamePlugin::prepare`: DMM's format for Crimson Desert). The result ([`Staged`]) knows the mod's name and facts.
 //! 2. [`GameSetup::finish`]: `Mod.toml` written and the folder moved to `Mods\<name>\`. A staged mod that isn't
 //!    finished (a question cancelled, an error) is removed with its staging folder.
 //!
@@ -16,6 +16,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use stroma_game_api::GamePlugin;
+
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
 use crate::library::mod_info::{self, ModInfo};
@@ -23,19 +25,6 @@ use crate::library::GameSetup;
 
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
 pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
-
-/// Folders a mod's content starts with, kept even when one is all an archive holds (unwrapping it would lose it):
-/// DMM's `files\` and the game's `bin64\`.
-const CONTENT_FOLDERS: &[&str] = &["files", "bin64"];
-
-/// How a game's mods are laid out in their archives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Format {
-    /// The files as the game sees them (after one wrapping folder).
-    Plain,
-    /// DMM's (Crimson Desert): wrapper folders and a metadata file (`dmm.rs`).
-    Dmm,
-}
 
 /// An archive unpacked and prepared, waiting to go into `Mods\` ([`GameSetup::finish`]). Dropped unfinished, its
 /// staging folder is removed.
@@ -148,9 +137,9 @@ impl GameSetup {
         self.dir.join(".installing")
     }
 
-    /// Unpacks `archive` and prepares it in `format` (see the module notes). `seven_zip` is 7-Zip's `7z.exe`, for the
+    /// Unpacks `archive` and lets the game's `plugin` lay it out (see the module notes; none: the files as they are). `seven_zip` is 7-Zip's `7z.exe`, for the
     /// archives that need it ([`needs_seven_zip`]).
-    pub fn stage(&self, archive: &Path, format: Format, seven_zip: Option<&Path>) -> Result<Staged> {
+    pub fn stage(&self, archive: &Path, plugin: Option<&dyn GamePlugin>, seven_zip: Option<&Path>) -> Result<Staged> {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
         if n == 0 && self.staging_dir().exists() {
             // (what an earlier run left: a crash mid-install)
@@ -172,9 +161,9 @@ impl GameSetup {
             staged.info.version = found.file_version;
         }
         unpack(archive, &staged.staging, seven_zip)?;
-        staged.root = content_root(&staged.staging)?;
-        if format == Format::Dmm {
-            let meta = super::dmm::prepare(&staged.root)?;
+        staged.root = content_root(&staged.staging, plugin)?;
+        if let Some(plugin) = plugin {
+            let meta = plugin.prepare(&staged.root)?;
             staged.title = meta.title;
             staged.info.version = meta.version.or(staged.info.version.take());
             staged.info.author = meta.author;
@@ -217,20 +206,23 @@ fn unpack(archive: &Path, into: &Path, seven_zip: Option<&Path>) -> Result<()> {
 
 /// Where the mod's files start: the staging folder, or the one folder it holds when that is all there is (most
 /// archives wrap their files in a folder named after the mod), unless that folder is content itself.
-fn content_root(staging: &Path) -> Result<PathBuf> {
+fn content_root(staging: &Path, plugin: Option<&dyn GamePlugin>) -> Result<PathBuf> {
     let entries: Vec<_> = std::fs::read_dir(staging)
         .map_err(io("read", staging))?
         .collect::<std::io::Result<_>>()
         .map_err(io("read", staging))?;
     match entries.as_slice() {
         [] => Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() }),
-        [only] if only.path().is_dir() && !is_content_folder(&only.file_name().to_string_lossy()) => Ok(only.path()),
+        [only] if only.path().is_dir() && !is_content_folder(&only.file_name().to_string_lossy(), plugin) => {
+            Ok(only.path())
+        }
         _ => Ok(staging.to_owned()),
     }
 }
 
-fn is_content_folder(name: &str) -> bool {
-    CONTENT_FOLDERS.iter().any(|c| c.eq_ignore_ascii_case(name))
+/// Whether `name` is one of the game's content folders (its plugin's), kept even alone in an archive.
+fn is_content_folder(name: &str, plugin: Option<&dyn GamePlugin>) -> bool {
+    plugin.is_some_and(|p| p.content_folders().iter().any(|c| c.eq_ignore_ascii_case(name)))
 }
 
 /// Now, in UTC, as Mod.toml's `installed` takes it.
@@ -273,7 +265,7 @@ mod tests {
 
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
-        let staged = lib.stage(archive, Format::Plain, None)?;
+        let staged = lib.stage(archive, None, None)?;
         lib.finish(staged, name)
     }
 
@@ -303,12 +295,17 @@ mod tests {
     }
 
     #[test]
-    fn keeps_content_folders_and_loose_files() {
+    fn keeps_the_games_content_folders_and_loose_files() {
         let (dir, lib) = library();
         let asi = dir.path().join("asi.zip");
         zip_with(&asi, &[("bin64/x.asi", "x")]);
-        install(&lib, &asi, &mod_name(&asi).unwrap()).unwrap();
+        // (the game's plugin names its content folders: alone in an archive, one stays)
+        let staged = lib.stage(&asi, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
+        lib.finish(staged, &mod_name(&asi).unwrap()).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
+        // (without a plugin, a folder alone is a wrapper)
+        install(&lib, &asi, &FolderName::new("plain").unwrap()).unwrap();
+        assert!(lib.mods_dir().join("plain").join("x.asi").is_file());
         let loose = dir.path().join("loose.zip");
         zip_with(&loose, &[("a.txt", "a"), ("b/c.txt", "c")]);
         install(&lib, &loose, &mod_name(&loose).unwrap()).unwrap();
@@ -363,7 +360,8 @@ mod tests {
         let archive = dir.path().join("Seven.7z");
         sevenz_rust2::compress_to_path(content.join("Seven"), &archive).unwrap();
         install(&lib, &archive, &mod_name(&archive).unwrap()).unwrap();
-        assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("files").join("a.txt")).unwrap(), "a");
+        // (a folder alone in the archive is a wrapper without a game plugin naming it content)
+        assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("a.txt")).unwrap(), "a");
     }
 
     #[test]
@@ -377,7 +375,7 @@ mod tests {
                 ("Smaller Crosshair/files/0012/ui/crosshair.css", "css"),
             ],
         );
-        let staged = lib.stage(&archive, Format::Dmm, None).unwrap();
+        let staged = lib.stage(&archive, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
         let name = staged.name().unwrap();
         assert_eq!(name.as_str(), "Smaller Crosshair");
         lib.finish(staged, &name).unwrap();
@@ -393,7 +391,7 @@ mod tests {
         let (dir, lib) = library();
         let archive = dir.path().join("m.zip");
         zip_with(&archive, &[("a.txt", "a")]);
-        let staged = lib.stage(&archive, Format::Plain, None).unwrap();
+        let staged = lib.stage(&archive, None, None).unwrap();
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 1);
         drop(staged);
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 0);
