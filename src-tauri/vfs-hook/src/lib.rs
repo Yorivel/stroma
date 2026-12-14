@@ -9,13 +9,15 @@
 //! untouched. Folders a mod adds to are listed from the index (milestone 3, [`listing`]): `NtQueryDirectoryFile(Ex)`,
 //! with `NtClose` to forget their handles. The first open of each mod's file is written to the access log
 //! (`STROMA_VFS_LOG`, milestone 4, `stroma_vfs::access`). What the game makes goes to `Game Output\`
-//! (`STROMA_VFS_OUTPUT`, milestone 5's first part, [`output`]). Without the variables (a program started some other
-//! way) the DLL does nothing.
+//! (`STROMA_VFS_OUTPUT`, milestone 5, [`output`]); a file that exists, opened for writing, is copied there on the first
+//! real write ([`cow`]: every call on a file handle passes through here for that). Without the variables (a program
+//! started some other way) the DLL does nothing.
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, writes to existing files, deletes and
-//! renames (5), child processes (6).
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, deletes and renames (5), child
+//! processes (6).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
+mod cow;
 mod listing;
 mod output;
 
@@ -121,6 +123,21 @@ fn start() {
         hook(s!("NtQueryDirectoryFile"), nt_query_directory_file as *mut c_void, &NT_QUERY_DIRECTORY_FILE);
         hook(s!("NtQueryDirectoryFileEx"), nt_query_directory_file_ex as *mut c_void, &NT_QUERY_DIRECTORY_FILE_EX);
         hook(s!("NtClose"), nt_close as *mut c_void, &NT_CLOSE);
+        hook(s!("NtReadFile"), nt_read_file as *mut c_void, &NT_READ_FILE);
+        hook(s!("NtWriteFile"), nt_write_file as *mut c_void, &NT_WRITE_FILE);
+        hook(s!("NtQueryInformationFile"), nt_query_information_file as *mut c_void, &NT_QUERY_INFORMATION_FILE);
+        hook(s!("NtSetInformationFile"), nt_set_information_file as *mut c_void, &NT_SET_INFORMATION_FILE);
+        hook(s!("NtFlushBuffersFile"), nt_flush_buffers_file as *mut c_void, &NT_FLUSH_BUFFERS_FILE);
+        hook(s!("NtLockFile"), nt_lock_file as *mut c_void, &NT_LOCK_FILE);
+        hook(s!("NtUnlockFile"), nt_unlock_file as *mut c_void, &NT_UNLOCK_FILE);
+        hook(
+            s!("NtQueryVolumeInformationFile"),
+            nt_query_volume_information_file as *mut c_void,
+            &NT_QUERY_VOLUME_INFORMATION_FILE,
+        );
+        hook(s!("NtDeviceIoControlFile"), nt_device_io_control_file as *mut c_void, &NT_DEVICE_IO_CONTROL_FILE);
+        hook(s!("NtFsControlFile"), nt_fs_control_file as *mut c_void, &NT_FS_CONTROL_FILE);
+        hook(s!("NtCreateSection"), nt_create_section as *mut c_void, &NT_CREATE_SECTION);
         if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
             let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
         }
@@ -363,6 +380,11 @@ unsafe extern "system" fn nt_create_file(
     if let Some((into, attributes)) = made {
         (disposition, redirected) = (into, Some(attributes));
     }
+    let (mut access, mut share, mut options) = (access, share, options);
+    let cow = copy_on_write(inside.as_deref(), access, share, options, disposition);
+    if cow.is_some() {
+        (access, share, options) = (cow::read_only(access), cow::share(share), options & !cow::FILE_DELETE_ON_CLOSE);
+    }
     let attributes = chosen(redirected.as_deref(), attributes);
     let result = unsafe {
         original::<NtCreateFile>(&NT_CREATE_FILE)(
@@ -384,12 +406,38 @@ unsafe extern "system" fn nt_create_file(
             output::add(path, options & FILE_DIRECTORY_FILE != 0);
         }
     }
+    if let (Some(cow), true) = (cow, result.is_ok()) {
+        cow::track(unsafe { handle.cast::<usize>().read() }, cow);
+    }
     unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
 }
 
 /// `NtCreateFile`'s option for a folder.
 const FILE_DIRECTORY_FILE: u32 = 1;
+
+/// When an open of `inside` (a path in the game's folder) may write a file that exists there (the game's or a mod's,
+/// not one already in `Game Output\`): what to track so the first real write copies it ([`cow`]).
+fn copy_on_write(inside: Option<&str>, access: u32, share: u32, options: u32, disposition: u32) -> Option<cow::Cow> {
+    let (state, path) = (STATE.get()?, inside?);
+    let opens = matches!(disposition, output::FILE_OPEN | output::FILE_OPEN_IF);
+    if path.is_empty() || !opens || !cow::writes(access) || options & FILE_DIRECTORY_FILE != 0 {
+        return None;
+    }
+    if output::find(path).is_some() || exists(state, path) != Some(false) {
+        return None;
+    }
+    let stored = Stored::new(&state.index).ok()?;
+    let real = stored.file(path).map_or_else(|| listing::in_game(state, path), |hit| hit.source);
+    let output = in_output(state, "")?;
+    let under = stroma_vfs::name::key(&String::from_utf16_lossy(&real));
+    let mut folder = stroma_vfs::name::key(&String::from_utf16_lossy(&output));
+    folder.push(u16::from(b'\\'));
+    if under.starts_with(&folder) {
+        return None; // (Game Output's own file, from an earlier session: written where it is)
+    }
+    Some(cow::Cow::new(path.to_owned(), real, in_output(state, path)?, access, share, options))
+}
 
 /// When an open with `disposition` makes `path` (new, or a file replaced whole: [`output::plan`]): the disposition and
 /// attributes to make it in `Game Output\` with, its folder made there first. None: the usual lookup.
@@ -416,7 +464,15 @@ unsafe extern "system" fn nt_open_file(
 ) -> NTSTATUS {
     let (inside, redirected) = unsafe { resolve(attributes) };
     let attributes = chosen(redirected.as_deref(), attributes);
+    let (mut access, mut share, mut options) = (access, share, options);
+    let cow = copy_on_write(inside.as_deref(), access, share, options, output::FILE_OPEN);
+    if cow.is_some() {
+        (access, share, options) = (cow::read_only(access), cow::share(share), options & !cow::FILE_DELETE_ON_CLOSE);
+    }
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
+    if let (Some(cow), true) = (cow, result.is_ok()) {
+        cow::track(unsafe { handle.cast::<usize>().read() }, cow);
+    }
     unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
 }
@@ -535,5 +591,94 @@ unsafe extern "system" fn nt_query_directory_file_ex(
 
 unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
     listing::forget(handle.0 as usize);
-    unsafe { original::<NtClose>(&NT_CLOSE)(handle) }
+    let close = unsafe { original::<NtClose>(&NT_CLOSE) };
+    if let Some(copy) = cow::forget(handle.0 as usize) {
+        let _ = unsafe { close(HANDLE(copy as *mut c_void)) };
+    }
+    unsafe { close(handle) }
+}
+
+// --- Calls on a file handle: to the copy once a write made one ([`cow`])
+
+/// A detour that passes the call on to [`cow::handle_for`]'s handle: `$write` says whether the call changes the file.
+macro_rules! forwarded {
+    ($detour:ident, $original:ident, $type:ident, $write:expr; $($arg:ident: $ty:ty),*) => {
+        pub(crate) static $original: OnceLock<usize> = OnceLock::new();
+        pub(crate) type $type = unsafe extern "system" fn(HANDLE, $($ty),*) -> NTSTATUS;
+
+        #[allow(clippy::too_many_arguments)] // (ntdll's own)
+        unsafe extern "system" fn $detour(handle: HANDLE, $($arg: $ty),*) -> NTSTATUS {
+            match cow::handle_for(handle, $write) {
+                Ok(handle) => unsafe { original::<$type>(&$original)(handle, $($arg),*) },
+                Err(status) => status,
+            }
+        }
+    };
+}
+
+type Ptr = *mut c_void;
+forwarded!(nt_read_file, NT_READ_FILE, NtReadFile, false;
+    event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr);
+forwarded!(nt_write_file, NT_WRITE_FILE, NtWriteFile, true;
+    event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, buffer: Ptr, length: u32, offset: Ptr, key: Ptr);
+forwarded!(nt_query_information_file, NT_QUERY_INFORMATION_FILE, NtQueryInformationFile, false;
+    status: Ptr, info: Ptr, length: u32, class: u32);
+forwarded!(nt_set_information_file_on, NT_SET_INFORMATION_FILE, NtSetInformationFile, changes_file(class);
+    status: Ptr, info: Ptr, length: u32, class: u32);
+forwarded!(nt_flush_buffers_file, NT_FLUSH_BUFFERS_FILE, NtFlushBuffersFile, false; status: Ptr);
+forwarded!(nt_lock_file, NT_LOCK_FILE, NtLockFile, false;
+    event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, offset: Ptr, length: Ptr, key: u32, now: u8, exclusive: u8);
+forwarded!(nt_unlock_file, NT_UNLOCK_FILE, NtUnlockFile, false; status: Ptr, offset: Ptr, length: Ptr, key: u32);
+forwarded!(nt_query_volume_information_file, NT_QUERY_VOLUME_INFORMATION_FILE, NtQueryVolumeInformationFile, false;
+    status: Ptr, info: Ptr, length: u32, class: u32);
+forwarded!(nt_device_io_control_file, NT_DEVICE_IO_CONTROL_FILE, NtDeviceIoControlFile, false;
+    event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, code: u32, input: Ptr, input_length: u32, output: Ptr,
+    output_length: u32);
+forwarded!(nt_fs_control_file, NT_FS_CONTROL_FILE, NtFsControlFile, false;
+    event: HANDLE, apc: Ptr, apc_context: Ptr, status: Ptr, code: u32, input: Ptr, input_length: u32, output: Ptr,
+    output_length: u32);
+
+/// Whether `NtSetInformationFile` with `class` changes the file: its times or attributes, allocation, end or valid
+/// data length (`FileBasicInformation`, `FileAllocationInformation`, `FileEndOfFileInformation`,
+/// `FileValidDataLengthInformation`).
+fn changes_file(class: u32) -> bool {
+    matches!(class, 4 | 19 | 20 | 39)
+}
+
+/// `NtSetInformationFile`: a completion port bound before the first write is bound to the copy too.
+unsafe extern "system" fn nt_set_information_file(
+    handle: HANDLE,
+    status: Ptr,
+    info: Ptr,
+    length: u32,
+    class: u32,
+) -> NTSTATUS {
+    if class == cow::FILE_COMPLETION_INFORMATION {
+        unsafe { cow::note_completion(handle.0 as usize, info, length) };
+    }
+    unsafe { nt_set_information_file_on(handle, status, info, length, class) }
+}
+
+static NT_CREATE_SECTION: OnceLock<usize> = OnceLock::new();
+type NtCreateSection = unsafe extern "system" fn(Ptr, u32, *const ObjectAttributes, Ptr, u32, u32, HANDLE) -> NTSTATUS;
+
+/// `NtCreateSection`: a writable mapping of a file is a write (`PAGE_READWRITE`, `PAGE_EXECUTE_READWRITE`).
+unsafe extern "system" fn nt_create_section(
+    section: Ptr,
+    access: u32,
+    attributes: *const ObjectAttributes,
+    size: Ptr,
+    protection: u32,
+    allocation: u32,
+    file: HANDLE,
+) -> NTSTATUS {
+    let write = matches!(protection, 0x04 | 0x40);
+    match cow::handle_for(file, write) {
+        Ok(file) => unsafe {
+            original::<NtCreateSection>(&NT_CREATE_SECTION)(
+                section, access, attributes, size, protection, allocation, file,
+            )
+        },
+        Err(status) => status,
+    }
 }

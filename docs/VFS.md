@@ -285,8 +285,11 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    `output.rs`): what the game makes goes to `Game Output\` (`STROMA_VFS_OUTPUT`): a new file or folder, and a file
    replaced whole (`CREATE_ALWAYS`, `TRUNCATE_EXISTING`, supersede: its content is thrown away, so nothing is copied).
    What this session made comes before the index in every lookup and is merged into listings; a create in a folder
-   that doesn't exist still fails as it would. Still open: writing a file that exists (opened, not replaced: Rust's
-   `File::create` and `OPEN_ALWAYS` + truncate) copied on the first real write, deletes and renames, the review.
+   that doesn't exist still fails as it would. A file that exists, opened for writing (`cow.rs`), is opened read-only
+   and copied to `Game Output\` on its first real write (a write, a size, time or attribute change, a writable
+   mapping); every call on the handle then goes to the copy, at the same position and bound to the same completion
+   port. Opened for writing and never written: nothing is copied. Not carried over: byte-range locks and duplicated
+   handles from before the first write. Still open: deletes and renames (the deleted list), the review.
 6. Child processes.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.

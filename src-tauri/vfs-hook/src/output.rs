@@ -27,6 +27,7 @@ static MADE: LazyLock<Mutex<BTreeMap<Vec<u16>, Made>>> = LazyLock::new(|| Mutex:
 
 /// `NtCreateFile`'s dispositions.
 pub(crate) const FILE_SUPERSEDE: u32 = 0;
+pub(crate) const FILE_OPEN: u32 = 1;
 pub(crate) const FILE_CREATE: u32 = 2;
 pub(crate) const FILE_OPEN_IF: u32 = 3;
 pub(crate) const FILE_OVERWRITE: u32 = 4;
@@ -94,7 +95,7 @@ mod tests {
         assert_eq!(plan(FILE_CREATE, Some(false)), Plan::Lookup, "(fails: it exists)");
         assert_eq!(plan(FILE_OPEN_IF, None), Plan::Make(FILE_OPEN_IF));
         assert_eq!(plan(FILE_OPEN_IF, Some(false)), Plan::Lookup, "(copy-on-write: later)");
-        assert_eq!(plan(1, None), Plan::Lookup, "(FILE_OPEN)");
+        assert_eq!(plan(FILE_OPEN, None), Plan::Lookup);
         assert_eq!(plan(FILE_OVERWRITE_IF, Some(true)), Plan::Lookup, "(a folder)");
     }
 

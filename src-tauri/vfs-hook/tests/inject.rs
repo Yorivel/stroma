@@ -175,3 +175,55 @@ fn what_a_program_makes_goes_to_game_output() {
         assert_eq!(read(&output.join(path)), "written!", "{path}");
     }
 }
+
+#[test]
+fn a_file_that_exists_is_copied_to_game_output_on_the_first_real_write() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    let names = ["std.txt", "append.txt", "rw.txt", "map.txt", "touch.txt"];
+    files(&game, &names.map(|n| (n, "vanilla")));
+    files(&root.join("Mod"), &[("modded.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = [
+        "stdwrite:std.txt",
+        "append:append.txt",
+        "append:modded.txt",
+        "rw:rw.txt",
+        "map:map.txt",
+        "touch:touch.txt",
+        "std.txt",
+        "append.txt",
+        "modded.txt",
+        "rw.txt",
+        "map.txt",
+        "touch.txt",
+    ];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
+        assert_eq!(seen[&(way.into(), path.into())], "ok", "{way}:{path}");
+    }
+    let expected = [
+        ("std.txt", "written!"),
+        ("append.txt", "vanilla+more"),
+        ("modded.txt", "from the mod+more"),
+        ("rw.txt", "vanilla!"),
+        ("map.txt", "Vanilla"),
+    ];
+    let output = root.join("Game Output");
+    let read = |path: &Path| std::fs::read_to_string(path).expect("(it is there)");
+    for (path, text) in expected {
+        assert_eq!(seen[&("std".into(), path.into())], text, "{path}, as the program sees it");
+        assert_eq!(read(&output.join(path)), text, "{path}, in Game Output");
+    }
+    for name in names {
+        assert_eq!(read(&game.join(name)), "vanilla", "the game's {name} is untouched");
+    }
+    assert_eq!(read(&root.join("Mod\\modded.txt")), "from the mod", "the mod's file is untouched");
+    assert_eq!(seen[&("std".into(), "touch.txt".into())], "vanilla");
+    assert!(!output.join("touch.txt").exists(), "opened for writing but never written: not copied");
+}

@@ -6,8 +6,11 @@
 //! with `GetFileAttributesW` and its size with `GetFileAttributesExW`. A path with a wildcard is listed instead
 //! (milestone 3): with `FindFirstFileW` (`find`: each entry `name/` or `name:size`, `|` between) and, when it ends in
 //! `\*`, with `std::fs::read_dir` on its folder (`readdir`: names only). `write:<path>` writes `written!` to the path
-//! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole) and `mkdir:<path>` makes a folder (milestone 5), each `ok` or
-//! `failed`; paths are taken in order.
+//! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole) and `mkdir:<path>` makes a folder (milestone 5). Writes to a
+//! file that exists: `stdwrite:` (`std::fs::write`: opened, truncated, written), `append:` (appends `+more`), `rw:`
+//! (reads it all through a read-write handle, then writes `!`: the position carries over), `map:` (a writable mapping
+//! puts `V` first) and `touch:` (opened for writing, closed without a write). Each `ok` or `failed`; paths are taken in
+//! order.
 
 use std::path::Path;
 
@@ -20,6 +23,13 @@ use windows::Win32::Storage::FileSystem::{
 };
 
 use std::fmt::Write as _;
+use std::io::{Read as _, Write as _};
+use std::os::windows::io::AsRawHandle as _;
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Memory::{
+    CreateFileMappingW, FlushViewOfFile, MapViewOfFile, UnmapViewOfFile, FILE_MAP_WRITE, PAGE_READWRITE,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,7 +40,18 @@ fn main() {
             let full = Path::new(folder).join(target);
             let done = match way {
                 "write" => write(&full),
-                _ => std::fs::create_dir(&full),
+                "mkdir" => std::fs::create_dir(&full),
+                "stdwrite" => std::fs::write(&full, "written!"),
+                "append" => {
+                    std::fs::OpenOptions::new().append(true).open(&full).and_then(|mut f| f.write_all(b"+more"))
+                }
+                "rw" => std::fs::OpenOptions::new().read(true).write(true).open(&full).and_then(|mut f| {
+                    let mut text = String::new();
+                    f.read_to_string(&mut text)?;
+                    f.write_all(b"!")
+                }),
+                "map" => std::fs::OpenOptions::new().read(true).write(true).open(&full).and_then(|f| map_first(&f)),
+                _ => std::fs::OpenOptions::new().write(true).open(&full).map(drop),
             };
             let _ = writeln!(lines, "{way}\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" });
             continue;
@@ -95,6 +116,24 @@ fn find(wide: &[u16]) -> String {
         let _ = FindClose(search);
         entries.join("|")
     }
+}
+
+/// Puts `V` at the start of `file` through a writable mapping.
+fn map_first(file: &std::fs::File) -> std::io::Result<()> {
+    // SAFETY: the file's handle is open; the mapping and view are closed after use; the view is at least one byte.
+    unsafe {
+        let mapping = CreateFileMappingW(HANDLE(file.as_raw_handle()), None, PAGE_READWRITE, 0, 0, None)?;
+        let view = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0);
+        if view.Value.is_null() {
+            let _ = CloseHandle(mapping);
+            return Err(std::io::Error::last_os_error());
+        }
+        view.Value.cast::<u8>().write(b'V');
+        let _ = FlushViewOfFile(view.Value, 0);
+        let _ = UnmapViewOfFile(view);
+        let _ = CloseHandle(mapping);
+    }
+    Ok(())
 }
 
 /// Writes `written!` to `path` as a game replacing a file does: `CreateFileW` with `CREATE_ALWAYS`, then `WriteFile`.
