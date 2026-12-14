@@ -213,14 +213,14 @@
     <!-- overlays per screen -->
     <div class="screen" data-for="2">
       <div class="toasts">
-        <div class="toast"><div class="body"><span class="codicon codicon-info" style="color:#3794ff"></span><span>Backing up Crimson Desert to <b>Crimson Desert 2026-12-14.stromabackup</b>... (41 of 123 GB)</span></div><div class="src">Source: Storage<span class="btns"><button class="btn secondary">Cancel</button></span></div><div class="bar"></div></div>
+        <div class="toast"><div class="body"><span class="codicon codicon-info" style="color:#3794ff"></span><span>Backing up Crimson Desert to <b>Crimson Desert 2026-12-14.zip</b>... (41 of 123 GB)</span></div><div class="src">Source: Storage<span class="btns"><button class="btn secondary">Cancel</button></span></div><div class="bar"></div></div>
       </div>
     </div>
     <div class="screen" data-for="2b">
     </div>
     <div class="screen" data-for="3">
       <div class="quick">
-        <div class="title">Import "Crimson Desert 2026-12-14.stromabackup" into</div>
+        <div class="title">Import "Crimson Desert 2026-12-14.zip" into</div>
         <div class="input">Pick a library</div>
         <div class="qrow sel"><span class="codicon codicon-library"></span>D:\StromaLibrary<span class="desc">the game's drive</span><span class="det">412 GB free</span></div>
         <div class="qrow"><span class="codicon codicon-library"></span>C:\StromaLibrary<span class="det">96 GB free</span></div>
@@ -299,7 +299,7 @@
 <script>
 const notes = {
   1: 'The Storage editor tab, laid out like VS Code\'s Profiles editor (20px margins, 300px list, 26px/600 title, 22px rows, row actions on hover). Left: libraries; an own folder and a disconnected drive shown as such. Right: the drive\'s usage (Steam-style bar, our addition: VS Code has no sizes), the games table (keybinding-table header colour) and the actions. Opened from the Command Palette "Storage" or File > Storage... Sizes are made up.',
-  2: 'Back Up writes ONE file, as VS Code\'s Export Profile writes one .code-profile: a "Save As" picks where. Progress is a notification with Cancel, as VS Code\'s long tasks. The extension (.stromabackup = a zip) is open for discussion: a plain .zip is also possible. Open: ask whether to include downloads (they are most of the size)?',
+  2: 'Back Up writes ONE file, as VS Code\'s Export Profile writes one .code-profile: a "Save As" picks where. Progress is a notification with Cancel, as VS Code\'s long tasks. A plain .zip. Before it, a multi-select quick pick asks what goes in each time (Mods, Profiles, Downloads with their size, unticked).',
   3: 'Import: File > Import Backup..., or double-clicking the backup file. A quick pick asks which library it goes into, the game\'s drive first, as VS Code\'s Import Profile asks for a name.',
   4: 'Move to Library: quick pick of the other libraries with free space; one without enough room is shown but explained. Progress in the status bar (copy, check, then remove the old copy; the game\'s lock is held meanwhile).',
   5: 'Remove from Stroma: a native task dialog, the same style as the uninstaller\'s. "Back Up First..." offered in the dialog.',
