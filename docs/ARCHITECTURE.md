@@ -89,7 +89,8 @@ the hook; versioned, every bound checked on reading). Milestone 2: `launch.rs` (
 `StromaVFS.dll` first in its import table, in memory only). Not used by the app yet.
 
 `src-tauri/vfs-hook/` (crate `stroma-vfs-hook`) is `StromaVFS.dll`: loaded before the game's own DLLs, it hooks
-ntdll's open and attribute calls with MinHook and serves the index's winning files; `vfs-probe` is the test program
+ntdll's open and attribute calls with MinHook and serves the index's winning files; `listing.rs` answers folder
+listings of folders a mod adds to from the index (milestone 3); `vfs-probe` is the test program
 its CI test starts through the VFS.
 
 ## Interface (`src/`)

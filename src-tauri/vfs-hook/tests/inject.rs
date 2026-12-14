@@ -83,3 +83,37 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     assert_eq!(seen[&("attributesex".into(), "data\\replaced.txt".into())], "12");
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
 }
+
+#[test]
+fn a_program_started_through_the_vfs_lists_the_merged_folders() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla"), ("data\\replaced.txt", "vanilla"), ("game.exe", "")]);
+    files(
+        &root.join("Mod"),
+        &[("data\\replaced.txt", "from the mod"), ("data\\new.txt", "new"), ("Extra\\deep.txt", "deep")],
+    );
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = ["data\\*", "*", "Extra\\*", "data\\re*", "data\\*.TXT", "data\\nothing*", "extra\\deep.txt"];
+
+    let plain = probe(&game, &paths, None);
+    assert_eq!(plain[&("find".into(), "data\\*".into())], "./|../|replaced.txt:7|vanilla.txt:7");
+    assert_eq!(plain[&("find".into(), "Extra\\*".into())], "(none)");
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    let find = |path: &str| seen[&("find".into(), path.into())].clone();
+    assert_eq!(find("data\\*"), "./|../|new.txt:3|replaced.txt:12|vanilla.txt:7");
+    assert_eq!(find("*"), "./|../|data/|Extra/|game.exe:0");
+    assert_eq!(find("Extra\\*"), "./|../|deep.txt:4");
+    assert_eq!(find("data\\re*"), "replaced.txt:12");
+    assert_eq!(find("data\\*.TXT"), "new.txt:3|replaced.txt:12|vanilla.txt:7");
+    assert_eq!(find("data\\nothing*"), "(none)");
+    assert_eq!(seen[&("readdir".into(), "data".into())], "new.txt|replaced.txt|vanilla.txt");
+    assert_eq!(seen[&("readdir".into(), "Extra".into())], "deep.txt");
+    assert_eq!(seen[&("std".into(), "extra\\deep.txt".into())], "deep");
+    assert!(!game.join("Extra").exists(), "nothing was written into the game's folder");
+}

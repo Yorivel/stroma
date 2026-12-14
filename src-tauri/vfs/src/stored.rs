@@ -4,7 +4,8 @@
 //! ```text
 //! header    "STVX", version, file count, folder count, child count, string units     (6 x u32)
 //! files     key, source (two strings each: offset and length in units), winning layer (5 x u32 each)
-//! folders   key (a string), first child, child count                                   (4 x u32 each)
+//! folders   key, source (strings; the source empty when the game has the folder),
+//!           first child, child count                                                   (6 x u32 each)
 //! children  name (a string), flags (bit 0: a folder)                                   (3 x u32 each)
 //! strings   UTF-16 units
 //! ```
@@ -19,10 +20,10 @@ use crate::name;
 /// The buffer's first four bytes.
 const MAGIC: &[u8; 4] = b"STVX";
 /// The layout's version: a reader refuses any other.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const HEADER: usize = 6 * 4;
 const FILE: usize = 5 * 4;
-const FOLDER: usize = 4 * 4;
+const FOLDER: usize = 6 * 4;
 const CHILD: usize = 3 * 4;
 
 /// Why a buffer isn't a stored index.
@@ -65,15 +66,18 @@ impl Index {
         }
         let (mut folders, mut children) = (Vec::new(), Vec::new());
         let mut child_count = 0usize;
-        for (key, (_, listing)) in &self.dirs {
+        for (key, dir) in &self.dirs {
             let [at, len] = add(key);
-            put(&mut folders, &[at, len, count(child_count), count(listing.len())]);
-            for child in listing {
+            let source: Vec<u16> =
+                dir.source.as_ref().map_or_else(Vec::new, |s| s.to_string_lossy().encode_utf16().collect());
+            let [source_at, source_len] = add(&source);
+            put(&mut folders, &[at, len, source_at, source_len, count(child_count), count(dir.children.len())]);
+            for child in &dir.children {
                 let units: Vec<u16> = child.name.encode_utf16().collect();
                 let [at, len] = add(&units);
                 put(&mut children, &[at, len, u32::from(child.dir)]);
             }
-            child_count += listing.len();
+            child_count += dir.children.len();
         }
         let mut out = Vec::with_capacity(HEADER + files.len() + folders.len() + children.len() + strings.len() * 2);
         out.extend_from_slice(MAGIC);
@@ -131,7 +135,7 @@ impl<'a> Stored<'a> {
         let strings_fit = (0..files).all(|i| stored.fits(Self::files_at(i), 2))
             && (0..folders).all(|i| {
                 let at = stored.folders_at(i);
-                stored.fits(at, 1) && read(bytes, at + 8) as usize + read(bytes, at + 12) as usize <= children
+                stored.fits(at, 2) && read(bytes, at + 16) as usize + read(bytes, at + 20) as usize <= children
             })
             && (0..children).all(|i| stored.fits(stored.children_at(i), 1));
         if strings_fit {
@@ -151,9 +155,8 @@ impl<'a> Stored<'a> {
 
     /// The merged listing of folder `path`, if a mod adds to it.
     pub fn list(&self, path: &str) -> Option<Vec<Child>> {
-        let key = name::key(path);
-        let at = self.folders_at(self.search(self.folders, |i| self.folders_at(i), &key)?);
-        let (first, count) = (read(self.bytes, at + 8) as usize, read(self.bytes, at + 12) as usize);
+        let at = self.folder(path)?;
+        let (first, count) = (read(self.bytes, at + 16) as usize, read(self.bytes, at + 20) as usize);
         Some(
             (first..first + count)
                 .map(|i| {
@@ -163,6 +166,18 @@ impl<'a> Stored<'a> {
                 })
                 .collect(),
         )
+    }
+
+    /// The real folder that stands for folder `path` when only mods have it (`Index::folder_source`).
+    pub fn folder_source(&self, path: &str) -> Option<Vec<u16>> {
+        let source: Vec<u16> = self.string(self.folder(path)? + 8).collect();
+        (!source.is_empty()).then_some(source)
+    }
+
+    /// The byte where folder `path`'s row starts, if a mod adds to it.
+    fn folder(&self, path: &str) -> Option<usize> {
+        let key = name::key(path);
+        Some(self.folders_at(self.search(self.folders, |i| self.folders_at(i), &key)?))
     }
 
     /// The row (of `rows`, each at `row(i)`, its key the string there) whose key is `key`: a binary search.
@@ -241,8 +256,24 @@ mod tests {
         assert_eq!(stored.file("bin64\\loader.ini").map(|h| h.layer), Some(2));
         for dir in ["", "textures", "BIN64"] {
             assert_eq!(stored.list(dir).as_deref(), index.list(dir), "{dir}");
+            assert_eq!(stored.folder_source(dir), None, "{dir}");
         }
         assert_eq!(stored.list("nowhere"), None);
+    }
+
+    #[test]
+    fn a_folder_only_mods_have_keeps_its_source() {
+        use crate::index::tests::{files, layer};
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["readme.txt"]);
+        files(&root.join("A"), &["Maps\\x.map"]);
+        let index = Index::compile(&root.join("game"), &[layer(root, "A", "")]).expect("(it compiles)");
+        let bytes = index.to_bytes();
+        let stored = Stored::new(&bytes).expect("(it reads back)");
+        let expected: Vec<u16> = root.join("A").join("Maps").to_string_lossy().encode_utf16().collect();
+        assert_eq!(stored.folder_source("MAPS"), Some(expected));
+        assert_eq!(stored.folder_source(""), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Stroma's virtual file system (design)
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 and 2 are
+How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 3 are
 built (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
@@ -269,7 +269,14 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    the index has one. `tests/inject.rs` runs `vfs-probe` (CreateFileW, std::fs, GetFileAttributesW,
    GetFileAttributesExW) plainly and through the VFS. Not yet used by Stroma's launch (the session method still
    runs games).
-3. Directory listings from the index, batched.
+3. Directory listings from the index, batched. **Done 2026-12-14**: an open of a folder a mod adds to is remembered by
+   its handle (forgotten at `NtClose`); `NtQueryDirectoryFile(Ex)` on it is answered from the merged listing (`.` and
+   `..` first, then NTFS's order), as many entries per call as fit, each with its real file's times, sizes and
+   attributes (read once per listing). Patterns match through ntdll's own `RtlIsNameInExpression` (`*`, `?` and DOS's
+   `<`, `>`, `"`). Answered: the classes Win32 uses (Directory, FullDirectory, BothDirectory, Names, IdBothDirectory,
+   IdFullDirectory); any other, and calls with an APC routine, get the real folder's listing. A folder only mods have
+   opens at the first mod's folder (stored index v2: folders carry a source). Short names and file ids are 0 (8.3
+   names are still open from milestone 1). Tested by `vfs-probe` (`FindFirstFileW`, `std::fs::read_dir`).
 4. The access log.
 5. Copy-on-write, the deleted list, and the per-session review.
 6. Child processes.

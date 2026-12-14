@@ -5,12 +5,16 @@
 //! ntdll's file calls with `MinHook`: `NtCreateFile` and `NtOpenFile` (every Win32 way of opening a file ends there:
 //! `CreateFileW`, the C runtime's `fopen`, Rust's `std::fs`), `NtQueryAttributesFile` and
 //! `NtQueryFullAttributesFile` (`GetFileAttributes(Ex)W`). A full path inside the game's folder that a mod provides is
-//! opened at the mod's file instead; everything else goes through untouched. Without the variables (a program started
-//! some other way) the DLL does nothing.
+//! opened at the mod's file instead (a folder only mods have, at the first mod's folder); everything else goes through
+//! untouched. Folders a mod adds to are listed from the index (milestone 3, [`listing`]): `NtQueryDirectoryFile(Ex)`,
+//! with `NtClose` to forget their handles. Without the variables (a program started some other way) the DLL does
+//! nothing.
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, folder listings (3), the access log
-//! (4), copy-on-write (5), child processes (6).
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, the access log (4), copy-on-write
+//! (5), child processes (6).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
+
+mod listing;
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -18,15 +22,16 @@ use std::sync::OnceLock;
 use stroma_vfs::launch::{GAME_VAR, INDEX_VAR};
 use stroma_vfs::stored::Stored;
 use windows::core::{s, w, BOOL};
-use windows::Win32::Foundation::{HINSTANCE, NTSTATUS};
+use windows::Win32::Foundation::{HANDLE, HINSTANCE, NTSTATUS};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
-/// What the hooks need: the stored index's bytes and the game's folder as an upcased key (`name::key`), without a
-/// trailing backslash.
-struct State {
+/// What the hooks need: the stored index's bytes and the game's folder, without a trailing backslash: as an upcased
+/// key (`name::key`) and as spelt.
+pub(crate) struct State {
     index: Vec<u8>,
     game: Vec<u16>,
+    game_path: Vec<u16>,
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
@@ -52,8 +57,9 @@ fn start() {
         return;
     }
     let game = game.to_string_lossy();
-    let game = stroma_vfs::name::key(game.trim_end_matches('\\'));
-    if STATE.set(State { index: bytes, game }).is_err() {
+    let game = game.trim_end_matches('\\');
+    let state = State { index: bytes, game: stroma_vfs::name::key(game), game_path: game.encode_utf16().collect() };
+    if STATE.set(state).is_err() {
         return;
     }
     // SAFETY: the targets are ntdll's exports, found by name; the detours have their exact signatures; the
@@ -75,6 +81,12 @@ fn start() {
             nt_query_full_attributes_file as *mut c_void,
             &NT_QUERY_FULL_ATTRIBUTES_FILE,
         );
+        hook(s!("NtQueryDirectoryFile"), nt_query_directory_file as *mut c_void, &NT_QUERY_DIRECTORY_FILE);
+        hook(s!("NtQueryDirectoryFileEx"), nt_query_directory_file_ex as *mut c_void, &NT_QUERY_DIRECTORY_FILE_EX);
+        hook(s!("NtClose"), nt_close as *mut c_void, &NT_CLOSE);
+        if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
+            let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
+        }
         let _ = minhook::MinHook::enable_all_hooks();
     }
 }
@@ -82,7 +94,7 @@ fn start() {
 // --- ntdll's structures, as far as the hooks read them
 
 #[repr(C)]
-struct UnicodeString {
+pub(crate) struct UnicodeString {
     length: u16,
     maximum_length: u16,
     buffer: *mut u16,
@@ -90,7 +102,7 @@ struct UnicodeString {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct ObjectAttributes {
+pub(crate) struct ObjectAttributes {
     length: u32,
     root_directory: *mut c_void,
     object_name: *mut UnicodeString,
@@ -108,14 +120,14 @@ struct Redirected {
 }
 
 /// NT's prefix for a Win32 path (`\??\`).
-const NT_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, b'\\' as u16];
+pub(crate) const NT_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, b'\\' as u16];
 
-/// The mod's file to open instead, when `attributes` name a full path in the game's folder that the index has.
+/// The path in the game's folder that `attributes` name (`""`: the game's folder itself), when they name a full path
+/// inside it.
 ///
 /// # Safety
 /// `attributes` is null or points at a valid `OBJECT_ATTRIBUTES` (as ntdll's callers pass it).
-unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box<Redirected>> {
-    let state = STATE.get()?;
+unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Option<String> {
     let attributes = unsafe { attributes.as_ref()? };
     if !attributes.root_directory.is_null() {
         return None; // (relative to an open folder: later)
@@ -127,15 +139,25 @@ unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box<Redirected
     let units = unsafe { std::slice::from_raw_parts(name.buffer, usize::from(name.length) / 2) };
     let path = units.strip_prefix(&NT_PREFIX[..])?;
     let game = &state.game;
-    if path.len() <= game.len() + 1 || path[game.len()] != u16::from(b'\\') {
+    if path.len() < game.len() || path.get(game.len()).is_some_and(|&u| u != u16::from(b'\\')) {
         return None;
     }
-    let inside = String::from_utf16(&path[game.len() + 1..]).ok()?;
     if stroma_vfs::name::key(&String::from_utf16_lossy(&path[..game.len()])) != *game {
         return None;
     }
-    let hit = Stored::new(&state.index).ok()?.file(&inside)?;
-    let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(hit.source).collect();
+    let inside = String::from_utf16(path.get(game.len() + 1..).unwrap_or_default()).ok()?;
+    Some(inside.trim_end_matches('\\').to_owned())
+}
+
+/// The mod's file (or folder only mods have) to open instead of `inside` (a path in the game's folder), as attributes
+/// like the caller's.
+fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Option<Box<Redirected>> {
+    let stored = Stored::new(&state.index).ok()?;
+    let source = match stored.file(inside) {
+        Some(hit) => hit.source,
+        None => stored.folder_source(inside)?,
+    };
+    let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(source).collect();
     let length = u16::try_from(buffer.len() * 2).ok()?;
     let mut redirected = Box::new(Redirected {
         attributes: ObjectAttributes { object_name: std::ptr::null_mut(), ..*attributes },
@@ -151,7 +173,10 @@ unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box<Redirected
 static NT_CREATE_FILE: OnceLock<usize> = OnceLock::new();
 static NT_OPEN_FILE: OnceLock<usize> = OnceLock::new();
 static NT_QUERY_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
-static NT_QUERY_FULL_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
+pub(crate) static NT_QUERY_FULL_ATTRIBUTES_FILE: OnceLock<usize> = OnceLock::new();
+static NT_QUERY_DIRECTORY_FILE: OnceLock<usize> = OnceLock::new();
+static NT_QUERY_DIRECTORY_FILE_EX: OnceLock<usize> = OnceLock::new();
+static NT_CLOSE: OnceLock<usize> = OnceLock::new();
 
 type NtCreateFile = unsafe extern "system" fn(
     *mut c_void,
@@ -168,11 +193,68 @@ type NtCreateFile = unsafe extern "system" fn(
 ) -> NTSTATUS;
 type NtOpenFile =
     unsafe extern "system" fn(*mut c_void, u32, *const ObjectAttributes, *mut c_void, u32, u32) -> NTSTATUS;
-type NtQueryAttributes = unsafe extern "system" fn(*const ObjectAttributes, *mut c_void) -> NTSTATUS;
+pub(crate) type NtQueryAttributes = unsafe extern "system" fn(*const ObjectAttributes, *mut c_void) -> NTSTATUS;
+type NtQueryDirectoryFile = unsafe extern "system" fn(
+    HANDLE,
+    HANDLE,
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    u32,
+    u32,
+    u8,
+    *const UnicodeString,
+    u8,
+) -> NTSTATUS;
+type NtQueryDirectoryFileEx = unsafe extern "system" fn(
+    HANDLE,
+    HANDLE,
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    u32,
+    u32,
+    u32,
+    *const UnicodeString,
+) -> NTSTATUS;
+type NtClose = unsafe extern "system" fn(HANDLE) -> NTSTATUS;
+
+/// The trampoline stored in `original`, as a function of type `F`.
+///
+/// # Safety
+/// `F` is the hooked function's signature, and the hook is enabled (so `original` is set).
+unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
+    // SAFETY: the caller's; a function pointer is a usize wide.
+    unsafe { std::mem::transmute_copy(original.get().unwrap_unchecked()) }
+}
+
+/// Where `attributes` point in the game's folder (if they do), and the attributes to open instead (if a mod has it).
+///
+/// # Safety
+/// As [`inside_game`].
+unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Option<Box<Redirected>>) {
+    let Some(state) = STATE.get() else { return (None, None) };
+    let Some(inside) = (unsafe { inside_game(state, attributes) }) else { return (None, None) };
+    let redirected = unsafe { attributes.as_ref() }.and_then(|a| redirect(state, &inside, a));
+    (Some(inside), redirected)
+}
 
 /// The attributes to pass on: the redirected ones, or the caller's.
 fn chosen(redirected: Option<&Redirected>, attributes: *const ObjectAttributes) -> *const ObjectAttributes {
     redirected.map_or(attributes, |r| &raw const r.attributes)
+}
+
+/// After an open succeeded: remembers the handle when it is a folder a mod adds to, for its listing.
+///
+/// # Safety
+/// `handle` points at the handle the open wrote.
+unsafe fn opened(status: NTSTATUS, inside: Option<String>, handle: *mut c_void) {
+    let (Some(state), Some(inside)) = (STATE.get(), inside) else { return };
+    if status.is_ok() && Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some()) {
+        listing::track(unsafe { handle.cast::<usize>().read() }, inside);
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // (NtCreateFile's own)
@@ -189,13 +271,27 @@ unsafe extern "system" fn nt_create_file(
     ea: *mut c_void,
     ea_length: u32,
 ) -> NTSTATUS {
-    // SAFETY: set before the hook was enabled; the trampoline has NtCreateFile's signature.
-    let original: NtCreateFile = unsafe { std::mem::transmute(*NT_CREATE_FILE.get().unwrap_unchecked()) };
-    let redirected = unsafe { redirect(attributes) };
+    // SAFETY (every hook): the trampoline was set before the hook was enabled, with this function's signature; the
+    // arguments are the caller's, passed on as they came (the attributes perhaps replaced by an equal-shaped copy).
+    let (inside, redirected) = unsafe { resolve(attributes) };
     let attributes = chosen(redirected.as_deref(), attributes);
-    unsafe {
-        original(handle, access, attributes, status, size, file_attributes, share, disposition, options, ea, ea_length)
-    }
+    let result = unsafe {
+        original::<NtCreateFile>(&NT_CREATE_FILE)(
+            handle,
+            access,
+            attributes,
+            status,
+            size,
+            file_attributes,
+            share,
+            disposition,
+            options,
+            ea,
+            ea_length,
+        )
+    };
+    unsafe { opened(result, inside, handle) };
+    result
 }
 
 unsafe extern "system" fn nt_open_file(
@@ -206,27 +302,126 @@ unsafe extern "system" fn nt_open_file(
     share: u32,
     options: u32,
 ) -> NTSTATUS {
-    // SAFETY: as in nt_create_file.
-    let original: NtOpenFile = unsafe { std::mem::transmute(*NT_OPEN_FILE.get().unwrap_unchecked()) };
-    let redirected = unsafe { redirect(attributes) };
-    unsafe { original(handle, access, chosen(redirected.as_deref(), attributes), status, share, options) }
+    let (inside, redirected) = unsafe { resolve(attributes) };
+    let attributes = chosen(redirected.as_deref(), attributes);
+    let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
+    unsafe { opened(result, inside, handle) };
+    result
 }
 
 unsafe extern "system" fn nt_query_attributes_file(attributes: *const ObjectAttributes, info: *mut c_void) -> NTSTATUS {
-    // SAFETY: as in nt_create_file.
-    let original: NtQueryAttributes =
-        unsafe { std::mem::transmute(*NT_QUERY_ATTRIBUTES_FILE.get().unwrap_unchecked()) };
-    let redirected = unsafe { redirect(attributes) };
-    unsafe { original(chosen(redirected.as_deref(), attributes), info) }
+    let (_, redirected) = unsafe { resolve(attributes) };
+    unsafe { original::<NtQueryAttributes>(&NT_QUERY_ATTRIBUTES_FILE)(chosen(redirected.as_deref(), attributes), info) }
 }
 
 unsafe extern "system" fn nt_query_full_attributes_file(
     attributes: *const ObjectAttributes,
     info: *mut c_void,
 ) -> NTSTATUS {
-    // SAFETY: as in nt_create_file.
-    let original: NtQueryAttributes =
-        unsafe { std::mem::transmute(*NT_QUERY_FULL_ATTRIBUTES_FILE.get().unwrap_unchecked()) };
-    let redirected = unsafe { redirect(attributes) };
-    unsafe { original(chosen(redirected.as_deref(), attributes), info) }
+    let (_, redirected) = unsafe { resolve(attributes) };
+    let attributes = chosen(redirected.as_deref(), attributes);
+    unsafe { original::<NtQueryAttributes>(&NT_QUERY_FULL_ATTRIBUTES_FILE)(attributes, info) }
+}
+
+/// A listing query answered from the index when it is a tracked folder's (and asks no APC; those go through).
+fn listed(apc: *mut c_void, query: &listing::Query) -> Option<NTSTATUS> {
+    if !apc.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's pointers, as ntdll's contract has them.
+    unsafe { listing::query(STATE.get()?, query) }
+}
+
+#[allow(clippy::too_many_arguments)] // (NtQueryDirectoryFile's own)
+unsafe extern "system" fn nt_query_directory_file(
+    handle: HANDLE,
+    event: HANDLE,
+    apc: *mut c_void,
+    apc_context: *mut c_void,
+    status: *mut c_void,
+    buffer: *mut c_void,
+    length: u32,
+    class: u32,
+    single: u8,
+    pattern: *const UnicodeString,
+    restart: u8,
+) -> NTSTATUS {
+    let query = listing::Query {
+        handle: handle.0 as usize,
+        event,
+        status,
+        buffer: buffer.cast(),
+        length,
+        class,
+        single: single != 0,
+        pattern,
+        restart: restart != 0,
+    };
+    if let Some(answer) = listed(apc, &query) {
+        return answer;
+    }
+    unsafe {
+        original::<NtQueryDirectoryFile>(&NT_QUERY_DIRECTORY_FILE)(
+            handle,
+            event,
+            apc,
+            apc_context,
+            status,
+            buffer,
+            length,
+            class,
+            single,
+            pattern,
+            restart,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // (NtQueryDirectoryFileEx's own)
+unsafe extern "system" fn nt_query_directory_file_ex(
+    handle: HANDLE,
+    event: HANDLE,
+    apc: *mut c_void,
+    apc_context: *mut c_void,
+    status: *mut c_void,
+    buffer: *mut c_void,
+    length: u32,
+    class: u32,
+    flags: u32,
+    pattern: *const UnicodeString,
+) -> NTSTATUS {
+    // (SL_RESTART_SCAN, SL_RETURN_SINGLE_ENTRY)
+    let query = listing::Query {
+        handle: handle.0 as usize,
+        event,
+        status,
+        buffer: buffer.cast(),
+        length,
+        class,
+        single: flags & 2 != 0,
+        pattern,
+        restart: flags & 1 != 0,
+    };
+    if let Some(answer) = listed(apc, &query) {
+        return answer;
+    }
+    unsafe {
+        original::<NtQueryDirectoryFileEx>(&NT_QUERY_DIRECTORY_FILE_EX)(
+            handle,
+            event,
+            apc,
+            apc_context,
+            status,
+            buffer,
+            length,
+            class,
+            flags,
+            pattern,
+        )
+    }
+}
+
+unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
+    listing::forget(handle.0 as usize);
+    unsafe { original::<NtClose>(&NT_CLOSE)(handle) }
 }

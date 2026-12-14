@@ -45,6 +45,18 @@ pub struct Child {
     pub dir: bool,
 }
 
+/// A folder a mod adds to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Dir {
+    /// Its path, as first spelt.
+    pub(crate) path: String,
+    /// When the game has no such folder: the real folder that stands for it (the first mod's that has it), so
+    /// opening it works.
+    pub(crate) source: Option<PathBuf>,
+    /// Its merged listing, sorted as NTFS lists.
+    pub(crate) children: Vec<Child>,
+}
+
 /// Who has one side of a [`Clash`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -71,8 +83,8 @@ pub struct Clash {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Index {
     pub(crate) files: BTreeMap<Vec<u16>, Provided>,
-    /// Every folder a mod adds to, with its path and merged listing (sorted as NTFS lists).
-    pub(crate) dirs: BTreeMap<Vec<u16>, (String, Vec<Child>)>,
+    /// Every folder a mod adds to.
+    pub(crate) dirs: BTreeMap<Vec<u16>, Dir>,
     /// The file / folder clashes found (see [`Clash`]).
     pub(crate) clashes: Vec<Clash>,
 }
@@ -89,7 +101,7 @@ impl Index {
         let mut made_by: BTreeMap<Vec<u16>, usize> = BTreeMap::new();
         for (at, layer) in layers.iter().enumerate() {
             let target = name::normalize(&layer.target);
-            index.add_dir(&target, true);
+            index.add_dir(&target, true, Some(&layer.dir));
             for (relative, dir) in walk(&layer.dir, &layer.skip)? {
                 let path = name::join(&target, &relative);
                 let key = name::key(&path);
@@ -108,7 +120,7 @@ impl Index {
                 if let Some((file, folder)) = clash {
                     index.clashes.push(Clash { path: path.clone(), file, folder });
                 }
-                index.add_dir(&path, dir);
+                index.add_dir(&path, dir, Some(&layer.dir.join(&relative)));
                 if !dir {
                     index.provide(game, &path, &layer.dir.join(&relative), at);
                 }
@@ -125,7 +137,13 @@ impl Index {
 
     /// The merged listing of folder `path`, if a mod adds to it (else the real folder's listing stands).
     pub fn list(&self, path: &str) -> Option<&[Child]> {
-        self.dirs.get(&name::key(path)).map(|(_, children)| children.as_slice())
+        self.dirs.get(&name::key(path)).map(|d| d.children.as_slice())
+    }
+
+    /// The real folder that stands for folder `path` when only mods have it (None when the game has it, or no mod
+    /// adds to it).
+    pub fn folder_source(&self, path: &str) -> Option<&Path> {
+        self.dirs.get(&name::key(path))?.source.as_deref()
     }
 
     /// Every path a mod provides, in NTFS's order.
@@ -143,18 +161,25 @@ impl Index {
         self.files.values().filter(|p| !p.losers.is_empty())
     }
 
-    /// Records that `path` (a folder when `dir`) exists in the virtual tree: in its folder's listing, and every folder
-    /// above it as a folder a mod adds to.
-    fn add_dir(&mut self, path: &str, dir: bool) {
+    /// Records that `path` (a folder when `dir`, in a mod at `source`) exists in the virtual tree: in its folder's
+    /// listing, and every folder above it as a folder a mod adds to.
+    fn add_dir(&mut self, path: &str, dir: bool, source: Option<&Path>) {
         if dir {
-            self.dirs.entry(name::key(path)).or_insert_with(|| (path.to_owned(), Vec::new()));
+            let entry = self.dirs.entry(name::key(path)).or_insert_with(|| Dir {
+                path: path.to_owned(),
+                source: None,
+                children: Vec::new(),
+            });
+            if entry.source.is_none() {
+                entry.source = source.map(Path::to_path_buf);
+            }
         }
         if path.is_empty() {
             return;
         }
         let (parent, last) = name::split(path);
-        self.add_dir(parent, true);
-        let (_, children) = self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)");
+        self.add_dir(parent, true, None);
+        let children = &mut self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)").children;
         if !children.iter().any(|c| name::compare(&c.name, last).is_eq()) {
             children.push(Child { name: last.to_owned(), dir });
         }
@@ -181,9 +206,10 @@ impl Index {
     /// Adds the game's own entries to every folder a mod adds to (the game's spelling wins), then sorts each listing
     /// as NTFS lists it.
     fn merge_game_listings(&mut self, game: &Path) -> io::Result<()> {
-        for (path, children) in self.dirs.values_mut() {
+        for Dir { path, source, children } in self.dirs.values_mut() {
             let real = game.join(path.as_str());
             if real.is_dir() {
+                *source = None;
                 for entry in std::fs::read_dir(&real)? {
                     let entry = entry?;
                     let name = entry.file_name().to_string_lossy().into_owned();
@@ -271,6 +297,21 @@ pub(crate) mod tests {
                 ("shaders".into(), Side::Layer(0), Side::Game),
             ]
         );
+    }
+
+    #[test]
+    fn a_folder_only_mods_have_stands_at_the_first_mods_folder() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let root = tmp.path();
+        files(&root.join("game"), &["textures\\sky.dds"]);
+        files(&root.join("A"), &["maps\\x.map", "Textures\\new.dds"]);
+        files(&root.join("B"), &["MAPS\\y.map"]);
+        let layers = [layer(root, "A", ""), layer(root, "B", "")];
+        let index = Index::compile(&root.join("game"), &layers).expect("(it compiles)");
+        assert_eq!(index.folder_source("Maps"), Some(root.join("A").join("maps").as_path()));
+        assert_eq!(index.folder_source("textures"), None, "(the game has it)");
+        assert_eq!(index.folder_source(""), None);
+        assert_eq!(index.folder_source("nowhere"), None);
     }
 
     #[test]
