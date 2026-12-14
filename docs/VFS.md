@@ -9,6 +9,9 @@ loaded from Stroma's own folder, never copied beside the game; a standalone laun
 the crate stays `stroma-vfs`. Being loaded first, it can load ASI mods itself, so no `dinput8.dll`-style ASI loader is
 needed under it. Written in Rust (user, 2026-12-14), reading the index through `stroma-vfs` itself; the hooks
 never let a panic cross into the game, and guard against re-entering themselves.
+Injected through the import table (user, 2026-12-14): the game is started paused and `StromaVFS.dll` is added as
+the first import in memory, so it loads before every other DLL; to be proven on Crimson Desert first (#40 Q5),
+including games behind Steam's DRM wrapper or anti-tamper.
 
 Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
 `57f1ea5`, plus its issue tracker). USVFS was read for what it handles and how it is arranged; **no code was copied**,
