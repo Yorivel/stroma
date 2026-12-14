@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, dropTarget, groupOf, movesAnything } from './tree';
-import type { Entry } from './types';
+import { buildRows, conflictRows, dropTarget, groupOf, movesAnything, revealTop, shownRange, TypeAhead } from './tree';
+import type { Entry, ModConflicts } from './types';
 
 const mod = (name: string): Entry => ({
   name,
@@ -91,5 +91,51 @@ describe('dropping', () => {
   it('finds the group a mod is in', () => {
     expect(groupOf(entries, 'B')).toBe('Core');
     expect(groupOf(entries, 'Loose')).toBeNull();
+  });
+});
+
+describe('virtual rows', () => {
+  it('keeps the rows in view and ten either side in the page', () => {
+    expect(shownRange(0, 220, 300)).toEqual({ first: 0, last: 20 });
+    expect(shownRange(2200, 220, 300)).toEqual({ first: 90, last: 120 });
+    expect(shownRange(6380, 220, 300)).toEqual({ first: 280, last: 300 });
+    expect(shownRange(0, 220, 0)).toEqual({ first: 0, last: 0 });
+  });
+  it('scrolls as little as needed to show a row', () => {
+    expect(revealTop(5, 0, 220)).toBe(0);
+    expect(revealTop(10, 0, 220)).toBe(22);
+    expect(revealTop(2, 110, 220)).toBe(44);
+  });
+});
+
+describe('type to jump', () => {
+  const labels = ['Alpha', 'Beta', 'Bravo', 'Charlie'];
+  it('moves on with one letter and narrows with more', () => {
+    const t = new TypeAhead();
+    expect(t.find('b', 0, labels, 0)).toBe(1);
+    expect(t.find('b', 1, labels, 2000)).toBe(2);
+    expect(t.find('r', 1, labels, 2100)).toBe(2);
+    expect(t.find('x', 0, labels, 5000)).toBe(-1);
+  });
+});
+
+describe('conflict rows', () => {
+  const mods: ModConflicts[] = [
+    { name: 'A', wins: [], loses: [{ path: 'data\\x.xml', mods: ['C'] }] },
+    { name: 'C', wins: [{ path: 'x.ini', mods: ['A', 'B'] }], loses: [] },
+  ];
+  it('lists each mod, its groups and their files', () => {
+    const rows = conflictRows(mods, {});
+    expect(rows.map((r) => [r.depth, r.label, r.badge ?? r.description ?? '', r.aside ?? ''])).toEqual([
+      [0, 'A', 1, ''],
+      [1, 'Losing', 1, ''],
+      [2, 'x.xml', 'data', 'to C'],
+      [0, 'C', 1, ''],
+      [1, 'Winning', 1, ''],
+      [2, 'x.ini', '', 'over A, B'],
+    ]);
+  });
+  it('leaves out what is folded', () => {
+    expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);
   });
 });

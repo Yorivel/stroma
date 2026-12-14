@@ -37,6 +37,8 @@
   import { copyText } from '$lib/dom';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
   import ModList from '$lib/components/ModList.svelte';
+  import ConflictsTree from '$lib/components/ConflictsTree.svelte';
+  import type { ConflictRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { BAD_NAME, bytes } from '$lib/format';
@@ -71,6 +73,7 @@
     AccountView,
     ActivityBadge,
     Candidate,
+    ModConflicts,
     GamePlace,
     Choice,
     ColorTheme,
@@ -323,7 +326,46 @@
   async function showView(answer: Promise<GameView | null>) {
     const asked = ++viewsAsked;
     const view = await answer;
-    if (view && asked === viewsAsked) current = view;
+    if (view && asked === viewsAsked) {
+      current = view;
+      void loadConflicts(view.game.id, asked);
+    }
+  }
+
+  /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; none known while a
+   *  game isn't installed (only logged: the mod list works without it). */
+  let conflicts = $state<ModConflicts[]>([]);
+  /** How many mods win files of others: the status bar's count. */
+  const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
+  let conflictsTree = $state<ConflictsTree>();
+
+  /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
+  async function showInModList(name: string) {
+    openTab(MOD_LIST);
+    await tick();
+    await modList?.reveal(name);
+  }
+
+  /** A Conflicts row's right-click menu: its mod in the mod list, a file's path to copy (VS Code's Copy Path). */
+  function conflictMenu(row: ConflictRow): MenuEntry[] {
+    const entries: MenuEntry[] = [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }];
+    const path = row.path;
+    if (path)
+      entries.push('separator', {
+        label: 'Copy Path',
+        run: () => void navigator.clipboard.writeText(path).catch((e) => log.warn(`copy path: ${e}`)),
+      });
+    return entries;
+  }
+
+  async function loadConflicts(game: string, asked: number) {
+    try {
+      const found = await invoke<ModConflicts[]>('conflicts', { game });
+      if (asked === viewsAsked) conflicts = found;
+    } catch (e) {
+      log.warn(`conflicts of ${game}: ${e}`);
+      if (asked === viewsAsked) conflicts = [];
+    }
   }
 
   /** Reads the games and the open game's view again (the first game's when the open one is gone). */
@@ -2509,11 +2551,15 @@
       />{/if}
     {#if sidebarVisible}
       <SideBar
-        view={sideShown === 'downloads' ? 'downloads' : isBuiltIn(sideShown) ? 'mods' : 'container'}
+        view={sideShown === 'downloads'
+          ? 'downloads'
+          : isBuiltIn(sideShown) && sideShown !== 'conflicts'
+            ? 'mods'
+            : 'container'}
         container={sideShown}
         panes={sideShown === 'mods' || sideShown === 'downloads'
           ? shownViews(sideShown)
-          : isBuiltIn(sideShown)
+          : isBuiltIn(sideShown) && sideShown !== 'conflicts'
             ? ['Profiles', 'Output', 'Saves', ...shownViews(sideShown)]
             : undefined}
         label={containerLabel(sideShown)}
@@ -2722,19 +2768,36 @@
   <!-- A container's content and, while it holds one view, that view's actions (its title's: VS Code's single view
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
+    {#if c === 'conflicts' && conflicts.length}
+      <button
+        class="icon-button"
+        aria-label="Collapse All"
+        use:hover={{ text: 'Collapse All' }}
+        onclick={() => conflictsTree?.collapseAll()}
+      >
+        <span class="codicon codicon-collapse-all"></span>
+      </button>
+    {/if}
     {#if shownViews(c).length === 1}{@render viewActions(shownViews(c)[0])}{/if}
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
-    <ViewPanes
-      container={c}
-      views={shownViews(c)}
-      location={at}
-      horizontal={at === 'panel' && panelAcross}
-      label={(v) => VIEW_LABELS[v] ?? v}
-      body={viewBody}
-      paneActions={viewActions}
-      bind:sections
-    />
+    {#if c === 'conflicts'}<ConflictsTree
+        bind:this={conflictsTree}
+        {conflicts}
+        menu={conflictMenu}
+        onopen={(row) => void showInModList(row.mod)}
+      />{/if}
+    <!-- (the Conflicts container: its tree, and under it only the views moved into it) -->
+    {#if c !== 'conflicts' || shownViews(c).length}<ViewPanes
+        container={c}
+        views={shownViews(c)}
+        location={at}
+        horizontal={at === 'panel' && panelAcross}
+        label={(v) => VIEW_LABELS[v] ?? v}
+        body={viewBody}
+        paneActions={viewActions}
+        bind:sections
+      />{/if}
   {/snippet}
   <!-- The views, whichever part holds them: their title actions and their content. -->
   {#snippet viewActions(id: string)}
@@ -2807,6 +2870,11 @@
       game={gameLabel}
       {enabled}
       total={mods.length}
+      conflicts={overwriting}
+      onconflicts={() => {
+        sideView = 'conflicts';
+        sidebarVisible = true;
+      }}
       message={statusMessage}
       progress={progress.text}
       bell={{

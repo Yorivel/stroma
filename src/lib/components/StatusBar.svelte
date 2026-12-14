@@ -24,6 +24,7 @@
     progress = null,
     hidden = $bindable([]),
     bell,
+    onconflicts,
     onhide,
   }: {
     /** The active profile's name. */
@@ -33,7 +34,7 @@
     /** How many mods are on, of `total`. */
     enabled: number;
     total: number;
-    /** Mods overwriting others' files (filled in with conflict detection, milestone M4). */
+    /** Mods overwriting files of other enabled mods (M4: the core's conflicts). */
     conflicts?: number;
     /** Mods with updates (filled in with Nexus Mods, milestone M5). */
     updates?: number;
@@ -47,6 +48,8 @@
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
      *  leftmost on the left (by the notifications' position), none when it is in the title bar (top right). */
     bell: { icon: string; tip: string; side: 'left' | 'right' | null; run: () => void };
+    /** The conflicts item's click: the Conflicts view (as VS Code's problems item opens Problems). */
+    onconflicts?: () => void;
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -82,6 +85,7 @@
       icon: 'warning',
       text: `${conflicts}`,
       tip: `Conflicts: ${conflicts} mods overwrite files of others`,
+      run: onconflicts,
     },
     { id: 'updates', name: 'Updates', icon: 'arrow-up', text: `${updates}`, tip: `Updates: ${updates} available` },
     ...(progress

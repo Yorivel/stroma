@@ -197,22 +197,11 @@
   .pane.expanded:focus-within .actions {
     display: flex;
   }
-  /* The count badge (countBadge.css, Modern UI's padding.css:336-344 and fontRamp.css:95): a 19 px pill 6 px in from
-     the header's end, in the badge colours. */
+  /* The count badge (app.css), 6 px in from the header's end. */
   .count-badge {
     flex-shrink: 0;
     margin-left: auto;
     margin-right: 6px;
-    min-width: 19px;
-    height: 19px;
-    padding: 4px 6px;
-    box-sizing: border-box;
-    border-radius: 9999px;
-    font-size: 10px;
-    line-height: 11px;
-    text-align: center;
-    background: var(--badge-bg);
-    color: var(--badge-fg);
   }
   .actions + .count-badge {
     margin-left: 0;

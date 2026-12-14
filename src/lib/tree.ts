@@ -1,8 +1,108 @@
 /**
- * The mod list as a tree (components/ModList.svelte): which rows show for a load order, and where a dragged row lands.
- * Pure functions of the entries, so they are tested without a window (tree.test.ts).
+ * The trees (components/ModList.svelte, ConflictsTree.svelte): which rows show, which of them are in the page (both are
+ * virtual, as VS Code's listView), and where a dragged mod lands. Pure functions, tested without a window
+ * (tree.test.ts).
  */
-import type { Entry, Part } from './types';
+import type { Contest, Entry, ModConflicts, Part } from './types';
+
+/** A row's height (list.css:34-39). */
+export const ROW_HEIGHT = 22;
+/** Rows kept in the page above and below the view, so a quick scroll shows no gap. */
+export const OVERSCAN = 10;
+/** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
+export const INDENT = 8;
+/** Letters typed within this long make one prefix to jump to (TypeNavigationController: listWidget.ts:517). */
+export const TYPE_AHEAD_MS = 800;
+
+/** The rows in the page for a list of `count` rows scrolled to `scrollTop` in a view `viewHeight` high: those in view
+ *  and {@link OVERSCAN} either side, `first` .. `last` (`last` not included). */
+export function shownRange(scrollTop: number, viewHeight: number, count: number): { first: number; last: number } {
+  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const last = Math.min(count, Math.ceil((scrollTop + viewHeight) / ROW_HEIGHT) + OVERSCAN);
+  return { first, last: Math.max(first, last) };
+}
+
+/** Where to scroll so row `index` is in view, as little as needed (listView.ts reveal). */
+export function revealTop(index: number, scrollTop: number, viewHeight: number): number {
+  const top = index * ROW_HEIGHT;
+  if (top < scrollTop) return top;
+  if (top + ROW_HEIGHT > scrollTop + viewHeight) return top + ROW_HEIGHT - viewHeight;
+  return scrollTop;
+}
+
+/** Type to jump (TypeNavigationController): letters typed within {@link TYPE_AHEAD_MS} make a prefix. */
+export class TypeAhead {
+  private typed = '';
+  private typedAt = 0;
+
+  /** The row to jump to after `letter`, from the focused row `from` (-1: none): the next whose label starts with what
+   *  was typed (one letter: after the focused row, so pressing it again moves on); -1 when none does. */
+  find(letter: string, from: number, labels: string[], now = performance.now()): number {
+    this.typed = now - this.typedAt < TYPE_AHEAD_MS ? this.typed + letter.toLowerCase() : letter.toLowerCase();
+    this.typedAt = now;
+    const n = labels.length;
+    for (let k = 0; k < n; k++) {
+      const i = (Math.max(from, 0) + (this.typed.length === 1 ? 1 : 0) + k) % n;
+      if (labels[i].toLowerCase().startsWith(this.typed)) return i;
+    }
+    return -1;
+  }
+}
+
+/** A row of the Conflicts tree: a mod, its Winning or Losing group, or one of the group's files. */
+export interface ConflictRow {
+  key: string;
+  /** 0 for a mod, 1 for a group, 2 for a file. */
+  depth: number;
+  /** The mod, the group's name, or the file's name. */
+  label: string;
+  /** A file's folder. */
+  description?: string;
+  /** The count at the end of a mod's or a group's row. */
+  badge?: number;
+  /** A file's other mods, at the end of its row: "over A, B" or "to C". */
+  aside?: string;
+  /** The mod it belongs to. */
+  mod: string;
+  /** A file's whole path. */
+  path?: string;
+  foldable: boolean;
+}
+
+/** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
+ *  files; under a key in `folded`, nothing. */
+export function conflictRows(mods: ModConflicts[], folded: Record<string, boolean>): ConflictRow[] {
+  const out: ConflictRow[] = [];
+  for (const m of mods) {
+    const key = `m:${m.name}`;
+    out.push({ key, depth: 0, label: m.name, badge: m.wins.length + m.loses.length, mod: m.name, foldable: true });
+    if (folded[key]) continue;
+    const groups: [string, Contest[], string][] = [
+      ['Winning', m.wins, 'over'],
+      ['Losing', m.loses, 'to'],
+    ];
+    for (const [label, files, word] of groups) {
+      if (!files.length) continue;
+      const group = `${key}/${label}`;
+      out.push({ key: group, depth: 1, label, badge: files.length, mod: m.name, foldable: true });
+      if (folded[group]) continue;
+      for (const f of files) {
+        const cut = f.path.lastIndexOf('\\');
+        out.push({
+          key: `${group}/${f.path}`,
+          depth: 2,
+          label: f.path.slice(cut + 1),
+          description: cut > 0 ? f.path.slice(0, cut) : undefined,
+          aside: `${word} ${f.mods.join(', ')}`,
+          mod: m.name,
+          path: f.path,
+          foldable: false,
+        });
+      }
+    }
+  }
+  return out;
+}
 
 /** A row of the mod list: an entry, where it shows. */
 export interface Row {

@@ -172,6 +172,21 @@ export interface GameView {
   entries: Entry[];
 }
 
+/** One file two or more mods provide, from one mod's side (core: conflicts::Contest). */
+export interface Contest {
+  /** The path in the game's folder. */
+  path: string;
+  /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
+  mods: string[];
+}
+
+/** A mod's conflicts (core: conflicts::ModConflicts): the files it shares with other enabled mods. */
+export interface ModConflicts {
+  name: string;
+  wins: Contest[];
+  loses: Contest[];
+}
+
 /** How serious a notification is: its icon, how long it stays, and its buttons. */
 export type Severity = 'info' | 'warning' | 'error';
 

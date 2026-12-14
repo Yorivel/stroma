@@ -44,7 +44,20 @@
   import type { Match } from '$lib/filters';
   import { navigate } from '$lib/keys';
   import { trackPointer } from '$lib/pointer';
-  import { buildRows, dropTarget, groupOf, keyOf, movesAnything, type DropTarget, type Row } from '$lib/tree';
+  import {
+    buildRows,
+    dropTarget,
+    groupOf,
+    INDENT,
+    keyOf,
+    movesAnything,
+    revealTop,
+    ROW_HEIGHT,
+    shownRange as shownRangeOf,
+    TypeAhead,
+    type DropTarget,
+    type Row,
+  } from '$lib/tree';
   import type { Choice, Entry, MenuEntry, Part } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
@@ -79,18 +92,10 @@
     onreveal: (entry: Entry) => void;
   } = $props();
 
-  /** A row's height (list.css), for paging. */
-  const ROW_HEIGHT = 22;
-  /** Letters typed within this long make one prefix to jump to (TypeNavigationController: listWidget.ts:517). */
-  const TYPE_AHEAD_MS = 800;
   /** How far the pointer moves before a press becomes a drag (listView.ts). */
   const DRAG_THRESHOLD = 4;
-  /** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
-  const INDENT = 8;
   /** Where the drag image sits from the pointer. */
   const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
-  /** Rows rendered beyond each edge of the view, so a short scroll shows rows already there. */
-  const OVERSCAN = 10;
 
   let collapsed = $state<Record<string, boolean>>({});
   /** Mods with parts that are open (closed at first). */
@@ -145,11 +150,17 @@
     const n = hitNames.length;
     if (n === 0) return;
     current = ((index % n) + n) % n;
-    const name = hitNames[current];
+    await reveal(hitNames[current], false);
+  }
+
+  /** Selects mod `name`, its group unfolded, and scrolls it into view; `focus`: the list takes the focus (the
+   *  Conflicts view's Show in Mod List). */
+  export async function reveal(name: string, focus = true) {
     const group = groupOf(entries, name);
     if (group && collapsed[group]) collapsed[group] = false;
     await tick();
     setFocus('m:' + name, true);
+    if (focus) tree?.focus({ preventScroll: true });
   }
 
   /** Opens the find box and puts the focus in it (Ctrl+F, Edit > Find). */
@@ -188,21 +199,14 @@
     });
   });
 
-  /** The rows in the page: those in view, and OVERSCAN either side (`first` .. `last`, `last` not included). */
-  const shownRange = $derived.by(() => {
-    const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-    const last = Math.min(rows.length, Math.ceil((scrollTop + viewHeight) / ROW_HEIGHT) + OVERSCAN);
-    return { first, last: Math.max(first, last) };
-  });
+  /** The rows in the page (virtual: tree.ts shownRange). */
+  const shownRange = $derived(shownRangeOf(scrollTop, viewHeight, rows.length));
   const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
 
   /** Scrolls row `index` into view, as little as needed (listView.ts reveal). */
   function revealRow(index: number) {
     if (!scroller || index < 0) return;
-    const top = index * ROW_HEIGHT;
-    let to = scroller.scrollTop;
-    if (top < to) to = top;
-    else if (top + ROW_HEIGHT > to + scroller.clientHeight) to = top + ROW_HEIGHT - scroller.clientHeight;
+    const to = revealTop(index, scroller.scrollTop, scroller.clientHeight);
     if (to !== scroller.scrollTop) scroller.scrollTop = to;
     // (the window follows at once, so the row is in the page before the next tick)
     scrollTop = scroller.scrollTop;
@@ -360,20 +364,8 @@
     }
   }
 
-  // Type to jump (TypeNavigationController): letters typed within a second make a prefix.
-  let typed = '';
-  let typedAt = 0;
-
-  function typeAhead(letter: string, at: number) {
-    const now = performance.now();
-    typed = now - typedAt < TYPE_AHEAD_MS ? typed + letter.toLowerCase() : letter.toLowerCase();
-    typedAt = now;
-    const n = rows.length;
-    for (let k = 0; k < n; k++) {
-      const r = rows[(Math.max(at, 0) + (typed.length === 1 ? 1 : 0) + k) % n];
-      if (r.entry.name.toLowerCase().startsWith(typed)) return setFocus(r.key, false);
-    }
-  }
+  // Type to jump (tree.ts TypeAhead).
+  const typeAhead = new TypeAhead();
 
   /** Keys while the list has focus (listCommands.ts). */
   function treeKeydown(e: KeyboardEvent) {
@@ -435,7 +427,12 @@
       if (selection.size <= 1) focused = null;
       selection = new Set();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && e.key !== ' ') {
-      typeAhead(e.key, at);
+      const to = typeAhead.find(
+        e.key,
+        at,
+        rows.map((r) => r.entry.name),
+      );
+      if (to >= 0) setFocus(rows[to].key, false);
       return;
     } else return;
     e.preventDefault();
@@ -560,7 +557,7 @@
     >
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
-        class="monaco-list"
+        class="monaco-list tree-list"
         class:dragging={drag?.moving}
         role="tree"
         aria-label="Mod list"
@@ -747,19 +744,6 @@
   .scroll.scrolled {
     box-shadow: var(--scrollbar-shadow) 0 6px 6px -6px inset;
   }
-  .monaco-list {
-    display: flex;
-    flex-direction: column;
-    min-height: 100%;
-    padding-bottom: 12px;
-  }
-  .spacer-rows {
-    flex-shrink: 0;
-  }
-  .monaco-list:focus,
-  .monaco-list:focus-visible {
-    outline: none;
-  }
   .empty {
     padding: 24px 32px;
     display: flex;
@@ -771,44 +755,6 @@
   }
   .muted {
     color: var(--fg-description);
-  }
-  /* A row (list.css:34-39, roundedCorners.css:48-50, padding.css:42-47): 22 px, 4 px corners, 4 px in. */
-  .monaco-list-row {
-    position: relative;
-    height: 22px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    margin: 0 4px;
-    padding-right: 10px;
-    border-radius: var(--radius-s);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  /* Colours (listWidget.ts:919-1050). */
-  .monaco-list:not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) {
-    background: var(--list-hover);
-  }
-  .monaco-list-row.selected {
-    background: var(--list-selected-inactive);
-  }
-  .monaco-list:focus .monaco-list-row.selected {
-    background: var(--list-selected);
-    color: var(--list-selected-fg);
-  }
-  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
-     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
-  :global(:root[data-theme$='-hc']) .monaco-list:not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) {
-    outline: 1px dashed var(--contrast-active-border);
-    outline-offset: -1px;
-  }
-  :global(:root[data-theme$='-hc']) .monaco-list-row.selected {
-    outline: 1px dotted var(--contrast-active-border);
-    outline-offset: -1px;
-  }
-  .monaco-list:focus .monaco-list-row.focused {
-    outline: 1px solid var(--focus);
-    outline-offset: -1px;
   }
   /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
   .monaco-list-row.drop-target {
@@ -844,49 +790,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
-  }
-  /* The twistie (tree.css:127-150): 16 px, the chevron turned to the right when folded. */
-  /* Indent guides: a layer 16 px into the row, a line at the start of each level (tree.css:16-38, abstractTree.ts:493,
-     550), shown while the pointer is over the list (workbench.tree.renderIndentGuides "onHover", 3083). */
-  .indent {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 16px;
-    pointer-events: none;
-  }
-  .indent.guide {
-    border-left: 1px solid transparent;
-    transition: border-color 0.1s linear;
-  }
-  .monaco-list:hover .indent.guide {
-    border-color: var(--tree-indent-guide);
-  }
-  .twistie {
-    width: 16px;
-    flex-shrink: 0;
-    padding-right: 6px;
-    box-sizing: content-box;
-    transform: translateX(3px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--fg-icon);
-  }
-  .twistie .codicon {
-    font-size: 16px;
-  }
-  /* A row without children has no twistie, only its indent (views.css:8-15): its checkbox sits where a chevron would. */
-  .twistie:not(.collapsible) {
-    width: 0;
-    padding-right: 0;
-  }
-  .twistie.collapsed .codicon::before {
-    display: inline-block;
-    transform: rotate(-90deg);
-  }
-  .monaco-list:focus .monaco-list-row.selected .twistie {
-    color: var(--list-selected-fg);
   }
   /* The checkbox (toggle.css:54-64, views.css:168-182, checkbox.ts: size 15), at the top of its margin, not centred.
      A selected row doesn't change it: views.css:164's select colours lose to the widget's inline ones (checked live). */

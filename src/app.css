@@ -402,6 +402,21 @@ input {
   background: var(--input-selection);
 }
 
+/* The count badge (countBadge.css, Modern UI's padding.css:336-344 and fontRamp.css:95): a 19 px pill in the badge
+   colours, as a view section's header and a tree row (the Search view's counts) carry it. */
+.count-badge {
+  min-width: 19px;
+  height: 19px;
+  padding: 4px 6px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  font-size: 10px;
+  line-height: 11px;
+  text-align: center;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+
 /* Dimmer text after a label (iconlabel.css: .label-description): versions, group sizes, palette shortcuts. */
 .label-description {
   margin-left: 0.5em;
@@ -598,4 +613,107 @@ html.dragging-view * {
 html.dragging-view.drop-here,
 html.dragging-view.drop-here * {
   cursor: default !important;
+}
+
+/* --- Trees (ModList, ConflictsTree): VS Code's list and tree widget, one look for every tree. The list element
+   carries `tree-list`; rows are `.monaco-list-row`, with `.indent` and `.twistie` in them. */
+.tree-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 12px;
+}
+.tree-list .spacer-rows {
+  flex-shrink: 0;
+}
+.tree-list:focus,
+.tree-list:focus-visible {
+  outline: none;
+}
+/* A row (list.css:34-39, roundedCorners.css:48-50, padding.css:42-47): 22 px, 4 px corners, 4 px in. */
+.tree-list .monaco-list-row {
+  position: relative;
+  height: 22px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin: 0 4px;
+  padding-right: 10px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* Colours (listWidget.ts:919-1050). */
+.tree-list:not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) {
+  background: var(--list-hover);
+}
+.tree-list .monaco-list-row.selected {
+  background: var(--list-selected-inactive);
+}
+.tree-list:focus .monaco-list-row.selected {
+  background: var(--list-selected);
+  color: var(--list-selected-fg);
+}
+/* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
+   solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
+:root[data-theme$='-hc'] .tree-list:not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) {
+  outline: 1px dashed var(--contrast-active-border);
+  outline-offset: -1px;
+}
+:root[data-theme$='-hc'] .tree-list .monaco-list-row.selected {
+  outline: 1px dotted var(--contrast-active-border);
+  outline-offset: -1px;
+}
+.tree-list:focus .monaco-list-row.focused {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+/* Indent guides: a layer 16 px into the row, a line at the start of each level (tree.css:16-38, abstractTree.ts:493,
+   550), shown while the pointer is over the list (workbench.tree.renderIndentGuides "onHover", 3083). */
+.tree-list .indent {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 16px;
+  pointer-events: none;
+}
+.tree-list .indent.guide {
+  border-left: 1px solid transparent;
+  transition: border-color 0.1s linear;
+}
+.tree-list:hover .indent.guide {
+  border-color: var(--tree-indent-guide);
+}
+/* The twistie (tree.css:127-150): 16 px, the chevron turned to the right when folded. */
+.tree-list .twistie {
+  width: 16px;
+  flex-shrink: 0;
+  padding-right: 6px;
+  box-sizing: content-box;
+  transform: translateX(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-icon);
+}
+.tree-list .twistie .codicon {
+  font-size: 16px;
+}
+/* A row without children has no twistie, only its indent (views.css:8-15). */
+.tree-list .twistie:not(.collapsible) {
+  width: 0;
+  padding-right: 0;
+}
+/* A tree laid out as the Search view's (`tree-list twisties`) keeps the twistie's room in every row (measured live:
+   a match line's text 46 px in at level 3). */
+.tree-list.twisties .twistie:not(.collapsible) {
+  width: 16px;
+  padding-right: 6px;
+}
+.tree-list .twistie.collapsed .codicon::before {
+  display: inline-block;
+  transform: rotate(-90deg);
+}
+.tree-list:focus .monaco-list-row.selected .twistie {
+  color: var(--list-selected-fg);
 }

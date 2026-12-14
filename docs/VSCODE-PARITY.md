@@ -337,6 +337,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `aria-posinset` give every rendered row its place in the whole list, and a keyboard move scrolls before it renders,
   so the focused row is always in the page. Checked 2026-12-14: the mod list, checkbox, drag and find checks read
   the same before and after; a 303-row profile kept 31 to 42 rows in the page at the top, middle and end (#31).
+- Shared: the row look (row, colours, High Contrast outlines, focus, indent guides, twistie) is app.css's `.tree-list`,
+  used by the mod list and the Conflicts tree; virtual rows, reveal and type to jump are `lib/tree.ts`'s. The mod
+  list's computed styles read the same before and after the move (2026-12-14, every element of the Parity profile).
 - Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`, `listWidget.ts:1037-1050`),
   onto a row `#383B3D`; rows split into quarters; no fading of the dragged row; a drag leaves the selection as it was;
   drag image a pill (`dnd.css`). Checked in the background against Open Editors (`tools/parity/checks/drag_bg.py`,
@@ -363,6 +366,20 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Deliberate: after Ctrl+Left VS Code leaves the focus on a hidden row (no outline anywhere); Stroma moves it to that
   row's separator, so the list's active row always exists for screen readers. Enter in the Explorer opens the file;
   a mod has nothing to open, so Enter only selects.
+
+## Conflicts view (M4, #9)
+
+- Laid out as the Search view's results tree (measured live in the sandbox, 2026-12-14): a mod row, its Winning and
+  Losing groups, their files; twistie padding 8 / 16 / 24 by level and every row keeping the twistie's room (the text
+  30 / 38 / 46 px into the row, as Search's folder, file and match line), a 19 px count badge 12 px from the row's
+  end, a file's folder as the dim description after its name (`.label-description`: .9em at .7). At a file's end, the
+  mods it wins over or loses to, dim and right-aligned as the Timeline view's times (our choice: Search has no such
+  column). MO2's Conflicts tab is where the Winning / Losing split comes from.
+- Keys as the mod list's tree (Up / Down / Home / End / Page Up / Page Down, Left and Right fold or move to the
+  parent / first child, type to jump); one row focused and selected. Enter, a double click and the right-click menu's
+  Show in Mod List select the mod in the mod list; Copy Path on a file. Collapse All in the title, as Search's.
+- The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
+  problems item opens Problems).
 
 ## Find widget
 

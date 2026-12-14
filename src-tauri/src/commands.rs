@@ -589,15 +589,40 @@ const VANILLA_TASK: &str = "vanilla-check";
 fn vanilla_target(state: &AppState, game: &str) -> Result<(UserData, ManagedGame, SteamApp, std::path::PathBuf)> {
     let data = state.user_data()?.clone();
     let managed = ManagedGame::open(&data, game)?;
-    let app_id = managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", game))?;
-    let app = state
-        .steam_apps(true)
+    let app = installed(state, &managed, true)?;
+    let steam = steam::steam_folder().ok_or_else(|| Error::not_found("Steam", "on this PC"))?;
+    Ok((data, managed, app, steam))
+}
+
+/// Where Steam installed `managed` (`fresh`: Steam's list read again first).
+fn installed(state: &AppState, managed: &ManagedGame, fresh: bool) -> Result<SteamApp> {
+    let app_id = managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", managed.name.as_str()))?;
+    state
+        .steam_apps(fresh)
         .iter()
         .find(|a| a.app_id == app_id)
         .cloned()
-        .ok_or_else(|| Error::not_found("installed Steam game", managed.name.as_str()))?;
-    let steam = steam::steam_folder().ok_or_else(|| Error::not_found("Steam", "on this PC"))?;
-    Ok((data, managed, app, steam))
+        .ok_or_else(|| Error::not_found("installed Steam game", managed.name.as_str()))
+}
+
+/// The conflicts among the enabled mods of a game's active profile (M4, `conflicts.rs`): per mod, the files it wins
+/// and loses and against whom.
+#[tauri::command]
+pub async fn conflicts(state: State<'_>, game: String) -> Answer<Vec<crate::conflicts::ModConflicts>> {
+    let found = (|| {
+        let data = state.user_data()?.clone();
+        let managed = ManagedGame::open(&data, &game)?;
+        let folder = installed(&state, &managed, false)?.folder;
+        Ok::<_, Error>((managed, folder))
+    })();
+    let (managed, folder) = answer(found)?;
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let (order, _) = managed.load_order()?;
+        crate::conflicts::find(&managed.setup, &order, &folder)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    answer(found)
 }
 
 /// Checks the game's folder against Steam's record of the installed build, quickly or every file (`full`); the
