@@ -5,7 +5,8 @@
 //! ```text
 //! %APPDATA%\Stroma\
 //!   User\       Settings.toml, Keybindings.toml, State.toml, Window.toml; Libraries.toml (the known libraries)
-//!               and Games.toml (where each game is installed on this PC)
+//!               and Games.toml (where each game is installed on this PC); Verified\ and Builds\ (per Steam game:
+//!               the vanilla check's record, the build last seen)
 //!   Logs\  Plugins\  Tools\  Updates\
 //! ```
 //!
