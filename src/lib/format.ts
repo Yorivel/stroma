@@ -8,3 +8,6 @@ export function bytes(n: number): string {
   for (const [size, unit] of units) if (n >= size) return `${(n / size).toFixed(1)} ${unit}`;
   return `${Math.max(1, Math.round(n / 1024))} KB`;
 }
+
+/** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
+export const BAD_NAME = /[<>:"/\\|?*]/;

@@ -24,6 +24,12 @@
    * its modules (checkboxes, a required one locked on) or variants (radios) are rows under it, chosen per profile
    * through `onparts`; the row shows how many modules are on or which variant is used, and on hover a ⚙ that opens
    * the install dialog again (`onconfigure`). Part rows can't be dragged or selected.
+   *
+   * Right-click (or Shift+F10 / the Menu key) opens the row's menu, which `menu` makes (#42), as the Explorer's: a row
+   * outside the selection becomes the selection first; one in it keeps the selection and takes the focus; the empty
+   * area clears both. F2 renames in place (the Explorer's input box over the name, its validation message under it;
+   * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
+   * mod in File Explorer.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
@@ -34,8 +40,10 @@
   import { navigate } from '$lib/keys';
   import { trackPointer } from '$lib/pointer';
   import { buildRows, dropTarget, groupOf, keyOf, movesAnything, type DropTarget, type Row } from '$lib/tree';
-  import type { Choice, Entry, Part } from '$lib/types';
+  import type { Choice, Entry, MenuEntry, Part } from '$lib/types';
   import { hover } from '$lib/hover';
+  import { contextmenu } from '$lib/contextmenu.svelte';
+  import { BAD_NAME } from '$lib/format';
 
   let {
     entries,
@@ -43,6 +51,10 @@
     onmove,
     onparts,
     onconfigure,
+    menu,
+    onrename,
+    ondelete,
+    onreveal,
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
@@ -52,6 +64,14 @@
     onparts: (name: string, choice: Choice) => void;
     /** The ⚙ of a mod with parts: the install dialog again. */
     onconfigure: (entry: Entry) => void;
+    /** The right-click menu: for the row `at` (null: the empty area) with the rows selected (`at` among them). */
+    menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
+    /** A mod or separator renamed in place (the name checked here first, and changed). */
+    onrename: (entry: Entry, name: string) => void;
+    /** Delete on the selection (or the focused row). */
+    ondelete: (entries: Entry[]) => void;
+    /** Shift+Alt+R on a mod. */
+    onreveal: (entry: Entry) => void;
   } = $props();
 
   /** A row's height (list.css), for paging. */
@@ -179,6 +199,77 @@
     ontoggle(entry.name, !entry.enabled);
   }
 
+  /** The entries selected, in list order. */
+  const selectedEntries = () => entries.filter((e) => selection.has(keyOf(e)));
+  /** The row the focus is on, as an entry (a part: its mod). */
+  const focusedEntry = () => rows.find((r) => r.key === focused)?.entry ?? null;
+
+  /** The right-click menu: the row under the pointer (or the focused one, from the keyboard) and the selection, as
+   *  VS Code's Explorer makes them (explorerView.ts onContextMenu, checked live). */
+  function rowMenu(target: Element): MenuEntry[] | null {
+    if (renaming) return null;
+    const key = target === tree ? focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const row = key ? rows.find((r) => r.key === key) : undefined;
+    if (!row) {
+      selection = new Set();
+      focused = null;
+      return menu(null, []);
+    }
+    const own = row.part ? rows.find((r) => !r.part && r.entry === row.entry) : row;
+    if (!own) return null;
+    if (!selection.has(own.key)) setFocus(own.key, true);
+    else focused = own.key;
+    return menu(own.entry, selectedEntries());
+  }
+
+  // --- Rename in place (explorerView.ts / explorerViewer.ts renderInputBox)
+  /** The row being renamed (its key), its text and the problem with it. */
+  let renaming = $state<string | null>(null);
+  let newName = $state('');
+  let renameInput = $state<HTMLInputElement>();
+  const renamed = $derived(renaming ? rows.find((r) => r.key === renaming)?.entry : undefined);
+  /** VS Code's messages (explorerViewer.ts validateFileName), for a mod or a separator: the name is bold. */
+  const renameProblem = $derived.by((): [string, string, string] | null => {
+    if (!renamed) return null;
+    const kind = renamed.isSeparator ? 'separator' : 'mod';
+    const name = newName.trim();
+    if (!name) return [`A ${kind} name must be provided.`, '', ''];
+    if (!renamed.isSeparator && (BAD_NAME.test(name) || name.endsWith('.')))
+      return ['The name ', name, ` is not valid as a ${kind} name. Please choose a different name.`];
+    const taken = entries.some(
+      (e) => e !== renamed && e.isSeparator === renamed.isSeparator && e.name.toLowerCase() === name.toLowerCase(),
+    );
+    return taken ? [`A ${kind} `, name, ' already exists. Please choose a different name.'] : null;
+  });
+
+  /** Starts renaming an entry in place (F2, the menu's Rename...): its whole name selected. */
+  export async function rename(entry: Entry) {
+    const key = keyOf(entry);
+    const group = entry.isSeparator ? null : groupOf(entries, entry.name);
+    if (group && collapsed[group]) collapsed[group] = false;
+    setFocus(key, !selection.has(key));
+    newName = entry.name;
+    renaming = key;
+    await tick();
+    renameInput?.focus();
+    renameInput?.select();
+  }
+
+  /** Ends renaming: `keep` keeps a good new name (Enter, leaving the box); a bad one is dropped, as VS Code does. */
+  function endRename(keep: boolean) {
+    const entry = renamed;
+    const name = newName.trim();
+    renaming = null;
+    tree?.focus();
+    if (!keep || !entry || renameProblem || name === entry.name) return;
+    // (the row keeps the focus and the selection under its new name, as the Explorer's does)
+    const key = keyOf({ ...entry, name });
+    focused = key;
+    selection = new Set([key]);
+    anchor = key;
+    onrename(entry, name);
+  }
+
   function fold(entry: Entry, open?: boolean) {
     if (!entry.isSeparator) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
     else collapsed[entry.name] = open === undefined ? !collapsed[entry.name] : !open;
@@ -266,7 +357,13 @@
       if (r) setFocus(r.key, false);
     };
     const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    if (e.shiftKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && step !== null) {
+    const own = row?.part ? null : row?.entry;
+    if (e.key === 'F2' && own && !e.shiftKey && !e.ctrlKey && !e.altKey) void rename(own);
+    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && (selection.size || own))
+      ondelete(selection.size ? selectedEntries() : [own!]);
+    else if (e.key.toLowerCase() === 'r' && e.shiftKey && e.altKey && !e.ctrlKey && own && !own.isSeparator)
+      onreveal(own);
+    else if (e.shiftKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && step !== null) {
       // (list.expandSelectionUp / Down: listCommands.ts:221-257)
       const from = focused;
       move(step);
@@ -416,11 +513,9 @@
   />
 
   {#if entries.length === 0}
-    <div class="empty">
+    <div class="empty" use:contextmenu={() => menu(null, [])}>
       <p>No mods in this profile yet.</p>
-      <p class="muted">
-        Installing mods comes next (milestone M2). Mod folders put into this game's Mods folder show up here.
-      </p>
+      <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
     </div>
   {:else}
     <div
@@ -441,6 +536,7 @@
         tabindex="0"
         bind:this={tree}
         onkeydown={treeKeydown}
+        use:contextmenu={rowMenu}
         onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
       >
         {#each rows as row, i (row.key)}
@@ -514,43 +610,70 @@
                 {#if entry.enabled}<span class="codicon codicon-check"></span>{/if}
               </button>
             {/if}
-            <span class="name">
-              {#if part}
-                {part.folder}
-              {:else if found}
-                {@const isCurrent = hitNames[current] === entry.name}
-                {#each pieces(entry.name, found) as piece}
-                  {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
-                {/each}
-              {:else}
-                {entry.name}
-              {/if}
-            </span>
-            {#if entry.isSeparator}<span class="label-description">{row.groupSize}</span>{/if}
-            {#if entry.version && !part}<span class="label-description">{entry.version}</span>{/if}
-            {#if entry.parts && !part}<span class="label-description">{partsLabel(entry)}</span>{/if}
-            {#if part?.required}<span class="label-description">always on</span>{/if}
-            <span class="spacer"></span>
-            {#if entry.parts && !part}
-              <span class="actions">
-                <button
-                  class="icon-button"
-                  tabindex="-1"
-                  aria-label="Configure..."
-                  use:hover={{ text: 'Configure...' }}
-                  onclick={(e) => {
+            {#if renaming === row.key}
+              <!-- (the Explorer's box: from the name to the row's end, its message under it) -->
+              <div class="monaco-inputbox rename" class:invalid={renameProblem}>
+                <input
+                  bind:this={renameInput}
+                  bind:value={newName}
+                  aria-label="Type the new name and press Enter to confirm or Escape to cancel."
+                  spellcheck="false"
+                  onkeydown={(e) => {
                     e.stopPropagation();
-                    onconfigure(entry);
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                      e.preventDefault();
+                      endRename(e.key === 'Enter');
+                    }
                   }}
-                >
-                  <span class="codicon codicon-gear"></span>
-                </button>
+                  onblur={() => renaming === row.key && endRename(true)}
+                  onclick={(e) => e.stopPropagation()}
+                  onpointerdown={(e) => e.stopPropagation()}
+                />
+                {#if renameProblem}
+                  <div class="rename-message">
+                    {renameProblem[0]}{#if renameProblem[1]}<b>{renameProblem[1]}</b>{/if}{renameProblem[2]}
+                  </div>
+                {/if}
+              </div>
+            {:else}
+              <span class="name">
+                {#if part}
+                  {part.folder}
+                {:else if found}
+                  {@const isCurrent = hitNames[current] === entry.name}
+                  {#each pieces(entry.name, found) as piece}
+                    {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
+                  {/each}
+                {:else}
+                  {entry.name}
+                {/if}
               </span>
+              {#if entry.isSeparator}<span class="label-description">{row.groupSize}</span>{/if}
+              {#if entry.version && !part}<span class="label-description">{entry.version}</span>{/if}
+              {#if entry.parts && !part}<span class="label-description">{partsLabel(entry)}</span>{/if}
+              {#if part?.required}<span class="label-description">always on</span>{/if}
+              <span class="spacer"></span>
+              {#if entry.parts && !part}
+                <span class="actions">
+                  <button
+                    class="icon-button"
+                    tabindex="-1"
+                    aria-label="Configure..."
+                    use:hover={{ text: 'Configure...' }}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      onconfigure(entry);
+                    }}
+                  >
+                    <span class="codicon codicon-gear"></span>
+                  </button>
+                </span>
+              {/if}
+              {#if entry.missing}
+                <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
+              {/if}
+              {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
             {/if}
-            {#if entry.missing}
-              <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
-            {/if}
-            {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
           </div>
         {/each}
       </div>
@@ -738,6 +861,40 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Renaming (explorerViewer.ts renderInputBox, measured live): the box runs from the name to the row's end, 22 px
+     with the input 20 px inside; a problem turns its border red and shows under it, 1 px over its edge. */
+  .rename {
+    position: relative;
+    flex: 1;
+    align-self: stretch;
+    margin-right: -10px;
+    border: 1px solid transparent;
+    box-shadow: none;
+    cursor: text;
+  }
+  .rename > input {
+    height: 20px;
+    padding: 0;
+  }
+  .rename.invalid {
+    outline: none;
+    border-color: var(--validation-error-border);
+  }
+  .rename-message {
+    position: absolute;
+    z-index: 10;
+    top: 20px; /* (21 px from the box's outer edge) */
+    left: -1px;
+    right: -1px;
+    padding: 0.4em;
+    font-size: 12px;
+    line-height: 17px;
+    overflow-wrap: break-word;
+    white-space: normal;
+    border: 1px solid var(--validation-error-border);
+    background: var(--validation-error-bg);
+    color: var(--fg);
   }
   .monaco-list-row.off .name {
     color: var(--fg-deemphasized);

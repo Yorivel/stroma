@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::install::is_archive;
 use super::GameSetup;
 use crate::error::{io, Result};
-use crate::files::name_key;
+use crate::files::{self, name_key, FolderName};
 use crate::nexus::lookup;
 
 /// One archive in the downloads folder.
@@ -140,11 +140,47 @@ pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
     Ok(downloads)
 }
 
+/// Deletes archives from the downloads folder `dir` (each to the Recycle Bin, with its `.meta` notes). Only files
+/// that are there and are archives: a name can't reach out of the folder.
+pub fn delete(dir: &Path, files: &[String]) -> Result<()> {
+    for file in files {
+        let path = dir.join(FolderName::new(file)?);
+        if !path.is_file() || !is_archive(&path) {
+            return Err(crate::error::Error::not_found("download", file.as_str()));
+        }
+        let mut notes = path.as_os_str().to_owned();
+        notes.push(".meta");
+        let notes = std::path::PathBuf::from(notes);
+        files::recycle(&path)?;
+        if notes.is_file() {
+            files::recycle(&notes)?;
+        }
+        log::info!("download deleted (to the Recycle Bin): {file}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::{Document, FolderName};
+    use crate::files::Document;
     use crate::library::mod_info::{ModInfo, FILE};
+
+    #[test]
+    fn deleting_a_download_takes_its_notes_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for name in ["Mod.zip", "Mod.zip.meta", "Other.zip", "notes.txt"] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        assert!(delete(dir, &["notes.txt".into()]).is_err(), "not an archive");
+        assert!(delete(dir, &["..\\Other.zip".into()]).is_err(), "not a name in the folder");
+        delete(dir, &["mod.zip".into()]).unwrap();
+        let mut left: Vec<_> =
+            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["Other.zip", "notes.txt"]);
+    }
 
     #[test]
     fn groups_archives_by_page_and_finds_what_came_from_them() {

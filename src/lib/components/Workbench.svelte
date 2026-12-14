@@ -39,7 +39,7 @@
   import ModList from '$lib/components/ModList.svelte';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
-  import { bytes } from '$lib/format';
+  import { BAD_NAME, bytes } from '$lib/format';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -442,14 +442,37 @@
     if (d.modId !== null && downloads?.nexusDomain)
       void call('open_link', { url: `https://www.nexusmods.com/${downloads.nexusDomain}/mods/${d.modId}` });
   }
-  /** A download's Manage menu: install it (again), and its Nexus page. */
+  /** A download's Manage menu (also its right-click menu): install it (again), its Nexus page, its archive in File
+   *  Explorer, and deleting it. */
   function downloadMenu(d: Download): MenuEntry[] {
     const page = d.modId !== null && downloads?.nexusDomain;
     return [
       { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
       'separator',
       { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
+      {
+        label: 'Reveal in File Explorer',
+        run: () => void call('reveal_download', { game: current?.game.id, file: d.archives[0]?.file }),
+      },
+      'separator',
+      { label: 'Delete', run: () => deleteDownload(d) },
     ];
+  }
+
+  /** Deletes a download's archives, asked first as the Explorer asks; its installed mods stay. */
+  async function deleteDownload(d: Download) {
+    const name = (d.modId === null ? undefined : nexusPages[d.modId])?.name ?? d.name;
+    const n = d.archives.length;
+    const sure = await confirm(
+      `Are you sure you want to delete '${name}'?`,
+      `${n === 1 ? 'Its archive goes' : `Its ${n} archives go`} to the Recycle Bin${
+        d.installed.length ? '; the mods installed from it stay' : ''
+      }.`,
+      '&Move to Recycle Bin',
+    );
+    if (!sure) return;
+    await call('delete_download', { game: current?.game.id, files: d.archives.map((a) => a.file) });
+    await loadDownloads();
   }
   async function chooseDownloadsFolder() {
     const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.id });
@@ -490,6 +513,131 @@
       verb: 'Save',
     });
     if (choice) await edit('choose_parts', { name: entry.name, choice });
+  }
+
+  // --- The mod list's menu and its actions (#42: the Explorer's menu, groups and keys, checked live)
+  /** The mods under a separator, up to the next one. */
+  function groupMods(label: string): Entry[] {
+    const list = current?.entries ?? [];
+    const at = list.findIndex((e) => e.isSeparator && e.name === label);
+    const next = list.findIndex((e, i) => i > at && e.isSeparator);
+    return at < 0 ? [] : list.slice(at + 1, next < 0 ? undefined : next);
+  }
+
+  function modMenu(at: Entry | null, selected: Entry[]): MenuEntry[] {
+    const addSeparator = { label: 'New Separator...', run: () => newSeparator(at) };
+    if (!at)
+      return [
+        menuEntry(command('install-mod'), bindings),
+        addSeparator,
+        'separator',
+        {
+          label: 'Reveal in File Explorer',
+          run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
+        },
+      ];
+    // (the mods acted on: the selection's, a separator's own mods counted in)
+    const mods = selected.flatMap((e) => (e.isSeparator ? groupMods(e.name) : [e])).filter((e) => !e.isSeparator);
+    const allOn = mods.length > 0 && mods.every((m) => m.enabled);
+    const several = selected.length > 1 || at.isSeparator;
+    return [
+      {
+        label: `${allOn ? 'Disable' : 'Enable'}${several ? ' All' : ''}`,
+        keybinding: several ? undefined : 'Space',
+        disabled: !mods.length,
+        run: () => setEnabled(mods, !allOn),
+      },
+      ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
+      'separator',
+      addSeparator,
+      ...(at.isSeparator
+        ? []
+        : [
+            { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
+            'separator' as const,
+            { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealMod(at) },
+          ]),
+      'separator',
+      { label: 'Rename...', keybinding: 'F2', run: () => void modList?.rename(at) },
+      { label: 'Delete', keybinding: 'Del', run: () => deleteEntries(selected) },
+    ];
+  }
+
+  function setEnabled(mods: Entry[], enabled: boolean) {
+    const names = mods.filter((m) => m.enabled !== enabled).map((m) => m.name);
+    if (names.length) void edit('set_mod_enabled', { names, enabled });
+  }
+
+  const revealMod = (entry: Entry) => void call('reveal_mod', { game: current?.game.id, name: entry.name });
+
+  function renameEntry(entry: Entry, name: string) {
+    void edit(entry.isSeparator ? 'rename_separator' : 'rename_mod', { old: entry.name, new: name });
+  }
+
+  /** New Separator...: above the row it was asked on (the end of the list from the empty area). */
+  function newSeparator(above: Entry | null) {
+    if (!current) return;
+    const list = current.entries;
+    const at = above ? list.indexOf(above) : list.length;
+    quick = {
+      title: 'New Separator',
+      placeholder: 'Name of the new separator',
+      validate: (v) => {
+        const name = v.trim();
+        if (!name) return 'A separator name must be provided.';
+        const taken = list.some((e) => e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
+        return taken ? `A separator ${name} already exists.` : null;
+      },
+      onsubmit: (label) => edit('add_separator', { label, at }),
+    };
+  }
+
+  /** Moves mods to the end of a separator's group (or to the top, above every separator), in their order. */
+  function moveToSeparator(mods: Entry[]) {
+    const list = current?.entries ?? [];
+    const separators = list.filter((e) => e.isSeparator);
+    quick = {
+      placeholder: `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} to which separator?`,
+      items: [
+        { id: '', label: 'Top of the List', description: 'above every separator' },
+        ...separators.map((e) => ({ id: e.name, label: e.name, icon: 'symbol-namespace' })),
+      ],
+      onpick: async (item) => {
+        for (const mod of mods) {
+          const now = current?.entries ?? [];
+          const from = now.findIndex((e) => !e.isSeparator && e.name === mod.name);
+          const sep = item.id ? now.findIndex((e) => e.isSeparator && e.name === item.id) : -1;
+          const next = item.id
+            ? now.findIndex((e, i) => i > sep && e.isSeparator)
+            : now.findIndex((e) => e.isSeparator);
+          const to = next < 0 ? now.length : next;
+          if (from >= 0 && from !== to - 1) await edit('move_entry', { from, to });
+        }
+      },
+    };
+  }
+
+  /** Delete: separators go at once (their mods stay); mods are asked about first, as the Explorer asks
+   *  (fileActions.ts getMoveToTrashMessage), and go to the Recycle Bin. */
+  async function deleteEntries(list: Entry[]) {
+    const mods = list.filter((e) => !e.isSeparator);
+    if (mods.length) {
+      const sure = await confirm(
+        mods.length === 1
+          ? `Are you sure you want to delete '${mods[0].name}'?`
+          : `Are you sure you want to delete the following ${mods.length} mods?`,
+        `${mods.length > 1 ? mods.map((m) => m.name).join('\n') + '\n\n' : ''}${
+          mods.length === 1 ? 'It leaves' : 'They leave'
+        } every profile. You can restore from the Recycle Bin.`,
+        '&Move to Recycle Bin',
+      );
+      if (!sure) return;
+    }
+    for (const e of list)
+      await edit(
+        e.isSeparator ? 'remove_separator' : 'delete_mod',
+        e.isSeparator ? { label: e.name } : { name: e.name },
+      );
   }
 
   /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
@@ -1087,9 +1235,6 @@
     };
   }
 
-  /** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
-  const BAD_NAME = /[<>:"/\\|?*]/;
-
   /** Checks a profile name while it is typed: not empty, no characters Windows refuses, not taken (but `keep`). */
   function profileName(taken: string[], keep?: string) {
     return (v: string) => {
@@ -1101,9 +1246,9 @@
     };
   }
 
-  function newProfile() {
-    if (!current) return;
-    const from = current.game.profile;
+  /** New Profile...: a copy of the active profile (Duplicate...: of `from`). */
+  function newProfile(from = current?.game.profile) {
+    if (!current || !from) return;
     quick = {
       title: 'New Profile',
       placeholder: `Name of the new profile (a copy of ${from})`,
@@ -1766,7 +1911,7 @@
       enabled: () => hasGame,
       run: () => current && void checkGameFiles(current.game),
     },
-    { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: newProfile },
+    { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: () => newProfile() },
     {
       id: 'open-mod-list',
       label: 'Open Mod List',
@@ -2343,8 +2488,9 @@
           menuEntry(command(sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right'), bindings),
         ]}
         onswitch={switchProfile}
-        onnewprofile={newProfile}
+        onnewprofile={() => newProfile()}
         onrenameprofile={renameProfile}
+        onduplicateprofile={newProfile}
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => loadDownloads(true) : refresh}
@@ -2396,10 +2542,14 @@
         <ModList
           bind:this={modList}
           entries={current.entries}
-          ontoggle={(name, on) => edit('set_mod_enabled', { name, enabled: on })}
+          ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
           onmove={(from, to) => edit('move_entry', { from, to })}
           onparts={(name, choice) => edit('choose_parts', { name, choice })}
           onconfigure={configureParts}
+          menu={modMenu}
+          onrename={renameEntry}
+          ondelete={deleteEntries}
+          onreveal={revealMod}
         />
       {:else if !loading && activeTab === WELCOME.id}
         <Welcome

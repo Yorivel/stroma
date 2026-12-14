@@ -792,6 +792,31 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Bar Right.
 - Hidden sections, status bar items and the status bar itself are kept in State.toml, as VS Code keeps them in its
   storage.
+- Stroma's own rows (#42): every action also sits in the right-click menu of what it acts on, in VS Code's groups
+  (actions | new | move | reveal | Rename / Delete) and with the keys that work there. Checked live 2026-12-14 against
+  the Explorer (1.150):
+  - Which rows: a right-click on a row outside the selection makes it the selection (focused and selected); on a
+    selected row the selection stays and the row takes the focus; the empty area clears both. Shift+F10 opens the
+    menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
+  - Mod row: Enable / Disable (Space; "Enable All" for several) | Choose Parts... (a mod with parts) | New
+    Separator... (above it), Move to Separator... | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2), Delete
+    (Del). Separator row: Enable All / Disable All (its mods) | New Separator... | Rename... (F2), Delete (Del; its
+    mods stay). Empty area (also the empty list's text): Install Mod from File..., New Separator... | Reveal in File
+    Explorer (the Mods folder).
+  - Rename in place, the Explorer's (explorerViewer.ts renderInputBox): the box runs from the name to the row's end
+    (22 px, input 20 px at +1, input.background, 4 px corners, 1 px focusBorder outline), the whole name selected.
+    A problem turns its border inputValidation.errorBorder (no outline) and shows under it, 1 px over its edge: 12 px
+    text on 17 px lines, 0.4em padding, the name in bold, VS Code's wording ("A mod **X** already exists. Please
+    choose a different name."). Enter or leaving the box keeps a good name, Escape drops it; the row keeps the focus
+    and the selection under its new name.
+  - Delete asks as the Explorer asks on Windows (fileActions.ts): "Are you sure you want to delete 'X'?" / "the
+    following N mods?" with the list, "You can restore from the Recycle Bin.", &Move to Recycle Bin. Separators go
+    without asking (only a heading).
+  - Downloads row (its Manage menu): Install / Reinstall | Open on Nexus Mods, Reveal in File Explorer | Delete
+    (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods stay).
+  - Profile row: New Profile..., Duplicate... | Rename... (F2), Delete.
+  - Differs: New Separator asks in the quick input (VS Code's New Folder adds an input row in the tree); Move to
+    Separator... is Stroma's own (the Explorer moves by drag or cut and paste).
 
 ## Scrollbars
 

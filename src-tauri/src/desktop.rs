@@ -207,6 +207,20 @@ pub fn open_file<R: Runtime>(window: &WebviewWindow<R>, path: &Path) -> std::io:
     }
 }
 
+/// Shows `path` in Explorer: its folder opens with it selected (VS Code's "Reveal in File Explorer",
+/// `shell.showItemInFolder`). Blocks until Explorer has it: call it off the main thread.
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        win32::reveal(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err(std::io::Error::other("not supported"))
+    }
+}
+
 /// The dialog's icon (VS Code's dialog `type`).
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -878,6 +892,33 @@ mod win32 {
             let text = version.to_string().ok();
             CoTaskMemFree(Some(version.0 as *const core::ffi::c_void));
             text.filter(|v| !v.is_empty())
+        }
+    }
+
+    /// See [`super::reveal`].
+    pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+
+        let file = wide(path.as_os_str());
+        // SAFETY: COM is set up for this thread and torn down after; `file` is NUL-terminated and outlives the call;
+        // the item list ILCreateFromPathW gives is checked for null and freed with ILFree after use.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let item = ILCreateFromPathW(PCWSTR(file.as_ptr()));
+            let result = if item.is_null() {
+                Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+            } else {
+                let shown = SHOpenFolderAndSelectItems(item, None, 0).map_err(std::io::Error::other);
+                ILFree(Some(item));
+                shown
+            };
+            if com {
+                CoUninitialize();
+            }
+            result
         }
     }
 

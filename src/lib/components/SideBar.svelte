@@ -38,6 +38,7 @@
     onswitch,
     onnewprofile,
     onrenameprofile,
+    onduplicateprofile,
     ondeleteprofile,
     onaddgame,
     onrefresh,
@@ -79,6 +80,8 @@
     onswitch: (profile: string) => void;
     onnewprofile: () => void;
     onrenameprofile: (profile: string) => void;
+    /** A new profile, a copy of this one. */
+    onduplicateprofile: (profile: string) => void;
     ondeleteprofile: (profile: string) => void;
     onaddgame: () => void;
     onrefresh: () => void;
@@ -206,6 +209,7 @@
     if (profile !== undefined)
       return [
         { label: 'New Profile...', run: onnewprofile },
+        { label: 'Duplicate...', run: () => onduplicateprofile(profile) },
         'separator',
         { label: 'Rename...', keybinding: 'F2', run: () => onrenameprofile(profile) },
         { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },

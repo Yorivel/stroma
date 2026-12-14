@@ -772,6 +772,17 @@ async fn open_in_windows(window: tauri::WebviewWindow, path: std::path::PathBuf)
     answer(opened.map_err(crate::error::io("open", path)))
 }
 
+/// Shows `path` in Explorer, selected ([`crate::desktop::reveal`]).
+async fn reveal_in_windows(path: std::path::PathBuf) -> Answer<()> {
+    let shown = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || crate::desktop::reveal(&path)
+    })
+    .await
+    .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+    answer(shown.map_err(crate::error::io("show", path)))
+}
+
 // --- The log (the Output view)
 
 /// This run's log lines so far; new ones come as `log-line` events.
@@ -1162,11 +1173,36 @@ pub fn game_view(state: State, game: String) -> Answer<GameView> {
     change_game(&state, &game, |_| Ok(()))
 }
 
-/// Turns a mod on or off.
+/// Turns mods on or off (one, the ones selected, or a separator's), saved once.
 #[tauri::command]
-pub fn set_mod_enabled(state: State, game: String, name: String, enabled: bool) -> Answer<GameView> {
-    let what = format!("{name} {}", if enabled { "on" } else { "off" });
-    edit_order(&state, &game, &what, |o| o.set_enabled(&name, enabled))
+pub fn set_mod_enabled(state: State, game: String, names: Vec<String>, enabled: bool) -> Answer<GameView> {
+    let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
+    edit_order(&state, &game, &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+}
+
+/// Renames a mod: its folder and its entry in every profile.
+#[tauri::command]
+pub fn rename_mod(state: State, game: String, old: String, new: String) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.setup.rename_mod(&old, &new).map(drop))
+}
+
+/// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
+#[tauri::command]
+pub fn delete_mod(state: State, game: String, name: String) -> Answer<GameView> {
+    change_game(&state, &game, |g| g.setup.delete_mod(&name))
+}
+
+/// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).
+#[tauri::command]
+pub async fn reveal_mod(state: State<'_>, game: String, name: Option<String>) -> Answer<()> {
+    let dir = answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        Ok(match name {
+            Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
+            None => setup.mods_dir(),
+        })
+    }))?;
+    reveal_in_windows(dir).await
 }
 
 /// Moves an entry (positions in the list as it is).
@@ -1431,6 +1467,25 @@ pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_
         Ok(dir)
     }))?;
     open_in_windows(window, dir).await
+}
+
+/// Shows one of a game's downloads (`file`, in its downloads folder) in Explorer, selected.
+#[tauri::command]
+pub async fn reveal_download(state: State<'_>, game: String, file: String) -> Answer<()> {
+    let path = answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
+        Ok(dir.join(FolderName::new(&file)?))
+    }))?;
+    reveal_in_windows(path).await
+}
+
+/// Deletes one download's archives (to the Recycle Bin, with their notes). The interface asks first.
+#[tauri::command]
+pub fn delete_download(state: State, game: String, files: Vec<String>) -> Answer<()> {
+    answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
+        crate::library::downloads::delete(&dir, &files)
+    }))
 }
 
 /// Which Nexus Mods file a waiting archive is (the install dialog asks as it opens): by its MD5 when Nexus can be

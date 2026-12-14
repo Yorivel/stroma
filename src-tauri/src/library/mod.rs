@@ -111,6 +111,51 @@ impl GameSetup {
         ModInfo::read_or_default(&self.mods_dir().join(name).join(mod_info::FILE))
     }
 
+    /// The mod `name` refers to, as its folder is named on disk.
+    pub fn existing_mod(&self, name: &str) -> Result<FolderName> {
+        let wanted = FolderName::new(name)?;
+        self.mod_names()?.into_iter().find(|m| same_name(m, &wanted)).ok_or_else(|| Error::not_found("mod", wanted))
+    }
+
+    /// Renames a mod (a change of case only is fine): its folder, then its entry in every profile, which keeps its
+    /// place, whether it is on and its parts. Answers with the new name.
+    pub fn rename_mod(&self, old: &str, new: &str) -> Result<FolderName> {
+        let old = self.existing_mod(old)?;
+        let new = FolderName::new(new)?;
+        if self.mod_names()?.iter().any(|m| same_name(m, &new) && *m != old) {
+            return Err(Error::exists("mod", new));
+        }
+        if new == old {
+            return Ok(new);
+        }
+        let src = self.mods_dir().join(&old);
+        fs::rename(&src, self.mods_dir().join(&new)).map_err(io("rename", src))?;
+        self.each_load_order(|o| o.rename_mod(&old, &new))?;
+        log::info!("mod renamed: {old} -> {new}");
+        Ok(new)
+    }
+
+    /// Deletes a mod: its folder goes to the Recycle Bin, whole (as a profile does), and its entry leaves every
+    /// profile.
+    pub fn delete_mod(&self, name: &str) -> Result<()> {
+        let name = self.existing_mod(name)?;
+        files::recycle(&self.mods_dir().join(&name))?;
+        self.each_load_order(|o| o.remove_mod(&name))?;
+        log::info!("mod deleted (to the Recycle Bin): {name}");
+        Ok(())
+    }
+
+    /// Changes every profile's saved load order with `change` (not brought in step with the mod folders first:
+    /// opening a profile does that).
+    fn each_load_order(&self, change: impl Fn(&mut LoadOrder)) -> Result<()> {
+        for p in self.profile_names()? {
+            let mut order = self.saved_load_order(&p)?;
+            change(&mut order);
+            self.save_load_order(&p, &order)?;
+        }
+        Ok(())
+    }
+
     /// The profiles: the folders in `Profiles\`, sorted as Windows sorts them.
     pub fn profile_names(&self) -> Result<Vec<FolderName>> {
         folder_names(&self.profiles_dir(), "profile")
@@ -305,6 +350,35 @@ mod tests {
         let (again, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty());
         assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None });
+    }
+
+    #[test]
+    fn renaming_or_deleting_a_mod_reaches_every_profile() {
+        let (_tmp, game) = setup();
+        for m in ["Outfit Manager", "Barber Unlocked"] {
+            fs::create_dir_all(game.mods_dir().join(m)).unwrap();
+        }
+        game.create_profile("Testing").unwrap();
+        let (first, testing) = (profile(FIRST_PROFILE), profile("Testing"));
+        let (mut order, _) = game.load_order(&first).unwrap();
+        order.set_enabled("Outfit Manager", true).unwrap();
+        game.save_load_order(&first, &order).unwrap();
+        game.load_order(&testing).unwrap();
+
+        assert!(matches!(game.rename_mod("Outfit Manager", "barber unlocked"), Err(Error::Exists { .. })));
+        assert_eq!(game.rename_mod("outfit manager", "Outfits").unwrap().as_str(), "Outfits");
+        let (order, report) = game.load_order(&first).unwrap();
+        assert!(!report.changed() && report.missing.is_empty(), "nothing added or missing: {report:?}");
+        assert_eq!(order.entries[1], Entry::Mod { name: profile("Outfits"), enabled: true, choice: None });
+        assert_eq!(game.saved_load_order(&testing).unwrap().entries[1].name(), "Outfits");
+
+        game.delete_mod("BARBER UNLOCKED").unwrap();
+        assert!(!game.mods_dir().join("Barber Unlocked").exists());
+        for p in [&first, &testing] {
+            let names: Vec<_> = game.saved_load_order(p).unwrap().entries.iter().map(|e| e.name().to_owned()).collect();
+            assert_eq!(names, ["Outfits"]);
+        }
+        assert!(matches!(game.delete_mod("Nope"), Err(Error::NotFound { .. })));
     }
 
     #[test]

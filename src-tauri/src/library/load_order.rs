@@ -196,6 +196,22 @@ impl LoadOrder {
             .ok_or_else(|| Error::not_found("mod", name))
     }
 
+    /// Gives a mod's entry its new folder name (its place, on / off and parts stay); none: nothing to do.
+    pub fn rename_mod(&mut self, old: &str, new: &FolderName) {
+        for e in &mut self.entries {
+            if let Entry::Mod { name, .. } = e {
+                if same_name(name, old) {
+                    *name = new.clone();
+                }
+            }
+        }
+    }
+
+    /// Drops a mod's entry (its mod deleted).
+    pub fn remove_mod(&mut self, name: &str) {
+        self.entries.retain(|e| !e.mod_name().is_some_and(|n| same_name(n, name)));
+    }
+
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
     /// length, meaning the end).
     pub fn move_entry(&mut self, from: usize, to: usize) -> Result<()> {

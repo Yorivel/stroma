@@ -45,6 +45,12 @@ All notable changes to Stroma are recorded here. The format follows
   each folder lists with the mods in it, as Windows names and sorts files. Not used yet: it is what the game will see
   once the VFS is running.
 
+- Right-click menus on mods, separators, downloads and profiles (#42), as VS Code's Explorer has them: enable or
+  disable (all of a separator's mods, or every mod selected), choose a mod's parts, add a separator, move mods under a
+  separator, show a mod or a download in File Explorer, rename in place (F2), delete (Del: mods and downloads go to
+  the Recycle Bin, asked first; a separator's mods stay), duplicate a profile. Shift+F10 or the Menu key opens them
+  from the keyboard.
+
 ### Changed
 
 - Stroma's core knows no game any more: what is Crimson Desert's (its facts and DMM's mod format) is a game plugin of
