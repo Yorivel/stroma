@@ -342,6 +342,36 @@ pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::stor
         .map_err(|e| e.to_string())
 }
 
+/// "Forget Library...": asks first (Windows' dialog), then this PC no longer lists the library; its files stay.
+/// Refused while one of its games is held by this Stroma (open in it). Whether it was forgotten.
+#[tauri::command]
+pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, library: String) -> Answer<bool> {
+    let data = answer(state.user_data())?.clone();
+    let dir = crate::libraries::known(&data)
+        .into_iter()
+        .find(|f| f.id == library)
+        .map(|f| f.library.map_or(f.was_at, |l| l.dir));
+    let dir = answer(dir.ok_or_else(|| Error::not_found("library", library.as_str())))?;
+    if lock(&state.locks).keys().any(|game| game.starts_with(&format!("{library}/"))) {
+        return Err(Error::refused("library", dir.display().to_string(), "one of its games is open").to_string());
+    }
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let message = format!("Forget the library {}?", dir.display());
+    let detail = "Stroma stops listing it and its games. Nothing is deleted: Add Library... or opening its \
+                  Library.stromalibrary brings it back."
+        .to_owned();
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Info, &message, &detail, &["&Forget"], 0)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if asked.is_none() {
+        return Ok(false);
+    }
+    answer(crate::libraries::forget(&data, &library))?;
+    Ok(true)
+}
+
 /// "Remove from Stroma...": asks first (the mods and profiles go, the downloads in the game's own folder go too or
 /// stay), then takes the game out (`ManagedGame::remove`); the game itself stays installed. Whether it was removed.
 #[tauri::command]

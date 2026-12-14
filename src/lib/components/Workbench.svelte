@@ -990,7 +990,15 @@
     { label: 'Copy Path', run: () => void copyText(library.dir) },
     'separator',
     { label: 'Import Backup Here...', disabled: !library.connected, run: () => void importBackup(library) },
+    'separator',
+    { label: 'Forget Library...', run: () => void forgetLibrary(library) },
   ];
+
+  /** "Forget Library...": the core asks first; then the page and the games are read again. */
+  async function forgetLibrary(library: LibraryView) {
+    if (!(await call<boolean>('forget_library', { library: library.id }))) return;
+    await Promise.all([loadStorage(), refresh()]);
+  }
 
   const storageGameMenu = (library: LibraryView, picked: StorageGame[]): MenuEntry[] => [
     {

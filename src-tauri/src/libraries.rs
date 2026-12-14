@@ -210,6 +210,21 @@ pub fn available(data: &UserData) -> Vec<Library> {
     known(data).into_iter().filter_map(|f| f.library).collect()
 }
 
+/// Forgets the library `id`: this PC no longer lists it (its folder and files stay; Add Library... or opening its
+/// `Library.stromalibrary` brings it back).
+pub fn forget(data: &UserData, id: &str) -> Result<()> {
+    let path = data.libraries_file();
+    let mut list = Known::read_or_default(&path);
+    let before = list.libraries.len();
+    list.libraries.retain(|r| r.id != id);
+    if list.libraries.len() == before {
+        return Err(Error::not_found("library", id));
+    }
+    list.write(&path)?;
+    log::info!("libraries: forgot {id}");
+    Ok(())
+}
+
 /// The known library with id `id`, where it is now.
 pub fn find(data: &UserData, id: &str) -> Result<Library> {
     let found = known(data).into_iter().find(|f| f.id == id).ok_or_else(|| Error::not_found("library", id))?;
@@ -304,6 +319,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = UserData { dir: tmp.path().join("AppData") };
         (tmp, data)
+    }
+
+    #[test]
+    fn a_forgotten_library_is_no_longer_known_but_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = UserData { dir: tmp.path().join("AppData") };
+        data.create_folders().unwrap();
+        let library = add(&data, &tmp.path().join(FOLDER)).unwrap();
+        forget(&data, &library.id).unwrap();
+        assert_eq!(known(&data).len(), 0);
+        assert!(library.dir.join(MARKER).is_file());
+        assert!(forget(&data, &library.id).is_err());
     }
 
     #[test]

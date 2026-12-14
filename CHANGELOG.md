@@ -39,6 +39,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Move to Library... in Storage (#39) moves a game's mods, profiles and downloads to another library or a folder of
   your own: at once on the same drive, else copied with its progress and Cancel. Libraries on drives without room for
   it can't be picked.
+- Forget Library... in Storage (#39): Stroma stops listing a library (one on a drive that's gone, say); nothing is
+  deleted, and Add Library... brings it back.
 - The first part of Stroma's own virtual file system (#14): the index of which mod's file wins each path, and how
   each folder lists with the mods in it, as Windows names and sorts files. Not used yet: it is what the game will see
   once the VFS is running.
