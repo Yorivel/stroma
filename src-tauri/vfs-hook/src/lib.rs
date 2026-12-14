@@ -13,11 +13,18 @@
 //! real write ([`cow`]: every call on a file handle passes through here for that). Without the variables (a program
 //! started some other way) the DLL does nothing.
 //!
-//! Still to come (VFS.md's milestones): paths relative to an open folder handle, deletes and renames (5), child
-//! processes (6).
+//! Deletes and renames ([`deletes`]) put what a mod or the game has on the session's deleted list, which every lookup
+//! checks first.
+//!
+//! Programs the game starts get the DLL too ([`child`], milestone 6).
+//!
+//! Still to come (VFS.md's milestones): paths relative to an open folder handle, renaming a folder the game or a mod
+//! has, the review (5).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
+mod child;
 mod cow;
+mod deletes;
 mod listing;
 mod output;
 
@@ -30,7 +37,7 @@ use stroma_vfs::launch::{GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use stroma_vfs::stored::Stored;
 use windows::core::{s, w, BOOL};
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, NTSTATUS};
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
 /// What the hooks need: the stored index's bytes and the game's folder, without a trailing backslash: as an upcased
@@ -52,12 +59,18 @@ struct Log {
 }
 
 impl State {
-    /// Writes `path`'s first open, served from `layer`, to the access log (to disk at once: a crash keeps it).
-    fn log(&self, layer: u32, path: &str) {
+    /// Writes `path`'s first open, served from `layer`, to the session log (to disk at once: a crash keeps it).
+    fn log_opened(&self, layer: u32, path: &str) {
         let Some(Ok(mut log)) = self.log.as_ref().map(Mutex::lock) else { return };
         if log.seen.insert(stroma_vfs::name::key(path)) {
-            let _ = log.file.write_all(stroma_vfs::access::line(layer, path).as_bytes());
+            let _ = log.file.write_all(stroma_vfs::access::opened(layer, path).as_bytes());
         }
+    }
+
+    /// Writes `line` (one of `stroma_vfs::access`'s) to the session log.
+    fn log(&self, line: &str) {
+        let Some(Ok(mut log)) = self.log.as_ref().map(Mutex::lock) else { return };
+        let _ = log.file.write_all(line.as_bytes());
     }
 }
 
@@ -69,8 +82,15 @@ pub extern "C" fn StromaVFS() {}
 
 /// Windows calls this as the DLL loads: the hooks go in then, before the game's code runs.
 #[unsafe(no_mangle)]
-pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
+pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
     if reason == DLL_PROCESS_ATTACH {
+        let mut path = [0u16; 1024];
+        // SAFETY: `module` is this DLL, as Windows passes it; the buffer is a local.
+        let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut path) } as usize;
+        let path = std::path::PathBuf::from(String::from_utf16_lossy(&path[..length]));
+        if let Some(folder) = path.parent() {
+            let _ = child::DLL_DIR.set(folder.to_path_buf());
+        }
         start();
     }
     BOOL(1)
@@ -105,13 +125,18 @@ fn start() {
     // trampolines are stored before the hooks are enabled, so a detour never runs without its original.
     unsafe {
         let Ok(ntdll) = GetModuleHandleW(w!("ntdll.dll")) else { return };
-        let hook = |name: windows::core::PCSTR, detour: *mut c_void, original: &OnceLock<usize>| {
-            if let Some(target) = GetProcAddress(ntdll, name) {
+        let hook_in = |module, name: windows::core::PCSTR, detour: *mut c_void, original: &OnceLock<usize>| {
+            if let Some(target) = GetProcAddress(module, name) {
                 if let Ok(trampoline) = minhook::MinHook::create_hook(target as *mut c_void, detour) {
                     let _ = original.set(trampoline as usize);
                 }
             }
         };
+        let hook = |name, detour, original: &OnceLock<usize>| hook_in(ntdll, name, detour, original);
+        if let Ok(kernelbase) = GetModuleHandleW(w!("kernelbase.dll")) {
+            let detour = child::create_process_internal_w as *mut c_void;
+            hook_in(kernelbase, s!("CreateProcessInternalW"), detour, &child::CREATE_PROCESS_INTERNAL_W);
+        }
         hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
         hook(s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE);
         hook(s!("NtQueryAttributesFile"), nt_query_attributes_file as *mut c_void, &NT_QUERY_ATTRIBUTES_FILE);
@@ -231,6 +256,9 @@ fn in_output(state: &State, path: &str) -> Option<Vec<u16>> {
 
 /// Whether `path` (in the game's folder) is there as the game sees it: Some(whether a folder), None when it isn't.
 fn exists(state: &State, path: &str) -> Option<bool> {
+    if output::gone(path).is_some() {
+        return None;
+    }
     if let Some(made) = output::find(path) {
         return Some(made.dir);
     }
@@ -346,9 +374,10 @@ unsafe fn opened(status: NTSTATUS, inside: Option<String>, redirected: Option<&R
         return;
     }
     if let Some(layer) = redirected.and_then(|r| r.layer) {
-        state.log(layer, &inside);
+        state.log_opened(layer, &inside);
     } else if Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some())
         || !output::children(&inside).is_empty()
+        || output::has_deleted_children(&inside)
     {
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
     }
@@ -379,12 +408,11 @@ unsafe extern "system" fn nt_create_file(
     let making = made.is_some();
     if let Some((into, attributes)) = made {
         (disposition, redirected) = (into, Some(attributes));
+    } else if let Some(gone) = gone(inside.as_deref()) {
+        return gone;
     }
-    let (mut access, mut share, mut options) = (access, share, options);
-    let cow = copy_on_write(inside.as_deref(), access, share, options, disposition);
-    if cow.is_some() {
-        (access, share, options) = (cow::read_only(access), cow::share(share), options & !cow::FILE_DELETE_ON_CLOSE);
-    }
+    let plan = plan_open(inside.as_deref(), access, share, options, disposition, making);
+    let (access, share, options) = (plan.access, plan.share, plan.options);
     let attributes = chosen(redirected.as_deref(), attributes);
     let result = unsafe {
         original::<NtCreateFile>(&NT_CREATE_FILE)(
@@ -402,15 +430,83 @@ unsafe extern "system" fn nt_create_file(
         )
     };
     if making && result.is_ok() {
-        if let Some(path) = &inside {
-            output::add(path, options & FILE_DIRECTORY_FILE != 0);
+        if let (Some(path), Some(state)) = (&inside, STATE.get()) {
+            if output::add(path, options & FILE_DIRECTORY_FILE != 0) {
+                state.log(&stroma_vfs::access::restored(path));
+            }
         }
     }
-    if let (Some(cow), true) = (cow, result.is_ok()) {
-        cow::track(unsafe { handle.cast::<usize>().read() }, cow);
-    }
+    unsafe { plan.track(result, handle) };
     unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
+}
+
+/// `NTSTATUS` values the hooks answer with themselves.
+const STATUS_OBJECT_NAME_NOT_FOUND: NTSTATUS = NTSTATUS(0xC000_0034_u32.cast_signed());
+const STATUS_OBJECT_NAME_COLLISION: NTSTATUS = NTSTATUS(0xC000_0035_u32.cast_signed());
+const STATUS_OBJECT_PATH_NOT_FOUND: NTSTATUS = NTSTATUS(0xC000_003A_u32.cast_signed());
+const STATUS_ACCESS_DENIED: NTSTATUS = NTSTATUS(0xC000_0022_u32.cast_signed());
+const STATUS_DIRECTORY_NOT_EMPTY: NTSTATUS = NTSTATUS(0xC000_0101_u32.cast_signed());
+
+/// What a lookup of `inside` answers when it was deleted this session (or a folder above it was).
+fn gone(inside: Option<&str>) -> Option<NTSTATUS> {
+    Some(match output::gone(inside?)? {
+        output::Gone::Name => STATUS_OBJECT_NAME_NOT_FOUND,
+        output::Gone::Path => STATUS_OBJECT_PATH_NOT_FOUND,
+    })
+}
+
+/// What an open of a path in the game's folder passes on (rights, share mode, options), and what it remembers about
+/// the handle: a write to copy first ([`cow`]), a delete or rename to keep off the real file ([`deletes`]).
+struct OpenPlan {
+    access: u32,
+    share: u32,
+    options: u32,
+    cow: Option<cow::Cow>,
+    doomed: Option<deletes::Doomed>,
+}
+
+/// The plan for an open of `inside` (when `making`, at its new place in `Game Output\`).
+fn plan_open(inside: Option<&str>, access: u32, share: u32, options: u32, disposition: u32, making: bool) -> OpenPlan {
+    let mut plan = OpenPlan { access, share, options, cow: None, doomed: None };
+    let (Some(state), Some(path)) = (STATE.get(), inside) else { return plan };
+    if path.is_empty() || state.output.is_none() {
+        return plan;
+    }
+    plan.cow = copy_on_write(Some(path), access, share, options, disposition);
+    if plan.cow.is_some() {
+        (plan.access, plan.share) = (cow::read_only(access), cow::share(share));
+    }
+    if access & deletes::DELETE != 0 || options & cow::FILE_DELETE_ON_CLOSE != 0 {
+        let real = making || output::find(path).is_some();
+        if !real {
+            plan.access &= !deletes::DELETE;
+            plan.options &= !cow::FILE_DELETE_ON_CLOSE;
+        }
+        let dir = if making { options & FILE_DIRECTORY_FILE != 0 } else { exists(state, path) == Some(true) };
+        let pending = options & cow::FILE_DELETE_ON_CLOSE != 0;
+        plan.doomed = Some(deletes::Doomed { path: path.to_owned(), dir, real, pending });
+    }
+    plan
+}
+
+impl OpenPlan {
+    /// After the open: remembers the handle as planned.
+    ///
+    /// # Safety
+    /// `handle` points at the handle the open wrote.
+    unsafe fn track(self, result: NTSTATUS, handle: *mut c_void) {
+        if !result.is_ok() || (self.cow.is_none() && self.doomed.is_none()) {
+            return;
+        }
+        let handle = unsafe { handle.cast::<usize>().read() };
+        if let Some(cow) = self.cow {
+            cow::track(handle, cow);
+        }
+        if let Some(doomed) = self.doomed {
+            deletes::track(handle, doomed);
+        }
+    }
 }
 
 /// `NtCreateFile`'s option for a folder.
@@ -463,22 +559,23 @@ unsafe extern "system" fn nt_open_file(
     options: u32,
 ) -> NTSTATUS {
     let (inside, redirected) = unsafe { resolve(attributes) };
+    if let Some(gone) = gone(inside.as_deref()) {
+        return gone;
+    }
     let attributes = chosen(redirected.as_deref(), attributes);
-    let (mut access, mut share, mut options) = (access, share, options);
-    let cow = copy_on_write(inside.as_deref(), access, share, options, output::FILE_OPEN);
-    if cow.is_some() {
-        (access, share, options) = (cow::read_only(access), cow::share(share), options & !cow::FILE_DELETE_ON_CLOSE);
-    }
+    let plan = plan_open(inside.as_deref(), access, share, options, output::FILE_OPEN, false);
+    let (access, share, options) = (plan.access, plan.share, plan.options);
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
-    if let (Some(cow), true) = (cow, result.is_ok()) {
-        cow::track(unsafe { handle.cast::<usize>().read() }, cow);
-    }
+    unsafe { plan.track(result, handle) };
     unsafe { opened(result, inside, redirected.as_deref(), handle) };
     result
 }
 
 unsafe extern "system" fn nt_query_attributes_file(attributes: *const ObjectAttributes, info: *mut c_void) -> NTSTATUS {
-    let (_, redirected) = unsafe { resolve(attributes) };
+    let (inside, redirected) = unsafe { resolve(attributes) };
+    if let Some(gone) = gone(inside.as_deref()) {
+        return gone;
+    }
     unsafe { original::<NtQueryAttributes>(&NT_QUERY_ATTRIBUTES_FILE)(chosen(redirected.as_deref(), attributes), info) }
 }
 
@@ -486,7 +583,10 @@ unsafe extern "system" fn nt_query_full_attributes_file(
     attributes: *const ObjectAttributes,
     info: *mut c_void,
 ) -> NTSTATUS {
-    let (_, redirected) = unsafe { resolve(attributes) };
+    let (inside, redirected) = unsafe { resolve(attributes) };
+    if let Some(gone) = gone(inside.as_deref()) {
+        return gone;
+    }
     let attributes = chosen(redirected.as_deref(), attributes);
     unsafe { original::<NtQueryAttributes>(&NT_QUERY_FULL_ATTRIBUTES_FILE)(attributes, info) }
 }
@@ -595,6 +695,18 @@ unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
     if let Some(copy) = cow::forget(handle.0 as usize) {
         let _ = unsafe { close(HANDLE(copy as *mut c_void)) };
     }
+    if let (Some(doomed), Some(state)) = (deletes::take(handle.0 as usize), STATE.get()) {
+        if doomed.pending {
+            // (a copy made by a write is ours: deleted for real; a handle at its real place deletes itself)
+            if !doomed.real && output::find(&doomed.path).is_some() {
+                if let Some(copy) = in_output(state, &doomed.path) {
+                    let _ = std::fs::remove_file(String::from_utf16_lossy(&copy));
+                }
+            }
+            output::delete(&doomed.path);
+            state.log(&stroma_vfs::access::deleted(&doomed.path));
+        }
+    }
     unsafe { close(handle) }
 }
 
@@ -656,7 +768,227 @@ unsafe extern "system" fn nt_set_information_file(
     if class == cow::FILE_COMPLETION_INFORMATION {
         unsafe { cow::note_completion(handle.0 as usize, info, length) };
     }
+    if let (Some(doomed), Some(state)) = (deletes::get(handle.0 as usize), STATE.get()) {
+        let answer = match class {
+            13 | 64 => unsafe { set_delete(state, handle, &doomed, status, info, length, class) },
+            10 | 65 => unsafe { rename(state, handle, &doomed, status, info, length, class) },
+            _ => None,
+        };
+        if let Some(answer) = answer {
+            return answer;
+        }
+    }
     unsafe { nt_set_information_file_on(handle, status, info, length, class) }
+}
+
+/// Writes a successful `IO_STATUS_BLOCK` (status 0, nothing returned).
+///
+/// # Safety
+/// `status` is null or points at an `IO_STATUS_BLOCK`.
+unsafe fn succeeded(status: Ptr) -> NTSTATUS {
+    if !status.is_null() {
+        unsafe { status.cast::<[usize; 2]>().write_unaligned([0, 0]) };
+    }
+    NTSTATUS(0)
+}
+
+/// `FileDispositionInformation(Ex)` on a tracked handle: the delete is noted, done when the handle closes. A folder
+/// must be empty as the game sees it. A handle at its real place (in `Game Output\`) is passed on as well.
+///
+/// # Safety
+/// `info` points at `length` readable bytes.
+unsafe fn set_delete(
+    state: &State,
+    handle: HANDLE,
+    doomed: &deletes::Doomed,
+    status: Ptr,
+    info: Ptr,
+    length: u32,
+    class: u32,
+) -> Option<NTSTATUS> {
+    if length == 0 {
+        return None;
+    }
+    // (FileDispositionInformation: a BOOLEAN; FileDispositionInformationEx: flags, FILE_DISPOSITION_DELETE = 1)
+    let delete = if class == 13 {
+        unsafe { info.cast::<u8>().read() != 0 }
+    } else {
+        length >= 4 && unsafe { info.cast::<u32>().read_unaligned() } & 1 != 0
+    };
+    if delete && doomed.dir && !folder_is_empty(state, &doomed.path) {
+        return Some(STATUS_DIRECTORY_NOT_EMPTY);
+    }
+    let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
+    let answer = match real {
+        Some(real) => unsafe {
+            original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(real, status, info, length, class)
+        },
+        None => unsafe { succeeded(status) },
+    };
+    if answer.is_ok() {
+        deletes::set_pending(handle.0 as usize, delete);
+    }
+    Some(answer)
+}
+
+/// Whether folder `path` (in the game's folder) has nothing in it, as the game sees it.
+fn folder_is_empty(state: &State, path: &str) -> bool {
+    let folder = String::from_utf16_lossy(&listing::in_game(state, path));
+    // (read through the hooks: the listing the game would get)
+    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
+}
+
+/// `FileRenameInformation(Ex)` on a tracked handle. Into the game's folder: a file this session made (or copied on
+/// a write) is moved for real inside `Game Output\`; a mod's or the game's is copied there under its new name; either
+/// way the old name goes on the deleted list. Out of the game's folder: moved for real, or copied. Renaming a folder a
+/// mod or the game has, and names relative to another handle, are refused for now.
+///
+/// # Safety
+/// `info` points at `length` readable bytes.
+#[allow(clippy::too_many_arguments)]
+unsafe fn rename(
+    state: &State,
+    handle: HANDLE,
+    doomed: &deletes::Doomed,
+    status: Ptr,
+    info: Ptr,
+    length: u32,
+    class: u32,
+) -> Option<NTSTATUS> {
+    let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
+    let (replace, target) = rename_target(state, &doomed.path, bytes, class)?;
+    let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
+    let source_made = real.is_some();
+    match target {
+        Target::Relative => Some(STATUS_ACCESS_DENIED),
+        Target::Inside(to) => {
+            let parent = stroma_vfs::name::split(&to).0;
+            if exists(state, parent) != Some(true) {
+                return Some(STATUS_OBJECT_PATH_NOT_FOUND);
+            }
+            match exists(state, &to) {
+                Some(true) => return Some(STATUS_ACCESS_DENIED),
+                Some(false) if !replace => return Some(STATUS_OBJECT_NAME_COLLISION),
+                _ => {}
+            }
+            if doomed.dir && !source_made {
+                return Some(STATUS_ACCESS_DENIED);
+            }
+            let destination = in_output(state, &to)?;
+            std::fs::create_dir_all(String::from_utf16_lossy(&in_output(state, parent)?)).ok()?;
+            let answer = if let Some(real) = real {
+                unsafe { rename_real(real, bytes, &destination, status, class)? }
+            } else {
+                let source = source_of(state, &doomed.path);
+                match std::fs::copy(String::from_utf16_lossy(&source), String::from_utf16_lossy(&destination)) {
+                    Ok(_) => unsafe { succeeded(status) },
+                    Err(_) => STATUS_ACCESS_DENIED,
+                }
+            };
+            if answer.is_ok() {
+                output::moved(&doomed.path, &to);
+                output::delete(&doomed.path);
+                state.log(&stroma_vfs::access::deleted(&doomed.path));
+                if output::add(&to, doomed.dir) {
+                    state.log(&stroma_vfs::access::restored(&to));
+                }
+                deletes::moved(handle.0 as usize, to);
+            }
+            Some(answer)
+        }
+        Target::Outside(to) => {
+            let answer = match real {
+                Some(real) => unsafe {
+                    original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(real, status, info, length, class)
+                },
+                None if doomed.dir => STATUS_ACCESS_DENIED,
+                None if !replace && std::path::Path::new(&to).exists() => STATUS_OBJECT_NAME_COLLISION,
+                None => match std::fs::copy(String::from_utf16_lossy(&source_of(state, &doomed.path)), &to) {
+                    Ok(_) => unsafe { succeeded(status) },
+                    Err(_) => STATUS_ACCESS_DENIED,
+                },
+            };
+            if answer.is_ok() {
+                output::delete(&doomed.path);
+                state.log(&stroma_vfs::access::deleted(&doomed.path));
+            }
+            Some(answer)
+        }
+    }
+}
+
+/// A rename's flag (replace what is there) and target, from `FILE_RENAME_INFORMATION(Ex)`'s `bytes` (`ReplaceIfExists`
+/// or flags at 0, `RootDirectory` at 8, `FileNameLength` at 16, the name at 20). Some(None): a name relative to another
+/// handle is [`Target::Relative`]. None: too short to read.
+fn rename_target(state: &State, from: &str, bytes: &[u8], class: u32) -> Option<(bool, Target)> {
+    let replace = if class == 10 { *bytes.first()? != 0 } else { *bytes.first()? & 1 != 0 };
+    let root = usize::from_le_bytes(bytes.get(8..16)?.try_into().ok()?);
+    let name_length = u32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?) as usize;
+    let units: Vec<u16> =
+        bytes.get(20..20 + name_length)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    if root != 0 {
+        return Some((replace, Target::Relative));
+    }
+    let target = if units.contains(&u16::from(b'\\')) {
+        let full = String::from_utf16_lossy(units.strip_prefix(&NT_PREFIX[..]).unwrap_or(&units));
+        let game = String::from_utf16_lossy(&state.game_path);
+        match full.get(..game.len()) {
+            Some(head)
+                if stroma_vfs::name::key(head) == state.game
+                    && full.get(game.len()..game.len() + 1).is_none_or(|s| s == "\\") =>
+            {
+                Target::Inside(full[game.len()..].trim_matches('\\').to_owned())
+            }
+            _ => Target::Outside(full),
+        }
+    } else {
+        let (folder, _) = stroma_vfs::name::split(from);
+        Target::Inside(stroma_vfs::name::join(folder, &String::from_utf16_lossy(&units)))
+    };
+    Some((replace, target))
+}
+
+/// Renames the file `real` has open (made this session, in `Game Output\`) for real, to `destination`, with the
+/// caller's flags from `bytes`.
+///
+/// # Safety
+/// `real` is an open file handle; `status` an `IO_STATUS_BLOCK`.
+unsafe fn rename_real(real: HANDLE, bytes: &[u8], destination: &[u16], status: Ptr, class: u32) -> Option<NTSTATUS> {
+    let mut moved = bytes.get(..20)?.to_vec();
+    let name: Vec<u16> = NT_PREFIX.iter().copied().chain(destination.iter().copied()).collect();
+    moved[16..20].copy_from_slice(&u32::try_from(name.len() * 2).ok()?.to_le_bytes());
+    moved.extend(name.iter().flat_map(|u| u.to_le_bytes()));
+    let length = u32::try_from(moved.len()).ok()?;
+    Some(unsafe {
+        original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(
+            real,
+            status,
+            moved.as_mut_ptr().cast(),
+            length,
+            class,
+        )
+    })
+}
+
+/// Where a rename sends a file: a path in the game's folder, or a real path outside it.
+enum Target {
+    Inside(String),
+    Outside(String),
+    /// Relative to another open handle (refused for now).
+    Relative,
+}
+
+/// The real file the game sees at `path` (in the game's folder): what this session made, a mod's, or the game's.
+fn source_of(state: &State, path: &str) -> Vec<u16> {
+    if output::find(path).is_some() {
+        if let Some(made) = in_output(state, path) {
+            return made;
+        }
+    }
+    Stored::new(&state.index)
+        .ok()
+        .and_then(|s| s.file(path))
+        .map_or_else(|| listing::in_game(state, path), |hit| hit.source)
 }
 
 static NT_CREATE_SECTION: OnceLock<usize> = OnceLock::new();

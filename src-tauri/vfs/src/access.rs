@@ -1,37 +1,62 @@
-//! The access log (docs/VFS.md milestone 4): which mods' files a program started through the VFS opened, for the
-//! review after a session (mods used, mods never touched, which side of a conflict really loaded, what was read
-//! before a crash).
+//! The session log (docs/VFS.md milestones 4 and 5): what a program started through the VFS did with the game's
+//! files, for the review after a session: which mods' files it opened (mods used, mods never touched, which side of a
+//! conflict really loaded, what was read before a crash) and what it deleted.
 //!
-//! `StromaVFS.dll` appends one line the first time a path a mod provides is opened, and writes it to disk at once, so
-//! a crash keeps everything up to that moment:
+//! `StromaVFS.dll` appends a line as each thing happens and writes it to disk at once, so a crash keeps everything up
+//! to that moment:
 //!
 //! ```text
-//! <layer>\t<path>
+//! <layer>\t<path>      a mod's file opened, the first time (layer: its position in the list given to
+//!                      Index::compile)
+//! deleted\t<path>      deleted (it is on the session's deleted list: hidden, nothing on disk changed)
+//! restored\t<path>     made again after it was deleted (off the list)
 //! ```
 //!
-//! `layer` is the winning layer's position in the list given to [`crate::Index::compile`]; `path` is the path in the
-//! game's folder as the program spelt it the first time. A last line cut short by a crash is left out on reading.
+//! `path` is the path in the game's folder, as the program spelt it. A last line cut short by a crash is left out on
+//! reading.
 
-/// A path a mod provides, opened.
+/// One thing the log records.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Access {
-    /// The layer whose file was opened.
-    pub layer: usize,
-    /// The path in the game's folder.
-    pub path: String,
+pub enum Event {
+    /// A mod's file opened, the first time: the winning layer and the path.
+    Opened {
+        /// The winning layer.
+        layer: usize,
+        /// The path in the game's folder.
+        path: String,
+    },
+    /// A path deleted.
+    Deleted(String),
+    /// A deleted path made again.
+    Restored(String),
 }
 
-/// The log's line for `path`, served from `layer` (with its line end).
-pub fn line(layer: u32, path: &str) -> String {
+/// The log's line for a mod's file at `path`, opened from `layer` (with its line end).
+pub fn opened(layer: u32, path: &str) -> String {
     format!("{layer}\t{path}\n")
 }
 
-/// The accesses in a log's text, in the order they happened.
-pub fn read(text: &str) -> Vec<Access> {
+/// The log's line for `path` deleted.
+pub fn deleted(path: &str) -> String {
+    format!("deleted\t{path}\n")
+}
+
+/// The log's line for `path` made again after it was deleted.
+pub fn restored(path: &str) -> String {
+    format!("restored\t{path}\n")
+}
+
+/// The events in a log's text, in the order they happened.
+pub fn read(text: &str) -> Vec<Event> {
     text.split_inclusive('\n')
         .filter_map(|line| {
-            let (layer, path) = line.strip_suffix('\n')?.split_once('\t')?;
-            Some(Access { layer: layer.parse().ok()?, path: path.trim_end_matches('\r').to_owned() })
+            let (kind, path) = line.strip_suffix('\n')?.split_once('\t')?;
+            let path = path.trim_end_matches('\r').to_owned();
+            Some(match kind {
+                "deleted" => Event::Deleted(path),
+                "restored" => Event::Restored(path),
+                layer => Event::Opened { layer: layer.parse().ok()?, path },
+            })
         })
         .collect()
 }
@@ -42,10 +67,15 @@ mod tests {
 
     #[test]
     fn a_log_reads_back_without_a_line_cut_short() {
-        let text = [line(0, "data\\a.txt"), line(12, "Bin64\\x.asi"), "3\tdata\\cu".to_owned()].concat();
+        let text = [opened(0, "data\\a.txt"), deleted("Bin64\\x.asi"), restored("bin64\\X.asi"), "3\tdata\\cu".into()]
+            .concat();
         assert_eq!(
             read(&text),
-            [Access { layer: 0, path: "data\\a.txt".into() }, Access { layer: 12, path: "Bin64\\x.asi".into() }]
+            [
+                Event::Opened { layer: 0, path: "data\\a.txt".into() },
+                Event::Deleted("Bin64\\x.asi".into()),
+                Event::Restored("bin64\\X.asi".into()),
+            ]
         );
         assert_eq!(read(""), []);
     }

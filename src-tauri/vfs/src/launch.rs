@@ -145,9 +145,15 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vfs: &Vfs) -> io::Result<
 
 /// The child's environment: ours, with the DLL's folder first in `PATH` and the DLL's variables.
 fn environment(vfs: &Vfs) -> Vec<u16> {
+    environment_block(std::env::vars_os(), vfs)
+}
+
+/// An environment block (UTF-16, as `CREATE_UNICODE_ENVIRONMENT` wants it) of `vars` with the DLL's folder first in
+/// `PATH` and the DLL's variables set to `vfs`'s.
+pub fn environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>, vfs: &Vfs) -> Vec<u16> {
     let ours = [INDEX_VAR, GAME_VAR, LOG_VAR, OUTPUT_VAR];
     let mut vars: Vec<(OsString, OsString)> =
-        std::env::vars_os().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
+        vars.into_iter().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
     let mut path = vfs.dll_dir.as_os_str().to_owned();
     match vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
         Some((_, value)) => {
@@ -208,11 +214,16 @@ fn wide(s: &OsStr) -> Vec<u16> {
 /// An import descriptor's size (`IMAGE_IMPORT_DESCRIPTOR`).
 const DESCRIPTOR: usize = 20;
 
-/// Rewrites the paused process's import table with the DLL's import first (see the module notes).
+/// Rewrites the paused process's import table with the DLL's import first (see the module notes). Also used by the
+/// DLL for the programs a game starts (milestone 6).
+///
+/// # Errors
+/// It isn't a 64-bit Windows program, or its memory can't be read or written: nothing was changed then, unless the
+/// last write failed.
 ///
 /// # Safety
-/// `process` is a paused 64-bit process this one may read, write and allocate in.
-unsafe fn add_import(process: HANDLE) -> io::Result<()> {
+/// `process` is a paused process this one may read, write and allocate in.
+pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     let base = unsafe { image_base(process)? };
     let read_u32 = |at: usize| -> io::Result<u32> {
         let mut b = [0u8; 4];

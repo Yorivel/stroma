@@ -9,8 +9,11 @@
 //! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole) and `mkdir:<path>` makes a folder (milestone 5). Writes to a
 //! file that exists: `stdwrite:` (`std::fs::write`: opened, truncated, written), `append:` (appends `+more`), `rw:`
 //! (reads it all through a read-write handle, then writes `!`: the position carries over), `map:` (a writable mapping
-//! puts `V` first) and `touch:` (opened for writing, closed without a write). Each `ok` or `failed`; paths are taken in
-//! order.
+//! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
+//! `rmdir:` (a folder) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
+//! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
+//! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. Each `ok` or `failed`; paths
+//! are taken in order.
 
 use std::path::Path;
 
@@ -51,6 +54,25 @@ fn main() {
                     f.write_all(b"!")
                 }),
                 "map" => std::fs::OpenOptions::new().read(true).write(true).open(&full).and_then(|f| map_first(&f)),
+                "del" => std::fs::remove_file(&full),
+                "rmdir" => std::fs::remove_dir(&full),
+                "child" | "childenv" => {
+                    let child_out = format!("{out}.{way}");
+                    let mut command = std::process::Command::new(std::env::current_exe().expect("(its own path)"));
+                    command.args([child_out.as_str(), folder.as_str(), target]);
+                    if way == "childenv" {
+                        command.env_clear().env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default());
+                    }
+                    let ran = command.status().map(|s| s.success());
+                    for line in std::fs::read_to_string(&child_out).unwrap_or_default().lines() {
+                        let _ = writeln!(lines, "{way}.{line}");
+                    }
+                    ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
+                }
+                "mv" => match target.split_once('>') {
+                    Some((from, to)) => std::fs::rename(Path::new(folder).join(from), Path::new(folder).join(to)),
+                    None => Err(std::io::ErrorKind::InvalidInput.into()),
+                },
                 _ => std::fs::OpenOptions::new().write(true).open(&full).map(drop),
             };
             let _ = writeln!(lines, "{way}\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" });

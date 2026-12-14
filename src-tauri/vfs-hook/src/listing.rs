@@ -231,6 +231,7 @@ fn read_entries(state: &State, path: &str) -> Vec<Entry> {
             children.push((name, dir));
         }
     }
+    children.retain(|(child, _)| crate::output::gone(&name::join(path, child)).is_none());
     children.sort_by(|a, b| name::compare(&a.0, &b.0));
     for (child, dir) in children {
         let at = name::join(path, &child);

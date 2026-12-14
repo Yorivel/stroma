@@ -1,7 +1,7 @@
 # Stroma's virtual file system (design)
 
-How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 4 are
-built (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
+How Stroma will put mods over a game without writing anything into the game's folder. **Milestones 1 to 6 are
+built, 5 without its review (2026-12-14, `src-tauri/vfs/` and `src-tauri/vfs-hook/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
 **Name (user, 2026-12-14): Stroma VFS.** The hook DLL is `StromaVFS.dll` (with MinHook compiled in, no separate file),
@@ -289,8 +289,19 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    and copied to `Game Output\` on its first real write (a write, a size, time or attribute change, a writable
    mapping); every call on the handle then goes to the copy, at the same position and bound to the same completion
    port. Opened for writing and never written: nothing is copied. Not carried over: byte-range locks and duplicated
-   handles from before the first write. Still open: deletes and renames (the deleted list), the review.
-6. Child processes.
+   handles from before the first write. Deletes and renames (`deletes.rs`): a handle opened to delete or rename in
+   the game's folder never gets that right on a mod's or the game's file; a delete is noted and done at close, as
+   Windows does: the path goes on the session's deleted list (every lookup, listing and attribute query checks it
+   first; a deleted folder hides everything under it; a folder must be empty as the game sees it). What this session
+   made is deleted for real. A rename copies a mod's or the game's file to `Game Output\` under the new name and
+   deletes the old name; what this session made moves for real. Deletes and makes-again are journalled in the session
+   log (`deleted`, `restored`) for the review. Still open: renaming a folder a mod or the game has (refused), names
+   relative to another handle (refused), the review.
+6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
+   starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import
+   table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
+   environment of its own gets the VFS's variables and the DLL's folder added to it. A 32-bit child runs without the
+   VFS.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.
 8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).

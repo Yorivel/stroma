@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use stroma_vfs::access::Event;
 use stroma_vfs::{Index, Layer};
 
 fn files(root: &Path, paths: &[(&str, &str)]) {
@@ -86,8 +87,12 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     assert_eq!(seen[&("attributes".into(), "DATA\\NEW.TXT".into())], "found");
     assert_eq!(seen[&("attributesex".into(), "data\\replaced.txt".into())], "12");
     let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its access log)");
-    let logged: Vec<_> = stroma_vfs::access::read(&log).into_iter().map(|a| (a.layer, a.path)).collect();
-    assert_eq!(logged, [(0, "data\\replaced.txt".into()), (0, "DATA\\NEW.TXT".into())], "each mod file once");
+    let opened = |layer, path: &str| Event::Opened { layer, path: path.into() };
+    assert_eq!(
+        stroma_vfs::access::read(&log),
+        [opened(0, "data\\replaced.txt"), opened(0, "DATA\\NEW.TXT")],
+        "each mod file once"
+    );
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
 }
 
@@ -226,4 +231,90 @@ fn a_file_that_exists_is_copied_to_game_output_on_the_first_real_write() {
     assert_eq!(read(&root.join("Mod\\modded.txt")), "from the mod", "the mod's file is untouched");
     assert_eq!(seen[&("std".into(), "touch.txt".into())], "vanilla");
     assert!(!output.join("touch.txt").exists(), "opened for writing but never written: not copied");
+}
+
+#[test]
+fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    let names = ["data\\vanilla.txt", "data\\keep.txt", "data\\gone.txt", "full\\x.txt"];
+    files(&game, &names.map(|n| (n, "vanilla")));
+    std::fs::create_dir_all(game.join("empty")).expect("(a temp folder)");
+    files(&root.join("Mod"), &[("data\\modded.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = [
+        "del:data\\gone.txt",
+        "del:data\\modded.txt",
+        "rmdir:full",
+        "rmdir:empty",
+        "mv:data\\vanilla.txt>data\\renamed.txt",
+        "write:data\\new.txt",
+        "mv:data\\new.txt>data\\moved.txt",
+        "write:data\\gone.txt",
+        "data\\gone.txt",
+        "data\\modded.txt",
+        "data\\vanilla.txt",
+        "data\\renamed.txt",
+        "data\\new.txt",
+        "data\\moved.txt",
+        "empty",
+        "data\\*",
+        "*",
+    ];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
+        let expected = if path == "full" { "failed" } else { "ok" };
+        assert_eq!(seen[&(way.into(), path.into())], expected, "{way}:{path}");
+    }
+    let std = |path: &str| seen[&("std".into(), path.into())].clone();
+    assert_eq!(std("data\\gone.txt"), "written!", "(made again after it was deleted)");
+    assert_eq!(std("data\\modded.txt"), "(none)");
+    assert_eq!(std("data\\vanilla.txt"), "(none)");
+    assert_eq!(std("data\\renamed.txt"), "vanilla");
+    assert_eq!(std("data\\new.txt"), "(none)");
+    assert_eq!(std("data\\moved.txt"), "written!");
+    assert_eq!(seen[&("attributes".into(), "empty".into())], "(none)");
+    let find = |path: &str| seen[&("find".into(), path.into())].clone();
+    assert_eq!(find("data\\*"), "./|../|gone.txt:8|keep.txt:7|moved.txt:8|renamed.txt:7");
+    assert_eq!(find("*"), "./|../|data/|full/");
+
+    for name in names {
+        assert!(game.join(name).is_file(), "the game's {name} is still there");
+    }
+    assert!(game.join("empty").is_dir(), "the game's empty folder is still there");
+    assert!(root.join("Mod\\data\\modded.txt").is_file(), "the mod's file is still there");
+    let output = root.join("Game Output");
+    assert!(output.join("data\\renamed.txt").is_file() && output.join("data\\moved.txt").is_file());
+    assert!(!output.join("data\\new.txt").exists(), "(moved within Game Output)");
+    let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its log)");
+    let events = stroma_vfs::access::read(&log);
+    for path in ["data\\gone.txt", "data\\modded.txt", "empty", "data\\vanilla.txt", "data\\new.txt"] {
+        assert!(events.contains(&Event::Deleted(path.into())), "{path} deleted, in the log: {events:?}");
+    }
+    assert!(events.contains(&Event::Restored("data\\gone.txt".into())));
+}
+
+#[test]
+fn a_program_the_game_starts_sees_the_mods_files_too() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\replaced.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\replaced.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths = ["child:data\\replaced.txt", "childenv:data\\replaced.txt"];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    for way in ["child", "childenv"] {
+        assert_eq!(seen[&(way.into(), "data\\replaced.txt".into())], "ok", "{way}");
+        assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "from the mod", "{way}");
+    }
 }

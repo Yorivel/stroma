@@ -6,10 +6,10 @@
 //! deleted list, then `Game Output\`, then the index, then the game). What earlier sessions made is in the index
 //! already: `Game Output\` is its top layer.
 //!
-//! Still to come: a write to a file that exists (copied on the first real write), deletes and renames (the deleted
-//! list).
+//! The session's deleted list is here too ([`delete`], [`gone`]): a path the game deleted that a mod or the game has is
+//! hidden, never removed; making it again takes it off the list.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
 
 use stroma_vfs::name;
@@ -24,6 +24,75 @@ pub(crate) struct Made {
 
 /// The paths made this session, by key ([`name::key`]), so a folder's entries are a range.
 static MADE: LazyLock<Mutex<BTreeMap<Vec<u16>, Made>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// The paths deleted this session, by key.
+static DELETED: LazyLock<Mutex<BTreeSet<Vec<u16>>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+
+/// How a path is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gone {
+    /// It was deleted.
+    Name,
+    /// A folder above it was.
+    Path,
+}
+
+/// Whether `path` was deleted this session, or a folder above it was.
+pub(crate) fn gone(path: &str) -> Option<Gone> {
+    let deleted = DELETED.lock().ok()?;
+    if deleted.is_empty() {
+        return None;
+    }
+    let key = name::key(path);
+    if deleted.contains(&key) {
+        return Some(Gone::Name);
+    }
+    let separator = u16::from(b'\\');
+    key.iter().enumerate().any(|(at, &unit)| unit == separator && deleted.contains(&key[..at])).then_some(Gone::Path)
+}
+
+/// Puts `path` on the deleted list, and forgets what this session made there (and under it, for a folder).
+pub(crate) fn delete(path: &str) {
+    forget(path);
+    if let Ok(mut deleted) = DELETED.lock() {
+        deleted.insert(name::key(path));
+    }
+}
+
+/// Forgets what this session made at `path` and under it (it was moved away, or deleted).
+pub(crate) fn forget(path: &str) {
+    let Ok(mut made) = MADE.lock() else { return };
+    let key = name::key(path);
+    made.remove(&key);
+    let mut prefix = key;
+    prefix.push(u16::from(b'\\'));
+    made.retain(|k, _| !k.starts_with(&prefix));
+}
+
+/// What this session made at `from` (and under it) is at `to` now: it was renamed.
+pub(crate) fn moved(from: &str, to: &str) {
+    let Ok(mut made) = MADE.lock() else { return };
+    let from_key = name::key(from);
+    let mut prefix = from_key.clone();
+    prefix.push(u16::from(b'\\'));
+    let keys: Vec<Vec<u16>> = made.keys().filter(|k| **k == from_key || k.starts_with(&prefix)).cloned().collect();
+    for key in keys {
+        if let Some(entry) = made.remove(&key) {
+            let path = format!("{to}{}", entry.path.get(from.len()..).unwrap_or_default());
+            made.insert(name::key(&path), Made { path, dir: entry.dir });
+        }
+    }
+}
+
+/// Whether something under folder `path` was deleted this session (its listing must leave it out).
+pub(crate) fn has_deleted_children(path: &str) -> bool {
+    let Ok(deleted) = DELETED.lock() else { return false };
+    let mut prefix = name::key(path);
+    if !prefix.is_empty() {
+        prefix.push(u16::from(b'\\'));
+    }
+    deleted.range(prefix.clone()..).next().is_some_and(|key| key.starts_with(&prefix))
+}
 
 /// `NtCreateFile`'s dispositions.
 pub(crate) const FILE_SUPERSEDE: u32 = 0;
@@ -58,11 +127,13 @@ pub(crate) fn find(path: &str) -> Option<Made> {
     MADE.lock().ok()?.get(&name::key(path)).cloned()
 }
 
-/// Remembers that this session made `path` (a folder when `dir`) in `Game Output\`.
-pub(crate) fn add(path: &str, dir: bool) {
+/// Remembers that this session made `path` (a folder when `dir`) in `Game Output\`. Whether it had been deleted (it is
+/// off the deleted list now).
+pub(crate) fn add(path: &str, dir: bool) -> bool {
     if let Ok(mut made) = MADE.lock() {
         made.entry(name::key(path)).or_insert_with(|| Made { path: path.to_owned(), dir });
     }
+    DELETED.lock().is_ok_and(|mut deleted| deleted.remove(&name::key(path)))
 }
 
 /// The names (with whether each is a folder) this session made directly in folder `path`.
@@ -111,5 +182,19 @@ mod tests {
         assert_eq!(found, [("deep".to_owned(), true), ("one.sav".to_owned(), false)]);
         assert!(children("").iter().any(|(n, d)| n == "Saves" && *d));
         assert_eq!(find("SAVES\\ONE.SAV").map(|m| m.path), Some("saves\\one.sav".into()));
+    }
+
+    #[test]
+    fn a_deleted_folder_hides_what_is_under_it_until_made_again() {
+        add("Logs", true);
+        add("logs\\a.log", false);
+        delete("LOGS");
+        assert_eq!(gone("logs"), Some(Gone::Name));
+        assert_eq!(gone("Logs\\a.log"), Some(Gone::Path));
+        assert_eq!(gone("LogsX"), None);
+        assert!(find("logs\\a.log").is_none(), "(forgotten with its folder)");
+        assert!(has_deleted_children(""));
+        assert!(add("logs", true), "(it had been deleted)");
+        assert_eq!(gone("logs\\a.log"), None);
     }
 }
