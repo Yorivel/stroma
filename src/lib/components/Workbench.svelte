@@ -1366,6 +1366,38 @@
     await Promise.all([loadStorage(), refresh()]);
   }
 
+  /** New Tab... (#29): every game's profiles, the game as each one's description (as Quick Open names a file's
+   *  folder), then Add a Game...; the pick opens in its tab (an open one switches to it). */
+  async function newTab() {
+    const found = await Promise.all(
+      games.map(async (g) => {
+        const open = Object.values(views).find((v) => v.game.id === g.id);
+        return open ?? (await call<GameView>('game_view', { game: g.id }));
+      }),
+    );
+    const items: PickItem[] = found.flatMap((v) =>
+      v
+        ? v.profiles.map((p) => ({
+            id: `${v.game.id}|${p.name}`,
+            label: p.name,
+            icon: 'layers',
+            description: v.game.name,
+          }))
+        : [],
+    );
+    items.push({ id: 'add-game', label: 'Add a Game...', icon: 'add', separator: games.length ? '' : undefined });
+    quick = {
+      placeholder: 'Select a profile to open in a new tab',
+      items,
+      matchOnDescription: true,
+      onpick: (item) => {
+        if (item.id === 'add-game') return void addGame();
+        const bar = item.id.lastIndexOf('|');
+        openProfile(item.id.slice(0, bar), item.id.slice(bar + 1));
+      },
+    };
+  }
+
   async function addGame() {
     const found = await call<Candidate[]>('game_candidates');
     if (!found) return;
@@ -2127,6 +2159,8 @@
   const commands: Command[] = [
     // (a game is Stroma's workspace: VS Code's Open Folder key)
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
+    // (#29: no blank tabs, so New Tab picks the profile it opens; VS Code's New Text File key)
+    { id: 'new-tab', label: 'New Tab...', icon: 'add', keys: ['Ctrl+N'], run: () => void newTab() },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
@@ -2502,7 +2536,7 @@
     submenu: entries(ids),
   });
   const menus = $derived([
-    menu('File', ['add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
+    menu('File', ['new-tab', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
     // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor

@@ -330,8 +330,8 @@ export interface PickItem {
   keybinding?: string;
   /** Shown but not choosable. */
   disabled?: boolean;
-  /** Starts a group: a line above the row and this label at its right end (quickInputList.ts separators; only while
-   *  nothing is typed). */
+  /** Starts a group: a line above the row and this label at its right end ('': the line alone; quickInputList.ts
+   *  separators; only while nothing is typed). */
   separator?: string;
   /** A codicon before the label (VS Code's `$(icon) label`). */
   icon?: string;
@@ -373,6 +373,8 @@ export interface QuickRequest {
   validate?: (value: string) => string | null;
   /** The item that is active when the list opens (its id); default the first. */
   active?: string;
+  /** Typing matches the items' descriptions too (VS Code's quickPick.matchOnDescription). */
+  matchOnDescription?: boolean;
   /** An item was picked. */
   onpick?: (item: PickItem) => void;
   /** The active item changed (the arrows, typing): VS Code's onDidChangeActive, for a live preview. */

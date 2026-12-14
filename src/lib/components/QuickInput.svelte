@@ -90,10 +90,13 @@
     const items = request?.items;
     if (!items) return [];
     const q = value.trim();
-    const out: { item: PickItem; hits: Match[]; order: number }[] = [];
+    const out: { item: PickItem; hits: Match[]; descriptionHits: Match[]; order: number }[] = [];
     items.forEach((item, order) => {
       const hits = q ? matchesFuzzy(q, item.label) : [];
-      if (hits) out.push({ item, hits, order });
+      // (VS Code's matchOnDescription: the description is searched too, its matches highlighted)
+      const inDescription =
+        q && request?.matchOnDescription && item.description ? matchesFuzzy(q, item.description) : null;
+      if (hits || inDescription) out.push({ item, hits: hits ?? [], descriptionHits: inDescription ?? [], order });
     });
     if (q) out.sort((a, b) => (a.hits[0]?.start ?? 0) - (b.hits[0]?.start ?? 0) || a.order - b.order);
     return out;
@@ -333,7 +336,7 @@
         bind:this={list}
         use:scrollbar
       >
-        {#each matches as { item, hits }, i (item.id)}
+        {#each matches as { item, hits, descriptionHits }, i (item.id)}
           <!-- (The field keeps the focus and its keys move the active row, as VS Code's combobox does.) -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
@@ -341,7 +344,7 @@
             class="row"
             class:focused={i === active}
             class:disabled={item.disabled}
-            class:separated={item.separator && !value.trim()}
+            class:separated={item.separator !== undefined && !value.trim()}
             role="option"
             tabindex="-1"
             aria-selected={i === active}
@@ -365,7 +368,11 @@
                   >{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
                 ></span>{/if}</span
             >
-            {#if item.description}<span class="label-description description">{item.description}</span>{/if}
+            {#if item.description}<span class="label-description description"
+                >{#each pieces(item.description, descriptionHits) as piece}{#if piece.match}<span class="highlight"
+                      >{piece.text}</span
+                    >{:else}{piece.text}{/if}{/each}</span
+              >{/if}
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}

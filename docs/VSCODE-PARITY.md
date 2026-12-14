@@ -309,7 +309,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A tab per profile (#29): the game's name as the title, and when the game has another tab open the profile after it
   as VS Code tells two files of one name apart (`.label-description`: .9em, .7, .5em after; measured live 2026-12-15
   with two `Crimson.txt` from different folders). Picking an open profile switches to its tab, as opening an open
-  file does.
+  file does. New Tab... (Ctrl+N, VS Code's New Text File key; no blank tabs): a quick pick of every game's profiles,
+  the game as the description (as Quick Open names a file's folder) and matched too (`matchOnDescription`), then
+  Add a Game... under a line (a separator without a label).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the
