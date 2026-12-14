@@ -40,7 +40,9 @@ check they still hold with what we know now; change them here when they don't.
   - **One library per drive, at its root, named `StromaLibrary` (user, 2026-12-14, #37):** `D:\StromaLibrary`; a
     game on Windows' drive gets `C:\StromaLibrary` (a folder at C:'s root needs no admin rights; to confirm), made
     only when a game there needs one, with a notice (a reset takes it along). A game's library follows from its drive,
-    so adding a game asks nothing.
+    by default. Adding a game asks once: the default, or a folder of the user's own (Stroma VFS mounts mods from any
+    folder on any drive; a missing drive stops the launch and names it). A folder of one's own gets a one-time notice
+    that another PC has to add it by hand; Find Libraries only checks each drive's `StromaLibrary`.
   - **Downloads** live in the game's folder in its library by default; a transfer asks whether to take them along. A
     custom download folder is this PC's own, with a one-time warning that it won't travel. Missing archives can be
     downloaded again from Nexus (Mod.toml keeps the file id).
