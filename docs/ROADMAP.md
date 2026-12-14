@@ -107,6 +107,10 @@ check they still hold with what we know now; change them here when they don't.
   the interface the core calls. Crimson Desert's plugin is written as the example mod authors copy to add a game:
   readable, commented, nothing in it the core could do instead. M3 starts by moving the existing Crimson Desert code
   (`library/dmm.rs`, the ASI rules in `install.rs`) out of the core.
+- **Stroma ships no game plugin (user, 2026-12-14).** A fresh install is the core only; when Stroma finds a game, it
+  fetches that game's plugin, if one exists, as VS Code offers the extension for a file type it recognises. Crimson
+  Desert's plugin is published the same way. Open: where plugins are listed and hosted, how they are trusted (they
+  bring in-game code), and installing silently vs asking first.
 
 ## How Stroma runs Crimson Desert
 
