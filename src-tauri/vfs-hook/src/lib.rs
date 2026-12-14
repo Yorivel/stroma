@@ -30,6 +30,7 @@ mod cow;
 mod deletes;
 mod listing;
 mod output;
+mod short;
 
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -108,6 +109,10 @@ fn start() {
     }
     let game = game.to_string_lossy();
     let game = game.trim_end_matches('\\');
+    // (written long, so a launch given a short path still matches the long paths a program opens)
+    let wide: Vec<u16> = game.encode_utf16().collect();
+    let written_long = short::long_form(&wide).map(|long| String::from_utf16_lossy(&long));
+    let game = written_long.as_deref().unwrap_or(game);
     let log = std::env::var_os(LOG_VAR)
         .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
         .map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
@@ -226,15 +231,27 @@ unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Opt
         return Some(if relative.is_empty() { folder } else { stroma_vfs::name::join(&folder, relative) });
     }
     let path = units.strip_prefix(&NT_PREFIX[..])?;
-    let game = &state.game;
-    if path.len() < game.len() || path.get(game.len()).is_some_and(|&u| u != u16::from(b'\\')) {
+    in_game(state, path)
+}
+
+/// The path in the game's folder that the full Win32 path `path` (`D:\...`) names, when it is inside it; a path with
+/// 8.3 short parts is written long first (`short.rs`).
+fn in_game(state: &State, path: &[u16]) -> Option<String> {
+    if short::expanding() {
         return None;
     }
-    if stroma_vfs::name::key(&String::from_utf16_lossy(&path[..game.len()])) != *game {
-        return None;
-    }
-    let inside = String::from_utf16(path.get(game.len() + 1..).unwrap_or_default()).ok()?;
-    Some(inside.trim_end_matches('\\').to_owned())
+    let inside = |path: &[u16]| -> Option<String> {
+        let game = &state.game;
+        if path.len() < game.len() || path.get(game.len()).is_some_and(|&u| u != u16::from(b'\\')) {
+            return None;
+        }
+        if stroma_vfs::name::key(&String::from_utf16_lossy(&path[..game.len()])) != *game {
+            return None;
+        }
+        let inside = String::from_utf16(path.get(game.len() + 1..).unwrap_or_default()).ok()?;
+        Some(inside.trim_end_matches('\\').to_owned())
+    };
+    inside(path).or_else(|| inside(&short::long_form(path)?))
 }
 
 /// What to open instead of `inside` (a path in the game's folder), as attributes like the caller's: what this session
@@ -963,16 +980,10 @@ fn rename_target(state: &State, from: &str, bytes: &[u8], class: u32) -> Option<
         return Some((replace, Target::Relative));
     }
     let target = if units.contains(&u16::from(b'\\')) {
-        let full = String::from_utf16_lossy(units.strip_prefix(&NT_PREFIX[..]).unwrap_or(&units));
-        let game = String::from_utf16_lossy(&state.game_path);
-        match full.get(..game.len()) {
-            Some(head)
-                if stroma_vfs::name::key(head) == state.game
-                    && full.get(game.len()..game.len() + 1).is_none_or(|s| s == "\\") =>
-            {
-                Target::Inside(full[game.len()..].trim_matches('\\').to_owned())
-            }
-            _ => Target::Outside(full),
+        let full = units.strip_prefix(&NT_PREFIX[..]).unwrap_or(&units);
+        match in_game(state, full) {
+            Some(inside) => Target::Inside(inside),
+            None => Target::Outside(String::from_utf16_lossy(full)),
         }
     } else {
         let (folder, _) = stroma_vfs::name::split(from);

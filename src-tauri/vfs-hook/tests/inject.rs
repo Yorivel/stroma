@@ -37,9 +37,14 @@ fn dll_dir() -> PathBuf {
 /// The probe's lines for `paths`, by (way, path): started through the VFS with `index` (its access log and
 /// `Game Output` beside it), or plainly.
 fn probe(game: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, String), String> {
+    probe_at(game, game, paths, index)
+}
+
+/// [`probe`], the probe opening the paths in `folder` (the game's folder written another way).
+fn probe_at(game: &Path, folder: &Path, paths: &[&str], index: Option<&Path>) -> HashMap<(String, String), String> {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
     let out = tempfile::NamedTempFile::new().expect("(a temp file)");
-    let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), game.as_os_str()];
+    let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), folder.as_os_str()];
     args.extend(paths.iter().map(OsStr::new));
     match index {
         Some(index) => {
@@ -343,4 +348,48 @@ fn removing_a_tree_works_through_opens_relative_to_a_folder() {
     for path in ["tree\\m.txt", "tree\\sub\\c.txt"] {
         assert!(root.join("Mod").join(path).is_file(), "the mod's {path} is still there");
     }
+}
+
+/// Windows' 8.3 short form of `path`; None when its drive makes no short names.
+fn short_path(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut buffer = vec![0u16; 32_768];
+    // SAFETY: `wide` is NUL-terminated and outlives the call; `buffer` is writable for its whole length.
+    let length = unsafe {
+        windows::Win32::Storage::FileSystem::GetShortPathNameW(windows::core::PCWSTR(wide.as_ptr()), Some(&mut buffer))
+    } as usize;
+    buffer.truncate(length);
+    let short = PathBuf::from(std::ffi::OsString::from_wide(&buffer));
+    (length > 0 && short != path).then_some(short)
+}
+
+#[test]
+fn short_names_reach_the_mods_files() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game Folder With Spaces");
+    files(&game, &[("Real Data Folder\\vanilla.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("Real Data Folder\\new.txt", "new")]);
+    let Some(short_game) = short_path(&game) else {
+        eprintln!("(the temp folder's drive makes no 8.3 names: nothing to check)");
+        return;
+    };
+    let short_data = short_path(&game.join("Real Data Folder")).expect("(the same drive)");
+    let data = short_data.file_name().expect("(a folder)").to_string_lossy().into_owned();
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let new = format!("{data}\\new.txt");
+    let vanilla = format!("{data}\\vanilla.txt");
+
+    let seen = probe_at(&game, &short_game, &[&new, &vanilla], Some(&index_path));
+    for way in ["createfile", "std"] {
+        assert_eq!(seen[&(way.into(), new.clone())], "new", "{way}: a mod's file through short names");
+        assert_eq!(seen[&(way.into(), vanilla.clone())], "vanilla", "{way}: the game's own still opens");
+    }
+    // (and a launch given the short form matches the long paths a program opens)
+    let seen = probe_at(&short_game, &game, &["Real Data Folder\\new.txt"], Some(&index_path));
+    assert_eq!(seen[&("std".into(), "Real Data Folder\\new.txt".into())], "new");
 }

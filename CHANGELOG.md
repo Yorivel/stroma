@@ -64,6 +64,7 @@ All notable changes to Stroma are recorded here. The format follows
   makes or changes into Game Output (an existing file is copied on its first real write) and keeps what it deletes or
   renames on a deleted list, with nothing written to or removed from the game's folder or the mods; programs the
   game starts get the same view. Tested on a test program in CI, not used to launch games yet.
+- Stroma VFS finds mods' files through 8.3 short paths (`PROGRA~2`) too, and a game folder given in its short form.
 
 - Each profile opens in a tab of its own (#29): several profiles, of one game or several, open side by side, each
   with its own mod list; the tab says the game, and the profile too when the game has more tabs open. A profile picked

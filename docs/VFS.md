@@ -257,7 +257,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    `stroma-vfs`): mods as layers (a folder and the game folder it goes to, `bin64` for Crimson Desert's ASIs); only
    what mods provide and the folders they add to are in it (the rest falls through to the real folder); names
    compared and sorted as NTFS does (one-unit upcase, so `ß` stays); a stored form the DLL searches in place. Still
-   open here: 8.3 short names, saving and reusing it until the mods change (and redoing only changed mods). File /
+   open here: saving and reusing it until the mods change (and redoing only changed mods). File /
    folder clashes are found (2026-12-14: `Index::clashes`, each side named; the launch waits until the mod list is
    fixed).
 2. Inject + hook opening files and reading attributes; a test program that opens files through every Win32 path,
@@ -275,8 +275,12 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    attributes (read once per listing). Patterns match through ntdll's own `RtlIsNameInExpression` (`*`, `?` and DOS's
    `<`, `>`, `"`). Answered: the classes Win32 uses (Directory, FullDirectory, BothDirectory, Names, IdBothDirectory,
    IdFullDirectory); any other, and calls with an APC routine, get the real folder's listing. A folder only mods have
-   opens at the first mod's folder (stored index v2: folders carry a source). Short names and file ids are 0 (8.3
-   names are still open from milestone 1). Tested by `vfs-probe` (`FindFirstFileW`, `std::fs::read_dir`).
+   opens at the first mod's folder (stored index v2: folders carry a source). Short names and file ids are 0, as on an NTFS drive
+   with 8.3 names off. **8.3 short names, 2026-12-15** (`vfs-hook`'s `short.rs`, USVFS #105): so a program only meets
+   the short names of what is on the disk (the game's folder's own path, its real folders); a path into the game's
+   folder with a short part is written long (`GetLongPathNameW`, the longest leading part the disk has) before the
+   index is asked, while every hook on that thread stands aside, and a launch given the game's folder short matches
+   too. Tested by `short_names_reach_the_mods_files`. Tested by `vfs-probe` (`FindFirstFileW`, `std::fs::read_dir`).
 4. The access log. **Done 2026-12-14** (`stroma_vfs::access`): the DLL appends `<layer>\t<path>` to
    `STROMA_VFS_LOG` the first time each mod's file is opened, written to disk at once so a crash keeps it; the app
    reads it back for the review (to come with milestone 5's review). Opens of the game's own files aren't logged
