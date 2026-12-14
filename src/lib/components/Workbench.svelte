@@ -83,6 +83,7 @@
     Entry,
     ModFile,
     Game,
+    GameUpdate,
     GameView,
     InstallReport,
     MenuBarMenu,
@@ -350,9 +351,32 @@
       tabs = tabs.map((t) => (t.id === tab ? { ...t, id } : t));
       if (activeTab === tab) activeTab = id;
     }
+    checkUpdate(view.game);
     if (asked !== viewsAsked) return;
     profileTab = id;
     void loadConflicts(view.game.id, view.game.profile, asked);
+  }
+
+  /** The games whose update check ran this session (Refresh runs it again: Steam may have updated one meanwhile). */
+  let updateChecked = new Set<string>();
+  /** After Steam updated a game (#11, core: games/update.rs): the mods that replace files the update changed, said
+   *  once per update; the files are in Output. Nothing to say when no mod touches them (logged). */
+  function checkUpdate(game: Game) {
+    if (!game.install || updateChecked.has(game.id)) return;
+    updateChecked.add(game.id);
+    invoke<GameUpdate | null>('game_update', { game: game.id })
+      .then((update) => {
+        if (!update?.mods.length) return;
+        const names = update.mods.map((m) => m.name);
+        const mods = names.length === 1 ? '1 mod replaces' : `${names.length} mods replace`;
+        notify(
+          'warning',
+          `${game.name} was updated. ${mods} files the update changed or removed: ${names.join(', ')}.`,
+          'Look for updates of these mods, or check that they still work.',
+          { label: 'Show Output', run: () => void openView('output') },
+        );
+      })
+      .catch((e) => log.warn(`update check, ${game.name}: ${e}`));
   }
 
   /** A profile tab's view from the core; its profile gone (deleted outside Stroma), the game's profile in use. */
@@ -459,6 +483,7 @@
   /** Reads the games and the shown profile's view again; the others are read when they show next. A game gone
    *  closes its tabs; with the shown one gone, the first game shows. */
   async function refresh() {
+    updateChecked = new Set();
     const list = await call<Game[]>('games');
     if (list) games = list;
     const there = (id: string) => games.some((g) => g.id === profileOf(id)?.game);

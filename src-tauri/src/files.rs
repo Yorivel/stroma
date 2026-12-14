@@ -321,6 +321,15 @@ pub fn label(text: &str) -> Result<String> {
     Ok(trimmed.to_owned())
 }
 
+/// Bytes as lowercase hex (a hash, an id).
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut text, b| {
+        let _ = write!(text, "{b:02x}");
+        text
+    })
+}
+
 /// A name's form for comparing and sorting the way Windows does: without regard to case (any letter, not only A-Z).
 pub fn name_key(name: &str) -> String {
     name.to_lowercase()

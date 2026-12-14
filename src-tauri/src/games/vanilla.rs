@@ -273,7 +273,7 @@ pub fn check(
 }
 
 /// Every file under `folder`: by [`name_key`] of its path inside it, its full path, size and modified time.
-fn walk(folder: &Path) -> Result<HashMap<String, (PathBuf, u64, u64)>> {
+pub(crate) fn walk(folder: &Path) -> Result<HashMap<String, (PathBuf, u64, u64)>> {
     let mut found = HashMap::new();
     let mut stack = vec![folder.to_path_buf()];
     while let Some(dir) = stack.pop() {

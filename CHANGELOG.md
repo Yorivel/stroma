@@ -76,6 +76,9 @@ All notable changes to Stroma are recorded here. The format follows
   Recent lists the profiles you opened last, of every game, with an x to remove one and More... for the rest.
   In the side bar the profile shown says "Active", and the number after each profile explains itself on hover
   ("2 of 4 mods on").
+- After Steam updates a game, Stroma says which mods replace files the update changed or removed (#11), once per
+  update, with the files in Output: those mods may undo the update's changes or no longer fit. It compares Steam's
+  own record of the two builds, so nothing is read from the game but that record.
 - The Conflicts view (#9): every enabled mod that shares files with another, the files it wins and loses and against
   which mods, laid out as VS Code's Search results. Show in Mod List and Copy Path from a row; the status bar counts
   the mods that overwrite others' files and opens the view, and each mod in the mod list notes how many files it

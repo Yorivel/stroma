@@ -14,6 +14,7 @@
 
 pub mod lock;
 pub mod steam;
+pub mod update;
 pub mod vanilla;
 pub mod vdf;
 

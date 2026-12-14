@@ -652,6 +652,41 @@ pub async fn check_game_files(
     answer(checked?)
 }
 
+/// Whether Steam updated a game since Stroma last saw it (M6, #11; `games/update.rs`): the mods that replace files the
+/// update changed or removed, told once per update and logged file by file. None: the same build as last time, the
+/// first build seen, or no Steam record to compare (logged).
+#[tauri::command]
+pub async fn game_update(state: State<'_>, game: String) -> Answer<Option<crate::games::update::Update>> {
+    let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
+    let checked = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        let name = managed.name.as_str();
+        let expected = match crate::games::vanilla::expected(&steam, &steam_app) {
+            Ok(expected) => expected,
+            Err(e) => {
+                log::info!("update check, {name}: {e}");
+                return Ok(None);
+            }
+        };
+        let record = data.build_file(steam_app.app_id);
+        let update = crate::games::update::check(&record, steam_app.build_id.as_deref(), &expected, &managed.setup)?;
+        if let Some(u) = &update {
+            log::info!("update check, {name}: build {} -> {}, {} files changed or removed", u.from, u.to, u.files);
+            for m in &u.mods {
+                for path in &m.changed {
+                    log::info!("update check, {name}: {} replaces {path}, which the update changed", m.name);
+                }
+                for path in &m.gone {
+                    log::info!("update check, {name}: {} replaces {path}, which the update removed", m.name);
+                }
+            }
+        }
+        Ok(update)
+    })
+    .await
+    .map_err(|e| e.to_string());
+    answer(checked?)
+}
+
 /// The games being checked now (Steam app ids): one check of a game at a time, as each writes its record.
 static CHECKING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 

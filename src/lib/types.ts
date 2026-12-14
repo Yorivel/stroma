@@ -317,6 +317,16 @@ export interface Tab {
   preview?: boolean;
 }
 
+/** A game update Steam made since Stroma last saw the game (core: games::update::Update). */
+export interface GameUpdate {
+  from: string;
+  to: string;
+  /** How many of the game's files it changed or removed. */
+  files: number;
+  /** The mods that replace files it changed or removed. */
+  mods: { name: string; changed: string[]; gone: string[] }[];
+}
+
 /** One step of the path above the editor; the last one is what the editor shows. */
 export interface Crumb {
   label: string;

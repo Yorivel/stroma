@@ -11,7 +11,6 @@
 //! it knows is `User\Libraries.toml` in the user data folder: each by its id, its volume (which keeps its name when the
 //! drive letter changes) and its path inside the volume; the last full path is only the fallback.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -100,10 +99,7 @@ impl Library {
 fn new_id() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| Error::refused("library", "", format!("no random numbers: {e}")))?;
-    Ok(bytes.iter().fold(String::new(), |mut id, b| {
-        let _ = write!(id, "{b:02x}");
-        id
-    }))
+    Ok(crate::files::hex(&bytes))
 }
 
 /// A folder as messages name it.

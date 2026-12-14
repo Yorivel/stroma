@@ -112,6 +112,11 @@ impl UserData {
         self.user().join("Verified").join(format!("{app_id}.toml"))
     }
 
+    /// `User\Builds\<app id>.toml`: the files of a Steam game's build seen last (`crate::games::update::Seen`).
+    pub fn build_file(&self, app_id: u32) -> PathBuf {
+        self.user().join("Builds").join(format!("{app_id}.toml"))
+    }
+
     /// Creates the folders that are missing.
     pub fn create_folders(&self) -> Result<()> {
         files::create_dirs([self.user(), self.logs(), self.plugins()])
