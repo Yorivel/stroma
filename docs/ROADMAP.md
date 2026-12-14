@@ -102,6 +102,11 @@ check they still hold with what we know now; change them here when they don't.
   with `StromaVFS.dll`; MO2CDLoader stays the reference for which game functions to hook. A scripting API for game
   support (in Stroma and/or inside the game: scripts set hooks up, the hot path stays native; Lua or WebAssembly) is an
   idea for later, to be weighed with M7's plugin interface.
+- **The core knows no game (user, 2026-12-14).** Everything game-specific (Crimson Desert's DMM layouts, ASI and
+  game-root rules, merges, patches, the loader) lives in a game-support plugin folder, separate from the core, behind
+  the interface the core calls. Crimson Desert's plugin is written as the example mod authors copy to add a game:
+  readable, commented, nothing in it the core could do instead. M3 starts by moving the existing Crimson Desert code
+  (`library/dmm.rs`, the ASI rules in `install.rs`) out of the core.
 
 ## How Stroma runs Crimson Desert
 
