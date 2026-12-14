@@ -4,6 +4,11 @@ How Stroma will put mods over a game without writing anything into the game's fo
 (2026-12-14, `src-tauri/vfs/`); the rest is design.** The work and its discussion are in issue #14; the decision behind it is in ROADMAP.md ("The game folder is
 never written"). Decisions here are never final: review them before each step.
 
+**Name (user, 2026-12-14): Stroma VFS.** The hook DLL is `StromaVFS.dll` (with MinHook compiled in, no separate file),
+loaded from Stroma's own folder, never copied beside the game; a standalone launcher, if one is made, `StromaVFS.exe`;
+the crate stays `stroma-vfs`. Being loaded first, it can load ASI mods itself, so no `dinput8.dll`-style ASI loader is
+needed under it.
+
 Written 2026-12-13 from a brainstorm with the user and a reading of USVFS (MO2's virtual file system, GPL-3, commit
 `57f1ea5`, plus its issue tracker). USVFS was read for what it handles and how it is arranged; **no code was copied**,
 and everything here is in our own words. The user chose to build our own: the long-term gains outweigh USVFS's head
