@@ -20,6 +20,12 @@
    *
    * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them.
    *
+   * Virtual, as VS Code's listView (#31): only the rows in view (and a few either side) are in the page, between two
+   * spacers as tall as the rows left out, so the cost of anything that touches rows doesn't grow with the list.
+   * Everything that works on all rows (selection, focus, type to jump, find, drag targets) works on `rows`, never on
+   * the page; a row is scrolled into view from its index. Rendered rows carry `aria-setsize` / `aria-posinset`, and the
+   * list's active descendant is the focused row while it is rendered (focusing a row scrolls it into view first).
+   *
    * A mod with parts (#5: a DMM pack's modules, or variants) is a collapsible item, closed at first, as a folder is:
    * its modules (checkboxes, a required one locked on) or variants (radios) are rows under it, chosen per profile
    * through `onparts`; the row shows how many modules are on or which variant is used, and on hover a ⚙ that opens
@@ -34,7 +40,6 @@
   import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
-  import { reveal } from '$lib/dom';
   import { matcher, pieces, ranges, type FindOptions, type Matcher } from '$lib/find';
   import type { Match } from '$lib/filters';
   import { navigate } from '$lib/keys';
@@ -84,6 +89,8 @@
   const INDENT = 8;
   /** Where the drag image sits from the pointer. */
   const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
+  /** Rows rendered beyond each edge of the view, so a short scroll shows rows already there. */
+  const OVERSCAN = 10;
 
   let collapsed = $state<Record<string, boolean>>({});
   /** Mods with parts that are open (closed at first). */
@@ -94,8 +101,10 @@
   /** The list is scrolled down: VS Code's shadow shows under the breadcrumbs. */
   let scrolled = $state(false);
   let tree = $state<HTMLDivElement>();
+  let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
   let viewHeight = $state(0);
+  let scrollTop = $state(0);
 
   // --- Find
   let findOpen = $state(false);
@@ -179,6 +188,26 @@
     });
   });
 
+  /** The rows in the page: those in view, and OVERSCAN either side (`first` .. `last`, `last` not included). */
+  const shownRange = $derived.by(() => {
+    const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+    const last = Math.min(rows.length, Math.ceil((scrollTop + viewHeight) / ROW_HEIGHT) + OVERSCAN);
+    return { first, last: Math.max(first, last) };
+  });
+  const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
+
+  /** Scrolls row `index` into view, as little as needed (listView.ts reveal). */
+  function revealRow(index: number) {
+    if (!scroller || index < 0) return;
+    const top = index * ROW_HEIGHT;
+    let to = scroller.scrollTop;
+    if (top < to) to = top;
+    else if (top + ROW_HEIGHT > to + scroller.clientHeight) to = top + ROW_HEIGHT - scroller.clientHeight;
+    if (to !== scroller.scrollTop) scroller.scrollTop = to;
+    // (the window follows at once, so the row is in the page before the next tick)
+    scrollTop = scroller.scrollTop;
+  }
+
   /** Focuses a row, scrolling it into view: `select` makes it the only selected row (and the anchor), `extend` selects
    *  from the anchor to it. */
   function setFocus(key: string, select: boolean, extend = false) {
@@ -192,7 +221,7 @@
       selection = new Set([key]);
       anchor = key;
     }
-    reveal(tree, `[data-key="${CSS.escape(key)}"]`);
+    revealRow(rows.findIndex((r) => r.key === key));
   }
 
   function toggleEntry(entry: Entry) {
@@ -521,8 +550,12 @@
     <div
       class="scroll"
       class:scrolled
+      bind:this={scroller}
       bind:clientHeight={viewHeight}
-      onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}
+      onscroll={(e) => {
+        scrollTop = e.currentTarget.scrollTop;
+        scrolled = scrollTop > 0;
+      }}
       use:scrollbar
     >
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -532,14 +565,16 @@
         role="tree"
         aria-label="Mod list"
         aria-multiselectable="true"
-        aria-activedescendant={focused ? `row-${focused}` : undefined}
+        aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `row-${focused}` : undefined}
         tabindex="0"
         bind:this={tree}
         onkeydown={treeKeydown}
         use:contextmenu={rowMenu}
         onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
       >
-        {#each rows as row, i (row.key)}
+        <div class="spacer-rows" style:height="{shownRange.first * ROW_HEIGHT}px"></div>
+        {#each shownRows as row, n (row.key)}
+          {@const i = shownRange.first + n}
           {@const entry = row.entry}
           {@const edge = dropEdge(row, i)}
           {@const part = row.part}
@@ -559,6 +594,8 @@
             aria-selected={part ? undefined : selection.has(row.key)}
             aria-expanded={foldable(row) ? !folded(row) : undefined}
             aria-level={row.depth + 1}
+            aria-setsize={rows.length}
+            aria-posinset={i + 1}
             data-key={row.key}
             data-index={part ? undefined : row.index}
             data-name={part ? undefined : entry.name}
@@ -676,6 +713,7 @@
             {/if}
           </div>
         {/each}
+        <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
       </div>
     </div>
   {/if}
@@ -714,6 +752,9 @@
     flex-direction: column;
     min-height: 100%;
     padding-bottom: 12px;
+  }
+  .spacer-rows {
+    flex-shrink: 0;
   }
   .monaco-list:focus,
   .monaco-list:focus-visible {

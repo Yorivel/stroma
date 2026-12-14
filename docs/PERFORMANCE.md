@@ -39,9 +39,10 @@ a leak.
 | Type in the find box (600 entries) | 18.2 ms | 2           |
 | Drag the command palette           | 6.2 ms  | 0           |
 
-Late frames are counted, not budgeted: each letter typed in find re-draws the highlights of every matching row,
-because the list keeps all its rows in the page. A virtual list, as VS Code's, makes that cost independent of the
-list's length (#31); then late frames get a budget too.
+Late frames are counted, not budgeted: these numbers were taken while the list kept all its rows in the page, so
+each letter typed in find re-drew the highlights of every matching row. The list is virtual now (#31: only the rows in
+view and 10 either side are in the page); the find row is to be measured again on the real screen, and then late
+frames get a budget too.
 
 ## How to read a slow result
 

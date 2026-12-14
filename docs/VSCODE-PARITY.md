@@ -332,6 +332,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 492`), `chevron-down` rotated -90° when collapsed; indent guides in a layer 16px into the row, one 8px step per level
   with a 1px left border, `#585858` while the pointer is over the list (`tree.css:16-38`, `abstractTree.ts:493, 550,
 3083`). A group's label starts 30px into the row.
+- Virtual, as VS Code's `listView.ts`: only the rows in view are in the page, plus 10 above and below (ours, so a
+  quick scroll shows no gap), between two spacers the height of the rows left out; `aria-setsize` and
+  `aria-posinset` give every rendered row its place in the whole list, and a keyboard move scrolls before it renders,
+  so the focused row is always in the page. Checked 2026-12-14: the mod list, checkbox, drag and find checks read
+  the same before and after; a 303-row profile kept 31 to 42 rows in the page at the top, middle and end (#31).
 - Drop: between rows a 1px `#C5C5C5` line at the row's top or bottom (`::before` / `::after`, `listWidget.ts:1037-1050`),
   onto a row `#383B3D`; rows split into quarters; no fading of the dragged row; a drag leaves the selection as it was;
   drag image a pill (`dnd.css`). Checked in the background against Open Editors (`tools/parity/checks/drag_bg.py`,

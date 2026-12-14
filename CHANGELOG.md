@@ -65,6 +65,8 @@ All notable changes to Stroma are recorded here. The format follows
   renames on a deleted list, with nothing written to or removed from the game's folder or the mods; programs the
   game starts get the same view. Tested on a test program in CI, not used to launch games yet.
 
+- The mod list stays fast however long it gets (#31): as VS Code's lists, it keeps only the rows in view in the page.
+
 ### Changed
 
 - Stroma's core knows no game any more: what is Crimson Desert's (its facts and DMM's mod format) is a game plugin of
