@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-15
+
 ## [0.2.5] - 2026-12-15
 
 ### Changed
