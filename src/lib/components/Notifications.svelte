@@ -547,6 +547,12 @@
   .notification-row:focus {
     outline: none;
   }
+  /* The last row takes the centre's bottom corners (notificationsCenter.css), so its focus outline and hover follow
+     the rounding instead of being clipped by it. */
+  .notification-row:last-child,
+  .notification-row:last-child .notification-list-item {
+    border-radius: 0 0 var(--radius-l) var(--radius-l);
+  }
   .notification-row:focus-visible .notification-list-item,
   .notification-row:focus .notification-list-item {
     outline: 1px solid var(--focus);
