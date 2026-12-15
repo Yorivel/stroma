@@ -20,8 +20,8 @@ const ROWS: { free: string | null; premium: string }[] = [
     premium: 'Your tracked mods show in Downloads; tracked and endorsed mods are marked in the mod list',
   },
   {
-    free: 'Track, untrack and endorse mods from their right-click menus',
-    premium: 'Track, untrack and endorse mods from their right-click menus',
+    free: 'Track, untrack and endorse mods from their right-click menus, or track every installed mod at once',
+    premium: 'Track, untrack and endorse mods from their right-click menus, or track every installed mod at once',
   },
   {
     free: "Downloads at Nexus Mods' free speed, about 3 MB/s (about 1 MB/s with an ad blocker)",

@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Track All Installed Mods (Downloads' "..." menu, the Mods menu, the Command Palette): tracks every installed mod's
+  Nexus page you don't track yet, after asking with the count, since each costs an API request (#47).
+
 ## [0.2.7] - 2026-12-15
 
 ### Added

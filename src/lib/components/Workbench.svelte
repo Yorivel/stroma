@@ -682,6 +682,38 @@
     await loadTracked(game, false);
   }
 
+  /** Tracks every installed mod's Nexus page the account doesn't track yet, asked first with the count: each is a
+   *  request of the account's allowance. One refused (a page taken down) leaves the others tracked. */
+  async function trackAllInstalled() {
+    const game = current?.game.id;
+    if (!game || !tracked) return;
+    const pages = new Set(current?.entries.flatMap((e) => (e.nexusId ? [e.nexusId] : [])));
+    const ids = [...pages].filter((id) => !trackedIds.has(id));
+    if (!ids.length) return void notify('info', 'Every installed mod from Nexus Mods is tracked already.');
+    const n = ids.length === 1 ? '1 installed mod' : `${ids.length} installed mods`;
+    const sure = await confirm(
+      `Track ${n} on Nexus Mods?`,
+      ids.length === 1
+        ? "It costs a request of your account's API allowance."
+        : `Each costs a request of your account's API allowance (${ids.length} in all).`,
+      '&Track',
+    );
+    if (!sure) return;
+    const refused: string[] = [];
+    for (const modId of ids) {
+      try {
+        await invoke('nexus_track', { game, modId, track: true });
+      } catch (e) {
+        refused.push(`${modId}: ${e}`);
+      }
+    }
+    await loadTracked(game, false);
+    if (refused.length) {
+      log.warn(`tracking installed mods, refused: ${refused.join('; ')}`);
+      notify('warning', `Tracked ${ids.length - refused.length} of ${ids.length} mods; Nexus refused the others.`);
+    } else notify('info', `Tracked ${n} on Nexus Mods.`);
+  }
+
   /** A tracked mod's menu: its page, its installed mod, untracking it. */
   function trackedMenu(d: Download): MenuEntry[] {
     const mod = d.installed[0]?.name;
@@ -2614,6 +2646,13 @@
       run: () => installMods(),
     },
     {
+      id: 'track-installed',
+      label: 'Nexus Mods: Track All Installed Mods',
+      menuLabel: 'Track All Installed Mods',
+      enabled: () => hasGame && tracked !== null,
+      run: () => void trackAllInstalled(),
+    },
+    {
       id: 'open-downloads-folder',
       label: 'Downloads: Open Downloads Folder',
       enabled: () => hasGame,
@@ -2961,7 +3000,7 @@
   const menus = $derived([
     menu('File', ['new-tab', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
     menu('Edit', ['find']),
-    menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', '-', 'refresh']),
+    menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', 'track-installed', '-', 'refresh']),
     // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
     // and zoom items are left out)
     menu('View', [
@@ -3205,6 +3244,7 @@
           menuEntry(command('change-downloads-folder'), bindings),
           'separator',
           menuEntry(command('install-mod'), bindings),
+          menuEntry(command('track-installed'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
         onopendownload={openDownloadRow}

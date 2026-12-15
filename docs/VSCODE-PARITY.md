@@ -1085,7 +1085,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   (installed) | Untrack; a click opens the page of its download, if it was downloaded. A download's menu has Track
   / Untrack. Its header's Refresh (Refresh Tracked Mods) is the only thing that asks Nexus for the tracked and
   endorsed lists again: they are read once a run (each costs a request of the account's allowance), the view's
-  Refresh leaves them, and Track / Untrack / Endorse change the copy kept.
+  Refresh leaves them, and Track / Untrack / Endorse change the copy kept. Track All Installed Mods (the view's "...",
+  the Mods menu, the palette's "Nexus Mods: Track All Installed Mods") tracks every installed mod's page not tracked
+  yet, asked first in the native dialog VS Code uses on Windows ("Track N installed mods on Nexus Mods?", the cost
+  in requests, Track / Cancel); none left says so in a notification.
 - Rows as the Extensions list's, every box equal to VS Code's: 72 px, 4 px in, 16 px before the 36 px picture (the
   Nexus page's thumbnail; a package icon without one), the name semi-bold in a 20 px header 4.5 px down with the
   version (11 px) where VS Code puts the install count, the summary dimmed (`descriptionForeground`, normal line
