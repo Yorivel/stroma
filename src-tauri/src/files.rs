@@ -182,8 +182,8 @@ pub fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     copy_dir_with(src, dst, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).map(|_| ())
 }
 
-/// [`copy_dir`], telling `copied` each file's size once it is copied and stopping when `cancel` is set (what was
-/// copied stays: the caller removes it). Whether it completed.
+/// [`copy_dir`], telling `copied` the bytes copied as they go (inside a big file too) and stopping when `cancel` is
+/// set, mid-file too (what was copied stays: the caller removes it). Whether it completed.
 pub fn copy_dir_with(
     src: &Path,
     dst: &Path,
@@ -201,8 +201,8 @@ pub fn copy_dir_with(
             if !copy_dir_with(&from, &to, cancel, copied)? {
                 return Ok(false);
             }
-        } else {
-            copied(fs::copy(&from, &to).map_err(io("copy", &from))?);
+        } else if !crate::desktop::copy_file(&from, &to, cancel, copied)? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -343,6 +343,30 @@ pub fn same_name(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_file_reports_its_bytes_as_it_copies_and_cancels_mid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("big.bin"), vec![7u8; 16 << 20]).unwrap();
+        let mut parts = Vec::new();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        assert!(copy_dir_with(&src, &dir.path().join("a"), &never, &mut |n| parts.push(n)).unwrap());
+        assert_eq!(parts.iter().sum::<u64>(), 16 << 20);
+        assert!(parts.iter().filter(|&&n| n > 0).count() > 1, "one report for the whole file: {parts:?}");
+        assert_eq!(fs::read(dir.path().join("a").join("big.bin")).unwrap().len(), 16 << 20);
+
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let to = dir.path().join("b");
+        let done = copy_dir_with(&src, &to, &cancel, &mut |n| {
+            if n > 0 {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        assert!(!done.unwrap());
+        assert!(!to.join("big.bin").exists(), "a cancelled file's partial copy stays");
+    }
 
     #[test]
     fn atomic_write_replaces_and_leaves_no_temporary_file() {

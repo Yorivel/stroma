@@ -16,7 +16,7 @@
 //! `window.dialogStyle` is "native" by default); [`ask`], [`tell`] and [`pick_folder`] are the same dialogs for the
 //! first run, before there is a window; [`webview2_version`] says whether the window can open at all.
 //!
-//! It also holds the few other Windows calls the core needs ([`is_network_path`]).
+//! It also holds the few other Windows calls the core needs ([`is_network_path`], [`copy_file`] with progress).
 //!
 //! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls. Each block
 //! says why it is sound.
@@ -491,6 +491,84 @@ pub fn webview2_version() -> Option<String> {
     #[cfg(not(windows))]
     {
         Some(String::new())
+    }
+}
+
+/// Copies one file as `fs::copy` does (Windows' `CopyFileExW`: attributes and times kept), telling `copied` the bytes
+/// of each chunk Windows reports and stopping when `cancel` is set (Windows removes the partial copy then).
+/// Whether it completed.
+pub fn copy_file(
+    from: &Path,
+    to: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+    copied: &mut dyn FnMut(u64),
+) -> crate::error::Result<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Foundation::{ERROR_REQUEST_ABORTED, HANDLE};
+        use windows::Win32::Storage::FileSystem::{
+            CopyFileExW, COPYFILE_FLAGS, COPYPROGRESSROUTINE_PROGRESS, LPPROGRESS_ROUTINE_CALLBACK_REASON,
+            PROGRESS_CANCEL, PROGRESS_CONTINUE,
+        };
+        struct Run<'a> {
+            reported: u64,
+            cancel: &'a std::sync::atomic::AtomicBool,
+            copied: &'a mut dyn FnMut(u64),
+        }
+        unsafe extern "system" fn chunk(
+            _total: i64,
+            transferred: i64,
+            _stream_size: i64,
+            _stream_transferred: i64,
+            _stream: u32,
+            _reason: LPPROGRESS_ROUTINE_CALLBACK_REASON,
+            _from: HANDLE,
+            _to: HANDLE,
+            data: *const std::ffi::c_void,
+        ) -> COPYPROGRESSROUTINE_PROGRESS {
+            // SAFETY: `data` is the `Run` below, alive for the whole CopyFileExW call, which calls back on this thread.
+            let run = unsafe { &mut *(data as *mut Run) };
+            let transferred = u64::try_from(transferred).unwrap_or(0);
+            (run.copied)(transferred.saturating_sub(run.reported));
+            run.reported = transferred;
+            if run.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                PROGRESS_CANCEL
+            } else {
+                PROGRESS_CONTINUE
+            }
+        }
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+        let (source, target) = (wide(from), wide(to));
+        let mut run = Run { reported: 0, cancel, copied };
+        // SAFETY: both names are NUL-terminated and outlive the call; `run` is only used by `chunk` during it.
+        let done = unsafe {
+            CopyFileExW(
+                windows::core::PCWSTR(source.as_ptr()),
+                windows::core::PCWSTR(target.as_ptr()),
+                Some(chunk),
+                Some(std::ptr::from_mut(&mut run).cast()),
+                None,
+                COPYFILE_FLAGS(0),
+            )
+        };
+        match done {
+            Ok(()) => Ok(true),
+            Err(e) if e.code() == ERROR_REQUEST_ABORTED.to_hresult() => Ok(false),
+            Err(e) => Err(crate::error::Error::Io {
+                action: "copy",
+                path: from.to_owned(),
+                source: std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF),
+            }),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(false);
+        }
+        copied(std::fs::copy(from, to).map_err(crate::error::io("copy", from))?);
+        Ok(true)
     }
 }
 
