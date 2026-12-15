@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - Auto Update and Ignore Updates in a mod's right-click menu and its download's menu (#46). Auto Update (Premium)
