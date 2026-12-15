@@ -847,7 +847,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   item highlighted; one menu at a time, drawn by the page with the shared `Menu`; the focus goes back where it was.
   Checked by `contextmenus_bg.py` (1.150, 2026-12-12) and live by keyboard and pointer.
 - Entries, VS Code's that apply: editor tab Close (Ctrl+F4), Close Others, Close to the Right, Close All (Ctrl+K
-  Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); status
+  Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); a
+  profile tab adds its game where a file's tab has Copy Path and Reveal in File Explorer (checked live 2026-12-15):
+  Launch Game (Ctrl+F5 on the open game's), Check Game Files | Reveal in File Explorer (the game's folder in its
+  library; #42); status
   bar Hide Status Bar | its items ticked | Hide '<item>'; side bar title the sections ticked | Hide Primary Side Bar;
   section header Hide '<section>' | the sections (the last one shown can't be hidden, as VS Code's); profile row as
   the explorer's row: New Profile... | Rename... F2, Delete. Left out: the activity bar's menus (one view, no position

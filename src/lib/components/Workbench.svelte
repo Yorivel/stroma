@@ -1591,6 +1591,25 @@
     };
   }
 
+  /** A profile tab's menu (#42): its game's launch and check, and its folder in the library, as a file's tab offers
+   *  Reveal in File Explorer. */
+  function tabActions(id: string): MenuEntry[] {
+    const game = views[id]?.game;
+    if (!game) return [];
+    const [library, folder] = [game.id.slice(0, game.id.indexOf('/')), game.id.slice(game.id.indexOf('/') + 1)];
+    return [
+      {
+        label: 'Launch Game',
+        keybinding: game.id === current?.game.id ? keyOf('launch-game') : undefined,
+        disabled: running.includes(game.id),
+        run: () => void launchGame(game),
+      },
+      { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      'separator',
+      { label: 'Reveal in File Explorer', run: () => revealFolder(library, folder) },
+    ];
+  }
+
   /** A library's or a game's folder in Explorer. */
   const revealFolder = (library: string, game?: string) => void call('open_library_folder', { library, game });
 
@@ -3157,7 +3176,14 @@
     <main class="editor" class:hidden={(panelVisible && panelMaximized) || secondaryMaximized}>
       <div class="drop-overlay" class:dropping></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-      {#if tabs.length}<EditorTabs bind:this={editorTabs} bind:tabs bind:active={activeTab} {keyOf} dropPart="editor">
+      {#if tabs.length}<EditorTabs
+          bind:this={editorTabs}
+          bind:tabs
+          bind:active={activeTab}
+          {keyOf}
+          dropPart="editor"
+          {tabActions}
+        >
           {#snippet actions()}
             {#if current}
               <!-- (where VS Code puts Run; disabled while the game runs, as Run is while debugging) -->

@@ -15,6 +15,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- A profile tab's right-click menu has its game's Launch Game, Check Game Files and Reveal in File Explorer (the
+  game's folder in its library).
 - Tracked mods: while you're signed in to Nexus Mods, the Downloads view has a Tracked section with the mods you
   track for the game, marked when installed; right-click one to open its page, show it in the mod list or untrack it,
   and right-click a download to track or untrack its mod. The account card lists it.

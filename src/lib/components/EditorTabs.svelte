@@ -34,6 +34,7 @@
     keyOf = () => undefined,
     dropPart,
     dropping = false,
+    tabActions,
   }: {
     tabs: Tab[];
     active: string;
@@ -48,6 +49,9 @@
     dropPart?: ViewPart;
     /** A view is dragged over the part while it has none: the strip takes the drop background. */
     dropping?: boolean;
+    /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
+     *  Reveal in File Explorer): a profile tab's game. */
+    tabActions?: (id: string) => MenuEntry[];
   } = $props();
 
   /** Where a dragged view would land on this strip (compositeBarActions.ts: the line on a tab's near edge). */
@@ -103,6 +107,8 @@
       { label: 'Close to the Right', disabled: !right.length, run: () => closeTabs(right, id) },
       { label: 'Close All', keybinding: keyOf('close-all-editors'), run: closeAll },
     ];
+    const own = tabActions?.(id) ?? [];
+    if (own.length) entries.push('separator', ...own);
     // (VS Code's next group: Keep Open on a preview, then Pin, which has no counterpart)
     if (tabs[at].preview)
       entries.push('separator', { label: 'Keep Open', keybinding: keyOf('keep-editor'), run: () => keep(id) });
