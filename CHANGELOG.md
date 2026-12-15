@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
 ### Fixed
 
 - A menu's text jumped up a pixel as it finished opening, where its button lies between two pixels (the Storage page's
