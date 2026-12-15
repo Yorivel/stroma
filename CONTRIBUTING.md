@@ -123,8 +123,7 @@ acted on.
    `STROMA_UPDATE_KEY`); it never goes in the repo and must be backed up: without it no update can be signed again.
    Its public half, `src-tauri/update-key.pub`, is built into Stroma, which refuses anything it didn't sign.
 3. Upload the three files as the release `v<version>` of this repo (`gh release create`); Stroma reads `latest.json`
-   from the latest release. While the repo is private only signed-in downloads work, so installed copies find no
-   updates (the check fails quietly, a warning in the log).
+   from the latest release.
 
 To try an update locally, serve a newer build's `dist/<version>/` (`--base-url http://127.0.0.1:<port>`) and start
 the older release build with `STROMA_UPDATE_URL=http://127.0.0.1:<port>/latest.json`. Debug builds never check.

@@ -109,7 +109,7 @@ pub fn set_archive_menu(on: bool) -> Result<()> {
 /// Passes each link in `args` for a game Stroma doesn't manage (`domains`: the managed games' Nexus Mods names) on to
 /// the program that had the links before Stroma, and answers the arguments left. A start with only such links has
 /// nothing left: Stroma stays closed.
-pub fn pass_on_others(args: Vec<String>, domains: &[&str]) -> Vec<String> {
+pub fn pass_on_others(args: Vec<String>, domains: &[String]) -> Vec<String> {
     let (others, kept) = others(args, domains);
     for link in others {
         match sys::previous_command(&sys::classes()) {
@@ -124,7 +124,7 @@ pub fn pass_on_others(args: Vec<String>, domains: &[&str]) -> Vec<String> {
 }
 
 /// `args` split into the links for games not in `domains`, and the rest.
-fn others(args: Vec<String>, domains: &[&str]) -> (Vec<String>, Vec<String>) {
+fn others(args: Vec<String>, domains: &[String]) -> (Vec<String>, Vec<String>) {
     args.into_iter()
         .partition(|a| link_domain(a).is_some_and(|domain| !domains.iter().any(|d| d.eq_ignore_ascii_case(domain))))
 }
@@ -416,7 +416,7 @@ mod tests {
         ];
         assert_eq!(link_domain(&args[0]), Some("CrimsonDesert"));
         assert_eq!(link_domain("nxm://"), None);
-        let (passed, kept) = others(args, &["crimsondesert"]);
+        let (passed, kept) = others(args, &["crimsondesert".into()]);
         assert_eq!(passed, ["nxm://skyrimspecialedition/mods/3/files/4"]);
         assert_eq!(kept, ["nxm://CrimsonDesert/mods/1/files/2?key=k", "--install"]);
     }

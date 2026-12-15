@@ -68,6 +68,18 @@ impl AppState {
         Ok(())
     }
 
+    /// Opens the game `id` and lets `change` work on it, holding its lock only meanwhile unless this run holds it
+    /// already: for a change the user didn't ask for, which shouldn't keep the game from another Stroma.
+    fn held_for(&self, data: &UserData, id: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Result<()> {
+        let locks = lock(&self.locks); // (kept: a command wanting the lock meanwhile waits)
+        let mut game = ManagedGame::open(data, id)?;
+        let me = crate::games::lock::Holder::this(&data.dir);
+        let _held = (!locks.contains_key(id))
+            .then(|| crate::games::lock::GameLock::take(&game.setup.dir, game.name.as_str(), &me))
+            .transpose()?;
+        change(&mut game)
+    }
+
     /// The state for this run's user data (its settings read now).
     pub fn new(user_data: Result<UserData>) -> Self {
         let (settings, settings_problems) =
@@ -1880,15 +1892,13 @@ pub struct DownloadsView {
     pub folder: String,
     /// Whether the user chose it (else the game's own `Downloads\`).
     pub chosen: bool,
-    /// The game's name on Nexus Mods, for its pages' addresses.
-    pub nexus_domain: Option<&'static str>,
     pub downloads: Vec<crate::library::downloads::Download>,
 }
 
 fn downloads_view(data: &UserData, game: &ManagedGame) -> Result<DownloadsView> {
     let (dir, chosen) = game.downloads_dir(data);
     let downloads = crate::library::downloads::list(&dir, &game.setup)?;
-    Ok(DownloadsView { folder: dir.display().to_string(), chosen, nexus_domain: game.nexus_domain(), downloads })
+    Ok(DownloadsView { folder: dir.display().to_string(), chosen, downloads })
 }
 
 /// The game's downloads.
@@ -1902,6 +1912,27 @@ pub async fn downloads(state: State<'_>, game: String) -> Answer<DownloadsView> 
     .map_err(|e| e.to_string())?
 }
 
+/// Finds a game without a plugin on Nexus Mods by its store's name and keeps the answer in its `Game.toml`; answers its
+/// name there (none: Nexus has no such game). A game that has one already isn't asked about.
+#[tauri::command]
+pub async fn nexus_find_game(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?;
+    let managed = answer(ManagedGame::open(data, &game))?;
+    if let Some(domain) = managed.nexus_domain() {
+        return Ok(Some(domain.to_owned()));
+    }
+    let apps = state.steam_apps(false);
+    let app = apps.iter().find(|a| Some(a.app_id) == managed.steam_app_id());
+    let name = app.map_or(managed.name.as_str(), |a| a.name.as_str());
+    let Some(found) = answer(crate::nexus::games::find(nexus.client(), name).await)? else {
+        log::info!("{}: Nexus Mods has no game named like {name}", managed.name);
+        return Ok(None);
+    };
+    let domain = found.domain.clone();
+    answer(state.held_for(data, &game, |g| g.set_nexus_game(found)))?;
+    Ok(Some(domain))
+}
+
 /// The Nexus Mods pages of the game's downloads (`ids`): kept from earlier this run, or all asked again (`fresh`).
 #[tauri::command]
 pub async fn nexus_pages(
@@ -1911,9 +1942,8 @@ pub async fn nexus_pages(
     ids: Vec<u64>,
     fresh: bool,
 ) -> Answer<Vec<crate::nexus::pages::Page>> {
-    let Some(domain) = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_domain() else {
-        return Ok(Vec::new());
-    };
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(Vec::new()) };
     answer(nexus.pages(domain, &ids, fresh).await)
 }
 
@@ -1936,7 +1966,7 @@ pub async fn nexus_tracked(
     fresh: bool,
 ) -> Answer<Option<Vec<TrackedMod>>> {
     let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
-    let (Some(domain), setup) = (managed.nexus_domain(), managed.setup) else { return Ok(None) };
+    let (Some(domain), setup) = (managed.nexus_domain(), &managed.setup) else { return Ok(None) };
     if nexus.view().account.is_none() {
         return Ok(None);
     }
@@ -2147,7 +2177,8 @@ pub async fn nexus_lookup(
 ) -> Answer<Option<Found>> {
     use crate::nexus::lookup;
     let archive = pending.archive(id).ok_or_else(|| Error::not_found("install", id.to_string()).to_string())?;
-    let domain = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_domain();
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let domain = managed.nexus_domain();
     let mut found = None;
     if let Some(domain) = domain {
         let path = archive.clone();

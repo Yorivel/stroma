@@ -674,15 +674,39 @@
     await loadEndorsed(game);
   }
 
-  // (the mod list's marks: read for the game shown, and again when someone signs in or out)
+  // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)
+  /** The shown game's name on Nexus Mods (null: not there, or not known yet). From the games' list, which learns it
+   *  first. */
+  const nexusDomain = $derived(games.find((g) => g.id === current?.game.id)?.nexusDomain ?? null);
+  /** The games asked about this run. */
+  const nexusSought = new Set<string>();
+  async function findOnNexus(game: Game) {
+    nexusSought.add(game.id);
+    try {
+      const domain = await invoke<string | null>('nexus_find_game', { game: game.id });
+      if (!domain) return;
+      games = games.map((g) => (g.id === game.id ? { ...g, nexusDomain: domain } : g));
+      if (downloadsGame === game.id && current?.game.id === game.id) void loadDownloads();
+    } catch (e) {
+      log.warn(`${game.name} on Nexus Mods: ${e}`);
+    }
+  }
+  $effect(() => {
+    const unknown = games.filter((g) => !g.nexusDomain && !nexusSought.has(g.id));
+    untrack(() => unknown.forEach((g) => void findOnNexus(g)));
+  });
+
+  // (the mod list's marks: read for the game shown once Nexus's name for it is known, and again when someone signs in
+  // or out)
   let marksFor = '';
   $effect(() => {
     const who = account?.account?.name;
     const game = current?.game.id;
+    const marks = `${who}|${game}|${nexusDomain}`;
     untrack(() => {
       if (!who) [tracked, endorsed, marksFor] = [null, null, ''];
-      else if (game && marksFor !== `${who}|${game}`) {
-        marksFor = `${who}|${game}`;
+      else if (game && marksFor !== marks) {
+        marksFor = marks;
         void loadTracked(game, false);
         void loadEndorsed(game);
       }
@@ -749,13 +773,13 @@
    *  Manager Download brings it back. Without `fileId`, all the mod's files. */
   async function getFile(modId: number, fileId?: number, replace?: string) {
     const game = current?.game;
-    if (!game?.nexusDomain) return;
+    if (!game || !nexusDomain) return;
     if (fileId !== undefined && account?.account?.premium) {
-      const path = await downloadFile(game, `nxm://${game.nexusDomain}/mods/${modId}/files/${fileId}`);
+      const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
       if (path) void installMods([path], replace);
       return;
     }
-    const url = `https://www.nexusmods.com/${game.nexusDomain}/mods/${modId}?tab=files`;
+    const url = `https://www.nexusmods.com/${nexusDomain}/mods/${modId}?tab=files`;
     void call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
   }
 
@@ -862,13 +886,12 @@
   }
   /** A mod page of the open game on Nexus Mods, in the browser. */
   function openNexusPage(modId: number) {
-    const domain = current?.game.nexusDomain;
-    if (domain) void call('open_link', { url: `https://www.nexusmods.com/${domain}/mods/${modId}` });
+    if (nexusDomain) void call('open_link', { url: `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` });
   }
   /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
    *  page, its installed mod, its archive in File Explorer, and deleting it. */
   function downloadMenu(d: Download): MenuEntry[] {
-    const page = d.modId !== null && downloads?.nexusDomain;
+    const page = d.modId !== null && nexusDomain;
     const id = d.modId;
     const checked = rowUpdates[d.key];
     const mod = d.installed[0]?.name;
@@ -1111,7 +1134,7 @@
 
   function nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
     const id = mod.nexusId;
-    if (!one || id === null || id === undefined || !current?.game.nexusDomain) return [];
+    if (!one || id === null || id === undefined || !nexusDomain) return [];
     const isTracked = trackedIds.has(id);
     const isEndorsed = !!endorsed?.has(id);
     return [
@@ -4013,7 +4036,7 @@
         class="icon-button"
         aria-label="Open on Nexus Mods"
         use:hover={{ text: 'Open on Nexus Mods' }}
-        disabled={openDownload.modId === null || !downloads?.nexusDomain}
+        disabled={openDownload.modId === null || !nexusDomain}
         onclick={() => openDownload && openOnNexus(openDownload)}
       >
         <span class="codicon codicon-link-external"></span>
@@ -4032,7 +4055,7 @@
       <ModPage
         download={openDownload}
         page={openDownload.modId === null ? undefined : nexusPages[openDownload.modId]}
-        nexusDomain={downloads?.nexusDomain ?? null}
+        {nexusDomain}
         oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
         onmanage={(at) => (pageMenu = at)}
         onlink={(url) => void call('open_link', { url })}

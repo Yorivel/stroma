@@ -28,6 +28,7 @@ pub mod config;
 pub mod download;
 pub mod endorsements;
 pub mod files;
+pub mod games;
 pub mod lookup;
 pub mod loopback;
 pub mod nxm;

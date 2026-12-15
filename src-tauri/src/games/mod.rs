@@ -60,6 +60,24 @@ pub struct GameFile {
     pub app_id: u32,
     /// The profile in use.
     pub profile: String,
+    /// Its name on Nexus Mods, looked up once (none: a plugin says it, or Nexus hasn't been asked or has no such game).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nexus_name: Option<String>,
+    /// Nexus Mods' number for it, kept with the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nexus_id: Option<u64>,
+}
+
+impl GameFile {
+    /// Its plugin, when Stroma has one.
+    fn plugin(&self) -> Option<&'static dyn GamePlugin> {
+        (self.store == Store::Steam).then(|| plugin_for(self.app_id)).flatten()
+    }
+
+    /// Its name on Nexus Mods: its plugin's, or else the one kept here.
+    fn nexus_domain(&self) -> Option<&str> {
+        self.plugin().map(|p| p.game().nexus_domain).or(self.nexus_name.as_deref())
+    }
 }
 
 impl Document for GameFile {
@@ -70,6 +88,12 @@ PC is kept in that PC's Stroma settings instead. Edit it while Stroma is closed.
         ("store", "The store it comes from: steam."),
         ("app-id", "The store's id for it (Steam: the number in its store page's address)."),
         ("profile", "The profile in use: the name of a folder in Profiles."),
+        (
+            "nexus-name",
+            "The game on Nexus Mods, as its address names it (nexusmods.com/games/<name>). Stroma finds it by the game's
+name; set it and nexus-id here when that found the wrong game.",
+        ),
+        ("nexus-id", "Nexus Mods' number for that game."),
     ];
 }
 
@@ -190,7 +214,7 @@ pub struct Game {
     /// Whether Stroma has a definition for it.
     pub supported: bool,
     /// Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it).
-    pub nexus_domain: Option<&'static str>,
+    pub nexus_domain: Option<String>,
 }
 
 /// An installed game that could be added, for the "Add a Game" list.
@@ -260,17 +284,24 @@ impl ManagedGame {
 
     /// The game's plugin, when Stroma has one: how its mods' archives are laid out, its names on Nexus Mods.
     pub fn plugin(&self) -> Option<&'static dyn GamePlugin> {
-        (self.file.store == Store::Steam).then(|| plugin_for(self.file.app_id)).flatten()
+        self.file.plugin()
     }
 
     /// The game's name on Nexus Mods, when Stroma knows it.
-    pub fn nexus_domain(&self) -> Option<&'static str> {
-        self.plugin().map(|p| p.game().nexus_domain)
+    pub fn nexus_domain(&self) -> Option<&str> {
+        self.file.nexus_domain()
     }
 
     /// Nexus Mods' number for the game, when Stroma knows it.
     pub fn nexus_game_id(&self) -> Option<u64> {
-        self.plugin().map(|p| p.game().nexus_game_id)
+        self.plugin().map(|p| p.game().nexus_game_id).or(self.file.nexus_id)
+    }
+
+    /// Keeps which game it is on Nexus Mods in `Game.toml`.
+    pub fn set_nexus_game(&mut self, found: crate::nexus::games::NexusGame) -> Result<()> {
+        log::info!("{}: on Nexus Mods it is {} ({}, {})", self.name, found.name, found.domain, found.id);
+        (self.file.nexus_name, self.file.nexus_id) = (Some(found.domain), Some(found.id));
+        self.file.write(&self.setup.dir.join(GAME_FILE))
     }
 
     /// Opens the game `id` names (`<library id>/<folder>`), in its library wherever that is now.
@@ -365,7 +396,7 @@ impl ManagedGame {
             install: this_pc.locate(&self.id.to_string(), app),
             build_id: app.and_then(|a| a.build_id.clone()),
             supported: plugin_for(self.file.app_id).is_some(),
-            nexus_domain: self.nexus_domain(),
+            nexus_domain: self.nexus_domain().map(str::to_owned),
         }
     }
 
@@ -587,13 +618,12 @@ pub fn all(data: &UserData) -> Vec<ManagedGame> {
 
 /// The Nexus Mods names of the games this PC's libraries hold (Crimson Desert's "crimsondesert"): which "Mod Manager
 /// Download" links are Stroma's (shell.rs). Read only, nothing made: it runs when a link starts Stroma.
-pub fn nexus_domains(data: &UserData) -> Vec<&'static str> {
+pub fn nexus_domains(data: &UserData) -> Vec<String> {
     let mut domains = Vec::new();
     for library in libraries::available(data) {
         for folder in library.games().unwrap_or_default() {
             let file = GameFile::read(&library.dir.join(&folder).join(GAME_FILE)).ok().flatten();
-            let plugin = file.filter(|f| f.store == Store::Steam).and_then(|f| plugin_for(f.app_id));
-            domains.extend(plugin.map(|p| p.game().nexus_domain));
+            domains.extend(file.and_then(|f| f.nexus_domain().map(str::to_owned)));
         }
     }
     domains
@@ -648,7 +678,8 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
     let dir = library.dir.join(&name);
     // (Game.toml first: cut short after it, the game opens next time and makes its folders then, ManagedGame::open;
     // cut short before, there is no game folder to leave out)
-    GameFile { store: Store::Steam, app_id, profile: FIRST_PROFILE.into() }.write(&dir.join(GAME_FILE))?;
+    GameFile { store: Store::Steam, app_id, profile: FIRST_PROFILE.into(), nexus_name: None, nexus_id: None }
+        .write(&dir.join(GAME_FILE))?;
     GameSetup::at(&dir).create_folders()?;
     let game = ManagedGame::open_in(library, name)?;
     let mut this_pc = ThisPc::load(data);
@@ -690,6 +721,21 @@ mod tests {
 
     fn id(library: &Library, game: &str) -> String {
         format!("{}/{game}", library.id)
+    }
+
+    #[test]
+    fn the_game_found_on_nexus_is_kept() {
+        let (tmp, data, library) = setup();
+        let added = add_steam_game_to(&data, &library, &[steam_app(&tmp, 7, "Game")], 7).unwrap();
+        let mut game = ManagedGame::open(&data, &added.id).unwrap();
+        assert_eq!((game.nexus_domain(), game.nexus_game_id()), (None, None));
+        let found = crate::nexus::games::NexusGame { domain: "game".into(), id: 5, name: "Game".into() };
+        game.set_nexus_game(found).unwrap();
+        game.create_profile("Second", None).unwrap();
+        game.switch_profile("Second").unwrap(); // (writes the file again)
+        let game = ManagedGame::open(&data, &added.id).unwrap();
+        assert_eq!((game.nexus_domain(), game.nexus_game_id()), (Some("game"), Some(5)));
+        assert_eq!(nexus_domains(&data), ["game"]);
     }
 
     #[test]
@@ -777,7 +823,7 @@ mod tests {
         let apps = [steam_app(&tmp, 1, "Test Game")];
         add_steam_game_to(&data, &library, &apps, 1).unwrap();
         let dir = library.dir.join("Test Game");
-        GameFile { store: Store::Steam, app_id: 1, profile: "Gone".into() }.write(&dir.join(GAME_FILE)).unwrap();
+        GameFile { profile: "Gone".into(), ..game_file(&library, "Test Game") }.write(&dir.join(GAME_FILE)).unwrap();
         let open = || ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
         assert_eq!(open().profile().as_str(), FIRST_PROFILE);
         assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE);

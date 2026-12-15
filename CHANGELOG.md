@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-15
+
+### Fixed
+
+- Nexus Mods features (tracked mods, endorsements, mod pages, updates, Mod Manager Download) work for every game Nexus
+  Mods has, not only Crimson Desert: Stroma looks the game up there by its name, once, and keeps the answer in the
+  game's `Game.toml`, where you can correct it.
+
 ## [0.10.1] - 2026-12-15
 
 ### Changed

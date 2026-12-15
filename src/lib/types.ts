@@ -677,8 +677,6 @@ export interface DownloadsView {
   folder: string;
   /** The user chose the folder (else the game's own Downloads). */
   chosen: boolean;
-  /** The game's name on Nexus Mods, for its pages' addresses. */
-  nexusDomain: string | null;
   downloads: Download[];
 }
 
