@@ -25,7 +25,7 @@ use sha1::{Digest as _, Sha1};
 
 use super::steam::SteamApp;
 use crate::error::{io, Error, Result};
-use crate::files::{name_key, Document};
+use crate::files::{literal, name_key, Document};
 
 /// The manifest's file list section (`ContentManifestPayload`), as `SteamKit` names it.
 const PAYLOAD_MAGIC: u32 = 0x71F6_17D0;
@@ -335,9 +335,10 @@ pub fn clean_up(folder: &Path, report: &Report, into: &Path) -> Result<usize> {
             std::fs::create_dir_all(parent).map_err(io("create", parent))?;
         }
         // (another drive: copied, then removed)
-        if std::fs::rename(&from, &to).is_err() {
-            std::fs::copy(&from, &to).map_err(io("copy", &from))?;
-            std::fs::remove_file(&from).map_err(io("remove", &from))?;
+        let (source, target) = (literal(&from), literal(&to));
+        if std::fs::rename(&source, &target).is_err() {
+            std::fs::copy(&source, &target).map_err(io("copy", &from))?;
+            std::fs::remove_file(&source).map_err(io("remove", &from))?;
         }
         moved += 1;
         let mut dir = from.parent();
@@ -445,5 +446,12 @@ mod tests {
         assert_eq!(clean_up(&game, &report, &out).unwrap(), 2);
         assert!(out.join(r"bin64\mod.asi").is_file() && out.join(r"bin64\b.dll").is_file());
         assert!(!game.join(r"bin64\mod.asi").exists() && game.join(r"bin64\a.dll").is_file());
+
+        // (a name that means a device anywhere but in a literal path)
+        std::fs::write(literal(&game.join("nul")), "").unwrap();
+        let report = Report { extra: vec!["nul".into()], ..Report::default() };
+        assert_eq!(clean_up(&game, &report, &out).unwrap(), 1);
+        assert!(std::fs::metadata(literal(&game.join("nul"))).is_err());
+        std::fs::remove_file(literal(&out.join("nul"))).expect("(moved there)");
     }
 }

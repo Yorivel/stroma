@@ -11,6 +11,11 @@ All notable changes to Stroma are recorded here. The format follows
   in the pill. Once the game starts, both go on with the mods being mounted in it: its packed files, then each plugin by
   name. Then they say what is loaded, and what isn't: a plugin Windows refused, or files a game update keeps out.
 
+### Fixed
+
+- Moving changed files out of a game's folder (and moving a game to another drive) stopped with "The parameter is
+  incorrect" at a file with a name Windows keeps for devices, such as `nul`. Such files are moved like any other.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

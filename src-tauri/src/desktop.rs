@@ -562,7 +562,7 @@ pub fn copy_file(
             }
         }
         let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-        let (source, target) = (wide(from), wide(to));
+        let (source, target) = (wide(&crate::files::literal(from)), wide(&crate::files::literal(to)));
         let mut run = Run { reported: 0, cancel, copied };
         // SAFETY: both names are NUL-terminated and outlive the call; `run` is only used by `chunk` during it.
         let done = unsafe {

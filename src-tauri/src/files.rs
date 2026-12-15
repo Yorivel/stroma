@@ -164,6 +164,26 @@ pub(crate) fn push_comment(text: &mut String, comment: &str, indent: &str) {
 
 // --- Folders
 
+/// `path` in the form Windows takes literally (`\\?\C:\...`): a file may have a name that otherwise means a device (a
+/// `nul`, which some tools leave in a game's folder by accident). Only for handing to Windows, never to show or keep.
+pub fn literal(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return path.to_owned() };
+    let start = match prefix.kind() {
+        Prefix::Disk(_) if path.is_absolute() => r"\\?\",
+        Prefix::UNC(..) => r"\\?\UNC",
+        _ => return path.to_owned(),
+    };
+    // (its parts one by one: what is taken literally can't have a `/` or a `.` in between)
+    let text = path.components().collect::<PathBuf>().into_os_string();
+    let mut literal = std::ffi::OsString::from(start);
+    match text.to_str() {
+        Some(text) if start.ends_with('C') => literal.push(&text[1..]),
+        _ => literal.push(text),
+    }
+    PathBuf::from(literal)
+}
+
 /// Creates the folders that are missing (and their parents).
 pub fn create_dirs(dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<()> {
     for dir in dirs {
