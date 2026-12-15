@@ -1,6 +1,6 @@
 {
   "name": "stroma",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "A mod manager with a VS Code-style interface and a virtual file system",
   "type": "module",
   "scripts": {
