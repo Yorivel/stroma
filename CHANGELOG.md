@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-15
+
 ### Added
 
 - Remove from Stroma... in a profile tab's right-click menu and the Command Palette, besides the Storage page.
