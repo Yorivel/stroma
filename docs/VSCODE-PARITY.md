@@ -14,7 +14,7 @@ Method for every part: read the source, port its rules and logic, then check aga
 
 **VS Code 1.147.0** (commit `8a14f0cc`, the reference machine's version since 2026-11-19) was reviewed against 1.146
 for every part listed here (Modern UI, floating panels, menus, menu bar, quick input, lists, scrollbars, hovers,
-notifications, find, sash, status bar, title bar, welcome page, the colour and size registries, `filters.ts`): nothing
+notifications, find, sash, status bar, title bar, the colour and size registries, `filters.ts`): nothing
 changes what Stroma shows with these defaults. 1.147's changes there are horizontal pane tab strips (Panel and side
 bar headers with several views; Stroma's activity bar is vertical, which 1.147 leaves as it was), per-area corner
 radius and `panels.spacing` settings whose defaults are the old values, high-contrast menu outlines, an open menu
@@ -315,14 +315,14 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A tab per profile (#29): the game's name as the title, and when the game has another tab open the profile after it
   as VS Code tells two files of one name apart (`.label-description`: .9em, .7, .5em after; measured live 2026-12-15
   with two `Crimson.txt` from different folders). Picking an open profile switches to its tab, as opening an open
-  file does. New Tab... (Ctrl+N, VS Code's New Text File key; no blank tabs): a quick pick of every game's profiles,
+  file does. New Tab (Ctrl+N, VS Code's New Text File key) is Home. Open Profile...: a quick pick of every game's profiles,
   the game as the description (as Quick Open names a file's folder) and matched too (`matchOnDescription`), then
   Add a Game... under a line (a separator without a label).
 - Preview tabs (#29; workbench.editor.enablePreview, checked live 2026-12-15): a profile clicked in the side bar opens
   in a preview tab, its label italic (this VS Code's only mark: `font-style: italic` on `.label-name`, no class); the
   next one clicked takes its place. A double-click on the profile or the tab, the tab menu's Keep Open (Ctrl+K Enter,
   View: Keep Editor), dragging it to another place on the strip or any edit in it keeps it. Clicking an open profile only switches to it. New tabs open right of
-  the open one (openPositioning "right"), a new preview there too. New Tab... and Welcome's Recent open kept tabs.
+  the open one (openPositioning "right"), a new preview there too. Open Profile... and Home open kept tabs.
 - The side bar's Profiles (#29): the profile shown carries VS Code's Profiles editor mark for the one in use, a tick
   and "Active" (`.profile-list-item-description`: .9em, opacity .7, 2 px after the name's 5 px margin, the tick
   16 px; measured live 2026-12-15, equal to the pixel). The number after each profile says what it is in its hover:
@@ -644,45 +644,22 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   controls hidden one by one are kept in `State.toml` (`[title-bar]`), as VS Code keeps those settings; the activity
   bar in `[activity-bar]`.
 
-## Welcome page
+## Home (Stroma's own, #52)
 
-- Grid `25% minmax(min-content,auto) min-content` × `1fr 6fr 1fr 6fr 1fr`, max-width 1200, padding `12px 24px`, the
-  header at the bottom of the first row (`align-self: end`), the columns straight under it (no padding: Stroma's
-  old 32px had no source); line height 16px for the page, which the title inherits; lists line-height 24, each
-  section 32px apart, Recent 8px; links `#3794FF` with a 2px margin all round (so 2px in from the headings), icon
-  20px with padding-right 8, no underline on hover (`contrib/welcomeGettingStarted/browser/media/gettingStarted.css`).
-- Type from Modern UI's ramp, over gettingStarted.css's own (`modernUI/browser/media/fontRamp.css`): title 26px / 600
-  (heading1), subtitle and section headings 18px / 600 (heading2); the subtitle `rgba(204,204,204,.7)`, `.6em` above
-  and a paragraph's 1em (18px) below. (The earlier note had gettingStarted.css's 35.1 / 18.2 / 19.5px, normal
-  weight: CSS that Modern UI overrides, not what shows.)
-- Checked live 2026-11-19 (`tools/parity/checks/welcome_bg.py`: a copy of the debug build in an empty workspace
-  against the sandbox's Welcome editor): every size, weight, colour, margin and offset above matches; the header's
-  height fraction differs only with the two windows' sizes.
-- Recent (#29; `gettingStarted.ts` buildRecentlyOpenedList, checked live 2026-12-15 with 7 folders opened): the
-  profiles opened (any game; State.toml `recent`), most recent first, without the one shown (VS Code leaves out the
-  window's folder), 5 at most, then More... (a 24 px row; hover "Show All Profiles (Ctrl+N)", as VS Code's "Show All
-  Recent Folders (Ctrl+R)"; opens New Tab...). A row: the link its text's height (17 px, `line-height: normal`, 2 px
-  margin) centred on the 24 px row, the game after it (13 px in), and at the row's end a 24 px x (16 px codicon, 4 px
-  padding, toolbar hover) shown while the row is hovered or focused: Remove from Recent. Empty: "You have no recent
-  profiles, open one to start." (VS Code's "...folders, open a folder to start."). Its context menu (Stroma's: every
-  action on what it acts on) has Open and Remove from Recent.
-
-- As a tab (#33; `startupPage.ts`): opens at start-up only when no editor was restored and `workbench.startupEditor`
-  is `welcomePage` (the default; Settings.toml `startup-editor`), and from Help > Welcome; both open it as a
-  preview tab (italic; checked live 2026-12-15), as VS Code does. Footer `.showOnStartup`: centred, 8px gap, 4px padding,
-  an 18px checkbox (1px `#6B6B6B` border, 3px corners, `#3C3C3C`, tick 16px `#F0F0F0`, margin-right 2), the label
-  toggles it too. The tab carries the product logo (VS Code's `vscode_getting_started_page` file icon).
-
-## Watermark (empty editor area)
-
-- `editorGroupWatermark.ts`, `editorgroupview.css`: a column `calc(100% - 48px)`, at most 320px, centred; 24px
-  between the letterpress (`letterpress-dark.svg`: the logo in black at 30%; up to 256px, square) and the shortcuts;
-  the shortcuts hide under 478px of height. Rows 28px, `padding 0 8px`, gap 8, 4px corners, `toolbar.hoverBackground`
-  on hover, hand pointer; icon 16px in descriptionForeground; the label; key caps (`keybindingLabel.*`: 11px,
-  `3px 5px`, 3px corners) in descriptionForeground. Only commands with a shortcut are listed (VS Code: at least 3,
-  filled from a pool). Each row's hover is the plain delayed hover: above, left edges aligned, touching, no pointer.
-- Checked live 2026-11-19 (both apps with every editor closed): every place, size, colour, cap, the hover fill and
-  pointer, and the tooltip (0px above, 0px across, no pointer) match.
+- Stroma's own page where VS Code has its Welcome page and its watermark (both were here until 0.9): the managed games,
+  in a tab (New Tab, Ctrl+N, the strip's +, View > Home, at start-up with `startup-editor = "home"`) and in the editor
+  area while no tab is open. VS Code has no counterpart; the parts are VS Code's: the type ramp (title 26px / 600), the
+  text buttons, the split button (`button.css`: the line 4px short of each edge), menus, the toolbar's hover, the tab
+  drag's line (`tab.dragAndDropBorder`), and at the foot the watermark's rows (28px, gap 8, 16px icons, key caps).
+- One page in three views, as File Explorer's folder views: banners (the first game large), covers, list; the order is
+  recent (Steam's own `LastPlayed`), alphabetical or custom. Both are in the View button, the empty area's context
+  menu, the command palette and Settings.toml (`home-view`, `home-order`); Ctrl+wheel steps through the views; dragging
+  a game (or Alt+Up / Alt+Down) makes the order custom (State.toml `home-order`).
+- A game picked takes the Home tab's place; one that is open already is switched to and the Home tab closes.
+- The strip's + : an inactive tab's 31px row, hover fill and divider, 32px wide (measured live 2026-12-15 beside one);
+  it stays in view when the tabs don't fit. VS Code has none: there a double-click on the strip opens a new file.
+- The pictures are Steam's, read from its cache on this PC (`appcache\librarycache`), never shipped or copied.
+- Checked live 2026-12-15 in Dark+, Light+ and Dark High Contrast: views, orders, menus, drags, keys, no tabs, no games.
 
 ## Settings editor (#21)
 
@@ -942,7 +919,6 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   native scroll was 100px), the stronger axis only, Shift sideways, Alt ×5 (`fastScrollSensitivity`), rounded away
   from zero; the tab strip turns it sideways (`scrollYToX`). Lists jump (`smoothScrollDuration` 0); the side bar's
   split view glides over 125ms, ease-out cubic from 10ms in (`splitview.ts`, `SmoothScrollingOperation`).
-- The welcome page scrolls with its vertical bar hidden (`gettingStarted.ts`, `ScrollbarVisibility.Hidden`).
 - Checked live 2026-11-19 (`tools/parity/checks/scrollbars_bg.py`, the mod list against the sandbox's Explorer, 120
   rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
   0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
@@ -953,7 +929,6 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   (each part's section says which). Right-clicks everywhere: `contextmenus_bg.py` (2026-11-19). VS Code opens a
   context menu on tabs, the tab strip, list rows, the activity bar, the side bar title, section headers and the
   status bar; Stroma only on the title bar: #34 (with VS Code's entries per part).
-- Not yet in Stroma, tracked with the work they belong to: moving focus with Tab through the Welcome page and the watermark (#25, accessibility).
 
 ## Updates and first run (#27)
 
@@ -997,7 +972,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Tested 2026-12-13 on a hidden desktop: the second start quit in 0.1 s and the first logged it.
 - First start (#36): VS Code's "Welcome Onboarding 2026" (`contrib/welcomeOnboarding`), what a new VS Code install
   shows (`workbench.welcomePage.experimentalOnboarding`, on by default, replaced opening the Get Started walkthrough:
-  `gettingStarted.ts` skips the walkthrough while it is on), over the Welcome page. Shown when no version ran before
+  `gettingStarted.ts` skips the walkthrough while it is on), over Home. Shown when no version ran before
   with this user data (VS Code: its storage `isNew`), once: ending it any way counts. A card over the blurred window
   (960 x 570 at most), two steps with progress dots: sign in (the logo, "Welcome to Stroma", Continue with Nexus Mods;
   signed in: the check and "You're signed in."; footer "Continue without Signing In" or "Continue") and Make It Yours
@@ -1190,7 +1165,7 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
 - [x] Notifications
 - [x] Hovers
 - [x] Quick input
-- [x] Welcome page
+- [x] Home (the parts it is made of)
 - [x] Scrollbars
 - [x] Panel and Output view
 - [x] Keyboard Shortcuts

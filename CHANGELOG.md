@@ -5,6 +5,25 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+### Added
+
+- **Home**: all the games Stroma manages on one page, with their pictures from Steam, how many mods are on and when you
+  last played. It opens with a new tab and shows whenever no tab is open. Picking a game turns the Home tab into that
+  game, or goes to its tab when it is open already.
+- Home's **View** button shows the games as banners, covers or a list, ordered by last played, by name or your own way:
+  drag a game where you want it (or Alt+Up / Alt+Down). Ctrl+wheel goes through the views.
+- On Home you can launch a game straight away, switch the profile it is played with, and see and open what needs
+  attention: mod updates, and mods to check after a game update. The arrow beside Launch has Play Vanilla and launching
+  another profile; a right-click has everything else.
+- A **+** after the tabs opens a new one.
+
+### Changed
+
+- New Tab (Ctrl+N) opens Home. The list of every game's profiles it used to open is File > Open Profile...
+- Home takes the place of the Welcome page and of the empty editor's shortcuts.
+
 ## [0.9.2] - 2026-12-15
 
 ### Fixed

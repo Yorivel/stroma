@@ -17,7 +17,7 @@ use crate::files::Document;
 /// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
 pub const FIND_HISTORY_LIMIT: usize = 100;
 
-/// How many profiles Recent remembers: the Welcome page shows 5, the rest step in for removed or gone ones.
+/// How many profiles Recent remembers.
 pub const RECENT_LIMIT: usize = 20;
 
 /// `User\State.toml`. Every field has a default, so a missing key means the app's default.
@@ -73,8 +73,10 @@ pub struct UiState {
     pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
-    /// The profiles opened, by tab id, most recent first (the Welcome page's Recent, as VS Code's recent folders).
+    /// The profiles opened, by tab id, most recent first: a game opened from Home opens the one shown last.
     pub recent: Vec<String>,
+    /// The Home page's games in the order they were dragged into, by id (Settings.toml `home-order` = custom).
+    pub home_order: Vec<String>,
     /// The version that ran last: a major or minor change opens its release notes (VS Code's lastKnownVersion).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
@@ -112,6 +114,7 @@ impl Default for UiState {
             modal: None,
             find_history: Vec::new(),
             recent: Vec::new(),
+            home_order: Vec::new(),
             last_version: None,
             outdated_build_reminder_shown: None,
             notifications: NotificationsState::default(),
@@ -402,11 +405,12 @@ hidden one by one (hidden-layout-controls), by label.",
         ),
         ("activity-bar", "Whether the activity bar shows (Customize Layout, View > Appearance)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
-        ("tabs", "The open editor tabs (profile:<game>|<profile>, welcome) and the active one."),
+        ("tabs", "The open editor tabs (profile:<game>|<profile>, home) and the active one."),
         (
             "recent",
-            "The profiles opened, most recent first, as tab ids: the Welcome page's Recent (its x removes one).",
+            "The profiles opened, most recent first, as tab ids: a game opened from Home shows the one opened last.",
         ),
+        ("home-order", "The games of the Home page in the order they were dragged into (home-order = custom)."),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -594,6 +598,7 @@ mod tests {
             }),
             find_history: vec!["walk".into()],
             recent: vec!["profile:dev/Game|Default".into()],
+            home_order: vec!["dev/Game".into()],
             last_version: Some("0.1.0".into()),
             outdated_build_reminder_shown: Some(1_765_000_000_000),
             notifications: NotificationsState { do_not_disturb: true },

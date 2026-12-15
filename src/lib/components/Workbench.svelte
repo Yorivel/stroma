@@ -57,13 +57,13 @@
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
-  import Watermark from '$lib/components/Watermark.svelte';
   import ReleaseNotes from '$lib/components/ReleaseNotes.svelte';
   import { age, changelogSection, isMajorMinorUpdate, releaseDate } from '$lib/markdown';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
-  import Welcome from '$lib/components/Welcome.svelte';
+  import Home from '$lib/components/Home.svelte';
+  import { HOME_ORDERS, HOME_VIEWS, ordered } from '$lib/home';
   import GameCheck from '$lib/components/GameCheck.svelte';
   import GameRunning from '$lib/components/GameRunning.svelte';
   import Onboarding from '$lib/components/Onboarding.svelte';
@@ -95,6 +95,7 @@
     Game,
     GameUpdate,
     GameView,
+    HomeGame,
     InstallReport,
     MenuBarMenu,
     NexusFound,
@@ -300,7 +301,9 @@
   /** Until the core answers: the defaults (as the core's own). */
   const SETTINGS_BEFORE_READ: SettingValues = {
     'color-theme': 'dark-plus',
-    'startup-editor': 'welcome-page',
+    'startup-editor': 'home',
+    'home-view': 'banners',
+    'home-order': 'recent',
     'update-mode': 'default',
     'update-show-release-notes': true,
     'update-show-outdated-build-reminder': true,
@@ -1755,7 +1758,7 @@
 
   /** Enter or a double click: what Stroma has for the folder (a game's or a profile's mod list, its downloads, the log),
    *  else the folder in File Explorer. One with folders under it only folds. */
-  async function openLocation({ location, foldable }: LocationRow) {
+  async function openLocation({ location, foldable }: Pick<LocationRow, 'location'> & { foldable?: boolean }) {
     const { place } = location;
     if (place.kind === 'profile') openProfile(place.game, place.name);
     else if (place.kind === 'game' || place.kind === 'mods' || place.kind === 'downloads') {
@@ -1769,7 +1772,7 @@
 
   /** A folder's right-click menu: a library's and a game's as on the Storage page, with the terminal beside Reveal in
    *  File Explorer; a profile's launch; every folder's Reveal, terminal and Copy Path (VS Code's Explorer's order). */
-  function locationMenu(row: LocationRow): MenuEntry[] | null {
+  function locationMenu(row: Pick<LocationRow, 'location'>): MenuEntry[] | null {
     const { place, path, missing } = row.location;
     const terminal: MenuEntry = {
       label: 'Open in External Terminal',
@@ -1812,7 +1815,7 @@
   }
 
   /** Keys on a folder, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C copies its path. */
-  function locationKey(e: KeyboardEvent, { location }: LocationRow): boolean {
+  function locationKey(e: KeyboardEvent, { location }: Pick<LocationRow, 'location'>): boolean {
     const key = pressOf(e);
     if (key === 'shift+alt+r' && !location.missing) revealLocation(location.place);
     else if (key === 'shift+alt+c' && location.path) void copyText(location.path);
@@ -2050,28 +2053,22 @@
     await Promise.all([modal === 'storage' ? loadStorage() : undefined, refresh()]);
   }
 
-  /** New Tab... (#29): every game's profiles, the game as each one's description (as Quick Open names a file's
+  /** Open Profile... (#29): every game's profiles, the game as each one's description (as Quick Open names a file's
    *  folder), then Add a Game...; the pick opens in its tab (an open one switches to it). */
-  async function newTab() {
-    const found = await Promise.all(
-      games.map(async (g) => {
-        const open = Object.values(views).find((v) => v.game.id === g.id);
-        return open ?? (await call<GameView>('game_view', { game: g.id }));
-      }),
-    );
-    const items: PickItem[] = found.flatMap((v) =>
-      v
-        ? v.profiles.map((p) => ({
-            id: `${v.game.id}|${p.name}`,
-            label: p.name,
-            icon: 'layers',
-            description: v.game.name,
-          }))
-        : [],
+  async function pickProfile() {
+    const found = await call<HomeGame[]>('home');
+    if (!found) return;
+    const items: PickItem[] = found.flatMap(({ game, profiles }) =>
+      profiles.map((p) => ({
+        id: `${game.id}|${p.name}`,
+        label: p.name,
+        icon: 'layers',
+        description: game.name,
+      })),
     );
     items.push({ id: 'add-game', label: 'Add a Game...', icon: 'add', separator: games.length ? '' : undefined });
     quick = {
-      placeholder: 'Select a profile to open in a new tab',
+      placeholder: 'Select a profile to open',
       items,
       matchOnDescription: true,
       onpick: (item) => {
@@ -2194,7 +2191,7 @@
     }
   }
 
-  /** A profile picked in the side bar or on the Welcome page: its tab. */
+  /** A profile picked in the side bar: its tab. */
   function switchProfile(profile: string, preview = false) {
     if (current) openProfile(current.game.id, profile, preview);
   }
@@ -2580,6 +2577,7 @@
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
+      homeOrder = ui['home-order'];
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
       // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
@@ -2631,6 +2629,7 @@
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
       recent: recentProfiles,
+      'home-order': homeOrder,
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(reminderShown !== undefined ? { 'outdated-build-reminder-shown': reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
@@ -2642,7 +2641,7 @@
 
   // --- Editor tabs
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
-  const WELCOME: Tab = { id: 'welcome', label: 'Welcome', logo: true }; // (VS Code's carries its product logo)
+  const HOME: Tab = { id: 'home', label: 'Home', logo: true }; // (as VS Code's Welcome carries its product logo)
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
 
@@ -2700,17 +2699,20 @@
   });
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
-  const knownTabs = () => [WELCOME, RELEASE_NOTES];
-  /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's. */
-  const savedTabId = (id: string) =>
-    id === 'modlist' && current ? profileTabId(current.game.id, current.game.profile) : id;
+  const knownTabs = () => [HOME, RELEASE_NOTES];
+  /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's, the
+   *  Welcome page (until 0.9) Home. */
+  const savedTabId = (id: string) => {
+    if (id === 'modlist' && current) return profileTabId(current.game.id, current.game.profile);
+    return id === 'welcome' ? HOME.id : id;
+  };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
   let modList = $state<ModList>();
 
   // At start, once the games and the saved state are known: the tabs as they were left (those that still fit: the mod
-  // list needs a game); with none, the Welcome page when the setting says so (VS Code's startupPage.ts: only when no
-  // editor was restored), else the empty editor area.
+  // list needs a game); with none, Home's tab when the setting says so (VS Code's startupPage.ts: only when no
+  // editor was restored), else no tab (Home shows without one).
   let startedUp = false;
   $effect(() => {
     if (loading || !restored) return;
@@ -2718,7 +2720,7 @@
       if (startedUp) return;
       startedUp = true;
       const fits = (id: string) =>
-        id === WELCOME.id ||
+        id === HOME.id ||
         games.some((g) => g.id === profileOf(id)?.game) ||
         (id === RELEASE_NOTES.id && !!releaseNotes);
       const saved = savedTabs;
@@ -2730,7 +2732,7 @@
         );
       const active = saved && savedTabId(saved.active);
       activeTab = active && tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? '');
-      if (!tabs.length && settings['startup-editor'] === 'welcome-page') openTab(WELCOME, true);
+      if (!tabs.length && settings['startup-editor'] === 'home') openTab(HOME);
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
         settings['update-show-release-notes'] &&
@@ -2776,9 +2778,6 @@
     if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
   }
 
-  /** The Welcome page's "Show welcome page on startup". */
-  const setShowWelcome = (show: boolean) => changeSetting('startup-editor', show ? 'welcome-page' : 'none');
-
   /** The profiles opened, by tab id, most recent first (ui state `recent`): a profile tab shown goes first. */
   let recentProfiles = $state<string[]>([]);
   $effect(() => {
@@ -2786,24 +2785,130 @@
     if (profileOf(id))
       untrack(() => recentProfiles[0] !== id && (recentProfiles = [id, ...recentProfiles.filter((r) => r !== id)]));
   });
-  /** The Welcome page's Recent, as VS Code's recent folders: the profiles opened, of games still here, but the one
-   *  shown (VS Code leaves out the window's own folder); the game after each, as VS Code the folder's path. */
-  const recent = $derived(
-    recentProfiles.flatMap((id) => {
-      const p = profileOf(id);
-      const game = p && games.find((g) => g.id === p.game);
-      if (!p || !game || id === profileTab) return [];
-      return [
-        {
-          id,
-          name: p.profile,
-          detail: game.name,
-          open: () => openProfile(game.id, p.profile),
-          remove: () => (recentProfiles = recentProfiles.filter((r) => r !== id)),
-        },
-      ];
-    }),
-  );
+  // --- The Home page (#52, Home.svelte): the games, in its tab and where no tab is open
+  let homeGames = $state<HomeGame[] | null>(null);
+  /** The supported games found on this PC, offered while no game is managed. */
+  let candidates = $state<Candidate[]>([]);
+  /** The games in the user's own order, by id (ui state `home-order`). */
+  let homeOrder = $state<string[]>([]);
+  const homeShown = $derived(!loading && (activeTab === HOME.id || !tabs.length));
+  const homeList = $derived(homeGames && ordered(homeGames, settings['home-order'], homeOrder));
+
+  async function loadHome() {
+    const found = await call<HomeGame[]>('home');
+    if (!found) return;
+    homeGames = found;
+    if (!found.length)
+      candidates = ((await call<Candidate[]>('game_candidates')) ?? []).filter((c) => c.supported && !c.managed);
+    else void loadStorage(true); // (a game's menu names its library)
+  }
+  // (read as it shows, and while it does when the games or what runs change)
+  $effect(() => {
+    void [games, runs.length];
+    if (homeShown) untrack(() => void loadHome());
+  });
+
+  /** How many of each game's mods have an update, by game, asked once a run (the open game's as Downloads has them). */
+  let updatesOf = $state<Record<string, number>>({});
+  const updatesAsked = new Set<string>();
+  const countUpdates = (list: DownloadUpdate[]) =>
+    list.filter((u) => u.update.kind === 'available' && u.updates !== 'ignore').length;
+  $effect(() => {
+    if (!homeShown || !account?.account) return;
+    for (const { game } of homeGames ?? []) {
+      if (!game.nexusDomain || updatesAsked.has(game.id)) continue;
+      updatesAsked.add(game.id);
+      invoke<DownloadUpdate[]>('download_updates', { game: game.id, fresh: false })
+        .then((list) => (updatesOf = { ...updatesOf, [game.id]: countUpdates(list) }))
+        .catch((e) => log.warn(`home, updates of ${game.name}: ${e}`));
+    }
+  });
+  const homeUpdates = $derived({
+    ...updatesOf,
+    ...(current && downloadsGame === current.game.id && Object.keys(downloadUpdates).length
+      ? { [current.game.id]: countUpdates(Object.values(downloadUpdates)) }
+      : {}),
+  });
+
+  /** A game picked on Home: Home's tab becomes the game's; one open already (without a profile asked for, the one
+   *  shown last) is switched to, and Home's tab closes. */
+  function openFromHome(game: Game, profile?: string) {
+    const isOpen = (id: string) => tabs.some((t) => t.id === id);
+    const last = recentProfiles.find((id) => profileOf(id)?.game === game.id && isOpen(id));
+    const id = (!profile && last) || profileTabId(game.id, profile ?? game.profile);
+    const tab: Tab = { id, label: game.name, icon: 'layers' };
+    if (isOpen(id)) tabs = tabs.filter((t) => t.id !== HOME.id);
+    else if (isOpen(HOME.id)) tabs = tabs.map((t) => (t.id === HOME.id ? tab : t));
+    else return openTab(tab);
+    activeTab = id;
+  }
+
+  /** Launch on Home: the game stays on Home unless a check finds something: then it is opened behind the card. */
+  async function launchFromHome(game: Game) {
+    await launchGame(game);
+    if (gameCheck?.game.id === game.id) openFromHome(game);
+  }
+
+  /** The profile a game is played with, chosen on Home. */
+  async function useProfile(game: Game, profile: string) {
+    if (await call<GameView>('switch_profile', { game: game.id, profile })) await reloadGames();
+  }
+  async function reloadGames() {
+    const list = await call<Game[]>('games');
+    if (list) games = list;
+  }
+
+  /** A game opened from Home with its view read, for what comes next in it. */
+  async function showFromHome(game: Game) {
+    openFromHome(game);
+    const id = activeTab;
+    await showView(viewOf(id), id);
+  }
+  async function attend(game: Game, what: 'updates' | 'notes') {
+    await showFromHome(game);
+    if (what === 'updates') {
+      sideView = 'downloads';
+      sidebarVisible = true;
+      return;
+    }
+    const noted = current?.entries.find((e) => e.updateNote);
+    if (noted) await showInModList(noted.name);
+  }
+
+  /** Home's row for the Explorer's menu and keys of a game. */
+  const homeRow = (game: Game): { location: LocatedFolder } => ({
+    location: {
+      place: { kind: 'game', game: game.id },
+      name: game.name,
+      path: `${game.library}\\${game.name}`,
+      missing: false,
+      count: null,
+      children: [],
+    },
+  });
+  const homeLaunchMenu = ({ game, profiles }: HomeGame): MenuEntry[] => {
+    const cannot = running.includes(game.id) || !game.install;
+    return [
+      {
+        label: 'Launch Profile',
+        disabled: cannot || !game.supported,
+        run: () => {},
+        submenu: profiles.map((p) => ({
+          label: p.name,
+          run: () => void launchFromHome({ ...game, profile: p.name }),
+        })),
+      },
+      { label: 'Play Vanilla', disabled: cannot, run: () => playVanilla(game) },
+      'separator',
+      { label: 'Check Game Files', disabled: !game.install, run: () => void checkGameFiles(game) },
+    ];
+  };
+  const setHomeView = (view: SettingValues['home-view']) => void changeSetting('home-view', view);
+  /** Custom starts from the order the games have now. */
+  function setHomeOrder(order: SettingValues['home-order']) {
+    if (order === 'custom' && !homeOrder.length) homeOrder = homeList?.map((g) => g.game.id) ?? [];
+    void changeSetting('home-order', order);
+  }
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
@@ -2872,8 +2977,9 @@
   const commands: Command[] = [
     // (a game is Stroma's workspace: VS Code's Open Folder key)
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
-    // (#29: no blank tabs, so New Tab picks the profile it opens; VS Code's New Text File key)
-    { id: 'new-tab', label: 'New Tab...', icon: 'add', keys: ['Ctrl+N'], run: () => void newTab() },
+    // (a new tab is Home, where a game is picked; VS Code's New Text File key)
+    { id: 'new-tab', label: 'New Tab', icon: 'add', keys: ['Ctrl+N'], run: () => openTab(HOME) },
+    { id: 'open-profile', label: 'Open Profile...', icon: 'layers', run: () => void pickProfile() },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
@@ -2922,7 +3028,17 @@
       enabled: () => hasGame,
       run: () => current && openProfile(current.game.id, current.game.profile),
     },
-    { id: 'welcome', label: 'Welcome', run: () => openTab(WELCOME, true) },
+    { id: 'home', label: 'Home', icon: 'home', run: () => openTab(HOME) },
+    ...HOME_VIEWS.map(([id, label]) => ({
+      id: `home-view-${id}`,
+      label: `Home: View as ${label}`,
+      run: () => setHomeView(id),
+    })),
+    ...HOME_ORDERS.map(([id, label]) => ({
+      id: `home-order-${id}`,
+      label: `Home: Order by ${label}`,
+      run: () => setHomeOrder(id),
+    })),
     { id: 'refresh', label: 'Refresh', run: refresh },
     {
       id: 'install-mod',
@@ -3292,7 +3408,7 @@
     submenu: entries(ids),
   });
   const menus = $derived([
-    menu('File', ['new-tab', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
+    menu('File', ['new-tab', 'open-profile', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
     menu('Edit', ['find']),
     menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', 'track-installed', '-', 'refresh']),
     // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
@@ -3313,11 +3429,12 @@
         submenu('Align Panel', ['align-panel-center', 'align-panel-justify', 'align-panel-left', 'align-panel-right']),
       ]),
       '-',
+      'home',
       'explorer',
       '-',
       'output',
     ]),
-    menu('Help', ['welcome', 'release-notes', '-', 'about']),
+    menu('Help', ['release-notes', '-', 'about']),
   ]);
 
   // --- The status bar
@@ -3632,6 +3749,7 @@
           {keyOf}
           dropPart="editor"
           {tabActions}
+          onnew={() => openTab(HOME)}
         >
           {#snippet actions()}
             {#if current && activeTab === profileTab}
@@ -3702,21 +3820,34 @@
           endorsed={endorsed ?? new Set()}
           onconflicts={(e) => void showConflicts(e.name)}
         />
-      {:else if !loading && activeTab === WELCOME.id}
-        <Welcome
-          start={['add-game', 'add-library', 'open-mod-list', 'new-profile'].map(command)}
-          {recent}
-          hasGames={hasGame}
-          onmore={newTab}
-          moreKey={keyOf('new-tab')}
-          showOnStartup={settings['startup-editor'] === 'welcome-page'}
-          onshowonstartup={setShowWelcome}
+      {:else if homeShown}
+        <Home
+          games={homeList}
+          {candidates}
+          view={settings['home-view']}
+          order={settings['home-order']}
+          {running}
+          updates={homeUpdates}
+          shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
+          {keyOf}
+          onview={setHomeView}
+          onorder={setHomeOrder}
+          onreorder={(ids) => {
+            homeOrder = ids;
+            setHomeOrder('custom');
+          }}
+          onopen={({ game }, profile) => openFromHome(game, profile)}
+          onlaunch={({ game }) => void launchFromHome(game)}
+          onprofile={({ game }, profile) => void useProfile(game, profile)}
+          onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
+          onattention={({ game }, what) => void attend(game, what)}
+          onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
+          menu={({ game }) => locationMenu(homeRow(game)) ?? []}
+          launchMenu={homeLaunchMenu}
+          onkey={(e, { game }) => locationKey(e, homeRow(game))}
         />
       {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
         <ReleaseNotes version={appVersion} source={releaseNotes} />
-      {:else if !loading && !tabs.length}
-        <!-- (a fixed choice, as VS Code's watermark has: those with a shortcut show) -->
-        <Watermark commands={['command-palette', 'add-game', 'open-mod-list', 'toggle-sidebar'].map(command)} {keyOf} />
       {/if}
     </main>
     {#if panelVisible}

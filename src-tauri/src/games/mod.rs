@@ -674,7 +674,14 @@ mod tests {
     fn steam_app(tmp: &tempfile::TempDir, app_id: u32, name: &str) -> SteamApp {
         let folder = tmp.path().join("steamapps").join("common").join(files::to_folder_name(name, "app"));
         std::fs::create_dir_all(&folder).unwrap();
-        SteamApp { app_id, name: name.into(), folder, build_id: Some("7".into()), depots: Vec::new() }
+        SteamApp {
+            app_id,
+            name: name.into(),
+            folder,
+            build_id: Some("7".into()),
+            depots: Vec::new(),
+            last_played: None,
+        }
     }
 
     fn game_file(library: &Library, game: &str) -> GameFile {

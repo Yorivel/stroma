@@ -29,7 +29,7 @@ export interface Command {
   inModal?: boolean;
   /** Whether it can run now; default always. A command that can't is greyed in menus and left out of the palette. */
   enabled?: () => boolean;
-  /** A codicon, where it is offered with one (the Welcome page's Start list, the empty editor's shortcuts). */
+  /** A codicon, where it is offered with one (Home's shortcuts). */
   icon?: string;
   /** For toggles: whether it is on (a tick in menus). */
   checked?: () => boolean;

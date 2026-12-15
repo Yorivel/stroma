@@ -48,7 +48,7 @@ check they still hold with what we know now; change them here when they don't.
     downloaded again from Nexus (Mod.toml keeps the file id).
   - **Moving and backing up:** a Storage page (Steam's storage manager: each drive's library, its games and sizes;
     move a game to another library, back up or export one game, several or all) and a "Move your mods to another PC
-    or drive" walkthrough on the Welcome page, as VS Code's walkthroughs. A plain hand copy also works.
+    or drive" walkthrough (its place open since Home took over from the Welcome page), as VS Code's walkthroughs. A plain hand copy also works.
     **Storage page, first part (2026-12-14, #39):** it opens in the modal, where VS Code opens its Profiles editor now
     (checked live), in that editor's layout: libraries left under "Add Game..." (its arrow: Add Library..., Find
     Libraries, Import Backup...), the selected one's drive (usage bar) and games (sizes counted after it shows). Remove,
@@ -73,7 +73,7 @@ check they still hold with what we know now; change them here when they don't.
   setup can't replace the running exe, and the swap keeps Restart to Update's window until the new one has drawn; the
   Apps list's version is written after it). First start (built 2026-12-13): VS Code's current
   onboarding instead of the walkthrough first planned (VS Code itself moved to it: sign in, then the colour theme),
-  over the Welcome page; existing libraries are found by themselves (and by Find Libraries). Uninstall (built 2026-12-14, `uninstall.rs`): Stroma
+  over Home; existing libraries are found by themselves (and by Find Libraries). Uninstall (built 2026-12-14, `uninstall.rs`): Stroma
   itself always goes; "Also remove my Stroma settings and sign-in" (off by default, VS Code keeps them) and "Also
   delete libraries" (off; per library, downloads separately, confirmed), run through `Stroma.exe --uninstall` first.
 - **The game folder is never written (the user's rule, 2026-12-13: "never, ever").** Not during a session, not

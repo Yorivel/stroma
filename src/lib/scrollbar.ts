@@ -14,7 +14,7 @@
  * scroll" setting doesn't apply), the stronger axis only, Shift for sideways, Alt five times as far; a horizontal bar
  * turns the wheel sideways (the tab strip's `scrollYToX`). `smooth` glides there over that many ms, ease-out cubic
  * (the side bar's split view: 125); lists jump. `hidden` keeps the bar from showing, the scrolling and shadow stay
- * (the welcome page). The element's parent holds the bar and shadow, so it must be positioned (relative).
+ * (a page without one). The element's parent holds the bar and shadow, so it must be positioned (relative).
  */
 import type { Action } from 'svelte/action';
 import { trackPointer } from './pointer';

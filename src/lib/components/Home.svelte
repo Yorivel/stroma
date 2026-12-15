@@ -1,0 +1,730 @@
+<script lang="ts">
+  /*
+   * The Home page (#52): the games Stroma manages, in a tab of its own and in the editor area while no tab is open
+   * (where VS Code has its Welcome page and its watermark). One page in three views, as File Explorer's folder views:
+   * banners (the first game large), covers, or rows; the View button, the context menu of the empty area, the command
+   * palette and Ctrl+wheel change it.
+   *
+   * A click on a game opens it. What a game shows is a control where it has something to offer: its profile (a
+   * drop-down of its profiles), what needs attention (opens it there), Launch (a split button). Dragging a game (4 px,
+   * as every drag here) puts it into the gap the line shows and makes the order the user's own; Escape drops the drag.
+   * Keys on a game: Enter opens it, Alt+Up / Alt+Down move it, and the Explorer's keys for its folder.
+   *
+   * No games: a button to add one, the supported games found on this PC, and how Stroma works.
+   */
+  import type { Command } from '$lib/commands';
+  import { contextmenu } from '$lib/contextmenu.svelte';
+  import { gameArt, HOME_ORDERS, HOME_VIEWS, movedTo, playedText, stepView, type Art } from '$lib/home';
+  import { hover } from '$lib/hover';
+  import { menuButton } from '$lib/menubutton';
+  import { trackPointer } from '$lib/pointer';
+  import { scrollbar } from '$lib/scrollbar';
+  import type { Candidate, HomeGame, MenuEntry, SettingValues } from '$lib/types';
+  import { tick } from 'svelte';
+  import Keybinding from './Keybinding.svelte';
+  import Menu from './Menu.svelte';
+  import SplitButton from './SplitButton.svelte';
+
+  type View = SettingValues['home-view'];
+  type Order = SettingValues['home-order'];
+
+  let {
+    games,
+    candidates,
+    view,
+    order,
+    running,
+    updates,
+    shortcuts,
+    keyOf,
+    onview,
+    onorder,
+    onreorder,
+    onopen,
+    onlaunch,
+    onprofile,
+    onnewprofile,
+    onattention,
+    onadd,
+    menu,
+    launchMenu,
+    onkey,
+  }: {
+    /** The games in the order they show; null until they are read. */
+    games: HomeGame[] | null;
+    /** The supported games found on this PC (asked for while no game is managed). */
+    candidates: Candidate[];
+    view: View;
+    order: Order;
+    /** The ids of the games running or starting. */
+    running: string[];
+    /** How many mod updates each game has, by id, where known. */
+    updates: Record<string, number>;
+    /** The commands at the foot, those with a key (as VS Code's watermark lists them). */
+    shortcuts: Command[];
+    /** A command's shortcut in force (lib/commands.ts shownKey). */
+    keyOf: (id: string) => string | undefined;
+    onview: (view: View) => void;
+    onorder: (order: Order) => void;
+    /** The user's own order, after a move (ids). */
+    onreorder: (ids: string[]) => void;
+    /** Open a game (`profile`: that one of its). */
+    onopen: (game: HomeGame, profile?: string) => void;
+    onlaunch: (game: HomeGame) => void;
+    /** Make a profile the one the game is played with. */
+    onprofile: (game: HomeGame, profile: string) => void;
+    onnewprofile: (game: HomeGame) => void;
+    /** Open a game at what its card says needs attention. */
+    onattention: (game: HomeGame, what: 'updates' | 'notes') => void;
+    /** Add a game (one of the candidates, or pick one). */
+    onadd: (candidate?: Candidate) => void;
+    /** The Explorer's menu of a game. */
+    menu: (game: HomeGame) => MenuEntry[];
+    /** The Launch button's other actions. */
+    launchMenu: (game: HomeGame) => MenuEntry[];
+    /** The Explorer's keys on a game; whether it was one. */
+    onkey: (e: KeyboardEvent, game: HomeGame) => boolean;
+  } = $props();
+
+  const ART: Record<View, Art> = { banners: 'hero', covers: 'cover', list: 'header' };
+
+  const modsText = (g: HomeGame) => {
+    if (!g.mods) return 'No mods yet';
+    const on = g.profiles.find((p) => p.name === g.game.profile)?.enabledCount;
+    return on == null ? `${g.mods} mods` : `${on} of ${g.mods} ${g.mods === 1 ? 'mod' : 'mods'} on`;
+  };
+  const isRunning = (g: HomeGame) => running.includes(g.game.id);
+  const canLaunch = (g: HomeGame) => !isRunning(g) && !!g.game.install && g.game.supported;
+  const launchTip = (g: HomeGame) => {
+    if (isRunning(g)) return `${g.game.name} is running`;
+    if (!g.game.install) return `${g.game.name} isn't installed`;
+    if (!g.game.supported) return `Stroma can't launch ${g.game.name} with mods yet`;
+    return `Launch ${g.game.name} with ${g.game.profile}`;
+  };
+
+  // --- The drop-downs (View, a game's profile, Launch's arrow): one open at a time
+  let open = $state<{ of: string; entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean }>();
+  function drop(of: string, button: HTMLElement, keyboard: boolean, entries: MenuEntry[]) {
+    if (open?.of === of) {
+      open = undefined;
+      return;
+    }
+    const r = button.getBoundingClientRect();
+    open = { of, entries, x: r.left, y: r.bottom, above: r.top, keyboard };
+  }
+
+  const viewEntries = (): MenuEntry[] => [
+    ...HOME_VIEWS.map(([id, label]) => ({ label, checked: id === view, run: () => onview(id) })),
+    'separator',
+    ...HOME_ORDERS.map(([id, label]) => ({ label, checked: id === order, run: () => onorder(id) })),
+  ];
+  const profileEntries = (g: HomeGame): MenuEntry[] => [
+    ...g.profiles.map((p) => ({
+      label: p.name,
+      checked: p.name === g.game.profile,
+      run: () => p.name !== g.game.profile && onprofile(g, p.name),
+    })),
+    'separator',
+    {
+      label: 'Open in Editor',
+      run: () => {},
+      submenu: g.profiles.map((p) => ({ label: p.name, run: () => onopen(g, p.name) })),
+    },
+    { label: 'New Profile...', run: () => onnewprofile(g) },
+  ];
+  function pageMenu(target: Element): MenuEntry[] {
+    const id = target.closest<HTMLElement>('[data-game]')?.dataset.game;
+    const at = ids().indexOf(id ?? '');
+    const g = games?.[at];
+    if (!g) return [...viewEntries(), 'separator', { label: 'Add a Game...', run: () => onadd() }];
+    return [
+      { label: 'Open', run: () => onopen(g) },
+      { label: 'Profile', run: () => {}, submenu: profileEntries(g) },
+      'separator',
+      ...menu(g),
+      'separator',
+      { label: 'Move Up', keybinding: 'Alt+UpArrow', disabled: at === 0, run: () => moveBy(at, -1) },
+      {
+        label: 'Move Down',
+        keybinding: 'Alt+DownArrow',
+        disabled: at === ids().length - 1,
+        run: () => moveBy(at, 1),
+      },
+    ];
+  }
+
+  // --- The user's own order
+  const ids = () => games?.map((g) => g.game.id) ?? [];
+  /** A game one place up or down; a gap counts from before the game, so down is the second one after it. */
+  function moveBy(at: number, by: -1 | 1) {
+    const to = by > 0 ? at + 2 : at - 1;
+    if (to >= 0 && to <= ids().length) onreorder(movedTo(ids(), at, to));
+  }
+
+  const DRAG_THRESHOLD = 4;
+  let list = $state<HTMLElement>();
+  let drag = $state<{ from: number; gap: number | null; stop: () => void }>();
+  /** The gap the dragged game would land in: null where that changes nothing. */
+  const landing = $derived(
+    !drag || drag.gap === null || drag.gap === drag.from || drag.gap === drag.from + 1 ? null : drag.gap,
+  );
+  /** The press that just ended was a drag: its click opens nothing. */
+  let justDragged = false;
+  /** The gap nearest the pointer: before or after the game it is nearest to, by the half it is on. */
+  function gapAt(x: number, y: number): number | null {
+    const boxes = [...(list?.querySelectorAll('[data-game]') ?? [])].map((c) => c.getBoundingClientRect());
+    const away = (r: DOMRect) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    const near = boxes.reduce((best, r, i) => (away(r) < away(boxes[best]) ? i : best), 0);
+    const r = boxes[near];
+    if (!r) return null;
+    return near + Number(view === 'covers' ? x > (r.left + r.right) / 2 : y > (r.top + r.bottom) / 2);
+  }
+  /** On one of a game's own controls (its title isn't one: it opens the game, as the rest of it). */
+  const onControl = (e: Event) => e.target instanceof Element && !!e.target.closest('button:not(.title)');
+  function press(e: PointerEvent, from: number) {
+    justDragged = false;
+    if (e.button !== 0 || onControl(e)) return;
+    const stop = trackPointer(e, {
+      move: (m) => {
+        if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
+        drag = { from, gap: gapAt(m.clientX, m.clientY), stop };
+      },
+      end: (_, released) => {
+        if (!drag) return;
+        const to = landing;
+        drag = undefined;
+        justDragged = true;
+        if (released && to !== null) onreorder(movedTo(ids(), from, to));
+      },
+    });
+  }
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !drag) return;
+    drag.stop();
+    drag = undefined;
+    justDragged = true;
+  }
+
+  function click(e: MouseEvent, g: HomeGame) {
+    // (a key's click, detail 0, never follows a drag)
+    if ((justDragged && e.detail > 0) || onControl(e)) return;
+    onopen(g);
+  }
+  async function keydown(e: KeyboardEvent, g: HomeGame, at: number) {
+    const moves = e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+    if (!moves && !onkey(e, g)) return;
+    e.preventDefault();
+    if (!moves) return;
+    const focused = document.activeElement;
+    moveBy(at, e.key === 'ArrowUp' ? -1 : 1);
+    await tick();
+    // (a game moved in the page loses the focus)
+    if (focused instanceof HTMLElement) focused.focus();
+  }
+
+  // Ctrl+wheel steps through the views, one for each notch (a touchpad's small steps add up to one).
+  const NOTCH = 100;
+  let wheeled = 0;
+  function wheel(node: HTMLElement) {
+    const turn = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      if (Math.sign(e.deltaY) !== Math.sign(wheeled)) wheeled = 0;
+      wheeled += e.deltaY;
+      const steps = Math.trunc(wheeled / NOTCH);
+      wheeled -= steps * NOTCH;
+      const next = stepView(view, steps);
+      if (next !== view) onview(next);
+    };
+    node.addEventListener('wheel', turn, { passive: false });
+    return { destroy: () => node.removeEventListener('wheel', turn) };
+  }
+</script>
+
+<svelte:window onkeydowncapture={escape} />
+
+{#snippet profile(g: HomeGame)}
+  <button
+    class="chip"
+    class:active={open?.of === `profile:${g.game.id}`}
+    aria-haspopup="menu"
+    aria-label="Profile: {g.game.profile}"
+    use:hover={{ text: 'Switch Profile' }}
+    use:menuButton={(b, keyboard) => drop(`profile:${g.game.id}`, b, keyboard, profileEntries(g))}
+    ><span class="codicon codicon-layers"></span><span class="chip-label">{g.game.profile}</span><span
+      class="codicon codicon-chevron-down"
+    ></span></button
+  >
+{/snippet}
+
+{#snippet status(g: HomeGame)}
+  {#if !g.game.install}
+    <span class="state"><span class="codicon codicon-warning"></span>Not installed</span>
+  {/if}
+  {#if g.notes}
+    <button
+      class="chip"
+      use:hover={{ text: 'The game was updated: these mods replace files the update changed' }}
+      onclick={() => onattention(g, 'notes')}
+      ><span class="codicon codicon-warning"></span>{g.notes}
+      {g.notes === 1 ? 'mod' : 'mods'} to check</button
+    >
+  {/if}
+  {#if updates[g.game.id]}
+    <button class="chip" use:hover={{ text: 'Show Updates' }} onclick={() => onattention(g, 'updates')}
+      ><span class="codicon codicon-arrow-circle-up"></span>{updates[g.game.id]}
+      {updates[g.game.id] === 1 ? 'update' : 'updates'}</button
+    >
+  {/if}
+{/snippet}
+
+{#snippet launch(g: HomeGame)}
+  <SplitButton
+    label={isRunning(g) ? 'Running' : 'Launch'}
+    icon="play"
+    tip={launchTip(g)}
+    disabled={!canLaunch(g)}
+    onclick={() => onlaunch(g)}
+    onmore={(b, keyboard) => drop(`launch:${g.game.id}`, b, keyboard, launchMenu(g))}
+  />
+{/snippet}
+
+{#snippet picture(g: HomeGame)}
+  {#await gameArt(g.game.appId, ART[view]) then url}
+    {#if url}<img src={url} alt="" draggable="false" />{:else}<span class="no-art codicon codicon-game"></span>{/if}
+  {/await}
+{/snippet}
+
+{#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
+
+<div class="home" use:scrollbar use:contextmenu={pageMenu} use:wheel>
+  <div class="page">
+    {#if games?.length}
+      <header>
+        <h1>Games</h1>
+        <button
+          class="monaco-button secondary tool"
+          aria-haspopup="menu"
+          use:menuButton={(b, keyboard) => drop('view', b, keyboard, viewEntries())}
+          ><span class="codicon codicon-{HOME_VIEWS.find(([id]) => id === view)?.[2]}"></span>View<span
+            class="codicon codicon-chevron-down"
+          ></span></button
+        >
+        <button class="monaco-button secondary tool" onclick={() => onadd()}
+          ><span class="codicon codicon-add"></span>Add a Game...</button
+        >
+      </header>
+      <div class="games {view}" role="list" aria-label="Games" bind:this={list}>
+        {#each games as g, i (g.game.id)}
+          <!-- (the title is the button the keyboard uses; the rest of the game answers the pointer as it does) -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <div
+            class="card"
+            class:large={view === 'banners' && i === 0}
+            class:drop-before={landing === i}
+            class:drop-after={landing === games.length && i === games.length - 1}
+            class:dragged={drag?.from === i}
+            role="listitem"
+            data-game={g.game.id}
+            onpointerdown={(e) => press(e, i)}
+            onclick={(e) => click(e, g)}
+            onkeydown={(e) => keydown(e, g, i)}
+          >
+            {#if view === 'covers'}
+              <div class="art">
+                {@render picture(g)}
+                <div class="over">{@render launch(g)}</div>
+              </div>
+              {@render title(g)}
+              <span class="detail">{modsText(g)}</span>
+              <div class="chips">{@render profile(g)}{@render status(g)}</div>
+            {:else}
+              <div class="art">{@render picture(g)}</div>
+              <div class="text">
+                {@render title(g)}
+                <span class="detail">{modsText(g)} · {playedText(g.lastPlayed)}</span>
+                <div class="chips">{@render profile(g)}{@render status(g)}</div>
+              </div>
+              {@render launch(g)}
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {:else if games}
+      <div class="none">
+        <h1>Add your first game</h1>
+        <p class="detail">Stroma finds the games you have installed through Steam.</p>
+        {#each candidates as c (c.appId)}
+          <button class="monaco-button primary tool" onclick={() => onadd(c)}
+            ><span class="codicon codicon-add"></span>Add {c.name}</button
+          >
+        {/each}
+        <button class="monaco-button {candidates.length ? 'secondary' : 'primary'} tool" onclick={() => onadd()}
+          ><span class="codicon codicon-add"></span>{candidates.length
+            ? 'Add Another Game...'
+            : 'Add a Game...'}</button
+        >
+        <h2>How it works</h2>
+        <p>
+          Each game you add gets its own folder in a Stroma library (a Stroma folder on the game's drive), with its mods
+          and profiles. The game's own folder stays untouched.
+        </p>
+        <p class="detail">Crimson Desert is supported. Other games can be added to organise their mods.</p>
+      </div>
+    {/if}
+    <footer>
+      {#each shortcuts.filter((c) => keyOf(c.id)) as c (c.id)}
+        <button class="shortcut" onclick={c.run}
+          ><span class="codicon codicon-{c.icon ?? 'blank'}"></span>{c.label}<Keybinding
+            keys={keyOf(c.id) ?? ''}
+          /></button
+        >
+      {/each}
+    </footer>
+  </div>
+</div>
+
+{#if open}
+  <Menu
+    entries={open.entries}
+    x={open.x}
+    y={open.y}
+    above={open.above}
+    selectFirst={open.keyboard}
+    onclose={() => (open = undefined)}
+  />
+{/if}
+
+<style>
+  .home {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    container-type: inline-size;
+    font-size: 13px;
+    color: var(--fg);
+    background: var(--editor-bg);
+  }
+  .page {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 32px 40px 12px;
+  }
+  @container (max-width: 700px) {
+    .page {
+      padding: 20px 16px 12px;
+    }
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    flex: 1;
+    margin: 0;
+    font-size: var(--font-heading1);
+    font-weight: var(--font-semibold);
+    line-height: normal;
+  }
+  h2 {
+    margin: 24px 0 5px;
+    font-size: var(--font-heading2);
+    font-weight: var(--font-semibold);
+  }
+  .tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .codicon {
+    font-size: 16px;
+  }
+  .detail {
+    color: var(--fg-description);
+  }
+
+  /* A game */
+  .card {
+    position: relative;
+    cursor: pointer;
+  }
+  .card.dragged {
+    opacity: 0.5;
+  }
+  .title {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    font-size: 14px;
+    font-weight: var(--font-semibold);
+    line-height: 20px;
+  }
+  /* (the keyboard's ring goes round the whole game: the title stands for it) */
+  .title:focus-visible {
+    outline: none;
+  }
+  .card:has(.title:focus-visible) {
+    outline: 1px solid var(--focus);
+    outline-offset: -1px;
+  }
+  .art {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--widget-bg);
+  }
+  .art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .no-art {
+    font-size: 40px;
+    color: var(--fg-disabled);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .chip,
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  .chip {
+    border: 1px solid var(--button-secondary-border);
+    border-radius: var(--radius-s);
+    background: var(--button-secondary-bg);
+    color: var(--button-secondary-fg);
+  }
+  .chip:hover,
+  .chip.active {
+    background: var(--button-secondary-hover);
+  }
+  .chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chips .codicon {
+    font-size: 14px;
+  }
+  .chips .codicon-warning {
+    color: var(--warning);
+  }
+  .chips .codicon-arrow-circle-up {
+    color: var(--charts-blue);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  /* Banners: the picture behind, fading into the editor's colour under the text */
+  .banners .card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    box-sizing: border-box;
+    min-height: 104px;
+    margin-bottom: 10px;
+    padding: 14px 18px;
+    border: 1px solid var(--button-secondary-border);
+    border-radius: var(--radius-l);
+  }
+  .banners .card:hover {
+    border-color: var(--focus);
+  }
+  .banners .large {
+    min-height: 190px;
+    align-items: flex-end;
+  }
+  .banners .large .title {
+    font-size: var(--font-heading1);
+    line-height: 34px;
+  }
+  .banners .art {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .banners .art img {
+    object-position: center 30%;
+  }
+  .banners .art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--editor-bg) 95%, transparent),
+      color-mix(in srgb, var(--editor-bg) 70%, transparent) 45%,
+      color-mix(in srgb, var(--editor-bg) 10%, transparent)
+    );
+  }
+  .banners .text,
+  .banners .card > :global(.monaco-button-dropdown) {
+    position: relative;
+  }
+  .banners .detail {
+    color: var(--fg);
+  }
+
+  /* Covers: Launch comes up over the picture */
+  .covers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 24px 20px;
+  }
+  .covers .card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    max-width: 240px;
+    border-radius: var(--radius-l);
+  }
+  .covers .art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    margin-bottom: 4px;
+    border-radius: var(--radius-l);
+  }
+  .covers .card:hover .art {
+    outline: 1px solid var(--focus);
+  }
+  .over {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    justify-content: center;
+    padding: 40px 0 12px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+    opacity: 0;
+  }
+  .covers .card:hover .over,
+  .over:focus-within {
+    opacity: 1;
+  }
+
+  /* List */
+  .list .card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px;
+    border-radius: var(--radius-l);
+  }
+  .list .card:hover {
+    background: var(--list-hover);
+  }
+  .list .art {
+    flex-shrink: 0;
+    width: 152px;
+    height: 71px;
+    border-radius: var(--radius-s);
+  }
+
+  /* Where a dragged game lands: an editor tab's line, in the gap */
+  .drop-before::before,
+  .drop-after::after {
+    content: '';
+    position: absolute;
+    z-index: 2;
+    background: var(--tab-drop-border);
+    pointer-events: none;
+  }
+  .games:not(.covers) .drop-before::before,
+  .games:not(.covers) .drop-after::after {
+    left: 0;
+    right: 0;
+    height: 2px;
+  }
+  .banners .drop-before::before {
+    top: -7px;
+  }
+  .banners .drop-after::after {
+    bottom: -7px;
+  }
+  .list .drop-before::before {
+    top: -1px;
+  }
+  .list .drop-after::after {
+    bottom: -1px;
+  }
+  .covers .drop-before::before,
+  .covers .drop-after::after {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+  }
+  .covers .drop-before::before {
+    left: -11px;
+  }
+  .covers .drop-after::after {
+    right: -11px;
+  }
+
+  .none {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    max-width: 520px;
+    margin: auto;
+  }
+  .none h1 {
+    flex: none;
+  }
+  .none p {
+    margin: 0;
+    line-height: 1.4em;
+  }
+
+  /* The foot: the watermark's rows (28 px, descriptionForeground, the toolbar's hover) side by side */
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 12px;
+    margin-top: auto;
+    padding-top: 24px;
+    color: var(--fg-description);
+  }
+  .shortcut {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--radius-s);
+  }
+  .shortcut:hover {
+    background: var(--toolbar-hover);
+  }
+</style>

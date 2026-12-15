@@ -23,6 +23,8 @@ pub struct SteamApp {
     /// The installed depots (the game, its DLC, languages) and each one's manifest id: Steam's record of every file
     /// that build has (`depotcache\<depot>_<manifest>.manifest`, the vanilla check's).
     pub depots: Vec<(u32, u64)>,
+    /// When it was last played, however it was started (seconds since 1970); None: never, as far as Steam says.
+    pub last_played: Option<u64>,
 }
 
 /// Apps Steam installs that aren't games (they would only clutter a game list).
@@ -120,7 +122,40 @@ fn manifest(text: &str, steamapps: &Path) -> Option<SteamApp> {
             .iter()
             .filter_map(|(depot, v)| Some((depot.parse().ok()?, v.str("manifest")?.parse().ok()?)))
             .collect(),
+        last_played: state.str("LastPlayed").and_then(|t| t.parse().ok()).filter(|t| *t > 0),
     })
+}
+
+/// A game's pictures as Steam keeps them for its own library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Art {
+    /// The wide one behind a game's page.
+    Hero,
+    /// The upright box.
+    Cover,
+    /// The small wide one of a list.
+    Header,
+}
+
+impl Art {
+    /// What Steam calls it, the newest name first.
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Hero => &["library_hero.jpg"],
+            Self::Cover => &["library_capsule.jpg", "library_600x900.jpg"],
+            Self::Header => &["library_header.jpg", "header.jpg"],
+        }
+    }
+}
+
+/// A game's picture in Steam's own cache (`appcache\librarycache\<id>\`, each in a folder named after its content
+/// since 2025, beside each other before); None when Steam hasn't fetched it.
+pub fn art(steam: &Path, app_id: u32, art: Art) -> Option<PathBuf> {
+    let dir = steam.join("appcache").join("librarycache").join(app_id.to_string());
+    let mut places = vec![dir.clone()];
+    places.extend(std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+    art.names().iter().find_map(|name| places.iter().map(|p| p.join(name)).find(|p| p.is_file()))
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {
@@ -166,6 +201,27 @@ mod tests {
         assert_eq!(apps[0].name, "Crimson Desert");
         assert_eq!(apps[0].folder, lib.join("steamapps").join("common").join("Crimson Desert"));
         assert_eq!(apps[0].build_id.as_deref(), Some("26636972"));
+    }
+
+    #[test]
+    fn when_a_game_was_last_played_and_its_pictures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let played = |time: &str| {
+            let text = format!("\"AppState\" {{ \"appid\" \"7\" \"name\" \"A\" \"installdir\" \"A\" {time} }}");
+            manifest(&text, tmp.path()).unwrap().last_played
+        };
+        assert_eq!(played("\"LastPlayed\" \"1797362161\""), Some(1_797_362_161));
+        assert_eq!(played("\"LastPlayed\" \"0\""), None, "never");
+        assert_eq!(played(""), None);
+
+        assert_eq!(art(tmp.path(), 7, Art::Hero), None, "nothing fetched");
+        let cache = tmp.path().join("appcache").join("librarycache").join("7");
+        fs::create_dir_all(cache.join("ab12")).unwrap();
+        fs::write(cache.join("ab12").join("library_hero.jpg"), "x").unwrap();
+        fs::write(cache.join("library_600x900.jpg"), "x").unwrap();
+        assert_eq!(art(tmp.path(), 7, Art::Hero), Some(cache.join("ab12").join("library_hero.jpg")));
+        assert_eq!(art(tmp.path(), 7, Art::Cover), Some(cache.join("library_600x900.jpg")), "the older name");
+        assert_eq!(art(tmp.path(), 7, Art::Header), None);
     }
 
     /// Reads this PC's real Steam install (run on request: `cargo test -- --ignored --nocapture`).

@@ -178,6 +178,7 @@ mod tests {
             folder,
             build_id: None,
             depots: Vec::new(),
+            last_played: None,
         };
         let added = crate::games::add_steam_game(&data, &[app], 7, Some(&tmp.path().join("lib"))).unwrap();
         let game = ManagedGame::open(&data, &added.id).unwrap();

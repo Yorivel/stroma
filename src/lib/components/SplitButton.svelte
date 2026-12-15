@@ -1,0 +1,84 @@
+<script lang="ts">
+  /*
+   * VS Code's split button (base/browser/ui/button/button.ts ButtonWithDropdown, button.css; the Source Control view's
+   * Commit): the action, a line 4 px short of each edge, and an arrow opening the menu of the other actions.
+   */
+  import { hover } from '$lib/hover';
+  import { menuButton } from '$lib/menubutton';
+
+  let {
+    label,
+    icon,
+    tip = label,
+    moreLabel = 'More Actions...',
+    disabled = false,
+    onclick,
+    onmore,
+  }: {
+    label: string;
+    icon?: string;
+    /** The action's hover (what it does, or why it can't). */
+    tip?: string;
+    moreLabel?: string;
+    /** The action can't run now; its arrow still opens. */
+    disabled?: boolean;
+    onclick: () => void;
+    onmore: (button: HTMLElement, keyboard: boolean) => void;
+  } = $props();
+</script>
+
+<div class="monaco-button-dropdown">
+  <!-- (the hover on a box around it: a disabled button has none of its own) -->
+  <span class="box" use:hover={{ text: tip }}>
+    <button class="monaco-button primary action" {disabled} {onclick}>
+      {#if icon}<span class="codicon codicon-{icon}"></span>{/if}{label}
+    </button>
+  </span>
+  <div class="monaco-button-dropdown-separator"><div></div></div>
+  <button
+    class="monaco-button primary monaco-dropdown-button"
+    aria-label={moreLabel}
+    aria-haspopup="menu"
+    use:hover={{ text: moreLabel }}
+    use:menuButton={onmore}><span class="codicon codicon-chevron-down"></span></button
+  >
+</div>
+
+<style>
+  .monaco-button-dropdown {
+    display: flex;
+    flex-shrink: 0;
+  }
+  /* (a disabled action is see-through: over a picture, the editor's colour under it) */
+  .box {
+    display: flex;
+    border-radius: var(--radius-s) 0 0 var(--radius-s);
+    background: var(--editor-bg);
+  }
+  .action {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--radius-s) 0 0 var(--radius-s);
+  }
+  .monaco-dropdown-button {
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  }
+  /* (button.css: the line between the two halves, 4 px short of each edge, on the button's colour) */
+  .monaco-button-dropdown-separator {
+    padding: 4px 0;
+    background: var(--button-bg);
+    cursor: default;
+  }
+  .monaco-button-dropdown-separator > div {
+    height: 100%;
+    width: 1px;
+    background: var(--button-separator);
+  }
+  .codicon {
+    font-size: 16px;
+  }
+</style>

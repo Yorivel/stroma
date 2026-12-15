@@ -218,8 +218,8 @@
   --font-editor: Consolas, 'Courier New', monospace; /* editor.fontFamily's Windows default (the Output view) */
   --font-window-icons: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; /* the glyphs Windows draws its own buttons with */
   /* Modern UI's type ramp (modernUI/browser/media/fontRamp.css, the fontSize-* / fontWeight-* size tokens) */
-  --font-heading1: 26px; /* fontSize.heading1: the welcome page's title */
-  --font-heading2: 18px; /* fontSize.heading2: titles, the welcome page's subtitle and headings */
+  --font-heading1: 26px; /* fontSize.heading1: Home's title */
+  --font-heading2: 18px; /* fontSize.heading2: titles, Home's headings */
   --font-semibold: 600; /* fontWeight.semiBold */
 
   color-scheme: dark;
@@ -462,7 +462,7 @@ input {
   background: var(--scrollbar-active);
 }
 /* VS Code's checkbox (base/browser/ui/toggle/toggle.css, checkbox.ts): one look, sized where it is used with
-   --checkbox-size (the tree's 15, the welcome page's 18) and --checkbox-tick (its tick: 13 / 16). */
+   --checkbox-size (the tree's 15, Settings' 18) and --checkbox-tick (its tick: 13 / 16). */
 .monaco-checkbox {
   box-sizing: border-box;
   width: var(--checkbox-size, 18px);

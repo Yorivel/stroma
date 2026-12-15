@@ -112,6 +112,7 @@ mod tests {
             folder: tmp.path().join("Game"),
             build_id: Some("1".into()),
             depots: Vec::new(),
+            last_played: None,
         };
         let exe = app.folder.join(plugin.game().exe);
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();

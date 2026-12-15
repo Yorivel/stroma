@@ -24,6 +24,10 @@ pub struct Settings {
     pub dismissed_notices: Vec<String>,
     /// What the editor area shows at start-up when no tab was left open (VS Code's `workbench.startupEditor`).
     pub startup_editor: StartupEditor,
+    /// How the Home page shows the games.
+    pub home_view: HomeView,
+    /// The order of the games on the Home page.
+    pub home_order: HomeOrder,
     /// The colour theme (VS Code's `workbench.colorTheme`).
     pub color_theme: ColorTheme,
     /// How Stroma looks for updates (VS Code's `update.mode`).
@@ -53,6 +57,8 @@ impl Default for Settings {
         Self {
             dismissed_notices: Vec::new(),
             startup_editor: StartupEditor::default(),
+            home_view: HomeView::default(),
+            home_order: HomeOrder::default(),
             color_theme: ColorTheme::default(),
             update_mode: UpdateMode::default(),
             update_show_release_notes: true,
@@ -86,11 +92,38 @@ pub enum ColorTheme {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StartupEditor {
-    /// The Welcome page (VS Code's default).
+    /// The Home page (`welcome-page`: its name until 0.9, when VS Code's Welcome page was here).
     #[default]
-    WelcomePage,
+    #[serde(alias = "welcome-page")]
+    Home,
     /// Nothing: the empty editor area.
     None,
+}
+
+/// How the Home page shows the games (its View menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeView {
+    /// Wide pictures, the first game's a large one.
+    #[default]
+    Banners,
+    /// Upright boxes side by side.
+    Covers,
+    /// Rows.
+    List,
+}
+
+/// The order of the games on the Home page (its View menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeOrder {
+    /// Last played first.
+    #[default]
+    Recent,
+    /// By name.
+    Alphabetical,
+    /// As the user dragged them (State.toml `home-order`).
+    Custom,
 }
 
 /// How Stroma looks for updates (VS Code's `update.mode`, with its values and default).
@@ -240,15 +273,51 @@ pub const LIST: &[SettingInfo] = &[
         description: "Controls which editor is shown at startup, if none are restored from the previous session.",
         kind: Kind::Choice {
             choices: &[
-                Choice { value: "none", label: "none", description: "Start without an editor." },
                 Choice {
-                    value: "welcome-page",
-                    label: "welcomePage",
-                    description: "Open the Welcome page, with content to aid in getting started with Stroma.",
+                    value: "none",
+                    label: "none",
+                    description: "Start without a tab (Home shows until one opens).",
+                },
+                Choice {
+                    value: "home",
+                    label: "home",
+                    description: "Open the Home page, with the games Stroma manages.",
                 },
             ],
         },
-        set_by: "The Welcome page's \"Show welcome page on startup\" sets it.",
+        set_by: "",
+    },
+    SettingInfo {
+        key: "home-view",
+        category: "Home",
+        title: "View",
+        description: "Controls how the Home page shows the games.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice {
+                    value: "banners",
+                    label: "banners",
+                    description: "Wide pictures, the first game's a large one.",
+                },
+                Choice { value: "covers", label: "covers", description: "Covers side by side." },
+                Choice { value: "list", label: "list", description: "One row for each game." },
+            ],
+        },
+        set_by: "The Home page's View button sets it.",
+    },
+    SettingInfo {
+        key: "home-order",
+        category: "Home",
+        title: "Order",
+        description: "Controls the order of the games on the Home page.",
+        kind: Kind::Choice {
+            choices: &[
+                Choice { value: "recent", label: "recent", description: "The game played last comes first." },
+                Choice { value: "alphabetical", label: "alphabetical", description: "By name." },
+                Choice { value: "custom", label: "custom", description: "As you dragged them on the Home page." },
+            ],
+        },
+        set_by: "The Home page's View button sets it, and dragging a game there.",
     },
     SettingInfo {
         key: "notifications-position",
@@ -700,7 +769,7 @@ mod tests {
         std::fs::write(&path, "# mine\ncolor-theme = \"dark-plus\"\nstartup-editor = \"none\"\nmy-own = 1\n").unwrap();
         let (before, _) = Settings::load(&path);
         assert_eq!(before.set.iter().map(String::as_str).collect::<Vec<_>>(), ["color-theme", "startup-editor"]);
-        let after = before.with("startup-editor", "welcome-page".into()).unwrap();
+        let after = before.with("startup-editor", "home".into()).unwrap();
         assert!(!after.set.contains("startup-editor"));
         after.save_changes(&before, &path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\ncolor-theme = \"dark-plus\"\nmy-own = 1\n");

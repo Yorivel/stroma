@@ -269,6 +269,18 @@ export interface GameView {
   entries: Entry[];
 }
 
+/** A game on the Home page (core: commands::HomeGame). */
+export interface HomeGame {
+  game: Game;
+  profiles: Profile[];
+  /** How many mods it has, on or off. */
+  mods: number;
+  /** How many of them a game update left a note on. */
+  notes: number;
+  /** When it was last played, however it was started (seconds since 1970); null: never. */
+  lastPlayed: number | null;
+}
+
 /** One file two or more mods provide, from one mod's side (core: conflicts::Contest). */
 export interface Contest {
   /** The path in the game's folder. */
@@ -344,8 +356,10 @@ export interface UiState {
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
   modal?: ModalPlace;
   'find-history': string[];
-  /** The profiles opened, by tab id, most recent first (the Welcome page's Recent). */
+  /** The profiles opened, by tab id, most recent first. */
   recent: string[];
+  /** The Home page's games as the user dragged them, by id. */
+  'home-order': string[];
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */
@@ -406,7 +420,7 @@ export interface Tab {
   label: string;
   /** A codicon name shown before the label. */
   icon?: string;
-  /** Stroma's logo before the label instead (the Welcome page, as VS Code's shows its product logo). */
+  /** Stroma's logo before the label instead (Home, as VS Code's Welcome page shows its product logo). */
   logo?: boolean;
   /** Dimmed after the label, as VS Code tells files of the same name apart (a profile tab's profile, #29). */
   description?: string;
@@ -530,7 +544,9 @@ export type ColorTheme = 'dark-plus' | 'light-plus' | 'dark-hc' | 'light-hc';
 /** Stroma's settings, keyed as in Settings.toml (the core's `Settings`). */
 export interface SettingValues {
   'color-theme': ColorTheme;
-  'startup-editor': 'welcome-page' | 'none';
+  'startup-editor': 'home' | 'none';
+  'home-view': 'banners' | 'covers' | 'list';
+  'home-order': 'recent' | 'alphabetical' | 'custom';
   'update-mode': 'none' | 'manual' | 'start' | 'default';
   'update-show-release-notes': boolean;
   'update-show-outdated-build-reminder': boolean;

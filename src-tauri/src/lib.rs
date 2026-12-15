@@ -126,6 +126,7 @@ pub fn run() {
 }
 
 /// Every command the window can call.
+#[allow(clippy::too_many_lines)] // (a list, one line each)
 fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         desktop::open_devtools,
@@ -135,6 +136,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::add_library,
         commands::dismiss_notice,
         commands::games,
+        commands::home,
+        commands::game_art,
         commands::game_candidates,
         commands::add_game,
         commands::game_place,
