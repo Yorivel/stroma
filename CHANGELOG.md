@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Adding a game checks its folder straight away, so a game already modded by other means (DMM, files copied in) is
+  shown before its first launch, with Clean Up offered.
+
 ## [0.3.1] - 2026-12-15
 
 ### Added

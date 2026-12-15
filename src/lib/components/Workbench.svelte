@@ -1918,6 +1918,8 @@
           views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
           openProfile(game.id, view.game.profile);
         }
+        // (its folder checked at once: a game modded by other means is told before its first launch)
+        void checkGameFiles(game);
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
