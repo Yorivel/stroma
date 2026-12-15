@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Explorer view, first on the activity bar (Ctrl+Shift+E): every library with its games, each game's folders
+  (Game Folder, Mods, Profiles, Downloads, Game Output, Generated) and Stroma's own. A click opens a profile; a double
+  click or Enter opens the mod list, the downloads, the log, or the folder in File Explorer. The right-click menus
+  reveal a folder, open it in a terminal and copy its path, and have a game's and a library's actions. A game's sizes
+  show on hover, and a folder that isn't there is marked.
+- The breadcrumbs above the mod list open pickers, as VS Code's: the game's lists its folders, the profile's lists the
+  game's profiles.
+
 ## [0.3.10] - 2026-12-15
 
 ### Fixed

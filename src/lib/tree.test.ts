@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, conflictRows, dropTarget, groupOf, movesAnything, revealTop, shownRange, TypeAhead } from './tree';
-import type { Entry, ModConflicts } from './types';
+import {
+  buildRows,
+  conflictRows,
+  dropTarget,
+  groupOf,
+  locationRows,
+  movesAnything,
+  revealTop,
+  shownRange,
+  TypeAhead,
+} from './tree';
+import type { Entry, LocatedFolder, ModConflicts, Place } from './types';
 
 const mod = (name: string): Entry => ({
   name,
@@ -137,5 +147,47 @@ describe('conflict rows', () => {
   });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);
+  });
+});
+
+describe('locationRows', () => {
+  const folder = (place: Place, name: string, path: string, children: LocatedFolder[] = []): LocatedFolder => ({
+    place,
+    name,
+    path,
+    missing: false,
+    count: null,
+    children,
+  });
+  const game = (id: string, downloads: string) =>
+    folder({ kind: 'game', game: id }, id, `D:\\Lib\\${id}`, [
+      folder({ kind: 'downloads', game: id }, 'Downloads', downloads),
+      folder({ kind: 'profiles', game: id }, 'Profiles', `D:\\Lib\\${id}\\Profiles`, [
+        folder({ kind: 'profile', game: id, name: 'Default' }, 'Default', `D:\\Lib\\${id}\\Profiles\\Default`),
+      ]),
+    ]);
+  const tree = [
+    folder({ kind: 'library', library: 'l' }, 'D:\\Lib', 'D:\\Lib', [
+      game('A', 'E:\\Downloads'),
+      game('B', 'D:\\Lib\\B\\Downloads'),
+    ]),
+  ];
+  const labels = (folded: Record<string, boolean>, open = 'A') =>
+    locationRows(tree, folded, open, (l) => l.name).rows.map((r) => r.label);
+
+  it('starts with the open game unfolded, the others and the profiles folded', () => {
+    expect(labels({})).toEqual(['D:\\Lib', 'A', 'Downloads', 'Profiles', 'B']);
+    expect(labels({}, 'B')).toEqual(['D:\\Lib', 'A', 'B', 'Downloads', 'Profiles']);
+  });
+
+  it('keeps what the user folded or unfolded', () => {
+    expect(labels({ 'game|A|': true })).toEqual(['D:\\Lib', 'A', 'B']);
+    expect(labels({ 'profiles|A|': false })).toContain('Default');
+    expect(labels({ 'library|l|': true, 'profiles|A|': false })).toEqual(['D:\\Lib']);
+  });
+
+  it('says where a folder kept elsewhere is', () => {
+    const rows = locationRows(tree, { 'game|B|': false }, 'A', (l) => l.name).rows;
+    expect(rows.filter((r) => r.label === 'Downloads').map((r) => r.description)).toEqual(['E:\\Downloads', undefined]);
   });
 });

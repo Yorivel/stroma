@@ -23,6 +23,7 @@
   --fg-icon: #424242;
   --fg-side-title: #6f6f6f;
   --fg-deemphasized: #8e8e90;
+  --list-invalid-fg: #b89500;
   --fg-link: #006ab1;
   --fg-link-active: #006ab1;
   --text-preformat-fg: #a31515;
@@ -111,6 +112,7 @@
   --tab-divider: #f3f3f3;
   --breadcrumb-fg: rgba(97, 97, 97, 0.8);
   --breadcrumb-focus-fg: #4e4e4e;
+  --breadcrumb-picker-bg: #f3f3f3;
   --settings-header-fg: #444444;
   --settings-row-hover: rgba(232, 232, 232, 0.3);
   --settings-row-focus: rgba(232, 232, 232, 0.6);
@@ -192,6 +194,7 @@
   --fg-icon: #ffffff;
   --fg-side-title: #ffffff;
   --fg-deemphasized: #a7a8a9;
+  --list-invalid-fg: #b89500;
   --fg-link: #21a6ff;
   --fg-link-active: #21a6ff;
   --text-preformat-fg: #ffffff;
@@ -280,6 +283,7 @@
   --tab-divider: #6fc3df;
   --breadcrumb-fg: rgba(255, 255, 255, 0.8);
   --breadcrumb-focus-fg: #ffffff;
+  --breadcrumb-picker-bg: #0c141f;
   --settings-header-fg: #ffffff;
   --settings-row-hover: rgba(0, 0, 0, 0);
   --settings-row-focus: rgba(0, 0, 0, 0);
@@ -361,6 +365,7 @@
   --fg-icon: #292929;
   --fg-side-title: #292929;
   --fg-deemphasized: #666666;
+  --list-invalid-fg: #b5200d;
   --fg-link: #0f4a85;
   --fg-link-active: #0f4a85;
   --text-preformat-fg: #ffffff;
@@ -449,6 +454,7 @@
   --tab-divider: #0f4a85;
   --breadcrumb-fg: rgba(41, 41, 41, 0.8);
   --breadcrumb-focus-fg: #2d2d2d;
+  --breadcrumb-picker-bg: #ffffff;
   --settings-header-fg: #292929;
   --settings-row-hover: rgba(0, 0, 0, 0);
   --settings-row-focus: rgba(0, 0, 0, 0);

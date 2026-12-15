@@ -10,8 +10,8 @@
  * - either onto a container's content: its views join that container, before or after the pane they were dropped on
  *   (ViewPaneContainer's drop: moveViewsToContainer, then movePane).
  *
- * A container its last view leaves is gone, except the side bar's own (Mods, Downloads, Conflicts, Saves), which
- * keep their sections and stay on the activity bar; those don't leave the side bar.
+ * A container its last view leaves is gone, except the side bar's own (Explorer, Mods, Downloads, Conflicts,
+ * Saves), which keep their sections and stay on the activity bar; those don't leave the side bar.
  */
 import { placeView } from './viewdrag.svelte';
 
@@ -20,6 +20,7 @@ export type Location = 'sidebar' | 'panel' | 'secondary';
 
 /** The side bar's own containers, in the activity bar's first order, and their sections (titles, in order). */
 export const BUILT_IN: Record<string, string[]> = {
+  explorer: [],
   mods: ['Profiles', 'Output', 'Saves'],
   downloads: ['Updates', 'Not Installed', 'Installed', 'Tracked'],
   conflicts: [],
@@ -148,7 +149,9 @@ export function restoreLayout(saved: { order: Partial<Record<Location, string[]>
     }
   for (const c of Object.keys(BUILT_IN))
     if (!layout.views[c]) {
-      layout.order.sidebar.push(c);
+      // (a container newer than the saved layout: after the ones it follows in the first order, as VS Code's `order`)
+      const before = Object.keys(BUILT_IN).slice(0, Object.keys(BUILT_IN).indexOf(c));
+      layout.order.sidebar.splice(layout.order.sidebar.findLastIndex((id) => before.includes(id)) + 1, 0, c);
       layout.views[c] = [...BUILT_IN[c]];
     }
   for (const [view, at] of Object.entries(MOVABLE))

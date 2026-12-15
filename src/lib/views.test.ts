@@ -14,7 +14,7 @@ describe('the view layout', () => {
   it('starts with Output in the panel and the download page in the secondary side bar', () => {
     const l = defaultLayout();
     expect(l.order).toEqual({
-      sidebar: ['mods', 'downloads', 'conflicts', 'saves'],
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves'],
       panel: ['output'],
       secondary: ['download'],
     });
@@ -42,7 +42,7 @@ describe('the view layout', () => {
 
   it('moves a container to the activity bar, next to an item', () => {
     const l = moveContainer(defaultLayout(), 'output', 'sidebar', 'downloads', false);
-    expect(l.order.sidebar).toEqual(['mods', 'downloads', 'output', 'conflicts', 'saves']);
+    expect(l.order.sidebar).toEqual(['explorer', 'mods', 'downloads', 'output', 'conflicts', 'saves']);
     expect(l.order.panel).toEqual([]);
   });
 
@@ -50,6 +50,7 @@ describe('the view layout', () => {
     const l = defaultLayout();
     expect(moveContainer(l, 'mods', 'panel', undefined, false)).toBe(l);
     expect(moveContainer(l, 'mods', 'sidebar', 'saves', false).order.sidebar).toEqual([
+      'explorer',
       'downloads',
       'conflicts',
       'saves',
@@ -76,9 +77,13 @@ describe('the view layout', () => {
       order: { panel: ['output', 'mods', 'nonsense'], sidebar: ['downloads'] },
       views: { output: ['output', 'download', 'output'], downloads: ['Installed', 'zzz'] },
     });
-    expect(l.order).toEqual({ sidebar: ['downloads', 'mods', 'conflicts', 'saves'], panel: ['output'], secondary: [] });
+    expect(l.order).toEqual({
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves'],
+      panel: ['output'],
+      secondary: [],
+    });
     expect(l.views.output).toEqual(['output', 'download']);
-    expect(l.views.downloads).toEqual(['Installed', 'Updates', 'Not Installed']);
+    expect(l.views.downloads).toEqual(['Installed', 'Updates', 'Not Installed', 'Tracked']);
     expect(restoreLayout({ order: {}, views: {} })).toEqual(defaultLayout());
   });
 

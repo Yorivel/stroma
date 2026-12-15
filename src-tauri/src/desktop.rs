@@ -221,6 +221,27 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Opens a terminal in `dir`: a command prompt in a window of its own, which Windows shows in the terminal set as its
+/// default (VS Code's Open in External Terminal, `externalTerminalService.ts`).
+pub fn open_terminal(dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let windows = std::env::var_os("windir").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        let new_console = windows::Win32::System::Threading::CREATE_NEW_CONSOLE.0;
+        std::process::Command::new(windows.join(r"System32\cmd.exe"))
+            .current_dir(dir)
+            .creation_flags(new_console)
+            .spawn()
+            .map(drop)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        Err(std::io::Error::other("not supported"))
+    }
+}
+
 /// Whether a process of the exe at `exe` is there.
 pub fn exe_runs(exe: &Path) -> bool {
     #[cfg(windows)]

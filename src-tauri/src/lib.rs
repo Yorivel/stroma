@@ -28,6 +28,7 @@ mod games;
 mod handoff;
 mod libraries;
 mod library;
+mod locations;
 mod logging;
 mod net;
 mod nexus;
@@ -178,6 +179,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::storage,
         commands::storage_sizes,
         commands::open_library_folder,
+        commands::locations,
+        commands::reveal_location,
+        commands::open_terminal,
         commands::remove_game,
         commands::forget_library,
         commands::back_up_game,

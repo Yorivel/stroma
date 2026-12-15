@@ -109,6 +109,26 @@ export interface StorageGame {
   profiles: number;
 }
 
+/** A folder by what it is (core: locations::Place); `game` is a game's id, `library` a library's. */
+export type Place =
+  | { kind: 'library'; library: string }
+  | { kind: 'game' | 'gameFolder' | 'mods' | 'profiles' | 'downloads' | 'output' | 'generated'; game: string }
+  | { kind: 'profile'; game: string; name: string }
+  | { kind: 'settings' | 'logs' | 'program' };
+
+/** A folder in the Explorer view (core: locations::Location). */
+export interface LocatedFolder {
+  place: Place;
+  name: string;
+  /** Where it is (where it was last found, for a library not connected); null when not known. */
+  path: string | null;
+  /** It isn't there now. */
+  missing: boolean;
+  /** How many mods or profiles it holds, for the folders that hold those. */
+  count: number | null;
+  children: LocatedFolder[];
+}
+
 /** The room a game takes, in bytes (core: storage::Sizes). */
 export interface GameSizes {
   mods: number;
@@ -379,6 +399,8 @@ export interface Crumb {
   label: string;
   /** A codicon name shown before the label. */
   icon?: string;
+  /** What its picker shows (Breadcrumbs' `picker` draws it); none: the item opens nothing. */
+  picker?: string;
 }
 
 /** A choice in the quick pick. */

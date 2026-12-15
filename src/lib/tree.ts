@@ -1,9 +1,9 @@
 /**
- * The trees (components/ModList.svelte, ConflictsTree.svelte): which rows show, which of them are in the page (both are
+ * The trees (components/ModList.svelte, Tree.svelte): which rows show, which of them are in the page (both are
  * virtual, as VS Code's listView), and where a dragged mod lands. Pure functions, tested without a window
  * (tree.test.ts).
  */
-import type { Contest, Entry, ModConflicts, Part } from './types';
+import type { Contest, Entry, LocatedFolder, ModConflicts, Part, Place } from './types';
 
 /** A row's height (list.css:34-39). */
 export const ROW_HEIGHT = 22;
@@ -49,24 +49,34 @@ export class TypeAhead {
   }
 }
 
-/** A row of the Conflicts tree: a mod, its Winning or Losing group, or one of the group's files. */
-export interface ConflictRow {
+/** A row of a read-only tree (components/Tree.svelte). */
+export interface TreeRow {
   key: string;
-  /** 0 for a mod, 1 for a group, 2 for a file. */
+  /** How deep it is: 0 at the top. */
   depth: number;
-  /** The mod, the group's name, or the file's name. */
   label: string;
-  /** A file's folder. */
+  /** Its codicon. */
+  icon?: string;
+  /** Dimmer text after the label. */
   description?: string;
-  /** The count at the end of a mod's or a group's row. */
+  /** A count at its end. */
   badge?: number;
-  /** A file's other mods, at the end of its row: "over A, B" or "to C". */
+  /** Dimmer text at its end. */
   aside?: string;
+  /** What it names isn't there. */
+  missing?: boolean;
+  /** Its tooltip, when not its label. */
+  title?: string;
+  foldable: boolean;
+}
+
+/** A row of the Conflicts tree: a mod (with a count), its Winning or Losing group (with a count), or one of the group's
+ *  files (its folder after the name, its other mods at the end: "over A, B" or "to C"). */
+export interface ConflictRow extends TreeRow {
   /** The mod it belongs to. */
   mod: string;
   /** A file's whole path. */
   path?: string;
-  foldable: boolean;
 }
 
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
@@ -96,12 +106,80 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           aside: `${word} ${f.mods.join(', ')}`,
           mod: m.name,
           path: f.path,
+          title: f.path,
           foldable: false,
         });
       }
     }
   }
   return out;
+}
+
+/** A row of the Explorer view: a folder. */
+export interface LocationRow extends TreeRow {
+  location: LocatedFolder;
+}
+
+/** Each kind of folder's icon. */
+const PLACE_ICONS: Record<Place['kind'], string> = {
+  library: 'library',
+  game: 'game',
+  gameFolder: 'device-desktop',
+  mods: 'folder',
+  profiles: 'folder',
+  profile: 'layers',
+  downloads: 'cloud-download',
+  output: 'output',
+  generated: 'gear',
+  settings: 'settings-gear',
+  logs: 'output',
+  program: 'folder',
+};
+
+/** A folder's row key: what it is and whose. */
+export const placeKey = (p: Place): string =>
+  [p.kind, 'library' in p ? p.library : 'game' in p ? p.game : '', 'name' in p ? p.name : ''].join('|');
+
+/**
+ * The Explorer view's rows; under a folded one, nothing. `folded` has what the user folded or unfolded; a row it
+ * doesn't know starts folded when it is a game other than `openGame`, or a game's Profiles. Answers with every row that
+ * folds and whether it is folded now, too. A folder elsewhere than in its parent shows where.
+ */
+export function locationRows(
+  locations: LocatedFolder[],
+  folded: Record<string, boolean>,
+  openGame: string,
+  title: (location: LocatedFolder) => string,
+): { rows: LocationRow[]; folded: Record<string, boolean>; foldable: string[] } {
+  const rows: LocationRow[] = [];
+  const state: Record<string, boolean> = { ...folded };
+  const foldable: string[] = [];
+  const add = (location: LocatedFolder, depth: number, parent: LocatedFolder | null, hidden: boolean) => {
+    const { place, path } = location;
+    const key = placeKey(place);
+    const folds = location.children.length > 0;
+    if (folds) {
+      foldable.push(key);
+      state[key] ??= place.kind === 'profiles' || (place.kind === 'game' && place.game !== openGame);
+    }
+    const inside = !parent?.path || !path || path.toLowerCase().startsWith(`${parent.path.toLowerCase()}\\`);
+    if (!hidden)
+      rows.push({
+        key,
+        depth,
+        label: location.name,
+        icon: PLACE_ICONS[place.kind],
+        description: inside ? undefined : path,
+        badge: location.count ?? undefined,
+        missing: location.missing,
+        title: title(location),
+        foldable: folds,
+        location,
+      });
+    for (const child of location.children) add(child, depth + 1, location, hidden || state[key]);
+  };
+  for (const location of locations) add(location, 0, null, false);
+  return { rows, folded: state, foldable };
 }
 
 /** A row of the mod list: an entry, where it shows. */

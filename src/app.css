@@ -37,6 +37,7 @@
   --fg-icon: #c5c5c5; /* icon.foreground */
   --fg-side-title: #bbbbbb; /* sideBarTitle.foreground */
   --fg-deemphasized: #8c8c8c; /* list.deemphasizedForeground: disabled mods, counts */
+  --list-invalid-fg: #b89500; /* list.invalidItemForeground: a folder that isn't there */
   --fg-link: #3794ff; /* textLink.foreground */
   --fg-link-active: #3794ff; /* textLink.activeForeground: a link under the pointer (the release notes) */
   --text-preformat-fg: #d7ba7d; /* textPreformat.foreground: inline code in the release notes */
@@ -150,6 +151,7 @@
   --tab-divider: #252526; /* tab.border */
   --breadcrumb-fg: rgba(204, 204, 204, 0.8);
   --breadcrumb-focus-fg: #e0e0e0;
+  --breadcrumb-picker-bg: #252526; /* breadcrumbPicker.background */
 
   /* --- Settings editor (settingsEditorColorRegistry.ts, Modern UI's tabs.css) and its dropdowns (selectBoxCustom.ts) */
   --settings-header-fg: #e7e7e7; /* settings.headerForeground: setting titles */
@@ -615,7 +617,7 @@ html.dragging-view.drop-here * {
   cursor: default !important;
 }
 
-/* --- Trees (ModList, ConflictsTree): VS Code's list and tree widget, one look for every tree. The list element
+/* --- Trees (ModList, Tree): VS Code's list and tree widget, one look for every tree. The list element
    carries `tree-list`; rows are `.monaco-list-row`, with `.indent` and `.twistie` in them. */
 .tree-list {
   display: flex;

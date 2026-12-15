@@ -342,6 +342,23 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   colour `#CCCCCCCC`, hover/focus/selected `#E0E0E0`, focused/selected underlined; 3px overlay scrollbar; hand pointer
   on items (`breadcrumbsWidget.css:15-24`). VS Code 1.146 adds an editor-type chip at the row's right end
   (`breadcrumbscontrol.css:20-30`): not in Stroma, whose editors have no types to switch.
+- Pickers (`breadcrumbsPicker.ts`, `breadcrumbsControl.ts:684-745`, measured live 2026-12-15): under the item, its left
+  edge, 10px below the row; width (window - 8) / 4.17, at least 240; height the rows' (22px each, 2px above), at most
+  70% of the window or 300px; `breadcrumbPicker.background`, 1px `widget.border`, radius 3, `shadow-lg`; an 8px arrow
+  under the pointer. The tree has the focus, the item stays underlined; Escape gives the focus back to the item, a press
+  elsewhere closes it. Stroma's own: the game's picker lists its folders (VS Code's a folder's siblings).
+
+## Explorer view (#48)
+
+- VS Code's Explorer with several folders in the workspace: each library a root, then its games and their folders.
+  First on the activity bar, `files`, "Explorer (Ctrl+Shift+E)", "View: Show Explorer", and in the View menu
+  (`explorerViewlet.ts:265-275`). The title's actions end with Refresh Explorer and Collapse Folders in Explorer
+  (`explorerView.ts:1123-1208`); Add a Game... is where New File... is.
+- A folder that isn't there looks as an unresolvable root (`explorerDecorationsProvider.ts`): label and `!` in
+  `list.invalidItemForeground`.
+- Keys: Shift+Alt+R reveals, Shift+Alt+C copies the path. A click opens a profile as a preview, Enter or a double click
+  keeps it. Open in External Terminal starts `cmd.exe` there, as VS Code's default does (`externalTerminalService.ts`).
+- Stroma's own: the folders' icons (VS Code's default icon theme draws none for folders) and the counts.
 
 ## Lists (the mod list)
 
