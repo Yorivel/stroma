@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
 - Stroma installs as VS Code does (#27, #36): `StromaSetup.exe`, VS Code's User Setup wizard, puts it in
@@ -79,8 +81,14 @@ All notable changes to Stroma are recorded here. The format follows
   ("2 of 4 mods on").
 - Nexus Mods' "Mod Manager Download" links download into Stroma (#10): started with an `nxm://` link (or handed one
   while it runs), Stroma downloads the file into the game's downloads with its progress in a notification (Cancel
-  stops it, nothing half is kept), named as Nexus names it, then offers to install it. Stroma doesn't make itself
-  the handler of these links yet.
+  stops it, nothing half is kept), named as Nexus names it, then offers to install it. Setup offers to open these
+  links with Stroma (#46), as do Settings (Windows: Nexus Mods Links) and connecting a Nexus Mods account; when
+  another program has them, Stroma names it and asks first, and turning it off (or uninstalling) gives the links back
+  to that program. Stroma only takes the links of the games it manages: another game's link goes straight on to the
+  program that had the links before, and Stroma doesn't open.
+- "Install with Stroma" in File Explorer's right-click menu of .zip, .7z and .rar archives (#36), offered by setup and
+  in Settings (Windows: Archive Menu): installs the archive into the game Stroma shows, as Install Mod from File...
+  does. On Windows 11 it is under "Show more options".
 - After Steam updates a game, Stroma says which mods replace files the update changed or removed (#11), once per
   update, with the files in Output: those mods may undo the update's changes or no longer fit. It compares Steam's
   own record of the two builds, so nothing is read from the game but that record.
@@ -114,7 +122,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Removed
 
-- The setup page and the list of installs on this PC (0.1.0-0.1.41): Stroma will install as VS Code does, with a
+- The setup page and the list of installs on this PC (0.1.0-0.1.41): Stroma installs as VS Code does, with a
   setup program (#27, #36). Setups made with them were test setups and aren't carried over.
 
 ## [0.1.41] - 2026-12-13
