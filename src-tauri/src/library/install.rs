@@ -174,9 +174,11 @@ impl GameSetup {
     }
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
-    /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name).
+    /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
+    /// its update choice with it).
     pub fn finish(&self, staged: Staged, name: &FolderName) -> Result<()> {
-        let info = ModInfo { installed: Some(now()), ..staged.info.clone() };
+        let updates = self.has_mod(name).then(|| self.mod_info(name).updates).flatten();
+        let info = ModInfo { installed: Some(now()), updates, ..staged.info.clone() };
         info.write(&staged.root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);
         if target.exists() {
@@ -321,9 +323,12 @@ mod tests {
         std::fs::create_dir_all(lib.mods_dir().join("m")).unwrap();
         std::fs::write(lib.mods_dir().join("m").join("old.txt"), "old").unwrap();
         assert_eq!(lib.free_mod_name(&name).unwrap().as_str(), "m (2)");
+        lib.set_mod_updates("m", Some(crate::library::mod_info::Updates::Ignore)).unwrap();
         install(&lib, &archive, &name).unwrap();
         assert!(!lib.mods_dir().join("m").join("old.txt").exists());
         assert!(lib.mods_dir().join("m").join("new.txt").is_file());
+        // (an update keeps what the mod does with its updates)
+        assert_eq!(lib.mod_info(&name).updates, Some(crate::library::mod_info::Updates::Ignore));
     }
 
     #[test]

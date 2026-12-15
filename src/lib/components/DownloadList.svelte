@@ -105,7 +105,13 @@
               : ''}
           </span>
           <span class="actions">
-            {#if updates[d.key]?.update.kind === 'available'}
+            {#if updates[d.key]?.updates === 'ignore'}
+              <span
+                class="ignored codicon codicon-sync-ignored"
+                aria-label="Updates ignored"
+                use:hover={{ text: 'Updates ignored' }}
+              ></span>
+            {:else if updates[d.key]?.update.kind === 'available'}
               <button class="install" tabindex="-1" onclick={() => onupdate?.(d)}>
                 Update to {updates[d.key]?.file?.version ?? 'the newest file'}
               </button>
@@ -251,7 +257,13 @@
   }
   .actions {
     display: flex;
+    align-items: center;
     margin-right: 4px;
+  }
+  /* (an ignored mod's updates: the icon VS Code marks ignored things with, dimmed as the footer's text) */
+  .ignored {
+    margin: 2px 4px 0 6px;
+    color: var(--fg-description);
   }
   /* Install (extensionActions.css: .extension-action.label, prominent): 11 px on the button colours, 6 px after
      what is before it, 2 px down. */

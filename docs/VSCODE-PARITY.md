@@ -870,7 +870,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
   - Mod row: Enable / Disable (Space; "Enable All" for several) | Choose Parts... (a mod with parts) | New
     Separator... (above it), Move to Separator... | a mod from a Nexus page, signed in: Open on Nexus Mods, Track /
-    Untrack, Endorse / Abstain from Endorsing (one mod) | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2),
+    Untrack, Endorse / Abstain from Endorsing (one mod) | Auto Update (Premium), Ignore Updates (checkboxes, one at
+    a time) | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2),
     Delete (Del). A mod row also marks, before its priority number, a page the account tracks (`eye`) and endorsed
     (`thumbsup`), 14 px in `descriptionForeground`, hover text "Tracked on Nexus Mods" / "Endorsed on Nexus Mods"
     (Stroma's own, as the Extensions list's row marks its state at the row end). Separator row: Enable All / Disable All (its mods) | New Separator... | Rename... (F2), Delete (Del; its
@@ -892,8 +893,13 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   - Delete asks as the Explorer asks on Windows (fileActions.ts): "Are you sure you want to delete 'X'?" / "the
     following N mods?" with the list, "You can restore from the Recycle Bin.", &Move to Recycle Bin. Separators go
     without asking (only a heading).
-  - Downloads row (its Manage menu): Install / Reinstall | Open on Nexus Mods, Reveal in File Explorer | Delete
-    (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods stay).
+  - Downloads row (its Manage menu): Install / Reinstall | Auto Update (Premium), Ignore Updates (an installed
+    download whose file is known: VS Code's extension menu, `0_update` group after the install group; 1.146 has only
+    Auto Update, Ignore Updates is Stroma's, decided with the user on #46) | Open on Nexus Mods, Reveal in File
+    Explorer | Delete (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods
+    stay). Ignored: the row has no Update button but `codicon-sync-ignored` (hover "Updates ignored"). Auto Update
+    installs a found update without asking, in place of the mod (Mod.toml `updates`, kept by the update); a game with
+    such a mod reads its updates when it shows (Nexus's files: no API requests).
   - Profile row: New Profile..., Duplicate... | Rename... (F2), Delete.
   - Differs: Move to Separator... is Stroma's own (the Explorer moves by drag or cut and paste).
 

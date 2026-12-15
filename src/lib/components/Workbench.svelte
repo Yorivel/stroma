@@ -77,6 +77,7 @@
     NexusLimits,
     NexusLinks,
     ActivityBadge,
+    ModUpdates,
     Candidate,
     ModConflicts,
     GamePlace,
@@ -525,12 +526,12 @@
   // --- Installing mods (#5): Install Mod from File... and archives dropped on the window
   /** Installs archives into the open game (none given: Windows' file picker), then says so as VS Code's Install from
    *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
-  async function installMods(files?: string[]) {
+  async function installMods(files?: string[], replace?: string) {
     if (!current) return;
     const game = current.game.id;
     const profile = current.game.profile;
     editorTabs?.keep(profileTab);
-    const done = await call<InstallReport>('install_mods', { game, profile, files });
+    const done = await call<InstallReport>('install_mods', { game, profile, files, replace });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
     let installed = done.installed;
@@ -738,18 +739,22 @@
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
    *  installed (installing asks Replace for the installed mod); a free account gets its file on Nexus Mods, where Mod
    *  Manager Download brings it back (Nexus gives free accounts no download without its page's key). */
-  async function updateDownload(d: Download) {
-    const file = downloadUpdates[d.key]?.file;
+  /** `auto`: Auto Update's, which replaces the mod without asking (Premium: no page to open). */
+  async function updateDownload(d: Download, auto = false) {
+    const checked = downloadUpdates[d.key];
+    const file = checked?.file;
     const domain = downloads?.nexusDomain;
     if (!file) return;
+    const replace = auto ? checked.modName : undefined;
     const archive = d.archives.find((a) => a.fileId === file.fileId);
-    if (archive) return void installMods([`${downloads?.folder ?? ''}\\${archive.file}`]);
+    if (archive) return void installMods([`${downloads?.folder ?? ''}\\${archive.file}`], replace);
     if (d.modId === null || !domain) return;
     if (account?.account?.premium && current) {
       const path = await downloadFile(current.game, `nxm://${domain}/mods/${d.modId}/files/${file.fileId}`);
-      if (path) void installMods([path]);
+      if (path) void installMods([path], replace);
       return;
     }
+    if (auto) return;
     void call('open_link', {
       url: `https://www.nexusmods.com/${domain}/mods/${d.modId}?tab=files&file_id=${file.fileId}`,
     });
@@ -758,6 +763,27 @@
   $effect(() => {
     if (sidebarVisible && sideShown === 'downloads' && current && current.game.id !== downloadsGame)
       void loadDownloads();
+  });
+  // Auto Update: a mod set to it updates once its update is found (each file once a run). A game with such a mod has
+  // its updates read when it shows, as VS Code checks in the background (Nexus's files: no API requests spent).
+  $effect(() => {
+    const game = current?.game.id;
+    const auto = current?.entries.some((e) => e.updates === 'auto') && account?.account?.premium;
+    if (game && auto && game !== downloadsGame) untrack(() => void loadDownloads());
+  });
+  const autoUpdated = new Set<string>();
+  $effect(() => {
+    const found = Object.values(downloadUpdates);
+    if (!account?.account?.premium) return;
+    untrack(() => {
+      for (const u of found) {
+        if (u.updates !== 'auto' || u.update.kind !== 'available' || autoUpdated.has(`${u.key}:${u.update.fileId}`))
+          continue;
+        autoUpdated.add(`${u.key}:${u.update.fileId}`);
+        const d = downloads?.downloads.find((x) => x.key === u.key);
+        if (d) void updateDownload(d, true);
+      }
+    });
   });
 
   const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
@@ -791,8 +817,10 @@
     if (isTrackedRow(d)) return trackedMenu(d);
     const page = d.modId !== null && downloads?.nexusDomain;
     const id = d.modId;
+    const checked = downloadUpdates[d.key];
     return [
       { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
+      ...(checked ? ['separator' as const, ...updateEntries(checked.modName, checked.updates)] : []),
       'separator',
       { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
       ...(tracked && page && id !== null
@@ -1005,6 +1033,20 @@
   }
 
   /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in. */
+  // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a
+  // free account's update needs the file's page) and Ignore Updates (the update isn't shown; the row says so).
+  // Mod.toml keeps the choice, and an update keeps it.
+  function updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[] {
+    const set = (to: ModUpdates) => async () => {
+      await edit('set_mod_updates', { name, updates: updates === to ? null : to });
+      if (downloads) await loadDownloads();
+    };
+    return [
+      ...(account?.account?.premium ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }] : []),
+      { label: 'Ignore Updates', checked: updates === 'ignore', run: set('ignore') },
+    ];
+  }
+
   function nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
     const id = mod.nexusId;
     if (!one || id === null || id === undefined || !current?.game.nexusDomain) return [];
@@ -1022,6 +1064,8 @@
             },
           ]
         : []),
+      'separator',
+      ...updateEntries(mod.name, mod.updates),
     ];
   }
 

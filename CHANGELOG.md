@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Auto Update and Ignore Updates in a mod's right-click menu and its download's menu (#46). Auto Update (Premium)
+  installs a mod's new file as soon as Stroma finds it, in place of the mod; Ignore Updates hides its updates, and its
+  download shows that they are ignored. The choice is kept in the mod's `Mod.toml` and survives its updates.
+
 ## [0.2.9] - 2026-12-15
 
 ### Changed

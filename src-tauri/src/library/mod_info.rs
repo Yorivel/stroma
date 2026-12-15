@@ -40,9 +40,22 @@ pub struct ModInfo {
     /// Whether its parts ([`Self::part`]) are modules or variants; none: the mod is one whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<PartsKind>,
+    /// What Stroma does when its Nexus page has a newer file (none: shows the update; kept when it is updated).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updates: Option<Updates>,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
+}
+
+/// A mod's updates as its menu sets them (VS Code's Auto Update, and Stroma's Ignore Updates).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Updates {
+    /// Installed when found (a Premium account: free ones need the file's page).
+    Auto,
+    /// Not shown until turned off again.
+    Ignore,
 }
 
 // (a mod's parts come from its game's plugin, which lays the archive out: the types are the plugin interface's)
@@ -127,6 +140,11 @@ each part's files in its own folder, and the profiles say which parts are used."
         ("source", "The archive it was installed from, where it was then (Stroma leaves archives where they are)."),
         ("installed", "When it was installed."),
         (
+            "updates",
+            "When its Nexus Mods page has a newer file: \"auto\" installs it (Premium accounts), \"ignore\" doesn't show it.\n\
+             Left out: the update shows, to install when you choose.",
+        ),
+        (
             "parts",
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
              on). \"variants\": the parts replace each other, and each profile uses one.",
@@ -154,6 +172,7 @@ mod tests {
             source: Some("OutfitManager-0.7.1.zip".into()),
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             parts: Some(PartsKind::Modules),
+            updates: Some(Updates::Auto),
             part: vec![
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
                 Part { folder: "Kliff".into(), description: None, required: false },
@@ -162,6 +181,7 @@ mod tests {
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
+        assert!(text.contains("updates = \"auto\""), "{text}");
         assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));
     }

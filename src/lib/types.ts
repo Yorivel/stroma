@@ -116,6 +116,8 @@ export interface Entry {
   updateNote?: UpdateNote | null;
   /** Its Nexus Mods page (its Mod.toml's). */
   nexusId?: number | null;
+  /** What Stroma does with its updates (null: shows them). */
+  updates?: ModUpdates | null;
 }
 
 /** A game update's note on a mod (core: games::update::Note). */
@@ -610,8 +612,14 @@ export interface ModFile {
 }
 
 /** An installed download's update, by Nexus's files (never by version strings). */
+/** What Stroma does with a mod's updates (Mod.toml `updates`): Auto Update, Ignore Updates. */
+export type ModUpdates = 'auto' | 'ignore';
+
 export interface DownloadUpdate {
   key: string;
+  /** The installed mod it was checked for, and what it does with its updates (null: shows them). */
+  modName: string;
+  updates: ModUpdates | null;
   installedFile: number;
   update: { kind: 'current' } | { kind: 'available'; fileId: number } | { kind: 'retired' } | { kind: 'unknown' };
   /** The update's file, when there is one. */

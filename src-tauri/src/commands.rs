@@ -1369,6 +1369,8 @@ pub struct EntryView {
     update_note: Option<crate::games::update::Note>,
     /// Its Nexus Mods page (from its `Mod.toml`).
     nexus_id: Option<u64>,
+    /// What Stroma does with its updates (`Mod.toml`; none: shows them).
+    updates: Option<crate::library::mod_info::Updates>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1420,6 +1422,7 @@ fn entry_views(
                 parts: None,
                 update_note: None,
                 nexus_id: None,
+                updates: None,
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
@@ -1435,6 +1438,7 @@ fn entry_views(
                     missing,
                     update_note: notes.get(name.as_str()).cloned(),
                     nexus_id: info.nexus_id,
+                    updates: info.updates,
                 }
             }
         })
@@ -1536,6 +1540,18 @@ pub fn rename_mod(state: State, game: String, profile: Option<String>, old: Stri
 #[tauri::command]
 pub fn dismiss_update_note(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| crate::games::update::dismiss(&g.setup, &name))
+}
+
+/// Sets what Stroma does with a mod's updates (its menu's Auto Update and Ignore Updates; none: shows them).
+#[tauri::command]
+pub fn set_mod_updates(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    updates: Option<crate::library::mod_info::Updates>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
 }
 
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
@@ -1875,6 +1891,9 @@ pub async fn nexus_files(
 pub struct DownloadUpdate {
     /// The download's key.
     pub key: String,
+    /// The installed mod it was checked for, and what it does with its updates.
+    pub mod_name: String,
+    pub updates: Option<crate::library::mod_info::Updates>,
     /// The installed file it was checked for.
     pub installed_file: u64,
     pub update: crate::nexus::files::Update,
@@ -1892,32 +1911,39 @@ pub async fn download_updates(
 ) -> Answer<Vec<DownloadUpdate>> {
     use crate::nexus::files::{update_for, Update};
     let data = answer(state.user_data())?.clone();
-    let (game_id, list) = tauri::async_runtime::spawn_blocking(move || {
-        answer(
-            ManagedGame::open(&data, &game).and_then(|g| Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads))),
-        )
+    let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&data, &game).and_then(|g| {
+            // (each mod's update choice, from its Mod.toml)
+            let choices: std::collections::HashMap<String, _> =
+                g.setup.mod_names()?.into_iter().map(|n| (n.to_string(), g.setup.mod_info(&n).updates)).collect();
+            Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads, choices))
+        }))
     })
     .await
     .map_err(|e| e.to_string())??;
+    let updates_of = |name: &str| choices.get(name).copied().flatten();
     let Some(game_id) = game_id else { return Ok(Vec::new()) };
     // (each installed download with a page and a known file: the first such mod of it)
-    let checked: Vec<(String, u64, u64)> = list
+    let checked: Vec<(String, u64, u64, String)> = list
         .iter()
-        .filter_map(|d| Some((d.key.clone(), d.mod_id?, d.installed.iter().find_map(|m| m.file_id)?)))
+        .filter_map(|d| {
+            let m = d.installed.iter().find(|m| m.file_id.is_some())?;
+            Some((d.key.clone(), d.mod_id?, m.file_id?, m.name.clone()))
+        })
         .collect();
     let mut ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
     ids.dedup();
     let files = answer(nexus.files(game_id, &ids, fresh).await)?;
     Ok(checked
         .into_iter()
-        .map(|(key, mod_id, installed_file)| {
+        .map(|(key, mod_id, installed_file, mod_name)| {
             let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
             let update = update_for(page, installed_file);
             let file = match &update {
                 Update::Available { file_id } => page.iter().find(|f| f.file_id == *file_id).cloned(),
                 _ => None,
             };
-            DownloadUpdate { key, installed_file, update, file }
+            DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file }
         })
         .collect())
 }
@@ -2012,6 +2038,7 @@ pub async fn nexus_lookup(
 /// picker (VS Code's Install from VSIX...: "Install Mod from File", several at once, "&Install"). An archive named as
 /// an installed mod asks Replace or Keep Both; Cancel skips it. Answers none installed when the picker was closed.
 /// rar archives take 7-Zip: fetched first when it isn't there yet (`tools.rs`).
+/// `replace`: an update of that installed mod, which the archive replaces without asking (its parts as chosen).
 #[tauri::command]
 pub async fn install_mods(
     app: tauri::AppHandle,
@@ -2019,6 +2046,7 @@ pub async fn install_mods(
     game: String,
     profile: Option<String>,
     files: Option<Vec<String>>,
+    replace: Option<String>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -2049,7 +2077,12 @@ pub async fn install_mods(
             for (n, archive) in archives.iter().enumerate() {
                 report_install(&app, archive, (n + 1, archives.len()));
                 let staged = stage_one(g, archive, seven_zip.as_deref())?;
-                if staged.info.parts().is_some() {
+                if let Some(old) = &replace {
+                    // (an update: it takes the mod's place, its parts as each profile chose them)
+                    g.setup.finish(staged, &g.setup.existing_mod(old)?)?;
+                    log::info!("{}: updated {old} from {}", g.name, archive.display());
+                    installed += 1;
+                } else if staged.info.parts().is_some() {
                     pending.push(waiting.add(staged));
                 } else if place(hwnd, g, staged, None)? {
                     installed += 1;
