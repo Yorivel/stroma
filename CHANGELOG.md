@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A menu's text jumped up a pixel as it finished opening, where its button lies between two pixels (the Storage page's
+  Add Game... arrow).
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

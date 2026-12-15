@@ -155,9 +155,12 @@
     } else if (alignBottom) top = y - h;
     else if (above !== undefined && y + h > window.innerHeight) top = above - h;
     else top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
-    left = Math.max(0, left);
-    top = Math.max(0, top);
     origin = `${alignRight || left + w <= x + pad ? 'right' : 'left'} ${top + h <= y ? 'bottom' : 'top'}`;
+    // (on whole pixels: a button's edge can lie between two, where the text is drawn a pixel off while the menu scales
+    // in and jumps to its place as that ends)
+    const whole = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
+    left = Math.max(0, whole(left));
+    top = Math.max(0, whole(top));
     if (selectFirst) menu?.querySelector<HTMLElement>(ITEMS)?.focus();
     else menu?.focus();
   });
