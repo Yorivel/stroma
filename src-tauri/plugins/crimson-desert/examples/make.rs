@@ -40,12 +40,12 @@ fn main() {
     let files: Vec<ModFile> = files.values().map(|(path, copies)| ModFile { path, copies: copies.clone() }).collect();
     for _ in 0..2 {
         let start = std::time::Instant::now();
-        let made = make(game, &files, into, &|_| ());
+        let made = make(game, &files, into, &|_, _| ());
         println!("{} paths in {:?}", files.len(), start.elapsed()); // (the second time the packs' names are known)
         let Err(error) = made else { continue };
         panic!("{error}");
     }
-    let making = make(game, &files, into, &|_| ()).expect("(made twice already)");
+    let making = make(game, &files, into, &|_, _| ()).expect("(made twice already)");
     for made in &making.made {
         let path = into.join(&made.path);
         std::fs::create_dir_all(path.parent().expect("(in a folder)")).expect("(made)");

@@ -1579,8 +1579,8 @@
   );
   $effect(() =>
     unlisten(
-      listen<number>('prepare-progress', ({ payload }) => {
-        if (gameCheck?.phase === 'checking') gameCheck.prepared = payload;
+      listen<[number, string]>('prepare-progress', ({ payload: [prepared, doing] }) => {
+        if (gameCheck?.phase === 'checking') [gameCheck.prepared, gameCheck.doing] = [prepared, doing];
       }),
     ),
   );

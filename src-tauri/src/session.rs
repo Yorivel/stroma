@@ -87,7 +87,7 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = prepare(setup, order, folder, plugin, INDEX, &|_| ())?.index;
+    let index = prepare(setup, order, folder, plugin, INDEX, &|_, _| ())?.index;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -115,7 +115,7 @@ pub struct Prepared {
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
 /// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
 /// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch).
-/// `progress` is told how far it is.
+/// `progress` is told how far it is, and what it does.
 pub fn prepare(
     setup: &GameSetup,
     order: &LoadOrder,
@@ -128,10 +128,9 @@ pub fn prepare(
     const COMPILED: f32 = 0.1;
     const MADE_ALL: f32 = 0.8;
     let layers = layers(setup, order);
-    progress(0.0);
+    progress(0.0, "Reading the mods");
     let mut index = compile_layers(setup, &layers, folder)?;
-    let making = |done: f32| progress(COMPILED + done * (MADE_ALL - COMPILED));
-    making(0.0);
+    let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, notes } = match plugin {
         Some(plugin) => plugin.make(folder, &mod_files(&index, &layers), &dir, &making)?,
@@ -141,7 +140,7 @@ pub fn prepare(
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
     let mut keep = HashSet::new();
     for (done, file) in made.iter().enumerate() {
-        step(progress, [MADE_ALL, 1.0], done, made.len());
+        step(progress, [MADE_ALL, 1.0], done, made.len(), "Writing the prepared files");
         let path = dir.join(&file.path);
         match &file.content {
             Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
@@ -164,7 +163,7 @@ pub fn prepare(
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
-    progress(1.0);
+    progress(1.0, "");
     Ok(Prepared { index, unready, notes })
 }
 
@@ -520,7 +519,7 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let name = crate::folder_dll::LAUNCH_INDEX;
-        let index = prepare(&setup, &order, &game, Some(&Makes), name, &|_| ()).unwrap().index;
+        let index = prepare(&setup, &order, &game, Some(&Makes), name, &|_, _| ()).unwrap().index;
         let made = setup.generated_dir().join("Launch Files\\data\\x.txt");
         assert_eq!(index.file("data\\x.txt").unwrap().source, made);
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
@@ -533,7 +532,7 @@ mod tests {
 
         order.set_enabled("A", false).unwrap();
         std::fs::remove_dir_all(setup.output_dir()).unwrap();
-        prepare(&setup, &order, &game, Some(&Makes), name, &|_| ()).unwrap();
+        prepare(&setup, &order, &game, Some(&Makes), name, &|_, _| ()).unwrap();
         assert!(!made.exists(), "what isn't made any more goes");
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);
     }

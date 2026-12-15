@@ -237,6 +237,10 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
+- **While the game mounts its mods** the session log says how far that is (`access::step`, the plugin's loader's `part`
+  and `mounted`), each line written through a handle of its own, as Windows tells of a write only when the file is closed.
+  `access::Mounting` reads them for both that show it: the window's card (`running.rs`, `GameRunning.svelte`) and the
+  notice's pill. They watch the log until all is in, so nothing is read while the game is played.
 - **After a game update** (`folder::Known`, `Generated\Game Version.toml`: the exe's version, Steam's build and the
   files every update writes anew, as they were when the mods were last played) a start outside Stroma is held: the DLL
   starts `Stroma.exe --game-updated <pid>` and waits. The notice's pill asks (`notice::ask`), makes the default profile's

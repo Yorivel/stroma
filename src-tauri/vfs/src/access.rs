@@ -14,10 +14,17 @@
 //! asi-failed\t<name>   an ASI mod Windows wouldn't load
 //! loader\t<text>       the game plugin's loader: what it does
 //! loader-failed\t<text> what it can't do, for the user to know
+//! step\t<n>/<of>\t<text> the mods are being mounted: what is done now, after `n` of `of` steps (all done: no text)
+//! part\t<n>/<of>\t<text> how far that step is, said by the one doing it (the plugin's loader)
+//! mounted\t<text>      something of the mods is in the game, for the user ("482 packed files")
 //! ```
+//!
+//! [`Mounting`] is the last three put together: what Stroma's window and its notice show while the game starts.
 //!
 //! `path` is the path in the game's folder, as the program spelt it. A last line cut short by a crash is left out on
 //! reading.
+
+use serde::Serialize;
 
 /// One thing the log records.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +54,26 @@ pub enum Event {
         /// In words.
         text: String,
     },
+    /// The mods are being mounted.
+    Step {
+        /// How far the current step is, not all of them ([`part`]).
+        part: bool,
+        /// How many are done, and of how many.
+        done: [u32; 2],
+        /// What is done now.
+        doing: String,
+    },
+    /// Something of the mods is in the game.
+    Mounted(String),
+}
+
+/// Appends `line` to the log at `path` so that those watching it (Stroma's window, its notice) are told at once:
+/// Windows tells of a write when the file is closed, so a handle kept open would keep it from them.
+pub fn tell(path: &std::path::Path, line: &str) {
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(line.as_bytes());
+    }
 }
 
 /// The log's line for a mod's file at `path`, opened from `layer` (with its line end).
@@ -74,6 +101,80 @@ pub fn loader(ok: bool, text: &str) -> String {
     format!("{}\t{text}\n", if ok { "loader" } else { "loader-failed" })
 }
 
+/// The log's line for the mods being mounted: `doing` this now, after `done` of `of` steps. All of them done: the mods
+/// are in, whatever `doing` says.
+pub fn step(done: usize, of: usize, doing: &str) -> String {
+    format!("step\t{done}/{of}\t{doing}\n")
+}
+
+/// The log's line for how far the current [`step`] is: what a plugin's loader that takes a while says.
+pub fn part(done: usize, of: usize, doing: &str) -> String {
+    format!("part\t{done}/{of}\t{doing}\n")
+}
+
+/// The log's line for something of the mods that is in the game now, in words for the user.
+pub fn mounted(what: &str) -> String {
+    format!("mounted\t{what}\n")
+}
+
+/// How far the mods are in a game that is starting, from its session log.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mounting {
+    /// Per mille.
+    pub mille: u32,
+    /// What is done now ("Loading x.asi").
+    pub doing: String,
+    /// Every step is done: nothing more will change but what the game opens.
+    pub over: bool,
+    /// What is in the game, in words for the user.
+    pub mounted: Vec<String>,
+    /// What isn't, in words for the user.
+    pub failed: Vec<String>,
+}
+
+impl Mounting {
+    /// What the log `text` says; None when its mounting hasn't begun.
+    pub fn read(text: &str) -> Option<Self> {
+        let mut mounting = None;
+        let (mut steps, mut asi_mods) = ([0, 0], 0);
+        let mille = |[done, of]: [u32; 2], all: u32| (all * done.min(of)).checked_div(of).unwrap_or(0);
+        for event in read(text) {
+            let m: &mut Self = match event {
+                Event::Opened { .. } | Event::Deleted(_) | Event::Restored(_) | Event::Loader { ok: true, .. } => {
+                    continue
+                }
+                _ => mounting.get_or_insert_default(),
+            };
+            match event {
+                Event::Step { part: false, done, doing } => {
+                    steps = done;
+                    m.over = done[0] >= done[1];
+                    m.mille = if m.over { 1000 } else { mille(done, 1000) };
+                    m.doing = doing;
+                }
+                Event::Step { part: true, done, doing } => {
+                    m.mille = mille(steps, 1000) + mille(done, 1000 / steps[1].max(1));
+                    m.doing = doing;
+                }
+                Event::Mounted(what) => m.mounted.push(what),
+                Event::Asi { loaded: true, .. } => asi_mods += 1,
+                Event::Asi { name, loaded: false } => m.failed.push(format!("{name} didn't load")),
+                Event::Loader { text, .. } => {
+                    let mut letters = text.chars();
+                    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+                    m.failed.push(first.chain(letters).collect());
+                }
+                _ => {}
+            }
+        }
+        if let (Some(m), 1..) = (&mut mounting, asi_mods) {
+            m.mounted.push(format!("{asi_mods} {}", if asi_mods == 1 { "plugin" } else { "plugins" }));
+        }
+        mounting
+    }
+}
+
 /// The events in a log's text, in the order they happened.
 pub fn read(text: &str) -> Vec<Event> {
     text.split_inclusive('\n')
@@ -87,6 +188,13 @@ pub fn read(text: &str) -> Vec<Event> {
                 "asi-failed" => Event::Asi { name: path, loaded: false },
                 "loader" => Event::Loader { ok: true, text: path },
                 "loader-failed" => Event::Loader { ok: false, text: path },
+                "mounted" => Event::Mounted(path),
+                "step" | "part" => {
+                    let (done, doing) = path.split_once('\t')?;
+                    let (done, of) = done.split_once('/')?;
+                    let done = [done.parse().ok()?, of.parse().ok()?];
+                    Event::Step { part: kind == "part", done, doing: doing.to_owned() }
+                }
                 layer => Event::Opened { layer: layer.parse().ok()?, path },
             })
         })
@@ -119,5 +227,30 @@ mod tests {
             ]
         );
         assert_eq!(read(""), []);
+    }
+
+    #[test]
+    fn mounting_is_followed_through_the_log() {
+        let mut log = opened(0, "a.txt");
+        let mut now = |line: String| {
+            log.push_str(&line);
+            Mounting::read(&log)
+        };
+        assert_eq!(now(String::new()), None);
+        let m = now(step(0, 4, "Starting the loader")).expect("(begun)");
+        assert_eq!((m.mille, m.doing.as_str(), m.over), (0, "Starting the loader", false));
+        let m = now(part(1, 2, "Finding the game's lookups")).expect("(begun)");
+        assert_eq!((m.mille, m.doing.as_str()), (125, "Finding the game's lookups"), "half of a quarter");
+        now(mounted("3 packed files"));
+        now(step(1, 4, "Loading A.asi") + &asi("A.asi", true));
+        let m = now(step(2, 4, "Loading B.asi") + &asi("B.asi", false)).expect("(begun)");
+        assert_eq!((m.mille, m.over), (500, false));
+        let m = now(step(4, 4, "")).expect("(begun)");
+        assert_eq!((m.mille, m.over), (1000, true));
+        assert_eq!(
+            (m.mounted, m.failed),
+            (vec!["3 packed files".into(), "1 plugin".into()], vec!["B.asi didn't load".into()])
+        );
+        assert!(Mounting::read(&step(0, 0, "")).expect("(begun)").over, "nothing to mount");
     }
 }

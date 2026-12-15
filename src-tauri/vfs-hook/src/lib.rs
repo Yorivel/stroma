@@ -124,7 +124,8 @@ fn start() {
                 "the game was updated since Stroma prepared its mods ({file} changed), so it ran without them: launch \
                  it from Stroma once"
             );
-            let _ = log.write_all(stroma_vfs::access::loader(false, &text).as_bytes());
+            let lines = stroma_vfs::access::loader(false, &text) + &stroma_vfs::access::step(0, 0, "");
+            let _ = log.write_all(lines.as_bytes());
         }
         return;
     }

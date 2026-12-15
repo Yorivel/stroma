@@ -113,8 +113,12 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     let opened = |layer, path: &str| Event::Opened { layer, path: path.into() };
     assert_eq!(
         stroma_vfs::access::read(&log),
-        [opened(0, "data\\replaced.txt"), opened(0, "DATA\\NEW.TXT")],
-        "each mod file once"
+        [
+            Event::Step { part: false, done: [0, 0], doing: String::new() },
+            opened(0, "data\\replaced.txt"),
+            opened(0, "DATA\\NEW.TXT")
+        ],
+        "nothing more to mount, then each mod file once"
     );
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
 }

@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The bar that shows how far the mods are also says what is being done ("Merging ui\menu.xml"), in the launch's card and
+  in the pill. Once the game starts, both go on with the mods being mounted in it: its packed files, then each plugin by
+  name. Then they say what is loaded, and what isn't: a plugin Windows refused, or files a game update keeps out.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

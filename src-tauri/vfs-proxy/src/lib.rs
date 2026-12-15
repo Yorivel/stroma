@@ -14,6 +14,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use stroma_vfs::access;
 use stroma_vfs::folder::{Answer, Known, Note, NOTICE_ARG, UPDATED_ARG};
 use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOADER_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
@@ -123,5 +124,8 @@ fn start(module: HINSTANCE) {
     let vfs: Vec<u16> = note.vfs.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: a NUL-terminated path, alive for the call. (A DLL loaded while Windows loads the game's imports: the
     // VFS's own start does only what it does when it is the first import.)
-    let _ = unsafe { LoadLibraryW(PCWSTR(vfs.as_ptr())) };
+    if let Err(e) = unsafe { LoadLibraryW(PCWSTR(vfs.as_ptr())) } {
+        let text = format!("Windows wouldn't load {}: {}", note.vfs.display(), e.message());
+        let _ = std::fs::write(&note.log, access::loader(false, &text) + &access::step(0, 0, ""));
+    }
 }

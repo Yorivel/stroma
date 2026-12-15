@@ -934,7 +934,7 @@ pub enum Launch {
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
 /// its plugin puts into the folder put there for a session. Then Steam starts the game (`running.rs`), and when it has
 /// ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
-/// is only started when the user says so (`updated`). `prepare-progress` (per mille) says how far its mods are.
+/// is only started when the user says so (`updated`). `prepare-progress` (per mille, and what is being done) says how far its mods are.
 #[tauri::command]
 pub async fn launch_game(
     app: tauri::AppHandle,
@@ -990,19 +990,15 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(Vec::new()));
             };
-            let told = std::sync::atomic::AtomicU32::new(0);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
-            let progress = |done: f32| {
-                let mille = (done.clamp(0.0, 1.0) * 1000.0) as u32;
-                let before = told.fetch_max(mille, std::sync::atomic::Ordering::Relaxed);
-                if before < mille || mille == 0 {
-                    let _ = app.emit("prepare-progress", mille);
-                }
-                if before / 10 < mille / 10 || mille == 0 {
+            let mut shown = None;
+            let told = crate::progress::Told::new(|mille, doing| {
+                let _ = app.emit("prepare-progress", (mille, doing));
+                if shown.replace(mille / 10) != Some(mille / 10) {
                     let how_far = format!("{name} ({}%)", mille / 10);
                     crate::progress::report(&app, PREPARE_TASK, "Preparing Mods", Some(how_far));
                 }
-            };
+            });
+            let progress = |done: f32, doing: &str| told.tell(done, doing);
             let launched = crate::folder_dll::LAUNCH_INDEX;
             let ready = session::prepare(&setup, &order, &folder, Some(plugin), launched, &progress);
             crate::progress::done(&app, PREPARE_TASK);

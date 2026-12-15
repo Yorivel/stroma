@@ -24,6 +24,7 @@ mod served;
 use std::ffi::{c_char, c_void, CStr};
 use std::io::Write as _;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
@@ -60,20 +61,20 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut 
 fn start() {
     let Some(bytes) = std::env::var_os(INDEX_VAR).and_then(|path| std::fs::read(path).ok()) else { return };
     let Ok(index) = Stored::new(&bytes) else { return };
-    let log = std::env::var_os(LOG_VAR)
-        .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
+    let log = std::env::var_os(LOG_VAR).map(PathBuf::from);
     // SAFETY: no name: this process's exe, mapped for as long as it runs.
     let Ok(base) = (unsafe { GetModuleHandleW(PCWSTR::null()) }) else { return };
-    serve(base.0 as usize, &index, log.as_ref());
+    serve(base.0 as usize, &index, log.as_deref());
 }
 
 /// Hooks the lookups of the exe at `base` when the index has packed files.
-fn serve(base: usize, index: &Stored, log: Option<&std::fs::File>) {
-    let say = |ok: bool, text: &str| {
-        if let Some(mut log) = log {
-            let _ = log.write_all(access::loader(ok, text).as_bytes());
+fn serve(base: usize, index: &Stored, log: Option<&Path>) {
+    let write = |line: &str| {
+        if let Some(log) = log {
+            access::tell(log, line);
         }
     };
+    let say = |ok: bool, text: &str| write(&access::loader(ok, text));
     let files = Files::of(index);
     for file in &files.left_out {
         say(false, &format!("left out {file}"));
@@ -82,6 +83,7 @@ fn serve(base: usize, index: &Stored, log: Option<&std::fs::File>) {
         return;
     }
     let count = files.len();
+    write(&access::part(1, 2, "Finding the game's file lookups"));
     // SAFETY: an exe mapped for good, as the callers have it.
     let found = match unsafe { mapped(base) } {
         Some(image) => locate::locate(&image),
@@ -95,7 +97,13 @@ fn serve(base: usize, index: &Stored, log: Option<&std::fs::File>) {
     };
     DIRECT_READ[0].store(base + found.direct_read.start, Ordering::Relaxed);
     DIRECT_READ[1].store(found.direct_read.len(), Ordering::Relaxed);
-    if STATE.set(State { files, log: log.and_then(|l| l.try_clone().ok()) }).is_err() {
+    if STATE
+        .set(State {
+            files,
+            log: log.and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok()),
+        })
+        .is_err()
+    {
         return;
     }
     let hooks = [
@@ -105,7 +113,10 @@ fn serve(base: usize, index: &Stored, log: Option<&std::fs::File>) {
         (found.sizes[1], size::<1> as *mut c_void, &SIZES[1]),
     ];
     match hook(base, hooks) {
-        Ok(()) => say(true, &format!("serves {count} packed files ({found:X?})")),
+        Ok(()) => {
+            say(true, &format!("serves {count} packed files ({found:X?})"));
+            write(&access::mounted(&format!("{count} packed {}", if count == 1 { "file" } else { "files" })));
+        }
         Err(why) => say(false, &format!("the game's lookups can't be hooked: {why}")),
     }
 }
@@ -376,10 +387,13 @@ mod tests {
         let layer = Layer { name: "Mod".into(), dir, target: String::new(), skip: Vec::new() };
         let bytes = stroma_vfs::Index::compile(tmp.path(), &[layer]).expect("(it compiles)").to_bytes();
         let log = tmp.path().join("Session.log");
-        serve(base, &Stored::new(&bytes).expect("(it reads back)"), std::fs::File::create(&log).ok().as_ref());
+        serve(base, &Stored::new(&bytes).expect("(it reads back)"), Some(&log));
         let said = std::fs::read_to_string(&log).expect("(written)");
         println!("{said}");
-        assert!(said.starts_with("loader\tserves 1 packed files"), "{said}");
+        assert!(
+            said.contains("\nloader\tserves 1 packed files") && said.ends_with("mounted\t1 packed file\n"),
+            "{said}"
+        );
 
         // SAFETY: as above.
         let found = locate::locate(&unsafe { mapped(base) }.expect("an exe"));

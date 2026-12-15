@@ -58,6 +58,20 @@ struct Target<'a> {
     files: Vec<(&'a ModCopy<'a>, &'a str, Does)>,
 }
 
+impl Target<'_> {
+    /// What is done for it, in words for the user: what takes a moment by its name.
+    fn doing(&self) -> String {
+        let whole = self.files.iter().filter(|f| matches!(f.2, Does::Replace)).count();
+        if is_xml(&self.path) && whole > 1 || self.files.iter().any(|f| matches!(f.2, Does::Merge)) {
+            format!("Merging {}", self.path)
+        } else if whole < self.files.len() {
+            format!("Patching {}", self.path)
+        } else {
+            "Placing the mods' files".into()
+        }
+    }
+}
+
 /// Makes them for `files` over the game in `game`; they go into the folder `into`. `progress` is told how far it is.
 ///
 /// # Errors
@@ -65,7 +79,7 @@ struct Target<'a> {
 pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
     let given = given(files, &mut making)?;
-    let places = Places::find(game, &given, &|done| progress(done * LOOKING))?;
+    let places = Places::find(game, &given, &|done, _| progress(done * LOOKING, "Looking through the game's packs"))?;
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -81,7 +95,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
-        step(progress, [LOOKING, 1.0], done, all);
+        step(progress, [LOOKING, 1.0], done, all, &target.doing());
         target.files.sort_by_key(|f| f.0.order);
         if extension(key) == "dds" {
             textures.insert(texture_key(key));
@@ -94,6 +108,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
         }));
     }
+    progress(1.0, "Fitting the game's texture tables");
     texture_tables(game, files, &textures, &mut making.made)?;
     if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
         making.made.push(dmm_list(&targets, &making.made, into));
@@ -616,7 +631,7 @@ mod tests {
                     .collect(),
             });
             let files = files.collect::<Vec<_>>();
-            make(&self.game(), &files, Path::new(r"C:\Made"), &|_| ())
+            make(&self.game(), &files, Path::new(r"C:\Made"), &|_, _| ())
         }
     }
 

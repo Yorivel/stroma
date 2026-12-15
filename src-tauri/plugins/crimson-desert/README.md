@@ -16,9 +16,19 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
 - `folder_dll()`: the system DLL the game imports whose place Stroma's own takes, so the mods load however the game is
   started, and the plugin's in-game loader.
 - `serves(path)`: which files that loader gives the game (`src/place.rs` decides each file's place). Only for games like this one, whose data sits in packed archives.
-- `make(game, files, into)`: what has to be made from the mods' files first (`src/make.rs`): here, several mods' changes
+- `make(game, files, into, progress)`: what has to be made from the mods' files first (`src/make.rs`): here, several mods' changes
   to one packed file put together (`src/merge.rs`, `src/partial.rs`), read out of the game's packs (`src/packs.rs`).
   `cargo run --release -p stroma-crimson-desert --example make` tries it on real mods without starting anything.
+
+### Telling the user how far it is
+
+Stroma shows one progress for every game, in its window and in the notice of a start outside it; a plugin only says what
+it does, in a few words for the user:
+
+- in `make`, through `progress(how_far, "Merging ui\menu.xml")`: name what takes long, and one text for the rest;
+- in the game, the loader appends to the session log (`stroma_vfs::access::tell`): `part(1, 2, "Finding ...")` for how far
+  it is, `mounted("482 packed files")` for what is in, `loader(false, "why")` for what couldn't be. Stroma's virtual file
+  system tells the steps around it, the plugins (ASI) by name, and that all is in.
 
 `loader\` is the in-game loader, a DLL of its own which the plugin carries (`build.rs`). Most games need none: Stroma's
 virtual file system gives them mods' files as files.

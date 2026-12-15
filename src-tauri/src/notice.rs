@@ -4,7 +4,8 @@
 //!
 //! - It never takes the focus and never shows over the game: it hides while a window of the game's reaches its place,
 //!   in front or behind other programs, and shows while none does (the game loading, minimized, or in a small window).
-//! - It starts as a pill naming the game and its profile, and after a few seconds is a badge, only Stroma's icon. The
+//! - It starts as a pill that shows how far the mods are in the game, as the session log says ([`Mounting`]), then what
+//!   is in it; after a few seconds it is a badge, only Stroma's icon. When something of the mods isn't in, it stays a pill. The
 //!   pointer opens either into one line with its buttons: Don't Show Again (the `game-notice` setting off), Open
 //!   Stroma and close; the one pointed at says what it does.
 //! - A plain Windows window in the theme's notification colours, without WebView2: the game has the PC to itself.
@@ -16,6 +17,7 @@
 use std::path::{Path, PathBuf};
 
 use stroma_game_api::{GamePlugin, Progress};
+use stroma_vfs::access::Mounting;
 use stroma_vfs::folder::{Answer, Note};
 
 use crate::games::steam::SteamApp;
@@ -47,8 +49,9 @@ pub fn ask(args: &[String]) -> Answer {
             asks: Says {
                 main: format!("{name} was updated"),
                 detail: format!("{} \u{2192} {}", updated.from, updated.to),
+                ..Says::default()
             },
-            works: Says { main: "Preparing mods".into(), detail: name },
+            works: Says { main: "Preparing mods".into(), detail: name, progress: Some(0), stays: true },
             work: Box::new(move |progress| make_ready(&game, &app, plugin, &order, progress)),
         })
     };
@@ -97,14 +100,24 @@ pub fn run(args: &[String]) {
 }
 
 /// What the pill says.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Says {
     main: String,
     /// In the description's colour after it.
     detail: String,
+    /// How far something is, per mille: the bar.
+    progress: Option<u32>,
+    /// It has to be seen: the pill stays a pill.
+    stays: bool,
 }
 
-impl Says {
+/// What the pill says of a running game, as its session log goes on.
+struct Running {
+    game: Says,
+    log: PathBuf,
+}
+
+impl Running {
     /// The game and its default profile, from the note beside its exe.
     fn of(exe: &Path) -> Option<Self> {
         let note = Note::read(exe.parent()?)?;
@@ -113,7 +126,28 @@ impl Says {
         }
         // (the index is in the game's library folder, in `Generated\`)
         let detail = note.index.ancestors().nth(2).and_then(crate::games::default_profile_in).unwrap_or_default();
-        Some(Self { main: note.game.file_name()?.to_string_lossy().into_owned(), detail })
+        let main = note.game.file_name()?.to_string_lossy().into_owned();
+        Some(Self { game: Says { main, detail, ..Says::default() }, log: note.log })
+    }
+
+    /// What it says now.
+    fn says(&self) -> Says {
+        let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+        self.with(&Mounting::read(&text).unwrap_or_default())
+    }
+
+    fn with(&self, mods: &Mounting) -> Says {
+        let Says { main, detail: profile, .. } = self.game.clone();
+        if !mods.over {
+            let doing = if mods.doing.is_empty() { "Mounting its mods" } else { &mods.doing };
+            return Says { main, detail: doing.into(), progress: Some(mods.mille), stays: true };
+        }
+        let detail = match &mods.failed[..] {
+            [] => [&[profile][..], &mods.mounted].concat().join(" \u{B7} "),
+            [only] if only.chars().count() <= 60 => only.clone(),
+            _ => "Some of its mods aren't loaded: Stroma's log says why".into(),
+        };
+        Says { main, detail, progress: None, stays: !mods.failed.is_empty() }
     }
 }
 
@@ -203,6 +237,8 @@ const TEXT_LEFT: i32 = 30;
 const GAP: i32 = 7;
 const END: i32 = 12;
 const BUTTON: i32 = 22;
+/// The room for what is being done, beside a progress bar: it changes too often for the pill to follow its width.
+const DOING: i32 = 250;
 /// A button's space beside its text, and between two of them.
 const BUTTON_PAD: i32 = 8;
 const BUTTON_GAP: i32 = 4;
@@ -284,7 +320,7 @@ fn blend(under: u32, over: u32, amount: f32) -> u32 {
 #[allow(unsafe_code)] // (a plain Win32 window)
 mod win32 {
     use std::cell::{Cell, RefCell};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Instant;
 
     use windows::core::{w, BOOL, PCWSTR, PWSTR};
@@ -295,9 +331,9 @@ mod win32 {
         CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, GdiFlush,
         GetMonitorInfoW, GetTextExtentPoint32W, IntersectRect, MonitorFromWindow, SelectObject, SetBkMode,
         SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_NOPREFIX,
-        DT_SINGLELINE, DT_VCENTER, FW_NORMAL, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, OUT_DEFAULT_PRECIS,
-        TRANSPARENT,
+        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+        OUT_DEFAULT_PRECIS, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
@@ -324,9 +360,11 @@ mod win32 {
     };
 
     use super::{
-        blend, covered, scaled, Answer, Button, Choice, Colors, Layout, Question, Says, ASKING, END, GAP, HEIGHT, ICON,
-        MARGIN, RUNNING, TEXT_LEFT, WITHOUT,
+        blend, covered, scaled, Answer, Button, Choice, Colors, Layout, Question, Running, Says, ASKING, DOING, END,
+        GAP, HEIGHT, ICON, MARGIN, RUNNING, TEXT_LEFT, WITHOUT,
     };
+    use crate::progress::Told;
+    use crate::user_data::settings;
 
     /// `WM_MOUSELEAVE` (in Controls' part of the headers).
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -336,9 +374,23 @@ mod win32 {
     /// How long the pill stays before it is the badge, in milliseconds: time to read it.
     const READ: u32 = 5000;
     const READ_TIMER: usize = 2;
-    /// The work after [`ask`]'s answer got further (wparam: per mille), and is over (wparam: whether it worked).
-    const FURTHER: u32 = WM_APP;
+    /// Another thread has [`NEWS`] for the pill, and the work after [`ask`]'s answer is over (wparam: whether it worked).
+    const NEWS_CAME: u32 = WM_APP;
     const OVER: u32 = WM_APP + 1;
+
+    /// What the pill says next.
+    static NEWS: Mutex<Option<Says>> = Mutex::new(None);
+
+    /// Has the pill say `says`, from any thread. (`window`: an `HWND`'s value)
+    fn tell(window: usize, says: Says) {
+        *NEWS.lock().unwrap_or_else(PoisonError::into_inner) = Some(says);
+        post(window, NEWS_CAME, 0);
+    }
+
+    fn post(window: usize, message: u32, value: usize) {
+        // SAFETY: posting to a window that may be gone by now only fails.
+        let _ = unsafe { PostMessageW(Some(HWND(window as *mut _)), message, WPARAM(value), LPARAM(0)) };
+    }
 
     struct Notice {
         window: HWND,
@@ -347,8 +399,6 @@ mod win32 {
         buttons: &'static [Choice],
         /// It asks, or shows how far the work is: it stays open.
         asks: bool,
-        /// How far the work is, per mille.
-        progress: Option<usize>,
         colors: Colors,
         layout: Layout,
         /// The pill's bottom right corner on the screen.
@@ -389,24 +439,60 @@ mod win32 {
 
     /// See [`super::ask`]: `about` gives the question for the game's exe; None: nothing to ask.
     pub fn ask(pid: u32, colors: Colors, about: impl FnOnce(&super::Path) -> Option<Question>) -> Answer {
-        open(pid, colors, ASKING, |exe| {
+        let opened = |exe: &super::Path| {
             let question = about(exe)?;
             let says = question.asks.clone();
             QUESTION.set(Some(question));
             ANSWER.set(Answer::DontPlay); // (unless it is answered: the game was ended while it was held)
             Some(says)
-        });
+        };
+        open(pid, colors, ASKING, opened, |_| ());
         ANSWER.get()
     }
 
     /// See [`super::run`].
     pub fn show(pid: u32, colors: Colors) {
-        open(pid, colors, RUNNING, Says::of);
+        let running = Cell::new(None);
+        let says = |exe: &super::Path| {
+            let of = Running::of(exe)?;
+            let says = of.says();
+            running.set(Some(Arc::new(of)));
+            Some(says)
+        };
+        // (the session log is read until the mods are in: nothing more is done while the game is played)
+        let watch = Arc::new(Mutex::new(None));
+        open(pid, colors, RUNNING, says, |window| {
+            let Some(running) = running.take() else { return };
+            let window = window.0 as usize;
+            let log = running.log.clone();
+            let look = {
+                let watch = Arc::downgrade(&watch);
+                move || {
+                    let says = running.says();
+                    let over = says.progress.is_none();
+                    tell(window, says);
+                    if let Some(watch) = watch.upgrade().filter(|_| over) {
+                        // (a watch can't be ended from its own call)
+                        let watch = watch.lock().unwrap_or_else(PoisonError::into_inner).take();
+                        std::thread::spawn(move || drop(watch));
+                    }
+                }
+            };
+            let on = settings::watch(&log, look.clone()).ok();
+            *watch.lock().unwrap_or_else(PoisonError::into_inner) = on;
+            look();
+        });
     }
 
     /// The pill for the game `pid` with `buttons`, saying what `says` gives for its exe, until that game ends or the
-    /// pill closes.
-    fn open(pid: u32, colors: Colors, buttons: &'static [Choice], says: impl FnOnce(&super::Path) -> Option<Says>) {
+    /// pill closes; `opened` gets its window.
+    fn open(
+        pid: u32,
+        colors: Colors,
+        buttons: &'static [Choice],
+        says: impl FnOnce(&super::Path) -> Option<Says>,
+        opened: impl FnOnce(HWND),
+    ) {
         let asks = buttons == ASKING;
         // SAFETY: plain window code on this thread: every string is NUL-terminated and alive for its call, the structs
         // are initialised locals, the process handle is closed at the end, and the hooks end with the process.
@@ -423,7 +509,6 @@ mod win32 {
                         says,
                         buttons,
                         asks,
-                        progress: None,
                         colors,
                         layout,
                         corner: POINT::default(),
@@ -446,6 +531,7 @@ mod win32 {
                     if !asks {
                         SetTimer(Some(window), READ_TIMER, READ, None);
                     }
+                    opened(window);
                     until_over(process);
                     let _ = DestroyWindow(window);
                 }
@@ -525,7 +611,10 @@ mod win32 {
             let Some(n) = n else { return };
             let dc = CreateCompatibleDC(None);
             let actions: Vec<i32> = n.buttons.iter().map(|(.., action)| width_of(dc, action, dpi)).collect();
-            let texts = [&n.says.main, &n.says.detail].map(|text| width_of(dc, text, dpi));
+            let mut texts = [&n.says.main, &n.says.detail].map(|text| width_of(dc, text, dpi));
+            if n.says.progress.is_some() {
+                texts[1] = scaled(DOING, dpi);
+            }
             let _ = DeleteDC(dc);
             n.layout = Layout::new(dpi, texts, n.buttons, &actions);
             let margin = scaled(MARGIN, dpi);
@@ -604,7 +693,7 @@ mod win32 {
             WM_TIMER if wparam.0 == READ_TIMER => {
                 let _ = KillTimer(Some(window), READ_TIMER);
                 NOTICE.with_borrow_mut(|n| {
-                    let Some(n) = n else { return };
+                    let Some(n) = n.as_mut().filter(|n| !n.says.stays) else { return };
                     n.badge = true;
                     resize(n);
                 });
@@ -626,18 +715,30 @@ mod win32 {
                     PostQuitMessage(0);
                 }
             }
-            FURTHER => NOTICE.with_borrow_mut(|n| {
-                let Some(n) = n else { return };
-                n.progress = Some(wparam.0);
-                draw(n);
-            }),
+            NEWS_CAME => {
+                let Some(says) = NEWS.lock().unwrap_or_else(PoisonError::into_inner).take() else { return LRESULT(0) };
+                // (a badge stays one: it was told enough, or a window of the game's came over it)
+                let further = NOTICE.with_borrow_mut(|n| {
+                    let n = n.as_mut()?;
+                    let same_width = n.says.progress.is_some() && says.progress.is_some() && n.says.main == says.main;
+                    n.says = says.clone();
+                    same_width.then(|| draw(n))
+                });
+                if further.is_none() {
+                    place(window);
+                    if says.progress.is_none() {
+                        SetTimer(Some(window), READ_TIMER, READ, None);
+                    }
+                }
+            }
             OVER if wparam.0 == 1 => {
                 ANSWER.set(Answer::Play);
                 PostQuitMessage(0);
             }
             OVER => {
                 let detail = "Launch it from Stroma to see why".into();
-                now_says(window, Says { main: "The mods can't be prepared".into(), detail }, WITHOUT, None);
+                let main = "The mods can't be prepared".into();
+                now_says(window, Says { main, detail, ..Says::default() }, WITHOUT);
             }
             WM_SETTINGCHANGE | WM_DPICHANGED => {
                 place(window); // (the taskbar or the screen changed)
@@ -652,30 +753,23 @@ mod win32 {
     /// The answer is to play with the mods: they are made ready on a thread, the pill showing how far it is.
     unsafe fn work(window: HWND) {
         let Some(Question { works, work, .. }) = QUESTION.take() else { return };
-        now_says(window, works, &[], Some(0));
+        now_says(window, works.clone(), &[]);
         let window = window.0 as usize;
         std::thread::spawn(move || {
-            let tell = |message, value| {
-                // SAFETY: posting to a window that may be gone by now only fails.
-                let _ = unsafe { PostMessageW(Some(HWND(window as *mut _)), message, WPARAM(value), LPARAM(0)) };
-            };
-            let told = AtomicU32::new(0);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
-            let worked = work(&|done| {
-                let mille = (done.clamp(0.0, 1.0) * 1000.0) as u32;
-                if told.fetch_max(mille, Ordering::Relaxed) < mille {
-                    tell(FURTHER, mille as usize);
-                }
+            let told = Told::new(move |mille, doing| {
+                let detail = if doing.is_empty() { works.detail.clone() } else { doing.to_owned() };
+                tell(window, Says { detail, progress: Some(mille), ..works.clone() });
             });
-            tell(OVER, worked.into());
+            let worked = work(&|done, doing| told.tell(done, doing));
+            post(window, OVER, worked.into());
         });
     }
 
     /// The pill says something else from now on, with other buttons.
-    unsafe fn now_says(window: HWND, says: Says, buttons: &'static [Choice], progress: Option<usize>) {
+    unsafe fn now_says(window: HWND, says: Says, buttons: &'static [Choice]) {
         NOTICE.with_borrow_mut(|n| {
             let Some(n) = n else { return };
-            (n.says, n.buttons, n.progress, n.hover) = (says, buttons, progress, None);
+            (n.says, n.buttons, n.hover) = (says, buttons, None);
         });
         place(window);
     }
@@ -758,7 +852,7 @@ mod win32 {
         let hovered = n.layout.buttons.iter().find(|(button, _)| n.hover == Some(*button));
         let hovered = hovered.map(|(_, edges)| n.layout.button(*edges));
         // (the progress bar, 2 px under the text, and how far it is)
-        let bar = n.progress.map(|mille| {
+        let bar = n.says.progress.map(|mille| {
             let [left, right] = [scaled(TEXT_LEFT, dpi), n.layout.pill - scaled(END, dpi)];
             let done = i32::try_from(mille).unwrap_or(0) * (right - left) / 1000;
             let bottom = height - scaled(4, dpi);
@@ -843,14 +937,17 @@ mod win32 {
         }
         let left = scaled(TEXT_LEFT, dpi);
         // (over the bar, when there is one)
-        let above_bar = if n.progress.is_some() { scaled(4, dpi) } else { 0 };
+        let above_bar = if n.says.progress.is_some() { scaled(4, dpi) } else { 0 };
         let text = |left| RECT { left, top: 0, right: n.layout.open, bottom: height - above_bar };
         if let Some(action) = action {
             write(dc, action, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
         } else {
             write(dc, &n.says.main, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
             let after = left + n.layout.main + scaled(GAP, dpi);
-            write(dc, &n.says.detail, text(after), (w!("Segoe UI"), 12, dpi), n.colors.description, DT_LEFT);
+            let mut at = text(after);
+            at.right = at.right.min(n.layout.text_end);
+            let cut = DT_LEFT | DT_END_ELLIPSIS;
+            write(dc, &n.says.detail, at, (w!("Segoe UI"), 12, dpi), n.colors.description, cut);
         }
         if n.width > n.layout.pill {
             for ((button, icon, action), (_, edges)) in n.buttons.iter().zip(&n.layout.buttons) {
@@ -918,6 +1015,24 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_says_how_far_the_mods_are_then_what_is_in() {
+        use stroma_vfs::access;
+        let game = Says { main: "Game".into(), detail: "Modded".into(), ..Says::default() };
+        let running = Running { game, log: PathBuf::new() };
+        let says = |log: &str| running.with(&Mounting::read(log).unwrap_or_default());
+        assert_eq!((says("").detail.as_str(), says("").progress), ("Mounting its mods", Some(0)));
+        let mut log =
+            access::step(0, 2, "") + &access::mounted("3 packed files") + &access::step(1, 2, "Loading A.asi");
+        assert_eq!((says(&log).detail.as_str(), says(&log).progress), ("Loading A.asi", Some(500)));
+        log += &(access::asi("A.asi", true) + &access::step(2, 2, ""));
+        let over = says(&log);
+        assert_eq!(over.detail, "Modded \u{B7} 3 packed files \u{B7} 1 plugin");
+        assert!(over.progress.is_none() && !over.stays);
+        log += &access::asi("B.asi", false);
+        assert!(says(&log).stays && says(&log).detail == "B.asi didn't load");
+    }
 
     #[test]
     fn the_buttons_are_inside_the_open_pill_at_any_scale() {

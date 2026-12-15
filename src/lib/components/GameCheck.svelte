@@ -12,6 +12,7 @@
   import { tick } from 'svelte';
   import { bytes } from '$lib/format';
   import type { GameCheckState } from '$lib/types';
+  import CardProgress from './CardProgress.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
 
   let {
@@ -77,19 +78,6 @@
   });
 </script>
 
-{#snippet bar(label: string, percent: number | null)}
-  <div
-    class="bar"
-    role="progressbar"
-    aria-label={label}
-    aria-valuemin="0"
-    aria-valuemax="100"
-    aria-valuenow={percent ?? undefined}
-  >
-    <div class="bit" class:busy={percent === null} style:width="{percent ?? 100}%"></div>
-  </div>
-{/snippet}
-
 <OnboardingCard
   label={check.phase === 'updated' ? `${name} was updated` : `Checking ${name}'s files`}
   closable={!busy}
@@ -136,8 +124,7 @@
             Stroma puts the mods' files together, so each one reaches the game as the mod list says.
           </p>
           <div class="onboarding-a-signin-actions column">
-            {@render bar('Mods prepared', Math.floor((prepared ?? 0) / 10))}
-            <div class="detail">{Math.floor((prepared ?? 0) / 10)}%</div>
+            <CardProgress label="Mods prepared" percent={Math.floor((prepared ?? 0) / 10)} doing={check.doing ?? ''} />
           </div>
         {:else if check.phase === 'checking'}
           <h2 class="onboarding-a-signin-title">Checking {name}'s Files</h2>
@@ -149,12 +136,13 @@
             {#if check.launch && read}
               <div class="onboarding-a-signin-confirmation">Starting {name}...</div>
             {:else}
-              {@render bar('Files read', check.progress ? percent : null)}
-              <div class="detail">
-                {check.progress
+              <CardProgress
+                label="Files read"
+                percent={check.progress ? percent : null}
+                doing={check.progress
                   ? `${bytes(done)} of ${bytes(total)} read (${percent}%)`
                   : 'Reading Steam’s list of the game’s files...'}
-              </div>
+              />
               <div class="hint">The first check reads every file; later ones read only what changed since.</div>
             {/if}
           </div>
@@ -253,33 +241,6 @@
     width: 420px;
     max-width: 100%;
   }
-  /* VS Code's progress bar (progressbar.css), 2 px; an unknown length runs as its infinite bar. */
-  .bar {
-    height: 2px;
-    overflow: hidden;
-    background: var(--widget-border);
-  }
-  .bit {
-    height: 100%;
-    background: var(--progress);
-  }
-  .bit.busy {
-    width: 2% !important;
-    animation: running 4s linear infinite;
-  }
-  @keyframes running {
-    from {
-      transform: translateX(0) scaleX(1);
-    }
-    to {
-      transform: translateX(4950%) scaleX(3);
-    }
-  }
-  .detail {
-    font-size: 13px;
-    color: var(--editor-fg);
-    font-variant-numeric: tabular-nums;
-  }
   .hint {
     font-size: 12px;
     color: var(--fg-description);
@@ -310,10 +271,5 @@
   .kind {
     flex: none;
     color: var(--fg-description);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .bit.busy {
-      animation: none;
-    }
   }
 </style>

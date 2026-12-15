@@ -19,6 +19,37 @@ pub struct Task {
     pub message: Option<String>,
 }
 
+/// What a [`Told`] tells: per mille, and what is being done.
+type Tell<'a> = dyn FnMut(u32, &str) + Send + 'a;
+
+/// How far one piece of work is, told on only when it got further or does something else (a plugin reports from several
+/// threads, and for every file).
+pub struct Told<'a>(Mutex<(u32, String, Box<Tell<'a>>)>);
+
+impl<'a> Told<'a> {
+    /// `tell` gets how far it is, per mille and never back, and what is being done.
+    pub fn new(tell: impl FnMut(u32, &str) + Send + 'a) -> Self {
+        Self(Mutex::new((0, String::new(), Box::new(tell))))
+    }
+
+    /// It is `done` (0 to 1), `doing` this from now on (empty: the same as before).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
+    pub fn tell(&self, done: f32, doing: &str) {
+        let mut told = lock(&self.0);
+        let (mille, before, tell) = &mut *told;
+        let now = ((done.clamp(0.0, 1.0) * 1000.0) as u32).max(*mille);
+        let other = !doing.is_empty() && doing != before;
+        if now == *mille && !other {
+            return;
+        }
+        *mille = now;
+        if other {
+            doing.clone_into(before);
+        }
+        tell(now, before);
+    }
+}
+
 /// The tasks in progress, newest first (VS Code's stack).
 #[derive(Default)]
 pub struct Tasks(Mutex<Vec<Task>>);

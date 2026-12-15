@@ -41,7 +41,9 @@ static LOADED: Once = Once::new();
 /// Swaps the [`FIRST_CALLS`] in this process's import table when it is the exe named by `ASI_EXE_VAR` (`game`: the
 /// game's folder, spelt long).
 pub(crate) fn hook_first_call(game: &str) {
-    let Some(wanted) = std::env::var_os(stroma_vfs::launch::ASI_EXE_VAR) else { return };
+    let Some(wanted) = std::env::var_os(stroma_vfs::launch::ASI_EXE_VAR) else {
+        return say(&stroma_vfs::access::step(0, 0, "")); // (nothing to load: the mods' files are all in)
+    };
     let wanted = Path::new(game).join(wanted);
     let mut buffer = [0u16; 1024];
     // SAFETY: no module: this process's exe; the buffer is a local.
@@ -86,10 +88,18 @@ fn first_call() {
             // SAFETY: a slot swapped in `hook_first_call`, given back the address it held.
             unsafe { write_slot(*slot, *original) };
         }
-        load_loader();
-        if let Some(folder) = FOLDER.get() {
-            load_all(folder);
+        let asi_mods = FOLDER.get().map_or_default(|folder| asi_mods(folder));
+        let loader = std::env::var_os(stroma_vfs::launch::LOADER_VAR);
+        let before = usize::from(loader.is_some());
+        let all = before + asi_mods.len();
+        if let Some(loader) = loader {
+            say(&stroma_vfs::access::step(0, all, "Mounting the mods' files"));
+            load_loader(Path::new(&loader));
         }
+        for (i, asi) in asi_mods.iter().enumerate() {
+            load(asi, &|name| stroma_vfs::access::step(before + i, all, &format!("Loading {name}")));
+        }
+        say(&stroma_vfs::access::step(all, all, ""));
     });
 }
 
@@ -164,36 +174,41 @@ unsafe fn write_slot(slot: usize, value: usize) {
     }
 }
 
-/// Loads the game plugin's loader, if it has one (`LOADER_VAR`), before the ASI mods. It says itself in the session log
-/// what it does.
-fn load_loader() {
-    let Some(path) = std::env::var_os(stroma_vfs::launch::LOADER_VAR) else { return };
-    let wide: Vec<u16> = path.encode_wide().chain([0]).collect();
-    // SAFETY: a NUL-terminated path, alive for the call.
-    if let Err(e) = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) } {
-        if let Some(state) = crate::STATE.get() {
-            let text = format!("Windows wouldn't load {}: {}", Path::new(&path).display(), e.message());
-            state.log(&stroma_vfs::access::loader(false, &text));
-        }
+/// Writes `line` to the session log, for Stroma to see now.
+fn say(line: &str) {
+    if let Some(log) = std::env::var_os(stroma_vfs::launch::LOG_VAR) {
+        stroma_vfs::access::tell(Path::new(&log), line);
     }
 }
 
-/// Loads every `.asi` in `folder`, in name order (the folder as the game sees it: the hooks are on).
-fn load_all(folder: &Path) {
-    let Ok(entries) = std::fs::read_dir(folder) else { return };
+/// Loads the game plugin's loader (`LOADER_VAR`), before the ASI mods. It says itself in the session log what it does.
+fn load_loader(path: &Path) {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-terminated path, alive for the call.
+    if let Err(e) = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) } {
+        let text = format!("Windows wouldn't load {}: {}", path.display(), e.message());
+        say(&stroma_vfs::access::loader(false, &text));
+    }
+}
+
+/// Every `.asi` in `folder`, in name order (the folder as the game sees it: the hooks are on).
+fn asi_mods(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
     let mut found: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("asi")) && p.is_file())
         .collect();
     found.sort_by_key(|p| stroma_vfs::name::key(&p.file_name().unwrap_or_default().to_string_lossy()));
-    for path in found {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: a NUL-terminated path, alive for the call; loading is what an ASI loader does.
-        let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.is_ok();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if let Some(state) = crate::STATE.get() {
-            state.log(&stroma_vfs::access::asi(&name, loaded));
-        }
-    }
+    found
+}
+
+/// Loads the ASI mod at `path`; `step` is the session log's line before it, for its name.
+fn load(path: &Path, step: &dyn Fn(&str) -> String) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    say(&step(&name));
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-terminated path, alive for the call; loading is what an ASI loader does.
+    let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.is_ok();
+    say(&stroma_vfs::access::asi(&name, loaded));
 }

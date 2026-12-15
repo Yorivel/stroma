@@ -80,6 +80,8 @@ export interface GameCheckState {
   progress: [number, number] | null;
   /** A launch: how far its mods are, per mille (core: `prepare-progress`), once they are being prepared. */
   prepared?: number | null;
+  /** What is done to them now ("Merging ui\\menu.xml"). */
+  doing?: string;
   /** The update a launch asks about. */
   update?: VersionUpdate;
   /** What the check found (the result). */
@@ -98,6 +100,21 @@ export interface RunningGame {
   profile: string | null;
   /** It plays its mods (not Play Vanilla, nor a game started outside Stroma without its DLL). */
   modded: boolean;
+  /** How far its mods are in it, once it says. */
+  mounting: Mounting | null;
+}
+
+/** How far the mods are in a game that is starting (core: stroma_vfs::access::Mounting). */
+export interface Mounting {
+  /** Per mille. */
+  mille: number;
+  /** What is done now ("Loading x.asi"). */
+  doing: string;
+  /** They are all in. */
+  over: boolean;
+  /** What is in the game ("482 packed files"), and what isn't (a sentence each). */
+  mounted: string[];
+  failed: string[];
 }
 
 /** A library as the Storage page shows it (core: storage::LibraryView). */

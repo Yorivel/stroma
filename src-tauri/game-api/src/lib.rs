@@ -87,7 +87,7 @@ pub trait GamePlugin: Sync {
     /// What has to be made from the mods' files before the game gets them: merged or patched files, files rewritten to
     /// the form the game takes, files of the game's changed to fit them. `files` are the enabled mods' files, each
     /// path with every mod's copy; `game` is the game's folder, `into` the folder the made files go to, `progress` is
-    /// told how far it is. Each made file wins its path over every mod. Nothing by default.
+    /// told how far it is and what it does (say what takes long by name: a merged file, an edited table). Each made file wins its path over every mod. Nothing by default.
     ///
     /// # Errors
     /// A file that can't be read, or one of the game's that isn't as the plugin knows it ([`Error::Refused`]): the
@@ -111,7 +111,8 @@ pub struct FolderDll {
     /// The exe that loads the ASI mods in its folder, if the game has them (`bin64\CrimsonDesert.exe`).
     pub asi_exe: Option<&'static str>,
     /// The plugin's loader, loaded into that exe before the ASI mods: it serves what
-    /// [`serves`](GamePlugin::serves) says, from the index the virtual file system reads.
+    /// [`serves`](GamePlugin::serves) says, from the index the virtual file system reads. Stroma shows what it does as
+    /// the game starts: it says so in the session log (`stroma_vfs::access`: `part`, `mounted`, `loader`).
     pub loader: Option<Loader>,
 }
 
@@ -289,13 +290,15 @@ impl std::error::Error for Error {
 /// A plugin's result.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Told how far something is, from 0 to 1, from any thread.
-pub type Progress<'a> = &'a (dyn Fn(f32) + Sync);
+/// Told how far something is, from 0 to 1, and what is being done from now on, in a few words for the user ("Merging
+/// ui\\menu.xml"); from any thread. The launch's card and the notice's pill show both.
+pub type Progress<'a> = &'a (dyn Fn(f32, &str) + Sync);
 
-/// Tells `progress` of a step that takes it `from` somewhere `to` somewhere, when `done` of the step's `all` parts are.
+/// Tells `progress` of a step that takes it `from` somewhere `to` somewhere, when `done` of the step's `all` parts are,
+/// and what it is `doing`.
 #[allow(clippy::cast_precision_loss)] // (for a bar on a screen)
-pub fn step(progress: Progress, [from, to]: [f32; 2], done: usize, all: usize) {
-    progress(from + (to - from) * if all == 0 { 1.0 } else { done as f32 / all as f32 });
+pub fn step(progress: Progress, [from, to]: [f32; 2], done: usize, all: usize, doing: &str) {
+    progress(from + (to - from) * if all == 0 { 1.0 } else { done as f32 / all as f32 }, doing);
 }
 
 /// For `.map_err`: an I/O error while doing `action` to `path`.

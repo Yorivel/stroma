@@ -7,17 +7,22 @@
 //! launch plays (another profile than the default, or no mods) is in the folder DLL's note (`folder_dll.rs`), put
 //! back to the default profile once the game has ended.
 //!
+//! While its mods are being mounted, the session log says how far that is ([`Mounting`]): it is watched until they are in
+//! ([`follow_mounting`]), so nothing is read while the game is played.
+//!
 //! The interface follows `games-running` (the whole list, at each change) and `game-ended`.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
-use stroma_vfs::access::Event;
+use stroma_vfs::access::{Event, Mounting};
 use tauri::{Emitter, Manager};
 
 use crate::error::{Error, Result};
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
+use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
 
 /// How far a game is.
@@ -43,6 +48,8 @@ pub struct RunningGame {
     profile: Option<String>,
     /// Whether it plays its mods (not Play Vanilla, nor a game without Stroma's DLL started outside Stroma).
     modded: bool,
+    /// How far its mods are in the game, once it says.
+    mounting: Option<Mounting>,
     #[serde(skip)]
     app_id: u32,
 }
@@ -60,6 +67,8 @@ struct GameEnded {
 }
 
 static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
+/// The session logs watched, by the game's id.
+static WATCHES: Mutex<Vec<(String, Watch)>> = Mutex::new(Vec::new());
 
 fn games() -> MutexGuard<'static, Vec<RunningGame>> {
     GAMES.lock().unwrap_or_else(PoisonError::into_inner)
@@ -85,6 +94,7 @@ fn tell(app: &tauri::AppHandle) {
 #[derive(Debug)]
 pub struct Launching {
     game: String,
+    log: PathBuf,
     app_id: u32,
     started: bool,
 }
@@ -100,8 +110,15 @@ impl Launching {
         if games.iter().any(|g| g.game == game) {
             return Err(Error::refused("Game", managed.name.as_str(), "it is running already"));
         }
-        games.push(RunningGame { game: game.clone(), phase: Phase::Preparing, profile: None, modded: false, app_id });
-        Ok(Self { game, app_id, started: false })
+        games.push(RunningGame {
+            game: game.clone(),
+            phase: Phase::Preparing,
+            profile: None,
+            modded: false,
+            mounting: None,
+            app_id,
+        });
+        Ok(Self { game, log: session_log(managed), app_id, started: false })
     }
 
     /// Asks Steam to start the game, with the mods of `profile` (None: without mods).
@@ -109,6 +126,10 @@ impl Launching {
     /// # Errors
     /// Windows can't hand Steam the link.
     pub fn start(mut self, app: &tauri::AppHandle, profile: Option<&str>) -> Result<()> {
+        if profile.is_some() {
+            let _ = std::fs::remove_file(&self.log); // (the last run's)
+            follow_mounting(app, &self.game, &self.log);
+        }
         // (in the list first: Steam may say it runs at once)
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
             if g.phase == Phase::Running {
@@ -131,9 +152,56 @@ impl Launching {
 impl Drop for Launching {
     fn drop(&mut self) {
         if !self.started {
+            stop_following(&self.game);
             games().retain(|g| g.game != self.game || g.phase == Phase::Running);
         }
     }
+}
+
+fn session_log(game: &ManagedGame) -> PathBuf {
+    game.setup.generated_dir().join(folder_dll::LOG)
+}
+
+/// Follows how far the mods of `game` are in it, from its session log `path`, until they are all in.
+fn follow_mounting(app: &tauri::AppHandle, game: &str, path: &Path) {
+    let look = {
+        let (app, id, log) = (app.clone(), game.to_owned(), path.to_owned());
+        move || {
+            let Some(now) = std::fs::read_to_string(&log).ok().and_then(|text| Mounting::read(&text)) else { return };
+            let over = now.over;
+            let changed = games().iter_mut().find(|g| g.game == id).is_some_and(|g| {
+                let now = Some(now);
+                std::mem::replace(&mut g.mounting, now.clone()) != now
+            });
+            if changed {
+                tell(&app);
+            }
+            if over {
+                stop_following(&id);
+            }
+        }
+    };
+    let watch = match settings::watch(path, look.clone()) {
+        Ok(watch) => watch,
+        Err(e) => return log::warn!("{game}: how far its mods are can't be followed: {e}"),
+    };
+    watches().push((game.to_owned(), watch));
+    look(); // (what it said before the watch was on)
+}
+
+fn stop_following(game: &str) {
+    let over: Vec<_> = {
+        let mut watches = watches();
+        let (over, on) = std::mem::take(&mut *watches).into_iter().partition(|(of, _)| of == game);
+        *watches = on;
+        over
+    };
+    // (a watch can't be ended from its own call)
+    std::thread::spawn(move || drop(over));
+}
+
+fn watches() -> MutexGuard<'static, Vec<(String, Watch)>> {
+    WATCHES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Stops waiting for Steam to start `game` (a launch cancelled in Steam's own dialogs never says so). One Steam starts
@@ -194,6 +262,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     let mut changed = false;
     let mut over = Vec::new();
     let mut known = Vec::new();
+    let mut mounting = Vec::new();
     games().retain_mut(|g| {
         known.push(g.app_id);
         match (g.phase, running.contains(&g.app_id)) {
@@ -223,8 +292,12 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 phase: Phase::Running,
                 profile: (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned()),
                 modded: plays.is_some_and(|p| p != Plays::Vanilla),
+                mounting: None,
                 app_id,
             });
+            if plays.is_some_and(|p| p != Plays::Vanilla) {
+                mounting.push((game.id.to_string(), session_log(&game)));
+            }
             changed = true;
         }
     }
@@ -235,11 +308,15 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     if changed {
         tell(app);
     }
+    for (game, log) in mounting {
+        follow_mounting(app, &game, &log);
+    }
 }
 
 /// A game's run is over (`ran`; or Stroma stopped waiting for it): its session (files put into its folder) ends, and
 /// its next start is the default profile's.
 fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool) {
+    stop_following(game);
     let managed = match ManagedGame::open(data, game) {
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
@@ -262,7 +339,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool) {
 /// What the game plugin's loader wrote into the last run's session log: all of it into Stroma's log, what it couldn't
 /// do returned.
 fn loader_said(game: &ManagedGame) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(game.setup.generated_dir().join(folder_dll::LOG)) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(session_log(game)) else { return Vec::new() };
     let mut failed = Vec::new();
     for event in stroma_vfs::access::read(&text) {
         match event {
@@ -348,6 +425,22 @@ mod steam {
 mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
+
+    /// The game keeps its session log open besides.
+    #[test]
+    fn each_line_told_in_the_session_log_is_noticed() {
+        let tmp = tempfile::tempdir().expect("(a temp folder)");
+        let path = tmp.path().join("Session.log");
+        let (tell, told) = mpsc::channel();
+        let watch = crate::user_data::settings::watch(&path, move || tell.send(()).unwrap_or_default());
+        let _watch = watch.expect("(watched)");
+        let _kept = std::fs::OpenOptions::new().create(true).append(true).open(&path).expect("(made)");
+        for line in ["step\t0/2\t\n", "step\t1/2\t\n", "step\t2/2\t\n"] {
+            stroma_vfs::access::tell(&path, line);
+            told.recv_timeout(Duration::from_secs(5)).expect("told");
+            while told.recv_timeout(Duration::from_millis(300)).is_ok() {}
+        }
+    }
 
     #[test]
     fn a_game_starting_and_ending_is_told() {

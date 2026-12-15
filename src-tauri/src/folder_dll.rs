@@ -188,7 +188,7 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
 /// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
 pub fn keep_current(setup: &GameSetup, order: &crate::library::load_order::LoadOrder, plugin: Option<&dyn GamePlugin>) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
-    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX, &|_| ()) {
+    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX, &|_, _| ()) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }
