@@ -5,6 +5,23 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- Crimson Desert mods that change the game's files instead of replacing them now work: DMM's `.merge` and `.patch` files
+  (XML and CSS), its `name__tag.xml` merges and its JSON byte patches. Several mods can change the same file: their
+  changes come together in the order of the mod list, and so do several mods' own copies of one XML file.
+- Mods made for older game versions find their files again when the game renamed them (with or without `cd_` in front)
+  or the mod names them by a short path, as in DMM.
+- A change that doesn't fit the game's file is left out and said when the game starts; Output lists each one.
+
+### Changed
+
+- The Conflicts view leaves out files that are merged, and readmes: there every mod's changes reach the game.
+- Only table edits (JSON mods of format 3) and prebuilt packs still keep the game from starting.
+- Getting a long mod list ready no longer holds up the window; a launch shows it in the status bar.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

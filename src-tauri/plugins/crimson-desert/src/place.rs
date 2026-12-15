@@ -8,8 +8,8 @@ pub enum Place {
     GameFolder,
     /// The packed data, at this path in the packs: the loader's.
     Packed,
-    /// Needs a step Stroma doesn't have yet to become packed data: DMM's partial files (`.merge`, `.patch`, JSON
-    /// patches), a game file at the mod's top (DMM finds its folder by its name), a prebuilt pack.
+    /// Not packed data as it is: DMM's partial files (`.merge`, `.patch`, JSON) and a game file at the mod's top (its
+    /// folder found by its name) become some before a launch (`make.rs`); a prebuilt pack, nothing can use.
     Unready,
     /// A readme, a picture: nothing the game reads.
     Document,

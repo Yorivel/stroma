@@ -15,9 +15,10 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
 
 - `folder_dll()`: the system DLL the game imports whose place Stroma's own takes, so the mods load however the game is
   started, and the plugin's in-game loader.
-- `serves(path)` and `needs_loader(path)`: which files that loader gives the game (`src/place.rs` decides each file's
-  place). Only for games like this one, whose data sits in packed archives.
-- `make(game, files)`: what has to be made from the mods' files first (`src/make.rs`).
+- `serves(path)`: which files that loader gives the game (`src/place.rs` decides each file's place). Only for games like this one, whose data sits in packed archives.
+- `make(game, files, into)`: what has to be made from the mods' files first (`src/make.rs`): here, several mods' changes
+  to one packed file put together (`src/merge.rs`, `src/partial.rs`), read out of the game's packs (`src/packs.rs`).
+  `cargo run --release -p stroma-crimson-desert --example make` tries it on real mods without starting anything.
 
 `loader\` is the in-game loader, a DLL of its own which the plugin carries (`build.rs`). Most games need none: Stroma's
 virtual file system gives them mods' files as files.

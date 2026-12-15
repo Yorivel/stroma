@@ -247,8 +247,9 @@ game's folder, which the game loads itself, and the mods reach the game however 
   `Generated\Files\` (a launch's in `Generated\Launch Files\`), a layer over every mod. Made from a file of the game's
   (a texture table without some rows), it fits only that version: `Index.made-from` keeps each one's size and time, and
   after a game update `StromaVFS.dll` serves nothing until Stroma has made them again (its next launch does).
-- **Not served yet:** DMM's partial files (`.merge`, `.patch`, JSON patches) and game files at a mod's top; a launch with
-  such a mod says so and doesn't start.
+  The default profile's are made on a thread of their own after each change (`ManagedGame::keep_index_current`).
+- **Not served yet:** table edits (JSON of format 3) and prebuilt packs; a launch with such a mod says so and doesn't
+  start.
 
 ## Crimson Desert first (decided 2026-12-13)
 

@@ -10,7 +10,9 @@
 //! - [`GamePlugin::deploys`] / [`GamePlugin::serves`]: which of the mods' files a session puts into the game's folder,
 //!   and which the plugin's in-game loader serves (the rest is the virtual file system's).
 //!
-//! More (merges, load-order files) joins as the core gets those steps. Plugins are
+//! - [`GamePlugin::make`]: what is made from the mods' files before the game starts (merges, patches).
+//!
+//! More (load-order files) joins as the core gets those steps. Plugins are
 //! fetched when Stroma finds their game (asked first, as VS Code offers an extension); until that exists, the app links
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
@@ -68,6 +70,13 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// Whether several mods' files at `path` don't get in each other's way: they are merged ([`make`](Self::make)), or
+    /// the game reads none of them (a readme). The Conflicts view leaves them out. None by default: one mod wins.
+    fn shares(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+
     /// Where the game takes Stroma's folder DLL (docs/VFS.md, "The folder DLL"), so its mods reach it however it is
     /// started. None by default: the game can't have one (an anti-cheat checks its folder), and a launch puts the
     /// mods' files into its folder for the session instead ([`deploys`](Self::deploys)).
@@ -76,22 +85,16 @@ pub trait GamePlugin: Sync {
     }
 
     /// What has to be made from the mods' files before the game gets them: merged or patched files, files rewritten to
-    /// the form the game takes, files of the game's changed to fit them. `files` are the winners of their paths,
-    /// `game` the game's folder. Each made file wins its path over every mod. Nothing by default.
+    /// the form the game takes, files of the game's changed to fit them. `files` are the enabled mods' files, each
+    /// path with every mod's copy; `game` is the game's folder, `into` the folder the made files go to. Each made file
+    /// wins its path over every mod. Nothing by default.
     ///
     /// # Errors
     /// A file that can't be read, or one of the game's that isn't as the plugin knows it ([`Error::Refused`]): the
     /// launch stops and says so.
-    fn make(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Made>> {
-        let _ = (game, files);
-        Ok(Vec::new())
-    }
-
-    /// Whether the mods' file at `path` reaches the game only through the plugin's loader, which the virtual file
-    /// system can't stand in for (Crimson Desert's packed data, read from the game's own packs). None by default.
-    fn needs_loader(&self, path: &str) -> bool {
-        let _ = path;
-        false
+    fn make(&self, game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
+        let _ = (game, files, into);
+        Ok(Making::default())
     }
 }
 
@@ -122,13 +125,52 @@ impl std::fmt::Debug for Loader {
     }
 }
 
-/// A mods' file the game gets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A game path the enabled mods have a file for.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModFile<'a> {
-    /// Its game path.
+    /// The game path.
     pub path: &'a str,
+    /// Each mod's file there, the lowest in the load order first (never empty): the last wins.
+    pub copies: Vec<ModCopy<'a>>,
+}
+
+impl ModFile<'_> {
     /// The winning mod's file.
-    pub source: &'a Path,
+    #[must_use]
+    pub fn source(&self) -> &Path {
+        &self.copies[self.copies.len() - 1].source
+    }
+}
+
+/// One mod's file at a game path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModCopy<'a> {
+    /// The mod's place in the load order (a later mod's is higher), to put files of different paths in order.
+    pub order: usize,
+    /// The mod's name.
+    pub from: &'a str,
+    /// The file.
+    pub source: PathBuf,
+}
+
+/// What a plugin made of the mods' files.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Making {
+    /// The files.
+    pub made: Vec<Made>,
+    /// The mods' files the plugin has no way to bring into the game yet (game paths): the launch stops and names them.
+    pub unready: Vec<String>,
+    /// What of the mods couldn't be used, in words for the user (`<mod>: <file>: <what>`): the game starts without it.
+    pub notes: Vec<String>,
+}
+
+/// What is in a made file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    /// These bytes.
+    Bytes(Vec<u8>),
+    /// The same as this mod's file: it goes to another game path than it has in the mod.
+    Same(PathBuf),
 }
 
 /// A file a plugin made for the game.
@@ -137,7 +179,7 @@ pub struct Made {
     /// Its game path.
     pub path: String,
     /// What is in it.
-    pub content: Vec<u8>,
+    pub content: Content,
     /// The game's files it was made from (game paths): once one changed (a game update), it has to be made again.
     pub from: Vec<String>,
 }

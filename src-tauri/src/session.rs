@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{GamePlugin, ModFile};
+use stroma_game_api::{Content, GamePlugin, Making, ModCopy, ModFile};
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
@@ -87,7 +87,7 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = prepare(setup, order, folder, plugin, INDEX)?;
+    let index = prepare(setup, order, folder, plugin, INDEX)?.index;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -101,6 +101,17 @@ pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option
     Ok(Built { deployed, served, unserved })
 }
 
+/// A profile's mods, ready for the game.
+#[derive(Debug)]
+pub struct Prepared {
+    /// Who wins each path.
+    pub index: Index,
+    /// The mods' files nothing can bring into the game yet (game paths).
+    pub unready: Vec<String>,
+    /// What of the mods the plugin couldn't use, in words for the user.
+    pub notes: Vec<String>,
+}
+
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
 /// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
 /// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch).
@@ -110,19 +121,23 @@ pub fn prepare(
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
     name: &str,
-) -> Result<Index> {
+) -> Result<Prepared> {
     let layers = layers(setup, order);
     let mut index = compile_layers(setup, &layers, folder)?;
-    let files: Vec<ModFile> = index.files().map(|f| ModFile { path: &f.path, source: &f.source }).collect();
-    let made = plugin.map_or(Ok(Vec::new()), |p| p.make(folder, &files))?;
+    let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
+    let Making { made, unready, notes } = match plugin {
+        Some(plugin) => plugin.make(folder, &mod_files(&index, &layers), &dir)?,
+        None => Making::default(),
+    };
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
-    let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let mut keep = HashSet::new();
     for file in &made {
         let path = dir.join(&file.path);
-        if std::fs::read(&path).ok().as_deref() != Some(&file.content) {
-            files::write_atomic(&path, &file.content)?;
+        match &file.content {
+            Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
+            Content::Bytes(bytes) => files::write_atomic(&path, bytes)?,
+            Content::Same(source) => files::stand_in(source, &path)?,
         }
         keep.insert(name_key(&file.path));
     }
@@ -140,7 +155,19 @@ pub fn prepare(
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
-    Ok(index)
+    Ok(Prepared { index, unready, notes })
+}
+
+/// The mods' files as the plugin gets them: each path of `index` with every layer's copy.
+fn mod_files<'a>(index: &'a Index, layers: &'a [Layer]) -> Vec<ModFile<'a>> {
+    let copy = |order: usize, source: PathBuf| ModCopy { order, from: &layers[order].name, source };
+    let of = |file: &'a stroma_vfs::Provided| ModFile {
+        path: &file.path,
+        copies: (file.losers.iter().map(|&l| copy(l, layers[l].dir.join(&file.path))))
+            .chain([copy(file.winner, file.source.clone())])
+            .collect(),
+    };
+    index.files().map(of).collect()
 }
 
 /// `layers` compiled over the game's `folder`: refused when a path is a file in one place and a
@@ -435,14 +462,21 @@ mod tests {
         fn game(&self) -> &stroma_game_api::Game {
             &stroma_crimson_desert::GAME
         }
-        fn make(&self, _: &Path, files: &[ModFile]) -> stroma_game_api::Result<Vec<stroma_game_api::Made>> {
-            let from = vec!["data\\a.pak".to_owned()];
-            let made = |f: &ModFile| stroma_game_api::Made {
-                path: f.path.into(),
-                content: b"made".into(),
-                from: from.clone(),
+        fn make(&self, _: &Path, files: &[ModFile], _: &Path) -> stroma_game_api::Result<Making> {
+            let Some(file) = files.iter().find(|f| f.path == "data\\x.txt") else { return Ok(Making::default()) };
+            let copies =
+                file.copies.iter().map(|c| format!("{} {}", c.from, std::fs::read_to_string(&c.source).unwrap()));
+            let made = stroma_game_api::Made {
+                path: file.path.into(),
+                content: Content::Bytes(copies.collect::<Vec<_>>().join(", ").into()),
+                from: vec!["data\\a.pak".to_owned()],
             };
-            Ok(files.iter().filter(|f| f.path == "data\\x.txt").map(made).collect())
+            let moved = stroma_game_api::Made {
+                path: "data\\moved.txt".into(),
+                content: Content::Same(file.copies[0].source.clone()),
+                from: Vec::new(),
+            };
+            Ok(Making { made: vec![made, moved], ..Making::default() })
         }
     }
 
@@ -458,10 +492,11 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let name = crate::folder_dll::LAUNCH_INDEX;
-        let index = prepare(&setup, &order, &game, Some(&Makes), name).unwrap();
+        let index = prepare(&setup, &order, &game, Some(&Makes), name).unwrap().index;
         let made = setup.generated_dir().join("Launch Files\\data\\x.txt");
         assert_eq!(index.file("data\\x.txt").unwrap().source, made);
-        assert_eq!(std::fs::read_to_string(&made).unwrap(), "made");
+        assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
+        assert_eq!(std::fs::read_to_string(made.with_file_name("moved.txt")).unwrap(), "a");
         let written = setup.generated_dir().join(name);
         assert_eq!(std::fs::read(&written).unwrap(), index.to_bytes());
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);

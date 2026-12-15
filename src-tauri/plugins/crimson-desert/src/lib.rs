@@ -5,11 +5,15 @@
 
 use std::path::Path;
 
-use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Made, ModFile, Prepared, Result};
+use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Result};
 
 pub mod dmm;
 pub mod make;
+mod merge;
+mod packs;
+mod partial;
 pub mod place;
+mod xml;
 
 use place::Place;
 
@@ -66,14 +70,14 @@ impl GamePlugin for CrimsonDesert {
         Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe), loader: Some(LOADER) })
     }
 
-    /// The packed data: the game reads it from its packs, not as files.
-    fn needs_loader(&self, path: &str) -> bool {
-        matches!(place::of(path), Place::Packed | Place::Unready)
+    /// XML, partial files and JSON changes are merged; readmes are nothing to the game.
+    fn shares(&self, path: &str) -> bool {
+        make::shares(path)
     }
 
-    /// Texts in the packs' form, and the texture tables without the textures mods replace.
-    fn make(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Made>> {
-        make::make(game, files)
+    /// The mods' packed files at their places, merged and patched, in the packs' form ([`make`](mod@make)).
+    fn make(&self, game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
+        make::make(game, files, into)
     }
 }
 
@@ -88,9 +92,19 @@ mod tests {
         assert!(!PLUGIN.deploys("bin64"));
         assert!(!PLUGIN.deploys(r"bin64x\a"));
         assert!(!PLUGIN.deploys(r"gamedata\x.xml"));
-        assert!(PLUGIN.serves(r"gamedata\x.xml") && PLUGIN.needs_loader(r"gamedata\x.xml"));
-        assert!(!PLUGIN.serves(r"ui\x.css.merge") && PLUGIN.needs_loader(r"ui\x.css.merge"), "not built yet");
-        assert!(!PLUGIN.serves(r"bin64\x.asi") && !PLUGIN.needs_loader(r"bin64\x.asi"));
-        assert!(!PLUGIN.serves("readme.txt") && !PLUGIN.needs_loader("readme.txt"));
+        assert!(PLUGIN.serves(r"gamedata\x.xml"));
+        assert!(!PLUGIN.serves(r"ui\x.css.merge"));
+        assert!(!PLUGIN.serves(r"bin64\x.asi"));
+        assert!(!PLUGIN.serves("readme.txt"));
+    }
+
+    #[test]
+    fn merged_files_are_shared() {
+        for path in [r"ui\x.XML", r"ui\x.css.merge", "changes.json", "readme.txt"] {
+            assert!(PLUGIN.shares(path), "{path}");
+        }
+        for path in [r"ui\x.css", r"ui\x.dds", r"bin64\x.xml", r"0036\0.paz"] {
+            assert!(!PLUGIN.shares(path), "{path}");
+        }
     }
 }

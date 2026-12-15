@@ -163,8 +163,13 @@ class names MO2CDLoader searched for are gone; it starts from a text only the pa
 function's code, and hooks none when one differs). Replaced and new files are served; texts get the packs' form, and a
 replaced texture's row leaves the texture tables. The loader reads the VFS's index itself, so there is no serve list.
 After a game update run, with `STROMA_GAME_EXE` naming the exe: `cargo test -p stroma-crimson-desert -- --ignored`, and
-`cargo test -p stroma-crimson-desert-loader -- --ignored` (each test by itself). Still to come: merges and JSON byte
-patches, DMM's path rules (a file at the mod's top, the 2.04 `cd_` rename), table edits (#7).
+`cargo test -p stroma-crimson-desert-loader -- --ignored` (each test by itself).
+
+**Built (2026-12-15, `make.rs`, `packs.rs`, `merge.rs`, `partial.rs`): merges and patches.** The game's own files are read
+out of its packs; `.merge` and `.patch` files, JSON byte patches and several mods' copies of one XML file are made into
+one, and DMM's path rules find a file's place (the 2.04 `cd_` rename, short paths, a file at the mod's top,
+`name__tag.xml`). Checked against our MO2 plugin's results on twelve real mods (57 files, the same). Still to come: table
+edits (format 3, #7).
 
 ## Milestones
 

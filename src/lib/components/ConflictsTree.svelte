@@ -42,7 +42,9 @@
 </script>
 
 {#if !conflicts.length}
-  <p class="message">No enabled mods share a file: each file the game gets has one mod to come from.</p>
+  <p class="message">
+    No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.
+  </p>
 {:else}
   <Tree
     bind:this={tree}

@@ -1,6 +1,10 @@
 //! What Stroma makes from the mods' files before the game starts, so that each reaches the game the way its own
 //! files do:
 //!
+//! - **Their places**, as DMM finds them: a file the packs have under a name with or without `cd_` in front (game 2.04
+//!   renamed many), or whose short path names only one of the game's files, goes there ([`Places`]).
+//! - **Several mods' copies of one XML file** become one ([`merge`]); **partial files** and **byte patches** are made
+//!   in it, or in the game's own file ([`partial`]), in the order of the mod list.
 //! - **Texts** in the packs' form: a byte order mark, CRLF line ends, no `<?xml ...?>` declaration (the game reads its
 //!   own XML, CSS and HTML so, and other forms wrongly or not at all).
 //! - **The texture tables** (`meta\0.pathc`, and each DLC's): they give every packed texture's header and first sizes,
@@ -8,63 +12,412 @@
 //!   Without its row in the table, the game reads a texture's own header. The row of each texture a mod replaces is
 //!   left out.
 //! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
+//! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
-use stroma_game_api::{io, Error, Made, ModFile, Result};
+use serde_json::Value;
+use stroma_game_api::{io, Content, Error, Made, Making, ModCopy, ModFile, Result};
 
+use crate::packs::{self, hash, Packed, SEED};
+use crate::partial::{self, Json};
 use crate::place::{self, Place};
+use crate::xml::{Doc, TOP};
 
 /// The base game's texture table.
 const TABLE: &str = r"meta\0.pathc";
+/// Where DMM lists what it serves.
+const DMM_LIST: &str = r"bin64\dmm\manifest.tsv";
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// Makes them for `files` (the mods' files as they win their paths) over the game in `game`.
+/// What a mod's file does to a packed file.
+#[derive(Debug, Clone)]
+enum Does {
+    /// It is a whole copy of it.
+    Replace,
+    /// DMM's `.merge`.
+    Merge,
+    /// DMM's `.patch`.
+    Patch,
+    /// The changes a JSON file has for the game file it names so.
+    Bytes(std::rc::Rc<Value>, String),
+}
+
+/// What the mods do to one packed file.
+#[derive(Debug, Default)]
+struct Target<'a> {
+    /// Its path in the packs, as first spelt.
+    path: String,
+    /// The mods' files for it and what each does, in the order of the mod list.
+    files: Vec<(&'a ModCopy<'a>, &'a str, Does)>,
+}
+
+/// Makes them for `files` over the game in `game`; they go into the folder `into`.
 ///
 /// # Errors
-/// A file that can't be read, or a texture table laid out in a way this version doesn't know.
-pub fn make(game: &Path, files: &[ModFile]) -> Result<Vec<Made>> {
-    let mut made = Vec::new();
+/// A file that can't be read, or packs or a texture table laid out in a way this version doesn't know.
+pub fn make(game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
+    let mut making = Making::default();
+    let given = given(files, &mut making)?;
+    let places = Places::find(game, &given)?;
+    let mut targets: BTreeMap<String, Target> = BTreeMap::new();
+    for (copy, path, target, does) in given {
+        let (target, does) = places.of(&target, does);
+        if !target.contains('\\') && place::of(&target) != Place::Packed {
+            making.unready.push(path.to_owned()); // (a file at the mod's top the game has none or several of)
+            continue;
+        }
+        let entry =
+            targets.entry(target.to_ascii_lowercase()).or_insert_with(|| Target { path: target, files: vec![] });
+        entry.files.push((copy, path, does));
+    }
+    making.unready.dedup();
     let mut textures = HashSet::new();
-    for file in files.iter().filter(|f| place::of(f.path) == Place::Packed) {
-        let extension = file.path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
-        let read = || std::fs::read(file.source).map_err(io("read", file.source));
-        let xml = extension.ends_with("xml"); // (`.xml`, `.pac_xml`, `.app_xml` ...)
-        let content = if extension == "dds" {
-            textures.insert(texture_key(file.path));
-            if made_by_gimp(file.source)? {
-                Some(without_gimp(read()?))
-            } else {
-                None
+    for (key, target) in &mut targets {
+        target.files.sort_by_key(|f| f.0.order);
+        if extension(key) == "dds" {
+            textures.insert(texture_key(key));
+        }
+        let own = places.own(key);
+        let made = content(key, target, own, &mut making.notes)?;
+        making.made.extend(made.map(|(content, from_game)| Made {
+            path: target.path.clone(),
+            content,
+            from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
+        }));
+    }
+    texture_tables(game, files, &textures, &mut making.made)?;
+    if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
+        making.made.push(dmm_list(&targets, &making.made, into));
+    }
+    Ok(making)
+}
+
+/// Whether several mods' files at `path` all reach the game, or none of them.
+pub(crate) fn shares(path: &str) -> bool {
+    match place::of(path) {
+        Place::GameFolder => false,
+        Place::Document => true,
+        Place::Packed => is_xml(path),
+        Place::Unready => ["merge", "patch", "json"].contains(&extension(path).as_str()),
+    }
+}
+
+/// A mod's file, its path, the packed file it is for (as the mod names it) and what it does to that.
+type Given<'a> = (&'a ModCopy<'a>, &'a str, String, Does);
+
+/// The mods' files that are or change packed data; the ones Stroma can't use yet go into `making`.
+fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<Vec<Given<'a>>> {
+    let mut given = Vec::new();
+    for file in files {
+        let mut each = |does: Does, target: &str| {
+            given.extend(file.copies.iter().map(|copy| (copy, file.path, target.to_owned(), does.clone())));
+        };
+        match (place::of(file.path), file.path.rsplit_once('.')) {
+            (Place::GameFolder | Place::Document, _) => {}
+            (Place::Packed, _) => each(Does::Replace, file.path),
+            (Place::Unready, Some((target, end))) => {
+                let end = end.to_ascii_lowercase();
+                let merges = is_xml(target) || target.to_ascii_lowercase().ends_with(".css");
+                let top = !file.path.contains('\\');
+                if end == "merge" && merges {
+                    each(Does::Merge, target);
+                } else if end == "patch" && merges {
+                    each(Does::Patch, target);
+                } else if top && end == "json" {
+                    for copy in &file.copies {
+                        let bytes = read(&copy.source)?;
+                        let Some(json) = partial::read_json(&bytes) else {
+                            making.notes.push(format!("{}: {}: it isn't written as JSON", copy.from, file.path));
+                            continue;
+                        };
+                        let json = std::rc::Rc::new(json);
+                        match partial::kind_of(&json) {
+                            Json::Bytes(targets) => given.extend(targets.into_iter().map(|target| {
+                                let does = Does::Bytes(json.clone(), target.clone());
+                                (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
+                            })),
+                            Json::Tables(_) => making.unready.push(file.path.to_owned()),
+                            Json::Other => {}
+                        }
+                    }
+                } else if top && end != "merge" && end != "patch" {
+                    each(Does::Replace, file.path);
+                } else {
+                    making.unready.push(file.path.to_owned());
+                }
             }
-        } else if xml || ["css", "html", "thtml"].contains(&extension.as_str()) {
-            packs_form(&read()?, xml)
+            (Place::Unready, None) => making.unready.push(file.path.to_owned()),
+        }
+    }
+    Ok(given)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(io("read", path))
+}
+
+fn extension(path: &str) -> String {
+    path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase()
+}
+
+/// Whether it is XML by its name (`.xml`, `.pac_xml`, `.app_xml` ...).
+fn is_xml(path: &str) -> bool {
+    extension(path).ends_with("xml")
+}
+
+fn is_text(path: &str) -> bool {
+    is_xml(path) || ["css", "html", "thtml"].contains(&extension(path).as_str())
+}
+
+/// A path's name without its folder.
+fn name_of(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// The packed files by name ([`packs::find`]).
+type Named = HashMap<String, Vec<Packed>>;
+
+/// The packed files the mods' files could be for: their places in the game.
+struct Places(Named);
+
+impl Places {
+    /// Looks them up in the packs of `game`. Reading every index takes a moment, so what was looked up stays for this
+    /// run, until the game changes.
+    fn find(game: &Path, given: &[Given]) -> Result<Self> {
+        static KNOWN: Mutex<Option<(PathBuf, Option<SystemTime>, Named)>> = Mutex::new(None);
+        let names: HashSet<String> = given
+            .iter()
+            .flat_map(|(_, _, target, _)| {
+                let name = name_of(target).to_ascii_lowercase();
+                [other_spelling(&name), untagged(&name).unwrap_or_default(), name]
+            })
+            .collect();
+        let written = std::fs::metadata(game.join(packs::GROUPS)).and_then(|m| m.modified()).ok();
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if !known.as_ref().is_some_and(|(of, at, _)| of == game && *at == written && at.is_some()) {
+            *known = None;
+        }
+        let (_, _, all) = known.get_or_insert_with(|| (game.to_owned(), written, HashMap::new()));
+        let new: HashSet<String> = names.iter().filter(|n| !all.contains_key(*n)).cloned().collect();
+        let mut found = packs::find(game, &new)?;
+        all.extend(new.into_iter().map(|name| (found.remove(&name).unwrap_or_default(), name)).map(|(f, n)| (n, f)));
+        Ok(Self(names.into_iter().filter_map(|n| all.get(&n).map(|f| (n.clone(), f.clone()))).collect()))
+    }
+
+    /// The game's own file at `path`.
+    fn own(&self, path: &str) -> Option<&Packed> {
+        let path = path.to_ascii_lowercase();
+        self.0.get(name_of(&path))?.iter().find(|p| p.path == path)
+    }
+
+    /// Where the packs have the file a mod puts at `path` (there, when they don't), and what it does to it.
+    fn of(&self, path: &str, does: Does) -> (String, Does) {
+        let low = path.to_ascii_lowercase();
+        let (folder, name) = low.rsplit_once('\\').unwrap_or(("", &low));
+        if self.own(&low).is_some() {
+            return (path.to_owned(), does);
+        }
+        let beside = |name: &str| format!("{folder}\\{name}");
+        if extension(&low) == "dds" || is_text(&low) {
+            let other = beside(&other_spelling(name));
+            if self.own(&other).is_some() {
+                return (other, does);
+            }
+        }
+        // (DMM's `name__tag.xml`: a merge into the game's `name.xml`)
+        if let (Does::Replace, Some(other)) = (&does, untagged(name).map(|n| beside(&n))) {
+            if self.own(&other).is_some() {
+                return (other, Does::Merge);
+            }
+        }
+        let top = low.split_once('\\').map(|(top, _)| top);
+        let all = self.0.get(name).map_or(&[][..], Vec::as_slice);
+        let mut fit = all.iter().filter(|p| top.is_none() || p.path.split('\\').next() == top);
+        match (fit.next(), fit.next()) {
+            (Some(only), None) => (only.path.clone(), does),
+            _ => (path.to_owned(), does),
+        }
+    }
+}
+
+/// `name` without its `cd_`, or with one.
+fn other_spelling(name: &str) -> String {
+    name.strip_prefix("cd_").map_or_else(|| format!("cd_{name}"), str::to_owned)
+}
+
+/// `name.xml` for a `name__tag.xml`.
+fn untagged(name: &str) -> Option<String> {
+    let (name, tag) = name.strip_suffix(".xml")?.split_once("__")?;
+    (!name.is_empty() && !tag.is_empty() && !tag.contains('.')).then(|| format!("{name}.xml"))
+}
+
+/// The packed file at `key` as the mods have it, and whether the game's own is in it; None when the winning mod's file
+/// is right as it is. `own`: the game's.
+fn content(
+    key: &str,
+    target: &Target,
+    own: Option<&Packed>,
+    notes: &mut Vec<String>,
+) -> Result<Option<(Content, bool)>> {
+    let changes = || target.files.iter().filter(|f| !matches!(f.2, Does::Replace));
+    let mut whole: Vec<&ModCopy> = Vec::new();
+    for (copy, _, _) in target.files.iter().filter(|f| matches!(f.2, Does::Replace)) {
+        whole.push(copy);
+    }
+    let moved = target
+        .files
+        .iter()
+        .rev()
+        .find(|f| matches!(f.2, Does::Replace))
+        .is_some_and(|f| !f.1.eq_ignore_ascii_case(key));
+    let merges = is_xml(key) && whole.len() > 1;
+    if !merges && changes().next().is_none() {
+        // (one mod's file, or the last one's)
+        let Some(winner) = whole.last() else { return Ok(None) };
+        let made = if extension(key) == "dds" && made_by_gimp(&winner.source)? {
+            Some(without_gimp(read(&winner.source)?))
+        } else if is_text(key) {
+            packs_form(&read(&winner.source)?, is_xml(key))
         } else {
             None
         };
-        made.extend(content.map(|content| Made { path: file.path.to_owned(), content, from: Vec::new() }));
+        let made = made.map(Content::Bytes).or_else(|| moved.then(|| Content::Same(winner.source.clone())));
+        return Ok(made.map(|content| (content, moved)));
     }
+    let mut from_game = moved;
+    let mut note = |from: &str, file: &str, what: &str| notes.push(format!("{from}: {}: {what}", name_of(file)));
+    let mut bytes = if merges {
+        let copies = whole.iter().map(|c| read(&c.source)).collect::<Result<Vec<_>>>()?;
+        let winner = copies.last().cloned().unwrap_or_default();
+        if copies.iter().all(|c| *c == winner) {
+            winner
+        } else {
+            let game = own.map(Packed::read).transpose()?;
+            from_game |= game.is_some();
+            let docs: std::result::Result<Vec<Doc>, String> =
+                game.iter().chain(&copies).map(|c| Doc::parse(c)).collect();
+            match docs {
+                Ok(docs) => crate::merge::merge(&docs[0], &docs[1..]).write().into_bytes(),
+                Err(why) => {
+                    let from = whole.last().map_or("", |c| c.from);
+                    note(
+                        from,
+                        key,
+                        &format!("other mods' changes to it are left out, as a copy of it isn't XML ({why})"),
+                    );
+                    winner
+                }
+            }
+        }
+    } else if let Some(winner) = whole.last() {
+        read(&winner.source)?
+    } else if let Some(own) = own {
+        from_game = true;
+        own.read()?
+    } else {
+        for (copy, file, _) in changes() {
+            note(copy.from, file, "the game has no such file, and no mod brings it");
+        }
+        return Ok(None);
+    };
+    let start = bytes.clone();
+    for (copy, file, does) in changes() {
+        let mut said = Vec::new();
+        if let Does::Bytes(json, game_file) = does {
+            partial::patch_bytes(&mut bytes, json, game_file, &mut said);
+        } else {
+            let change = read(&copy.source)?;
+            match changed_text(key, &bytes, &change, matches!(does, Does::Patch), &mut said) {
+                Ok(text) => bytes = text,
+                Err(why) => said.push(format!("{why}, so it isn't used")),
+            }
+        }
+        for what in said {
+            note(copy.from, file, &what);
+        }
+    }
+    if whole.is_empty() && bytes == start {
+        return Ok(None); // (nothing in it changed: the game's own)
+    }
+    if is_text(key) {
+        bytes = packs_form(&bytes, is_xml(key)).unwrap_or(bytes);
+    }
+    Ok(Some((Content::Bytes(bytes), from_game)))
+}
+
+/// `text` (the packed file `key`) with a partial file's changes; why it can't have any.
+fn changed_text(
+    key: &str,
+    text: &[u8],
+    change: &[u8],
+    patch: bool,
+    notes: &mut Vec<String>,
+) -> std::result::Result<Vec<u8>, String> {
+    if !is_xml(key) {
+        let of = |bytes: &[u8]| String::from_utf8_lossy(bytes.strip_prefix(BOM).unwrap_or(bytes)).into_owned();
+        return Ok(partial::change_css(&of(text), &of(change), patch).into_bytes());
+    }
+    let mut doc = Doc::parse(text).map_err(|why| format!("the file it changes isn't XML ({why})"))?;
+    let changes = Doc::parse(change).map_err(|why| format!("it isn't XML ({why})"))?;
+    let before = doc.clone();
+    let overfull = key.ends_with("palette.xml") && partial::overfull_palettes(&doc).is_empty();
+    if patch {
+        partial::patch_xml(&mut doc, &changes, key.ends_with(".app_xml"), notes);
+    } else {
+        partial::merge_xml(&mut doc, &changes, notes);
+    }
+    let over = if overfull { partial::overfull_palettes(&doc) } else { Vec::new() };
+    if doc.same(TOP, &before, TOP) {
+        Ok(text.to_vec())
+    } else if over.is_empty() {
+        Ok(doc.write().into_bytes())
+    } else {
+        Err(format!("palette {} would get more than the 255 colours the game takes", over.join(", ")))
+    }
+}
+
+/// The texture tables without the rows of `textures` (their [`texture_key`]s) go into `made`.
+fn texture_tables(game: &Path, files: &[ModFile], textures: &HashSet<u32>, made: &mut Vec<Made>) -> Result<()> {
     if textures.is_empty() {
-        return Ok(made);
+        return Ok(());
     }
     for table in tables(game)? {
         // (a mod may bring a table of its own)
         let own = files.iter().find(|f| f.path.eq_ignore_ascii_case(&table));
-        let source = own.map_or_else(|| game.join(&table), |f| f.source.to_path_buf());
-        let bytes = std::fs::read(&source).map_err(io("read", &source))?;
-        let Some(content) = without_rows(&bytes, &textures) else {
+        let bytes = read(&own.map_or_else(|| game.join(&table), |f| f.source().to_owned()))?;
+        let Some(content) = without_rows(&bytes, textures) else {
             let reason =
-                "its layout isn't the one this version of Stroma knows (a game update?), so the mods' textures \
-                          can't be prepared";
+                "its layout isn't the one this version of Stroma knows (a game update?), so the mods' textures can't \
+                 be prepared";
             return Err(Error::Refused { what: "Game file", name: table, reason: reason.into() });
         };
         if content != bytes {
             let from = if own.is_some() { Vec::new() } else { vec![table.clone()] };
-            made.push(Made { path: table, content, from });
+            made.push(Made { path: table, content: Content::Bytes(content), from });
         }
     }
-    Ok(made)
+    Ok(())
+}
+
+/// DMM's list of the packed files it serves, in its own form: `file`, the path in the packs, the real file. Heroine of
+/// Pywel's ASI, for one, finds its eyes and heads in it.
+fn dmm_list(targets: &BTreeMap<String, Target>, made: &[Made], into: &Path) -> Made {
+    let made: HashSet<String> = made.iter().map(|m| m.path.to_ascii_lowercase()).collect();
+    let mut text =
+        "# Written by Stroma in the form DMM has, for the ASI mods that read it.\ndmm-runtime\t1\n".to_owned();
+    for (key, target) in targets {
+        let winner = target.files.iter().rev().find(|f| matches!(f.2, Does::Replace)).map(|f| f.0.source.clone());
+        if let Some(file) = made.contains(key).then(|| into.join(&target.path)).or(winner) {
+            let _ = writeln!(text, "file\t{}\t{}", key.replace('\\', "/"), file.display());
+            // (it can't fail)
+        }
+    }
+    Made { path: DMM_LIST.into(), content: Content::Bytes(text.into_bytes()), from: Vec::new() }
 }
 
 /// `text` in the packs' form; None when it is already.
@@ -163,47 +516,7 @@ fn without_rows(table: &[u8], textures: &HashSet<u32>) -> Option<Vec<u8>> {
 /// against every texture in the packs 0000, 0009 and 0012).
 fn texture_key(path: &str) -> u32 {
     let path = format!("/{}", path.replace('\\', "/").to_ascii_lowercase());
-    hash(path.as_bytes(), 0x000C_5EDE)
-}
-
-/// Bob Jenkins' `hashlittle` (lookup3, public domain), which the game's files use for names.
-#[allow(clippy::many_single_char_names)] // (as lookup3 names them)
-fn hash(bytes: &[u8], seed: u32) -> u32 {
-    let start = 0xDEAD_BEEF_u32.wrapping_add(u32::try_from(bytes.len()).unwrap_or(u32::MAX)).wrapping_add(seed);
-    let (mut a, mut b, mut c) = (start, start, start);
-    // (the `i`th word of 12 bytes, what is missing at the end zero)
-    let word = |part: &[u8], i: usize| {
-        (0..4).fold(0, |all, k| all | u32::from(part.get(i * 4 + k).copied().unwrap_or(0)) << (8 * k))
-    };
-    let mut rest = bytes;
-    while rest.len() > 12 {
-        let (part, after) = rest.split_at(12);
-        a = a.wrapping_add(word(part, 0));
-        b = b.wrapping_add(word(part, 1));
-        c = c.wrapping_add(word(part, 2));
-        for rotate in [[4, 6, 8], [16, 19, 4]] {
-            a = a.wrapping_sub(c) ^ c.rotate_left(rotate[0]);
-            c = c.wrapping_add(b);
-            b = b.wrapping_sub(a) ^ a.rotate_left(rotate[1]);
-            a = a.wrapping_add(c);
-            c = c.wrapping_sub(b) ^ b.rotate_left(rotate[2]);
-            b = b.wrapping_add(a);
-        }
-        rest = after;
-    }
-    if rest.is_empty() {
-        return c;
-    }
-    a = a.wrapping_add(word(rest, 0));
-    b = b.wrapping_add(word(rest, 1));
-    c = c.wrapping_add(word(rest, 2));
-    c = (c ^ b).wrapping_sub(b.rotate_left(14));
-    a = (a ^ c).wrapping_sub(c.rotate_left(11));
-    b = (b ^ a).wrapping_sub(a.rotate_left(25));
-    c = (c ^ b).wrapping_sub(b.rotate_left(16));
-    a = (a ^ c).wrapping_sub(c.rotate_left(4));
-    b = (b ^ a).wrapping_sub(a.rotate_left(14));
-    (c ^ b).wrapping_sub(b.rotate_left(24))
+    hash(path.as_bytes(), SEED)
 }
 
 #[cfg(test)]
@@ -235,14 +548,6 @@ mod tests {
     }
 
     #[test]
-    fn names_hash_as_the_game_does() {
-        // (lookup3's own examples)
-        assert_eq!(hash(b"", 0), 0xDEAD_BEEF);
-        assert_eq!(hash(b"Four score and seven years ago", 0), 0x1777_0551);
-        assert_eq!(hash(b"Four score and seven years ago", 1), 0xCD62_8161);
-    }
-
-    #[test]
     fn a_replaced_textures_row_is_left_out() {
         let textures: HashSet<u32> = ["ui\\A.dds", "ui\\shared.dds", "ui\\new.dds"].map(texture_key).into();
         let before = table(&["ui/a.dds", "ui/b.dds", "ui/shared.dds"], &["ui/shared.dds"]);
@@ -266,35 +571,153 @@ mod tests {
         assert_eq!(packs_form(b"\xFF\xFEa\0", true), None);
     }
 
-    #[test]
-    fn what_a_mod_list_needs_is_made() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (game, mods) = (tmp.path().join("game"), tmp.path().join("mod"));
-        let put = |path: &Path, content: &[u8]| {
+    /// A game and mods in a temporary folder.
+    struct Mods {
+        tmp: tempfile::TempDir,
+        files: Vec<(String, Vec<(usize, PathBuf)>)>,
+    }
+
+    impl Mods {
+        fn new() -> Self {
+            Self { tmp: tempfile::tempdir().unwrap(), files: Vec::new() }
+        }
+
+        fn game(&self) -> PathBuf {
+            self.tmp.path().join("game")
+        }
+
+        fn put(path: &Path, content: &[u8]) {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, content).unwrap();
-        };
-        put(&game.join(TABLE), &table(&["ui/a.dds", "ui/b.dds"], &[]));
-        put(&game.join(r"dlc\dlc_01\meta\0.pathc"), &table(&["ui/c.dds"], &[]));
-        put(&mods.join("a.dds"), &[b"DDS ".as_slice(), &[1; 28], b"GIMP-DDS", &[1; 100]].concat());
-        put(&mods.join("x.css"), b"a {}\n");
-        put(&mods.join("x.bin"), b"a\n");
-        let sources = ["a.dds", "x.css", "x.bin"].map(|f| mods.join(f));
-        let paths = [r"ui\A.dds", r"ui\x.css", r"ui\x.bin"];
-        let mut files: Vec<ModFile> =
-            paths.iter().zip(&sources).map(|(path, source)| ModFile { path, source }).collect();
-        files.push(ModFile { path: "readme.txt", source: &sources[1] }); // (nothing to the game)
+        }
 
-        let made = make(&game, &files).unwrap();
-        let paths: Vec<&str> = made.iter().map(|m| m.path.as_str()).collect();
-        assert_eq!(paths, [r"ui\A.dds", r"ui\x.css", TABLE], "the DLC's table needs no change");
-        assert_eq!(made[0].content, [b"DDS ".as_slice(), &[1; 28], &[0; 16], &[1; 92]].concat());
-        assert_eq!(made[2].content, table(&["ui/b.dds"], &[]));
-        assert_eq!(made[2].from, [TABLE]);
-        assert!(make(&game, &files[1..2]).unwrap().iter().all(|m| m.path != TABLE), "no textures, no table");
+        /// A file of the mod at place `order`.
+        fn file(&mut self, order: usize, path: &str, content: impl AsRef<[u8]>) -> PathBuf {
+            let source = self.tmp.path().join(format!("mod{order}")).join(path);
+            Self::put(&source, content.as_ref());
+            match self.files.iter_mut().find(|(p, _)| p == path) {
+                Some((_, copies)) => copies.push((order, source.clone())),
+                None => self.files.push((path.into(), vec![(order, source.clone())])),
+            }
+            source
+        }
 
-        put(&game.join(TABLE), b"another layout");
-        assert!(make(&game, &files).unwrap_err().to_string().contains("layout"));
+        fn make(&self) -> Result<Making> {
+            let names = ["One", "Two", "Three"];
+            let files = self.files.iter().map(|(path, copies)| ModFile {
+                path,
+                copies: copies
+                    .iter()
+                    .map(|(order, source)| ModCopy { order: *order, from: names[*order], source: source.clone() })
+                    .collect(),
+            });
+            let files = files.collect::<Vec<_>>();
+            make(&self.game(), &files, Path::new(r"C:\Made"))
+        }
+    }
+
+    fn bytes(made: &Made) -> &[u8] {
+        match &made.content {
+            Content::Bytes(bytes) => bytes,
+            Content::Same(_) => panic!("{} is another file", made.path),
+        }
+    }
+
+    /// A made text, on one line.
+    fn text(making: &Making, path: &str) -> String {
+        let made =
+            making.made.iter().find(|m| m.path.eq_ignore_ascii_case(path)).unwrap_or_else(|| panic!("no {path}"));
+        assert!(bytes(made).starts_with(BOM), "in the packs' form");
+        String::from_utf8(bytes(made)[3..].to_vec()).unwrap().replace(['\r', '\n', '\t'], "").replace('"', "'")
+    }
+
+    #[test]
+    fn what_a_mod_list_needs_is_made() {
+        let mut mods = Mods::new();
+        let game = mods.game();
+        Mods::put(&game.join(TABLE), &table(&["ui/a.dds", "ui/b.dds"], &[]));
+        Mods::put(&game.join(r"dlc\dlc_01\meta\0.pathc"), &table(&["ui/c.dds"], &[]));
+        mods.file(0, r"ui\x.css", b"a {}\n");
+        mods.file(0, r"ui\x.bin", b"a\n");
+        mods.file(0, "readme.txt", b"a\n");
+        let paths = |making: &Making| making.made.iter().map(|m| m.path.clone()).collect::<Vec<_>>();
+        assert_eq!(paths(&mods.make().unwrap()), [r"ui\x.css"], "no textures, no table");
+        mods.file(0, r"ui\A.dds", [b"DDS ".as_slice(), &[1; 28], b"GIMP-DDS", &[1; 100]].concat());
+        let made = mods.make().unwrap();
+        assert_eq!(paths(&made), [r"ui\A.dds", r"ui\x.css", TABLE], "the DLC's table needs no change");
+        assert_eq!(bytes(&made.made[0]), [b"DDS ".as_slice(), &[1; 28], &[0; 16], &[1; 92]].concat());
+        assert_eq!(bytes(&made.made[2]), table(&["ui/b.dds"], &[]));
+        assert_eq!(made.made[2].from, [TABLE]);
+
+        Mods::put(&game.join(TABLE), b"another layout");
+        assert!(mods.make().unwrap_err().to_string().contains("layout"));
+    }
+
+    #[test]
+    fn mods_changes_to_the_packed_files_come_together() {
+        let mut mods = Mods::new();
+        let menu = b"<M><i Name='a' v='1'/><i Name='b'/></M>";
+        let group = [
+            ("ui/menu.xml", menu.as_slice(), 2),
+            ("ui/hud.css", b".a { x: 1; }", 0),
+            ("ui/image/horse.dds", b"DDS ", 0),
+            ("ui/image/cd_icon.dds", b"DDS ", 0),
+            ("gamedata/look.xml", b"<L/>", 0x30),
+            ("character/kliff.app_xml", b"<A><i Key='1'/></A>", 0),
+            ("action/jump.paac", &[0, 1, 2, 3], 0),
+        ];
+        crate::packs::tests::group(&mods.game().join("0000"), &group);
+        // (two whole copies, a merge between them in the mod list, a tagged merge)
+        mods.file(0, r"ui\menu.xml", "<M><i Name='a' v='2'/><i Name='b'/></M>");
+        mods.file(1, r"UI\Menu.xml.merge", "<i Name='b' v='merged'/>");
+        mods.file(2, r"ui\menu.xml", "<M><i Name='a' v='1'/><i Name='b'/><i Name='c'/></M>");
+        mods.file(2, r"ui\menu__extra.xml", "<__dmm_root__><i Name='a' w='1'/></__dmm_root__>");
+        mods.file(0, r"ui\hud.css.patch", "/* @replace */ .a { y: 2 }");
+        mods.file(1, r"ui\hud.css.merge", ".a { z: 3 }");
+        // (short, renamed and folderless paths)
+        let horse = mods.file(0, r"ui\horse.dds", b"DDS 1");
+        let icon = mods.file(0, r"ui\image\icon.dds", b"DDS 2");
+        mods.file(1, "look.xml", "<L v='1'/>");
+        mods.file(
+            1,
+            "Jump.json",
+            r#"{"patches":[{"game_file":"action/jump.paac","changes":[
+            {"offset":1,"original":"01","patched":"09"}]}]}"#,
+        );
+        // (what can't be used)
+        mods.file(
+            1,
+            r"character\kliff.app_xml.patch",
+            "<xml-patch><set find='i' attr='v' value='1'/><delete find='x'/></xml-patch>",
+        );
+        mods.file(1, r"ui\gone.css.merge", ".a {}");
+        mods.file(2, "Items.json", r#"{"format":3,"targets":[{"file":"iteminfo.pabgb"}]}"#);
+        mods.file(2, r"0036\0.paz", "");
+        mods.file(2, "nowhere.xml", "<a/>");
+        mods.file(2, "settings.json", "{}");
+        mods.file(2, r"bin64\x.asi", "");
+
+        let making = mods.make().unwrap();
+        assert_eq!(
+            text(&making, r"ui\menu.xml"),
+            "<M><i Name='a' v='2' w='1'/><i Name='b' v='merged'/><i Name='c'/></M>"
+        );
+        assert_eq!(text(&making, r"ui\hud.css"), ".a { y: 2; z: 3; }");
+        assert_eq!(text(&making, r"gamedata\look.xml"), "<L v='1'/>");
+        let of = |path: &str| making.made.iter().find(|m| m.path == path).unwrap();
+        assert_eq!(of(r"ui\image\horse.dds").content, Content::Same(horse.clone()));
+        assert_eq!(of(r"ui\image\cd_icon.dds").content, Content::Same(icon));
+        assert_eq!(bytes(of(r"action\jump.paac")), [0, 9, 2, 3]);
+        assert!(making.made.iter().all(|m| m.path == DMM_LIST || m.from == [packs::GROUPS]), "{:?}", making.made);
+        let list = String::from_utf8(bytes(of(DMM_LIST)).to_vec()).unwrap();
+        assert!(list.contains("file\tui/image/horse.dds\tC:\\Made\\ui\\image\\horse.dds\n"), "{list}");
+        assert_eq!(making.made.len(), 7, "the look file nothing changed stays the game's");
+        let mut unready = making.unready.clone();
+        unready.sort();
+        assert_eq!(unready, [r"0036\0.paz", "Items.json", "nowhere.xml"]);
+        assert_eq!(making.notes.len(), 2, "{:?}", making.notes);
+        assert!(making.notes[0].starts_with("Two: kliff.app_xml.patch: 1 of its 2 changes"), "{:?}", making.notes);
+        assert_eq!(making.notes[1], "Two: gone.css.merge: the game has no such file, and no mod brings it");
     }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).

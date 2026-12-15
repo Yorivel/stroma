@@ -1,0 +1,150 @@
+//! One file from several mods' whole copies of it: each mod's changes against the game's own file, the later mods over
+//! the earlier ones.
+//!
+//! It works on elements, not lines (mods reformat files): one is known by its tag and its first naming attribute
+//! ([`NAMING`]), counted when several share them, and one without any by its place. From each mod:
+//!
+//! - changed attributes and texts are made, the last mod's winning;
+//! - added elements go after the one they follow in that mod, and removed ones go;
+//! - a list it put in another order takes that order, what other mods added staying behind the element it followed;
+//! - a list of elements without naming attributes that it made longer or shorter is taken as the mod has it.
+
+use std::collections::HashMap;
+
+use crate::xml::{Doc, Id, TOP};
+
+/// The attributes that name an element.
+const NAMING: [&str; 9] = ["Name", "File", "Key", "StringKey", "ID", "Id", "Index", "Path", "Type"];
+
+/// What an element is known by among its siblings: tag, naming attribute and its value, which one of those.
+type Key = (String, Option<(&'static str, String)>, usize);
+
+/// `game` with the changes of each of `mods` (whole copies of it, lowest in the load order first).
+pub fn merge(game: &Doc, mods: &[Doc]) -> Doc {
+    let mut merged = game.clone();
+    for copy in mods {
+        change(game, TOP, copy, TOP, &mut merged, TOP);
+    }
+    merged
+}
+
+fn keys(doc: &Doc, children: &[Id]) -> Vec<Key> {
+    let mut seen = HashMap::new();
+    let key = |&id: &Id| {
+        let naming = NAMING.iter().find_map(|n| Some((*n, doc.attribute(id, n)?.to_lowercase())));
+        let count: &mut usize = seen.entry((doc.name(id).to_owned(), naming.clone())).or_default();
+        *count += 1;
+        (doc.name(id).to_owned(), naming, *count)
+    };
+    children.iter().map(key).collect()
+}
+
+/// Makes the changes from the game's element `g` to the mod's `m` in `merged`'s `r`.
+fn change(game: &Doc, g: Id, copy: &Doc, m: Id, merged: &mut Doc, r: Id) {
+    for (name, value) in copy.attributes(m) {
+        if game.attribute(g, name) != Some(value) {
+            merged.set(r, name, value);
+        }
+    }
+    for (name, _) in game.attributes(g) {
+        if copy.attribute(m, name).is_none() {
+            merged.unset(r, name);
+        }
+    }
+    if game.text(g) != copy.text(m) {
+        merged.set_text(r, copy.text(m));
+    }
+    let (game_list, mod_list) = (game.children(g), copy.children(m));
+    let (game_keys, mod_keys) = (keys(game, game_list), keys(copy, mod_list));
+    let tags = |keys: &[Key]| keys.iter().map(|k| k.0.clone()).collect::<Vec<_>>();
+    let nameless = game_keys.iter().chain(&mod_keys).any(|k| k.1.is_none());
+    if nameless && tags(&game_keys) != tags(&mod_keys) {
+        for child in merged.children(r).to_vec() {
+            merged.remove(child);
+        }
+        for &child in mod_list {
+            merged.append(r, copy, child);
+        }
+        return;
+    }
+    let in_mod: HashMap<&Key, Id> = mod_keys.iter().zip(mod_list.iter().copied()).collect();
+    let in_game: HashMap<&Key, Id> = game_keys.iter().zip(game_list.iter().copied()).collect();
+    let here = merged.children(r).to_vec();
+    let mut in_merged: HashMap<Key, Id> = keys(merged, &here).into_iter().zip(here).collect();
+    for (key, &was) in game_keys.iter().zip(game_list) {
+        let Some(&now) = in_merged.get(key) else { continue }; // (an earlier mod removed it)
+        match in_mod.get(key) {
+            Some(&is) if game.same(was, copy, is) => {}
+            Some(&is) => change(game, was, copy, is, merged, now),
+            None => {
+                merged.remove(now);
+                in_merged.remove(key);
+            }
+        }
+    }
+    let mut before = None;
+    for (key, &id) in mod_keys.iter().zip(mod_list) {
+        if !in_game.contains_key(key) && !in_merged.contains_key(key) {
+            let at = before.and_then(|id| merged.place(id)).map_or(0, |(_, at)| at + 1);
+            in_merged.insert(key.clone(), merged.insert(r, at, copy, id));
+        }
+        before = in_merged.get(key).copied().or(before);
+    }
+    let kept = mod_keys.iter().filter(|k| in_game.contains_key(k));
+    if !kept.eq(game_keys.iter().filter(|k| in_mod.contains_key(k))) {
+        let mut order: Vec<Id> = mod_keys.iter().filter_map(|k| in_merged.get(k).copied()).collect();
+        let mut follows = None;
+        for &child in merged.children(r) {
+            if !order.contains(&child) {
+                let at = follows.and_then(|f| order.iter().position(|&o| o == f)).map_or(0, |at| at + 1);
+                order.insert(at, child);
+            }
+            follows = Some(child);
+        }
+        merged.reorder(r, order);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mods_changes_come_together() {
+        let merged = |game: &str, mods: &[&str]| {
+            let doc = |text: &str| Doc::parse(text.as_bytes()).unwrap();
+            let mods: Vec<Doc> = mods.iter().map(|m| doc(m)).collect();
+            merge(&doc(game), &mods).write().replace(['\n', '\t'], "").replace('"', "'")
+        };
+        let game = "<L><i Name='a' v='1' w='1'/><i Name='b'/><i Name='c'/></L>";
+        // (one changes an attribute, the other another and adds; the later wins the one both change)
+        assert_eq!(
+            merged(
+                game,
+                &[
+                    "<L><i Name='a' v='2' w='2'/><i Name='b'/><i Name='c'/></L>",
+                    "<L><i Name='A' v='1' w='3'/><i Name='b'/><i Name='x'/><i Name='c'/></L>"
+                ]
+            ),
+            "<L><i Name='A' v='2' w='3'/><i Name='b'/><i Name='x'/><i Name='c'/></L>"
+        );
+        // (one removes what the other leaves, the other turns the list round: an addition stays behind its element)
+        assert_eq!(
+            merged(
+                game,
+                &[
+                    "<L><i Name='a' v='1' w='1'/><i Name='x'/><i Name='c'/></L>",
+                    "<L><i Name='c'/><i Name='b'/><i Name='a' v='1'/></L>"
+                ]
+            ),
+            "<L><i Name='c'/><i Name='a' v='1'/><i Name='x'/></L>"
+        );
+        // (nameless elements: by their place while as many, else the mod's list)
+        assert_eq!(
+            merged("<L><p v='1'/><p v='2'/></L>", &["<L><p v='3'/><p v='2'/></L>"]),
+            "<L><p v='3'/><p v='2'/></L>"
+        );
+        assert_eq!(merged("<L><p v='1'/><p v='2'/></L>", &["<L><p v='2'/></L>"]), "<L><p v='2'/></L>");
+        assert_eq!(merged("<L>old</L>", &["<L>new</L>", "<L>old</L>"]), "<L>new</L>");
+    }
+}

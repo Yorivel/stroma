@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use stroma_game_api::GamePlugin;
 use stroma_vfs::Index;
 
 use crate::error::{io, Result};
@@ -40,8 +41,14 @@ pub struct ModConflicts {
 }
 
 /// The conflicts among the enabled mods of `order` over the game in `folder`: every mod in one, in load order, with
-/// its files in the game's folder's order.
-pub fn find(setup: &GameSetup, order: &LoadOrder, folder: &Path) -> Result<Vec<ModConflicts>> {
+/// its files in the game's folder's order. Files the game's `plugin` merges are none
+/// ([`shares`](GamePlugin::shares)).
+pub fn find(
+    setup: &GameSetup,
+    order: &LoadOrder,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+) -> Result<Vec<ModConflicts>> {
     let layers = crate::session::layers(setup, order);
     let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
     let owner = |layer: usize| layers[layer].name.split(PART).next().unwrap_or_default().to_owned();
@@ -55,7 +62,7 @@ pub fn find(setup: &GameSetup, order: &LoadOrder, folder: &Path) -> Result<Vec<M
         let mods = found.entry(first_layer[name]);
         side(mods.or_insert_with(|| ModConflicts { name: name.to_owned(), ..ModConflicts::default() })).push(contest);
     };
-    for provided in index.conflicts() {
+    for provided in index.conflicts().filter(|f| !plugin.is_some_and(|p| p.shares(&f.path))) {
         let winner = owner(provided.winner);
         let mut losers: Vec<String> = Vec::new();
         for &l in &provided.losers {
@@ -116,7 +123,7 @@ mod tests {
             order.set_enabled(name, true).unwrap();
         }
 
-        let found = find(&setup, &order, &tmp.path().join("Game")).unwrap();
+        let found = find(&setup, &order, &tmp.path().join("Game"), None).unwrap();
         let names: Vec<_> = found.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C", "Game Output"], "load order, an unused mod left out");
         let contest = |path: &str, mods: &[&str]| Contest {
@@ -129,6 +136,9 @@ mod tests {
         assert_eq!(b.loses, a.loses, "spelt as the first mod spells it");
         assert_eq!(c.wins, [contest("data\\shared.xml", &["A", "B"])]);
         assert_eq!(output.wins, [contest("bin64\\x.ini", &["A", "B"])]);
+
+        let merging = find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN)).unwrap();
+        assert!(merging.iter().all(|m| m.name != "C"), "the XML is merged: {merging:?}");
     }
 
     #[test]
@@ -141,7 +151,7 @@ mod tests {
         std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Parts", true).unwrap();
-        assert_eq!(find(&setup, &order, &tmp.path().join("Game")).unwrap(), []);
+        assert_eq!(find(&setup, &order, &tmp.path().join("Game"), None).unwrap(), []);
     }
 
     #[test]

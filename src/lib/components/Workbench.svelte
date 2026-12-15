@@ -1651,9 +1651,18 @@
   async function launchGame(game: Game) {
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
-      { kind: 'started' } | { kind: 'cancelled' } | { kind: 'notVanilla'; report: VanillaReport }
+      { kind: 'started'; notes: string[] } | { kind: 'cancelled' } | { kind: 'notVanilla'; report: VanillaReport }
     >('launch_game', { game: game.id, profile: game.profile });
     gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
+    if (answer?.kind === 'started' && answer.notes.length)
+      notify(
+        'warning',
+        answer.notes.length === 1
+          ? `A change of ${game.name}'s mods couldn't be used. ${answer.notes[0]}`
+          : `${answer.notes.length} changes of ${game.name}'s mods couldn't be used. The game starts without them.`,
+        '',
+        { label: 'Show Output', run: () => void openView('output') },
+      );
   }
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */

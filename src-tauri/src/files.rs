@@ -20,6 +20,22 @@ use crate::error::{io, Error, Result};
 
 // --- Writing
 
+/// Makes `path` the same file as `source` without copying it (a hard link; another drive: a copy). One there already
+/// with its size and time stays.
+pub fn stand_in(source: &Path, path: &Path) -> Result<()> {
+    let stamp = |path: &Path| fs::metadata(path).and_then(|m| Ok((m.len(), m.modified()?)));
+    if stamp(path).is_ok_and(|there| stamp(source).is_ok_and(|s| s == there)) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(io("create", dir))?;
+    }
+    if path.exists() {
+        fs::remove_file(path).map_err(io("replace", path))?;
+    }
+    fs::hard_link(source, path).or_else(|_| fs::copy(source, path).map(|_| ())).map_err(io("copy", source))
+}
+
 /// Writes a file so that it is either fully the old or fully the new content, never half written: the content goes
 /// to a temporary file next to it (flushed to the disk), which then replaces the file in one step. The temporary file
 /// is removed if anything fails.

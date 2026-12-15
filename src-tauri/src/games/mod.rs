@@ -20,6 +20,7 @@ pub mod vdf;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -228,6 +229,28 @@ pub struct ManagedGame {
     profile: FolderName,
 }
 
+/// How often each game's mods were asked to be made ready: an earlier asking does nothing once its turn comes.
+static INDEX_TURNS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// Held while one game's mods are made ready.
+static INDEX_WORK: Mutex<()> = Mutex::new(());
+/// The threads making mods ready.
+static INDEX_WORKS: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Waits until the mods asked for are ready ([`ManagedGame::keep_index_current`]): before Stroma closes, and before a
+/// mod's folder is moved or removed (its files may be open).
+pub fn index_is_current() {
+    let works = std::mem::take(&mut *lock(&INDEX_WORKS));
+    for work in works {
+        if work.join().is_err() {
+            log::error!("getting the mods ready failed (the panic is above)");
+        }
+    }
+}
+
 impl ManagedGame {
     /// Its Steam app id, for a Steam game.
     pub fn steam_app_id(&self) -> Option<u32> {
@@ -298,16 +321,32 @@ impl ManagedGame {
     }
 
     /// Gets the default profile's mods ready for the game's folder DLL, if it has one (`folder_dll::keep_current`). Not
-    /// while the game runs: it may be reading them (`running.rs` does it once the game has ended).
+    /// while the game runs: it may be reading them (`running.rs` does it once the game has ended). On a thread of its
+    /// own, as merging mods takes a moment: one at a time, and only the last asked for a game ([`index_is_current`]
+    /// waits for it).
     pub fn keep_index_current(&self) {
-        if crate::running::is_running(&self.id.to_string()) {
-            return;
-        }
-        let Ok(profile) = self.setup.existing_profile(&self.file.profile) else { return };
-        match self.setup.load_order(&profile) {
-            Ok((order, _)) => crate::folder_dll::keep_current(&self.setup, &order, self.plugin()),
-            Err(e) => log::warn!("{}: the default profile's mod list can't be read: {e}", self.name),
-        }
+        let (id, name, setup) = (self.id.to_string(), self.name.clone(), self.setup.clone());
+        let (profile, plugin) = (self.file.profile.clone(), self.plugin());
+        let turn = {
+            let mut turns = lock(&INDEX_TURNS);
+            let turn = turns.entry(id.clone()).or_default();
+            *turn += 1;
+            *turn
+        };
+        let work = std::thread::spawn(move || {
+            let _one_at_a_time = lock(&INDEX_WORK);
+            if lock(&INDEX_TURNS).get(&id) != Some(&turn) || crate::running::is_running(&id) {
+                return;
+            }
+            let Ok(profile) = setup.existing_profile(&profile) else { return };
+            match setup.load_order(&profile) {
+                Ok((order, _)) => crate::folder_dll::keep_current(&setup, &order, plugin),
+                Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
+            }
+        });
+        let mut works = lock(&INDEX_WORKS);
+        works.retain(|w| !w.is_finished());
+        works.push(work);
     }
 
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).
@@ -427,6 +466,7 @@ impl ManagedGame {
     /// is installed. A downloads folder the user chose elsewhere is never touched. The game itself stays installed.
     /// The caller has the game's lock, and gives it up first (`Stroma.lock` is in the folder).
     pub fn remove(self, data: &UserData, keep_downloads: bool) -> Result<()> {
+        index_is_current();
         crate::folder_dll::remove(&self.setup)?;
         let downloads = self.setup.downloads_dir();
         if keep_downloads && downloads.is_dir() {
@@ -460,6 +500,7 @@ impl ManagedGame {
         cancel: &std::sync::atomic::AtomicBool,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Option<String>> {
+        index_is_current();
         let from = self.setup.dir.clone();
         let target = to.dir.join(self.name.as_str());
         if target.exists() {

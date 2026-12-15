@@ -652,6 +652,8 @@ pub async fn import_backup(
 
 /// The status bar's task while a game's files are checked.
 const VANILLA_TASK: &str = "vanilla-check";
+/// The status bar's task while a launch makes the mods ready.
+const PREPARE_TASK: &str = "prepare-mods";
 
 /// The game's Steam install (with its depots), Steam's folder and the game opened: what the vanilla check needs.
 fn vanilla_target(state: &AppState, game: &str) -> Result<(UserData, ManagedGame, SteamApp, std::path::PathBuf)> {
@@ -699,7 +701,7 @@ pub async fn conflicts(
     let (managed, folder) = answer(found)?;
     let found = tauri::async_runtime::spawn_blocking(move || {
         let (order, _) = managed.load_order()?;
-        crate::conflicts::find(&managed.setup, &order, &folder)
+        crate::conflicts::find(&managed.setup, &order, &folder, managed.plugin())
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -909,7 +911,10 @@ fn check_files(
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Launch {
     /// Steam was asked to start it; `games-running` says when it runs, `game-ended` when it has ended.
-    Started,
+    Started {
+        /// What of its mods couldn't be used (the log has them too).
+        notes: Vec<String>,
+    },
     /// The vanilla check was cancelled, so it wasn't started.
     Cancelled,
     /// The game's folder isn't as Steam installed it, so it wasn't started (the vanilla check's report).
@@ -949,7 +954,7 @@ pub async fn launch_game(
         let (app, name) = (app.clone(), name.clone());
         let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
         // (Err: the check's report, None when it was cancelled)
-        move || -> Result<std::result::Result<(), Option<crate::games::vanilla::Report>>> {
+        move || -> Result<std::result::Result<Vec<String>, Option<crate::games::vanilla::Report>>> {
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
@@ -969,30 +974,31 @@ pub async fn launch_game(
                     built.deployed.len(),
                     built.served
                 );
-                return Ok(Ok(()));
+                return Ok(Ok(Vec::new()));
             };
-            let index = session::prepare(&setup, &order, &folder, Some(plugin), crate::folder_dll::LAUNCH_INDEX)?;
-            let waiting: Vec<&str> = index
-                .files()
-                .filter(|f| plugin.needs_loader(&f.path) && !plugin.serves(&f.path))
-                .map(|f| f.path.as_str())
-                .collect();
-            unserved(&name, waiting.len(), waiting.first())?;
+            crate::progress::report(&app, PREPARE_TASK, "Preparing Mods", Some(name.clone()));
+            let ready = session::prepare(&setup, &order, &folder, Some(plugin), crate::folder_dll::LAUNCH_INDEX);
+            crate::progress::done(&app, PREPARE_TASK);
+            let ready = ready?;
+            unserved(&name, ready.unready.len(), ready.unready.first())?;
+            for note in &ready.notes {
+                log::warn!("{name}: {note}");
+            }
             crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
-            log::info!("{name}: {} file(s) served by the virtual file system", index.files().count());
-            Ok(Ok(()))
+            log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
+            Ok(Ok(ready.notes))
         }
     })
     .await
     .map_err(|e| e.to_string())?;
-    match answer(prepared)? {
-        Ok(()) => {}
+    let notes = match answer(prepared)? {
+        Ok(notes) => notes,
         Err(Some(report)) => return Ok(Launch::NotVanilla { report }),
         Err(None) => return Ok(Launch::Cancelled),
-    }
+    };
     answer(launching.start(&app, Some(&profile)))?;
-    Ok(Launch::Started)
+    Ok(Launch::Started { notes })
 }
 
 /// Refused while `count` of the mods' files have no way into the game yet (`first` named).
@@ -1002,8 +1008,8 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
         "Game",
         name,
         format!(
-            "{count} of its mods' files can't reach it yet (the first: {first}): Stroma can't merge or patch the game's \
-             packed files yet. Turn their mods off to launch it"
+            "{count} of its mods' files can't reach it yet (the first: {first}): Stroma can't edit the game's tables or \
+             use prebuilt packs yet. Turn their mods off to launch it"
         ),
     ))
 }
@@ -1579,6 +1585,7 @@ pub fn set_mod_enabled(
 #[tauri::command]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
+        crate::games::index_is_current();
         let renamed = g.setup.rename_mod(&old, &new)?;
         crate::games::update::rename(&g.setup, &old, renamed.as_str())
     })
@@ -1605,7 +1612,10 @@ pub fn set_mod_updates(
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
 #[tauri::command]
 pub fn delete_mod(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
-    change_game(&state, &game, profile.as_deref(), |g| g.setup.delete_mod(&name))
+    change_game(&state, &game, profile.as_deref(), |g| {
+        crate::games::index_is_current();
+        g.setup.delete_mod(&name)
+    })
 }
 
 /// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).
@@ -2128,6 +2138,7 @@ pub async fn install_mods(
                 let page = g.nexus_domain().zip(staged.info.nexus_id);
                 let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                 staged.page_name = known.or(staged.page_name.take());
+                crate::games::index_is_current();
                 if let Some(old) = &replace {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
                     g.setup.finish(staged, &g.setup.existing_mod(old)?)?;
@@ -2300,6 +2311,7 @@ fn place(
             None => return Ok(false),
         }
     }
+    crate::games::index_is_current();
     game.setup.finish(staged, &name)?;
     if let Some(choice) = choice {
         game.setup.choose_parts(&name, None, choice)?;
