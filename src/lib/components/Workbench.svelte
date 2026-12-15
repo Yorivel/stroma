@@ -1767,6 +1767,8 @@
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       'separator',
       { label: 'Reveal in File Explorer', run: () => revealFolder(library, folder) },
+      'separator',
+      { label: 'Remove from Stroma...', disabled: running.includes(game.id), run: () => void removeGame(game) },
     ];
   }
 
@@ -1833,9 +1835,9 @@
   ];
 
   /** "Remove from Stroma...": the core asks first; then the page and the games are read again. */
-  async function removeGame(game: StorageGame) {
+  async function removeGame(game: { id: string }) {
     if (!(await call<boolean>('remove_game', { game: game.id }))) return;
-    await Promise.all([loadStorage(), refresh()]);
+    await Promise.all([modal === 'storage' ? loadStorage() : undefined, refresh()]);
   }
 
   /** New Tab... (#29): every game's profiles, the game as each one's description (as Quick Open names a file's
@@ -2545,9 +2547,18 @@
     });
   });
 
-  // The last game gone: its profiles' tabs close (a game set up opens one: addGame).
+  // A game gone (removed from Stroma): its profiles' tabs close (a game set up opens one: addGame).
   $effect(() => {
-    if (!hasGame && !loading) untrack(() => tabs.filter((t) => profileOf(t.id)).forEach((t) => closeTab(t.id)));
+    if (loading) return;
+    const ids = new Set(games.map((g) => g.id));
+    untrack(() =>
+      tabs
+        .filter((t) => {
+          const game = profileOf(t.id)?.game;
+          return game !== undefined && !ids.has(game);
+        })
+        .forEach((t) => closeTab(t.id)),
+    );
   });
 
   /** Shows a tab, opening it again if it was closed: right of the open one (VS Code's workbench.editor.openPositioning
@@ -2686,6 +2697,13 @@
       icon: 'play-circle',
       enabled: () => hasGame && !isRunning,
       run: () => current && playVanilla(current.game),
+    },
+    {
+      id: 'remove-game',
+      label: 'Remove Game from Stroma...',
+      icon: 'trash',
+      enabled: () => hasGame && !isRunning,
+      run: () => current && void removeGame(current.game),
     },
     {
       id: 'check-game-files',
