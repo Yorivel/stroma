@@ -1,8 +1,8 @@
 # Crimson Desert's game plugin for Stroma, and the example to copy for another game (README.md).
 [package]
 name = "stroma-crimson-desert"
-version = "0.1.0"
-description = "Crimson Desert for Stroma: the game's facts and DMM's mod format"
+version = "0.2.0"
+description = "Crimson Desert for Stroma: the game's facts, DMM's mod format and the in-game loader"
 authors = ["Yorivel"]
 edition = "2021"
 license = "LicenseRef-Proprietary"
@@ -11,6 +11,11 @@ publish = false
 [dependencies]
 stroma-game-api = { path = "../../game-api" }
 serde_json = "1"
+memchr = "2"
+
+[build-dependencies]
+# (builds the loader's DLL, which the plugin carries)
+stroma-embed = { path = "../../embed" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -3,8 +3,8 @@
 //! ([`stroma_vfs::folder::Note`]). The game loads it however it is started (Stroma, Steam, a shortcut), and it
 //! starts `StromaVFS.dll` with the default profile's mods.
 //!
-//! - Stroma.exe carries both DLLs (`build.rs`). [`install`] writes `StromaVFS.dll` into the user data's `VFS\<hash>\`
-//!   (a running game keeps the one it loaded; each build has its own folder), and the folder DLL and its note into the
+//! - Stroma.exe carries both DLLs (`build.rs`), a game's plugin its loader. [`install`] writes `StromaVFS.dll` and the
+//!   loader into the user data's `VFS\<hash>\` (a running game keeps the one it loaded; each build has its own folder), and the folder DLL and its note into the
 //!   game's folder, recorded in `Generated\Folder DLL.toml` first.
 //! - [`keep_current`]: the default profile's index (`Generated\Index.bin`, the note's) compiled again after each
 //!   change to the game's mods or profiles, so a start from Steam runs what Stroma shows.
@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use stroma_game_api::{FolderDll, GamePlugin};
 use stroma_vfs::folder::{Note, NOTE};
 use stroma_vfs::launch::DLL;
+use stroma_vfs::made;
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document};
@@ -77,6 +78,7 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
         ("log", "What the game opened from the mods, started afresh at each run."),
         ("vfs", "Stroma's virtual file system, as this version of Stroma wrote it."),
         ("asi-exe", "The exe that loads the ASI mods in its folder."),
+        ("loader", "The game plugin's loader, which that exe loads first: it serves the game its packed files."),
     ];
 }
 
@@ -113,8 +115,9 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
         notice: (plays == Plays::Default).then(std::env::current_exe).and_then(std::result::Result::ok),
         output: setup.output_dir(),
         log: setup.generated_dir().join(LOG),
-        vfs: vfs_dll(data)?,
+        vfs: carried(data, DLL, VFS_DLL)?,
         asi_exe: dll.asi_exe.map(str::to_owned),
+        loader: dll.loader.map(|l| carried(data, l.name, l.dll)).transpose()?,
     };
     note.write(&at.with_file_name(NOTE))?;
     Ok(note)
@@ -141,12 +144,24 @@ pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays
     })
 }
 
-/// Puts the folder DLL an earlier version of Stroma wrote under another name (`winmm.dll` until 0.3.6) where the
-/// plugin says now. One that can't go yet (the game runs, a file is in the way) stays as it is.
+/// Brings what an earlier version of Stroma left up to date: the folder DLL under another name (`winmm.dll` until 0.3.6)
+/// goes where the plugin says now, and the note names this version's DLLs. What can't be yet (the game runs, a file is
+/// in the way) stays as it is.
 pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     if record.dll.eq_ignore_ascii_case(dll.path) {
-        return;
+        let note = record.game.join(dll.path).parent().and_then(Note::read);
+        let current = |path: &Path, bytes| path.parent().and_then(Path::file_name) == Some(folder_of(bytes).as_ref());
+        let current = note.as_ref().is_none_or(|n| {
+            current(&n.vfs, VFS_DLL)
+                && n.loader.is_some() == dll.loader.is_some()
+                && n.loader.iter().zip(dll.loader).all(|(path, l)| current(path, l.dll))
+        });
+        // (a launch's note, or Play Vanilla's, is of this version, or ends with that run)
+        let default = note.is_some_and(|n| !n.vanilla && n.index.file_name() != Some(LAUNCH_INDEX.as_ref()));
+        if current || !default {
+            return;
+        }
     }
     if let Err(e) = install(data, setup, &record.game, dll, Plays::Default) {
         log::warn!("folder DLL: {} stays for now: {e}", record.dll);
@@ -168,17 +183,20 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
     vec![dll.path.to_owned(), note]
 }
 
-/// Compiles the default profile's mods (`order`) into the note's index, when the game has a folder DLL; a mod list
-/// that can't compile (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
-pub fn keep_current(setup: &GameSetup, order: &crate::library::load_order::LoadOrder) {
+/// Gets the default profile's mods (`order`) ready in the note's index, when the game has a folder DLL; a mod list that
+/// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
+pub fn keep_current(setup: &GameSetup, order: &crate::library::load_order::LoadOrder, plugin: Option<&dyn GamePlugin>) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
-    let path = setup.generated_dir().join(crate::session::INDEX);
-    let written = crate::session::compile(setup, order, &record.game)
-        .and_then(|index| files::write_atomic(&path, &index.to_bytes()));
-    if let Err(e) = written {
-        log::warn!("folder DLL: the default profile's index can't be compiled ({e}); removed until it can");
-        let _ = std::fs::remove_file(&path);
+    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX) {
+        log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
+        let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }
+}
+
+/// Whether a game update left the default profile's mods behind: one of the game's files they were made from changed.
+pub fn outdated(setup: &GameSetup) -> bool {
+    let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return false };
+    made::changed(&setup.generated_dir().join(crate::session::INDEX), &record.game).is_some()
 }
 
 /// Takes the folder DLL and its note out of the game's folder, if Stroma put them there. Whether it did.
@@ -197,14 +215,18 @@ pub fn remove(setup: &GameSetup) -> Result<bool> {
     Ok(true)
 }
 
-/// `StromaVFS.dll` as this build carries it, in the user data's `VFS\<hash>\` (written when missing).
-fn vfs_dll(data: &UserData) -> Result<PathBuf> {
-    let hash = sha256(VFS_DLL);
-    let path = data.dir.join("VFS").join(&hash[..16]).join(DLL);
-    if std::fs::read(&path).ok().as_deref() != Some(VFS_DLL) {
-        files::write_atomic(&path, VFS_DLL)?;
+/// The DLL `name` this build carries (`bytes`), in the user data's `VFS\<hash>\` (written when missing).
+fn carried(data: &UserData, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let path = data.dir.join("VFS").join(folder_of(bytes)).join(name);
+    if std::fs::read(&path).ok().as_deref() != Some(bytes) {
+        files::write_atomic(&path, bytes)?;
     }
     Ok(path)
+}
+
+/// The folder in `VFS\` a carried DLL is in: by its contents.
+fn folder_of(bytes: &[u8]) -> String {
+    sha256(bytes)[..16].to_owned()
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -221,9 +243,13 @@ fn remove_file(path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use stroma_game_api::Loader;
+
     use super::*;
 
-    const DLL_AT: FolderDll = FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(r"bin64\game.exe") };
+    const LOADER: Loader = Loader { name: "Loader.dll", dll: b"loader" };
+    const DLL_AT: FolderDll =
+        FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(r"bin64\game.exe"), loader: Some(LOADER) };
 
     fn setup() -> (tempfile::TempDir, UserData, GameSetup, PathBuf) {
         let dir = tempfile::tempdir().expect("(a temp folder)");
@@ -241,6 +267,13 @@ mod tests {
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL);
         assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_DLL);
+        assert_eq!(std::fs::read(note.loader.as_ref().expect("(named)")).expect("(written)"), LOADER.dll);
+        // (the next version of Stroma brings another loader: the note follows)
+        let newer = FolderDll { loader: Some(Loader { dll: b"newer", ..LOADER }), ..DLL_AT };
+        bring_up_to_date(&data, &setup, newer);
+        let now = Note::read(&game.join("bin64")).expect("(there)").loader.expect("(named)");
+        assert_eq!(std::fs::read(now).expect("(written)"), b"newer");
+        bring_up_to_date(&data, &setup, DLL_AT);
         assert_eq!(game_paths(&game, DLL_AT), [r"bin64\pdh.dll", r"bin64\StromaVFS.toml"]);
         install(&data, &setup, &game, DLL_AT, Plays::Default).expect("again: up to date");
         assert!(remove(&setup).expect("removes"));

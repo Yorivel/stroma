@@ -659,6 +659,9 @@ fn vanilla_target(state: &AppState, game: &str) -> Result<(UserData, ManagedGame
     let managed = ManagedGame::open(&data, game)?;
     if let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
         crate::folder_dll::bring_up_to_date(&data, &managed.setup, dll);
+        if crate::folder_dll::outdated(&managed.setup) {
+            managed.keep_index_current();
+        }
     }
     let app = installed(state, &managed, true)?;
     let steam = steam::steam_folder().ok_or_else(|| Error::not_found("Steam", "on this PC"))?;
@@ -962,15 +965,13 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(()));
             };
-            let index = session::compile(&setup, &order, &folder)?;
+            let index = session::prepare(&setup, &order, &folder, Some(plugin), crate::folder_dll::LAUNCH_INDEX)?;
             let waiting: Vec<&str> = index
                 .files()
                 .filter(|f| plugin.needs_loader(&f.path) && !plugin.serves(&f.path))
                 .map(|f| f.path.as_str())
                 .collect();
             unserved(&name, waiting.len(), waiting.first())?;
-            let file = setup.generated_dir().join(crate::folder_dll::LAUNCH_INDEX);
-            crate::files::write_atomic(&file, &index.to_bytes())?;
             crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", index.files().count());
@@ -995,8 +996,8 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
         "Game",
         name,
         format!(
-            "{count} of its mods' files can't reach it yet (the first: {first}): they need a loader its plugin doesn't \
-             have yet"
+            "{count} of its mods' files can't reach it yet (the first: {first}): Stroma can't merge or patch the game's \
+             packed files yet. Turn their mods off to launch it"
         ),
     ))
 }

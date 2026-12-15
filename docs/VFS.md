@@ -238,8 +238,17 @@ game's folder, which the game loads itself, and the mods reach the game however 
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
 - **Play Vanilla** starts the game with `STROMA_VFS_OFF=1`.
-- **Not served yet:** packed data (Crimson Desert's `files\`, `GamePlugin::needs_loader`) waits for the plugin's
-  loader; a launch with such a mod says so and doesn't start.
+- **The plugin's loader** (`FolderDll::loader`, built 2026-12-15): a DLL the ASI exe loads before the ASI mods
+  (`launch::LOADER_VAR`, the note's `loader`), for what the game doesn't read as files. Crimson Desert's serves the
+  packed data from the same index; what it does, or can't do, is in the session log (`access::loader`), and Stroma says
+  what it couldn't do once the game has ended. How it finds and hooks the game's lookups: the top of
+  `plugins/crimson-desert/loader/src/lib.rs` and `locate.rs`.
+- **Made files** (`GamePlugin::make`, `session::prepare`): what the plugin makes from the mods' files lies in
+  `Generated\Files\` (a launch's in `Generated\Launch Files\`), a layer over every mod. Made from a file of the game's
+  (a texture table without some rows), it fits only that version: `Index.made-from` keeps each one's size and time, and
+  after a game update `StromaVFS.dll` serves nothing until Stroma has made them again (its next launch does).
+- **Not served yet:** DMM's partial files (`.merge`, `.patch`, JSON patches) and game files at a mod's top; a launch with
+  such a mod says so and doesn't start.
 
 ## Crimson Desert first (decided 2026-12-13)
 

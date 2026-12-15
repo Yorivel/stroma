@@ -75,6 +75,18 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// What has to be made from the mods' files before the game gets them: merged or patched files, files rewritten to
+    /// the form the game takes, files of the game's changed to fit them. `files` are the winners of their paths,
+    /// `game` the game's folder. Each made file wins its path over every mod. Nothing by default.
+    ///
+    /// # Errors
+    /// A file that can't be read, or one of the game's that isn't as the plugin knows it ([`Error::Refused`]): the
+    /// launch stops and says so.
+    fn make(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Made>> {
+        let _ = (game, files);
+        Ok(Vec::new())
+    }
+
     /// Whether the mods' file at `path` reaches the game only through the plugin's loader, which the virtual file
     /// system can't stand in for (Crimson Desert's packed data, read from the game's own packs). None by default.
     fn needs_loader(&self, path: &str) -> bool {
@@ -90,6 +102,44 @@ pub struct FolderDll {
     pub path: &'static str,
     /// The exe that loads the ASI mods in its folder, if the game has them (`bin64\CrimsonDesert.exe`).
     pub asi_exe: Option<&'static str>,
+    /// The plugin's loader, loaded into that exe before the ASI mods: it serves what
+    /// [`serves`](GamePlugin::serves) says, from the index the virtual file system reads.
+    pub loader: Option<Loader>,
+}
+
+/// A plugin's in-game loader.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Loader {
+    /// Its file name.
+    pub name: &'static str,
+    /// The DLL.
+    pub dll: &'static [u8],
+}
+
+impl std::fmt::Debug for Loader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({} bytes)", self.name, self.dll.len())
+    }
+}
+
+/// A mods' file the game gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModFile<'a> {
+    /// Its game path.
+    pub path: &'a str,
+    /// The winning mod's file.
+    pub source: &'a Path,
+}
+
+/// A file a plugin made for the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    /// Its game path.
+    pub path: String,
+    /// What is in it.
+    pub content: Vec<u8>,
+    /// The game's files it was made from (game paths): once one changed (a game update), it has to be made again.
+    pub from: Vec<String>,
 }
 
 /// Whether game path `path` is inside the folder `folder` (`bin64`), letters' case aside.

@@ -39,6 +39,9 @@ struct Says {
 impl Says {
     fn of(exe: &Path) -> Option<Self> {
         let note = stroma_vfs::folder::Note::read(exe.parent()?)?;
+        if stroma_vfs::made::changed(&note.index, &note.game).is_some() {
+            return None; // (a game update: this run has no mods)
+        }
         // (the index is in the game's library folder, in `Generated\`)
         let profile = note.index.ancestors().nth(2).and_then(crate::games::default_profile_in).unwrap_or_default();
         Some(Self { game: note.game.file_name()?.to_string_lossy().into_owned(), profile })

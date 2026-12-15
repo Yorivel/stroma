@@ -12,6 +12,8 @@
 //! restored\t<path>     made again after it was deleted (off the list)
 //! asi\t<name>          an ASI mod loaded by the game's exe
 //! asi-failed\t<name>   an ASI mod Windows wouldn't load
+//! loader\t<text>       the game plugin's loader: what it does
+//! loader-failed\t<text> what it can't do, for the user to know
 //! ```
 //!
 //! `path` is the path in the game's folder, as the program spelt it. A last line cut short by a crash is left out on
@@ -38,6 +40,13 @@ pub enum Event {
         /// Whether it loaded.
         loaded: bool,
     },
+    /// The game plugin's loader says what it does, or what it can't do.
+    Loader {
+        /// Whether it works.
+        ok: bool,
+        /// In words.
+        text: String,
+    },
 }
 
 /// The log's line for a mod's file at `path`, opened from `layer` (with its line end).
@@ -60,6 +69,11 @@ pub fn asi(name: &str, loaded: bool) -> String {
     format!("{}\t{name}\n", if loaded { "asi" } else { "asi-failed" })
 }
 
+/// The log's line for what the game plugin's loader says (not `ok`: what it can't do).
+pub fn loader(ok: bool, text: &str) -> String {
+    format!("{}\t{text}\n", if ok { "loader" } else { "loader-failed" })
+}
+
 /// The events in a log's text, in the order they happened.
 pub fn read(text: &str) -> Vec<Event> {
     text.split_inclusive('\n')
@@ -71,6 +85,8 @@ pub fn read(text: &str) -> Vec<Event> {
                 "restored" => Event::Restored(path),
                 "asi" => Event::Asi { name: path, loaded: true },
                 "asi-failed" => Event::Asi { name: path, loaded: false },
+                "loader" => Event::Loader { ok: true, text: path },
+                "loader-failed" => Event::Loader { ok: false, text: path },
                 layer => Event::Opened { layer: layer.parse().ok()?, path },
             })
         })
@@ -88,6 +104,7 @@ mod tests {
             deleted("Bin64\\x.asi"),
             restored("bin64\\X.asi"),
             asi("X.asi", true),
+            loader(false, "the game changed"),
             "3\tdata\\cu".into(),
         ]
         .concat();
@@ -98,6 +115,7 @@ mod tests {
                 Event::Deleted("Bin64\\x.asi".into()),
                 Event::Restored("bin64\\X.asi".into()),
                 Event::Asi { name: "X.asi".into(), loaded: true },
+                Event::Loader { ok: false, text: "the game changed".into() },
             ]
         );
         assert_eq!(read(""), []);

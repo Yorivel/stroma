@@ -153,6 +153,15 @@ impl<'a> Stored<'a> {
         Some(Hit { source: self.string(at + 8).collect(), layer: read(self.bytes, at + 16) })
     }
 
+    /// Every path a mod provides, upcased (its key), and what wins it.
+    pub fn files(&self) -> impl Iterator<Item = (String, Hit)> + 'a {
+        let stored = *self;
+        (0..self.files).map(Self::files_at).map(move |at| {
+            let path = String::from_utf16_lossy(&stored.string(at).collect::<Vec<_>>());
+            (path, Hit { source: stored.string(at + 8).collect(), layer: read(stored.bytes, at + 16) })
+        })
+    }
+
     /// The merged listing of folder `path`, if a mod adds to it.
     pub fn list(&self, path: &str) -> Option<Vec<Child>> {
         let at = self.folder(path)?;
@@ -253,6 +262,8 @@ mod tests {
             tmp.path().join("B").join("TEXTURES\\SKY.DDS").to_string_lossy().encode_utf16().collect();
         assert_eq!(hit, Hit { source: expected, layer: 1 });
         assert_eq!(stored.file("textures\\grass.dds"), None);
+        assert_eq!(stored.files().count(), index.files().count());
+        assert!(stored.files().all(|(path, hit)| stored.file(&path) == Some(hit)));
         assert_eq!(stored.file("bin64\\loader.ini").map(|h| h.layer), Some(2));
         for dir in ["", "textures", "BIN64"] {
             assert_eq!(stored.list(dir).as_deref(), index.list(dir), "{dir}");

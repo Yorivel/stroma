@@ -116,9 +116,19 @@ fn start() {
     let wide: Vec<u16> = game.encode_utf16().collect();
     let written_long = short::long_form(&wide).map(|long| String::from_utf16_lossy(&long));
     let game = written_long.as_deref().unwrap_or(game);
-    let log = std::env::var_os(LOG_VAR)
-        .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
-        .map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
+    let mut log = std::env::var_os(LOG_VAR)
+        .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
+    if let Some(file) = stroma_vfs::made::changed(std::path::Path::new(&index), std::path::Path::new(game)) {
+        if let Some(log) = &mut log {
+            let text = format!(
+                "the game was updated since Stroma prepared its mods ({file} changed), so it ran without them: launch \
+                 it from Stroma once"
+            );
+            let _ = log.write_all(stroma_vfs::access::loader(false, &text).as_bytes());
+        }
+        return;
+    }
+    let log = log.map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
     let output = std::env::var_os(OUTPUT_VAR)
         .map(|o| o.to_string_lossy().trim_end_matches('\\').encode_utf16().collect::<Vec<u16>>())
         .filter(|o| !o.is_empty());

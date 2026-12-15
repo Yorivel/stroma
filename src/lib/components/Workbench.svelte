@@ -1584,20 +1584,23 @@
   });
   $effect(() =>
     unlisten(
-      listen<{ game: string; ended: { removed: number; output: string[] } | null; error: string | null }>(
-        'game-ended',
-        ({ payload }) => {
-          const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
-          const written = payload.ended?.output.length ?? 0;
-          if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
-          else if (written)
-            notify(
-              'info',
-              `${name} ended. ${written} ${written === 1 ? 'file' : 'files'} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
-              'The log lists them.',
-            );
-        },
-      ),
+      listen<{
+        game: string;
+        ended: { removed: number; output: string[] } | null;
+        error: string | null;
+        loader: string[];
+      }>('game-ended', ({ payload }) => {
+        const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
+        const written = payload.ended?.output.length ?? 0;
+        if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
+        else if (written)
+          notify(
+            'info',
+            `${name} ended. ${written} ${written === 1 ? 'file' : 'files'} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
+            'The log lists them.',
+          );
+        for (const said of payload.loader) notify('error', `${name}: ${said}.`);
+      }),
     ),
   );
 

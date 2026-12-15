@@ -82,8 +82,10 @@ archive out at game paths and reports what its metadata said (`Prepared`, with t
 `ManagedGame::plugin`). Plugin errors become the core's (`From<stroma_game_api::Error>`).
 
 `plugins/crimson-desert/` (crate `stroma-crimson-desert`) is Crimson Desert's: its `Game` and DMM's format (`dmm.rs`:
-wrapper folders, manifests, packs of modules, variants, native files to `bin64\`). It is written as the example mod
-authors copy (its README). Stroma ships with no plugins once it fetches them when it finds a game; until then the
+wrapper folders, manifests, packs of modules, variants, native files to `bin64\`), where each file belongs
+(`place.rs`), what is made from the mods' files before a launch (`make.rs`), and the in-game loader it carries (`loader/`,
+crate `stroma-crimson-desert-loader`: `StromaCrimsonDesert.dll`, the packed files served from the game's own lookups). It
+is written as the example mod authors copy (its README). Stroma ships with no plugins once it fetches them when it finds a game; until then the
 plugins in this folder are linked in through `plugins.rs`.
 
 ## Virtual file system (`src-tauri/vfs/`, crate `stroma-vfs`)
@@ -94,7 +96,8 @@ index compiled from a profile's mods as layers: each path's winner and losers, t
 mod adds to) and `stored.rs` (the index as one flat buffer of sorted tables and UTF-16 strings, searched in place by
 the hook; versioned, every bound checked on reading). Milestone 2: `launch.rs` (a game started paused with
 `StromaVFS.dll` first in its import table, in memory only). Milestone 4: `access.rs` (the access log's format, written
-by the DLL, read by the app). Not used by the app yet.
+by the DLL and the plugin's loader, read by the app after a run). `made.rs`: the game's files something was made from,
+so a game update is noticed.
 
 `src-tauri/vfs-hook/` (crate `stroma-vfs-hook`) is `StromaVFS.dll`: loaded before the game's own DLLs, it hooks
 ntdll's open and attribute calls with MinHook and serves the index's winning files; `listing.rs` answers folder
@@ -102,7 +105,8 @@ listings of folders a mod adds to from the index (milestone 3); `asi.rs` loads t
 point; `vfs-probe` is the test program its CI test starts through the VFS. `src-tauri/vfs-proxy/` (crate
 `stroma-vfs-proxy`) is the folder DLL, `StromaFolder.dll`: pdh's exports passed on to System32's, and
 `StromaVFS.dll` started as the note beside it says (docs/VFS.md, "The folder DLL"). The app's `build.rs` builds both
-DLLs into `target\embedded\` and Stroma.exe carries them.
+DLLs into `target\embedded\` and Stroma.exe carries them (`embed/`, crate `stroma-embed`: the build scripts' shared
+part, also the plugin's for its loader).
 
 ## Interface (`src/`)
 

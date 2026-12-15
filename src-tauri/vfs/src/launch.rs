@@ -43,6 +43,9 @@ pub const OUTPUT_VAR: &str = "STROMA_VFS_OUTPUT";
 /// `bin64\CrimsonDesert.exe`; programs it starts inherit it but load nothing).
 pub const ASI_EXE_VAR: &str = "STROMA_VFS_ASI_EXE";
 
+/// The environment variable naming the game plugin's loader, a DLL [`ASI_EXE_VAR`]'s exe loads before the ASI mods.
+pub const LOADER_VAR: &str = "STROMA_VFS_LOADER";
+
 /// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
 pub struct Vfs<'a> {

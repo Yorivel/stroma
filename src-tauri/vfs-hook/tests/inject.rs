@@ -183,6 +183,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         log: root.join("Session.log"),
         vfs: dll_dir().join(stroma_vfs::launch::DLL),
         asi_exe: Some("bin\\probe.exe".into()),
+        loader: Some(root.join("missing.dll")),
     };
     let text = toml::to_string(&note).expect("(it serializes)");
     std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
@@ -196,7 +197,20 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "ok", "the ASI mods load");
     assert!(root.join("Game Output\\data\\made.txt").is_file(), "what it makes goes to Game Output");
     assert!(!game.join("data\\made.txt").exists());
-    assert!(root.join("Session.log").is_file());
+    let log = || std::fs::read_to_string(root.join("Session.log")).expect("(there)");
+    let failed = stroma_vfs::access::read(&log()).iter().any(|e| matches!(e, Event::Loader { ok: false, .. }));
+    assert!(failed, "a loader that isn't there is said: {}", log());
+
+    // (a game file the mods were made from changed: no mods, and the log says why)
+    let gets =
+        || probe_as(&exe, None, &game, &game, &paths[..1], None)[&("std".into(), "data\\replaced.txt".into())].clone();
+    let stamps = stroma_vfs::made::describe(&game, ["data\\replaced.txt"]).expect("(read)");
+    stroma_vfs::made::write(&note.index, &stamps).expect("(written)");
+    assert_eq!(gets(), "from the mod");
+    std::fs::write(game.join("data\\replaced.txt"), "vanilla, updated").expect("(written)");
+    assert_eq!(gets(), "vanilla, updated");
+    assert!(log().contains("the game was updated"), "{}", log());
+    std::fs::write(game.join("data\\replaced.txt"), "vanilla").expect("(written)");
 
     // (Play Vanilla: the note stops it)
     let note = stroma_vfs::folder::Note { vanilla: true, ..note };

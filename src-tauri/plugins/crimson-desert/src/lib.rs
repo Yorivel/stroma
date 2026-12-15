@@ -1,12 +1,17 @@
-//! Crimson Desert's game plugin for Stroma: which game it is, and how its mods' archives are laid out (DMM's format,
-//! [`dmm`]). Also the example for adding a game: copy this folder, change [`GAME`], and keep in [`GamePlugin`] only
-//! what the core can't do for every game (README.md).
+//! Crimson Desert's game plugin for Stroma: which game it is, how its mods' archives are laid out (DMM's format,
+//! [`dmm`]), where each of their files belongs ([`place`]), what has to be made from them ([`make`](mod@make)) and the
+//! loader that serves them inside the game (`loader\`). Also the example for adding a game: copy this folder, change
+//! [`GAME`], and keep in [`GamePlugin`] only what the core can't do for every game (README.md).
 
 use std::path::Path;
 
-use stroma_game_api::{is_under, FolderDll, Game, GamePlugin, Prepared, Result};
+use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Made, ModFile, Prepared, Result};
 
 pub mod dmm;
+pub mod make;
+pub mod place;
+
+use place::Place;
 
 /// Crimson Desert on Steam, and on Nexus Mods.
 pub const GAME: Game = Game {
@@ -14,6 +19,12 @@ pub const GAME: Game = Game {
     exe: r"bin64\CrimsonDesert.exe",
     nexus_domain: "crimsondesert",
     nexus_game_id: 8969,
+};
+
+/// The loader (`loader\`), as this build of the plugin carries it.
+const LOADER: Loader = Loader {
+    name: "StromaCrimsonDesert.dll",
+    dll: include_bytes!(concat!(env!("OUT_DIR"), "/StromaCrimsonDesert.dll")),
 };
 
 /// The plugin: the value Stroma asks.
@@ -38,22 +49,31 @@ impl GamePlugin for CrimsonDesert {
     }
 
     /// `bin64\`: the ASI loader and the ASI mods with their files, real files there for a session (DMM puts them
-    /// there too). The packed data (`files\`) waits for this plugin's loader, which serves it from the game's own
-    /// pack lookups (`MO2CDLoader` is the reference); until it exists, nothing is served.
+    /// there too).
     fn deploys(&self, path: &str) -> bool {
-        is_under(path, "bin64")
+        stroma_game_api::is_under(path, "bin64")
+    }
+
+    /// The packed data, served from the game's own pack lookups (`loader\`).
+    fn serves(&self, path: &str) -> bool {
+        place::of(path) == Place::Packed
     }
 
     /// The game imports `pdh.dll` (two clean-up functions of it) and no mod loader goes by that name, as they do by
-    /// `winmm.dll`, `dxgi.dll` and the like (DMM's, `ReShade`). The folder DLL also loads the ASI mods, before the
-    /// game's code runs. No anti-cheat checks the game's folder.
+    /// `winmm.dll`, `dxgi.dll` and the like (DMM's, `ReShade`). The folder DLL also loads the plugin's loader and the
+    /// ASI mods, before the game's code runs. No anti-cheat checks the game's folder.
     fn folder_dll(&self) -> Option<FolderDll> {
-        Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe) })
+        Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe), loader: Some(LOADER) })
     }
 
-    /// The packed data (`files\`): the game reads it from its packs, not as files.
+    /// The packed data: the game reads it from its packs, not as files.
     fn needs_loader(&self, path: &str) -> bool {
-        is_under(path, "files")
+        matches!(place::of(path), Place::Packed | Place::Unready)
+    }
+
+    /// Texts in the packs' form, and the texture tables without the textures mods replace.
+    fn make(&self, game: &Path, files: &[ModFile]) -> Result<Vec<Made>> {
+        make::make(game, files)
     }
 }
 
@@ -62,14 +82,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asi_mods_go_into_bin64_for_a_session() {
+    fn asi_mods_go_into_bin64_and_packed_files_to_the_loader() {
         assert!(PLUGIN.deploys(r"bin64\OutfitManager.asi"));
         assert!(PLUGIN.deploys(r"BIN64\sub\x.ini"));
         assert!(!PLUGIN.deploys("bin64"));
         assert!(!PLUGIN.deploys(r"bin64x\a"));
-        assert!(!PLUGIN.deploys(r"files\gamedata\x.xml"));
-        assert!(!PLUGIN.serves(r"files\gamedata\x.xml"), "no loader yet");
-        assert!(PLUGIN.needs_loader(r"files\gamedata\x.xml"));
-        assert!(!PLUGIN.needs_loader(r"bin64\OutfitManager.asi"));
+        assert!(!PLUGIN.deploys(r"gamedata\x.xml"));
+        assert!(PLUGIN.serves(r"gamedata\x.xml") && PLUGIN.needs_loader(r"gamedata\x.xml"));
+        assert!(!PLUGIN.serves(r"ui\x.css.merge") && PLUGIN.needs_loader(r"ui\x.css.merge"), "not built yet");
+        assert!(!PLUGIN.serves(r"bin64\x.asi") && !PLUGIN.needs_loader(r"bin64\x.asi"));
+        assert!(!PLUGIN.serves("readme.txt") && !PLUGIN.needs_loader("readme.txt"));
     }
 }

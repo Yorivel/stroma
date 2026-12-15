@@ -12,6 +12,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
+use stroma_vfs::access::Event;
 use tauri::{Emitter, Manager};
 
 use crate::error::{Error, Result};
@@ -54,6 +55,8 @@ struct GameEnded {
     ended: Option<crate::session::Ended>,
     /// Ending the session failed: why (the next launch tries again).
     error: Option<String>,
+    /// What the game plugin's loader couldn't do in this run (its mods' packed files not served, say), in words.
+    loader: Vec<String>,
 }
 
 static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
@@ -65,6 +68,11 @@ fn games() -> MutexGuard<'static, Vec<RunningGame>> {
 /// The games starting or running now.
 pub fn list() -> Vec<RunningGame> {
     games().iter().filter(|g| g.phase != Phase::Preparing).cloned().collect()
+}
+
+/// Whether the game `id` runs (one being started doesn't yet).
+pub fn is_running(id: &str) -> bool {
+    games().iter().any(|g| g.game == id && g.phase == Phase::Running)
 }
 
 fn tell(app: &tauri::AppHandle) {
@@ -139,7 +147,7 @@ pub fn stop_waiting(app: &tauri::AppHandle, data: &UserData, game: &str) -> bool
     };
     if waiting {
         log::info!("{game}: no longer waiting for Steam to start it");
-        ended(app, data, game);
+        ended(app, data, game, false);
         tell(app);
     }
     waiting
@@ -222,20 +230,23 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     }
     for game in over {
         log::info!("{game}: ended");
-        ended(app, data, &game);
+        ended(app, data, &game, true);
     }
     if changed {
         tell(app);
     }
 }
 
-/// A game's run is over: its session (files put into its folder) ends, and its next start is the default profile's.
-fn ended(app: &tauri::AppHandle, data: &UserData, game: &str) {
+/// A game's run is over (`ran`; or Stroma stopped waiting for it): its session (files put into its folder) ends, and
+/// its next start is the default profile's.
+fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool) {
     let managed = match ManagedGame::open(data, game) {
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
     };
     play_default(data, &managed);
+    managed.keep_index_current(); // (its changes during the run waited)
+    let loader = if ran { loader_said(&managed) } else { Vec::new() };
     let (ended, error) = match crate::session::end(&managed.setup) {
         Ok(ended) => (ended, None),
         Err(e) => {
@@ -243,9 +254,27 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str) {
             (None, Some(e.to_string()))
         }
     };
-    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error }) {
+    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader }) {
         log::warn!("game-ended: {e}");
     }
+}
+
+/// What the game plugin's loader wrote into the last run's session log: all of it into Stroma's log, what it couldn't
+/// do returned.
+fn loader_said(game: &ManagedGame) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(game.setup.generated_dir().join(folder_dll::LOG)) else { return Vec::new() };
+    let mut failed = Vec::new();
+    for event in stroma_vfs::access::read(&text) {
+        match event {
+            Event::Loader { ok: true, text } => log::info!("{}: the loader {text}", game.name),
+            Event::Loader { ok: false, text } if !failed.contains(&text) => {
+                log::error!("{}: the loader: {text}", game.name);
+                failed.push(text);
+            }
+            _ => {}
+        }
+    }
+    failed
 }
 
 fn play_default(data: &UserData, game: &ManagedGame) {

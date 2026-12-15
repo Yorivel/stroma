@@ -40,6 +40,9 @@ pub struct Note {
     /// The exe that loads the ASI mods in its folder (a path in the game's folder), if the game has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asi_exe: Option<String>,
+    /// The game plugin's loader, which that exe loads first (`launch::LOADER_VAR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader: Option<PathBuf>,
 }
 
 impl Note {
@@ -65,6 +68,7 @@ mod tests {
             log: r"D:\StromaLibrary\Crimson Desert\Generated\Session.log".into(),
             vfs: r"C:\Users\x\AppData\Roaming\Stroma\VFS\StromaVFS.dll".into(),
             asi_exe: Some(r"bin64\CrimsonDesert.exe".into()),
+            loader: Some(r"C:\Users\x\AppData\Roaming\Stroma\VFS\Loader.dll".into()),
         };
         std::fs::write(dir.path().join(NOTE), toml::to_string(&note).expect("(it serializes)")).expect("(written)");
         assert_eq!(Note::read(dir.path()), Some(note));

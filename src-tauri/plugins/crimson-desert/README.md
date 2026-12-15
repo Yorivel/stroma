@@ -13,8 +13,14 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
   and native files (`.asi`, `.dll`) that belong in `bin64\`. A game whose archives hold the files as the game sees them
   needs no `prepare` at all: the default leaves them alone.
 
-More joins as Stroma's core gets those steps: merges, load-order files, launching, and (for games like this one,
-whose data sits in packed archives) an in-game loader.
+- `folder_dll()`: the system DLL the game imports whose place Stroma's own takes, so the mods load however the game is
+  started, and the plugin's in-game loader.
+- `serves(path)` and `needs_loader(path)`: which files that loader gives the game (`src/place.rs` decides each file's
+  place). Only for games like this one, whose data sits in packed archives.
+- `make(game, files)`: what has to be made from the mods' files first (`src/make.rs`).
+
+`loader\` is the in-game loader, a DLL of its own which the plugin carries (`build.rs`). Most games need none: Stroma's
+virtual file system gives them mods' files as files.
 
 ## Adding a game
 

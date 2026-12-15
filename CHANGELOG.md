@@ -5,6 +5,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Crimson Desert runs with mods that change its packed data: replaced and new textures, models, interface files and the
+  like now reach the game (game version 2.07). Nothing in the game's folder changes. Merges, patches and table edits
+  (`.merge`, `.patch` and JSON mods) come next; a launch with one of those enabled names it and doesn't start.
+- When a game update changed how the game looks up its files, the game runs without those mods instead of with broken ones,
+  and Stroma says so when it ends.
+
+### Fixed
+
+- A launch with mods that change packed data started as if all was well, though the game never got their files.
+
 ## [0.4.1] - 2026-12-15
 
 ### Fixed

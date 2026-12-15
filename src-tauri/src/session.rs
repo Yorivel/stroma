@@ -5,6 +5,8 @@
 //!    loaders that read it. Every path must have a way into the game: put into the game's folder for the session
 //!    (the plugin's [`deploys`](stroma_game_api::GamePlugin::deploys)) or served by the plugin's loader
 //!    ([`serves`](stroma_game_api::GamePlugin::serves)); the virtual file system serves the rest once it exists.
+//!    What the plugin makes from the mods' files ([`make`](stroma_game_api::GamePlugin::make)) lies over them
+//!    ([`prepare`]).
 //! 2. [`deploy`]: those files copied into the game's folder, a game file in the way set aside, and the folder's
 //!    file list taken; all of it recorded in `Generated\Session.toml` before anything is written, so a session cut
 //!    short (a crash, a power cut) is undone by the next [`end`].
@@ -17,8 +19,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::GamePlugin;
-use stroma_vfs::{Index, Layer, Side};
+use stroma_game_api::{GamePlugin, ModFile};
+use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, Document};
@@ -30,6 +32,9 @@ use crate::library::GameSetup;
 const RECORD: &str = "Session.toml";
 /// The compiled index in `Generated\`, as `stroma_vfs::stored` writes it.
 pub const INDEX: &str = "Index.bin";
+/// The folder in `Generated\` for what the plugin makes from the mods of the index [`INDEX`] (another index, named
+/// `Launch Index.bin`, has `Launch Files`).
+const MADE: &str = "Files";
 /// Where game files a mod replaces wait in `Generated\` during a session.
 const SET_ASIDE: &str = "Set Aside";
 
@@ -82,9 +87,7 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = compile(setup, order, folder)?;
-    let path = setup.generated_dir().join(INDEX);
-    files::write_atomic(&path, &index.to_bytes())?;
+    let index = prepare(setup, order, folder, plugin, INDEX)?;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -98,11 +101,52 @@ pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option
     Ok(Built { deployed, served, unserved })
 }
 
-/// The profile's mods (`order`) compiled over the game's `folder`: refused when a path is a file in one place and a
-/// folder in another (each logged).
-pub fn compile(setup: &GameSetup, order: &LoadOrder, folder: &Path) -> Result<Index> {
+/// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
+/// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
+/// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch).
+pub fn prepare(
+    setup: &GameSetup,
+    order: &LoadOrder,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+    name: &str,
+) -> Result<Index> {
     let layers = layers(setup, order);
-    let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+    let mut index = compile_layers(setup, &layers, folder)?;
+    let files: Vec<ModFile> = index.files().map(|f| ModFile { path: &f.path, source: &f.source }).collect();
+    let made = plugin.map_or(Ok(Vec::new()), |p| p.make(folder, &files))?;
+    let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
+    let stamps = made::describe(folder, from).map_err(io("read", folder))?;
+    let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
+    let mut keep = HashSet::new();
+    for file in &made {
+        let path = dir.join(&file.path);
+        if std::fs::read(&path).ok().as_deref() != Some(&file.content) {
+            files::write_atomic(&path, &file.content)?;
+        }
+        keep.insert(name_key(&file.path));
+    }
+    if dir.is_dir() {
+        for old in game_paths(&dir)?.into_iter().filter(|p| !keep.contains(&name_key(p))) {
+            let old = dir.join(old);
+            std::fs::remove_file(&old).map_err(io("remove", &old))?;
+        }
+    }
+    if !made.is_empty() {
+        log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
+        let over = Layer { name: "Generated".into(), dir, target: String::new(), skip: Vec::new() };
+        index = compile_layers(setup, &[layers, vec![over]].concat(), folder)?;
+    }
+    let path = setup.generated_dir().join(name);
+    files::write_atomic(&path, &index.to_bytes())?;
+    made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
+    Ok(index)
+}
+
+/// `layers` compiled over the game's `folder`: refused when a path is a file in one place and a
+/// folder in another (each logged).
+fn compile_layers(setup: &GameSetup, layers: &[Layer], folder: &Path) -> Result<Index> {
+    let index = Index::compile(folder, layers).map_err(io("read the mods for", folder))?;
     for c in index.clashes() {
         log::warn!(
             "mod list: {} is a file in one place and a folder in another ({:?} / {:?})",
@@ -383,6 +427,52 @@ mod tests {
         );
         assert!(!setup.generated_dir().join(RECORD).exists());
         assert_eq!(end(&setup).unwrap(), None);
+    }
+
+    /// Makes one file from the game's `data\\a.pak` while a mod has `data\\x.txt`.
+    struct Makes;
+    impl GamePlugin for Makes {
+        fn game(&self) -> &stroma_game_api::Game {
+            &stroma_crimson_desert::GAME
+        }
+        fn make(&self, _: &Path, files: &[ModFile]) -> stroma_game_api::Result<Vec<stroma_game_api::Made>> {
+            let from = vec!["data\\a.pak".to_owned()];
+            let made = |f: &ModFile| stroma_game_api::Made {
+                path: f.path.into(),
+                content: b"made".into(),
+                from: from.clone(),
+            };
+            Ok(files.iter().filter(|f| f.path == "data\\x.txt").map(made).collect())
+        }
+    }
+
+    #[test]
+    fn what_the_plugin_makes_wins_until_the_game_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        files(&game, &[("data\\a.pak", "pak")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        files(&setup.mods_dir().join("A"), &[("data\\x.txt", "a"), ("data\\y.txt", "a")]);
+        files(&setup.output_dir(), &[("data\\x.txt", "the game's")]);
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("A", true).unwrap();
+        let name = crate::folder_dll::LAUNCH_INDEX;
+        let index = prepare(&setup, &order, &game, Some(&Makes), name).unwrap();
+        let made = setup.generated_dir().join("Launch Files\\data\\x.txt");
+        assert_eq!(index.file("data\\x.txt").unwrap().source, made);
+        assert_eq!(std::fs::read_to_string(&made).unwrap(), "made");
+        let written = setup.generated_dir().join(name);
+        assert_eq!(std::fs::read(&written).unwrap(), index.to_bytes());
+        assert_eq!(stroma_vfs::made::changed(&written, &game), None);
+        files(&game, &[("data\\a.pak", "another pak")]);
+        assert_eq!(stroma_vfs::made::changed(&written, &game).as_deref(), Some("data\\a.pak"));
+
+        order.set_enabled("A", false).unwrap();
+        std::fs::remove_dir_all(setup.output_dir()).unwrap();
+        prepare(&setup, &order, &game, Some(&Makes), name).unwrap();
+        assert!(!made.exists(), "what isn't made any more goes");
+        assert_eq!(stroma_vfs::made::changed(&written, &game), None);
     }
 
     #[test]

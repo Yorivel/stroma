@@ -297,11 +297,15 @@ impl ManagedGame {
         &self.file.profile
     }
 
-    /// Compiles the default profile's mods for the game's folder DLL, if it has one (`folder_dll::keep_current`).
+    /// Gets the default profile's mods ready for the game's folder DLL, if it has one (`folder_dll::keep_current`). Not
+    /// while the game runs: it may be reading them (`running.rs` does it once the game has ended).
     pub fn keep_index_current(&self) {
+        if crate::running::is_running(&self.id.to_string()) {
+            return;
+        }
         let Ok(profile) = self.setup.existing_profile(&self.file.profile) else { return };
         match self.setup.load_order(&profile) {
-            Ok((order, _)) => crate::folder_dll::keep_current(&self.setup, &order),
+            Ok((order, _)) => crate::folder_dll::keep_current(&self.setup, &order, self.plugin()),
             Err(e) => log::warn!("{}: the default profile's mod list can't be read: {e}", self.name),
         }
     }

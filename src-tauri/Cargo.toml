@@ -1,7 +1,7 @@
 # The app, the virtual file system's crate (vfs/: shared later with its hook DLL and other managers' launchers), the
 # game plugin interface (game-api/) and the game plugins (plugins/: linked in until Stroma fetches them).
 [workspace]
-members = [".", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-desert"]
+members = [".", "embed", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-desert", "plugins/crimson-desert/loader"]
 
 [package]
 name = "stroma"
@@ -23,6 +23,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# (builds the DLLs Stroma.exe carries)
+stroma-embed = { path = "embed" }
 
 [dependencies]
 # The game plugin interface, and the plugins linked in until Stroma fetches them (plugins.rs)

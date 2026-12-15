@@ -3934,6 +3934,7 @@ dependencies = [
  "sha1",
  "sha2",
  "stroma-crimson-desert",
+ "stroma-embed",
  "stroma-game-api",
  "stroma-vfs",
  "tauri",
@@ -3955,12 +3956,30 @@ dependencies = [
 
 [[package]]
 name = "stroma-crimson-desert"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "memchr",
  "serde_json",
+ "stroma-embed",
  "stroma-game-api",
  "tempfile",
 ]
+
+[[package]]
+name = "stroma-crimson-desert-loader"
+version = "0.1.0"
+dependencies = [
+ "memchr",
+ "minhook",
+ "stroma-vfs",
+ "tauri-winres",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
+name = "stroma-embed"
+version = "0.1.0"
 
 [[package]]
 name = "stroma-game-api"

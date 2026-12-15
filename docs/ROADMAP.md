@@ -153,11 +153,18 @@ path, so it doesn't:
 
 **Built (2026-12-14, `session.rs`):** the generic part of 1-4. The index is compiled from the enabled mods (parts as
 layers of their own, Game Output on top) and written to `Generated\Index.bin`; the plugin says per path whether it is
-deployed (Crimson Desert: `bin64\`) or served by its loader (none yet); a path with neither stops the launch. The
+deployed (Crimson Desert: `bin64\`) or served by its loader; a path with neither stops the launch. The
 deploy is recorded before anything is written (`Session.toml`), a game file in the way is set aside, and the folder's
 file list is taken; after exit (the exe's process, and any process of the same exe that Steam started anew) deployed
-files the game changed and every new file go to Game Output. The vanilla check gates each launch. Still to come: the
-loader and the build's merges and patches (the plugin's), the STOP check, the ASI loader as the plugin's own file.
+files the game changed and every new file go to Game Output. The vanilla check gates each launch.
+
+**Built (2026-12-15, `plugins/crimson-desert/loader/`, `make.rs`): the loader**, in Rust, for game 2.06 and later (the
+class names MO2CDLoader searched for are gone; it starts from a text only the package reader uses, checks every
+function's code, and hooks none when one differs). Replaced and new files are served; texts get the packs' form, and a
+replaced texture's row leaves the texture tables. The loader reads the VFS's index itself, so there is no serve list.
+After a game update run, with `STROMA_GAME_EXE` naming the exe: `cargo test -p stroma-crimson-desert -- --ignored`, and
+`cargo test -p stroma-crimson-desert-loader -- --ignored` (each test by itself). Still to come: merges and JSON byte
+patches, DMM's path rules (a file at the mod's top, the 2.04 `cd_` rename), table edits (#7).
 
 ## Milestones
 

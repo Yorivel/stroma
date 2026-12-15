@@ -5,7 +5,8 @@
 //! They load at the exe's first call of a function its C runtime calls as it starts ([`FIRST_CALLS`]), as ASI
 //! loaders do: Windows has loaded and started every DLL the exe imports by then (loading more while it is busy with
 //! them would hold its loader lock), and none of the game's own code has run. Each of those functions it imports has
-//! its address in the exe's import table swapped; the first call puts them all back and loads the ASIs. The exe's code
+//! its address in the exe's import table swapped; the first call puts them all back and loads the game plugin's
+//! loader ([`load_loader`]), then the ASIs. The exe's code
 //! is never changed, which a protected exe checks (Crimson Desert quit at once, exit code 1, when its entry point was
 //! hooked; 2026-12-15). Several, because which one comes first depends on the C runtime: since Windows 8 the loader
 //! sets the security cookie, so `GetSystemTimeAsFileTime` isn't called at all. Programs the game starts inherit the
@@ -85,6 +86,7 @@ fn first_call() {
             // SAFETY: a slot swapped in `hook_first_call`, given back the address it held.
             unsafe { write_slot(*slot, *original) };
         }
+        load_loader();
         if let Some(folder) = FOLDER.get() {
             load_all(folder);
         }
@@ -159,6 +161,20 @@ unsafe fn write_slot(slot: usize, value: usize) {
     if VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &raw mut old).is_ok() {
         (slot as *mut usize).write(value);
         let _ = VirtualProtect(slot as *const c_void, 8, old, &raw mut old);
+    }
+}
+
+/// Loads the game plugin's loader, if it has one (`LOADER_VAR`), before the ASI mods. It says itself in the session log
+/// what it does.
+fn load_loader() {
+    let Some(path) = std::env::var_os(stroma_vfs::launch::LOADER_VAR) else { return };
+    let wide: Vec<u16> = path.encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-terminated path, alive for the call.
+    if let Err(e) = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) } {
+        if let Some(state) = crate::STATE.get() {
+            let text = format!("Windows wouldn't load {}: {}", Path::new(&path).display(), e.message());
+            state.log(&stroma_vfs::access::loader(false, &text));
+        }
     }
 }
 
