@@ -112,6 +112,18 @@ export interface Entry {
   missing: boolean;
   /** A mod's modules or variants, and which this profile uses. */
   parts: PartsView | null;
+  /** The game update that touched files it replaces, until its files change or it is dismissed (#11). */
+  updateNote?: UpdateNote | null;
+}
+
+/** A game update's note on a mod (core: games::update::Note). */
+export interface UpdateNote {
+  /** The builds (Steam's build ids). */
+  from: string;
+  to: string;
+  /** The game's files it replaces that the update changed, and removed. */
+  changed: string[];
+  gone: string[];
 }
 
 /** One module or variant of a mod (core: mod_info::Part): its folder in the mod is also its name. */

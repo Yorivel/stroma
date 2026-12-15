@@ -13,6 +13,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- After a game update, the mods that replace files it changed or removed keep a "game updated" note in the mod list
+  (its hover names the update and the files) until their files change, as updating the mod does; Dismiss Update Note
+  in the mod's right-click menu takes it away sooner.
 - The Conflicts view's right-click menu has Reveal in File Explorer (Shift+Alt+R): a file opens where its mod keeps
   it (in the part the game takes it from), a mod its folder. Copy Path is now Copy Relative Path, as VS Code names the
   path in the game's folder it copies.

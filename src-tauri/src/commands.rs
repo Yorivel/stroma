@@ -765,6 +765,7 @@ pub async fn game_update(state: State<'_>, game: String) -> Answer<Option<crate:
         let update = crate::games::update::check(&record, steam_app.build_id.as_deref(), &expected, &managed.setup)?;
         if let Some(u) = &update {
             log::info!("update check, {name}: build {} -> {}, {} files changed or removed", u.from, u.to, u.files);
+            crate::games::update::note(&managed.setup, u)?;
             for m in &u.mods {
                 for path in &m.changed {
                     log::info!("update check, {name}: {} replaces {path}, which the update changed", m.name);
@@ -1364,6 +1365,8 @@ pub struct EntryView {
     missing: bool,
     /// A mod's modules or variants, and which of them this profile uses.
     parts: Option<PartsView>,
+    /// The game update that touched files it replaces, until its files change or the note is dismissed (#11).
+    update_note: Option<crate::games::update::Note>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1392,8 +1395,14 @@ pub struct GameView {
     entries: Vec<EntryView>,
 }
 
-/// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there).
-fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderName) -> ModInfo) -> Vec<EntryView> {
+/// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
+/// `notes` are the game updates' notes by mod.
+fn entry_views(
+    order: &LoadOrder,
+    report: &SyncReport,
+    info_of: impl Fn(&FolderName) -> ModInfo,
+    notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
+) -> Vec<EntryView> {
     let mut priority = 0;
     order
         .entries
@@ -1407,6 +1416,7 @@ fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderN
                 version: None,
                 missing: false,
                 parts: None,
+                update_note: None,
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
@@ -1420,6 +1430,7 @@ fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderN
                     parts: info.parts().map(|p| PartsView::of(p, choice.as_ref())),
                     version: info.version,
                     missing,
+                    update_note: notes.get(name.as_str()).cloned(),
                 }
             }
         })
@@ -1430,7 +1441,11 @@ fn entry_views(order: &LoadOrder, report: &SyncReport, info_of: impl Fn(&FolderN
 fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
     // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
     let (order, report) = game.load_order()?;
-    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name));
+    let notes = crate::games::update::notes(&game.setup).unwrap_or_else(|e| {
+        log::warn!("{e}");
+        std::collections::BTreeMap::new()
+    });
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), &notes);
     let profiles = game
         .setup
         .profile_names()?
@@ -1507,7 +1522,16 @@ pub fn set_mod_enabled(
 /// Renames a mod: its folder and its entry in every profile.
 #[tauri::command]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
-    change_game(&state, &game, profile.as_deref(), |g| g.setup.rename_mod(&old, &new).map(drop))
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let renamed = g.setup.rename_mod(&old, &new)?;
+        crate::games::update::rename(&g.setup, &old, renamed.as_str())
+    })
+}
+
+/// Dismisses the game update's note on a mod (#11; its menu's Dismiss Update Note).
+#[tauri::command]
+pub fn dismiss_update_note(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| crate::games::update::dismiss(&g.setup, &name))
 }
 
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
@@ -2262,8 +2286,13 @@ mod tests {
             ],
         };
         let report = SyncReport { missing: vec!["Gone".into()], ..SyncReport::default() };
-        let views =
-            entry_views(&order, &report, |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() });
+        let notes = std::collections::BTreeMap::new();
+        let views = entry_views(
+            &order,
+            &report,
+            |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() },
+            &notes,
+        );
         let summary: Vec<_> =
             views.iter().map(|v| (v.name.as_str(), v.priority, v.version.as_deref(), v.missing)).collect();
         assert_eq!(

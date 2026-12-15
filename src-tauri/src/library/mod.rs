@@ -8,6 +8,7 @@
 //!   Downloads\            archives (the default; the user may choose another folder)
 //!   Game Output\          what the game or its ASIs write while running
 //!   Generated\            merges and the serve list; rebuilt any time
+//!   Update notes.toml     the game updates' notes on mods (games::update)
 //! ```
 //!
 //! Names from the interface are checked ([`FolderName`]) and matched to the folders on disk without regard to case,

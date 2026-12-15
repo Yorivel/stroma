@@ -58,7 +58,7 @@
     type DropTarget,
     type Row,
   } from '$lib/tree';
-  import type { Choice, Entry, MenuEntry, Part } from '$lib/types';
+  import type { Choice, Entry, MenuEntry, Part, UpdateNote } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { BAD_NAME } from '$lib/format';
@@ -428,6 +428,18 @@
     return `${parts.join('; ')}. Click to see them in Conflicts.`.replace(/^./, (c) => c.toUpperCase());
   }
 
+  /** The update note's hover (#11): the update and the files, a few named. */
+  function updateTip(note: UpdateNote): string {
+    const files = [...note.changed, ...note.gone.map((f) => `${f} (removed)`)];
+    const shown = files.slice(0, 8).map((f) => `  ${f}`);
+    if (files.length > shown.length) shown.push(`  and ${files.length - shown.length} more`);
+    return [
+      `The game's update (build ${note.from} to ${note.to}) changed files this mod replaces:`,
+      ...shown,
+      'Update the mod, or check that it still works. The note goes when its files change.',
+    ].join('\n');
+  }
+
   // Type to jump (tree.ts TypeAhead).
   const typeAhead = new TypeAhead();
 
@@ -795,6 +807,11 @@
                     .filter(Boolean)
                     .join(', ')}
                 </button>
+              {/if}
+              {#if entry.updateNote && !part}
+                <span class="note warn" use:hover={{ text: updateTip(entry.updateNote) }}>
+                  <span class="codicon codicon-warning"></span>game updated
+                </span>
               {/if}
               {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
             {/if}

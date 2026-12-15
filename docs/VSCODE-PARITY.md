@@ -402,6 +402,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The mod list: a yellow note at a mod's row end ("overwrites 2, overwritten 1"; white in a focused selection), its
   hover saying what it means; a click on it, or the row's Show Conflicts, opens the view at the mod. In a narrow side
   bar a file's name gives way last.
+- A game update's note (#11, Stroma's own) sits in the same place in the same yellow, as the missing folder's: a
+  warning codicon and "game updated", its hover the builds and up to 8 files (then "and N more"); not clickable.
+  Dismiss Update Note is in the mod's menu, in the group with Show Conflicts.
 
 ## Find widget
 

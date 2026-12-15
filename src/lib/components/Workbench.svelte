@@ -375,12 +375,15 @@
     invoke<GameUpdate | null>('game_update', { game: game.id })
       .then((update) => {
         if (!update?.mods.length) return;
+        // (the notes the core left on those mods show in the list)
+        if (current?.game.id === game.id)
+          void showView(call<GameView>('game_view', { game: game.id, profile: current.game.profile }));
         const names = update.mods.map((m) => m.name);
         const mods = names.length === 1 ? '1 mod replaces' : `${names.length} mods replace`;
         notify(
           'warning',
           `${game.name} was updated. ${mods} files the update changed or removed: ${names.join(', ')}.`,
-          'Look for updates of these mods, or check that they still work.',
+          'Look for updates of these mods, or check that they still work. The mod list marks them until their files change.',
           { label: 'Show Output', run: () => void openView('output') },
         );
       })
@@ -813,6 +816,9 @@
             { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
             'separator' as const,
             ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
+            ...(at.updateNote && selected.length === 1
+              ? [{ label: 'Dismiss Update Note', run: () => void edit('dismiss_update_note', { name: at.name }) }]
+              : []),
             { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealMod(at) },
           ]),
       'separator',
