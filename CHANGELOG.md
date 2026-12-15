@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-15
+
 ### Added
 
 - Track All Installed Mods (Downloads' "..." menu, the Mods menu, the Command Palette): tracks every installed mod's
