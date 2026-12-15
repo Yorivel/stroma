@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-15
+
+### Added
+
+- The Nexus Mods API's requests left show in the status bar while you are signed in (on the right, "Nexus API" and
+  today's count): its hover says how many are left today and this hour, of how many, and when each count starts
+  again; a click opens Account Status. It follows every answer from Nexus Mods; right-click the status bar to hide it.
+
 ## [0.2.2] - 2026-12-15
 
 ### Added
