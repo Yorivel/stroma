@@ -58,6 +58,23 @@ export interface VanillaReport {
   checked: number;
 }
 
+/** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
+export interface GameCheckState {
+  game: Game;
+  /** A launch waits for it (the game starts once its folder is as Steam installed it). */
+  launch: boolean;
+  /** Every file read, not just the ones changed since the last check. */
+  full: boolean;
+  /** Reading the files, moving them (Clean Up), the check's result, or the clean-up's. */
+  phase: 'checking' | 'cleaning' | 'result' | 'cleaned';
+  /** Bytes read and bytes to read (core: `vanilla-progress`), once the reading starts. */
+  progress: [number, number] | null;
+  /** What the check found (the result). */
+  report?: VanillaReport;
+  /** How many files Clean Up moved. */
+  moved?: number;
+}
+
 /** A library as the Storage page shows it (core: storage::LibraryView). */
 export interface LibraryView {
   id: string;

@@ -63,6 +63,7 @@
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
+  import GameCheck from '$lib/components/GameCheck.svelte';
   import Onboarding from '$lib/components/Onboarding.svelte';
   import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
@@ -112,6 +113,7 @@
     UiState,
     UpdateState,
     VanillaReport,
+    GameCheckState,
     LibraryView,
     GameSizes,
     StorageGame,
@@ -1509,36 +1511,39 @@
     if (found && !found.length && !quiet) notify('info', "Found no other Stroma libraries on this PC's drives.");
   }
 
-  /** "Check Game Files": the game's folder against Steam's record of the installed build (core: games/vanilla.rs);
-   *  quick unless `full` (every file read again, not only those changed since the last check). The files found are
-   *  listed in the log. */
+  // --- The game-file check's card (GameCheck.svelte): the window locked while it reads or moves a game's files.
+  let gameCheck = $state<GameCheckState | null>(null);
+  $effect(() =>
+    unlisten(
+      listen<[number, number]>('vanilla-progress', ({ payload }) => {
+        if (gameCheck?.phase === 'checking') gameCheck.progress = payload;
+      }),
+    ),
+  );
+
+  /** Check Game Files (quick, or reading every file: `full`): its card shows how far, then what it found. */
   async function checkGameFiles(game: Game, full = false) {
-    const report = await call<VanillaReport>('check_game_files', { game: game.id, full });
-    if (report) tellReport(game, report, full);
+    gameCheck = { game, launch: false, full, phase: 'checking', progress: null };
+    const report = await call<VanillaReport | null>('check_game_files', { game: game.id, full });
+    gameCheck = report ? { ...gameCheck, phase: 'result', report } : null;
   }
 
-  /** What a vanilla check found, told (`launch`: it stopped a launch). */
-  function tellReport(game: Game, report: VanillaReport, full: boolean, launch = false) {
-    const found = [
-      [report.changed.length, 'changed'],
-      [report.missing.length, 'missing'],
-      [report.extra.length, 'not from Steam'],
-    ].filter(([n]) => n) as [number, string][];
-    if (!found.length) {
-      notify(
-        'info',
-        `${game.name}'s folder is as Steam installed it (${report.checked} files).`,
-        full ? '' : 'Only files changed since the last check were read.',
-        full ? undefined : { label: 'Read Every File', run: () => void checkGameFiles(game, true) },
-      );
-      return;
-    }
-    notify(
-      'warning',
-      `${launch ? `${game.name} wasn't started: its` : `${game.name}'s`} folder isn't as Steam installed it: ${found.map(([n, what]) => `${n} ${n === 1 ? 'file' : 'files'} ${what}`).join(', ')}.`,
-      'The log lists them. Clean Up moves them out of the game into its library folder and lets Steam restore its own.',
-      { label: 'Clean Up...', run: () => void cleanUpGameFiles(game) },
-    );
+  /** The card's Clean Up...: the core asks first (and checks again); declined, the card shows the result again. */
+  async function cleanUpGameFiles() {
+    const check = gameCheck;
+    if (!check) return;
+    gameCheck = { ...check, phase: 'cleaning' };
+    const moved = await call<number | null>('clean_up_game_files', { game: check.game.id });
+    if (moved === null || moved === undefined) gameCheck = check;
+    else if (moved === 0)
+      // (as Steam installed it by now: the check before the clean-up found nothing)
+      gameCheck = {
+        ...check,
+        launch: false,
+        phase: 'result',
+        report: { changed: [], missing: [], extra: [], checked: check.report?.checked ?? 0 },
+      };
+    else gameCheck = { ...check, launch: false, phase: 'cleaned', moved };
   }
 
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
@@ -1569,30 +1574,17 @@
     ),
   );
 
+  /** Launch: the card shows the check before it; the game started (or the launch refused), the card goes. */
   async function launchGame(game: Game) {
-    const answer = await call<{ kind: 'started' } | { kind: 'notVanilla'; report: VanillaReport }>('launch_game', {
-      game: game.id,
-      profile: game.profile,
-    });
-    if (answer?.kind === 'notVanilla') tellReport(game, answer.report, false, true);
+    gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
+    const answer = await call<
+      { kind: 'started' } | { kind: 'cancelled' } | { kind: 'notVanilla'; report: VanillaReport }
+    >('launch_game', { game: game.id, profile: game.profile });
+    gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
   }
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
   const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
-
-  /** The vanilla check's Clean Up (asked first, in a dialog of the core's). */
-  async function cleanUpGameFiles(game: Game) {
-    const moved = await call<number | null>('clean_up_game_files', { game: game.id });
-    if (moved === null || moved === undefined) return;
-    notify(
-      'info',
-      moved
-        ? `Moved ${moved} ${moved === 1 ? 'file' : 'files'} from ${game.name}'s folder to "Found in Game Folder" in its library folder.`
-        : `${game.name}'s folder is as Steam installed it.`,
-      moved ? 'Check again once Steam has restored the game.' : '',
-      moved ? { label: 'Check Again', run: () => void checkGameFiles(game) } : undefined,
-    );
-  }
 
   // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
   let storage = $state<LibraryView[]>([]);
@@ -3135,6 +3127,16 @@
     atPointer={!contextMenu.open.keyboard}
     selectFirst={contextMenu.open.keyboard}
     onclose={() => contextMenu.close()}
+  />
+{/if}
+{#if gameCheck}
+  <GameCheck
+    check={gameCheck}
+    oncancel={() => void call('cancel_task', { id: 'vanilla-check' })}
+    oncleanup={() => void cleanUpGameFiles()}
+    onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
+    oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
+    onclose={() => (gameCheck = null)}
   />
 {/if}
 {#if onboarding}

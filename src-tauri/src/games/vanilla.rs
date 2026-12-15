@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest as _, Sha1};
@@ -226,14 +227,16 @@ next check reads every file).";
 }
 
 /// Compares the game's `folder` with Steam's `expected` files. `verified` is this PC's record (updated with what was
-/// found unchanged); `progress` is told the bytes hashed so far and the bytes to hash.
+/// found unchanged, also when cancelled: the next check reads only the rest); `progress` is told the bytes hashed so
+/// far and the bytes to hash. None: `cancel` was set.
 pub fn check(
     folder: &Path,
     expected: &HashMap<String, ManifestFile>,
     mode: Mode,
     verified: &mut Verified,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
-) -> Result<Report> {
+) -> Result<Option<Report>> {
     let on_disk = walk(folder)?;
     let mut report = Report { checked: expected.len(), ..Report::default() };
     let mut to_hash = Vec::new();
@@ -258,7 +261,8 @@ pub fn check(
     let mut done = 0;
     progress(0, total);
     for (key, file, path, size, modified) in to_hash {
-        if sha1_of(path, |n| progress(done + n, total))? == file.sha1 {
+        let Some(sha1) = sha1_of(path, cancel, |n| progress(done + n, total))? else { return Ok(None) };
+        if sha1 == file.sha1 {
             verified.files.insert(key.clone(), (size, modified));
         } else {
             report.changed.push(file.path.clone());
@@ -269,7 +273,7 @@ pub fn check(
     for list in [&mut report.changed, &mut report.missing, &mut report.extra] {
         list.sort_by_key(|p| name_key(p));
     }
-    Ok(report)
+    Ok(Some(report))
 }
 
 /// Every file under `folder`: by [`name_key`] of its path inside it, its full path, size and modified time.
@@ -301,7 +305,7 @@ fn relative(folder: &Path, path: &Path) -> String {
 }
 
 /// A file's SHA-1; `read` is told the bytes read so far.
-fn sha1_of(path: &Path, mut read: impl FnMut(u64)) -> Result<[u8; 20]> {
+fn sha1_of(path: &Path, cancel: &AtomicBool, mut read: impl FnMut(u64)) -> Result<Option<[u8; 20]>> {
     let mut file = std::fs::File::open(path).map_err(io("read", path))?;
     let mut hasher = Sha1::new();
     let mut buffer = vec![0; 1 << 20];
@@ -311,11 +315,14 @@ fn sha1_of(path: &Path, mut read: impl FnMut(u64)) -> Result<[u8; 20]> {
         if n == 0 {
             break;
         }
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         hasher.update(&buffer[..n]);
         total += n as u64;
         read(total);
     }
-    Ok(hasher.finalize().into())
+    Ok(Some(hasher.finalize().into()))
 }
 
 /// Moves the extra and changed files of `report` out of the game's `folder` into `into`, each at its path inside the
@@ -417,7 +424,8 @@ mod tests {
         .unwrap();
         let expected: HashMap<_, _> = files.into_iter().map(|f| (name_key(&f.path), f)).collect();
         let mut verified = Verified::default();
-        let report = check(&game, &expected, Mode::Quick, &mut verified, |_, _| {}).unwrap();
+        let go = AtomicBool::new(false);
+        let report = check(&game, &expected, Mode::Quick, &mut verified, &go, |_, _| {}).unwrap().unwrap();
         assert_eq!(report.changed, [r"bin64\b.dll"]);
         assert_eq!(report.missing, [r"data\c.paz"]);
         assert_eq!(report.extra, [r"bin64\mod.asi"]);
@@ -426,10 +434,12 @@ mod tests {
 
         // (a quick check again hashes only what changed since; a full one hashes all)
         let mut hashed = 0;
-        check(&game, &expected, Mode::Quick, &mut verified, |_, total| hashed = total).unwrap();
+        check(&game, &expected, Mode::Quick, &mut verified, &go, |_, total| hashed = total).unwrap();
         assert_eq!(hashed, 2, "(only b.dll, still not recorded)");
-        check(&game, &expected, Mode::Full, &mut verified, |_, total| hashed = total).unwrap();
+        check(&game, &expected, Mode::Full, &mut verified, &go, |_, total| hashed = total).unwrap();
         assert_eq!(hashed, 4);
+        let stop = AtomicBool::new(true);
+        assert_eq!(check(&game, &expected, Mode::Full, &mut verified, &stop, |_, _| {}).unwrap(), None, "cancelled");
 
         let out = tmp.path().join("Found");
         assert_eq!(clean_up(&game, &report, &out).unwrap(), 2);

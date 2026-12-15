@@ -675,14 +675,14 @@ pub async fn conflicts(
 }
 
 /// Checks the game's folder against Steam's record of the installed build, quickly or every file (`full`); the
-/// status bar shows how far. What was found is logged file by file.
+/// status bar and the check's card show how far. What was found is logged file by file. None: cancelled.
 #[tauri::command]
 pub async fn check_game_files(
     app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     full: bool,
-) -> Answer<crate::games::vanilla::Report> {
+) -> Answer<Option<crate::games::vanilla::Report>> {
     let (data, managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     let checked = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
@@ -805,7 +805,8 @@ impl Drop for Checking {
     }
 }
 
-/// [`check_game_files`]' work, off the main thread.
+/// [`check_game_files`]' work, off the main thread: cancelled by `cancel_task("vanilla-check")` (None), its progress
+/// in the status bar and as `vanilla-progress` (`[bytes read, bytes to read]`, at each per mille) for the check's card.
 fn check_files(
     app: &tauri::AppHandle,
     data: &UserData,
@@ -813,9 +814,11 @@ fn check_files(
     steam_app: &SteamApp,
     steam: &std::path::Path,
     full: bool,
-) -> Result<crate::games::vanilla::Report> {
+) -> Result<Option<crate::games::vanilla::Report>> {
     use crate::games::vanilla::{self, Mode, Verified};
+    use tauri::Emitter;
     let _checking = Checking::start(steam_app.app_id, name)?;
+    let task = Cancellable::start(VANILLA_TASK.to_owned());
     let expected = vanilla::expected(steam, steam_app)?;
     let record = data.verified_file(steam_app.app_id);
     let mut verified = Verified::read_or_default(&record);
@@ -823,15 +826,24 @@ fn check_files(
         verified = Verified { build: steam_app.build_id.clone(), ..Verified::default() };
     }
     let mode = if full { Mode::Full } else { Mode::Quick };
-    let mut shown = None;
-    let mut report = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, |done, total| {
-        let percent = (done * 100).checked_div(total).unwrap_or(100);
+    let (mut shown, mut sent) = (None, None);
+    let checked = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, &task.1, |done, total| {
+        let mille = (done * 1000).checked_div(total).unwrap_or(1000);
+        if sent != Some(mille) {
+            sent = Some(mille);
+            let _ = app.emit("vanilla-progress", (done, total));
+        }
+        let percent = mille / 10;
         if shown != Some(percent) {
             shown = Some(percent);
             crate::progress::report(app, VANILLA_TASK, "Checking Game Files", Some(format!("{name} ({percent}%)")));
         }
     })?;
     verified.write(&record)?;
+    let Some(mut report) = checked else {
+        log::info!("vanilla check, {name}: cancelled");
+        return Ok(None);
+    };
     // (Stroma's folder DLL and its note: #44)
     if let Some(dll) = crate::games::plugin_for(steam_app.app_id).and_then(stroma_game_api::GamePlugin::folder_dll) {
         let ours = crate::folder_dll::game_paths(&steam_app.folder, dll);
@@ -849,7 +861,7 @@ fn check_files(
             log::info!("vanilla check, {name}: {kind} {path}");
         }
     }
-    Ok(report)
+    Ok(Some(report))
 }
 
 // --- Launching a game (M3, session.rs)
@@ -883,6 +895,8 @@ impl Drop for Running {
 pub enum Launch {
     /// The game started; `game-ended` follows when it ends.
     Started,
+    /// The vanilla check was cancelled, so it wasn't started.
+    Cancelled,
     /// The game's folder isn't as Steam installed it, so it wasn't started (the vanilla check's report).
     NotVanilla {
         /// What the check found.
@@ -930,15 +944,16 @@ pub async fn launch_game(
     let setup = managed.setup.clone();
     let prepared = tauri::async_runtime::spawn_blocking({
         let (app, name, setup, folder) = (app.clone(), name.clone(), setup.clone(), folder.clone());
-        move || -> Result<std::result::Result<Vec<(&'static str, std::ffi::OsString)>, crate::games::vanilla::Report>> {
+        // (Err: the check's report, None when it was cancelled)
+        move || -> Result<std::result::Result<LaunchEnv, Option<crate::games::vanilla::Report>>> {
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
             let report = check_files(&app, &data, &name, &steam_app, &steam, false);
             crate::progress::done(&app, VANILLA_TASK);
-            let report = report?;
+            let Some(report) = report? else { return Ok(Err(None)) };
             if !report.is_vanilla() {
-                return Ok(Err(report));
+                return Ok(Err(Some(report)));
             }
             let (order, _) = managed.load_order()?;
             let Some(dll) = plugin.folder_dll() else {
@@ -972,11 +987,15 @@ pub async fn launch_game(
     .map_err(|e| e.to_string())?;
     let env = match answer(prepared)? {
         Ok(env) => env,
-        Err(report) => return Ok(Launch::NotVanilla { report }),
+        Err(Some(report)) => return Ok(Launch::NotVanilla { report }),
+        Err(None) => return Ok(Launch::Cancelled),
     };
     answer(run_game(app, game, name, exe, env, setup, running))?;
     Ok(Launch::Started)
 }
+
+/// The variables a game starts with (the VFS's, for a launch).
+type LaunchEnv = Vec<(&'static str, std::ffi::OsString)>;
 
 /// Refused while `count` of the mods' files have no way into the game yet (`first` named).
 fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?Sized)>) -> Result<()> {
@@ -1019,7 +1038,7 @@ fn run_game(
     game: String,
     name: String,
     exe: std::path::PathBuf,
-    env: Vec<(&'static str, std::ffi::OsString)>,
+    env: LaunchEnv,
     setup: crate::library::GameSetup,
     running: Running,
 ) -> Result<()> {
@@ -1072,8 +1091,9 @@ pub async fn clean_up_game_files(
     let app = tauri::Manager::app_handle(&window).clone();
     let moved = tauri::async_runtime::spawn_blocking(move || -> Result<Option<usize>> {
         let name = managed.name.as_str();
-        let report = check_files(&app, &data, name, &steam_app, &steam, false)?;
+        let report = check_files(&app, &data, name, &steam_app, &steam, false);
         crate::progress::done(&app, VANILLA_TASK);
+        let Some(report) = report? else { return Ok(None) };
         if report.is_vanilla() {
             return Ok(Some(0));
         }

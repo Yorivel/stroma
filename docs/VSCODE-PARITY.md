@@ -986,6 +986,12 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
+- The game-file check's card (`GameCheck.svelte`, the user's request 2026-12-15; Stroma's own, VS Code has no such
+  check): the onboarding's card (`OnboardingCard.svelte`, shared with the onboarding) and its sign-in step's layout,
+  a large codicon where the logo is. It locks the window while a check or a clean-up runs (no close button, Escape
+  and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
+  status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
+  check) or the files found with Clean Up... and Not Now, where the sign-in step turns into the account.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:
   the library picked, or the `Stroma` folder in it, or, asked first, a new library there) and Find Libraries (the
   first start's search on demand). Opening a `Library.stromalibrary` in Explorer adds its library too.

@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Checking a game's files locks the window in a card like the sign-in page's (#41): after adding a game, Check Game
+  Files, the check before a launch and Clean Up. It shows how much it has read and can be cancelled (what it read is
+  kept, so the next check is quicker); then the result stays in the card, a clean folder or the files found with
+  Clean Up... The status bar still shows the check.
+
 ## [0.3.3] - 2026-12-15
 
 ### Added
