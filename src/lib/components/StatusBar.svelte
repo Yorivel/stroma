@@ -24,6 +24,7 @@
     progress = null,
     hidden = $bindable([]),
     bell,
+    api = null,
     onconflicts,
     onhide,
   }: {
@@ -48,6 +49,9 @@
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
      *  leftmost on the left (by the notifications' position), none when it is in the title bar (top right). */
     bell: { icon: string; tip: string; side: 'left' | 'right' | null; run: () => void };
+    /** The Nexus Mods API's requests left (while signed in, once an answer told them): its text, hover and click
+     *  (Account Status...); null for none. */
+    api?: { text: string; tip: string; run: () => void } | null;
     /** The conflicts item's click: the Conflicts view (as VS Code's problems item opens Problems). */
     onconflicts?: () => void;
     /** Hide Status Bar. */
@@ -101,6 +105,9 @@
       tip: `${enabled} of ${total} mods enabled`,
     },
     { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
+    ...(api
+      ? [{ id: 'nexus-api', name: 'Nexus Mods API', icon: 'dashboard', text: api.text, tip: api.tip, run: api.run }]
+      : []),
     ...(bell.side === 'right' ? [bellItem] : []),
   ]);
 

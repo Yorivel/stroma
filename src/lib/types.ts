@@ -447,6 +447,16 @@ export interface SettingValues {
   'windows-archive-menu': boolean;
 }
 
+/** The Nexus Mods API's limits as its last answer gave them (the core's `nexus::client::Limits`); null: unknown. */
+export interface NexusLimits {
+  hourlyRemaining: number | null;
+  hourlyLimit: number | null;
+  hourlyReset: string | null;
+  dailyRemaining: number | null;
+  dailyLimit: number | null;
+  dailyReset: string | null;
+}
+
 /** Who opens Nexus Mods' links now (the core's `shell::Links`): the other program's file name when not Stroma. */
 export interface NexusLinks {
   ours: boolean;

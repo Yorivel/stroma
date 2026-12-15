@@ -564,7 +564,7 @@ input {
   color: var(--fg);
   font-size: 12px; /* (compact: every Stroma tooltip is a short label) */
   line-height: 19px;
-  white-space: nowrap;
+  white-space: pre; /* (one line, unless a tip breaks it: the Nexus Mods API item's) */
 }
 .workbench-hover-pointer {
   position: absolute;

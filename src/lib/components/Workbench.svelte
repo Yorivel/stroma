@@ -74,6 +74,7 @@
   import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
     AccountView,
+    NexusLimits,
     NexusLinks,
     ActivityBadge,
     Candidate,
@@ -1131,6 +1132,43 @@
   }
   /** The account dialog (AccountTiers) shows. */
   let accountShown = $state(false);
+
+  // The Nexus Mods API's requests left, in the status bar while signed in (core: nexus/client.rs Limits): read once,
+  // then from each answer that changes them (`nexus-limits`). Nexus allows a number a day, then a number an hour.
+  let nexusLimits = $state<NexusLimits | null>(null);
+  call<NexusLimits>('nexus_limits').then((l) => l && (nexusLimits = l));
+  $effect(() => unlisten(listen<NexusLimits>('nexus-limits', (e) => (nexusLimits = e.payload))));
+  /** "<n> of <total>" with Nexus's count, as written. */
+  const ofTotal = (left: number, total: number | null) =>
+    total === null ? left.toLocaleString() : `${left.toLocaleString()} of ${total.toLocaleString()}`;
+  /** A reset time as the user's clock says it ("" when Nexus's text isn't a time). Nexus writes
+   *  "2026-12-16 00:35:21 +0000" (the day's count is a rolling 24 hours, not midnight). */
+  function resetAt(text: string | null): string {
+    const iso = text
+      ?.trim()
+      .replace(' ', 'T')
+      .replace(/ ?([+-]\d{2}):?(\d{2})$/, '$1:$2');
+    const at = iso ? new Date(iso) : null;
+    return at && !Number.isNaN(at.getTime())
+      ? `, resets ${at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+      : '';
+  }
+  const apiItem = $derived.by(() => {
+    const l = nexusLimits;
+    if (!account?.account || !l || l.dailyRemaining === null) return null;
+    // (the day's requests used up: the hour's are what is left)
+    const left = l.dailyRemaining > 0 || l.hourlyRemaining === null ? l.dailyRemaining : l.hourlyRemaining;
+    // (three lines: the hover breaks them, app.css .workbench-hover)
+    const hour =
+      l.hourlyRemaining === null
+        ? ''
+        : `\nThis hour: ${ofTotal(l.hourlyRemaining, l.hourlyLimit)}${resetAt(l.hourlyReset)}`;
+    return {
+      text: `Nexus API ${left.toLocaleString()}`,
+      tip: `Nexus Mods API requests left\nToday: ${ofTotal(l.dailyRemaining, l.dailyLimit)}${resetAt(l.dailyReset)}${hour}`,
+      run: () => (accountShown = true),
+    };
+  });
 
   async function signOut() {
     const name = account?.account?.name;
@@ -3273,6 +3311,7 @@
         side: BELL_SIDE[settings['notifications-position']],
         run: () => notifications.toggle(),
       }}
+      api={apiItem}
       bind:hidden={hiddenStatusItems}
       onhide={() => (statusBarVisible = false)}
     />{/if}

@@ -2121,6 +2121,12 @@ pub async fn nexus_use_api_key(key: String, nexus: NexusState<'_>) -> Answer<Acc
     answer(nexus.use_api_key(&key).await)
 }
 
+/// The Nexus Mods API's limits as the last answer gave them (`nexus-limits` events follow each change).
+#[tauri::command]
+pub fn nexus_limits(nexus: NexusState) -> crate::nexus::client::Limits {
+    nexus.limits()
+}
+
 /// Cancel on a waiting sign-in.
 #[tauri::command]
 pub fn nexus_cancel_sign_in(nexus: NexusState) {

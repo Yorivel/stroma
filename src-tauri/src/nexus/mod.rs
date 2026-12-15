@@ -97,7 +97,17 @@ impl Nexus {
         })
     }
 
-    /// What the interface shows.
+    /// The API's limits as the last answer gave them.
+    pub fn limits(&self) -> client::Limits {
+        self.client.limits()
+    }
+
+    /// Calls `watch` with the API's limits each time an answer changes them.
+    pub fn watch_limits(&self, watch: impl Fn(&client::Limits) + Send + Sync + 'static) {
+        self.client.watch_limits(watch);
+    }
+
+    /// What the interface shows about the account.
     pub fn view(&self) -> AccountView {
         // (the session read once: a second lock while the first is held would wait forever)
         let (account, api_key) = lock(&self.session)

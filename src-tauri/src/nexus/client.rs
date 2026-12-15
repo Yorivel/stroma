@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 
 use crate::error::{Error, Result};
 
@@ -28,19 +29,33 @@ pub enum Credential {
     ApiKey(String),
 }
 
-/// The rate limits as the last API answer gave them.
-#[derive(Debug, Clone, Copy, Default)]
+/// The rate limits as the last API answer gave them (its `x-rl-*` headers; none known before the first answer).
+/// Nexus allows a number of requests a day and, once those are used, a number an hour.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Limits {
     /// Requests left this hour, if known.
     pub hourly_remaining: Option<u32>,
+    /// Requests an hour allows.
+    pub hourly_limit: Option<u32>,
+    /// When the hour's count starts again, as Nexus writes it.
+    pub hourly_reset: Option<String>,
     /// Requests left today, if known.
     pub daily_remaining: Option<u32>,
+    /// Requests a day allows.
+    pub daily_limit: Option<u32>,
+    /// When the day's count starts again, as Nexus writes it.
+    pub daily_reset: Option<String>,
 }
+
+/// Told the limits each time an answer changes them (the interface's status bar item).
+type LimitsWatch = Box<dyn Fn(&Limits) + Send + Sync>;
 
 /// The client.
 pub struct Client {
     http: reqwest::Client,
     limits: Mutex<Limits>,
+    on_limits: std::sync::OnceLock<LimitsWatch>,
     /// No request before this (a 429's Retry-After).
     wait_until: Mutex<Option<Instant>>,
 }
@@ -62,12 +77,22 @@ impl Client {
             .timeout(TIMEOUT)
             .build()
             .map_err(|e| Error::nexus("starting", e.to_string()))?;
-        Ok(Self { http, limits: Mutex::new(Limits::default()), wait_until: Mutex::new(None) })
+        Ok(Self {
+            http,
+            limits: Mutex::new(Limits::default()),
+            on_limits: std::sync::OnceLock::new(),
+            wait_until: Mutex::new(None),
+        })
     }
 
     /// The rate limits as last seen.
     pub fn limits(&self) -> Limits {
-        *lock(&self.limits)
+        lock(&self.limits).clone()
+    }
+
+    /// Calls `watch` with the limits each time an answer changes them (one watch; a second is ignored).
+    pub fn watch_limits(&self, watch: impl Fn(&Limits) + Send + Sync + 'static) {
+        let _ = self.on_limits.set(Box::new(watch));
     }
 
     /// GET, answered with JSON (signed when a credential is given).
@@ -178,10 +203,27 @@ impl Client {
     /// show. Stroma doesn't predict the resets: a request past a limit gets Nexus's 429, whose Retry-After holds the
     /// next requests ([`Client::send`]).
     fn note_limits(&self, response: &Response) {
-        let hourly = header_u64(response, "x-rl-hourly-remaining").and_then(|v| u32::try_from(v).ok());
-        let daily = header_u64(response, "x-rl-daily-remaining").and_then(|v| u32::try_from(v).ok());
-        if hourly.is_some() || daily.is_some() {
-            *lock(&self.limits) = Limits { hourly_remaining: hourly, daily_remaining: daily };
+        let count = |name| header_u64(response, name).and_then(|v| u32::try_from(v).ok());
+        let text = |name| response.headers().get(name).and_then(|v| v.to_str().ok()).map(|v| v.trim().to_owned());
+        let limits = Limits {
+            hourly_remaining: count("x-rl-hourly-remaining"),
+            hourly_limit: count("x-rl-hourly-limit"),
+            hourly_reset: text("x-rl-hourly-reset"),
+            daily_remaining: count("x-rl-daily-remaining"),
+            daily_limit: count("x-rl-daily-limit"),
+            daily_reset: text("x-rl-daily-reset"),
+        };
+        if limits.hourly_remaining.is_none() && limits.daily_remaining.is_none() {
+            return;
+        }
+        let changed = {
+            let mut kept = lock(&self.limits);
+            let changed = *kept != limits;
+            *kept = limits.clone();
+            changed
+        };
+        if let Some(watch) = self.on_limits.get().filter(|_| changed) {
+            watch(&limits);
         }
     }
 }

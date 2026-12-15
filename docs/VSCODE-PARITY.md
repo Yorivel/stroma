@@ -429,6 +429,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `Foreground`, `#CC6633` / white in Dark+), in an inactive window too, as VS Code keeps them while debugging. The
   tab strip's ▷ is greyed meanwhile, as Run is while debugging; Launch Game is Ctrl+F5 (Run Without Debugging).
 - Hovers appear above, with the pointer like every hover (checked live).
+- Stroma's own item, as an extension's would be: Nexus Mods API (right, before the bell, while signed in and once an
+  answer has told the limits): `dashboard` + "Nexus API <requests left>" (today's; the hour's once the day's are used
+  up), its hover three lines (today and this hour, "n of total", when each resets on the user's clock), a click opens
+  Account Status. Follows every API answer (`nexus-limits`), no polling.
 - Checked in the background (`tools/parity/checks/statusbar_bg.py`, 2026-11-15): bar box, padding, shadow,
   transition, item boxes, spacing, corners, font, icon place, text rows, pointer, hover and pressed fills, the hover's
   delay (0.46 s) and missing pointer. The inactive-window blue is `statusbarPart.ts:732-733` (a window without focus
@@ -515,7 +519,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - 12px / 19px, padding `2px 8px` (compact and pointer hovers), border `rgba(204,204,204,.2)`, background `#252526`
   as glass, shadow-lg, radius 3; every workbench hover has the pointer, the status bar's too (6×6 rotated, offset 3,
   the box 3px from the element); fade in 100ms unless warm; delay 500; at once while another shows or within 200ms
-  of one hiding (`platform/hover/browser/hover.css`, `base/browser/ui/hover/hoverWidget.*`).
+  of one hiding (`platform/hover/browser/hover.css`, `base/browser/ui/hover/hoverWidget.*`). One line
+  (`white-space: pre`), broken only where a tip has a line break (the Nexus Mods API item), as VS Code's markdown
+  status bar hovers have lines.
 - Hides 200ms after the pointer leaves the element unless it comes back (moving onto the hover doesn't keep it:
   `hoverWidget.ts` CompositeMouseTracker, `hideOnHover`), at once on a press, and on a key except a modifier alone or
   a key a shortcut used (`hoverService.ts:554-572`).

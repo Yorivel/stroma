@@ -133,6 +133,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::game_update,
         commands::take_given,
         commands::nexus_links,
+        commands::nexus_limits,
         commands::download_nxm,
         commands::set_mod_enabled,
         commands::move_entry,
@@ -270,6 +271,11 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
     app.manage(std::sync::Mutex::new(watches));
     match nexus::Nexus::new() {
         Ok(nexus) => {
+            // (the status bar's API item follows each answer's limits)
+            let handle = app.handle().clone();
+            nexus.watch_limits(move |limits| {
+                let _ = tauri::Emitter::emit(&handle, "nexus-limits", limits);
+            });
             app.manage(nexus);
         }
         Err(e) => log::error!("no Nexus Mods: {e}"),
