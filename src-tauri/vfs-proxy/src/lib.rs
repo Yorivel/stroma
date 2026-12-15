@@ -6,6 +6,7 @@
 //!   `pdh.exports`) jumps through [`REAL`], filled as the DLL loads.
 //! - Then it starts the VFS as the note beside it says ([`start`]): the VFS's variables set for this process (and so
 //!   for the programs it starts), and `StromaVFS.dll` loaded, which hooks the file calls and loads the ASI mods.
+//! - A game that was updated since its mods were last played waits here while Stroma asks about it ([`ask`]).
 #![allow(non_snake_case)] // (named as the DLL is)
 
 use std::ffi::c_void;
@@ -13,13 +14,14 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use stroma_vfs::folder::{Note, NOTICE_ARG};
+use stroma_vfs::folder::{Answer, Known, Note, NOTICE_ARG, UPDATED_ARG};
 use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOADER_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::HINSTANCE;
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 include!(concat!(env!("OUT_DIR"), "/stubs.rs"));
 
@@ -61,6 +63,22 @@ fn connect() {
     }
 }
 
+/// Has Stroma ask about the game's update, if there was one since its mods were last played, and waits for the answer.
+/// Only for the game itself started outside Stroma (a launch asked already), not the other programs in its folder.
+fn ask(note: &Note) -> Answer {
+    let Some(stroma) = &note.notice else { return Answer::Play };
+    let same = |exe: PathBuf| {
+        note.asi_exe.as_ref().is_none_or(|game| note.game.join(game).as_os_str().eq_ignore_ascii_case(exe.as_os_str()))
+    };
+    let updated = std::env::current_exe().is_ok_and(same)
+        && Known::read(&note.index).is_some_and(|known| known.changed(&note.game));
+    if !updated {
+        return Answer::Play;
+    }
+    let asked = std::process::Command::new(stroma).arg(UPDATED_ARG).arg(std::process::id().to_string()).status();
+    Answer::of(asked.ok().and_then(|status| status.code()))
+}
+
 /// Starts the VFS as the note says: nothing when it asks for a run without mods (Play Vanilla), the VFS is loaded
 /// already (the game started this program), or there is no note.
 fn start(module: HINSTANCE) {
@@ -76,6 +94,14 @@ fn start(module: HINSTANCE) {
     let Some(note) = me.parent().and_then(Note::read) else { return };
     if note.vanilla {
         return;
+    }
+    match ask(&note) {
+        Answer::Play => {}
+        Answer::WithoutMods => return,
+        Answer::DontPlay => {
+            // SAFETY: this process, whose own code hasn't run yet: nothing to save or tidy up.
+            let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+        }
     }
     let _ = std::fs::remove_file(&note.log); // (the session log starts afresh)
     std::env::set_var(INDEX_VAR, &note.index);

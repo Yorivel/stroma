@@ -5,6 +5,9 @@
 //! current.
 //!
 //! The DLL does nothing when the note says so ([`Note::vanilla`]: Play Vanilla), or without a note.
+//!
+//! When the game was updated since its mods were last played ([`Known`]), the DLL holds the game before its own code
+//! runs and has Stroma ask ([`UPDATED_ARG`]): its exit code ([`Answer`]) says how the game goes on.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +17,79 @@ use serde::{Deserialize, Serialize};
 pub const NOTE: &str = "StromaVFS.toml";
 /// What [`Note::notice`] is started with, the game's process id after it.
 pub const NOTICE_ARG: &str = "--game-notice";
+
+/// What [`Note::notice`] is started with to ask about a game update, the held game's process id after it.
+pub const UPDATED_ARG: &str = "--game-updated";
+/// The [`Known`] game's file, beside the index.
+pub const KNOWN: &str = "Game Version.toml";
+
+/// How a game held for the question about its update goes on: the exit code of the Stroma that asked. Any other code
+/// (Stroma couldn't ask) is [`Play`](Self::Play): what no longer fits the game isn't served anyway ([`crate::made`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// With its mods.
+    Play = 0,
+    /// Without them, this time.
+    WithoutMods = 10,
+    /// Not at all.
+    DontPlay = 11,
+}
+
+impl Answer {
+    /// What the exit code `code` says.
+    pub fn of(code: Option<i32>) -> Self {
+        [Self::WithoutMods, Self::DontPlay].into_iter().find(|a| code == Some(*a as i32)).unwrap_or(Self::Play)
+    }
+}
+
+/// The version of a game its mods were last played with, or the user was told of.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Known {
+    /// Its exe's version ("1.0.0.3732").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The store's build id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    /// The files its updates write anew, as they were.
+    pub files: Vec<KnownFile>,
+}
+
+/// One of the [`Known`] game's files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownFile {
+    /// Its path in the game's folder.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its last write (a FILETIME).
+    pub written: u64,
+}
+
+impl Known {
+    /// The record beside `index`, if there is a readable one.
+    pub fn read(index: &Path) -> Option<Self> {
+        toml::from_str(&std::fs::read_to_string(index.with_file_name(KNOWN)).ok()?).ok()
+    }
+
+    /// `files` of the game in `game` as they are now (those that are there).
+    #[cfg(windows)]
+    pub fn files_now(game: &Path, files: &[&str]) -> Vec<KnownFile> {
+        let now = |path: &&str| {
+            let (size, written) = crate::made::stamp(&game.join(path)).ok()?;
+            Some(KnownFile { path: (*path).to_owned(), size, written })
+        };
+        files.iter().filter_map(now).collect()
+    }
+
+    /// Whether one of its files changed since.
+    #[cfg(windows)]
+    pub fn changed(&self, game: &Path) -> bool {
+        let files: Vec<&str> = self.files.iter().map(|f| f.path.as_str()).collect();
+        Self::files_now(game, &files) != self.files
+    }
+}
 
 /// What the folder DLL is told: every path the VFS needs, spelt out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +131,36 @@ impl Note {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn an_updated_game_is_noticed() {
+        let dir = tempfile::tempdir().expect("(a temp folder)");
+        let (game, index) = (dir.path(), dir.path().join("Index.bin"));
+        std::fs::write(game.join("game.exe"), "1").expect("(written)");
+        let known = Known {
+            version: Some("1.0.0.3732".into()),
+            build: None,
+            files: Known::files_now(game, &["game.exe", "none"]),
+        };
+        assert_eq!(Known::read(&index), None);
+        std::fs::write(game.join(KNOWN), toml::to_string(&known).expect("(it serializes)")).expect("(written)");
+        assert_eq!(Known::read(&index), Some(known.clone()));
+        assert!(!known.changed(game));
+        std::fs::write(game.join("game.exe"), "22").expect("(written)");
+        assert!(known.changed(game));
+        std::fs::remove_file(game.join("game.exe")).expect("(removed)");
+        assert!(known.changed(game));
+    }
+
+    #[test]
+    fn an_exit_code_is_an_answer() {
+        for answer in [Answer::Play, Answer::WithoutMods, Answer::DontPlay] {
+            assert_eq!(Answer::of(Some(answer as i32)), answer);
+        }
+        assert_eq!(Answer::of(Some(1)), Answer::Play);
+        assert_eq!(Answer::of(None), Answer::Play);
+    }
 
     #[test]
     fn a_note_reads_back() {

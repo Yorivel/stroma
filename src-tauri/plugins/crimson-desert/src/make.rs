@@ -21,7 +21,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use serde_json::Value;
-use stroma_game_api::{io, Content, Error, Made, Making, ModCopy, ModFile, Result};
+use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, Progress, Result};
 
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Json};
@@ -32,6 +32,8 @@ use crate::xml::{Doc, TOP};
 const TABLE: &str = r"meta\0.pathc";
 /// Where DMM lists what it serves.
 const DMM_LIST: &str = r"bin64\dmm\manifest.tsv";
+/// How much of the work is looking the files up in the packs, for the progress.
+const LOOKING: f32 = 0.5;
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// What a mod's file does to a packed file.
@@ -56,14 +58,14 @@ struct Target<'a> {
     files: Vec<(&'a ModCopy<'a>, &'a str, Does)>,
 }
 
-/// Makes them for `files` over the game in `game`; they go into the folder `into`.
+/// Makes them for `files` over the game in `game`; they go into the folder `into`. `progress` is told how far it is.
 ///
 /// # Errors
 /// A file that can't be read, or packs or a texture table laid out in a way this version doesn't know.
-pub fn make(game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
+pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
     let given = given(files, &mut making)?;
-    let places = Places::find(game, &given)?;
+    let places = Places::find(game, &given, &|done| progress(done * LOOKING))?;
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -77,7 +79,9 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
     }
     making.unready.dedup();
     let mut textures = HashSet::new();
-    for (key, target) in &mut targets {
+    let all = targets.len();
+    for (done, (key, target)) in targets.iter_mut().enumerate() {
+        step(progress, [LOOKING, 1.0], done, all);
         target.files.sort_by_key(|f| f.0.order);
         if extension(key) == "dds" {
             textures.insert(texture_key(key));
@@ -188,7 +192,7 @@ struct Places(Named);
 impl Places {
     /// Looks them up in the packs of `game`. Reading every index takes a moment, so what was looked up stays for this
     /// run, until the game changes.
-    fn find(game: &Path, given: &[Given]) -> Result<Self> {
+    fn find(game: &Path, given: &[Given], progress: Progress) -> Result<Self> {
         static KNOWN: Mutex<Option<(PathBuf, Option<SystemTime>, Named)>> = Mutex::new(None);
         let names: HashSet<String> = given
             .iter()
@@ -204,7 +208,7 @@ impl Places {
         }
         let (_, _, all) = known.get_or_insert_with(|| (game.to_owned(), written, HashMap::new()));
         let new: HashSet<String> = names.iter().filter(|n| !all.contains_key(*n)).cloned().collect();
-        let mut found = packs::find(game, &new)?;
+        let mut found = packs::find(game, &new, progress)?;
         all.extend(new.into_iter().map(|name| (found.remove(&name).unwrap_or_default(), name)).map(|(f, n)| (n, f)));
         Ok(Self(names.into_iter().filter_map(|n| all.get(&n).map(|f| (n.clone(), f.clone()))).collect()))
     }
@@ -612,7 +616,7 @@ mod tests {
                     .collect(),
             });
             let files = files.collect::<Vec<_>>();
-            make(&self.game(), &files, Path::new(r"C:\Made"))
+            make(&self.game(), &files, Path::new(r"C:\Made"), &|_| ())
         }
     }
 

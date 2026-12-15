@@ -237,6 +237,12 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
+- **After a game update** (`folder::Known`, `Generated\Game Version.toml`: the exe's version, Steam's build and the
+  files every update writes anew, as they were when the mods were last played) a start outside Stroma is held: the DLL
+  starts `Stroma.exe --game-updated <pid>` and waits. The notice's pill asks (`notice::ask`), makes the default profile's
+  mods ready again with a progress bar, and its exit code (`folder::Answer`) says how the game goes on: with its mods,
+  without them, or not at all. Only the game's own exe asks; a Stroma that can't ask lets it go on. A launch from Stroma
+  asks in its card first (`games/version.rs`). Only the answer moves the record on, never Stroma's own work meanwhile.
 - **Play Vanilla** starts the game with `STROMA_VFS_OFF=1`.
 - **The plugin's loader** (`FolderDll::loader`, built 2026-12-15): a DLL the ASI exe loads before the ASI mods
   (`launch::LOADER_VAR`, the note's `loader`), for what the game doesn't read as files. Crimson Desert's serves the

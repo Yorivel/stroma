@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use stroma_game_api::{Content, GamePlugin, Making, ModCopy, ModFile};
+use stroma_game_api::{step, Content, GamePlugin, Making, ModCopy, ModFile, Progress};
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
@@ -87,7 +87,7 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = prepare(setup, order, folder, plugin, INDEX)?.index;
+    let index = prepare(setup, order, folder, plugin, INDEX, &|_| ())?.index;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -115,24 +115,33 @@ pub struct Prepared {
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
 /// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
 /// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch).
+/// `progress` is told how far it is.
 pub fn prepare(
     setup: &GameSetup,
     order: &LoadOrder,
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
     name: &str,
+    progress: Progress,
 ) -> Result<Prepared> {
+    // (the parts of the work, roughly by how long they take)
+    const COMPILED: f32 = 0.1;
+    const MADE_ALL: f32 = 0.8;
     let layers = layers(setup, order);
+    progress(0.0);
     let mut index = compile_layers(setup, &layers, folder)?;
+    let making = |done: f32| progress(COMPILED + done * (MADE_ALL - COMPILED));
+    making(0.0);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, notes } = match plugin {
-        Some(plugin) => plugin.make(folder, &mod_files(&index, &layers), &dir)?,
+        Some(plugin) => plugin.make(folder, &mod_files(&index, &layers), &dir, &making)?,
         None => Making::default(),
     };
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
     let mut keep = HashSet::new();
-    for file in &made {
+    for (done, file) in made.iter().enumerate() {
+        step(progress, [MADE_ALL, 1.0], done, made.len());
         let path = dir.join(&file.path);
         match &file.content {
             Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
@@ -155,7 +164,26 @@ pub fn prepare(
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
+    progress(1.0);
     Ok(Prepared { index, unready, notes })
+}
+
+/// The enabled mods of `order` that bring programs (ASI plugins, DLLs): the ones a game update breaks, as they are
+/// written for one version of its code.
+pub fn mods_with_code(setup: &GameSetup, order: &LoadOrder) -> Result<Vec<String>> {
+    let mut mods = Vec::new();
+    for layer in layers(setup, order).into_iter().filter(|l| l.dir != setup.output_dir()) {
+        let code = |path: &String| {
+            let end = path.rsplit('.').next().unwrap_or_default();
+            ["asi", "dll"].iter().any(|code| end.eq_ignore_ascii_case(code))
+        };
+        // (a mod's part is named "Mod > Part")
+        let name = layer.name.split(" > ").next().unwrap_or_default().to_owned();
+        if !mods.contains(&name) && game_paths(&layer.dir)?.iter().any(code) {
+            mods.push(name);
+        }
+    }
+    Ok(mods)
 }
 
 /// The mods' files as the plugin gets them: each path of `index` with every layer's copy.
@@ -462,7 +490,7 @@ mod tests {
         fn game(&self) -> &stroma_game_api::Game {
             &stroma_crimson_desert::GAME
         }
-        fn make(&self, _: &Path, files: &[ModFile], _: &Path) -> stroma_game_api::Result<Making> {
+        fn make(&self, _: &Path, files: &[ModFile], _: &Path, _: Progress) -> stroma_game_api::Result<Making> {
             let Some(file) = files.iter().find(|f| f.path == "data\\x.txt") else { return Ok(Making::default()) };
             let copies =
                 file.copies.iter().map(|c| format!("{} {}", c.from, std::fs::read_to_string(&c.source).unwrap()));
@@ -492,7 +520,7 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let name = crate::folder_dll::LAUNCH_INDEX;
-        let index = prepare(&setup, &order, &game, Some(&Makes), name).unwrap().index;
+        let index = prepare(&setup, &order, &game, Some(&Makes), name, &|_| ()).unwrap().index;
         let made = setup.generated_dir().join("Launch Files\\data\\x.txt");
         assert_eq!(index.file("data\\x.txt").unwrap().source, made);
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
@@ -505,7 +533,7 @@ mod tests {
 
         order.set_enabled("A", false).unwrap();
         std::fs::remove_dir_all(setup.output_dir()).unwrap();
-        prepare(&setup, &order, &game, Some(&Makes), name).unwrap();
+        prepare(&setup, &order, &game, Some(&Makes), name, &|_| ()).unwrap();
         assert!(!made.exists(), "what isn't made any more goes");
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);
     }

@@ -17,6 +17,7 @@ pub mod steam;
 pub mod update;
 pub mod vanilla;
 pub mod vdf;
+pub mod version;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

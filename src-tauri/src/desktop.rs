@@ -777,6 +777,19 @@ pub fn exe_product_name(exe: &Path) -> Option<String> {
     }
 }
 
+/// An exe's version in its version information ("1.0.0.3732"), None when it has none.
+pub fn exe_version(exe: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        win32::version(exe)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
 #[cfg(windows)]
 mod webview2 {
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Controller, ICoreWebView2Settings3};
@@ -1190,8 +1203,8 @@ mod win32 {
         }
     }
 
-    /// See [`super::exe_product_name`].
-    pub fn product_name(exe: &std::path::Path) -> Option<String> {
+    /// An exe's version information.
+    fn version_info(exe: &std::path::Path) -> Option<Vec<u8>> {
         let path = wide(exe.as_os_str());
         // SAFETY: `path` is NUL-terminated and outlives the call, which only reads it.
         let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None) };
@@ -1201,7 +1214,20 @@ mod win32 {
         let mut data = vec![0_u8; size as usize];
         // SAFETY: as above for `path`; `data` is `size` bytes long, the size the call is told and writes at most.
         unsafe { GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()) }.ok()?;
+        Some(data)
+    }
 
+    /// See [`super::exe_version`].
+    pub fn version(exe: &std::path::Path) -> Option<String> {
+        let data = version_info(exe)?;
+        // (VS_FIXEDFILEINFO's halves: its signature, its layout, then the file version, each pair's low one first)
+        let fixed = query(&data, r"\", Length::Bytes).filter(|f| f.len() >= 8)?;
+        Some(format!("{}.{}.{}.{}", fixed[5], fixed[4], fixed[7], fixed[6]))
+    }
+
+    /// See [`super::exe_product_name`].
+    pub fn product_name(exe: &std::path::Path) -> Option<String> {
+        let data = version_info(exe)?;
         // The first language/code page pair the file lists, then that table's ProductName.
         let pair = query(&data, r"\VarFileInfo\Translation", Length::Bytes).filter(|p| p.len() >= 2)?;
         let (lang, codepage) = (pair[0], pair[1]);

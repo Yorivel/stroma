@@ -17,7 +17,7 @@ fn list(index: &Path) -> PathBuf {
 }
 
 /// A file's size and last write.
-fn stamp(path: &Path) -> io::Result<(u64, u64)> {
+pub(crate) fn stamp(path: &Path) -> io::Result<(u64, u64)> {
     std::fs::metadata(path).map(|m| (m.file_size(), m.last_write_time()))
 }
 

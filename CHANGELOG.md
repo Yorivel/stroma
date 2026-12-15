@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+### Added
+
+- After a game update, Stroma asks before the game starts with its mods, and says which version it went from and to:
+  play, play without mods, or not now. Launched from Stroma, its card asks and lists the mods with plugins (ASI, DLL),
+  the likeliest to need an update of their own. Started from Steam or a shortcut, the game waits while the pill in the
+  corner of the screen asks.
+- A progress bar while the mods are prepared: in the card at a launch, and in the pill when a start outside Stroma has
+  to prepare them for a new version of the game (until now such a start ran without its mods).
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

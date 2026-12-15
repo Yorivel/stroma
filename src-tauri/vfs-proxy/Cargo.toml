@@ -14,7 +14,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 stroma-vfs = { path = "../vfs" }
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_SystemServices"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [build-dependencies]
 tauri-winres = "0.3"

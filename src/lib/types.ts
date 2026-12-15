@@ -58,6 +58,14 @@ export interface VanillaReport {
   checked: number;
 }
 
+/** A game's update since its mods were last played (core: games::version::Updated). */
+export interface VersionUpdate {
+  from: string;
+  to: string;
+  /** The enabled mods that bring programs (ASI plugins, DLLs). */
+  mods: string[];
+}
+
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
 export interface GameCheckState {
   game: Game;
@@ -65,10 +73,15 @@ export interface GameCheckState {
   launch: boolean;
   /** Every file read, not just the ones changed since the last check. */
   full: boolean;
-  /** Reading the files, moving them (Clean Up), the check's result, or the clean-up's. */
-  phase: 'checking' | 'cleaning' | 'result' | 'cleaned';
+  /** Asking about the game's update (a launch), reading the files, moving them (Clean Up), the check's result, or
+   *  the clean-up's. */
+  phase: 'updated' | 'checking' | 'cleaning' | 'result' | 'cleaned';
   /** Bytes read and bytes to read (core: `vanilla-progress`), once the reading starts. */
   progress: [number, number] | null;
+  /** A launch: how far its mods are, per mille (core: `prepare-progress`), once they are being prepared. */
+  prepared?: number | null;
+  /** The update a launch asks about. */
+  update?: VersionUpdate;
   /** What the check found (the result). */
   report?: VanillaReport;
   /** How many files Clean Up moved. */

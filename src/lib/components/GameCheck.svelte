@@ -5,6 +5,9 @@
    * onboarding's card (OnboardingCard), the sign-in step's layout: a large icon beside the text. The check can be
    * cancelled; its result stays in the card (a clean folder, or the files found with Clean Up...), as the sign-in step
    * turns into the account. The status bar shows the check too.
+   *
+   * At a launch it also asks first when the game was updated since its mods were last played, and after the check it
+   * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
   import { bytes } from '$lib/format';
@@ -17,6 +20,8 @@
     oncleanup,
     onfull,
     oncheckagain,
+    onlaunch,
+    onvanilla,
     onclose,
   }: {
     check: GameCheckState;
@@ -28,6 +33,10 @@
     onfull: () => void;
     /** Check Again, after a clean-up. */
     oncheckagain: () => void;
+    /** Launch, though the game was updated. */
+    onlaunch: () => void;
+    /** Play Without Mods, as the game was updated. */
+    onvanilla: () => void;
     onclose: () => void;
   } = $props();
 
@@ -38,6 +47,9 @@
   /** The check has read all it had to: a launch goes on to start the game. */
   const read = $derived(!!check.progress && done >= total);
   const percent = $derived(total ? Math.floor((done * 100) / total) : 0);
+  /** How far the mods are (a launch, after the check). */
+  const prepared = $derived(check.launch && read ? (check.prepared ?? null) : null);
+  const preparing = $derived(prepared !== null && prepared < 1000);
   const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   /** What the check found, by kind (the empty ones left out). */
   const found = $derived(
@@ -65,12 +77,32 @@
   });
 </script>
 
-<OnboardingCard label="Checking {name}'s files" closable={!busy} bind:card {onclose}>
+{#snippet bar(label: string, percent: number | null)}
+  <div
+    class="bar"
+    role="progressbar"
+    aria-label={label}
+    aria-valuemin="0"
+    aria-valuemax="100"
+    aria-valuenow={percent ?? undefined}
+  >
+    <div class="bit" class:busy={percent === null} style:width="{percent ?? 100}%"></div>
+  </div>
+{/snippet}
+
+<OnboardingCard
+  label={check.phase === 'updated' ? `${name} was updated` : `Checking ${name}'s files`}
+  closable={!busy}
+  bind:card
+  {onclose}
+>
   <div class="onboarding-a-signin game-check">
     <div class="onboarding-a-signin-brand">
       <span class="onboarding-a-signin-brand-icon">
         {#if check.phase === 'cleaning' || (check.launch && read)}
           <span class="big codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>
+        {:else if check.phase === 'updated'}
+          <span class="big codicon codicon-info" aria-hidden="true"></span>
         {:else if check.phase === 'checking'}
           <span class="big codicon codicon-verified" aria-hidden="true"></span>
         {:else if clean || check.phase === 'cleaned'}
@@ -82,7 +114,32 @@
     </div>
     <div class="onboarding-a-signin-content">
       <div class="onboarding-a-signin-content-main">
-        {#if check.phase === 'checking'}
+        {#if check.phase === 'updated'}
+          <h2 class="onboarding-a-signin-title">{name} Was Updated</h2>
+          <p class="onboarding-a-signin-subtitle wrap">
+            From {check.update?.from} to {check.update?.to}, since you last played it with mods. Stroma prepares the
+            mods again for the new version, but some may need an update of their own.
+          </p>
+          {#if check.update?.mods.length}
+            <p class="onboarding-a-signin-subtitle wrap">
+              These bring plugins written for one version of the game, so look for updates of them first:
+            </p>
+            <ul class="found" aria-label="Mods with plugins">
+              {#each check.update.mods as mod (mod)}
+                <li><span class="path">{mod}</span></li>
+              {/each}
+            </ul>
+          {/if}
+        {:else if preparing}
+          <h2 class="onboarding-a-signin-title">Preparing {name}'s Mods</h2>
+          <p class="onboarding-a-signin-subtitle wrap">
+            Stroma puts the mods' files together, so each one reaches the game as the mod list says.
+          </p>
+          <div class="onboarding-a-signin-actions column">
+            {@render bar('Mods prepared', Math.floor((prepared ?? 0) / 10))}
+            <div class="detail">{Math.floor((prepared ?? 0) / 10)}%</div>
+          </div>
+        {:else if check.phase === 'checking'}
           <h2 class="onboarding-a-signin-title">Checking {name}'s Files</h2>
           <p class="onboarding-a-signin-subtitle wrap">
             Stroma compares the game's folder with what Steam installed, so mods only ever go on top of the game as
@@ -92,16 +149,7 @@
             {#if check.launch && read}
               <div class="onboarding-a-signin-confirmation">Starting {name}...</div>
             {:else}
-              <div
-                class="bar"
-                role="progressbar"
-                aria-label="Files read"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow={check.progress ? percent : undefined}
-              >
-                <div class="bit" class:busy={!check.progress} style:width="{check.progress ? percent : 100}%"></div>
-              </div>
+              {@render bar('Files read', check.progress ? percent : null)}
               <div class="detail">
                 {check.progress
                   ? `${bytes(done)} of ${bytes(total)} read (${percent}%)`
@@ -156,7 +204,13 @@
     {/if}
   {/snippet}
   {#snippet footerRight(dismiss: () => void)}
-    {#if check.phase === 'checking'}
+    {#if check.phase === 'updated'}
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}
+        >Play Without Mods</button
+      >
+      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>Play</button>
+    {:else if check.phase === 'checking'}
       {#if !(check.launch && read)}
         <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={oncancel}>Cancel</button>
       {/if}

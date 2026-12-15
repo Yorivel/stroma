@@ -116,6 +116,7 @@
     UpdateState,
     VanillaReport,
     GameCheckState,
+    VersionUpdate,
     RunningGame,
     LibraryView,
     LocatedFolder,
@@ -1576,6 +1577,13 @@
       }),
     ),
   );
+  $effect(() =>
+    unlisten(
+      listen<number>('prepare-progress', ({ payload }) => {
+        if (gameCheck?.phase === 'checking') gameCheck.prepared = payload;
+      }),
+    ),
+  );
 
   /** Check Game Files (quick, or reading every file: `full`): its card shows how far, then what it found. */
   async function checkGameFiles(game: Game, full = false) {
@@ -1647,13 +1655,18 @@
   );
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
-   *  the running game's takes its place. */
-  async function launchGame(game: Game) {
+   *  the running game's takes its place. A game updated since its mods were last played is asked about first
+   *  (`updated`: the user said to go on). */
+  async function launchGame(game: Game, updated = false) {
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
-      { kind: 'started'; notes: string[] } | { kind: 'cancelled' } | { kind: 'notVanilla'; report: VanillaReport }
-    >('launch_game', { game: game.id, profile: game.profile });
-    gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
+      | { kind: 'started'; notes: string[] }
+      | { kind: 'cancelled' }
+      | { kind: 'updated'; update: VersionUpdate }
+      | { kind: 'notVanilla'; report: VanillaReport }
+    >('launch_game', { game: game.id, profile: game.profile, updated });
+    if (answer?.kind === 'updated') gameCheck = { ...gameCheck, phase: 'updated', update: answer.update };
+    else gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
     if (answer?.kind === 'started' && answer.notes.length)
       notify(
         'warning',
@@ -3354,6 +3367,11 @@
     oncleanup={() => void cleanUpGameFiles()}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
+    onlaunch={() => gameCheck && void launchGame(gameCheck.game, true)}
+    onvanilla={() => {
+      if (gameCheck) playVanilla(gameCheck.game);
+      gameCheck = null;
+    }}
     onclose={() => (gameCheck = null)}
   />
 {/if}

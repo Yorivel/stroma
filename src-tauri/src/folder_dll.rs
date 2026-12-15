@@ -152,11 +152,12 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     if record.dll.eq_ignore_ascii_case(dll.path) {
         let note = record.game.join(dll.path).parent().and_then(Note::read);
         let current = |path: &Path, bytes| path.parent().and_then(Path::file_name) == Some(folder_of(bytes).as_ref());
-        let current = note.as_ref().is_none_or(|n| {
-            current(&n.vfs, VFS_DLL)
-                && n.loader.is_some() == dll.loader.is_some()
-                && n.loader.iter().zip(dll.loader).all(|(path, l)| current(path, l.dll))
-        });
+        let current = record.sha256 == sha256(FOLDER_DLL)
+            && note.as_ref().is_none_or(|n| {
+                current(&n.vfs, VFS_DLL)
+                    && n.loader.is_some() == dll.loader.is_some()
+                    && n.loader.iter().zip(dll.loader).all(|(path, l)| current(path, l.dll))
+            });
         // (a launch's note, or Play Vanilla's, is of this version, or ends with that run)
         let default = note.is_some_and(|n| !n.vanilla && n.index.file_name() != Some(LAUNCH_INDEX.as_ref()));
         if current || !default {
@@ -187,7 +188,7 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
 /// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
 pub fn keep_current(setup: &GameSetup, order: &crate::library::load_order::LoadOrder, plugin: Option<&dyn GamePlugin>) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
-    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX) {
+    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX, &|_| ()) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }

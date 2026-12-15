@@ -8,14 +8,81 @@
 //!   pointer opens either into one line with its buttons: Don't Show Again (the `game-notice` setting off), Open
 //!   Stroma and close; the one pointed at says what it does.
 //! - A plain Windows window in the theme's notification colours, without WebView2: the game has the PC to itself.
+//!
+//! The same pill asks about a game update before such a start ([`ask`]): the folder DLL holds the game and starts
+//! `Stroma.exe --game-updated <pid>`, whose exit code says how the game goes on. It stays open with its buttons
+//! spelt out, and shows a progress bar while the mods are made ready for the new version.
 
 use std::path::{Path, PathBuf};
 
+use stroma_game_api::{GamePlugin, Progress};
+use stroma_vfs::folder::{Answer, Note};
+
+use crate::games::steam::SteamApp;
+use crate::games::{version, ManagedGame};
+use crate::library::load_order::LoadOrder;
 use crate::user_data::settings::{ColorTheme, Settings};
 use crate::user_data::UserData;
 
 /// The argument that starts it, the game's process id after it.
 pub const ARG: &str = stroma_vfs::folder::NOTICE_ARG;
+/// The argument that starts [`ask`], the held game's process id after it.
+pub const ASK_ARG: &str = stroma_vfs::folder::UPDATED_ARG;
+
+/// Asks about the update of the game whose process id is in `args` (held by the folder DLL) and makes its mods ready
+/// for the new version, when they are to be played: how the game goes on.
+pub fn ask(args: &[String]) -> Answer {
+    let Some(pid) = args.iter().skip_while(|a| *a != ASK_ARG).nth(1).and_then(|pid| pid.parse().ok()) else {
+        return Answer::Play;
+    };
+    let Ok(data) = UserData::locate() else { return Answer::Play };
+    let about = |exe: &Path| {
+        let note = Note::read(exe.parent()?)?;
+        let (game, app) = version::find(&data, note.index.ancestors().nth(2)?)?;
+        let plugin = game.plugin()?;
+        let order = game.setup.load_order(game.profile()).ok()?.0;
+        let updated = version::updated(&game.setup, &order, &app, plugin).ok()??;
+        let name = game.name.to_string();
+        Some(Question {
+            asks: Says {
+                main: format!("{name} was updated"),
+                detail: format!("{} \u{2192} {}", updated.from, updated.to),
+            },
+            works: Says { main: "Preparing mods".into(), detail: name },
+            work: Box::new(move |progress| make_ready(&game, &app, plugin, &order, progress)),
+        })
+    };
+    let colors = Colors::of(Settings::load(&data.settings_file()).0.color_theme);
+    #[cfg(windows)]
+    return win32::ask(pid, colors, about);
+    #[cfg(not(windows))]
+    {
+        let _: (u32, _, _) = (pid, colors, about);
+        Answer::Play
+    }
+}
+
+/// Makes the default profile's mods ready for the game as it is now. Whether they are.
+fn make_ready(
+    game: &ManagedGame,
+    app: &SteamApp,
+    plugin: &dyn GamePlugin,
+    order: &LoadOrder,
+    progress: Progress,
+) -> bool {
+    crate::session::prepare(&game.setup, order, &app.folder, Some(plugin), crate::session::INDEX, progress)
+        .and_then(|_| version::accept(&game.setup, app, plugin))
+        .is_ok()
+}
+
+/// What [`ask`] asks, and what it does once the mods are to be played.
+struct Question {
+    asks: Says,
+    /// What the pill says during the work.
+    works: Says,
+    /// The work, told to a progress bar; whether it worked.
+    work: Box<dyn FnOnce(Progress) -> bool + Send>,
+}
 
 /// Shows the notice for the game whose process id is in `args` until it ends (or the notice is closed). Nothing when
 /// the setting is off or the process isn't a game with Stroma's note.
@@ -29,22 +96,24 @@ pub fn run(args: &[String]) {
     win32::show(pid, Colors::of(settings.color_theme));
 }
 
-/// What the notice says: the game and its default profile, from the note beside its exe.
+/// What the pill says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Says {
-    game: String,
-    profile: String,
+    main: String,
+    /// In the description's colour after it.
+    detail: String,
 }
 
 impl Says {
+    /// The game and its default profile, from the note beside its exe.
     fn of(exe: &Path) -> Option<Self> {
-        let note = stroma_vfs::folder::Note::read(exe.parent()?)?;
+        let note = Note::read(exe.parent()?)?;
         if stroma_vfs::made::changed(&note.index, &note.game).is_some() {
             return None; // (a game update: this run has no mods)
         }
         // (the index is in the game's library folder, in `Generated\`)
-        let profile = note.index.ancestors().nth(2).and_then(crate::games::default_profile_in).unwrap_or_default();
-        Some(Self { game: note.game.file_name()?.to_string_lossy().into_owned(), profile })
+        let detail = note.index.ancestors().nth(2).and_then(crate::games::default_profile_in).unwrap_or_default();
+        Some(Self { main: note.game.file_name()?.to_string_lossy().into_owned(), detail })
     }
 }
 
@@ -73,17 +142,27 @@ struct Colors {
     text: u32,
     description: u32,
     hover: u32,
+    /// The main button (`--button-bg`) and its text, and the progress bar.
+    button: u32,
+    button_text: u32,
+    progress: u32,
 }
 
 impl Colors {
     const fn of(theme: ColorTheme) -> Self {
+        let [button, button_text, progress] = match theme {
+            ColorTheme::DarkPlus => [0x0E_63_9C, 0xFF_FF_FF, 0x0E_70_C0],
+            ColorTheme::LightPlus => [0x00_7A_CC, 0xFF_FF_FF, 0x0E_70_C0],
+            ColorTheme::DarkHc => [0x00_00_00, 0xFF_FF_FF, 0x6F_C3_DF],
+            ColorTheme::LightHc => [0x0F_4A_85, 0xFF_FF_FF, 0x0F_4A_85],
+        };
         let [background, border, text, description, hover] = match theme {
             ColorTheme::DarkPlus => [0x25_25_26, 0x3C_3C_3D, 0xCC_CC_CC, 0x9A_9A_9A, 0x3F_40_41],
             ColorTheme::LightPlus => [0xF3_F3_F3, 0xD4_D4_D4, 0x61_61_61, 0x71_71_71, 0xE0_E0_E0],
             ColorTheme::DarkHc => [0x0C_14_1F, 0x6F_C3_DF, 0xFF_FF_FF, 0xB6_B9_BC, 0x24_3B_4D],
             ColorTheme::LightHc => [0xFF_FF_FF, 0x0F_4A_85, 0x29_29_29, 0x69_69_69, 0xD5_E2_EE],
         };
-        Self { background, border, text, description, hover }
+        Self { background, border, text, description, hover, button, button_text, progress }
     }
 }
 
@@ -93,14 +172,28 @@ enum Button {
     Never,
     Open,
     Close,
+    /// How a game held for a question goes on.
+    Goes(Answer),
 }
 
-/// The buttons, left to right: the icon (Segoe Fluent Icons, in Windows 10's older set too) and what each does.
-const BUTTONS: [(Button, &str, &str); 3] = [
-    (Button::Never, "\u{E7ED}", "Don't Show Again"),
-    (Button::Open, "\u{E8A7}", "Open Stroma"),
-    (Button::Close, "\u{E8BB}", "Close"),
+/// A button: what it does, its icon (Segoe Fluent Icons, in Windows 10's older set too; None: its text is on it), and
+/// its text (an icon's shows while the pointer is on it).
+type Choice = (Button, Option<&'static str>, &'static str);
+
+/// The buttons while the game runs, left to right.
+const RUNNING: &[Choice] = &[
+    (Button::Never, Some("\u{E7ED}"), "Don't Show Again"),
+    (Button::Open, Some("\u{E8A7}"), "Open Stroma"),
+    (Button::Close, Some("\u{E8BB}"), "Close"),
 ];
+/// The answers about an update; the first is the main one.
+const ASKING: &[Choice] = &[
+    (Button::Goes(Answer::Play), None, "Play"),
+    (Button::Goes(Answer::WithoutMods), None, "Play Without Mods"),
+    (Button::Goes(Answer::DontPlay), None, "Cancel"),
+];
+/// The ones left when the mods couldn't be made ready.
+const WITHOUT: &[Choice] = &[ASKING[1], ASKING[2]];
 
 // The sizes at 96 DPI.
 const HEIGHT: i32 = 28;
@@ -110,48 +203,56 @@ const TEXT_LEFT: i32 = 30;
 const GAP: i32 = 7;
 const END: i32 = 12;
 const BUTTON: i32 = 22;
+/// A button's space beside its text, and between two of them.
+const BUTTON_PAD: i32 = 8;
+const BUTTON_GAP: i32 = 4;
 
 /// Where the pill's parts are, in pixels from its left edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Layout {
     dpi: i32,
-    /// The width of the game's name.
-    name: i32,
+    /// The width of the main text.
+    main: i32,
     /// Where the text ends when the buttons show (the longest of what it can say).
     text_end: i32,
     /// The pill's width without its buttons, and with them.
     pill: i32,
     open: i32,
+    /// Each button, and its left and right edge.
+    buttons: Vec<(Button, [i32; 2])>,
 }
 
 impl Layout {
-    /// For texts `name`, `profile` and the longest button's `action` pixels wide.
-    fn new(dpi: i32, name: i32, profile: i32, action: i32) -> Self {
+    /// For the two texts' widths, and `choices` with the widths of theirs.
+    fn new(dpi: i32, [main, detail]: [i32; 2], choices: &[Choice], widths: &[i32]) -> Self {
         let px = |v| scaled(v, dpi);
-        let says = name + if profile > 0 { px(GAP) + profile } else { 0 };
+        let says = main + if detail > 0 { px(GAP) + detail } else { 0 };
+        let each = || choices.iter().zip(widths);
+        let action = each().filter(|((_, icon, _), _)| icon.is_some()).map(|(_, width)| *width).max().unwrap_or(0);
         let text_end = px(TEXT_LEFT) + says.max(action);
-        let buttons = i32::try_from(BUTTONS.len()).unwrap_or(0) * px(BUTTON);
-        Self {
-            dpi,
-            name,
-            text_end,
-            pill: px(TEXT_LEFT) + says + px(END),
-            open: text_end + px(GAP) * 2 + buttons + px(4),
+        let pill = px(TEXT_LEFT) + says + px(END);
+        let mut at = text_end + px(GAP) * 2;
+        let mut buttons = Vec::new();
+        for ((button, icon, _), width) in each() {
+            let right = at + if icon.is_some() { px(BUTTON) } else { width + px(BUTTON_PAD) * 2 };
+            buttons.push((*button, [at, right]));
+            at = right + if icon.is_some() { 0 } else { px(BUTTON_GAP) };
         }
+        let open = buttons.last().map_or(pill, |(_, [_, right])| right + px(4));
+        Self { dpi, main, text_end, pill, open, buttons }
     }
 
-    /// Button `index`'s left, top, right and bottom.
-    fn button(&self, index: i32) -> [i32; 4] {
+    /// A button's left, top, right and bottom, by its edges.
+    fn button(&self, [left, right]: [i32; 2]) -> [i32; 4] {
         let side = scaled(BUTTON, self.dpi);
-        let left = self.text_end + scaled(GAP, self.dpi) * 2 + index * side;
         let top = (scaled(HEIGHT, self.dpi) - side) / 2;
-        [left, top, left + side, top + side]
+        [left, top, right, top + side]
     }
 
     fn button_at(&self, x: i32, y: i32) -> Option<Button> {
-        (0..).zip(BUTTONS).find_map(|(index, (button, ..))| {
-            let [left, top, right, bottom] = self.button(index);
-            ((left..right).contains(&x) && (top..bottom).contains(&y)).then_some(button)
+        self.buttons.iter().find_map(|(button, edges)| {
+            let [left, top, right, bottom] = self.button(*edges);
+            ((left..right).contains(&x) && (top..bottom).contains(&y)).then_some(*button)
         })
     }
 }
@@ -182,7 +283,8 @@ fn blend(under: u32, over: u32, amount: f32) -> u32 {
 #[cfg(windows)]
 #[allow(unsafe_code)] // (a plain Win32 window)
 mod win32 {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Instant;
 
     use windows::core::{w, BOOL, PCWSTR, PWSTR};
@@ -210,17 +312,21 @@ mod win32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, DrawIconEx, EnumWindows,
         GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
-        LoadImageW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowPos,
-        ShowWindow, SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, DI_NORMAL, EVENT_OBJECT_DESTROY,
-        EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-        GWL_EXSTYLE, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON, LR_DEFAULTCOLOR, MA_NOACTIVATE, MSG,
-        MWMO_INPUTAVAILABLE, OBJID_WINDOW, PM_REMOVE, QS_ALLINPUT, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SW_HIDE,
-        SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT,
-        WM_DESTROY, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT, WM_SETTINGCHANGE, WM_TIMER,
-        WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        LoadImageW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, DI_NORMAL,
+        EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_MINIMIZEEND,
+        EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON, LR_DEFAULTCOLOR,
+        MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE, OBJID_WINDOW, PM_REMOVE, QS_ALLINPUT, SPI_GETCLIENTAREAANIMATION,
+        SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WINDOW_EX_STYLE,
+        WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+        WM_QUIT, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
-    use super::{blend, covered, scaled, Button, Colors, Layout, Says, BUTTONS, GAP, HEIGHT, ICON, MARGIN, TEXT_LEFT};
+    use super::{
+        blend, covered, scaled, Answer, Button, Choice, Colors, Layout, Question, Says, ASKING, END, GAP, HEIGHT, ICON,
+        MARGIN, RUNNING, TEXT_LEFT, WITHOUT,
+    };
 
     /// `WM_MOUSELEAVE` (in Controls' part of the headers).
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -230,11 +336,19 @@ mod win32 {
     /// How long the pill stays before it is the badge, in milliseconds: time to read it.
     const READ: u32 = 5000;
     const READ_TIMER: usize = 2;
+    /// The work after [`ask`]'s answer got further (wparam: per mille), and is over (wparam: whether it worked).
+    const FURTHER: u32 = WM_APP;
+    const OVER: u32 = WM_APP + 1;
 
     struct Notice {
         window: HWND,
         pid: u32,
         says: Says,
+        buttons: &'static [Choice],
+        /// It asks, or shows how far the work is: it stays open.
+        asks: bool,
+        /// How far the work is, per mille.
+        progress: Option<usize>,
         colors: Colors,
         layout: Layout,
         /// The pill's bottom right corner on the screen.
@@ -251,7 +365,7 @@ mod win32 {
 
     impl Notice {
         fn wanted(&self) -> i32 {
-            match (self.inside, self.badge) {
+            match (self.inside || self.asks, self.badge) {
                 (true, _) => self.layout.open,
                 (false, true) => scaled(HEIGHT, self.layout.dpi),
                 (false, false) => self.layout.pill,
@@ -268,23 +382,48 @@ mod win32 {
 
     thread_local! {
         static NOTICE: RefCell<Option<Notice>> = const { RefCell::new(None) };
+        /// The question the pill asks, and its answer.
+        static QUESTION: RefCell<Option<Question>> = const { RefCell::new(None) };
+        static ANSWER: Cell<Answer> = const { Cell::new(Answer::Play) };
+    }
+
+    /// See [`super::ask`]: `about` gives the question for the game's exe; None: nothing to ask.
+    pub fn ask(pid: u32, colors: Colors, about: impl FnOnce(&super::Path) -> Option<Question>) -> Answer {
+        open(pid, colors, ASKING, |exe| {
+            let question = about(exe)?;
+            let says = question.asks.clone();
+            QUESTION.set(Some(question));
+            ANSWER.set(Answer::DontPlay); // (unless it is answered: the game was ended while it was held)
+            Some(says)
+        });
+        ANSWER.get()
     }
 
     /// See [`super::run`].
     pub fn show(pid: u32, colors: Colors) {
+        open(pid, colors, RUNNING, Says::of);
+    }
+
+    /// The pill for the game `pid` with `buttons`, saying what `says` gives for its exe, until that game ends or the
+    /// pill closes.
+    fn open(pid: u32, colors: Colors, buttons: &'static [Choice], says: impl FnOnce(&super::Path) -> Option<Says>) {
+        let asks = buttons == ASKING;
         // SAFETY: plain window code on this thread: every string is NUL-terminated and alive for its call, the structs
         // are initialised locals, the process handle is closed at the end, and the hooks end with the process.
         unsafe {
             let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
                 return;
             };
-            if let Some(says) = exe_of(process).and_then(|exe| Says::of(&exe)) {
-                if let Some(window) = make_window(&says.game) {
-                    let layout = Layout::new(96, 0, 0, 0);
+            if let Some(says) = exe_of(process).and_then(|exe| says(&exe)) {
+                if let Some(window) = make_window(&says.main, asks) {
+                    let layout = Layout::new(96, [0, 0], &[], &[]);
                     NOTICE.set(Some(Notice {
                         window,
                         pid,
                         says,
+                        buttons,
+                        asks,
+                        progress: None,
                         colors,
                         layout,
                         corner: POINT::default(),
@@ -304,7 +443,9 @@ mod win32 {
                     }
                     place(window);
                     update();
-                    SetTimer(Some(window), READ_TIMER, READ, None);
+                    if !asks {
+                        SetTimer(Some(window), READ_TIMER, READ, None);
+                    }
                     until_over(process);
                     let _ = DestroyWindow(window);
                 }
@@ -320,7 +461,7 @@ mod win32 {
         Some(String::from_utf16_lossy(&path[..length as usize]).into())
     }
 
-    unsafe fn make_window(name: &str) -> Option<HWND> {
+    unsafe fn make_window(says: &str, asks: bool) -> Option<HWND> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance: HINSTANCE = GetModuleHandleW(None).ok()?.into();
         let class = WNDCLASSW {
@@ -331,7 +472,8 @@ mod win32 {
             ..Default::default()
         };
         RegisterClassW(&raw const class);
-        let title: Vec<u16> = format!("{name} Is Running with Stroma").encode_utf16().chain([0]).collect();
+        let title = if asks { says.to_owned() } else { format!("{says} Is Running with Stroma") };
+        let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             w!("StromaGameNotice"),
@@ -382,10 +524,10 @@ mod win32 {
         NOTICE.with_borrow_mut(|n| {
             let Some(n) = n else { return };
             let dc = CreateCompatibleDC(None);
-            let action = BUTTONS.iter().map(|(.., action)| width_of(dc, action, dpi)).max().unwrap_or(0);
-            let (name, profile) = (width_of(dc, &n.says.game, dpi), width_of(dc, &n.says.profile, dpi));
+            let actions: Vec<i32> = n.buttons.iter().map(|(.., action)| width_of(dc, action, dpi)).collect();
+            let texts = [&n.says.main, &n.says.detail].map(|text| width_of(dc, text, dpi));
             let _ = DeleteDC(dc);
-            n.layout = Layout::new(dpi, name, profile, action);
+            n.layout = Layout::new(dpi, texts, n.buttons, &actions);
             let margin = scaled(MARGIN, dpi);
             n.corner = POINT { x: screen.right - margin, y: screen.bottom - margin };
             n.width = n.wanted();
@@ -473,11 +615,29 @@ mod win32 {
                 match pressed {
                     Some(Button::Never) => super::turn_off(),
                     Some(Button::Open) => super::open_stroma(),
+                    Some(Button::Goes(Answer::Play)) => {
+                        work(window);
+                        return LRESULT(0);
+                    }
+                    Some(Button::Goes(answer)) => ANSWER.set(answer),
                     Some(Button::Close) | None => {}
                 }
                 if pressed.is_some() {
                     PostQuitMessage(0);
                 }
+            }
+            FURTHER => NOTICE.with_borrow_mut(|n| {
+                let Some(n) = n else { return };
+                n.progress = Some(wparam.0);
+                draw(n);
+            }),
+            OVER if wparam.0 == 1 => {
+                ANSWER.set(Answer::Play);
+                PostQuitMessage(0);
+            }
+            OVER => {
+                let detail = "Launch it from Stroma to see why".into();
+                now_says(window, Says { main: "The mods can't be prepared".into(), detail }, WITHOUT, None);
             }
             WM_SETTINGCHANGE | WM_DPICHANGED => {
                 place(window); // (the taskbar or the screen changed)
@@ -489,10 +649,41 @@ mod win32 {
         DefWindowProcW(window, message, wparam, lparam)
     }
 
+    /// The answer is to play with the mods: they are made ready on a thread, the pill showing how far it is.
+    unsafe fn work(window: HWND) {
+        let Some(Question { works, work, .. }) = QUESTION.take() else { return };
+        now_says(window, works, &[], Some(0));
+        let window = window.0 as usize;
+        std::thread::spawn(move || {
+            let tell = |message, value| {
+                // SAFETY: posting to a window that may be gone by now only fails.
+                let _ = unsafe { PostMessageW(Some(HWND(window as *mut _)), message, WPARAM(value), LPARAM(0)) };
+            };
+            let told = AtomicU32::new(0);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
+            let worked = work(&|done| {
+                let mille = (done.clamp(0.0, 1.0) * 1000.0) as u32;
+                if told.fetch_max(mille, Ordering::Relaxed) < mille {
+                    tell(FURTHER, mille as usize);
+                }
+            });
+            tell(OVER, worked.into());
+        });
+    }
+
+    /// The pill says something else from now on, with other buttons.
+    unsafe fn now_says(window: HWND, says: Says, buttons: &'static [Choice], progress: Option<usize>) {
+        NOTICE.with_borrow_mut(|n| {
+            let Some(n) = n else { return };
+            (n.says, n.buttons, n.progress, n.hover) = (says, buttons, progress, None);
+        });
+        place(window);
+    }
+
     /// The button at a mouse message's point, while the buttons show.
     fn button_at(lparam: LPARAM) -> Option<Button> {
         let [x, y] = [lparam.0, lparam.0 >> 16].map(|v| i32::try_from(v & 0xFFFF).unwrap_or(0));
-        NOTICE.with_borrow(|n| n.as_ref().filter(|n| n.inside && x < n.width)?.layout.button_at(x, y))
+        NOTICE.with_borrow(|n| n.as_ref().filter(|n| (n.inside || n.asks) && x < n.width)?.layout.button_at(x, y))
     }
 
     /// The pointer came, moved over `button`, or left: the pill opens or closes.
@@ -562,20 +753,44 @@ mod win32 {
         // it is flushed before they are touched again.
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), count);
         let places = || (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
-        let hovered = (0..).zip(BUTTONS).find(|(_, (button, ..))| n.hover == Some(*button));
+        let main = n.layout.buttons.first().filter(|(button, _)| *button == Button::Goes(Answer::Play));
+        let main = main.map(|(_, edges)| n.layout.button(*edges));
+        let hovered = n.layout.buttons.iter().find(|(button, _)| n.hover == Some(*button));
+        let hovered = hovered.map(|(_, edges)| n.layout.button(*edges));
+        // (the progress bar, 2 px under the text, and how far it is)
+        let bar = n.progress.map(|mille| {
+            let [left, right] = [scaled(TEXT_LEFT, dpi), n.layout.pill - scaled(END, dpi)];
+            let done = i32::try_from(mille).unwrap_or(0) * (right - left) / 1000;
+            let bottom = height - scaled(4, dpi);
+            (left..right, bottom - scaled(2, dpi)..bottom, left + done)
+        });
         let line = n.layout.text_end + scaled(GAP, dpi);
         #[allow(clippy::cast_precision_loss)] // (pixels on a screen)
         let round = |v: i32| scaled(v, dpi) as f32;
         for (pixel, (x, y)) in pixels.iter_mut().zip(places()) {
             *pixel = n.colors.background;
-            if let Some((index, _)) = hovered {
-                *pixel = blend(*pixel, n.colors.hover, covered(n.layout.button(index), round(5), x, y));
+            if let Some(main) = main {
+                // (edged, as in high contrast it has the pill's own black)
+                *pixel = blend(*pixel, n.colors.border, covered(main, round(5), x, y));
+                let [left, top, right, bottom] = main;
+                let inner = [left + 1, top + 1, right - 1, bottom - 1];
+                let shade = if hovered == Some(main) { 0.85 } else { 1.0 };
+                *pixel = blend(*pixel, n.colors.button, covered(inner, round(5) - 1.0, x, y) * shade);
+            }
+            if let Some(hovered) = hovered.filter(|h| Some(*h) != main) {
+                *pixel = blend(*pixel, n.colors.hover, covered(hovered, round(5), x, y));
+            }
+            if let Some((across, down, done)) = &bar {
+                if across.contains(&x) && down.contains(&y) {
+                    *pixel = if x < *done { n.colors.progress } else { n.colors.border };
+                }
             }
             if n.width > n.layout.pill && x == line && (height / 4..height - height / 4).contains(&y) {
                 *pixel = n.colors.border;
             }
         }
-        parts(n, dc, hovered.map(|(_, (.., action))| action));
+        let pointed = n.buttons.iter().find(|(button, icon, _)| icon.is_some() && n.hover == Some(*button));
+        parts(n, dc, pointed.map(|(.., action)| *action));
         let _ = GdiFlush();
         for (pixel, (x, y)) in pixels.iter_mut().zip(places()) {
             let whole = [0, 0, width, height];
@@ -627,19 +842,24 @@ mod win32 {
             return;
         }
         let left = scaled(TEXT_LEFT, dpi);
-        let text = |left| RECT { left, top: 0, right: n.layout.open, bottom: height };
+        // (over the bar, when there is one)
+        let above_bar = if n.progress.is_some() { scaled(4, dpi) } else { 0 };
+        let text = |left| RECT { left, top: 0, right: n.layout.open, bottom: height - above_bar };
         if let Some(action) = action {
             write(dc, action, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
         } else {
-            write(dc, &n.says.game, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
-            let after = left + n.layout.name + scaled(GAP, dpi);
-            write(dc, &n.says.profile, text(after), (w!("Segoe UI"), 12, dpi), n.colors.description, DT_LEFT);
+            write(dc, &n.says.main, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
+            let after = left + n.layout.main + scaled(GAP, dpi);
+            write(dc, &n.says.detail, text(after), (w!("Segoe UI"), 12, dpi), n.colors.description, DT_LEFT);
         }
         if n.width > n.layout.pill {
-            for (index, (_, icon, _)) in (0..).zip(BUTTONS) {
-                let [left, top, right, bottom] = n.layout.button(index);
+            for ((button, icon, action), (_, edges)) in n.buttons.iter().zip(&n.layout.buttons) {
+                let [left, top, right, bottom] = n.layout.button(*edges);
                 let at = RECT { left, top, right, bottom };
-                write(dc, icon, at, (w!("Segoe Fluent Icons"), 12, dpi), n.colors.text, DT_CENTER);
+                let main = *button == Button::Goes(Answer::Play);
+                let color = if main { n.colors.button_text } else { n.colors.text };
+                let (text, family) = icon.map_or((*action, w!("Segoe UI")), |icon| (icon, w!("Segoe Fluent Icons")));
+                write(dc, text, at, (family, 12, dpi), color, DT_CENTER);
             }
         }
     }
@@ -702,14 +922,21 @@ mod tests {
     #[test]
     fn the_buttons_are_inside_the_open_pill_at_any_scale() {
         for dpi in [96, 120, 144, 192] {
-            let layout = Layout::new(dpi, 80, 40, 100);
-            assert!(layout.pill < layout.open);
-            for (index, (button, ..)) in (0..).zip(BUTTONS) {
-                let [left, top, right, bottom] = layout.button(index);
-                assert_eq!(layout.button_at(i32::midpoint(left, right), i32::midpoint(top, bottom)), Some(button));
-                assert!(right <= layout.open && top >= 0 && bottom <= scaled(HEIGHT, dpi));
+            for choices in [RUNNING, ASKING, WITHOUT] {
+                let layout = Layout::new(dpi, [80, 40], choices, &[100, 60, 50]);
+                assert!(layout.pill < layout.open);
+                assert_eq!(layout.buttons.len(), choices.len());
+                for &(button, edges) in &layout.buttons {
+                    let [left, top, right, bottom] = layout.button(edges);
+                    let at = layout.button_at(i32::midpoint(left, right), i32::midpoint(top, bottom));
+                    assert_eq!(at, Some(button));
+                    assert!(left >= layout.text_end && right <= layout.open);
+                    assert!(top >= 0 && bottom <= scaled(HEIGHT, dpi));
+                }
+                assert_eq!(layout.button_at(5, 5), None);
             }
-            assert_eq!(layout.button_at(5, 5), None);
+            let working = Layout::new(dpi, [80, 40], &[], &[]);
+            assert_eq!(working.open, working.pill, "no buttons: only the text");
         }
     }
 

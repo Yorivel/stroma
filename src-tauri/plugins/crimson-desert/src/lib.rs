@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Result};
+use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Progress, Result};
 
 pub mod dmm;
 pub mod make;
@@ -76,8 +76,13 @@ impl GamePlugin for CrimsonDesert {
     }
 
     /// The mods' packed files at their places, merged and patched, in the packs' form ([`make`](mod@make)).
-    fn make(&self, game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
-        make::make(game, files, into)
+    fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
+        make::make(game, files, into, progress)
+    }
+
+    /// The exe, and the list of the pack groups.
+    fn version_files(&self) -> Vec<&'static str> {
+        vec![GAME.exe, packs::GROUPS]
     }
 }
 

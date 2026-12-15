@@ -64,6 +64,10 @@ pub fn run() {
     if args.iter().any(|a| a == notice::ARG) {
         return notice::run(&args); // (a game started outside Stroma: its notice, no window of Stroma's)
     }
+    if args.iter().any(|a| a == notice::ASK_ARG) {
+        // (such a game updated since its mods were last played: the folder DLL waits for the answer)
+        std::process::exit(notice::ask(&args) as i32);
+    }
     if args.iter().any(|a| a == shell::ARG) {
         return shell::run(&args); // (the setup's tasks and the uninstaller: no window)
     }

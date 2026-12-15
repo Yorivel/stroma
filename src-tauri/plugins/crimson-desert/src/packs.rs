@@ -18,8 +18,9 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use stroma_game_api::{io, subfolders, Error, Result};
+use stroma_game_api::{io, step, subfolders, Error, Progress, Result};
 
 const COMPRESSED: u16 = 0x02;
 const ENCRYPTED: u16 = 0x30;
@@ -43,19 +44,24 @@ pub struct Packed {
 /// Every packed file whose name (no folder, lower case) is one of `names`, by that name; of those with the same path
 /// the one the game takes.
 ///
+/// `progress` is told how far it is.
+///
 /// # Errors
 /// An index that can't be read, or is laid out in a way this version doesn't know.
-pub fn find(game: &Path, names: &HashSet<String>) -> Result<HashMap<String, Vec<Packed>>> {
+pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<HashMap<String, Vec<Packed>>> {
     let mut found: HashMap<String, Vec<Packed>> = HashMap::new();
     if names.is_empty() {
         return Ok(found);
     }
+    let groups = groups(game)?;
+    let looked = AtomicUsize::new(0);
     let look = |group: &Path| {
         let index = group.join("0.pamt");
         let bytes = std::fs::read(&index).map_err(io("read", &index))?;
-        find_in(&bytes, group, names).ok_or_else(|| unknown(&index))
+        let found = find_in(&bytes, group, names).ok_or_else(|| unknown(&index));
+        step(progress, [0.0, 1.0], looked.fetch_add(1, Ordering::Relaxed) + 1, groups.len());
+        found
     };
-    let groups = groups(game)?;
     let each: Vec<Result<Vec<(String, Packed)>>> = std::thread::scope(|scope| {
         let looks: Vec<_> = groups.iter().map(|group| scope.spawn(|| look(group))).collect();
         looks.into_iter().map(|l| l.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
@@ -342,7 +348,8 @@ pub(crate) mod tests {
         group(&game.join("0001"), &[("ui/Menu/Hud.css", b"old", 0), ("ui/x.xml", &text, COMPRESSED | 0x30)]);
         group(&game.join("0002"), &[("ui/menu/hud.css", b"new", 0), ("gamedata/hud.css", &text, COMPRESSED)]);
         group(&game.join(r"dlc\dlc_01\0000"), &[("ui/x.xml", b"the DLC's", 0x30)]);
-        let find = |names: &[&str]| super::find(game, &names.iter().map(ToString::to_string).collect()).unwrap();
+        let find =
+            |names: &[&str]| super::find(game, &names.iter().map(ToString::to_string).collect(), &|_| ()).unwrap();
         let found = find(&["hud.css", "gone.xml"]);
         assert_eq!(found.len(), 1);
         let read = |name: &str| {
@@ -358,7 +365,7 @@ pub(crate) mod tests {
         assert_eq!(read("x.xml"), [(r"ui\x.xml".into(), text)]);
 
         std::fs::write(game.join(r"0001\0.pamt"), b"another layout").unwrap();
-        let error = super::find(game, &HashSet::from(["x.xml".into()])).unwrap_err();
+        let error = super::find(game, &HashSet::from(["x.xml".into()]), &|_| ()).unwrap_err();
         assert!(error.to_string().contains("laid out"), "{error}");
     }
 
@@ -370,7 +377,7 @@ pub(crate) mod tests {
         let game = Path::new(&exe).ancestors().nth(2).expect("(in bin64)");
         let names = ["hudoverpanel.css", "phm_description_player_kliff.xml", "common_lower_branchset.paac"];
         let start = std::time::Instant::now();
-        let found = find(game, &names.iter().map(ToString::to_string).collect()).unwrap();
+        let found = find(game, &names.iter().map(ToString::to_string).collect(), &|_| ()).unwrap();
         println!("found in {:?}", start.elapsed());
         for name in names {
             for file in found.get(name).expect(name) {

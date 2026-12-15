@@ -917,6 +917,11 @@ pub enum Launch {
     },
     /// The vanilla check was cancelled, so it wasn't started.
     Cancelled,
+    /// The game was updated since its mods were last played, so it wasn't started: the user is asked first.
+    Updated {
+        /// The update.
+        update: crate::games::version::Updated,
+    },
     /// The game's folder isn't as Steam installed it, so it wasn't started (the vanilla check's report).
     NotVanilla {
         /// What the check found.
@@ -928,15 +933,18 @@ pub enum Launch {
 /// then the game's folder must be as Steam installed it (the quick vanilla check) and the mods are compiled. A game
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
 /// its plugin puts into the folder put there for a session. Then Steam starts the game (`running.rs`), and when it has
-/// ended, a session ends: `game-ended` says what went to Game Output.
+/// ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
+/// is only started when the user says so (`updated`). `prepare-progress` (per mille) says how far its mods are.
 #[tauri::command]
 pub async fn launch_game(
     app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     profile: Option<String>,
+    updated: bool,
 ) -> Answer<Launch> {
     use crate::session;
+    use tauri::Emitter;
     let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     if let Some(profile) = &profile {
         answer(managed.show_profile(profile))?;
@@ -953,18 +961,24 @@ pub async fn launch_game(
     let prepared = tauri::async_runtime::spawn_blocking({
         let (app, name) = (app.clone(), name.clone());
         let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
-        // (Err: the check's report, None when it was cancelled)
-        move || -> Result<std::result::Result<Vec<String>, Option<crate::games::vanilla::Report>>> {
+        // (Err: what the launch answers instead of starting the game)
+        move || -> Result<std::result::Result<Vec<String>, Launch>> {
+            let (order, _) = managed.load_order()?;
+            if !updated {
+                if let Some(update) = crate::games::version::updated(&managed.setup, &order, &steam_app, plugin)? {
+                    log::info!("{name}: updated since its mods were last played: {} -> {}", update.from, update.to);
+                    return Ok(Err(Launch::Updated { update }));
+                }
+            }
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
             let report = check_files(&app, &data, &name, &steam_app, &steam, false);
             crate::progress::done(&app, VANILLA_TASK);
-            let Some(report) = report? else { return Ok(Err(None)) };
+            let Some(report) = report? else { return Ok(Err(Launch::Cancelled)) };
             if !report.is_vanilla() {
-                return Ok(Err(Some(report)));
+                return Ok(Err(Launch::NotVanilla { report }));
             }
-            let (order, _) = managed.load_order()?;
             let Some(dll) = plugin.folder_dll() else {
                 let built = session::build(&setup, &order, &folder, Some(plugin))?;
                 unserved(&name, built.unserved.len(), built.unserved.first())?;
@@ -976,8 +990,21 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(Vec::new()));
             };
-            crate::progress::report(&app, PREPARE_TASK, "Preparing Mods", Some(name.clone()));
-            let ready = session::prepare(&setup, &order, &folder, Some(plugin), crate::folder_dll::LAUNCH_INDEX);
+            let told = std::sync::atomic::AtomicU32::new(0);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
+            let progress = |done: f32| {
+                let mille = (done.clamp(0.0, 1.0) * 1000.0) as u32;
+                let before = told.fetch_max(mille, std::sync::atomic::Ordering::Relaxed);
+                if before < mille || mille == 0 {
+                    let _ = app.emit("prepare-progress", mille);
+                }
+                if before / 10 < mille / 10 || mille == 0 {
+                    let how_far = format!("{name} ({}%)", mille / 10);
+                    crate::progress::report(&app, PREPARE_TASK, "Preparing Mods", Some(how_far));
+                }
+            };
+            let launched = crate::folder_dll::LAUNCH_INDEX;
+            let ready = session::prepare(&setup, &order, &folder, Some(plugin), launched, &progress);
             crate::progress::done(&app, PREPARE_TASK);
             let ready = ready?;
             unserved(&name, ready.unready.len(), ready.unready.first())?;
@@ -985,6 +1012,7 @@ pub async fn launch_game(
                 log::warn!("{name}: {note}");
             }
             crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
+            crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
             Ok(Ok(ready.notes))
@@ -994,8 +1022,7 @@ pub async fn launch_game(
     .map_err(|e| e.to_string())?;
     let notes = match answer(prepared)? {
         Ok(notes) => notes,
-        Err(Some(report)) => return Ok(Launch::NotVanilla { report }),
-        Err(None) => return Ok(Launch::Cancelled),
+        Err(instead) => return Ok(instead),
     };
     answer(launching.start(&app, Some(&profile)))?;
     Ok(Launch::Started { notes })

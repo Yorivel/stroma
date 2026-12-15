@@ -86,15 +86,20 @@ pub trait GamePlugin: Sync {
 
     /// What has to be made from the mods' files before the game gets them: merged or patched files, files rewritten to
     /// the form the game takes, files of the game's changed to fit them. `files` are the enabled mods' files, each
-    /// path with every mod's copy; `game` is the game's folder, `into` the folder the made files go to. Each made file
-    /// wins its path over every mod. Nothing by default.
+    /// path with every mod's copy; `game` is the game's folder, `into` the folder the made files go to, `progress` is
+    /// told how far it is. Each made file wins its path over every mod. Nothing by default.
     ///
     /// # Errors
     /// A file that can't be read, or one of the game's that isn't as the plugin knows it ([`Error::Refused`]): the
     /// launch stops and says so.
-    fn make(&self, game: &Path, files: &[ModFile], into: &Path) -> Result<Making> {
-        let _ = (game, files, into);
+    fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
+        let _ = (game, files, into, progress);
         Ok(Making::default())
+    }
+
+    /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
+    fn version_files(&self) -> Vec<&'static str> {
+        vec![self.game().exe]
     }
 }
 
@@ -283,6 +288,15 @@ impl std::error::Error for Error {
 
 /// A plugin's result.
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Told how far something is, from 0 to 1, from any thread.
+pub type Progress<'a> = &'a (dyn Fn(f32) + Sync);
+
+/// Tells `progress` of a step that takes it `from` somewhere `to` somewhere, when `done` of the step's `all` parts are.
+#[allow(clippy::cast_precision_loss)] // (for a bar on a screen)
+pub fn step(progress: Progress, [from, to]: [f32; 2], done: usize, all: usize) {
+    progress(from + (to - from) * if all == 0 { 1.0 } else { done as f32 / all as f32 });
+}
 
 /// For `.map_err`: an I/O error while doing `action` to `path`.
 pub fn io(action: &'static str, path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Error {
