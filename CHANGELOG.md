@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-15
+
 ### Fixed
 
 - The notice stayed a pill until the game had covered it, so for as long as the game loaded. It turns into the badge
