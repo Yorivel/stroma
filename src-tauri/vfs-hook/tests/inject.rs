@@ -178,6 +178,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         game: game.clone(),
         index,
         vanilla: false,
+        notice: None,
         output: root.join("Game Output"),
         log: root.join("Session.log"),
         vfs: dll_dir().join(stroma_vfs::launch::DLL),

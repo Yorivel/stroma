@@ -10,6 +10,9 @@ All notable changes to Stroma are recorded here. The format follows
 - While a game runs, a card locks the window, as MO2 does: it says which profile the game plays, and Unlock opens the
   window for that run. It shows however the game was started, and again when Stroma starts while a game runs. "Don't
   Lock Again" (the Games: Lock While Running setting) turns it off.
+- A notice in the screen's bottom left corner when a game started outside Stroma plays its mods, whether Stroma is open
+  or not. It never takes the focus, hides while the game covers the screen, and goes when the game ends. "Don't Show
+  Again" on it (the Games: Notice setting) turns it off.
 
 ### Changed
 

@@ -13,7 +13,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use stroma_vfs::folder::Note;
+use stroma_vfs::folder::{Note, NOTICE_ARG};
 use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::HINSTANCE;
@@ -85,6 +85,10 @@ fn start(module: HINSTANCE) {
     match &note.asi_exe {
         Some(exe) => std::env::set_var(ASI_EXE_VAR, exe),
         None => std::env::remove_var(ASI_EXE_VAR),
+    }
+    // (before the VFS, which follows the programs the game itself starts)
+    if let Some(stroma) = &note.notice {
+        let _ = std::process::Command::new(stroma).arg(NOTICE_ARG).arg(std::process::id().to_string()).spawn();
     }
     let vfs: Vec<u16> = note.vfs.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: a NUL-terminated path, alive for the call. (A DLL loaded while Windows loads the game's imports: the

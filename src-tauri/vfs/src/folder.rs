@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// The note's file name, beside the folder DLL.
 pub const NOTE: &str = "StromaVFS.toml";
+/// What [`Note::notice`] is started with, the game's process id after it.
+pub const NOTICE_ARG: &str = "--game-notice";
 
 /// What the folder DLL is told: every path the VFS needs, spelt out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,10 @@ pub struct Note {
     /// The next start runs without mods (Stroma's Play Vanilla): the DLL starts nothing.
     #[serde(default)]
     pub vanilla: bool,
+    /// Stroma's exe, started with the game ([`NOTICE_ARG`]) to say that it plays its mods. None for a launch from
+    /// Stroma, whose window says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<PathBuf>,
     /// `Game Output\`: what the game makes goes there.
     pub output: PathBuf,
     /// The session log, started afresh at each run.
@@ -54,6 +60,7 @@ mod tests {
             game: r"D:\Games\Crimson Desert".into(),
             index: r"D:\StromaLibrary\Crimson Desert\Generated\Index.bin".into(),
             vanilla: false,
+            notice: Some(r"C:\Programs\Stroma\Stroma.exe".into()),
             output: r"D:\StromaLibrary\Crimson Desert\Game Output".into(),
             log: r"D:\StromaLibrary\Crimson Desert\Generated\Session.log".into(),
             vfs: r"C:\Users\x\AppData\Roaming\Stroma\VFS\StromaVFS.dll".into(),

@@ -38,9 +38,9 @@ pub const LOG: &str = "Session.log";
 /// What the game's next start plays, as the note says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plays {
-    /// The default profile's mods.
+    /// The default profile's mods: the game started outside Stroma, with its notice (`notice.rs`).
     Default,
-    /// Those of another profile, for the launch under way ([`LAUNCH_INDEX`]).
+    /// The mods of the profile launched from Stroma ([`LAUNCH_INDEX`]).
     Launched,
     /// No mods (Play Vanilla).
     Vanilla,
@@ -70,8 +70,9 @@ the mods of its default profile in Stroma, however the game is started, by readi
 launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("game", "The game's folder."),
-        ("index", "The mods, compiled: the default profile's, or another's while a launch of that one runs."),
+        ("index", "The mods, compiled: the default profile's, or a launch's while that runs."),
         ("vanilla", "Whether the next start runs without mods (Play Vanilla); Stroma puts it back after it."),
+        ("notice", "Stroma's exe, which shows its notice when the game is started outside Stroma."),
         ("output", "Game Output: what the game writes goes there."),
         ("log", "What the game opened from the mods, started afresh at each run."),
         ("vfs", "Stroma's virtual file system, as this version of Stroma wrote it."),
@@ -109,6 +110,7 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
         game: folder.to_owned(),
         index: setup.generated_dir().join(if plays == Plays::Launched { LAUNCH_INDEX } else { crate::session::INDEX }),
         vanilla: plays == Plays::Vanilla,
+        notice: (plays == Plays::Default).then(std::env::current_exe).and_then(std::result::Result::ok),
         output: setup.output_dir(),
         log: setup.generated_dir().join(LOG),
         vfs: vfs_dll(data)?,

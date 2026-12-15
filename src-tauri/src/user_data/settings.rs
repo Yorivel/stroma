@@ -38,6 +38,8 @@ pub struct Settings {
     pub notifications_position: NotificationsPosition,
     /// The window is locked while a game runs (`GameRunning.svelte`).
     pub lock_while_running: bool,
+    /// A notice on the screen while a game started outside Stroma plays its mods (`notice.rs`).
+    pub game_notice: bool,
     /// The level Stroma logs at from its start (VS Code's default log level: the Output view's gear, "Set As Default").
     pub log_level: LogLevel,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
@@ -58,6 +60,7 @@ impl Default for Settings {
             update_title_bar: true,
             notifications_position: NotificationsPosition::default(),
             lock_while_running: true,
+            game_notice: true,
             log_level: LogLevel::default(),
             set: BTreeSet::new(),
         }
@@ -337,6 +340,15 @@ pub const LIST: &[SettingInfo] = &[
                       fail when a mod it is using is removed or updated.",
         kind: Kind::Bool,
         set_by: "\"Don't Lock Again\" on the lock turns it off.",
+    },
+    SettingInfo {
+        key: "game-notice",
+        category: "Games",
+        title: "Notice",
+        description: "Shows a notice in the screen's bottom left corner when a game started outside Stroma plays its \
+                      mods. It hides while the game covers the screen.",
+        kind: Kind::Bool,
+        set_by: "\"Don't Show Again\" on the notice turns it off.",
     },
     SettingInfo {
         key: "log-level",

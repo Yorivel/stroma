@@ -945,14 +945,11 @@ pub async fn launch_game(
                 .map(|f| f.path.as_str())
                 .collect();
             unserved(&name, waiting.len(), waiting.first())?;
-            let (file, plays) = if managed.shows_default() {
-                (session::INDEX, Plays::Default)
-            } else {
-                (crate::folder_dll::LAUNCH_INDEX, Plays::Launched)
-            };
-            crate::files::write_atomic(&setup.generated_dir().join(file), &index.to_bytes())?;
-            crate::folder_dll::install(&data, &setup, &folder, dll, plays)?;
-            log::info!("{name}: {} file(s) served by the virtual file system ({file})", index.files().count());
+            let file = setup.generated_dir().join(crate::folder_dll::LAUNCH_INDEX);
+            crate::files::write_atomic(&file, &index.to_bytes())?;
+            crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
+            managed.keep_index_current(); // (for the starts outside Stroma after it)
+            log::info!("{name}: {} file(s) served by the virtual file system", index.files().count());
             Ok(Ok(()))
         }
     })

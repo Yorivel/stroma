@@ -297,11 +297,6 @@ impl ManagedGame {
         &self.file.profile
     }
 
-    /// Whether the profile shown is the game's default one (in `Game.toml`; the one a start from Steam runs).
-    pub fn shows_default(&self) -> bool {
-        self.profile.as_str() == self.file.profile
-    }
-
     /// Compiles the default profile's mods for the game's folder DLL, if it has one (`folder_dll::keep_current`).
     pub fn keep_index_current(&self) {
         let Ok(profile) = self.setup.existing_profile(&self.file.profile) else { return };

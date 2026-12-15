@@ -221,8 +221,8 @@ game's folder, which the game loads itself, and the mods reach the game however 
   `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked), the folder DLL and the
   note into the game's folder (recorded first in `Generated\Folder DLL.toml`), and has Steam start the game
   (`running.rs`: started directly, Crimson Desert quits and has Steam start it again, without any variables Stroma
-  gave it). So the note says what that start plays: the default profile's index, `Generated\Launch Index.bin` for
-  another profile, or no mods; it goes back to the default profile when the game has ended. Every change to the game's mods
+  gave it). So the note says what that start plays: the launched profile's index (`Generated\Launch Index.bin`),
+  or no mods; it goes back to the default profile when the game has ended. Every change to the game's mods
   or profiles compiles the default profile's index again, so a start from Steam runs what Stroma shows; a mod list
   that can't compile removes it (a run without mods, never a stale list).
 - **ASI mods without an ASI loader:** `StromaVFS.dll` swaps the C runtime's start-up functions in the ASI exe's
@@ -231,6 +231,9 @@ game's folder, which the game loads itself, and the mods reach the game however 
   VFS) before the game's own code runs. The exe's code is never changed: hooking Crimson Desert's entry point made
   it quit at once (exit code 1, its protection; first live launch, 2026-12-15), and `tests/inject.rs` checks the
   entry point's bytes.
+- **The notice:** a start outside Stroma has the DLL start `Stroma.exe --game-notice <pid>` (the note's `notice`;
+  `notice.rs`), which says on the screen that the game plays its mods. A launch from Stroma has none: its window is
+  locked by a card that says so.
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.

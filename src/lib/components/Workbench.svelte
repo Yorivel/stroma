@@ -304,6 +304,7 @@
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
     'lock-while-running': true,
+    'game-notice': true,
     'log-level': 'info',
     'windows-nexus-links': false,
     'windows-archive-menu': false,

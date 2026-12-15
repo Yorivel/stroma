@@ -31,6 +31,7 @@ mod library;
 mod logging;
 mod net;
 mod nexus;
+mod notice;
 mod plugins;
 mod progress;
 mod running;
@@ -58,6 +59,9 @@ pub fn run() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == uninstall::ARG) {
         return uninstall::run(UserData::locate().ok().as_ref()); // (the uninstaller's question: no window, nothing made)
+    }
+    if args.iter().any(|a| a == notice::ARG) {
+        return notice::run(&args); // (a game started outside Stroma: its notice, no window of Stroma's)
     }
     if args.iter().any(|a| a == shell::ARG) {
         return shell::run(&args); // (the setup's tasks and the uninstaller: no window)
