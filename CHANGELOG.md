@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The side bar's "..." button no longer shifts the title's buttons to the left (and dims itself) while its menu is
+  open: it took the profile list's "Active" mark's style.
+
 ## [0.2.6] - 2026-12-15
 
 ## [0.2.5] - 2026-12-15

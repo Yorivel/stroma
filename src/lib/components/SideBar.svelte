@@ -400,7 +400,8 @@
           >
             <span class="name">{p.name}</span>
             <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
-            {#if p.name === activeProfile}<span class="active"><span class="codicon codicon-check"></span>Active</span
+            {#if p.name === activeProfile}<span class="active-mark"
+                ><span class="codicon codicon-check"></span>Active</span
               >{/if}
           </button>
           <span class="inline">
@@ -550,8 +551,9 @@
     white-space: nowrap;
     margin-right: 5px;
   }
-  /* (userDataProfilesEditor.css .profile-list-item-description: .9em at .7 opacity, 2 px in, the tick 16 px) */
-  .active {
+  /* (userDataProfilesEditor.css .profile-list-item-description: .9em at .7 opacity, 2 px in, the tick 16 px; not
+     `.active`, which is also the open menu button's state) */
+  .active-mark {
     flex-shrink: 0;
     display: flex;
     align-items: center;
