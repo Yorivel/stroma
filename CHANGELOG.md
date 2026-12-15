@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
 ### Fixed
 
 - The Nexus API item shows in the status bar from the start: Stroma checks your sign-in with Nexus Mods when it opens
