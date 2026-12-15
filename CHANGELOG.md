@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-15
+
 ### Added
 
 - While a game runs, a card locks the window, as MO2 does: it says which profile the game plays, and Unlock opens the
