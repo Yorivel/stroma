@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New Separator... adds its row right in the mod list, where the separator goes, and you type its name there, as
+  New Folder does in VS Code's Explorer (it asked at the top of the window before). The mods below it show under it
+  while you type; Enter adds it, Escape takes the row away.
+
 ## [0.2.4] - 2026-12-15
 
 ### Fixed

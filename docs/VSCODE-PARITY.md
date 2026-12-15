@@ -866,14 +866,20 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     text on 17 px lines, 0.4em padding, the name in bold, VS Code's wording ("A mod **X** already exists. Please
     choose a different name."). Enter or leaving the box keeps a good name, Escape drops it; the row keeps the focus
     and the selection under its new name.
+  - New Separator... as the Explorer's New Folder (explorerView.ts setEditable, checked live 2026-12-15): a row with
+    the same box appears where the separator goes (above the row asked on; the end from the empty area, the empty
+    list included), the mods below it already shown under it. The box starts empty and quiet ("idle": no message
+    until something is typed, then "A separator name must be provided."), its label "Type the separator name. Press
+    Enter to confirm or Escape to cancel."; Enter or leaving it with a good name adds the separator, which takes the
+    focus and the selection; Escape, or leaving it empty or taken, removes the row. The row asked on stays selected
+    meanwhile, as the Explorer's folder does.
   - Delete asks as the Explorer asks on Windows (fileActions.ts): "Are you sure you want to delete 'X'?" / "the
     following N mods?" with the list, "You can restore from the Recycle Bin.", &Move to Recycle Bin. Separators go
     without asking (only a heading).
   - Downloads row (its Manage menu): Install / Reinstall | Open on Nexus Mods, Reveal in File Explorer | Delete
     (asked as above; its archives and their `.meta` notes go to the Recycle Bin, installed mods stay).
   - Profile row: New Profile..., Duplicate... | Rename... (F2), Delete.
-  - Differs: New Separator asks in the quick input (VS Code's New Folder adds an input row in the tree); Move to
-    Separator... is Stroma's own (the Explorer moves by drag or cut and paste).
+  - Differs: Move to Separator... is Stroma's own (the Explorer moves by drag or cut and paste).
 
 ## Scrollbars
 

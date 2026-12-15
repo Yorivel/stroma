@@ -71,6 +71,7 @@
     onconfigure,
     menu,
     onrename,
+    onnewseparator,
     ondelete,
     onreveal,
     conflicts = {},
@@ -88,6 +89,8 @@
     menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
     /** A mod or separator renamed in place (the name checked here first, and changed). */
     onrename: (entry: Entry, name: string) => void;
+    /** A separator named in its new row (New Separator...), to go in at `at` (a position in `entries`). */
+    onnewseparator: (name: string, at: number) => void;
     /** Delete on the selection (or the focused row). */
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
@@ -182,8 +185,22 @@
   }
 
   // --- Rows
+  /** New Separator...: where its row goes while its name is typed (the mods below it already shown under it). */
+  let adding = $state<{ at: number } | null>(null);
+  const placeholder: Entry = {
+    name: '',
+    isSeparator: true,
+    enabled: true,
+    priority: null,
+    version: null,
+    missing: false,
+    parts: null,
+  };
+  const shownEntries = $derived(
+    adding ? [...entries.slice(0, adding.at), placeholder, ...entries.slice(adding.at)] : entries,
+  );
   const rows = $derived(
-    buildRows(entries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null, openParts),
+    buildRows(shownEntries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null, openParts),
   );
 
   // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
@@ -265,6 +282,8 @@
   /** The row being renamed (its key), its text and the problem with it. */
   let renaming = $state<string | null>(null);
   let newName = $state('');
+  /** The name was typed in: an empty new row only says it needs one from then on (VS Code's input box is idle first). */
+  let typed = $state(false);
   let renameInput = $state<HTMLInputElement>();
   const renamed = $derived(renaming ? rows.find((r) => r.key === renaming)?.entry : undefined);
   /** VS Code's messages (explorerViewer.ts validateFileName), for a mod or a separator: the name is bold. */
@@ -272,7 +291,7 @@
     if (!renamed) return null;
     const kind = renamed.isSeparator ? 'separator' : 'mod';
     const name = newName.trim();
-    if (!name) return [`A ${kind} name must be provided.`, '', ''];
+    if (!name) return renamed === placeholder && !typed ? null : [`A ${kind} name must be provided.`, '', ''];
     if (!renamed.isSeparator && (BAD_NAME.test(name) || name.endsWith('.')))
       return ['The name ', name, ` is not valid as a ${kind} name. Please choose a different name.`];
     const taken = entries.some(
@@ -294,12 +313,41 @@
     renameInput?.select();
   }
 
+  /** The new separator's key until its row comes back from the core: then it takes the focus and the selection. */
+  let made: string | null = null;
+  $effect(() => {
+    const row = rows.find((r) => r.key === made); // (rows read first: the effect follows them)
+    if (row) untrack(() => ((made = null), setFocus(row.key, true)));
+  });
+
+  /** New Separator...: a new separator row above position `at` (the end: the list's length), its name typed in place
+   *  as VS Code's New Folder does (explorerView.ts setEditable, checked live). */
+  export async function newSeparator(at: number) {
+    adding = { at };
+    newName = '';
+    typed = false;
+    renaming = keyOf(placeholder);
+    await tick();
+    revealRow(rows.findIndex((r) => r.key === renaming));
+    renameInput?.focus();
+  }
+
   /** Ends renaming: `keep` keeps a good new name (Enter, leaving the box); a bad one is dropped, as VS Code does. */
   function endRename(keep: boolean) {
     const entry = renamed;
     const name = newName.trim();
+    const at = adding?.at;
+    const valid = keep && !!entry && !renameProblem && !!name;
     renaming = null;
+    adding = null;
     tree?.focus();
+    if (entry === placeholder) {
+      // (the new separator takes the focus and the selection, as a new folder does)
+      if (!valid || at === undefined) return;
+      made = 's:' + name;
+      onnewseparator(name, at);
+      return;
+    }
     if (!keep || !entry || renameProblem || name === entry.name) return;
     // (the row keeps the focus and the selection under its new name, as the Explorer's does)
     const key = keyOf({ ...entry, name });
@@ -471,7 +519,13 @@
   let justDragged = false;
 
   function pointerDown(e: PointerEvent, row: Row) {
-    if (row.part || e.button !== 0 || (e.target instanceof Element && e.target.closest('.checkbox, .actions'))) return;
+    if (
+      adding ||
+      row.part ||
+      e.button !== 0 ||
+      (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
+    )
+      return;
     drag = {
       from: row.index,
       label: row.entry.name,
@@ -554,7 +608,7 @@
     onclose={closeFind}
   />
 
-  {#if entries.length === 0}
+  {#if shownEntries.length === 0}
     <div class="empty" use:contextmenu={() => menu(null, [])}>
       <p>No mods in this profile yet.</p>
       <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
@@ -666,7 +720,10 @@
                 <input
                   bind:this={renameInput}
                   bind:value={newName}
-                  aria-label="Type the new name and press Enter to confirm or Escape to cancel."
+                  aria-label={entry === placeholder
+                    ? 'Type the separator name. Press Enter to confirm or Escape to cancel.'
+                    : 'Type the new name and press Enter to confirm or Escape to cancel.'}
+                  oninput={() => (typed = true)}
                   spellcheck="false"
                   onkeydown={(e) => {
                     e.stopPropagation();

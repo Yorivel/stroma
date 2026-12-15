@@ -821,22 +821,12 @@
     void edit(entry.isSeparator ? 'rename_separator' : 'rename_mod', { old: entry.name, new: name });
   }
 
-  /** New Separator...: above the row it was asked on (the end of the list from the empty area). */
+  /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in
+   *  place (#42). */
   function newSeparator(above: Entry | null) {
     if (!current) return;
     const list = current.entries;
-    const at = above ? list.indexOf(above) : list.length;
-    quick = {
-      title: 'New Separator',
-      placeholder: 'Name of the new separator',
-      validate: (v) => {
-        const name = v.trim();
-        if (!name) return 'A separator name must be provided.';
-        const taken = list.some((e) => e.isSeparator && e.name.toLowerCase() === name.toLowerCase());
-        return taken ? `A separator ${name} already exists.` : null;
-      },
-      onsubmit: (label) => edit('add_separator', { label, at }),
-    };
+    void modList?.newSeparator(above ? list.indexOf(above) : list.length);
   }
 
   /** Moves mods to the end of a separator's group (or to the top, above every separator), in their order. */
@@ -3091,6 +3081,7 @@
           onconfigure={configureParts}
           menu={modMenu}
           onrename={renameEntry}
+          onnewseparator={(label, at) => void edit('add_separator', { label, at })}
           ondelete={deleteEntries}
           onreveal={revealMod}
           conflicts={conflictCounts}
