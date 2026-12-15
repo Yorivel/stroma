@@ -656,8 +656,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   menu, the command palette and Settings.toml (`home-view`, `home-order`); Ctrl+wheel steps through the views; dragging
   a game (or Alt+Up / Alt+Down) makes the order custom (State.toml `home-order`).
 - A game picked takes the Home tab's place; one that is open already is switched to and the Home tab closes.
-- The strip's + : an inactive tab's 31px row, hover fill and divider, 32px wide (measured live 2026-12-15 beside one);
-  it stays in view when the tabs don't fit. VS Code has none: there a double-click on the strip opens a new file.
+- The strip's New Tab: an inactive tab in all it shows (icon, label, 31px row, hover fill, divider; label place, size and
+  colour equal to one beside it, measured live 2026-12-15); short of room it shrinks to its +. VS Code has none: there
+  a double-click on the strip opens a new file.
+- A dragged game: a small copy of it at the pointer (12px, 8px from it, as VS Code's drag label), its place faded with a
+  dashed outline, the landing line 3px.
 - The pictures are Steam's, read from its cache on this PC (`appcache\librarycache`), never shipped or copied.
 - Checked live 2026-12-15 in Dark+, Light+ and Dark High Contrast: views, orders, menus, drags, keys, no tabs, no games.
 

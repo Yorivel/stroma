@@ -7,7 +7,7 @@
    *
    * A click on a game opens it. What a game shows is a control where it has something to offer: its profile (a
    * drop-down of its profiles), what needs attention (opens it there), Launch (a split button). Dragging a game (4 px,
-   * as every drag here) puts it into the gap the line shows and makes the order the user's own; Escape drops the drag.
+   * as every drag here) takes a small copy of it along with the pointer and puts it into the gap the line shows and makes the order the user's own; Escape drops the drag.
    * Keys on a game: Enter opens it, Alt+Up / Alt+Down move it, and the Explorer's keys for its folder.
    *
    * No games: a button to add one, the supported games found on this PC, and how Stroma works.
@@ -163,7 +163,7 @@
 
   const DRAG_THRESHOLD = 4;
   let list = $state<HTMLElement>();
-  let drag = $state<{ from: number; gap: number | null; stop: () => void }>();
+  let drag = $state<{ from: number; gap: number | null; x: number; y: number; stop: () => void }>();
   /** The gap the dragged game would land in: null where that changes nothing. */
   const landing = $derived(
     !drag || drag.gap === null || drag.gap === drag.from || drag.gap === drag.from + 1 ? null : drag.gap,
@@ -187,7 +187,7 @@
     const stop = trackPointer(e, {
       move: (m) => {
         if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
-        drag = { from, gap: gapAt(m.clientX, m.clientY), stop };
+        drag = { from, gap: gapAt(m.clientX, m.clientY), x: m.clientX, y: m.clientY, stop };
       },
       end: (_, released) => {
         if (!drag) return;
@@ -297,7 +297,7 @@
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
 
-<div class="home" use:scrollbar use:contextmenu={pageMenu} use:wheel>
+<div class="home" class:grabbing={drag} use:scrollbar use:contextmenu={pageMenu} use:wheel>
   <div class="page">
     {#if games?.length}
       <header>
@@ -314,7 +314,7 @@
           ><span class="codicon codicon-add"></span>Add a Game...</button
         >
       </header>
-      <div class="games {view}" role="list" aria-label="Games" bind:this={list}>
+      <div class="games {view}" class:dragging={drag} role="list" aria-label="Games" bind:this={list}>
         {#each games as g, i (g.game.id)}
           <!-- (the title is the button the keyboard uses; the rest of the game answers the pointer as it does) -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -383,6 +383,20 @@
     </footer>
   </div>
 </div>
+
+{#if drag && games?.[drag.from]}
+  <!-- (outside the page, which would hold a fixed place to itself) -->
+  <div
+    class="drag-image"
+    class:tall={view === 'covers'}
+    style:left="{drag.x + 12}px"
+    style:top="{drag.y + 8}px"
+    aria-hidden="true"
+  >
+    <div class="drag-picture">{@render picture(games[drag.from])}</div>
+    <span class="name">{games[drag.from].game.name}</span>
+  </div>
+{/if}
 
 {#if open}
   <Menu
@@ -454,8 +468,53 @@
     position: relative;
     cursor: pointer;
   }
+  /* (the place it leaves: faded, its outline dashed) */
   .card.dragged {
-    opacity: 0.5;
+    opacity: 0.35;
+    outline: 1px dashed var(--fg-description);
+    outline-offset: -1px;
+  }
+  /* (while one is dragged, the others don't answer the pointer: no hovers, no tips) */
+  .grabbing {
+    cursor: grabbing;
+  }
+  .games.dragging {
+    pointer-events: none;
+  }
+  /* What is being dragged, at the pointer */
+  .drag-image {
+    position: fixed;
+    z-index: 1000;
+    width: 240px;
+    overflow: hidden;
+    border-radius: var(--radius-l);
+    outline: 1px solid var(--focus);
+    background: var(--widget-bg);
+    box-shadow: 0 4px 16px var(--widget-shadow);
+    opacity: 0.95;
+    pointer-events: none;
+  }
+  .drag-image.tall {
+    width: 130px;
+  }
+  .drag-picture {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 84px;
+  }
+  .tall .drag-picture {
+    height: 195px;
+  }
+  .drag-image .name {
+    display: block;
+    padding: 5px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: var(--font-semibold);
+    color: var(--fg);
   }
   .title {
     max-width: 100%;
@@ -482,7 +541,8 @@
     overflow: hidden;
     background: var(--widget-bg);
   }
-  .art img {
+  .art img,
+  .drag-picture img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -663,7 +723,8 @@
   .games:not(.covers) .drop-after::after {
     left: 0;
     right: 0;
-    height: 2px;
+    height: 3px;
+    border-radius: 2px;
   }
   .banners .drop-before::before {
     top: -7px;
@@ -681,7 +742,8 @@
   .covers .drop-after::after {
     top: 0;
     bottom: 0;
-    width: 2px;
+    width: 3px;
+    border-radius: 2px;
   }
   .covers .drop-before::before {
     left: -11px;

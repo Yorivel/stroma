@@ -261,14 +261,14 @@
   {#if onnew}
     {@const keys = keyOf('new-tab')}
     <button
-      class="tab new"
+      class="tab new has-icon"
       class:divided={tabs.at(-1)?.id !== active}
       aria-label="New Tab"
       use:hover={{ text: `New Tab${keys ? ` (${keys})` : ''}` }}
       onmousedown={(e) => e.preventDefault()}
       onclick={onnew}
       ><span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
-      ></span></button
+      ></span><span class="label">New Tab</span></button
     >
   {/if}
   <!-- (the editor's actions are one toolbar; the panel's strip holds its views' and its own toolbars) -->
@@ -424,20 +424,21 @@
     border-radius: var(--radius-s);
     background: var(--pill-hover-bg);
   }
-  /* The + for a new tab: an inactive tab's row, hover and divider, 32 px wide, beside the last tab; it stays in view
-     when the tabs don't fit. */
+  /* New Tab: an inactive tab in all it shows (icon, label, row, hover, divider), beside the last one. Short of room it
+     gives its label up first and stays in view as a +. */
   .tabs-scroller:has(+ .new) {
     flex: 0 1 auto;
   }
   .tab.new {
     z-index: 1;
-    justify-content: center;
-    width: 32px;
+    flex: 0 1000 auto;
+    min-width: 28px;
     margin: 0 auto 1px 0; /* (over the seam, as the tabs; the editor's actions stay at the right end) */
-    padding: 0;
+    padding: 0 10px 0 6px;
   }
-  .tab.new > .icon {
-    padding: 0;
+  .tab.new > .label {
+    min-width: 0;
+    overflow: hidden;
   }
   .tab.new.divided:not(:hover) > .tab-divider {
     display: block;

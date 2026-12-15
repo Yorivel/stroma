@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-15
+
+### Changed
+
+- Dragging a game on Home takes a small copy of it along with the pointer, and the place it came from and the place it
+  lands in stand out more.
+- The button for a new tab looks like the tabs beside it, with a label. When the tabs need the room it shrinks to a +.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added
