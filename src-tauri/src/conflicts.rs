@@ -5,7 +5,7 @@
 //! not a conflict. `Game Output` (what the game wrote) is a layer above every mod and is named as such.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_vfs::Index;
@@ -76,6 +76,17 @@ pub fn find(setup: &GameSetup, order: &LoadOrder, folder: &Path) -> Result<Vec<M
     Ok(found.into_values().collect())
 }
 
+/// Where mod `name`'s copy of the game's file `path` is (its own files or a part it uses; the part last in its order
+/// first, as the game gets that one): the Conflicts view's Reveal in File Explorer.
+pub fn source(setup: &GameSetup, order: &LoadOrder, name: &str, path: &str) -> Option<PathBuf> {
+    let layers = crate::session::layers(setup, order);
+    layers.iter().rev().filter(|l| l.name.split(PART).next() == Some(name)).find_map(|l| {
+        let inside = path.strip_prefix(&l.target).unwrap_or(path).trim_start_matches(['\\', '/']);
+        let file = l.dir.join(inside);
+        file.is_file().then_some(file)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +142,25 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Parts", true).unwrap();
         assert_eq!(find(&setup, &order, &tmp.path().join("Game")).unwrap(), []);
+    }
+
+    #[test]
+    fn a_conflicts_file_is_found_in_the_part_the_game_gets_it_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let mods = setup.mods_dir();
+        files(&mods.join("Parts"), &["x.txt", "only.txt", "Blue\\x.txt"]);
+        files(&mods.join("Other"), &["Data\\Shared.xml"]);
+        std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
+        let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
+        order.set_enabled("Parts", true).unwrap();
+        order.set_enabled("Other", true).unwrap();
+
+        assert_eq!(source(&setup, &order, "Parts", "x.txt"), Some(mods.join("Parts\\Blue\\x.txt")), "the part's copy");
+        assert_eq!(source(&setup, &order, "Parts", "only.txt"), Some(mods.join("Parts\\only.txt")));
+        assert!(source(&setup, &order, "Other", "data\\shared.xml").is_some(), "spelt as another mod spells it");
+        assert_eq!(source(&setup, &order, "Other", "x.txt"), None, "another mod's file");
+        assert_eq!(source(&setup, &order, "Gone", "x.txt"), None);
     }
 }

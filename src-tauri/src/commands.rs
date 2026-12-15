@@ -1529,6 +1529,28 @@ pub async fn reveal_mod(state: State<'_>, game: String, name: Option<String>) ->
     reveal_in_windows(dir).await
 }
 
+/// Shows a conflict's file in Explorer: mod `name`'s copy of the game's file `path` (the Conflicts view's Reveal in
+/// File Explorer).
+#[tauri::command]
+pub async fn reveal_conflict(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    path: String,
+) -> Answer<()> {
+    let file = answer((|| {
+        let mut managed = ManagedGame::open(state.user_data()?, &game)?;
+        if let Some(profile) = &profile {
+            managed.show_profile(profile)?;
+        }
+        let (order, _) = managed.load_order()?;
+        crate::conflicts::source(&managed.setup, &order, &name, &path)
+            .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
+    })())?;
+    reveal_in_windows(file).await
+}
+
 /// Moves an entry (positions in the list as it is).
 #[tauri::command]
 pub fn move_entry(state: State, game: String, profile: Option<String>, from: usize, to: usize) -> Answer<GameView> {

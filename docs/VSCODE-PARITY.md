@@ -393,7 +393,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   column). MO2's Conflicts tab is where the Winning / Losing split comes from.
 - Keys as the mod list's tree (Up / Down / Home / End / Page Up / Page Down, Left and Right fold or move to the
   parent / first child, type to jump); one row focused and selected. Enter, a double click and the right-click menu's
-  Show in Mod List select the mod in the mod list; Copy Path on a file. Collapse All in the title, as Search's.
+  Show in Mod List select the mod in the mod list. The menu (#42) is the Explorer's for a file, in its groups: Show
+  in Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
+  the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
+  Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
   problems item opens Problems).
 - The mod list: a yellow note at a mod's row end ("overwrites 2, overwritten 1"; white in a focused selection), its

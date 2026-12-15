@@ -26,6 +26,7 @@
     conflicts,
     menu,
     onopen,
+    onreveal,
   }: {
     /** The core's answer (core: conflicts.rs). */
     conflicts: ModConflicts[];
@@ -33,6 +34,8 @@
     menu: (row: ConflictRow) => MenuEntry[] | null;
     /** Enter or a double click on a mod's or a file's row. */
     onopen: (row: ConflictRow) => void;
+    /** Shift+Alt+R (the Explorer's Reveal in File Explorer) on a row. */
+    onreveal: (row: ConflictRow) => void;
   } = $props();
 
   let folded = $state<Record<string, boolean>>({});
@@ -95,9 +98,14 @@
 
   /** Keys while the tree has focus (listCommands.ts). */
   function treeKeydown(e: KeyboardEvent) {
-    if (e.target !== tree || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target !== tree) return;
     const at = rows.findIndex((r) => r.key === focused);
     const row = rows[at];
+    if (e.key.toLowerCase() === 'r' && e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && row) {
+      e.preventDefault();
+      return onreveal(row);
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
     const move = (to: number) => {
       const r = rows[Math.max(0, Math.min(rows.length - 1, to))];

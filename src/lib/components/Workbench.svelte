@@ -466,16 +466,27 @@
     await modList?.reveal(name);
   }
 
-  /** A Conflicts row's right-click menu: its mod in the mod list, a file's path to copy (VS Code's Copy Path). */
-  function conflictMenu(row: ConflictRow): MenuEntry[] {
-    const entries: MenuEntry[] = [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }];
+  /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
+   *  mod's folder) in Explorer; a file's path in the game's folder to copy (VS Code's Copy Relative Path). */
+  function conflictMenu(row: ConflictRow): MenuEntry[] | null {
+    const output = row.mod === 'Game Output';
     const path = row.path;
-    if (path)
-      entries.push('separator', {
-        label: 'Copy Path',
-        run: () => void navigator.clipboard.writeText(path).catch((e) => log.warn(`copy path: ${e}`)),
-      });
-    return entries;
+    const entries: MenuEntry[] = [
+      ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
+      ...(path || !output
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
+        : []),
+      ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
+    ];
+    return entries.length ? entries : null;
+  }
+
+  /** A Conflicts row in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
+  function revealConflict(row: ConflictRow) {
+    if (!current) return;
+    const game = current.game;
+    if (row.path) void call('reveal_conflict', { game: game.id, profile: game.profile, name: row.mod, path: row.path });
+    else if (row.mod !== 'Game Output') void call('reveal_mod', { game: game.id, name: row.mod });
   }
 
   async function loadConflicts(game: string, profile: string, asked: number) {
@@ -3220,6 +3231,7 @@
         bind:this={conflictsTree}
         {conflicts}
         menu={conflictMenu}
+        onreveal={revealConflict}
         onopen={(row) => void showInModList(row.mod)}
       />{/if}
     <!-- (the Conflicts container: its tree, and under it only the views moved into it) -->
