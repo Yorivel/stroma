@@ -61,16 +61,18 @@ fn probe_as(
     let out = tempfile::NamedTempFile::new().expect("(a temp file)");
     let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), folder.as_os_str()];
     args.extend(paths.iter().map(OsStr::new));
-    match index {
-        Some(index) => {
-            let (dll_dir, log, output) =
-                (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
-            let asi_exe = asi_exe.map(OsStr::new);
-            let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
-            let child = stroma_vfs::launch::launch(exe, &args, game, &vfs).expect("(it starts)");
-            assert_eq!(child.wait().expect("(it ends)"), 0);
-        }
-        None => assert!(std::process::Command::new(exe).args(&args).status().expect("(it runs)").success()),
+    if let Some(index) = index {
+        let (dll_dir, log, output) =
+            (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
+        let asi_exe = asi_exe.map(OsStr::new);
+        let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
+        let child = stroma_vfs::launch::launch(exe, &args, game, &vfs).expect("(it starts)");
+        assert_eq!(child.wait().expect("(it ends)"), 0);
+    } else {
+        // (as Windows starts a game: no test folders in PATH, where the DLL would be found by chance)
+        let system = PathBuf::from(std::env::var_os("SystemRoot").expect("(Windows)")).join("System32");
+        let ran = std::process::Command::new(exe).args(&args).env("PATH", system).status();
+        assert!(ran.expect("(it runs)").success());
     }
     std::fs::read_to_string(out.path())
         .expect("(the probe wrote its lines)")
@@ -182,11 +184,13 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     };
     let text = toml::to_string(&note).expect("(it serializes)");
     std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
-    let paths = ["data\\replaced.txt", "module:a-mod.asi", "write:data\\made.txt"];
+    let paths = ["data\\replaced.txt", "module:a-mod.asi", "write:data\\made.txt", "child:data\\replaced.txt"];
 
     // (started plainly, as Steam or a shortcut would: no variables)
     let seen = probe_as(&exe, None, &game, &game, &paths, None);
     assert_eq!(seen[&("std".into(), "data\\replaced.txt".into())], "from the mod");
+    assert_eq!(seen[&("child".into(), "data\\replaced.txt".into())], "ok", "a program it starts runs");
+    assert_eq!(seen[&("child.std".into(), "data\\replaced.txt".into())], "from the mod");
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "ok", "the ASI mods load");
     assert!(root.join("Game Output\\data\\made.txt").is_file(), "what it makes goes to Game Output");
     assert!(!game.join("data\\made.txt").exists());
@@ -419,11 +423,19 @@ fn a_program_the_game_starts_sees_the_mods_files_too() {
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
     let paths = ["child:data\\replaced.txt", "childenv:data\\replaced.txt"];
+    let exe = game.join("bin\\probe.exe");
+    std::fs::create_dir_all(game.join("bin")).expect("(a temp folder)");
+    std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
 
-    let seen = probe(&game, &paths, Some(&index_path));
+    let seen = probe_as(&exe, None, &game, &game, &paths, Some(&index_path));
     for way in ["child", "childenv"] {
         assert_eq!(seen[&(way.into(), "data\\replaced.txt".into())], "ok", "{way}");
         assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "from the mod", "{way}");
+    }
+    // (a program outside the game's folder, Steam say, runs as it is)
+    let seen = probe(&game, &paths, Some(&index_path));
+    for way in ["child", "childenv"] {
+        assert_eq!(seen[&(format!("{way}.std"), "data\\replaced.txt".into())], "vanilla", "{way}");
     }
 }
 

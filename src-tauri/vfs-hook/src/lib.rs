@@ -135,6 +135,16 @@ fn start() {
     if STATE.set(state).is_err() {
         return;
     }
+    // (a program the game starts finds the DLL its import table names, also when the folder DLL loaded this one)
+    if let Some(dll_dir) = child::DLL_DIR.get() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if !std::env::split_paths(&path).any(|p| p == *dll_dir) {
+            let joined = std::env::join_paths(std::iter::once(dll_dir.clone()).chain(std::env::split_paths(&path)));
+            if let Ok(joined) = joined {
+                std::env::set_var("PATH", joined);
+            }
+        }
+    }
     // SAFETY: the targets are ntdll's exports, found by name; the detours have their exact signatures; the
     // trampolines are stored before the hooks are enabled, so a detour never runs without its original.
     unsafe {

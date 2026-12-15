@@ -53,8 +53,8 @@ start.
    the review); nothing on disk changes. A file the game created this session lives in `Game Output\` (ours), so
    deleting it really deletes it, plus a deleted-list entry if a mod or vanilla file sits under it. Creating the path
    again takes it off the list.
-6. **Child processes** (launchers, tools the game starts) are started paused and injected the same way, from the same
-   index.
+6. **Child processes** (launchers, tools the game starts) inside the game's folder are started paused and injected the
+   same way, from the same index; a program elsewhere (Steam, a browser) runs as it is.
 7. **After exit:** nothing to undo. The review shows what the game read (the access log: mods used, never touched,
    which conflicting files really loaded, what was read before a crash) and what it wrote or deleted: keep, move into
    a mod, or throw away / undo.
@@ -340,8 +340,10 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
    starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import
    table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
-   environment of its own gets the VFS's variables and the DLL's folder added to it. A 32-bit child runs without the
-   VFS.
+   environment of its own gets the VFS's variables and the DLL's folder added to it; the DLL puts its folder first in
+   its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
+   it by full path and sets no `PATH`: Crimson Desert's crash handler then failed with "StromaVFS.dll was not
+   found"). Only a program inside the game's folder is injected. A 32-bit child runs without the VFS.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.
 8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).

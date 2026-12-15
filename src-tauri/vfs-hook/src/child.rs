@@ -1,7 +1,8 @@
 //! Child processes (docs/VFS.md milestone 6): a program the game starts (a launcher, a crash reporter, a tool) sees the
 //! same files. `CreateProcessInternalW` (where every Win32 way of starting a program ends: `CreateProcess(A/W)`,
 //! `ShellExecute`, Rust's `Command`) is hooked: the child is created paused, `StromaVFS.dll` put first in its import
-//! table as for the game, then let run (unless the caller asked for it paused). A child given its own environment
+//! table as for the game, then let run (unless the caller asked for it paused). Only a program inside the game's folder
+//! gets the VFS (Steam, a browser, anything else the game starts runs as it is). A child given its own environment
 //! gets the VFS's variables and the DLL's folder added to it. A 32-bit child runs without the VFS.
 
 use std::ffi::{c_void, OsString};
@@ -11,8 +12,9 @@ use std::sync::OnceLock;
 
 use stroma_vfs::launch::{Vfs, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::BOOL;
+use windows::core::PWSTR;
 use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::Threading::ResumeThread;
+use windows::Win32::System::Threading::{QueryFullProcessImageNameW, ResumeThread, PROCESS_NAME_WIN32};
 
 /// The DLL's own folder (set as it loads).
 pub(crate) static DLL_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -78,12 +80,30 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
         // (PROCESS_INFORMATION: the process handle, then the thread's)
         let [process, thread] = unsafe { information.cast::<[HANDLE; 2]>().read_unaligned() };
         // SAFETY: the child is paused and ours to change; a program the DLL can't go into runs without it.
-        let _ = unsafe { stroma_vfs::launch::add_import(process) };
+        if in_game_folder(process) {
+            let _ = unsafe { stroma_vfs::launch::add_import(process) };
+        }
         if flags & CREATE_SUSPENDED == 0 {
             unsafe { ResumeThread(thread) };
         }
     }
     created
+}
+
+/// Whether `process`'s program lies in the game's folder (false when the VFS isn't running here).
+fn in_game_folder(process: HANDLE) -> bool {
+    let Some(state) = crate::STATE.get() else { return false };
+    let mut path = [0u16; 1024];
+    let mut length = 1024_u32;
+    // SAFETY: `process` is the child just created, with full access; the buffer and its length are locals.
+    if unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &raw mut length) }
+        .is_err()
+    {
+        return false;
+    }
+    let image = String::from_utf16_lossy(&path[..length as usize]);
+    let image = stroma_vfs::name::key(&image);
+    image.len() > state.game.len() && image.starts_with(&state.game) && image[state.game.len()] == u16::from(b'\\')
 }
 
 /// `block` (a caller's UTF-16 environment block) with the VFS's variables and the DLL's folder in `PATH`; None when

@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Crimson Desert still quit at launch with "StromaVFS.dll was not found": a program the game starts (its crash
+  handler) was given Stroma's file system without the folder to find it in. It now finds it, and only programs inside
+  the game's folder get it (Steam and others run as they are). Stroma's `winmm.dll` was taken out of the game's
+  folder again until this release.
+
 ## [0.3.5] - 2026-12-15
 
 ### Fixed
