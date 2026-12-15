@@ -318,9 +318,48 @@ pub enum Json {
     Other,
 }
 
-/// Reads a mod's JSON file.
+/// Reads a mod's JSON file. As in DMM, it may have comments, and a comma after the last of a list.
 pub fn read_json(bytes: &[u8]) -> Option<Value> {
-    serde_json::from_slice(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)).ok()
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    serde_json::from_slice(bytes).or_else(|_| serde_json::from_slice(&strict_json(bytes))).ok()
+}
+
+/// `json` without comments (`//` to the line's end, `/* */`) and without commas before a closing bracket.
+fn strict_json(json: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(json.len());
+    let (mut at, mut in_text) = (0, false);
+    while let Some(&byte) = json.get(at) {
+        let next = json.get(at + 1);
+        let skip = |end: &[u8]| memchr::memmem::find(&json[at + 2..], end).map_or(json.len(), |n| at + 2 + n);
+        match byte {
+            b'\\' if in_text => {
+                out.push(byte);
+                out.extend(next);
+                at += 1;
+            }
+            b'/' if !in_text && next == Some(&b'/') => {
+                at = skip(b"\n");
+                continue;
+            }
+            b'/' if !in_text && next == Some(&b'*') => {
+                at = skip(b"*/") + 2;
+                continue;
+            }
+            b']' | b'}' if !in_text => {
+                let end = out.trim_ascii_end().len();
+                if out[..end].ends_with(b",") {
+                    out.truncate(end - 1);
+                }
+                out.push(byte);
+            }
+            _ => {
+                in_text ^= byte == b'"';
+                out.push(byte);
+            }
+        }
+        at += 1;
+    }
+    out
 }
 
 /// What `json` is.
@@ -517,5 +556,9 @@ mod tests {
             Json::Tables(vec!["iteminfo.pabgb".into()])
         );
         assert_eq!(kind_of(&read_json(b"[1]").unwrap()), Json::Other);
+        let loose = br#"{ // a
+            "a//": ["\" /* no */", 1, /* yes */ ], "b": {"c": 2,}, }"#;
+        assert_eq!(read_json(loose).unwrap(), serde_json::json!({"a//": ["\" /* no */", 1], "b": {"c": 2}}));
+        assert!(read_json(b"{ /* a").is_none());
     }
 }

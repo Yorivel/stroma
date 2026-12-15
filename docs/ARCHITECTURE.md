@@ -83,7 +83,8 @@ archive out at game paths and reports what its metadata said (`Prepared`, with t
 
 `plugins/crimson-desert/` (crate `stroma-crimson-desert`) is Crimson Desert's: its `Game` and DMM's format (`dmm.rs`:
 wrapper folders, manifests, packs of modules, variants, native files to `bin64\`), where each file belongs
-(`place.rs`), what is made from the mods' files before a launch (`make.rs`), and the in-game loader it carries (`loader/`,
+(`place.rs`), what is made from the mods' files before a launch (`make.rs`; changes to the game's tables in `tables/`,
+which knows no layout: `exe/` plays the game's own record readers, so a game update brings its layouts along), and the in-game loader it carries (`loader/`,
 crate `stroma-crimson-desert-loader`: `StromaCrimsonDesert.dll`, the packed files served from the game's own lookups). It
 is written as the example mod authors copy (its README). Stroma ships with no plugins once it fetches them when it finds a game; until then the
 plugins in this folder are linked in through `plugins.rs`.

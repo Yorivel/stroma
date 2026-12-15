@@ -8,22 +8,22 @@ use std::path::Path;
 use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Progress, Result};
 
 pub mod dmm;
+pub mod exe;
 pub mod make;
 mod merge;
-mod packs;
+pub mod packs;
 mod partial;
 pub mod place;
+pub mod tables;
 mod xml;
 
 use place::Place;
 
+/// The game's exe in its folder.
+const EXE: &str = r"bin64\CrimsonDesert.exe";
+
 /// Crimson Desert on Steam, and on Nexus Mods.
-pub const GAME: Game = Game {
-    steam_app_id: 3_321_460,
-    exe: r"bin64\CrimsonDesert.exe",
-    nexus_domain: "crimsondesert",
-    nexus_game_id: 8969,
-};
+pub const GAME: Game = Game { steam_app_id: 3_321_460, exe: EXE, nexus_domain: "crimsondesert", nexus_game_id: 8969 };
 
 /// The loader (`loader\`), as this build of the plugin carries it.
 const LOADER: Loader = Loader {

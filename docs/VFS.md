@@ -258,8 +258,8 @@ game's folder, which the game loads itself, and the mods reach the game however 
   (a texture table without some rows), it fits only that version: `Index.made-from` keeps each one's size and time, and
   after a game update `StromaVFS.dll` serves nothing until Stroma has made them again (its next launch does).
   The default profile's are made on a thread of their own after each change (`ManagedGame::keep_index_current`).
-- **Not served yet:** table edits (JSON of format 3) and prebuilt packs; a launch with such a mod says so and doesn't
-  start.
+- **Not served yet:** prebuilt packs; a launch with such a mod says so and doesn't start. A table edit that can't be
+  made is left out and said at the launch.
 
 ## Crimson Desert first (decided 2026-12-13)
 

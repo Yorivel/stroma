@@ -5,11 +5,19 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
 ### Added
 
 - The bar that shows how far the mods are also says what is being done ("Merging ui\menu.xml"), in the launch's card and
   in the pill. Once the game starts, both go on with the mods being mounted in it: its packed files, then each plugin by
   name. Then they say what is loaded, and what isn't: a plugin Windows refused, or files a game update keeps out.
+- Crimson Desert mods that change the game's data (DMM's JSON of format 3) now work: items, shops, characters,
+  inventories, knowledge and the other tables, the DLC's included, the game's texts and its part prefabs. Several mods
+  can change the same table, and when two add the same new item, the first one's stays. Stroma reads
+  how the tables are laid out from the game itself, so it shouldn't need a new version for every game update.
+- A change that can't be made is left out and said at the launch, with the mod, the file and the reason.
+- Mods' JSON files may have comments and a comma after the last of a list, as in DMM.
 
 ### Fixed
 

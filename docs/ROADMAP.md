@@ -168,8 +168,22 @@ After a game update run, with `STROMA_GAME_EXE` naming the exe: `cargo test -p s
 **Built (2026-12-15, `make.rs`, `packs.rs`, `merge.rs`, `partial.rs`): merges and patches.** The game's own files are read
 out of its packs; `.merge` and `.patch` files, JSON byte patches and several mods' copies of one XML file are made into
 one, and DMM's path rules find a file's place (the 2.04 `cd_` rename, short paths, a file at the mod's top,
-`name__tag.xml`). Checked against our MO2 plugin's results on twelve real mods (57 files, the same). Still to come: table
-edits (format 3, #7).
+`name__tag.xml`). Checked against our MO2 plugin's results on twelve real mods (57 files, the same).
+
+**Built (2026-12-15, `exe/`, `tables/`): table edits** (DMM's format 3, #7), with no layout written down anywhere: the
+machine code of the game's own record readers is played on a record, which tells what each byte is and the field's name
+(the readers name it in their error messages). What the game settled (2.07):
+
+- A table is its base part (`<table>.staticinfoheader`, `.staticinfobody`) with the DLC's (`<table>.dlc_01...`) laid over
+  it by key. A changed record is changed in every part that has it, a new one goes into each. A record's number is its
+  place in the base part; in the DLC's, numbers run on through both without a gap.
+- DMM's names are the game's without `_` and case, but for a few (`tables/record.rs`, `NAMES`).
+- A shop numbers its rows and counts them; that is done again after a change (`tables/info.rs`, `numbered`).
+
+The ignored test of `tables/` (run after a game update, as above) reads every record of every table: 209 of 212 are
+known; `gameplaytrigger.dlc_01`, `aieventtableinfo` and `aimemoryinfo` aren't, and no mod changes those. The `unpack` and
+`record` examples show a record of the game with its fields. Not known, for want of a mod using them: choosing records
+by `match` / `where`, `list_set`, `list_remove`, `delete_record`, and format 2's `entry` with `rel_offset`.
 
 ## Milestones
 

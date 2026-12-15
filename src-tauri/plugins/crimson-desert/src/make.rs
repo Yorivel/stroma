@@ -12,6 +12,7 @@
 //!   Without its row in the table, the game reads a texture's own header. The row of each texture a mod replaces is
 //!   left out.
 //! - **Textures saved by GIMP** put its name where the game reads the first sizes: cleared.
+//! - **Changes to the game's tables** (DMM's JSON of format 3) are made in them, after everything else ([`tables`]).
 //! - **DMM's list of the files it serves** (`bin64\dmm\manifest.tsv`), which some ASI mods look their files up in.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -26,14 +27,16 @@ use stroma_game_api::{io, step, Content, Error, Made, Making, ModCopy, ModFile, 
 use crate::packs::{self, hash, Packed, SEED};
 use crate::partial::{self, Json};
 use crate::place::{self, Place};
+use crate::tables::{self, Change};
 use crate::xml::{Doc, TOP};
 
 /// The base game's texture table.
 const TABLE: &str = r"meta\0.pathc";
 /// Where DMM lists what it serves.
 const DMM_LIST: &str = r"bin64\dmm\manifest.tsv";
-/// How much of the work is looking the files up in the packs, for the progress.
-const LOOKING: f32 = 0.5;
+/// How much of the work is done once the files are looked up in the packs, and once each is made, for the progress.
+const LOOKED: f32 = 0.4;
+const PLACED: f32 = 0.7;
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// What a mod's file does to a packed file.
@@ -78,8 +81,9 @@ impl Target<'_> {
 /// A file that can't be read, or packs or a texture table laid out in a way this version doesn't know.
 pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
     let mut making = Making::default();
-    let given = given(files, &mut making)?;
-    let places = Places::find(game, &given, &|done, _| progress(done * LOOKING, "Looking through the game's packs"))?;
+    let (given, changes) = given(files, &mut making)?;
+    let places =
+        Places::find(game, &given, &changes, &|done, _| progress(done * LOOKED, "Looking through the game's packs"))?;
     let mut targets: BTreeMap<String, Target> = BTreeMap::new();
     for (copy, path, target, does) in given {
         let (target, does) = places.of(&target, does);
@@ -95,7 +99,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
-        step(progress, [LOOKING, 1.0], done, all, &target.doing());
+        step(progress, [LOOKED, PLACED], done, all, &target.doing());
         target.files.sort_by_key(|f| f.0.order);
         if extension(key) == "dds" {
             textures.insert(texture_key(key));
@@ -108,12 +112,46 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
             from: if from_game { vec![packs::GROUPS.to_owned()] } else { Vec::new() },
         }));
     }
+    change_tables(game, &places, &targets, &changes, &mut making, &|done, doing| {
+        progress(PLACED + done * (1.0 - PLACED), doing);
+    })?;
     progress(1.0, "Fitting the game's texture tables");
     texture_tables(game, files, &textures, &mut making.made)?;
     if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
         making.made.push(dmm_list(&targets, &making.made, into));
     }
     Ok(making)
+}
+
+/// The tables the mods change, with their changes, go into `making`.
+fn change_tables(
+    game: &Path,
+    places: &Places,
+    targets: &BTreeMap<String, Target>,
+    changes: &[Change],
+    making: &mut Making,
+    progress: Progress,
+) -> Result<()> {
+    let made = {
+        // (a mod's own copy of a table, or what is made of one, is what is changed)
+        let now = |file: &Packed| {
+            let content = making.made.iter().find(|m| m.path.eq_ignore_ascii_case(&file.path)).map(|m| &m.content);
+            let winner = || targets.get(&file.path)?.files.iter().rev().find(|f| matches!(f.2, Does::Replace));
+            match content {
+                Some(Content::Bytes(bytes)) => Ok(bytes.clone()),
+                Some(Content::Same(source)) => read(source),
+                None => winner().map_or_else(|| file.read(), |f| read(&f.0.source)),
+            }
+        };
+        let named = |name: &str| places.0.get(name).map_or(&[][..], Vec::as_slice);
+        let game = tables::Game { exe: &game.join(crate::EXE), named: &named, now: &now };
+        tables::make(changes, &game, &mut making.notes, progress)?
+    };
+    for (path, bytes) in made {
+        making.made.retain(|m| !m.path.eq_ignore_ascii_case(&path));
+        making.made.push(Made { path, content: Content::Bytes(bytes), from: vec![packs::GROUPS.to_owned()] });
+    }
+    Ok(())
 }
 
 /// Whether several mods' files at `path` all reach the game, or none of them.
@@ -129,9 +167,10 @@ pub(crate) fn shares(path: &str) -> bool {
 /// A mod's file, its path, the packed file it is for (as the mod names it) and what it does to that.
 type Given<'a> = (&'a ModCopy<'a>, &'a str, String, Does);
 
-/// The mods' files that are or change packed data; the ones Stroma can't use yet go into `making`.
-fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<Vec<Given<'a>>> {
-    let mut given = Vec::new();
+/// The mods' files that are or change packed data, and the changes they have for the game's tables, in the order of
+/// the mod list; the ones Stroma can't use yet go into `making`.
+fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given<'a>>, Vec<Change<'a>>)> {
+    let (mut given, mut changes) = (Vec::new(), Vec::new());
     for file in files {
         let mut each = |does: Does, target: &str| {
             given.extend(file.copies.iter().map(|copy| (copy, file.path, target.to_owned(), does.clone())));
@@ -160,7 +199,9 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<Vec<Given<
                                 let does = Does::Bytes(json.clone(), target.clone());
                                 (copy, file.path, target.trim_start_matches('/').replace('/', "\\"), does)
                             })),
-                            Json::Tables(_) => making.unready.push(file.path.to_owned()),
+                            Json::Tables(targets) => changes.extend(targets.into_iter().map(|target| {
+                                (copy.order, Change { from: copy.from, file: file.path, target, json: json.clone() })
+                            })),
                             Json::Other => {}
                         }
                     }
@@ -173,7 +214,8 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<Vec<Given<
             (Place::Unready, None) => making.unready.push(file.path.to_owned()),
         }
     }
-    Ok(given)
+    changes.sort_by_key(|c| c.0);
+    Ok((given, changes.into_iter().map(|c| c.1).collect()))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -207,7 +249,7 @@ struct Places(Named);
 impl Places {
     /// Looks them up in the packs of `game`. Reading every index takes a moment, so what was looked up stays for this
     /// run, until the game changes.
-    fn find(game: &Path, given: &[Given], progress: Progress) -> Result<Self> {
+    fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
         static KNOWN: Mutex<Option<(PathBuf, Option<SystemTime>, Named)>> = Mutex::new(None);
         let names: HashSet<String> = given
             .iter()
@@ -215,6 +257,7 @@ impl Places {
                 let name = name_of(target).to_ascii_lowercase();
                 [other_spelling(&name), untagged(&name).unwrap_or_default(), name]
             })
+            .chain(changes.iter().flat_map(|c| tables::names(&c.target)))
             .collect();
         let written = std::fs::metadata(game.join(packs::GROUPS)).and_then(|m| m.modified()).ok();
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -710,7 +753,6 @@ mod tests {
             "<xml-patch><set find='i' attr='v' value='1'/><delete find='x'/></xml-patch>",
         );
         mods.file(1, r"ui\gone.css.merge", ".a {}");
-        mods.file(2, "Items.json", r#"{"format":3,"targets":[{"file":"iteminfo.pabgb"}]}"#);
         mods.file(2, r"0036\0.paz", "");
         mods.file(2, "nowhere.xml", "<a/>");
         mods.file(2, "settings.json", "{}");
@@ -733,10 +775,57 @@ mod tests {
         assert_eq!(making.made.len(), 7, "the look file nothing changed stays the game's");
         let mut unready = making.unready.clone();
         unready.sort();
-        assert_eq!(unready, [r"0036\0.paz", "Items.json", "nowhere.xml"]);
+        assert_eq!(unready, [r"0036\0.paz", "nowhere.xml"]);
         assert_eq!(making.notes.len(), 2, "{:?}", making.notes);
         assert!(making.notes[0].starts_with("Two: kliff.app_xml.patch: 1 of its 2 changes"), "{:?}", making.notes);
         assert_eq!(making.notes[1], "Two: gone.css.merge: the game has no such file, and no mod brings it");
+    }
+
+    #[test]
+    fn changes_to_the_games_tables_are_made() {
+        use crate::tables::{info::tests::table, texts::tests as texts};
+        let mut mods = Mods::new();
+        let folder = "gamedata/stringtable/binary__";
+        let (items, quests) = (texts::file(7, &[("5", "Sword")]), texts::file(16, &[("6", "Find")]));
+        let [header, body] = table();
+        let group: &[(&str, &[u8], u16)] = &[
+            (&format!("{folder}/eng/item.paloc"), &items, 2),
+            (&format!("{folder}/eng/quest.paloc"), &quests, 2),
+            (&format!("{folder}/ger/item.paloc"), &texts::file(7, &[("5", "Schwert")]), 2),
+            ("character/bin__/parts.pappt", &[0; 16], 2),
+            ("gamedata/bin/iteminfo.staticinfoheader", &header, 2),
+            ("gamedata/bin/iteminfo.staticinfobody", &body, 2),
+        ];
+        crate::packs::tests::group(&mods.game().join("0000"), group);
+        let targets = |targets: &str| format!(r#"{{"format":3,"targets":[{targets}]}}"#);
+        mods.file(
+            1,
+            "One.json",
+            targets(
+                r#"{"file":"localizationstring_eng.paloc","intents":[
+                    {"op":"set","entry":"5","key":7,"field":"value","new":"Blade"},
+                    {"op":"new_record","entry":"7","key":7,"field":"value","new":"Shield"},
+                    {"op":"set","entry":"7","key":99,"field":"value","new":"?"}]},
+                {"file":"localizationstring_ger.paloc","intents":[{"entry":"5","key":7,"new":"Klinge"}]},
+                {"file":"character/bin__/parts.pappt","intents":[
+                    {"op":"list_append","field":"primary","new":{"key_a":"head"}}]},
+                {"file":"iteminfo.pabgb","intents":[{"entry":"Full","field":"is_on","new":1}]}"#,
+            ),
+        );
+        // (a mod's own copy of a text file: what the changes are made in)
+        mods.file(0, r"gamedata\stringtable\binary__\eng\item.paloc", texts::file(7, &[("5", "Sword"), ("6", "Own")]));
+        let making = mods.make().unwrap();
+        let of = |name: &str| bytes(making.made.iter().find(|m| m.path.ends_with(name)).unwrap());
+        let pair = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+        assert_eq!(texts::list(of(r"eng\item.paloc")), [pair("5", "Blade"), pair("6", "Own"), pair("7", "Shield")]);
+        assert_eq!(texts::list(of(r"ger\item.paloc")), [pair("5", "Klinge")]);
+        assert!(of("parts.pappt").starts_with(&[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, b'h']));
+        assert_eq!(making.made.len(), 3, "{:?}", making.made);
+        assert_eq!(making.unready, [""; 0]);
+        assert_eq!(making.notes.len(), 3, "{:?}", making.notes);
+        assert!(making.notes[0].contains("read"), "no exe: {}", making.notes[0]);
+        assert!(making.notes[1].contains("its change to iteminfo can't be made (how the game reads the table"));
+        assert!(making.notes[2].contains("1 of its 3 changes to localizationstring_eng"), "{}", making.notes[2]);
     }
 
     /// On the game itself: `STROMA_GAME_EXE` names its exe. Run after each game update (`--ignored`).

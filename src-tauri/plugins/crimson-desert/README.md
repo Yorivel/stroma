@@ -17,7 +17,8 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
   started, and the plugin's in-game loader.
 - `serves(path)`: which files that loader gives the game (`src/place.rs` decides each file's place). Only for games like this one, whose data sits in packed archives.
 - `make(game, files, into, progress)`: what has to be made from the mods' files first (`src/make.rs`): here, several mods' changes
-  to one packed file put together (`src/merge.rs`, `src/partial.rs`), read out of the game's packs (`src/packs.rs`).
+  to one packed file put together (`src/merge.rs`, `src/partial.rs`), read out of the game's packs (`src/packs.rs`), and
+  their changes to the game's data tables (`src/tables/`, which learns the layouts from the game's exe: `src/exe/`).
   `cargo run --release -p stroma-crimson-desert --example make` tries it on real mods without starting anything.
 
 ### Telling the user how far it is

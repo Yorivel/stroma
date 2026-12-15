@@ -42,12 +42,14 @@ pub struct Packed {
 }
 
 /// Every packed file whose name (no folder, lower case) is one of `names`, by that name; of those with the same path
-/// the one the game takes.
+/// the one the game takes. A name with a `*` is for
+/// every file that begins and ends so.
 ///
 /// `progress` is told how far it is.
 ///
 /// # Errors
 /// An index that can't be read, or is laid out in a way this version doesn't know.
+#[allow(clippy::implicit_hasher)] // (only ever asked by this crate)
 pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<HashMap<String, Vec<Packed>>> {
     let mut found: HashMap<String, Vec<Packed>> = HashMap::new();
     if names.is_empty() {
@@ -119,6 +121,7 @@ fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(S
         return None;
     }
     let extensions: Vec<&str> = std::str::from_utf8(extensions).ok()?.split('\0').collect();
+    let patterns: Vec<_> = names.iter().filter_map(|n| n.split_once('*').map(|ends| (n, ends))).collect();
     let mut name = String::new();
     for folder in 0..folders {
         let folder = folders_at + 4 + folder * 16;
@@ -130,7 +133,9 @@ fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(S
             spell(file_names, size(file)?, &mut name)?;
             name.push_str(extensions.get(usize::from(flags >> 8))?);
             name.make_ascii_lowercase();
-            if !names.contains(&name) {
+            let fits = patterns.iter().filter(|(_, (start, end))| name.starts_with(start) && name.ends_with(end));
+            let asked: Vec<&String> = names.get(&name).into_iter().chain(fits.map(|p| p.0)).collect();
+            if asked.is_empty() {
                 continue;
             }
             let mut path = String::new();
@@ -144,7 +149,7 @@ fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(S
                 size: word(file + 12)?,
                 flags: flags & 0xFF,
             };
-            found.push((name.clone(), file));
+            found.extend(asked.into_iter().map(|asked| (asked.clone(), file.clone())));
         }
     }
     Some(found)
@@ -350,6 +355,8 @@ pub(crate) mod tests {
         group(&game.join(r"dlc\dlc_01\0000"), &[("ui/x.xml", b"the DLC's", 0x30)]);
         let find =
             |names: &[&str]| super::find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| ()).unwrap();
+        assert_eq!((find(&["*.css"])["*.css"].len(), find(&["h*.css"]).len(), find(&["x*.css"]).len()), (2, 1, 0));
+        assert_eq!(find(&["*.css", "hud.css"]).len(), 2, "one asked for twice");
         let found = find(&["hud.css", "gone.xml"]);
         assert_eq!(found.len(), 1);
         let read = |name: &str| {

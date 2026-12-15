@@ -45,7 +45,16 @@ fn main() {
         let Err(error) = made else { continue };
         panic!("{error}");
     }
-    let making = make(game, &files, into, &|_, _| ()).expect("(made twice already)");
+    let start = std::time::Instant::now();
+    let last = std::sync::Mutex::new(String::new());
+    let tell = |done: f32, doing: &str| {
+        let mut last = last.lock().expect("(one thread)");
+        if *last != doing {
+            println!("{:>6.2} s {:>3.0}% {doing}", start.elapsed().as_secs_f32(), done * 100.0);
+            doing.clone_into(&mut last);
+        }
+    };
+    let making = make(game, &files, into, &tell).expect("(made twice already)");
     for made in &making.made {
         let path = into.join(&made.path);
         std::fs::create_dir_all(path.parent().expect("(in a folder)")).expect("(made)");

@@ -1031,8 +1031,8 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
         "Game",
         name,
         format!(
-            "{count} of its mods' files can't reach it yet (the first: {first}): Stroma can't edit the game's tables or \
-             use prebuilt packs yet. Turn their mods off to launch it"
+            "{count} of its mods' files can't reach it yet (the first: {first}): Stroma doesn't \
+             know where they go, or can't use their kind (prebuilt packs). Turn their mods off to launch it"
         ),
     ))
 }
