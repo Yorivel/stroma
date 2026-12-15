@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-15
+
 ### Changed
 
 - Checking a game's files locks the window in a card like the sign-in page's (#41): after adding a game, Check Game
