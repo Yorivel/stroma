@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-15
+
 ### Added
 
 - Mod rows mark a mod whose Nexus page you track (an eye) or endorsed (a thumbs-up), and a Nexus mod's right-click
