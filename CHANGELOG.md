@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-15
+
 ### Changed
 
 - The notice for a game started outside Stroma is smaller and in the screen's bottom right corner: a pill naming the

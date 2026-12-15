@@ -5,7 +5,7 @@ members = [".", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-des
 
 [package]
 name = "stroma"
-version = "0.3.8"
+version = "0.3.9"
 description = "Stroma Mod Manager"
 authors = ["Yorivel"]
 edition = "2021"
