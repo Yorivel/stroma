@@ -11,6 +11,10 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, Result};
 
+/// Why a request was refused (401): signed out at Nexus, or a wrong or old key. Checking a key typed in says it its
+/// own way (`Nexus::use_api_key`).
+pub const REFUSED: &str = "Nexus Mods didn't accept the sign-in or the API key";
+
 /// The name Nexus sees.
 const APP_NAME: &str = "Stroma";
 /// How long a request may take before it is given up.
@@ -162,7 +166,7 @@ impl Client {
             return Err(Error::nexus(action, "Nexus Mods' request limit is reached; try again later"));
         }
         if status == StatusCode::UNAUTHORIZED {
-            return Err(Error::nexus(action, "Nexus Mods didn't accept the sign-in or the API key"));
+            return Err(Error::nexus(action, REFUSED));
         }
         if !status.is_success() {
             return Err(Error::nexus(action, format!("Nexus Mods answered {status}")));

@@ -13,17 +13,24 @@
    * Keys as VS Code's: Escape, the close button or a press on the backdrop end it (as "skip"); Tab stays inside; the
    * arrow keys, Home and End move between the theme cards and pick them; every other key stays in the card (the
    * window's shortcuts wait). The window's own buttons stay above it, usable (VS Code's are Windows' own).
+   *
+   * Without Nexus's OAuth (a build without its client id), "Continue with Nexus Mods" opens the API Access page and
+   * the button makes way for the key's form (ApiKeyForm) and Sign In, in the step itself (`keyAsk`).
    */
   import { tick } from 'svelte';
   import { roveItems } from '$lib/keys';
   import { trapTab, tabbable } from '$lib/dom';
   import type { AccountView, ColorTheme } from '$lib/types';
+  import ApiKeyForm from './ApiKeyForm.svelte';
   import Logo from './Logo.svelte';
 
   let {
     account,
     theme,
     onsignin,
+    keyAsk = $bindable(null),
+    onkeysubmit,
+    onopenkeypage,
     onpicktheme,
     onlink,
     ondone,
@@ -32,6 +39,12 @@
     account: AccountView | null;
     theme: ColorTheme;
     onsignin: () => void;
+    /** The API key asked for (the key typed, a refused key's message, a check under way), null when not. */
+    keyAsk?: { key: string; error: string | null; busy: boolean } | null;
+    /** Sign In with the key typed. */
+    onkeysubmit: () => void;
+    /** Opens the API Access page again. */
+    onopenkeypage: () => void;
     onpicktheme: (theme: ColorTheme) => void;
     /** A link was clicked: opened in the browser (the core's open_link). */
     onlink: (url: string) => void;
@@ -182,6 +195,22 @@
                       <span class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>
                       <span>Waiting for Nexus Mods sign-in to complete...</span>
                     </div>
+                  {:else if keyAsk}
+                    <div class="onboarding-a-signin-key">
+                      <ApiKeyForm
+                        bind:key={keyAsk.key}
+                        error={keyAsk.error}
+                        busy={keyAsk.busy}
+                        onsubmit={onkeysubmit}
+                        onopenpage={onopenkeypage}
+                      />
+                      <button
+                        class="onboarding-a-btn onboarding-a-btn-primary"
+                        type="button"
+                        disabled={keyAsk.busy || !keyAsk.key.trim()}
+                        onclick={onkeysubmit}>Sign In</button
+                      >
+                    </div>
                   {:else}
                     <button class="onboarding-a-signin-btn primary" type="button" onclick={onsignin}>
                       <span class="onboarding-a-signin-btn-label">Continue with Nexus Mods</span>
@@ -254,7 +283,13 @@
     <div class="onboarding-a-footer">
       <div class="onboarding-a-footer-left">
         {#if last && !signedIn}
-          <button class="onboarding-a-signin-nudge-btn" type="button" onclick={onsignin}>Sign in with Nexus Mods</button
+          <button
+            class="onboarding-a-signin-nudge-btn"
+            type="button"
+            onclick={() => {
+              step = 0;
+              onsignin();
+            }}>Sign in with Nexus Mods</button
           >
         {/if}
       </div>
@@ -562,6 +597,22 @@
     gap: 8px;
     margin-top: 4px;
     min-width: 0;
+  }
+  /* The key's form: as wide as the text column allows, Sign In under it on the left. */
+  .onboarding-a-signin-key {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    max-width: 360px;
+  }
+  .onboarding-a-signin-key > :global(.api-key-form) {
+    align-self: stretch;
+  }
+  .onboarding-a-signin-key > button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .onboarding-a-signin-btn {
     display: flex;

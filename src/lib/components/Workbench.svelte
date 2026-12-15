@@ -49,6 +49,8 @@
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
   import SettingsEditor from '$lib/components/SettingsEditor.svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
+  import ApiKeyForm from '$lib/components/ApiKeyForm.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
@@ -1083,8 +1085,9 @@
 
   // --- The Nexus Mods account (#32): VS Code's Accounts item and menu (globalCompositeBar.ts). Without Nexus's sign-in
   // (until Nexus registers Stroma) signing in takes a personal API key instead, as VS Code's GitHub sign-in falls back
-  // to a personal access token (github-authentication flows.ts PatFlow): a modal, Nexus's page in the browser, then
-  // an input box that stays open meanwhile. Nexus tolerates personal keys while an app is in testing or for personal
+  // to a personal access token (github-authentication flows.ts PatFlow): Nexus's page in the browser, then the key's
+  // form where the user looks on coming back (ApiKeyForm: in the welcome step, else a dialog; the quick input at the
+  // window's top edge was easy to miss, the user found, 12-15). Nexus tolerates personal keys while an app is in testing or for personal
   // use only (API Acceptable Use Policy): the key path goes before Stroma is public (docs/ROADMAP.md).
   let account = $state<AccountView | null>(null);
   call<AccountView>('nexus_account').then((v) => v && (account = v));
@@ -1096,22 +1099,25 @@
       connected(await call<AccountView>('nexus_sign_in'));
       return;
     }
-    const go = await confirm(
-      'Continue to Nexus Mods to get your Personal API Key',
-      'To finish signing in, go to the API Access page on Nexus Mods, copy your Personal API Key, then paste it into the input box.',
-      'Continue to Nexus Mods',
-    );
-    if (!go) return;
+    keyAsk = { key: '', error: null, busy: false };
     await call('open_link', { url: API_ACCESS_PAGE });
-    quick = {
-      placeholder: 'Paste your Personal API Key',
-      prompt: 'Nexus Mods Personal API Key',
-      password: true,
-      ignoreFocusOut: true,
-      onsubmit: async (key) => {
-        connected(await call<AccountView>('nexus_use_api_key', { key }));
-      },
-    };
+  }
+
+  /** The API key asked for (ApiKeyForm's state, in the welcome step or the dialog), null when not. */
+  let keyAsk = $state<{ key: string; error: string | null; busy: boolean } | null>(null);
+
+  /** Sign In with the key typed: Nexus's refusal shows under the input, which stays for another try. */
+  async function useKey() {
+    if (!keyAsk || keyAsk.busy) return;
+    keyAsk.busy = true;
+    keyAsk.error = null;
+    try {
+      const view = await invoke<AccountView>('nexus_use_api_key', { key: keyAsk.key.trim() });
+      keyAsk = null;
+      connected(view);
+    } catch (e) {
+      if (keyAsk) keyAsk = { ...keyAsk, error: String(e), busy: false };
+    }
   }
 
   /** The account after a sign-in: once connected, Stroma offers to open its links (#46). */
@@ -2757,12 +2763,37 @@
     {account}
     theme={colorTheme}
     onsignin={signIn}
+    bind:keyAsk
+    onkeysubmit={useKey}
+    onopenkeypage={() => void call('open_link', { url: API_ACCESS_PAGE })}
     onpicktheme={(theme) => changeSetting('color-theme', theme)}
     onlink={(url) => void call('open_link', { url })}
-    ondone={() => (onboarding = false)}
+    ondone={() => {
+      onboarding = false;
+      keyAsk = null; // (skipped while the key was asked: no dialog takes over)
+    }}
   />
 {/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
+{#if keyAsk && !onboarding}
+  <Dialog
+    title="Sign in with Nexus Mods"
+    width={480}
+    buttons={[{ label: 'Sign In', run: () => void useKey(), disabled: keyAsk.busy || !keyAsk.key.trim() }]}
+    oncancel={() => (keyAsk = null)}
+  >
+    {#snippet icon()}<span class="codicon codicon-account"></span>{/snippet}
+    <div class="dialog-message-detail">
+      <ApiKeyForm
+        bind:key={keyAsk.key}
+        error={keyAsk.error}
+        busy={keyAsk.busy}
+        onsubmit={() => void useKey()}
+        onopenpage={() => void call('open_link', { url: API_ACCESS_PAGE })}
+      />
+    </div>
+  </Dialog>
+{/if}
 {#if dialog}
   <InstallDialog
     title={dialog.title}

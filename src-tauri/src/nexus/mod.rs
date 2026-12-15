@@ -122,7 +122,12 @@ impl Nexus {
         if key.is_empty() {
             return Err(Error::nexus("checking the API key", "no key was entered"));
         }
-        let account = account::fetch_with_key(&self.client, key).await?;
+        let account = account::fetch_with_key(&self.client, key).await.map_err(|e| match e {
+            Error::Nexus { action, reason } if reason == client::REFUSED => {
+                Error::nexus(action, "this key wasn't accepted; copy the whole Personal API Key and paste it again")
+            }
+            e => e,
+        })?;
         let session = Session { auth: Auth::ApiKey { key: key.to_owned() }, account };
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
