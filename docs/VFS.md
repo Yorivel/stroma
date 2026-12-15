@@ -203,6 +203,35 @@ imports.
   before relying on it; if a game resists, that game falls back to a known-setup method.
 - **Crimson Desert is where this is proven first** (next section).
 
+## The folder DLL (#44, built 2026-12-15)
+
+A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) never goes through the import-table
+launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
+game's folder, which the game loads itself, and the mods reach the game however it is started.
+
+- **The DLL:** `StromaWinmm.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
+  plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\winmm.dll`). Each winmm function jumps on to System32's
+  `winmm.dll`; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
+  VFS's variables. It does nothing when `STROMA_VFS_OFF` is set (Play Vanilla), when `StromaVFS.dll` is loaded
+  already, or without a note.
+- **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's
+  index (`Generated\Index.bin`), Game Output, the log (`Generated\Session.log`), `StromaVFS.dll`'s path and the
+  exe that loads ASI mods. Readable and commented, as every file Stroma writes.
+- **What Stroma does (`folder_dll.rs`):** Stroma.exe carries both DLLs (its `build.rs` builds them). A launch writes
+  `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked), the folder DLL and the
+  note into the game's folder (recorded first in `Generated\Folder DLL.toml`), and starts the exe with the VFS's
+  variables: a profile that isn't the default one gets `Generated\Launch Index.bin`. Every change to the game's mods
+  or profiles compiles the default profile's index again, so a start from Steam runs what Stroma shows; a mod list
+  that can't compile removes it (a run without mods, never a stale list).
+- **ASI mods without an ASI loader:** `StromaVFS.dll` hooks the ASI exe's entry point and loads every `.asi` in its
+  folder (the mods' ones included, through the VFS) before the game's own code runs.
+- **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
+  Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
+  Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
+- **Play Vanilla** starts the game with `STROMA_VFS_OFF=1`.
+- **Not served yet:** packed data (Crimson Desert's `files\`, `GamePlugin::needs_loader`) waits for the plugin's
+  loader; a launch with such a mod says so and doesn't start.
+
 ## Crimson Desert first (decided 2026-12-13)
 
 The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.
@@ -246,7 +275,8 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
 - Hooking code: our own trampolines, or a small permissive library (MinHook, BSD, as Outfit Manager uses).
 - Whether Windows bind links count as touching the game folder (no file written, but system-wide and admin): research
   only for now.
-- Early loading through the import table (see Root files): confirm it on Crimson Desert's ASI loader first.
+- Early loading: confirm it on Crimson Desert with the user (the folder DLL loads with the game's imports; the
+  import-table launch stays for games that can't take a folder DLL).
 - Which manager uses the VFS first on Crimson Desert: the MO2CrimsonDesert plugin or Stroma.
 - ProjFS for browsing in Explorer: worth it, and read-only or not.
 - Libraries no longer need the game's drive (that was for hard links): settle #36's C: library and file-system points.

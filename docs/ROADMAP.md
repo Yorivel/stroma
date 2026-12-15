@@ -79,7 +79,10 @@ check they still hold with what we know now; change them here when they don't.
   moved or linked in the game's folder. **Except known setups with a proven method of their own (the user, the same
   day):** Crimson Desert keeps its plan below (our loader and the ASI mods in `bin64` for a session, recorded and
   removed after exit, replayed after a crash), as DMM also handles mods there, until the VFS is proven on it:
-  Crimson Desert is the VFS's first test, `bin64` and its ASI loader (decided 2026-12-13, docs/VFS.md).
+  Crimson Desert is the VFS's first test, `bin64` and its ASI loader (decided 2026-12-13, docs/VFS.md). **And the
+  folder DLL (the user, #44):** a game whose plugin allows it gets Stroma's one small DLL and its note in its folder,
+  so its mods reach it however it is started; Crimson Desert's launch uses it in place of the session method (built
+  2026-12-15, docs/VFS.md "The folder DLL"), Play Vanilla runs it without mods.
 - **Vanilla check, refusing (changed 2026-12-14, #41):** the expected files come from Steam's own manifest of the
   installed build (`depotcache`, a SHA-1 per file, no account). A modified, missing or extra file stops the launch;
   the cleanup moves extra and modified files into the game's library folder (original paths mirrored) to put back or

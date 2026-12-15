@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Crimson Desert's mods now reach the game through Stroma's virtual file system (#44). At launch, Stroma puts one
+  small DLL of its own (`bin64\winmm.dll`, with a note `StromaVFS.toml` beside it) into the game's folder, so the
+  default profile's mods also load when the game is started from Steam. The ASI mods load without an ASI loader, and
+  what the game writes goes to Game Output. Both files leave the game's folder when the game is removed from Stroma
+  or Stroma is uninstalled. Mods with packed data (`files\`) still wait for Stroma's loader.
+- Play Vanilla, in the Command Palette and in a game's menus: the game without its mods.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

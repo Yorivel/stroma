@@ -824,7 +824,7 @@ fn check_files(
     }
     let mode = if full { Mode::Full } else { Mode::Quick };
     let mut shown = None;
-    let report = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, |done, total| {
+    let mut report = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, |done, total| {
         let percent = (done * 100).checked_div(total).unwrap_or(100);
         if shown != Some(percent) {
             shown = Some(percent);
@@ -832,6 +832,11 @@ fn check_files(
         }
     })?;
     verified.write(&record)?;
+    // (Stroma's folder DLL and its note: #44)
+    if let Some(dll) = crate::games::plugin_for(steam_app.app_id).and_then(stroma_game_api::GamePlugin::folder_dll) {
+        let ours = crate::folder_dll::game_paths(&steam_app.folder, dll);
+        report.extra.retain(|p| !ours.iter().any(|o| crate::files::name_key(o) == crate::files::name_key(p)));
+    }
     log::info!(
         "vanilla check, {name}: {} files, {} changed, {} missing, {} extra",
         report.checked,
@@ -896,9 +901,10 @@ struct GameEnded {
 }
 
 /// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
-/// then the game's folder must be as Steam installed it (the quick vanilla check), the mods are built and what the
-/// plugin puts into the folder is put there, and the game's exe starts. When it ends (and any process of that exe
-/// Steam started anew), the session ends: `game-ended` says what went to Game Output.
+/// then the game's folder must be as Steam installed it (the quick vanilla check) and the mods are compiled. A game
+/// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
+/// its plugin puts into the folder put there for a session. Then the game's exe starts. When it ends (and any
+/// process of that exe Steam started anew), a session ends: `game-ended` says what went to Game Output.
 #[tauri::command]
 pub async fn launch_game(
     app: tauri::AppHandle,
@@ -907,7 +913,6 @@ pub async fn launch_game(
     profile: Option<String>,
 ) -> Answer<Launch> {
     use crate::session;
-    use tauri::Emitter;
     let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     if let Some(profile) = &profile {
         answer(managed.show_profile(profile))?;
@@ -925,7 +930,7 @@ pub async fn launch_game(
     let setup = managed.setup.clone();
     let prepared = tauri::async_runtime::spawn_blocking({
         let (app, name, setup, folder) = (app.clone(), name.clone(), setup.clone(), folder.clone());
-        move || -> Result<Option<crate::games::vanilla::Report>> {
+        move || -> Result<std::result::Result<Vec<(&'static str, std::ffi::OsString)>, crate::games::vanilla::Report>> {
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
@@ -933,42 +938,100 @@ pub async fn launch_game(
             crate::progress::done(&app, VANILLA_TASK);
             let report = report?;
             if !report.is_vanilla() {
-                return Ok(Some(report));
+                return Ok(Err(report));
             }
             let (order, _) = managed.load_order()?;
-            let built = session::build(&setup, &order, &folder, Some(plugin))?;
-            if let Some(first) = built.unserved.first() {
-                return Err(Error::refused(
-                    "Game",
-                    &name,
-                    format!(
-                        "{} of its mods' files can't reach it yet (the first: {first}): Stroma's virtual file system \
-                         comes later",
-                        built.unserved.len()
-                    ),
-                ));
-            }
-            session::deploy(&setup, &folder, &built)?;
-            log::info!(
-                "{name}: {} file(s) put into the game, {} served by its loader",
-                built.deployed.len(),
-                built.served
-            );
-            Ok(None)
+            let Some(dll) = plugin.folder_dll() else {
+                let built = session::build(&setup, &order, &folder, Some(plugin))?;
+                unserved(&name, built.unserved.len(), built.unserved.first())?;
+                session::deploy(&setup, &folder, &built)?;
+                log::info!(
+                    "{name}: {} file(s) put into the game, {} served by its loader",
+                    built.deployed.len(),
+                    built.served
+                );
+                return Ok(Ok(Vec::new()));
+            };
+            let index = session::compile(&setup, &order, &folder)?;
+            let waiting: Vec<&str> = index
+                .files()
+                .filter(|f| plugin.needs_loader(&f.path) && !plugin.serves(&f.path))
+                .map(|f| f.path.as_str())
+                .collect();
+            unserved(&name, waiting.len(), waiting.first())?;
+            let file = if managed.shows_default() { session::INDEX } else { crate::folder_dll::LAUNCH_INDEX };
+            let index_path = setup.generated_dir().join(file);
+            crate::files::write_atomic(&index_path, &index.to_bytes())?;
+            let note = crate::folder_dll::install(&data, &setup, &folder, dll)?;
+            let _ = std::fs::remove_file(&note.log); // (the VFS's log starts afresh)
+            log::info!("{name}: {} file(s) served by the virtual file system ({file})", index.files().count());
+            Ok(Ok(crate::folder_dll::launch_env(&note, &index_path)))
         }
     })
     .await
     .map_err(|e| e.to_string())?;
-    if let Some(report) = answer(prepared)? {
-        return Ok(Launch::NotVanilla { report });
+    let env = match answer(prepared)? {
+        Ok(env) => env,
+        Err(report) => return Ok(Launch::NotVanilla { report }),
+    };
+    answer(run_game(app, game, name, exe, env, setup, running))?;
+    Ok(Launch::Started)
+}
+
+/// Refused while `count` of the mods' files have no way into the game yet (`first` named).
+fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?Sized)>) -> Result<()> {
+    let Some(first) = first else { return Ok(()) };
+    Err(Error::refused(
+        "Game",
+        name,
+        format!(
+            "{count} of its mods' files can't reach it yet (the first: {first}): they need a loader its plugin doesn't \
+             have yet"
+        ),
+    ))
+}
+
+/// Play Vanilla (#44): the game without its mods. Its folder DLL starts nothing ([`stroma_vfs::folder::OFF_VAR`]);
+/// a session left by a crash is ended first. `game-started` and `game-ended` as for a launch.
+#[tauri::command]
+pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String) -> Answer<()> {
+    let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
+    answer(state.hold(&data, &managed))?;
+    let name = managed.name.to_string();
+    let plugin = answer(
+        managed
+            .plugin()
+            .ok_or_else(|| Error::refused("Game", &name, "Stroma has no plugin for it yet, so it can't run it")),
+    )?;
+    let running = answer(Running::start(&game, &name))?;
+    if let Some(ended) = answer(crate::session::end(&managed.setup))? {
+        log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
-    let child = std::process::Command::new(&exe).current_dir(exe.parent().unwrap_or(&folder)).spawn();
+    let exe = steam_app.folder.join(plugin.game().exe);
+    let env = vec![(stroma_vfs::folder::OFF_VAR, "1".into())];
+    answer(run_game(app, game, name, exe, env, managed.setup.clone(), running))
+}
+
+/// Starts the game's `exe` with `env`, says `game-started`, and when it has ended (and any process of that exe Steam
+/// started anew), ends a session it had and says `game-ended`. A start that fails ends the session at once.
+fn run_game(
+    app: tauri::AppHandle,
+    game: String,
+    name: String,
+    exe: std::path::PathBuf,
+    env: Vec<(&'static str, std::ffi::OsString)>,
+    setup: crate::library::GameSetup,
+    running: Running,
+) -> Result<()> {
+    use crate::session;
+    use tauri::Emitter;
+    let child = std::process::Command::new(&exe).current_dir(exe.parent().unwrap_or(&exe)).envs(env).spawn();
     let mut child = match child {
         Ok(child) => child,
         Err(e) => {
             let ended = session::end(&setup);
             log::info!("{name}: the session ended without the game: {ended:?}");
-            return Err(crate::error::io("start", exe)(e).to_string());
+            return Err(crate::error::io("start", exe)(e));
         }
     };
     log::info!("{name}: started {} (pid {})", exe.display(), child.id());
@@ -991,7 +1054,7 @@ pub async fn launch_game(
             log::warn!("game-ended: {e}");
         }
     });
-    Ok(Launch::Started)
+    Ok(())
 }
 
 /// The vanilla check's clean-up, asked first: the extra and changed files move out of the game's folder into
@@ -1487,6 +1550,7 @@ fn change_game(
         }
         state.hold(data, &game)?;
         change(&mut game)?;
+        game.keep_index_current();
         view(data, &state.steam_apps(false), &game)
     }))
 }

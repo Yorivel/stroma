@@ -23,6 +23,7 @@ mod conflicts;
 mod desktop;
 mod error;
 mod files;
+mod folder_dll;
 mod games;
 mod handoff;
 mod libraries;
@@ -182,6 +183,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::check_game_files,
         commands::clean_up_game_files,
         commands::launch_game,
+        commands::play_vanilla,
         commands::progress_tasks,
         commands::ui_state,
         commands::save_ui_state,

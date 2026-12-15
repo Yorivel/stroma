@@ -292,6 +292,20 @@ impl ManagedGame {
         &self.profile
     }
 
+    /// Whether the profile shown is the game's default one (in `Game.toml`; the one a start from Steam runs).
+    pub fn shows_default(&self) -> bool {
+        self.profile.as_str() == self.file.profile
+    }
+
+    /// Compiles the default profile's mods for the game's folder DLL, if it has one (`folder_dll::keep_current`).
+    pub fn keep_index_current(&self) {
+        let Ok(profile) = self.setup.existing_profile(&self.file.profile) else { return };
+        match self.setup.load_order(&profile) {
+            Ok((order, _)) => crate::folder_dll::keep_current(&self.setup, &order),
+            Err(e) => log::warn!("{}: the default profile's mod list can't be read: {e}", self.name),
+        }
+    }
+
     /// How the interface sees the game; finds where it is installed on the way ([`ThisPc::locate`]).
     fn describe(&self, this_pc: &mut ThisPc, apps: &[SteamApp]) -> Game {
         let app = match self.file.store {
@@ -409,6 +423,7 @@ impl ManagedGame {
     /// is installed. A downloads folder the user chose elsewhere is never touched. The game itself stays installed.
     /// The caller has the game's lock, and gives it up first (`Stroma.lock` is in the folder).
     pub fn remove(self, data: &UserData, keep_downloads: bool) -> Result<()> {
+        crate::folder_dll::remove(&self.setup)?;
         let downloads = self.setup.downloads_dir();
         if keep_downloads && downloads.is_dir() {
             for entry in std::fs::read_dir(&self.setup.dir).map_err(crate::error::io("read", &self.setup.dir))? {
@@ -473,6 +488,9 @@ impl ManagedGame {
             this_pc.changed = true;
         }
         this_pc.save_if_changed(data)?;
+        if let Some(dll) = self.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
+            crate::folder_dll::moved(data, &GameSetup::at(&target), dll)?;
+        }
         log::info!("games: moved {} from {} to {}", self.name, from.display(), target.display());
         Ok(Some(new_id))
     }

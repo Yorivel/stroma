@@ -1577,6 +1577,9 @@
     if (answer?.kind === 'notVanilla') tellReport(game, answer.report, false, true);
   }
 
+  /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
+  const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
+
   /** The vanilla check's Clean Up (asked first, in a dialog of the core's). */
   async function cleanUpGameFiles(game: Game) {
     const moved = await call<number | null>('clean_up_game_files', { game: game.id });
@@ -1760,6 +1763,7 @@
         disabled: running.includes(game.id),
         run: () => void launchGame(game),
       },
+      { label: 'Play Vanilla', disabled: running.includes(game.id), run: () => playVanilla(game) },
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       'separator',
       { label: 'Reveal in File Explorer', run: () => revealFolder(library, folder) },
@@ -1791,6 +1795,14 @@
       run: () => {
         const game = games.find((g) => g.id === picked[0]?.id);
         if (game) void launchGame(game);
+      },
+    },
+    {
+      label: 'Play Vanilla',
+      disabled: picked.length !== 1 || running.includes(picked[0].id),
+      run: () => {
+        const game = games.find((g) => g.id === picked[0]?.id);
+        if (game) playVanilla(game);
       },
     },
     'separator',
@@ -2665,6 +2677,13 @@
       keys: ['Ctrl+F5'],
       enabled: () => hasGame && !isRunning,
       run: () => current && void launchGame(current.game),
+    },
+    {
+      id: 'play-vanilla',
+      label: 'Play Vanilla',
+      icon: 'play-circle',
+      enabled: () => hasGame && !isRunning,
+      run: () => current && playVanilla(current.game),
     },
     {
       id: 'check-game-files',

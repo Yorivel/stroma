@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::{is_under, Game, GamePlugin, Prepared, Result};
+use stroma_game_api::{is_under, FolderDll, Game, GamePlugin, Prepared, Result};
 
 pub mod dmm;
 
@@ -43,6 +43,17 @@ impl GamePlugin for CrimsonDesert {
     fn deploys(&self, path: &str) -> bool {
         is_under(path, "bin64")
     }
+
+    /// The game imports `WINMM.dll`; the folder DLL also loads the ASI mods, before the game's code runs (DMM's ASI
+    /// loader is a `winmm.dll` there too). No anti-cheat checks the game's folder.
+    fn folder_dll(&self) -> Option<FolderDll> {
+        Some(FolderDll { path: r"bin64\winmm.dll", asi_exe: Some(GAME.exe) })
+    }
+
+    /// The packed data (`files\`): the game reads it from its packs, not as files.
+    fn needs_loader(&self, path: &str) -> bool {
+        is_under(path, "files")
+    }
 }
 
 #[cfg(test)]
@@ -57,5 +68,7 @@ mod tests {
         assert!(!PLUGIN.deploys(r"bin64x\a"));
         assert!(!PLUGIN.deploys(r"files\gamedata\x.xml"));
         assert!(!PLUGIN.serves(r"files\gamedata\x.xml"), "no loader yet");
+        assert!(PLUGIN.needs_loader(r"files\gamedata\x.xml"));
+        assert!(!PLUGIN.needs_loader(r"bin64\OutfitManager.asi"));
     }
 }

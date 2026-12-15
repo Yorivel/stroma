@@ -67,6 +67,29 @@ pub trait GamePlugin: Sync {
         let _ = path;
         false
     }
+
+    /// Where the game takes Stroma's folder DLL (docs/VFS.md, "The folder DLL"), so its mods reach it however it is
+    /// started. None by default: the game can't have one (an anti-cheat checks its folder), and a launch puts the
+    /// mods' files into its folder for the session instead ([`deploys`](Self::deploys)).
+    fn folder_dll(&self) -> Option<FolderDll> {
+        None
+    }
+
+    /// Whether the mods' file at `path` reaches the game only through the plugin's loader, which the virtual file
+    /// system can't stand in for (Crimson Desert's packed data, read from the game's own packs). None by default.
+    fn needs_loader(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+}
+
+/// Where a game takes Stroma's folder DLL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FolderDll {
+    /// Its game path: `winmm.dll` in the folder of an exe that imports winmm (`bin64\winmm.dll`).
+    pub path: &'static str,
+    /// The exe that loads the ASI mods in its folder, if the game has them (`bin64\CrimsonDesert.exe`).
+    pub asi_exe: Option<&'static str>,
 }
 
 /// Whether game path `path` is inside the folder `folder` (`bin64`), letters' case aside.

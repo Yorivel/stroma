@@ -29,7 +29,7 @@ use crate::library::GameSetup;
 /// The session's record in `Generated\`.
 const RECORD: &str = "Session.toml";
 /// The compiled index in `Generated\`, as `stroma_vfs::stored` writes it.
-const INDEX: &str = "Index.bin";
+pub const INDEX: &str = "Index.bin";
 /// Where game files a mod replaces wait in `Generated\` during a session.
 const SET_ASIDE: &str = "Set Aside";
 
@@ -82,6 +82,25 @@ pub struct Built {
 
 /// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
 pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
+    let index = compile(setup, order, folder)?;
+    let path = setup.generated_dir().join(INDEX);
+    files::write_atomic(&path, &index.to_bytes())?;
+    let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
+    for file in index.files() {
+        if plugin.is_some_and(|p| p.deploys(&file.path)) {
+            deployed.push((file.path.clone(), file.source.clone()));
+        } else if plugin.is_some_and(|p| p.serves(&file.path)) {
+            served += 1;
+        } else {
+            unserved.push(file.path.clone());
+        }
+    }
+    Ok(Built { deployed, served, unserved })
+}
+
+/// The profile's mods (`order`) compiled over the game's `folder`: refused when a path is a file in one place and a
+/// folder in another (each logged).
+pub fn compile(setup: &GameSetup, order: &LoadOrder, folder: &Path) -> Result<Index> {
     let layers = layers(setup, order);
     let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
     for c in index.clashes() {
@@ -110,19 +129,7 @@ pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option
             ),
         ));
     }
-    let path = setup.generated_dir().join(INDEX);
-    files::write_atomic(&path, &index.to_bytes())?;
-    let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
-    for file in index.files() {
-        if plugin.is_some_and(|p| p.deploys(&file.path)) {
-            deployed.push((file.path.clone(), file.source.clone()));
-        } else if plugin.is_some_and(|p| p.serves(&file.path)) {
-            served += 1;
-        } else {
-            unserved.push(file.path.clone());
-        }
-    }
-    Ok(Built { deployed, served, unserved })
+    Ok(index)
 }
 
 /// A session's record (`Generated\Session.toml`): what [`end`] undoes.

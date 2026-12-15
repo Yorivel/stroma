@@ -4,7 +4,8 @@
 //! VS Code's uninstaller removes the program only: its user data stays, so a new install finds the settings again.
 //! Stroma does the same by default and asks once whether to remove more (Windows' task dialogs, no window): the
 //! settings and the Nexus Mods sign-in, or those and libraries, each library asked for on its own (its games' mods
-//! and profiles, with the downloads inside it kept or deleted separately). The games themselves are never touched.
+//! and profiles, with the downloads inside it kept or deleted separately). The games themselves are never touched,
+//! but Stroma's folder DLL leaves their folders either way (`folder_dll.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,7 @@ enum Extra {
 /// nothing to ask about.)
 pub fn run(data: Option<&UserData>) {
     let Some(data) = data.filter(|d| d.dir.exists()) else { return };
+    remove_folder_dlls(data);
     let chosen = desktop::ask(
         0,
         DialogKind::Info,
@@ -49,6 +51,24 @@ pub fn run(data: Option<&UserData>) {
     }
     if extra != Extra::Nothing {
         remove_settings(data);
+    }
+}
+
+/// Takes Stroma's folder DLL out of every game's folder that has one (#44): without Stroma, the games start as
+/// Steam installed them.
+fn remove_folder_dlls(data: &UserData) {
+    for library in libraries::available(data) {
+        for game in library.games().unwrap_or_default() {
+            let setup = crate::library::GameSetup::at(library.dir.join(game.as_str()));
+            if let Err(e) = crate::folder_dll::remove(&setup) {
+                desktop::tell(
+                    0,
+                    DialogKind::Warning,
+                    "Couldn't take Stroma's DLL out of a game's folder",
+                    &e.to_string(),
+                );
+            }
+        }
     }
 }
 
