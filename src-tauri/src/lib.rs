@@ -283,6 +283,11 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
             nexus.watch_limits(move |limits| {
                 let _ = tauri::Emitter::emit(&handle, "nexus-limits", limits);
             });
+            // (the account's badge: Nexus refused the sign-in, or took it again)
+            let handle = app.handle().clone();
+            nexus.watch_refused(move |refused| {
+                let _ = tauri::Emitter::emit(&handle, "nexus-refused", refused);
+            });
             app.manage(nexus);
         }
         Err(e) => log::error!("no Nexus Mods: {e}"),

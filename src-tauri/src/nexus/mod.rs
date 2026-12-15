@@ -77,6 +77,7 @@ struct Lists {
 /// What the interface shows about the account.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // (four separate facts the interface shows, not one state)
 pub struct AccountView {
     /// Whether this build can sign in at all (it has Stroma's client id).
     pub available: bool,
@@ -86,6 +87,9 @@ pub struct AccountView {
     pub signing_in: bool,
     /// The account was added with a personal API key (not Nexus's sign-in).
     pub api_key: bool,
+    /// Nexus refused the kept sign-in (a replaced or revoked key, an ended session): the account's badge asks to sign
+    /// in again. It stays kept until the user does, or signs out.
+    pub refused: bool,
 }
 
 impl Nexus {
@@ -117,6 +121,11 @@ impl Nexus {
         self.client.limits()
     }
 
+    /// Calls `watch` each time Nexus starts or stops refusing the sign-in.
+    pub fn watch_refused(&self, watch: impl Fn(bool) + Send + Sync + 'static) {
+        self.client.watch_refused(watch);
+    }
+
     /// Calls `watch` with the API's limits each time an answer changes them.
     pub fn watch_limits(&self, watch: impl Fn(&client::Limits) + Send + Sync + 'static) {
         self.client.watch_limits(watch);
@@ -130,6 +139,7 @@ impl Nexus {
             .map_or((None, false), |s| (Some(s.account.clone()), matches!(s.auth, Auth::ApiKey { .. })));
         AccountView {
             available: config::client_id().is_some(),
+            refused: account.is_some() && self.client.refused(),
             account,
             signing_in: lock(&self.cancel).is_some(),
             api_key,
@@ -266,6 +276,7 @@ impl Nexus {
         }
         tokens::delete()?;
         *lock(&self.lists) = Lists::default();
+        self.client.note_refused(false);
         log::info!("Nexus Mods: signed out");
         Ok(self.view())
     }

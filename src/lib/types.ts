@@ -528,6 +528,8 @@ export interface AccountView {
   signingIn: boolean;
   /** Signed in with a personal API key (the fallback until Nexus registers Stroma). */
   apiKey: boolean;
+  /** Nexus refused the kept sign-in: the Accounts item asks to sign in again. */
+  refused: boolean;
 }
 
 /** An archive in the game's downloads folder (`library/downloads.rs`). */

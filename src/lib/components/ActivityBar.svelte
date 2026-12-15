@@ -28,6 +28,7 @@
     sidebarVisible = $bindable(true),
     manage,
     badge = null,
+    accountsBadge = null,
     accounts,
     avatar = null,
     right = false,
@@ -44,6 +45,8 @@
     manage: MenuEntry[];
     /** The Manage gear's badge (an update: VS Code's "1", or its progress icon while checking or downloading). */
     badge?: ActivityBadge | null;
+    /** The Accounts item's badge (VS Code's "1" for a sign-in requested: Nexus refused the kept one). */
+    accountsBadge?: ActivityBadge | null;
     /** The Accounts menu's entries (the signed-in account's submenu, or the sign-in). */
     accounts: MenuEntry[];
     /** The signed-in account's picture, if any. */
@@ -60,6 +63,7 @@
 
   /** The gear's name with its badge's description, as VS Code's activity titles (compositeBarActions.ts). */
   const manageTitle = $derived(badge ? `Manage - ${badge.description}` : 'Manage');
+  const accountsTitle = $derived(accountsBadge ? `Accounts - ${accountsBadge.description}` : 'Accounts');
 
   let gear = $state<HTMLButtonElement>();
   let person = $state<HTMLButtonElement>();
@@ -157,10 +161,10 @@
   <div class="items global" role="toolbar" aria-label="Manage">
     <button
       bind:this={person}
-      aria-label="Accounts"
+      aria-label={accountsTitle}
       aria-haspopup="menu"
       aria-expanded={globalMenu?.of === 'accounts'}
-      use:hover={{ text: 'Accounts', placement: 'right' }}
+      use:hover={{ text: accountsTitle, placement: 'right' }}
       use:menuButton={(_, keyboard) => openMenu('accounts', keyboard)}
     >
       <span class="indicator"></span>
@@ -177,6 +181,7 @@
       {:else}
         <span class="codicon codicon-account"></span>
       {/if}
+      {@render badgeOf(accountsBadge)}
     </button>
     <button
       bind:this={gear}
@@ -188,14 +193,18 @@
     >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>
-      {#if badge}
-        <span class="badge" class:progress-badge={badge.kind === 'progress'} aria-hidden="true"
-          ><span class="badge-content">{badge.kind === 'number' ? '1' : ''}</span></span
-        >
-      {/if}
+      {@render badgeOf(badge)}
     </button>
   </div>
 </nav>
+
+{#snippet badgeOf(b: ActivityBadge | null)}
+  {#if b}
+    <span class="badge" class:progress-badge={b.kind === 'progress'} aria-hidden="true"
+      ><span class="badge-content">{b.kind === 'number' ? '1' : ''}</span></span
+    >
+  {/if}
+{/snippet}
 
 {#if globalMenu}
   {@const item = globalMenu.of === 'manage' ? gear : person}

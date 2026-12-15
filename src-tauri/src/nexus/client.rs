@@ -51,11 +51,17 @@ pub struct Limits {
 /// Told the limits each time an answer changes them (the interface's status bar item).
 type LimitsWatch = Box<dyn Fn(&Limits) + Send + Sync>;
 
+/// Told whether Nexus refuses the sign-in each time that changes (the account's badge).
+type RefusedWatch = Box<dyn Fn(bool) + Send + Sync>;
+
 /// The client.
 pub struct Client {
     http: reqwest::Client,
     limits: Mutex<Limits>,
     on_limits: std::sync::OnceLock<LimitsWatch>,
+    /// The last signed request was refused (401), until one is accepted.
+    refused: std::sync::atomic::AtomicBool,
+    on_refused: std::sync::OnceLock<RefusedWatch>,
     /// No request before this (a 429's Retry-After).
     wait_until: Mutex<Option<Instant>>,
 }
@@ -81,6 +87,8 @@ impl Client {
             http,
             limits: Mutex::new(Limits::default()),
             on_limits: std::sync::OnceLock::new(),
+            refused: std::sync::atomic::AtomicBool::new(false),
+            on_refused: std::sync::OnceLock::new(),
             wait_until: Mutex::new(None),
         })
     }
@@ -95,6 +103,25 @@ impl Client {
         let _ = self.on_limits.set(Box::new(watch));
     }
 
+    /// Whether Nexus refused the last signed request (a replaced or revoked key, an ended session).
+    pub fn refused(&self) -> bool {
+        self.refused.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Calls `watch` each time [`Client::refused`] changes (one watch; a second is ignored).
+    pub fn watch_refused(&self, watch: impl Fn(bool) + Send + Sync + 'static) {
+        let _ = self.on_refused.set(Box::new(watch));
+    }
+
+    /// Notes whether the sign-in was refused (a 401) or accepted (a signed request answered; signing out too).
+    pub fn note_refused(&self, refused: bool) {
+        if self.refused.swap(refused, std::sync::atomic::Ordering::Relaxed) != refused {
+            if let Some(watch) = self.on_refused.get() {
+                watch(refused);
+            }
+        }
+    }
+
     /// GET, answered with JSON (signed when a credential is given).
     ///
     /// # Errors
@@ -107,7 +134,11 @@ impl Client {
         credential: Option<&Credential>,
     ) -> Result<T> {
         let request = signed(self.http.get(url), credential);
-        self.send(action, request).await?.json().await.map_err(|e| Error::nexus(action, e.to_string()))
+        let response = self.send(action, request).await?;
+        if credential.is_some() {
+            self.note_refused(false);
+        }
+        response.json().await.map_err(|e| Error::nexus(action, e.to_string()))
     }
 
     /// A signed request with a form, whose answer's body doesn't matter (tracking a mod: POST, untracking: DELETE).
@@ -123,7 +154,9 @@ impl Client {
         credential: &Credential,
         form: &[(&str, &str)],
     ) -> Result<()> {
-        self.send(action, signed(self.http.request(method, url), Some(credential)).form(form)).await.map(drop)
+        self.send(action, signed(self.http.request(method, url), Some(credential)).form(form)).await?;
+        self.note_refused(false);
+        Ok(())
     }
 
     /// POST of JSON, answered with JSON (GraphQL).
@@ -202,6 +235,7 @@ impl Client {
             return Err(Error::nexus(action, "Nexus Mods' request limit is reached; try again later"));
         }
         if status == StatusCode::UNAUTHORIZED {
+            self.note_refused(true);
             return Err(Error::nexus(action, REFUSED));
         }
         if !status.is_success() {
@@ -266,4 +300,25 @@ fn without_url(e: &reqwest::Error) -> String {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn a_refusal_is_told_once_and_cleared_by_an_accepted_request() {
+        let client = Client::new().unwrap();
+        let told = Arc::new(StdMutex::new(Vec::new()));
+        let seen = told.clone();
+        client.watch_refused(move |refused| seen.lock().unwrap().push(refused));
+        client.note_refused(true);
+        client.note_refused(true);
+        assert!(client.refused());
+        client.note_refused(false);
+        client.note_refused(false);
+        assert!(!client.refused());
+        assert_eq!(*told.lock().unwrap(), [true, false]);
+    }
 }

@@ -195,6 +195,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Mods". Without a client id the sign-in is GitHub's personal-access-token flow (`flows.ts` PatFlow): a modal
   ("Continue to ...", detail, the continue button), the token page in the browser, an input box with a prompt that
   stays open meanwhile (`ignoreFocusOut`). Ours masks the key (`password`), at the user's wish.
+- Sign-in requested (`authenticationExtensionsService.ts`): when Nexus refuses the kept sign-in (a 401, at start or
+  any later request), the Accounts item gets VS Code's number badge ("1", the gear's look), its title "Accounts - Sign
+  in requested", and the menu a group under the account: "Sign in again to use Nexus Mods (1)" (VS Code's "Sign in
+  with {0} to use {1} (1)"). No notification (the user's choice). The next accepted request clears it.
 
 ## Side bar and sections
 
@@ -750,7 +754,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   library pick (the drive's free space), then the progress.
 - Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled
   with "not enough room" on another drive) and Choose a Folder of Your Own...; a copy shows the same progress
-  notification (per file, so one large file shows at its end).
+  notification, byte by byte (Windows' `CopyFileExW` chunks, so a large file moves the bar too; Cancel stops mid-file).
 - Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
   right-click menus carry the actions).
 

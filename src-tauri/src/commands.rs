@@ -2256,28 +2256,18 @@ pub async fn nexus_use_api_key(key: String, nexus: NexusState<'_>) -> Answer<Acc
     answer(nexus.use_api_key(&key).await)
 }
 
-/// What [`nexus_refresh`] answers: the account, and whether Nexus refused the kept sign-in.
-#[derive(Debug, Serialize)]
-pub struct Refreshed {
-    view: crate::nexus::AccountView,
-    refused: bool,
-}
-
 /// Checks the kept sign-in with Nexus at start (the interface asks once, while signed in): the account as Nexus has it
 /// now, and the API's limits with the answer. Nexus out of reach is only logged (starting offline says nothing).
 #[tauri::command]
-pub async fn nexus_refresh(nexus: NexusState<'_>) -> Answer<Refreshed> {
-    Ok(match nexus.refresh().await {
-        Ok(view) => Refreshed { view, refused: false },
+pub async fn nexus_refresh(nexus: NexusState<'_>) -> Answer<crate::nexus::AccountView> {
+    match nexus.refresh().await {
+        Ok(view) => return Ok(view),
         Err(Error::Nexus { reason, .. }) if reason == crate::nexus::client::REFUSED => {
             log::warn!("Nexus Mods refused the kept sign-in");
-            Refreshed { view: nexus.view(), refused: true }
         }
-        Err(e) => {
-            log::warn!("Nexus Mods: the sign-in wasn't checked: {e}");
-            Refreshed { view: nexus.view(), refused: false }
-        }
-    })
+        Err(e) => log::warn!("Nexus Mods: the sign-in wasn't checked: {e}"),
+    }
+    Ok(nexus.view()) // (a refused sign-in: `refused` in it)
 }
 
 /// The Nexus Mods API's limits as the last answer gave them (`nexus-limits` events follow each change).

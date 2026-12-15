@@ -1298,22 +1298,19 @@
   // use only (API Acceptable Use Policy): the key path goes before Stroma is public (docs/ROADMAP.md).
   let account = $state<AccountView | null>(null);
   // Signed in from before: the sign-in is checked with Nexus once (the account as it is now, and the API's limits for
-  // the status bar); a refused one (a replaced or revoked key) says so and offers to sign in again.
+  // the status bar). A refused one (a replaced or revoked key), then or at any later request, puts VS Code's sign-in
+  // request on the Accounts item: its "1" badge and the menu's "Sign in again..." (no pop-up, the user chose 12-15).
   call<AccountView>('nexus_account').then(async (v) => {
     if (!v) return;
     account = v;
-    if (!v.account) return;
-    const checked = await call<{ view: AccountView; refused: boolean }>('nexus_refresh');
-    if (!checked) return;
-    account = checked.view;
-    if (checked.refused)
-      notify(
-        'warning',
-        "Nexus Mods didn't accept your sign-in.",
-        'The API key may have been replaced or revoked. Sign in again to download from Nexus Mods.',
-        { label: 'Sign In', run: () => void signIn() },
-      );
+    if (v.account) account = (await call<AccountView>('nexus_refresh')) ?? account;
   });
+  $effect(() =>
+    unlisten(listen<boolean>('nexus-refused', (e) => account && (account = { ...account, refused: e.payload }))),
+  );
+  const accountsBadge = $derived<ActivityBadge | null>(
+    account?.account && account.refused ? { kind: 'number', description: 'Sign in requested' } : null,
+  );
   /** Nexus's API Access page, where a personal API key is made and copied. */
   const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
 
@@ -1412,6 +1409,10 @@
                 { label: 'Sign Out', run: signOut },
               ],
             },
+            // (VS Code's sign-in request: its own group under the accounts, "(1)" for the badge it counts)
+            ...(account.refused
+              ? ['separator' as const, { label: 'Sign in again to use Nexus Mods (1)', run: signIn }]
+              : []),
           ]
         : [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: signIn }],
   );
@@ -3215,6 +3216,7 @@
           ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
         ]}
         badge={updateBadge}
+        {accountsBadge}
         accounts={accountsMenu}
         avatar={account?.account?.avatar ?? null}
       />{/if}

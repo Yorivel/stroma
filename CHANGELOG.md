@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Moving a game to another drive shows its progress byte by byte, so a large file no longer holds the bar still, and
+  Cancel stops in the middle of a file (#43).
+- When Nexus Mods refuses your saved sign-in (a replaced or revoked API key), the Accounts icon shows a "1" badge and
+  its menu offers "Sign in again to use Nexus Mods", as VS Code asks; the start-up warning notification is gone (#10).
+
 ## [0.2.8] - 2026-12-15
 
 ### Added
