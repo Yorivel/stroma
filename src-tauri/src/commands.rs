@@ -2124,7 +2124,10 @@ pub async fn install_mods(
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             for (n, archive) in archives.iter().enumerate() {
                 report_install(&app, archive, (n + 1, archives.len()));
-                let staged = stage_one(g, archive, seven_zip.as_deref())?;
+                let mut staged = stage_one(g, archive, seven_zip.as_deref())?;
+                let page = g.nexus_domain().zip(staged.info.nexus_id);
+                let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
+                staged.page_name = known.or(staged.page_name.take());
                 if let Some(old) = &replace {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
                     g.setup.finish(staged, &g.setup.existing_mod(old)?)?;
@@ -2179,6 +2182,7 @@ pub async fn finish_install(
                 staged.info.nexus_id = Some(found.mod_id);
                 staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
                 staged.info.version = staged.info.version.take().or(found.file_version);
+                staged.page_name = found.mod_name.or(staged.page_name.take());
             }
             if let Some((name, bytes)) = picture {
                 staged.add_file(&name, &bytes)?;
@@ -2265,8 +2269,8 @@ fn stage_one(
     game.setup.stage(archive, game.plugin(), seven_zip)
 }
 
-/// Puts a staged mod into `game`, asking first when its name is taken (Windows' task dialog, as VS Code's explorer
-/// asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
+/// Puts a staged mod into `game`, asking first when its name is taken, or an installed mod came from the same download
+/// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
 /// Cancel).
 fn place(
     hwnd: isize,
@@ -2276,12 +2280,13 @@ fn place(
 ) -> Result<bool> {
     let archive = staged.archive().to_owned();
     let mut name = staged.name()?;
-    if game.setup.has_mod(&name) {
+    let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
+    if let Some(old) = taken {
         let other = game.setup.free_mod_name(&name)?;
         let chosen = crate::desktop::ask(
             hwnd,
             crate::desktop::DialogKind::Warning,
-            &format!("A mod with the name '{name}' is already installed. Do you want to replace it?"),
+            &format!("The mod '{old}' is already installed. Do you want to replace it?"),
             &format!(
                 "Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin. \
                  Keep Both installs this one as '{other}'."
@@ -2290,7 +2295,7 @@ fn place(
             0,
         );
         match chosen {
-            Some(0) => {}
+            Some(0) => name = old,
             Some(_) => name = other,
             None => return Ok(false),
         }

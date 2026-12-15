@@ -811,6 +811,29 @@
     });
   });
 
+  // The installed mods changed (installed, deleted, renamed, updated, gone from the folder): what the downloads and the
+  // tracked mods say of them is read again, so their rows and the open page follow the mod list.
+  const installedMods = $derived(
+    current &&
+      JSON.stringify([
+        current.game.id,
+        ...current.entries.flatMap((e) => (e.isSeparator ? [] : [`${e.name}|${e.version ?? ''}`])).sort(),
+      ]),
+  );
+  let installedSeen = '';
+  $effect(() => {
+    const now = installedMods;
+    untrack(() => {
+      const game = current?.game.id;
+      const before = installedSeen;
+      installedSeen = now ?? '';
+      // (another game's are read as it shows)
+      if (!game || !before || before === now || JSON.parse(before)[0] !== game) return;
+      if (downloadsGame === game) void loadDownloads();
+      else if (tracked) void loadTracked(game, false);
+    });
+  });
+
   const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
   /** The download whose page the Secondary Side Bar shows: the selected one. */
   const openDownload = $derived(

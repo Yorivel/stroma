@@ -303,6 +303,11 @@ impl Nexus {
         Ok(Credential::Bearer(access))
     }
 
+    /// The name of a page read this run, without asking Nexus.
+    pub fn page_name(&self, domain: &str, id: u64) -> Option<String> {
+        lock(&self.pages).get(&(domain.to_owned(), id)).map(|p| p.name.clone())
+    }
+
     /// The pages of `ids` on `domain`'s game: those read this run as they were, the rest (all of them when `fresh`)
     /// asked of Nexus. Pages Nexus doesn't know are left out.
     ///

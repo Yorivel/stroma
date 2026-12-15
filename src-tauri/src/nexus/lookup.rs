@@ -3,7 +3,7 @@
 //! 1. **Its hash:** the archive's MD5 asked of Nexus's GraphQL API (`fileHash`), which needs no sign-in and answers
 //!    the file (id, version), its mod page (id, name, latest version, endorsements, picture) and the game.
 //! 2. **A download's notes:** MO2 leaves `<archive>.meta` beside a download (`modID=`, `fileID=`, `version=`,
-//!    `name=` under `[General]`). Only those keys are read; the rest (its download address carries a key) isn't.
+//!    `name=` (the file's) and `modName=` (the page's) under `[General]`). Only those keys are read; the rest (its download address carries a key) isn't.
 //! 3. **Its file name:** Nexus names downloads `<name> <mod id> <version> <date>T<time>Z <key>` (older ones
 //!    `<name>-<mod id>-<version>-<unix time>`).
 //!
@@ -130,13 +130,17 @@ pub fn offline(archive: &Path) -> Option<Found> {
     match from_meta(archive) {
         Some(found) => {
             let (file_name, file_version) = named.map_or((None, None), |n| (n.file_name, n.file_version));
-            Some(Found { file_name, file_version: file_version.or(found.file_version.clone()), ..found })
+            Some(Found {
+                file_name: file_name.or(found.file_name.clone()),
+                file_version: file_version.or(found.file_version.clone()),
+                ..found
+            })
         }
         None => named,
     }
 }
 
-/// MO2's `<archive>.meta`: `modID=`, `fileID=`, `version=`, `name=` (nothing else is read).
+/// MO2's `<archive>.meta`: `modID=`, `fileID=`, `version=`, `name=`, `modName=` (nothing else is read).
 fn from_meta(archive: &Path) -> Option<Found> {
     let mut path = archive.as_os_str().to_owned();
     path.push(".meta");
@@ -150,7 +154,8 @@ fn from_meta(archive: &Path) -> Option<Found> {
     let mod_id = value("modID")?.parse().ok().filter(|&id| id > 0)?;
     Some(Found {
         file_id: value("fileID").and_then(|id| id.parse().ok()).filter(|&id| id > 0),
-        mod_name: value("name"),
+        mod_name: value("modName"),
+        file_name: value("name"),
         file_version: value("version"),
         ..Found::offline(By::Meta, mod_id)
     })
@@ -222,7 +227,7 @@ mod tests {
         let archive = dir.path().join("Cool Mod.zip");
         std::fs::write(
             dir.path().join("Cool Mod.zip.meta"),
-            "[General]\ngameName=crimsondesert\nmodID=4029\nfileID=21000\nurl=\"https://example.invalid/?key=x\"\nname=Outfit Manager\nversion=0.8.4\n",
+            "[General]\ngameName=crimsondesert\nmodID=4029\nfileID=21000\nurl=\"https://example.invalid/?key=x\"\nname=Outfit Manager 0.8.4\nmodName=Outfit Manager\nversion=0.8.4\n",
         )
         .unwrap();
         let found = offline(&archive).unwrap();

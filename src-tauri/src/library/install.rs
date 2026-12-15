@@ -38,16 +38,18 @@ pub struct Staged {
     archive: PathBuf,
     /// The mod's title, when the archive names it (DMM's metadata).
     title: Option<String>,
+    /// Its Nexus page's name, when known (it spells the archive's own name out: [`mod_name`]).
+    pub page_name: Option<String>,
     /// What is known of the mod so far (`Mod.toml` to be).
     pub info: ModInfo,
 }
 
 impl Staged {
-    /// The mod's name: its title, else the archive's file name without the extension.
+    /// The mod's name: its title, else the archive's ([`mod_name`]).
     pub fn name(&self) -> Result<FolderName> {
         match self.title.as_deref().map(FolderName::new) {
             Some(Ok(name)) => Ok(name),
-            _ => mod_name(&self.archive),
+            _ => mod_name(&self.archive, self.page_name.as_deref()),
         }
     }
 
@@ -105,15 +107,61 @@ fn extension(path: &Path) -> Option<String> {
     path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
 }
 
-/// The mod's name for an archive: its file name without the extension.
-pub fn mod_name(archive: &Path) -> Result<FolderName> {
-    FolderName::new(&archive.file_stem().map_or_default(|s| s.to_string_lossy()))
+/// The mod's name for an archive: its file name without the extension, what Nexus adds to a download's name (the
+/// page's id, the version, the date, a key) and the version its author wrote in it; spelt as its Nexus page (`page`)
+/// when that is the same name (`WaypointRoute 1.2.10 3931 ...` is "Waypoint Route"). A page's several files keep names
+/// of their own.
+pub fn mod_name(archive: &Path, page: Option<&str>) -> Result<FolderName> {
+    let stem = archive.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
+    let found = crate::nexus::lookup::offline(archive);
+    let (own, version) = found.map_or((None, None), |f| (f.file_name, f.file_version));
+    let name = without_version(own.as_deref().unwrap_or(&stem), version.as_deref());
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    page.filter(|page| letters(page) == letters(&name))
+        .and_then(|page| FolderName::new(page).ok())
+        .map_or_else(|| FolderName::new(&name).or_else(|_| FolderName::new(&stem)), Ok)
+}
+
+/// `name` without its file's `version`, wherever it stands, or a version at its end ("Cool Mod-1.0", "Cool Mod v1.2";
+/// "for 6.00.01" is the game's, and stays).
+fn without_version(name: &str, version: Option<&str>) -> String {
+    fn number(word: &str) -> Option<&str> {
+        let n = word.trim_start_matches(['v', 'V']);
+        let dotted = n.contains('.') && n.split('.').all(|p| p.starts_with(|c: char| c.is_ascii_digit()));
+        (dotted && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')).then(|| n.trim_end_matches(".0"))
+    }
+    let version = version.map(|v| v.trim_start_matches(['v', 'V']).trim_end_matches(".0"));
+    let mut words: Vec<&str> =
+        name.split_whitespace().filter(|w| number(w).is_none_or(|n| Some(n) != version)).collect();
+    if let [.., before, last] = words[..] {
+        if number(last).is_some() && !before.eq_ignore_ascii_case("for") {
+            words.pop();
+        }
+    }
+    let name = words.join(" ");
+    match name.rsplit_once(['-', '_']) {
+        Some((rest, end)) if number(end).is_some() && !rest.trim().is_empty() => rest.trim_end().to_owned(),
+        _ => name.trim_end_matches([' ', '-', '_']).to_owned(),
+    }
 }
 
 impl GameSetup {
     /// Whether a mod of that name is installed.
     pub fn has_mod(&self, name: &FolderName) -> bool {
         self.mods_dir().join(name).is_dir()
+    }
+
+    /// The installed mod that came from `staged`'s archive, or from another version of the same file of its Nexus page
+    /// (whatever it is called by now).
+    pub fn same_download(&self, staged: &Staged) -> Result<Option<FolderName>> {
+        let own = |archive: &Path| mod_name(archive, None).ok().map(|n| files::name_key(&n));
+        let name = own(&staged.archive);
+        Ok(self.mod_names()?.into_iter().find(|installed| {
+            let info = self.mod_info(installed);
+            let Some(source) = info.source.as_deref().map(Path::new) else { return false };
+            source.as_os_str().eq_ignore_ascii_case(&staged.archive)
+                || info.nexus_id.is_some() && info.nexus_id == staged.info.nexus_id && own(source) == name
+        }))
     }
 
     /// `name`, or the first of "<name> (2)", "<name> (3)", ... that no mod has yet (Keep Both).
@@ -152,6 +200,7 @@ impl GameSetup {
             staging,
             archive: archive.to_owned(),
             title: None,
+            page_name: None,
             info: ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() },
         };
         // (what the download's notes or name say of its Nexus page; the install dialog may ask Nexus itself)
@@ -159,6 +208,7 @@ impl GameSetup {
             staged.info.nexus_id = Some(found.mod_id);
             staged.info.nexus_file_id = found.file_id;
             staged.info.version = found.file_version;
+            staged.page_name = found.mod_name;
         }
         unpack(archive, &staged.staging, seven_zip)?;
         staged.root = content_root(&staged.staging, plugin)?;
@@ -283,10 +333,10 @@ mod tests {
         let (dir, lib) = library();
         let archive = dir.path().join("Cool Mod-1.0.zip");
         zip_with(&archive, &[("Cool Mod/", ""), ("Cool Mod/a.txt", "a"), ("Cool Mod/sub/b.txt", "b")]);
-        let name = mod_name(&archive).unwrap();
-        assert_eq!(name.as_str(), "Cool Mod-1.0");
+        let name = mod_name(&archive, None).unwrap();
+        assert_eq!(name.as_str(), "Cool Mod");
         install(&lib, &archive, &name).unwrap();
-        let mod_dir = lib.mods_dir().join("Cool Mod-1.0");
+        let mod_dir = lib.mods_dir().join("Cool Mod");
         assert_eq!(std::fs::read_to_string(mod_dir.join("a.txt")).unwrap(), "a");
         assert!(mod_dir.join("sub").join("b.txt").is_file());
         let info = lib.mod_info(&name);
@@ -303,14 +353,14 @@ mod tests {
         zip_with(&asi, &[("bin64/x.asi", "x")]);
         // (the game's plugin names its content folders: alone in an archive, one stays)
         let staged = lib.stage(&asi, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
-        lib.finish(staged, &mod_name(&asi).unwrap()).unwrap();
+        lib.finish(staged, &mod_name(&asi, None).unwrap()).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         // (without a plugin, a folder alone is a wrapper)
         install(&lib, &asi, &FolderName::new("plain").unwrap()).unwrap();
         assert!(lib.mods_dir().join("plain").join("x.asi").is_file());
         let loose = dir.path().join("loose.zip");
         zip_with(&loose, &[("a.txt", "a"), ("b/c.txt", "c")]);
-        install(&lib, &loose, &mod_name(&loose).unwrap()).unwrap();
+        install(&lib, &loose, &mod_name(&loose, None).unwrap()).unwrap();
         assert!(lib.mods_dir().join("loose").join("a.txt").is_file());
     }
 
@@ -319,7 +369,7 @@ mod tests {
         let (dir, lib) = library();
         let archive = dir.path().join("m.zip");
         zip_with(&archive, &[("new.txt", "new")]);
-        let name = mod_name(&archive).unwrap();
+        let name = mod_name(&archive, None).unwrap();
         std::fs::create_dir_all(lib.mods_dir().join("m")).unwrap();
         std::fs::write(lib.mods_dir().join("m").join("old.txt"), "old").unwrap();
         assert_eq!(lib.free_mod_name(&name).unwrap().as_str(), "m (2)");
@@ -336,15 +386,15 @@ mod tests {
         let (dir, lib) = library();
         let empty = dir.path().join("empty.zip");
         zip_with(&empty, &[]);
-        assert!(install(&lib, &empty, &mod_name(&empty).unwrap()).is_err());
+        assert!(install(&lib, &empty, &mod_name(&empty, None).unwrap()).is_err());
         let broken = dir.path().join("broken.zip");
         std::fs::write(&broken, "not a zip").unwrap();
-        assert!(install(&lib, &broken, &mod_name(&broken).unwrap()).is_err());
+        assert!(install(&lib, &broken, &mod_name(&broken, None).unwrap()).is_err());
         let rar = dir.path().join("Mod.rar");
         std::fs::write(&rar, "Rar!").unwrap();
-        let e = install(&lib, &rar, &mod_name(&rar).unwrap()).unwrap_err();
+        let e = install(&lib, &rar, &mod_name(&rar, None).unwrap()).unwrap_err();
         assert_eq!(e.to_string(), "7-Zip, unpacking: it isn't set up");
-        assert!(!lib.has_mod(&mod_name(&broken).unwrap()));
+        assert!(!lib.has_mod(&mod_name(&broken, None).unwrap()));
     }
 
     #[test]
@@ -357,6 +407,48 @@ mod tests {
     }
 
     #[test]
+    fn names_are_the_mods_without_what_nexus_adds() {
+        let named = |file: &str, page: Option<&str>| mod_name(Path::new(file), page).unwrap().to_string();
+        let way = "WaypointRoute 1.2.10 3931 1.2.10 2026-11-13T14-11Z bJyGDfUf5.zip";
+        assert_eq!(named(way, None), "WaypointRoute");
+        assert_eq!(named(way, Some("Waypoint Route")), "Waypoint Route");
+        let body = "1_DamiElf - 01 - Body 3364 2.4.3 2026-11-07T01-34Z LVZD4oP7W.zip";
+        assert_eq!(named(body, Some("DamiElf - Complete Elven Makeover")), "DamiElf - 01 - Body");
+        for (file, name) in [
+            (
+                "Crimson Collection 1.3.1 - (everything included) 4190 1.3.1 2026-11-13T11-50Z F6Vo1vlvR.zip",
+                "Crimson Collection - (everything included)",
+            ),
+            ("True Double Jump 1.0 4162 1 2026-11-08T22-00Z QnWuyN2Sq.zip", "True Double Jump"),
+            ("Auto Mount for 6.00.01 4553 1.0.5 2026-12-01T11-24Z yz2XUgZbq.zip", "Auto Mount for 6.00.01"),
+            ("Clean Death-495-1-4-1779441223.zip", "Clean Death"),
+            ("Cool_Mod_v1.2b.zip", "Cool_Mod"),
+            ("Witcher 3.zip", "Witcher 3"),
+            ("1.0.zip", "1.0"),
+        ] {
+            assert_eq!(named(file, None), name);
+        }
+    }
+
+    #[test]
+    fn knows_a_mod_of_another_version_of_the_same_file() {
+        let (dir, lib) = library();
+        let archive = |file: &str| {
+            let path = dir.path().join(file);
+            zip_with(&path, &[("a.txt", "a")]);
+            path
+        };
+        let old = archive("Way 1.0 3931 1.0 2026-11-13T14-11Z bJyGDfUf5.zip");
+        install(&lib, &old, &FolderName::new("My Way").unwrap()).unwrap();
+        let found = |path: &Path| lib.same_download(&lib.stage(path, None, None).unwrap()).unwrap();
+        assert_eq!(found(&old).as_deref(), Some("My Way"));
+        let new = archive("Way 1.1 3931 1.1 2026-11-14T14-11Z cJyGDfUf5.zip");
+        assert_eq!(found(&new).as_deref(), Some("My Way"));
+        let other = archive("Way Extras 3931 1.1 2026-11-14T14-11Z dJyGDfUf5.zip");
+        assert_eq!(found(&other), None, "another file of the page");
+    }
+
+    #[test]
     fn installs_7z() {
         let (dir, lib) = library();
         let content = dir.path().join("content");
@@ -364,7 +456,7 @@ mod tests {
         std::fs::write(content.join("Seven").join("files").join("a.txt"), "a").unwrap();
         let archive = dir.path().join("Seven.7z");
         sevenz_rust2::compress_to_path(content.join("Seven"), &archive).unwrap();
-        install(&lib, &archive, &mod_name(&archive).unwrap()).unwrap();
+        install(&lib, &archive, &mod_name(&archive, None).unwrap()).unwrap();
         // (a folder alone in the archive is a wrapper without a game plugin naming it content)
         assert_eq!(std::fs::read_to_string(lib.mods_dir().join("Seven").join("a.txt")).unwrap(), "a");
     }

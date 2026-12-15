@@ -25,6 +25,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Installed mods got the archive's whole file name ("WaypointRoute 1.2.10 3931 1.2.10 2026-11-13T14-11Z ..."). They are
+  now named after the mod ("Waypoint Route"), without the version and what Nexus Mods adds to a download. Installing
+  another version of a mod asks whether to replace it, whatever it is called by now.
+- Downloads and the mod's page on the right kept showing a deleted or renamed mod as installed, with Reinstall, until
+  they were refreshed. They now follow every change to the mod list.
 - A mod's page on the right didn't scroll.
 - The gear's menu on a mod's page caused an error ("effect_update_depth_exceeded") in the log, from 0.4.1 on, as could
   any menu that opened between two pixels.
