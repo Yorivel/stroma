@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Added
 
 - The Explorer view, first on the activity bar (Ctrl+Shift+E): every library with its games, each game's folders
