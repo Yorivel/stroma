@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-15
+
 ### Changed
 
 - Stroma's DLL in Crimson Desert's folder is `pdh.dll` now, a name no other mod loader uses (ASI loaders, DMM's and
