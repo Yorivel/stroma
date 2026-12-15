@@ -251,6 +251,8 @@ pub fn check(
         if *size != file.size {
             report.changed.push(file.path.clone());
             verified.files.remove(key);
+        } else if *size == 0 {
+            // (an empty file has no SHA-1 in Steam's record, only zeros: its size is all there is to compare)
         } else if mode == Mode::Full || verified.files.get(key) != Some(&(*size, *modified)) {
             to_hash.push((key, file, path, *size, *modified));
         }
@@ -379,7 +381,9 @@ mod tests {
             v(u64::from(*flags), &mut m);
             m.push(0x2A);
             m.push(20);
-            m.extend_from_slice(&Sha1::digest(content));
+            // (as Steam writes them: an empty file's is zeros)
+            let sha1 = if content.is_empty() { [0; 20] } else { Sha1::digest(content).into() };
+            m.extend_from_slice(&sha1);
             payload.push(0x0A);
             v(m.len() as u64, &mut payload);
             payload.extend(m);
@@ -412,12 +416,14 @@ mod tests {
         write(r"bin64\a.dll", "aa");
         write(r"bin64\b.dll", "XX"); // (same size, other content)
         write(r"bin64\mod.asi", "m");
+        write(r"mods\.stub", "");
         write(r"cfg.ini", "edited by the user");
         let files = read_manifest(
             &manifest(&[
                 ("bin64\\a.dll", b"aa", 0),
                 ("bin64\\b.dll", b"bb", 0),
                 ("data\\c.paz", b"cc", 0),
+                ("mods\\.stub", b"", 0),
                 ("cfg.ini", b"c", flag::USER_CONFIG),
             ]),
             Path::new("m"),
@@ -430,7 +436,7 @@ mod tests {
         assert_eq!(report.changed, [r"bin64\b.dll"]);
         assert_eq!(report.missing, [r"data\c.paz"]);
         assert_eq!(report.extra, [r"bin64\mod.asi"]);
-        assert_eq!(report.checked, 4);
+        assert_eq!(report.checked, 5);
         assert!(verified.files.contains_key(&name_key(r"bin64\a.dll")), "(unchanged: recorded)");
 
         // (a quick check again hashes only what changed since; a full one hashes all)

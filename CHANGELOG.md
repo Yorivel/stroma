@@ -5,10 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-15
+
 ### Fixed
 
 - Removing a game, mod or profile whose folder holds a file named like a Windows device (a stray `nul`) works. It used to
   stop with "couldn't move to the Recycle Bin" and leave that file behind.
+- The game file check no longer calls a game's own empty files changed (two in Cyberpunk 2077's REDmod), which Clean Up
+  then moved out and had Steam restore, every time.
 
 ## [0.9.1] - 2026-12-15
 
