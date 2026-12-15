@@ -1092,7 +1092,23 @@
   // window's top edge was easy to miss, the user found, 12-15). Nexus tolerates personal keys while an app is in testing or for personal
   // use only (API Acceptable Use Policy): the key path goes before Stroma is public (docs/ROADMAP.md).
   let account = $state<AccountView | null>(null);
-  call<AccountView>('nexus_account').then((v) => v && (account = v));
+  // Signed in from before: the sign-in is checked with Nexus once (the account as it is now, and the API's limits for
+  // the status bar); a refused one (a replaced or revoked key) says so and offers to sign in again.
+  call<AccountView>('nexus_account').then(async (v) => {
+    if (!v) return;
+    account = v;
+    if (!v.account) return;
+    const checked = await call<{ view: AccountView; refused: boolean }>('nexus_refresh');
+    if (!checked) return;
+    account = checked.view;
+    if (checked.refused)
+      notify(
+        'warning',
+        "Nexus Mods didn't accept your sign-in.",
+        'The API key may have been replaced or revoked. Sign in again to download from Nexus Mods.',
+        { label: 'Sign In', run: () => void signIn() },
+      );
+  });
   /** Nexus's API Access page, where a personal API key is made and copied. */
   const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
 

@@ -145,6 +145,35 @@ impl Nexus {
         Ok(self.view())
     }
 
+    /// Checks the kept sign-in with Nexus (at start, once): the account as Nexus has it now (its name, Premium or not)
+    /// replaces the kept one, and the answer brings the API's limits.
+    ///
+    /// # Errors
+    ///
+    /// When no one is signed in, Nexus can't be reached, or it refuses the sign-in ([`client::REFUSED`]: a replaced
+    /// or revoked key, an ended session; the sign-in stays kept until the user signs in again or out).
+    pub async fn refresh(&self) -> Result<AccountView> {
+        let account = match self.credential().await? {
+            Credential::ApiKey(key) => account::fetch_with_key(&self.client, &key).await?,
+            Credential::Bearer(token) => account::fetch(&self.client, &token).await?,
+        };
+        let changed = {
+            let mut session = lock(&self.session);
+            match session.as_mut() {
+                Some(s) if s.account != account => {
+                    s.account = account;
+                    Some(s.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(session) = changed {
+            tokens::save(&session)?;
+            log::info!("Nexus Mods: the account changed since the sign-in (name or Premium)");
+        }
+        Ok(self.view())
+    }
+
     /// Signs in: opens Nexus's sign-in page in the browser (through `open`) and waits for it to send the user back.
     /// The tokens and account are kept in the credential store; any earlier sign-in is replaced.
     ///

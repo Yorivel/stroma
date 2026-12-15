@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Nexus API item shows in the status bar from the start: Stroma checks your sign-in with Nexus Mods when it opens
+  (before, the item waited for the first request), and says so if Nexus Mods no longer accepts it, with a Sign In
+  button.
+- In the Notifications centre, the focus outline and hover of the last notification follow the centre's rounded
+  corners instead of being cut off at the bottom.
+
 ## [0.2.3] - 2026-12-15
 
 ### Added
