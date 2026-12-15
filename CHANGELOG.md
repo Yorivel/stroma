@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-15
+
+### Fixed
+
+- Crimson Desert mods that put a plugin (ASI) and a mod folder with its own game files side by side in one archive
+  install whole: the folder's game files go to their places in the game instead of next to the plugin.
+- Mods that name a character's looks and skeleton the way older DMM versions do are applied (`lookup_22`, `lookup_25`).
+
 ## [0.9.0] - 2026-12-15
 
 ### Added

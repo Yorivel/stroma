@@ -20,6 +20,8 @@
 //!   `bin64\` next to the game's exe, with what belongs to it: the `.ini` files beside it, files named as it (`Ship's
 //!   wheel fix.json`), and the folders beside it that aren't game paths (`fonts\`, `Outfit Manager\`: the ASI reads
 //!   them next to itself). Game folders (`ui\`, `character\`), DMM's JSON patches and readmes stay.
+//!   A folder beside it with metadata of its own is a mod too (a plugin and its game files in one archive): its game
+//!   files go to their paths, the rest is the plugin's.
 //!
 //! Everything else (readmes, JSON patches, `.merge` / `.patch` partial files) stays where it is, wrappers removed.
 
@@ -86,8 +88,8 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         PartsKind::Variants
     } else {
         flatten(root)?;
-        native_to_bin64(root)?;
-        return Ok(metadata);
+        let beside = native_to_bin64(root)?;
+        return Ok(if metadata == Prepared::default() { beside } else { metadata });
     };
     let mut list = Vec::new();
     for folder in folders {
@@ -149,8 +151,9 @@ fn game_paths(dir: &Path) -> Result<HashSet<String>> {
 }
 
 /// Moves the native files at `root` and what belongs to them into `root\bin64\` (see the module notes). Nothing
-/// moves when there is none.
-fn native_to_bin64(root: &Path) -> Result<()> {
+/// moves when there is none. The metadata of a mod folder beside them, if any.
+fn native_to_bin64(root: &Path) -> Result<Prepared> {
+    let mut beside = Prepared::default();
     let entries: Vec<std::fs::DirEntry> =
         std::fs::read_dir(root).map_err(io("read", root))?.collect::<std::io::Result<_>>().map_err(io("read", root))?;
     let ext = |p: &Path| p.extension().map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
@@ -161,7 +164,7 @@ fn native_to_bin64(root: &Path) -> Result<()> {
         .filter(|p| p.is_file() && NATIVE.contains(&ext(p).as_str()))
         .collect();
     if native.is_empty() {
-        return Ok(());
+        return Ok(beside);
     }
     let stems: HashSet<String> = native.iter().map(|p| stem(p)).collect();
     let goes = |p: &Path| {
@@ -176,6 +179,16 @@ fn native_to_bin64(root: &Path) -> Result<()> {
     std::fs::create_dir_all(&bin64).map_err(io("create", &bin64))?;
     for path in entries.iter().map(std::fs::DirEntry::path).filter(|p| goes(p)) {
         let target = bin64.join(path.file_name().unwrap_or_default());
+        if path.is_dir() && METADATA.iter().any(|m| path.join(m).is_file()) {
+            beside = take_metadata(&path)?;
+            flatten(&path)?;
+            for folder in subfolders(&path)?.iter().filter(|f| GAME_ROOTS.contains(&&*f.to_lowercase())) {
+                let (from, to) = (path.join(folder), root.join(folder));
+                std::fs::create_dir_all(&to).map_err(io("create", &to))?;
+                merge_into(&from, &to, root)?;
+                std::fs::remove_dir(&from).map_err(io("remove", &from))?;
+            }
+        }
         if path.is_dir() && target.is_dir() {
             merge_into(&path, &target, root)?;
             std::fs::remove_dir(&path).map_err(io("remove", &path))?;
@@ -186,7 +199,7 @@ fn native_to_bin64(root: &Path) -> Result<()> {
             std::fs::rename(&path, &target).map_err(io("move", &path))?;
         }
     }
-    Ok(())
+    Ok(beside)
 }
 
 /// Reads the metadata file at `root` that comes first in [`METADATA`] (unreadable ones are skipped) and removes
@@ -317,6 +330,32 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
+    }
+
+    #[test]
+    fn a_mod_folder_beside_a_plugin_gives_its_game_files() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                ("OutfitManager.asi", ""),
+                ("Outfit Manager/manifest.json", r#"{"title":"Outfits","version":"1.2.6"}"#),
+                ("Outfit Manager/files/0012/ui/xml/a.css.merge", ""),
+                ("Outfit Manager/lang/en.txt", ""),
+                ("fonts/ui/own.txt", ""),
+            ],
+        );
+        let meta = prepare(dir.path()).unwrap();
+        assert_eq!((meta.title.as_deref(), meta.version.as_deref()), (Some("Outfits"), Some("1.2.6")));
+        assert_eq!(
+            tree(dir.path()),
+            [
+                "bin64/Outfit Manager/lang/en.txt",
+                "bin64/OutfitManager.asi",
+                "bin64/fonts/ui/own.txt",
+                "ui/xml/a.css.merge"
+            ]
+        );
     }
 
     #[test]

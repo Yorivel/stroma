@@ -39,7 +39,12 @@ type ByClass<T> = &'static [(&'static str, &'static [T])];
 const NAMES: ByClass<(&str, &str)> = &[
     (
         "CharacterInfo",
-        &[("f36", "gender"), ("oforiginskills", "characterinfooverridableflagsorigin.aliveskillinfolist")],
+        &[
+            ("f36", "gender"),
+            ("lookup22", "appearancename"),
+            ("lookup25", "skeletonvariationname"),
+            ("oforiginskills", "characterinfooverridableflagsorigin.aliveskillinfolist"),
+        ],
     ),
     ("EquipInfo", &[("entries", "list")]),
     ("EquipInfoData", &[("etlhashes", "equiptypelist")]),
@@ -91,7 +96,6 @@ const NEWER: &[(&str, &str)] = &[
     ("characterprefabpath", "loweractionchartpackagegroupname"),
     ("skeletonname", "charactergameplaydataname"),
     ("lookup24", "skeletonname"),
-    ("lookup25", "skeletonvariationname"),
 ];
 
 /// The game's names for what is around those: which fields the newer builder means by them isn't known.
@@ -666,6 +670,7 @@ pub(crate) mod tests {
     #[test]
     fn dmms_own_names_are_known() {
         assert_eq!(meant("CharacterInfo", "f36"), "gender");
+        assert_eq!(meant("CharacterInfo", "lookup_22"), "appearancename");
         assert_eq!(meant("ItemInfo", "prefab_data_list"), "prefabdatalist");
         assert!(are_newer(["f36", "appearance_name"].into_iter()) && !are_newer(["skeleton_name"].into_iter()));
         assert_eq!(newer("skeleton_name").unwrap(), "charactergameplaydataname");
