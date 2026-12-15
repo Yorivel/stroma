@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Crimson Desert quit at once when launched from Stroma: the ASI mods were loaded by hooking the game's entry point,
+  which its protection checks. They now load at the game's first start-up call through its import table, and the
+  game's code is never changed. Stroma's `winmm.dll` was taken out of the game's folder until this release.
+- The Launch button showed on other tabs (Release Notes); it shows on a profile's tab only.
+
 ## [0.3.4] - 2026-12-15
 
 ### Changed

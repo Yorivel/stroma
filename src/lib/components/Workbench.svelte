@@ -3392,8 +3392,9 @@
           {tabActions}
         >
           {#snippet actions()}
-            {#if current}
-              <!-- (where VS Code puts Run; disabled while the game runs, as Run is while debugging) -->
+            {#if current && activeTab === profileTab}
+              <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run);
+                   disabled while the game runs, as Run is while debugging) -->
               <button
                 class="icon-button"
                 aria-label="Launch {current.game.name}"
