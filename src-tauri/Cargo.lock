@@ -3973,7 +3973,9 @@ dependencies = [
 name = "stroma-vfs"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tempfile",
+ "toml 1.2.1+spec-1.1.0",
  "windows",
 ]
 
@@ -3985,6 +3987,15 @@ dependencies = [
  "serde_json",
  "stroma-vfs",
  "tempfile",
+ "toml 1.2.1+spec-1.1.0",
+ "windows",
+]
+
+[[package]]
+name = "stroma-vfs-proxy"
+version = "0.1.0"
+dependencies = [
+ "stroma-vfs",
  "windows",
 ]
 

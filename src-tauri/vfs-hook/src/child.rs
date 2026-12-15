@@ -112,6 +112,7 @@ unsafe fn merged_environment(block: *const u16) -> Option<Vec<u16>> {
         }
         at = unsafe { at.add(length + 1) };
     }
-    let vfs = Vfs { dll_dir, index: &index, game: &game, log: &log, output: &output };
+    let asi_exe = std::env::var_os(stroma_vfs::launch::ASI_EXE_VAR);
+    let vfs = Vfs { dll_dir, index: &index, game: &game, log: &log, output: &output, asi_exe: asi_exe.as_deref() };
     Some(stroma_vfs::launch::environment_block(vars, &vfs))
 }

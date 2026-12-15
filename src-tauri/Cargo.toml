@@ -1,7 +1,7 @@
 # The app, the virtual file system's crate (vfs/: shared later with its hook DLL and other managers' launchers), the
 # game plugin interface (game-api/) and the game plugins (plugins/: linked in until Stroma fetches them).
 [workspace]
-members = [".", "vfs", "vfs-hook", "game-api", "plugins/crimson-desert"]
+members = [".", "vfs", "vfs-hook", "vfs-proxy", "game-api", "plugins/crimson-desert"]
 
 [package]
 name = "stroma"

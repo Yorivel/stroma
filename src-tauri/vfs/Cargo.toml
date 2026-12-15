@@ -8,6 +8,9 @@ license = "LicenseRef-Proprietary"
 publish = false
 
 [dependencies]
+# (the folder DLL's note: folder.rs)
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
 # (starting a game with the hook DLL: launch.rs)
 [target.'cfg(windows)'.dependencies]

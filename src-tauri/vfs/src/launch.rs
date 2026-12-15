@@ -39,6 +39,9 @@ pub const GAME_VAR: &str = "STROMA_VFS_GAME";
 pub const LOG_VAR: &str = "STROMA_VFS_LOG";
 /// The environment variable with `Game Output\`'s path: where what the game makes goes.
 pub const OUTPUT_VAR: &str = "STROMA_VFS_OUTPUT";
+/// The environment variable naming the exe that loads the ASI mods in its folder (a path in the game's folder,
+/// `bin64\CrimsonDesert.exe`; programs it starts inherit it but load nothing).
+pub const ASI_EXE_VAR: &str = "STROMA_VFS_ASI_EXE";
 
 /// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +56,8 @@ pub struct Vfs<'a> {
     pub log: &'a Path,
     /// `Game Output\`: what the game makes goes there.
     pub output: &'a Path,
+    /// The exe that loads the ASI mods in its folder (a path in the game's folder), if the game has them.
+    pub asi_exe: Option<&'a OsStr>,
 }
 
 /// A process started with the DLL.
@@ -151,7 +156,7 @@ fn environment(vfs: &Vfs) -> Vec<u16> {
 /// An environment block (UTF-16, as `CREATE_UNICODE_ENVIRONMENT` wants it) of `vars` with the DLL's folder first in
 /// `PATH` and the DLL's variables set to `vfs`'s.
 pub fn environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>, vfs: &Vfs) -> Vec<u16> {
-    let ours = [INDEX_VAR, GAME_VAR, LOG_VAR, OUTPUT_VAR];
+    let ours = [INDEX_VAR, GAME_VAR, LOG_VAR, OUTPUT_VAR, ASI_EXE_VAR];
     let mut vars: Vec<(OsString, OsString)> =
         vars.into_iter().filter(|(k, _)| !ours.iter().any(|v| k.eq_ignore_ascii_case(v))).collect();
     let mut path = vfs.dll_dir.as_os_str().to_owned();
@@ -165,6 +170,9 @@ pub fn environment_block(vars: impl IntoIterator<Item = (OsString, OsString)>, v
     }
     for (var, value) in ours.into_iter().zip([vfs.index, vfs.game, vfs.log, vfs.output]) {
         vars.push((var.into(), value.as_os_str().to_owned()));
+    }
+    if let Some(exe) = vfs.asi_exe {
+        vars.push((ASI_EXE_VAR.into(), exe.to_owned()));
     }
     let mut block = Vec::new();
     for (k, v) in vars {

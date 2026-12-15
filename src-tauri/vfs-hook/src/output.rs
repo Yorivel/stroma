@@ -3,8 +3,9 @@
 //! copying), are made in `Game Output\` at the same path; nothing is written into the game's folder or a mod's.
 //!
 //! What this session made is remembered here ([`find`]) and comes before the index in every lookup (VFS.md: the
-//! deleted list, then `Game Output\`, then the index, then the game). What earlier sessions made is in the index
-//! already: `Game Output\` is its top layer.
+//! deleted list, then `Game Output\`, then the index, then the game). What earlier sessions made is read from
+//! `Game Output\` itself as the DLL starts ([`preload`]), not taken from the index: a game started outside Stroma (its
+//! folder DLL) runs on an index compiled before the last session, which doesn't know what that session wrote.
 //!
 //! The session's deleted list is here too ([`delete`], [`gone`]): a path the game deleted that a mod or the game has is
 //! hidden, never removed; making it again takes it off the list.
@@ -122,6 +123,24 @@ pub(crate) fn plan(disposition: u32, exists: Option<bool>) -> Plan {
     }
 }
 
+/// Takes in what is in `Game Output\` (`dir`) already, from earlier sessions, as if this one had made it: it comes
+/// first in every lookup, and deleting or renaming it is real (it is the game's own). Read before the hooks are on.
+pub(crate) fn preload(dir: &std::path::Path) {
+    fn walk(dir: &std::path::Path, prefix: &str) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if prefix.is_empty() { name } else { format!("{prefix}\\{name}") };
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            add(&path, is_dir);
+            if is_dir {
+                walk(&entry.path(), &path);
+            }
+        }
+    }
+    walk(dir, "");
+}
+
 /// What this session made at `path`, if anything.
 pub(crate) fn find(path: &str) -> Option<Made> {
     MADE.lock().ok()?.get(&name::key(path)).cloned()
@@ -182,6 +201,17 @@ mod tests {
         assert_eq!(found, [("deep".to_owned(), true), ("one.sav".to_owned(), false)]);
         assert!(children("").iter().any(|(n, d)| n == "Saves" && *d));
         assert_eq!(find("SAVES\\ONE.SAV").map(|m| m.path), Some("saves\\one.sav".into()));
+    }
+
+    #[test]
+    fn what_earlier_sessions_made_is_read_from_game_output() {
+        let dir = std::env::temp_dir().join(format!("stroma-preload-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Earlier").join("Inner")).unwrap();
+        std::fs::write(dir.join("Earlier").join("Inner").join("settings.ini"), "x").unwrap();
+        preload(&dir);
+        assert!(find("earlier").is_some_and(|m| m.dir));
+        assert_eq!(find("EARLIER\\INNER\\SETTINGS.INI").map(|m| m.path), Some("Earlier\\Inner\\settings.ini".into()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

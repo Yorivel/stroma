@@ -12,8 +12,8 @@
 //! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
 //! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
-//! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. Each `ok` or `failed`; paths
-//! are taken in order.
+//! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. `module:<name>` says whether a
+//! DLL of that name is loaded (an ASI mod). Each `ok` or `failed`; paths are taken in order.
 
 use std::path::Path;
 
@@ -34,7 +34,15 @@ use windows::Win32::System::Memory::{
     CreateFileMappingW, FlushViewOfFile, MapViewOfFile, UnmapViewOfFile, FILE_MAP_WRITE, PAGE_READWRITE,
 };
 
+// (the probe imports winmm.dll, as Crimson Desert does, so a folder DLL by that name loads into it: tests/inject.rs)
+#[link(name = "winmm")]
+extern "system" {
+    fn timeGetTime() -> u32;
+}
+
 fn main() {
+    // SAFETY: a winmm function without arguments.
+    let _ = unsafe { timeGetTime() };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, folder, paths @ ..] = args.as_slice() else { return };
     let mut lines = String::new();
@@ -69,6 +77,13 @@ fn main() {
                         let _ = writeln!(lines, "{way}.{line}");
                     }
                     ran.and_then(|ok| if ok { Ok(()) } else { Err(std::io::ErrorKind::Other.into()) })
+                }
+                "module" => {
+                    let name: Vec<u16> = target.encode_utf16().chain([0]).collect();
+                    // SAFETY: a NUL-terminated name, alive for the call.
+                    unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR(name.as_ptr())) }
+                        .map(drop)
+                        .map_err(std::io::Error::other)
                 }
                 "mv" => match target.split_once('>') {
                     Some((from, to)) => std::fs::rename(Path::new(folder).join(from), Path::new(folder).join(to)),

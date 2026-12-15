@@ -10,12 +10,13 @@
 //!
 //! Milestone 2: [`launch`] starts a game paused with `StromaVFS.dll` (crate `stroma-vfs-hook`) first in its import
 //! table, so the hook is in before any of the game's own code or DLLs. Milestone 4: [`access`], the log of which mods'
-//! files it opened.
+//! files it opened. [`folder`]: the note of a game's folder DLL, which starts the VFS however the game is started.
 //!
 //! Its own crate (a workspace member beside the app) so the hook DLL, and other managers' launchers (the MO2 Crimson
 //! Desert plugin), share it.
 
 pub mod access;
+pub mod folder;
 pub mod index;
 #[cfg(windows)]
 pub mod launch;

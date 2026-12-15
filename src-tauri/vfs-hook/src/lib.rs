@@ -18,6 +18,8 @@
 //!
 //! Programs the game starts get the DLL too ([`child`], milestone 6).
 //!
+//! The game's exe loads the ASI mods ([`asi`]), as its entry point is called.
+//!
 //! A name relative to an open folder of the game's (`OBJECT_ATTRIBUTES.RootDirectory`, as Rust's `remove_dir_all`
 //! uses) is resolved through that folder's path ([`listing::path_of`]).
 //!
@@ -25,6 +27,7 @@
 //! review (5).
 #![allow(non_snake_case)] // (the crate is named as the DLL is: StromaVFS)
 
+mod asi;
 mod child;
 mod cow;
 mod deletes;
@@ -126,6 +129,9 @@ fn start() {
         log,
         output,
     };
+    if let Some(output) = &state.output {
+        output::preload(std::path::Path::new(&String::from_utf16_lossy(output)));
+    }
     if STATE.set(state).is_err() {
         return;
     }
@@ -174,6 +180,7 @@ fn start() {
         if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
             let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
         }
+        asi::hook_entry(game);
         let _ = minhook::MinHook::enable_all_hooks();
     }
 }

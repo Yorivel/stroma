@@ -1,0 +1,96 @@
+//! `StromaWinmm.dll`: a game's folder DLL (docs/VFS.md, "The folder DLL"; `stroma_vfs::folder`). Stroma copies it into
+//! the game's folder as `winmm.dll` (Crimson Desert's `bin64`), so the game loads it as one of its own imports, before
+//! its code runs, however it is started.
+//!
+//! - Every winmm function goes on to the real `winmm.dll` in System32: a stub per export (`build.rs`, from
+//!   `winmm.exports`) jumps through [`REAL`], filled as the DLL loads.
+//! - Then it starts the VFS as the note beside it says ([`start`]): the VFS's variables set for this process (and so
+//!   for the programs it starts), and `StromaVFS.dll` loaded, which hooks the file calls and loads the ASI mods.
+#![allow(non_snake_case)] // (named as the DLL is)
+
+use std::ffi::c_void;
+use std::os::windows::ffi::OsStrExt as _;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use stroma_vfs::folder::{Note, OFF_VAR};
+use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
+use windows::core::{BOOL, PCSTR, PCWSTR};
+use windows::Win32::Foundation::HINSTANCE;
+use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+
+include!(concat!(env!("OUT_DIR"), "/stubs.rs"));
+
+/// The real winmm's functions, in [`EXPORTS`]' order (one it doesn't have: [`missing`]).
+pub(crate) static REAL: [AtomicUsize; EXPORTS.len()] = [const { AtomicUsize::new(0) }; EXPORTS.len()];
+
+/// Stands in for a function the system's winmm.dll doesn't have (an older Windows): fails as "not supported".
+extern "system" fn missing() -> usize {
+    0
+}
+
+/// Windows calls this as the DLL loads, with the game's other imports, before the game's code runs.
+#[unsafe(no_mangle)]
+pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> BOOL {
+    if reason == DLL_PROCESS_ATTACH {
+        connect();
+        start(module);
+    }
+    BOOL(1)
+}
+
+/// Fills [`REAL`] from System32's winmm.dll.
+fn connect() {
+    let mut dir = [0u16; 512];
+    // SAFETY: the buffer is a local, its length given.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut dir)) } as usize;
+    let path: Vec<u16> = dir[..length].iter().copied().chain("\\winmm.dll".encode_utf16()).chain([0]).collect();
+    // SAFETY: a NUL-terminated path, alive for the call.
+    let real = unsafe { LoadLibraryW(PCWSTR(path.as_ptr())) }.ok();
+    for (slot, (ordinal, name)) in REAL.iter().zip(EXPORTS) {
+        let found = real.and_then(|module| {
+            let name = name.map(|n| format!("{n}\0"));
+            // (by ordinal: the pointer's value is the ordinal, as GetProcAddress takes it)
+            let wanted = name.as_ref().map_or(PCSTR(usize::from(ordinal) as *const u8), |n| PCSTR(n.as_ptr()));
+            // SAFETY: the module just loaded; the name is NUL-terminated and alive for the call.
+            unsafe { GetProcAddress(module, wanted) }
+        });
+        slot.store(found.map_or(missing as *const () as usize, |f| f as usize), Ordering::Relaxed);
+    }
+}
+
+/// Starts the VFS as the note says: nothing when Play Vanilla asked for a run without mods, the VFS is loaded
+/// already (Stroma started the game through it), or there is no note.
+fn start(module: HINSTANCE) {
+    if std::env::var_os(OFF_VAR).is_some() {
+        return;
+    }
+    let dll: Vec<u16> = DLL.encode_utf16().chain([0]).collect();
+    // SAFETY: a NUL-terminated name, alive for the call.
+    if unsafe { GetModuleHandleW(PCWSTR(dll.as_ptr())) }.is_ok() {
+        return;
+    }
+    let mut buffer = [0u16; 1024];
+    // SAFETY: `module` is this DLL, as Windows passes it; the buffer is a local.
+    let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut buffer) } as usize;
+    let me = PathBuf::from(String::from_utf16_lossy(&buffer[..length]));
+    let Some(note) = me.parent().and_then(Note::read) else { return };
+    // (Stroma's own launch of another profile sets the variables itself)
+    if std::env::var_os(INDEX_VAR).is_none() {
+        let _ = std::fs::remove_file(&note.log); // (the session log starts afresh)
+        std::env::set_var(INDEX_VAR, &note.index);
+        std::env::set_var(GAME_VAR, &note.game);
+        std::env::set_var(OUTPUT_VAR, &note.output);
+        std::env::set_var(LOG_VAR, &note.log);
+        match &note.asi_exe {
+            Some(exe) => std::env::set_var(ASI_EXE_VAR, exe),
+            None => std::env::remove_var(ASI_EXE_VAR),
+        }
+    }
+    let vfs: Vec<u16> = note.vfs.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-terminated path, alive for the call. (A DLL loaded while Windows loads the game's imports: the
+    // VFS's own start does only what it does when it is the first import.)
+    let _ = unsafe { LoadLibraryW(PCWSTR(vfs.as_ptr())) };
+}

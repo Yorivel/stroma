@@ -10,6 +10,8 @@
 //!                      Index::compile)
 //! deleted\t<path>      deleted (it is on the session's deleted list: hidden, nothing on disk changed)
 //! restored\t<path>     made again after it was deleted (off the list)
+//! asi\t<name>          an ASI mod loaded by the game's exe
+//! asi-failed\t<name>   an ASI mod Windows wouldn't load
 //! ```
 //!
 //! `path` is the path in the game's folder, as the program spelt it. A last line cut short by a crash is left out on
@@ -29,6 +31,13 @@ pub enum Event {
     Deleted(String),
     /// A deleted path made again.
     Restored(String),
+    /// An ASI mod loaded (its file name), or not when Windows refused it.
+    Asi {
+        /// The file name.
+        name: String,
+        /// Whether it loaded.
+        loaded: bool,
+    },
 }
 
 /// The log's line for a mod's file at `path`, opened from `layer` (with its line end).
@@ -46,6 +55,11 @@ pub fn restored(path: &str) -> String {
     format!("restored\t{path}\n")
 }
 
+/// The log's line for the ASI mod `name` loaded (or refused: not `loaded`).
+pub fn asi(name: &str, loaded: bool) -> String {
+    format!("{}\t{name}\n", if loaded { "asi" } else { "asi-failed" })
+}
+
 /// The events in a log's text, in the order they happened.
 pub fn read(text: &str) -> Vec<Event> {
     text.split_inclusive('\n')
@@ -55,6 +69,8 @@ pub fn read(text: &str) -> Vec<Event> {
             Some(match kind {
                 "deleted" => Event::Deleted(path),
                 "restored" => Event::Restored(path),
+                "asi" => Event::Asi { name: path, loaded: true },
+                "asi-failed" => Event::Asi { name: path, loaded: false },
                 layer => Event::Opened { layer: layer.parse().ok()?, path },
             })
         })
@@ -67,14 +83,21 @@ mod tests {
 
     #[test]
     fn a_log_reads_back_without_a_line_cut_short() {
-        let text = [opened(0, "data\\a.txt"), deleted("Bin64\\x.asi"), restored("bin64\\X.asi"), "3\tdata\\cu".into()]
-            .concat();
+        let text = [
+            opened(0, "data\\a.txt"),
+            deleted("Bin64\\x.asi"),
+            restored("bin64\\X.asi"),
+            asi("X.asi", true),
+            "3\tdata\\cu".into(),
+        ]
+        .concat();
         assert_eq!(
             read(&text),
             [
                 Event::Opened { layer: 0, path: "data\\a.txt".into() },
                 Event::Deleted("Bin64\\x.asi".into()),
                 Event::Restored("bin64\\X.asi".into()),
+                Event::Asi { name: "X.asi".into(), loaded: true },
             ]
         );
         assert_eq!(read(""), []);
