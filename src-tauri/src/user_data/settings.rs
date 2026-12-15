@@ -345,8 +345,8 @@ pub const LIST: &[SettingInfo] = &[
         key: "game-notice",
         category: "Games",
         title: "Notice",
-        description: "Shows a notice in the screen's bottom left corner when a game started outside Stroma plays its \
-                      mods. It hides while the game covers the screen.",
+        description: "Shows a notice in the screen's bottom right corner when a game started outside Stroma plays its \
+                      mods. It never shows over the game.",
         kind: Kind::Bool,
         set_by: "\"Don't Show Again\" on the notice turns it off.",
     },

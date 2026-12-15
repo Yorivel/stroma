@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The notice for a game started outside Stroma is in the screen's bottom right corner, and never shows over the game:
+  it stayed on top of Crimson Desert for a few seconds once that filled the screen. It hides while any window of the
+  game's reaches its place, also with another program in front.
+
 ## [0.3.8] - 2026-12-15
 
 ### Added

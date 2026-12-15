@@ -232,7 +232,7 @@ game's folder, which the game loads itself, and the mods reach the game however 
   it quit at once (exit code 1, its protection; first live launch, 2026-12-15), and `tests/inject.rs` checks the
   entry point's bytes.
 - **The notice:** a start outside Stroma has the DLL start `Stroma.exe --game-notice <pid>` (the note's `notice`;
-  `notice.rs`), which says on the screen that the game plays its mods. A launch from Stroma has none: its window is
+  `notice.rs`), which says in the bottom right corner that the game plays its mods, never over a window of the game's. A launch from Stroma has none: its window is
   locked by a card that says so.
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves

@@ -1,9 +1,9 @@
-//! The notice in the screen's bottom left corner while a game plays its Stroma mods though it was started outside
+//! The notice in the screen's bottom right corner while a game plays its Stroma mods though it was started outside
 //! Stroma (Steam, a shortcut): the folder DLL starts `Stroma.exe --game-notice <pid>` with the game, whether Stroma is
 //! open or not, and it lasts as long as the game.
 //!
-//! - It never takes the focus, and it hides while the game covers the screen: it shows on the desktop, over a game
-//!   loading or in a window, and beside other programs (Alt+Tab).
+//! - It never takes the focus and never shows over the game: it hides while a window of the game's reaches its place,
+//!   in front or behind other programs, and shows while none does (the game loading, minimized, or in a small window).
 //! - Open Stroma, Don't Show Again (the `game-notice` setting off) and a close button.
 //! - A plain Windows window in the theme's notification colours, without WebView2: the game has the PC to itself.
 
@@ -111,7 +111,7 @@ fn button_at(x: i32, y: i32) -> Option<Button> {
 mod win32 {
     use std::cell::RefCell;
 
-    use windows::core::{w, PCWSTR, PWSTR};
+    use windows::core::{w, BOOL, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
         CloseHandle, COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM,
     };
@@ -120,29 +120,30 @@ mod win32 {
     };
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
-        GetMonitorInfoW, InvalidateRect, MonitorFromWindow, RoundRect, SelectObject, SetBkMode, SetTextColor,
-        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_NOPREFIX,
-        DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_NORMAL, FW_SEMIBOLD, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
-        OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+        GetMonitorInfoW, IntersectRect, InvalidateRect, MonitorFromWindow, RoundRect, SelectObject, SetBkMode,
+        SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT,
+        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_NORMAL, FW_SEMIBOLD, HDC, MONITORINFO,
+        MONITOR_DEFAULTTOPRIMARY, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, INFINITE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         PROCESS_SYNCHRONIZE,
     };
-    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows::Win32::UI::HiDpi::{
         GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, GetForegroundWindow,
-        GetWindowRect, GetWindowThreadProcessId, LoadCursorW, LoadImageW, MsgWaitForMultipleObjectsEx, PeekMessageW,
-        PostQuitMessage, RegisterClassW, SetWindowPos, ShowWindow, TranslateMessage, DI_NORMAL,
-        EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, EnumWindows, GetWindowLongW,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, LoadCursorW, LoadImageW,
+        MsgWaitForMultipleObjectsEx, PeekMessageW, PostQuitMessage, RegisterClassW, SetWindowPos, ShowWindow,
+        TranslateMessage, DI_NORMAL, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
+        EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
         LR_DEFAULTCOLOR, MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE, OBJID_WINDOW, PM_REMOVE, QS_ALLINPUT, SWP_NOACTIVATE,
-        SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONUP,
-        WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_QUIT, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_NOACTIVATE,
+        SW_HIDE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+        WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_QUIT, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
@@ -157,8 +158,6 @@ mod win32 {
         title: String,
         colors: Colors,
         hover: Option<Button>,
-        /// The game's window moves, followed only while the notice shows.
-        moves: Option<HWINEVENTHOOK>,
     }
 
     thread_local! {
@@ -176,10 +175,15 @@ mod win32 {
             if let Some(name) = exe_of(process).and_then(|exe| game_name(&exe)) {
                 if let Some(window) = make_window(&name) {
                     let title = format!("{name} Is Running with Stroma");
-                    NOTICE.set(Some(Notice { window, pid, title, colors, hover: None, moves: None }));
-                    let hook =
-                        |event, pid| SetWinEventHook(event, event, None, Some(on_event), pid, 0, WINEVENT_OUTOFCONTEXT);
-                    let _foreground = hook(EVENT_SYSTEM_FOREGROUND, 0);
+                    NOTICE.set(Some(Notice { window, pid, title, colors, hover: None }));
+                    // (the game's windows coming, going, moving, and being minimized)
+                    for (from, to) in [
+                        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+                        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+                        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+                    ] {
+                        let _ = SetWinEventHook(from, to, None, Some(on_event), pid, 0, WINEVENT_OUTOFCONTEXT);
+                    }
                     dress(window, colors);
                     place(window);
                     update();
@@ -254,14 +258,14 @@ mod win32 {
         }
     }
 
-    /// The bottom left corner of the main screen's work area.
+    /// The bottom right corner of the main screen's work area.
     unsafe fn place(window: HWND) {
         let screen = monitor_of(HWND::default()).rcWork;
         let mut scale = scale_of(window);
         for _ in 0..2 {
             // (moved onto that screen, the window has its scale: placed again at that)
             let [width, height, margin] = [SIZE[0], SIZE[1], MARGIN].map(|v| scaled(v, scale));
-            let (left, top) = (screen.left + margin, screen.bottom - height - margin);
+            let (left, top) = (screen.right - width - margin, screen.bottom - height - margin);
             let _ = SetWindowPos(window, Some(HWND_TOPMOST), left, top, width, height, SWP_NOACTIVATE);
             scale = scale_of(window);
         }
@@ -284,42 +288,44 @@ mod win32 {
         (value * dpi + 48) / 96
     }
 
-    /// Another window came to the front, or the game's moved.
+    /// A window of the game's changed.
     unsafe extern "system" fn on_event(_: HWINEVENTHOOK, _: u32, _: HWND, object: i32, _: i32, _: u32, _: u32) {
         if object == OBJID_WINDOW.0 {
             update();
         }
     }
 
-    /// Shows the notice, or hides it while the game is in front and covers its screen.
+    /// What [`update`] looks for among the windows.
+    struct Search {
+        pid: u32,
+        place: RECT,
+        reached: bool,
+    }
+
+    /// Shows the notice, or hides it while a window of the game's reaches its place.
     unsafe fn update() {
         let Some((window, pid)) = NOTICE.with_borrow(|n| n.as_ref().map(|n| (n.window, n.pid))) else { return };
-        let front = GetForegroundWindow();
+        let mut search = Search { pid, place: RECT::default(), reached: false };
+        let _ = GetWindowRect(window, &raw mut search.place);
+        let _ = EnumWindows(Some(reaches), LPARAM((&raw mut search) as isize));
+        if IsWindowVisible(window).as_bool() == search.reached {
+            let _ = ShowWindow(window, if search.reached { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        }
+    }
+
+    unsafe extern "system" fn reaches(window: HWND, search: LPARAM) -> BOOL {
+        let search = &mut *(search.0 as *mut Search);
         let mut owner = 0;
-        GetWindowThreadProcessId(front, Some(&raw mut owner));
-        let mut at = RECT::default();
-        let covers = owner == pid && GetWindowRect(front, &raw mut at).is_ok() && {
-            let screen = monitor_of(front).rcMonitor;
-            at.left <= screen.left && at.top <= screen.top && at.right >= screen.right && at.bottom >= screen.bottom
-        };
-        let moves = NOTICE.with_borrow_mut(|n| n.as_mut().and_then(|n| n.moves.take()));
-        let moves = match moves {
-            Some(hook) if covers => {
-                let _ = UnhookWinEvent(hook);
-                None
-            }
-            None if !covers => {
-                let event = EVENT_OBJECT_LOCATIONCHANGE;
-                Some(SetWinEventHook(event, event, None, Some(on_event), pid, 0, WINEVENT_OUTOFCONTEXT))
-            }
-            same => same,
-        };
-        NOTICE.with_borrow_mut(|n| {
-            if let Some(n) = n {
-                n.moves = moves;
-            }
-        });
-        let _ = ShowWindow(window, if covers { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        GetWindowThreadProcessId(window, Some(&raw mut owner));
+        // (a window that can't be activated is an overlay of Windows' own in the game's process, as the input indicator)
+        let style = WINDOW_EX_STYLE(GetWindowLongW(window, GWL_EXSTYLE).cast_unsigned());
+        let shows = IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool();
+        if owner == search.pid && shows && !style.contains(WS_EX_NOACTIVATE) {
+            let (mut at, mut shared) = (RECT::default(), RECT::default());
+            search.reached = GetWindowRect(window, &raw mut at).is_ok()
+                && IntersectRect(&raw mut shared, &raw const at, &raw const search.place).as_bool();
+        }
+        (!search.reached).into()
     }
 
     unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -354,6 +360,7 @@ mod win32 {
             }
             WM_SETTINGCHANGE | WM_DPICHANGED => {
                 place(window); // (the taskbar or the screen changed)
+                update();
                 let _ = InvalidateRect(Some(window), None, false);
             }
             WM_DESTROY => NOTICE.set(None),
