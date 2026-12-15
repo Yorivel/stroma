@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
 ### Added
 
 - Crimson Desert's mods now reach the game through Stroma's virtual file system (#44). At launch, Stroma puts one
