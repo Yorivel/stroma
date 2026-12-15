@@ -18,6 +18,7 @@ use crate::user_data::placement;
 /// Stroma's settings. Every field has a default, so a missing file or a missing key just means the default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
+#[allow(clippy::struct_excessive_bools)] // (each its own setting, on or off)
 pub struct Settings {
     /// Notices the user chose not to see again (their ids, e.g. "drive-root").
     pub dismissed_notices: Vec<String>,
@@ -35,6 +36,8 @@ pub struct Settings {
     pub update_title_bar: bool,
     /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
     pub notifications_position: NotificationsPosition,
+    /// The window is locked while a game runs (`GameRunning.svelte`).
+    pub lock_while_running: bool,
     /// The level Stroma logs at from its start (VS Code's default log level: the Output view's gear, "Set As Default").
     pub log_level: LogLevel,
     /// The settings Settings.toml sets (even to their default, by hand): VS Code's "modified" ones. The others are
@@ -54,6 +57,7 @@ impl Default for Settings {
             update_show_outdated_build_reminder: true,
             update_title_bar: true,
             notifications_position: NotificationsPosition::default(),
+            lock_while_running: true,
             log_level: LogLevel::default(),
             set: BTreeSet::new(),
         }
@@ -323,6 +327,16 @@ pub const LIST: &[SettingInfo] = &[
         description: "Show the update indicator in the title bar.",
         kind: Kind::Bool,
         set_by: "",
+    },
+    SettingInfo {
+        key: "lock-while-running",
+        category: "Games",
+        title: "Lock While Running",
+        description:
+            "Locks the window while a game runs. A running game takes changes only at its next start, and can \
+                      fail when a mod it is using is removed or updated.",
+        kind: Kind::Bool,
+        set_by: "\"Don't Lock Again\" on the lock turns it off.",
     },
     SettingInfo {
         key: "log-level",

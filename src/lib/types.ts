@@ -75,6 +75,18 @@ export interface GameCheckState {
   moved?: number;
 }
 
+/** A game starting or running now (core: running::RunningGame). */
+export interface RunningGame {
+  /** Its id. */
+  game: string;
+  /** Steam was asked to start it, or says it runs. */
+  phase: 'starting' | 'running';
+  /** The profile whose mods it plays, when Stroma knows which. */
+  profile: string | null;
+  /** It plays its mods (not Play Vanilla, nor a game started outside Stroma without its DLL). */
+  modded: boolean;
+}
+
 /** A library as the Storage page shows it (core: storage::LibraryView). */
 export interface LibraryView {
   id: string;
@@ -473,6 +485,7 @@ export interface SettingValues {
   'update-title-bar': boolean;
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
+  'lock-while-running': boolean;
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';
   /** Kept in Windows, not in Settings.toml (the core's shell.rs): Nexus Mods' links open with Stroma. */
   'windows-nexus-links': boolean;

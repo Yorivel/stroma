@@ -13,7 +13,7 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use stroma_vfs::folder::{Note, OFF_VAR};
+use stroma_vfs::folder::Note;
 use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
 use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::HINSTANCE;
@@ -61,12 +61,9 @@ fn connect() {
     }
 }
 
-/// Starts the VFS as the note says: nothing when Play Vanilla asked for a run without mods, the VFS is loaded
-/// already (Stroma started the game through it), or there is no note.
+/// Starts the VFS as the note says: nothing when it asks for a run without mods (Play Vanilla), the VFS is loaded
+/// already (the game started this program), or there is no note.
 fn start(module: HINSTANCE) {
-    if std::env::var_os(OFF_VAR).is_some() {
-        return;
-    }
     let dll: Vec<u16> = DLL.encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name, alive for the call.
     if unsafe { GetModuleHandleW(PCWSTR(dll.as_ptr())) }.is_ok() {
@@ -77,17 +74,17 @@ fn start(module: HINSTANCE) {
     let length = unsafe { GetModuleFileNameW(Some(module.into()), &mut buffer) } as usize;
     let me = PathBuf::from(String::from_utf16_lossy(&buffer[..length]));
     let Some(note) = me.parent().and_then(Note::read) else { return };
-    // (Stroma's own launch of another profile sets the variables itself)
-    if std::env::var_os(INDEX_VAR).is_none() {
-        let _ = std::fs::remove_file(&note.log); // (the session log starts afresh)
-        std::env::set_var(INDEX_VAR, &note.index);
-        std::env::set_var(GAME_VAR, &note.game);
-        std::env::set_var(OUTPUT_VAR, &note.output);
-        std::env::set_var(LOG_VAR, &note.log);
-        match &note.asi_exe {
-            Some(exe) => std::env::set_var(ASI_EXE_VAR, exe),
-            None => std::env::remove_var(ASI_EXE_VAR),
-        }
+    if note.vanilla {
+        return;
+    }
+    let _ = std::fs::remove_file(&note.log); // (the session log starts afresh)
+    std::env::set_var(INDEX_VAR, &note.index);
+    std::env::set_var(GAME_VAR, &note.game);
+    std::env::set_var(OUTPUT_VAR, &note.output);
+    std::env::set_var(LOG_VAR, &note.log);
+    match &note.asi_exe {
+        Some(exe) => std::env::set_var(ASI_EXE_VAR, exe),
+        None => std::env::remove_var(ASI_EXE_VAR),
     }
     let vfs: Vec<u16> = note.vfs.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: a NUL-terminated path, alive for the call. (A DLL loaded while Windows loads the game's imports: the

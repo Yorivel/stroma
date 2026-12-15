@@ -1,0 +1,346 @@
+//! The games running now, however they were started: Steam notes each of its games running in the registry
+//! (`HKCU\Software\Valve\Steam\Apps\<app>\Running`), and Windows says when that changes ([`watch`]).
+//!
+//! Stroma starts a game through Steam (`steam://run/`), as the game would itself: Crimson Desert started any other way
+//! quits and has Steam start it again (2026-12-15: the second process came 49 s after the first had ended). So a game
+//! is *starting* from Stroma's launch until Steam says it runs, then *running* until Steam says it doesn't. What a
+//! launch plays (another profile than the default, or no mods) is in the folder DLL's note (`folder_dll.rs`), put
+//! back to the default profile once the game has ended.
+//!
+//! The interface follows `games-running` (the whole list, at each change) and `game-ended`.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::Serialize;
+use tauri::{Emitter, Manager};
+
+use crate::error::{Error, Result};
+use crate::folder_dll::{self, Plays};
+use crate::games::ManagedGame;
+use crate::user_data::UserData;
+
+/// How far a game is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Phase {
+    /// Stroma checks its files and compiles its mods: not shown as running yet.
+    Preparing,
+    /// Steam was asked to start it.
+    Starting,
+    /// Steam says it runs.
+    Running,
+}
+
+/// A game running, or about to.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningGame {
+    /// The game's id.
+    game: String,
+    phase: Phase,
+    /// The profile whose mods it plays, when Stroma knows which.
+    profile: Option<String>,
+    /// Whether it plays its mods (not Play Vanilla, nor a game without Stroma's DLL started outside Stroma).
+    modded: bool,
+    #[serde(skip)]
+    app_id: u32,
+}
+
+/// What the `game-ended` event carries.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameEnded {
+    game: String,
+    ended: Option<crate::session::Ended>,
+    /// Ending the session failed: why (the next launch tries again).
+    error: Option<String>,
+}
+
+static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
+
+fn games() -> MutexGuard<'static, Vec<RunningGame>> {
+    GAMES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The games starting or running now.
+pub fn list() -> Vec<RunningGame> {
+    games().iter().filter(|g| g.phase != Phase::Preparing).cloned().collect()
+}
+
+fn tell(app: &tauri::AppHandle) {
+    if let Err(e) = app.emit("games-running", list()) {
+        log::warn!("games-running: {e}");
+    }
+}
+
+/// A launch under way: the game's place in the list, given up when dropped before [`start`](Self::start).
+#[derive(Debug)]
+pub struct Launching {
+    game: String,
+    app_id: u32,
+    started: bool,
+}
+
+impl Launching {
+    /// Takes the game's place: one run of a game at a time.
+    ///
+    /// # Errors
+    /// Refused while the game is being launched or runs.
+    pub fn new(managed: &ManagedGame, app_id: u32) -> Result<Self> {
+        let mut games = games();
+        let game = managed.id.to_string();
+        if games.iter().any(|g| g.game == game) {
+            return Err(Error::refused("Game", managed.name.as_str(), "it is running already"));
+        }
+        games.push(RunningGame { game: game.clone(), phase: Phase::Preparing, profile: None, modded: false, app_id });
+        Ok(Self { game, app_id, started: false })
+    }
+
+    /// Asks Steam to start the game, with the mods of `profile` (None: without mods).
+    ///
+    /// # Errors
+    /// Windows can't hand Steam the link.
+    pub fn start(mut self, app: &tauri::AppHandle, profile: Option<&str>) -> Result<()> {
+        // (in the list first: Steam may say it runs at once)
+        if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
+            if g.phase == Phase::Running {
+                return Err(Error::refused("Game", &self.game, "it was started outside Stroma meanwhile"));
+            }
+            g.phase = Phase::Starting;
+            g.profile = profile.map(str::to_owned);
+            g.modded = profile.is_some();
+        }
+        let link = format!("steam://run/{}", self.app_id);
+        let window = app.get_webview_window("main").ok_or_else(|| Error::not_found("window", "main"))?;
+        crate::desktop::open_file(&window, link.as_ref()).map_err(crate::error::io("open", &link))?;
+        self.started = true;
+        log::info!("{}: Steam asked to start it ({link})", self.game);
+        tell(app);
+        Ok(())
+    }
+}
+
+impl Drop for Launching {
+    fn drop(&mut self) {
+        if !self.started {
+            games().retain(|g| g.game != self.game || g.phase == Phase::Running);
+        }
+    }
+}
+
+/// Stops waiting for Steam to start `game` (a launch cancelled in Steam's own dialogs never says so). One Steam starts
+/// after all runs its default profile. Whether it was still starting.
+pub fn stop_waiting(app: &tauri::AppHandle, data: &UserData, game: &str) -> bool {
+    let waiting = {
+        let mut games = games();
+        let before = games.len();
+        games.retain(|g| !(g.game == game && g.phase == Phase::Starting));
+        games.len() < before
+    };
+    if waiting {
+        log::info!("{game}: no longer waiting for Steam to start it");
+        ended(app, data, game);
+        tell(app);
+    }
+    waiting
+}
+
+/// Follows Steam's list of running games for the rest of the run, on a thread of its own.
+pub fn watch(app: &tauri::AppHandle, data: UserData) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut first = true;
+        let watched = steam::each_change(steam::APPS, |running| {
+            if first {
+                settle(&data, running);
+                first = false;
+            }
+            follow(&app, &data, running);
+        });
+        if let Err(e) = watched {
+            log::warn!("Steam's running games can't be followed: {e}");
+        }
+    });
+}
+
+/// At Stroma's start: games that aren't running get their default profile back (Stroma was closed while one ran).
+/// A game Steam still calls running although no process of it is left (Steam was ended by force) isn't.
+fn settle(data: &UserData, running: &mut Vec<u32>) {
+    let installed = crate::games::steam::installed_apps();
+    for game in crate::games::all(data) {
+        let Some(app_id) = game.steam_app_id() else { continue };
+        let exe = installed.iter().find(|a| a.app_id == app_id).zip(game.plugin());
+        let exe = exe.map(|(app, plugin)| app.folder.join(plugin.game().exe));
+        if running.contains(&app_id) && exe.is_some_and(|exe| !crate::desktop::exe_runs(&exe)) {
+            log::info!("{}: Steam calls it running, but no process of it is there", game.name);
+            running.retain(|id| *id != app_id);
+        }
+        if !running.contains(&app_id) {
+            play_default(data, &game);
+        }
+    }
+}
+
+/// Brings the list in line with the apps Steam says are `running`.
+fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
+    let mut changed = false;
+    let mut over = Vec::new();
+    let mut known = Vec::new();
+    games().retain_mut(|g| {
+        known.push(g.app_id);
+        match (g.phase, running.contains(&g.app_id)) {
+            (Phase::Preparing | Phase::Starting, true) => {
+                log::info!("{}: running", g.game);
+                g.phase = Phase::Running;
+                changed = true;
+                true
+            }
+            (Phase::Running, false) => {
+                over.push(g.game.clone());
+                changed = true;
+                false
+            }
+            _ => true,
+        }
+    });
+    if running.iter().any(|id| !known.contains(id)) {
+        for game in crate::games::all(data) {
+            let Some(app_id) = game.steam_app_id().filter(|id| running.contains(id) && !known.contains(id)) else {
+                continue;
+            };
+            let plays = folder_dll::plays(&game.setup, game.plugin());
+            log::info!("{}: started outside Stroma, plays {plays:?}", game.name);
+            games().push(RunningGame {
+                game: game.id.to_string(),
+                phase: Phase::Running,
+                profile: (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned()),
+                modded: plays.is_some_and(|p| p != Plays::Vanilla),
+                app_id,
+            });
+            changed = true;
+        }
+    }
+    for game in over {
+        log::info!("{game}: ended");
+        ended(app, data, &game);
+    }
+    if changed {
+        tell(app);
+    }
+}
+
+/// A game's run is over: its session (files put into its folder) ends, and its next start is the default profile's.
+fn ended(app: &tauri::AppHandle, data: &UserData, game: &str) {
+    let managed = match ManagedGame::open(data, game) {
+        Ok(managed) => managed,
+        Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
+    };
+    play_default(data, &managed);
+    let (ended, error) = match crate::session::end(&managed.setup) {
+        Ok(ended) => (ended, None),
+        Err(e) => {
+            log::error!("{}: ending the session: {e}", managed.name);
+            (None, Some(e.to_string()))
+        }
+    };
+    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error }) {
+        log::warn!("game-ended: {e}");
+    }
+}
+
+fn play_default(data: &UserData, game: &ManagedGame) {
+    let Some(dll) = game.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) else { return };
+    if let Err(e) = folder_dll::refresh(data, &game.setup, dll, Plays::Default) {
+        log::warn!("{}: its next start may not play its default profile: {e}", game.name);
+    }
+}
+
+/// Steam's own record of its running games.
+#[allow(unsafe_code)] // (the registry's change notice)
+mod steam {
+    use std::io;
+
+    use windows::Win32::System::Registry::{
+        RegNotifyChangeKeyValue, HKEY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+    };
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ};
+    use winreg::RegKey;
+
+    /// Where Steam notes each app, under the user's registry.
+    pub const APPS: &str = r"Software\Valve\Steam\Apps";
+
+    /// Hands `on_change` the app ids running now (noted under `apps`), then again after each change. Returns only on an error (Steam isn't
+    /// installed).
+    pub fn each_change(apps: &str, mut on_change: impl FnMut(&mut Vec<u32>)) -> io::Result<()> {
+        let apps = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(apps, KEY_READ | KEY_NOTIFY)?;
+        // SAFETY: an unnamed event that resets itself, kept for the rest of the run.
+        let changed = unsafe { CreateEventW(None, false, false, None) }.map_err(io::Error::other)?;
+        let mut last = None;
+        loop {
+            // (asked before reading, so a change while reading is told too)
+            // SAFETY: the key is open and the event alive for as long as the loop runs, as the call asks.
+            unsafe {
+                RegNotifyChangeKeyValue(
+                    HKEY(apps.raw_handle().cast()),
+                    true,
+                    REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+                    Some(changed),
+                    true,
+                )
+                .ok()
+                .map_err(io::Error::other)?;
+            }
+            let now = running(&apps);
+            if last.as_ref() != Some(&now) {
+                on_change(&mut now.clone());
+                last = Some(now);
+            }
+            // SAFETY: as above.
+            unsafe { WaitForSingleObject(changed, INFINITE) };
+        }
+    }
+
+    /// The apps whose `Running` is set.
+    fn running(apps: &RegKey) -> Vec<u32> {
+        apps.enum_keys()
+            .filter_map(Result::ok)
+            .filter(|id| {
+                apps.open_subkey(id)
+                    .and_then(|app| app.get_value::<u32, _>("Running"))
+                    .is_ok_and(|running| running != 0)
+            })
+            .filter_map(|id| id.parse().ok())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_game_starting_and_ending_is_told() {
+        // (a key of the test's own stands in for Steam's)
+        let path = format!(r"Software\StromaTest-{}", std::process::id());
+        let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let (apps, _) = user.create_subkey(&path).expect("(a key of its own)");
+        let (game, _) = apps.create_subkey("100").expect("(made)");
+        game.set_value("Running", &0u32).expect("(set)");
+        let (tell, told) = mpsc::channel();
+        std::thread::spawn({
+            let path = path.clone();
+            move || super::steam::each_change(&path, |running| drop(tell.send(running.clone())))
+        });
+        let next = || told.recv_timeout(Duration::from_secs(10)).expect("told");
+        assert_eq!(next(), [0u32; 0]);
+        game.set_value("Running", &1u32).expect("(set)");
+        assert_eq!(next(), [100]);
+        game.set_value("Name", &"a change that isn't one of these").expect("(set)");
+        game.set_value("Running", &0u32).expect("(set)");
+        assert_eq!(next(), [0u32; 0]);
+        drop((game, apps));
+        user.delete_subkey_all(&path).expect("(removed)");
+    }
+}

@@ -1,0 +1,101 @@
+<script lang="ts">
+  /*
+   * The card that locks the window while a game runs (MO2's lock): in the onboarding's card (OnboardingCard), the
+   * sign-in step's layout, as the game-file check's (GameCheck.svelte), which it follows at a launch. It shows from
+   * the moment Steam is asked to start the game until Steam says it has ended, however it was started. Unlock opens
+   * the window for the rest of that run; Don't Lock Again turns the setting (`lock-while-running`) off.
+   */
+  import { tick } from 'svelte';
+  import type { RunningGame } from '$lib/types';
+  import OnboardingCard from './OnboardingCard.svelte';
+
+  let {
+    name,
+    run,
+    onunlock,
+    onnever,
+    onstopwaiting,
+  }: {
+    /** The game's name. */
+    name: string;
+    run: RunningGame;
+    /** Unlock: the window opens until the game's next run. */
+    onunlock: () => void;
+    /** Don't Lock Again: the setting goes off. */
+    onnever: () => void;
+    /** Stop Waiting: Steam isn't going to start it (its start was cancelled there). */
+    onstopwaiting: () => void;
+  } = $props();
+
+  let card = $state<HTMLElement>();
+  const starting = $derived(run.phase === 'starting');
+  const plays = $derived(
+    !run.modded ? 'without mods' : run.profile ? `with the mods of its ${run.profile} profile` : 'with its mods',
+  );
+
+  // (the dialog itself takes the focus: Enter or Space pressed for the game mustn't unlock)
+  $effect(() => {
+    void tick().then(() => card?.parentElement?.focus());
+  });
+</script>
+
+<OnboardingCard label="{name} is running" closable={false} bind:card onclose={onunlock}>
+  <div class="onboarding-a-signin game-running-card">
+    <div class="onboarding-a-signin-brand">
+      <span class="onboarding-a-signin-brand-icon">
+        {#if starting}
+          <span class="big codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>
+        {:else}
+          <span class="big codicon codicon-game" aria-hidden="true"></span>
+        {/if}
+      </span>
+    </div>
+    <div class="onboarding-a-signin-content">
+      <div class="onboarding-a-signin-content-main">
+        {#if starting}
+          <h2 class="onboarding-a-signin-title">Starting {name}</h2>
+          <p class="onboarding-a-signin-subtitle wrap">
+            Steam is starting it {plays}. If Steam asks something first, answer it there; if you cancelled the start in
+            Steam, stop waiting.
+          </p>
+        {:else}
+          <h2 class="onboarding-a-signin-title">{name} Is Running</h2>
+          <p class="onboarding-a-signin-subtitle wrap">
+            It runs {plays}. Stroma is locked until it ends: a running game takes changes only at its next start, and
+            can fail when a mod it is using is removed or updated.
+          </p>
+        {/if}
+      </div>
+    </div>
+  </div>
+  {#snippet footerLeft()}
+    {#if !starting}
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onnever}
+        >Don't Lock Again</button
+      >
+    {/if}
+  {/snippet}
+  {#snippet footerRight(dismiss: () => void)}
+    {#if starting}
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onstopwaiting}
+        >Stop Waiting</button
+      >
+    {:else}
+      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Unlock</button>
+    {/if}
+  {/snippet}
+</OnboardingCard>
+
+<style>
+  /* (as GameCheck's) */
+  .game-running-card {
+    padding-bottom: 4px;
+  }
+  .big {
+    font-size: 96px;
+    color: var(--fg-description);
+  }
+  .wrap {
+    white-space: normal;
+  }
+</style>

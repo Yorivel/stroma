@@ -5,6 +5,24 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While a game runs, a card locks the window, as MO2 does: it says which profile the game plays, and Unlock opens the
+  window for that run. It shows however the game was started, and again when Stroma starts while a game runs. "Don't
+  Lock Again" (the Games: Lock While Running setting) turns it off.
+
+### Changed
+
+- Stroma starts a game through Steam. Crimson Desert started directly quit and had Steam start it again (49 seconds
+  later in the first live run); now it starts once.
+
+### Fixed
+
+- Stroma took Crimson Desert for ended as soon as that first start quit. It follows Steam's own record of running games
+  now, with games started outside Stroma too.
+- Launching another profile than the default, or Play Vanilla, would have played the default profile once Steam started
+  the game again.
+
 ## [0.3.7] - 2026-12-15
 
 ### Changed

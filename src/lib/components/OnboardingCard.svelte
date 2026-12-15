@@ -39,7 +39,8 @@
     onclose: () => void;
   } = $props();
 
-  let visible = $state(false);
+  // (another of these cards is up: this one takes its place, without fading in again)
+  let visible = $state('onboarding' in document.documentElement.dataset);
   let exiting = $state(false);
 
   // Fades in on the next frame (VS Code: "entering", then "visible"); focus moves back on closing.

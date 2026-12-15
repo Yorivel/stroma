@@ -11,14 +11,13 @@
 //! - [`remove`]: both files taken out again, when the game leaves Stroma or Stroma is uninstalled. A file there that
 //!   Stroma didn't write is left alone.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use stroma_game_api::FolderDll;
+use stroma_game_api::{FolderDll, GamePlugin};
 use stroma_vfs::folder::{Note, NOTE};
-use stroma_vfs::launch::{ASI_EXE_VAR, DLL, GAME_VAR, INDEX_VAR, LOG_VAR, OUTPUT_VAR};
+use stroma_vfs::launch::DLL;
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document};
@@ -35,6 +34,17 @@ const RECORD: &str = "Folder DLL.toml";
 pub const LAUNCH_INDEX: &str = "Launch Index.bin";
 /// The VFS's log in `Generated\`: what the game opened from the mods, and the ASI mods loaded.
 pub const LOG: &str = "Session.log";
+
+/// What the game's next start plays, as the note says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plays {
+    /// The default profile's mods.
+    Default,
+    /// Those of another profile, for the launch under way ([`LAUNCH_INDEX`]).
+    Launched,
+    /// No mods (Play Vanilla).
+    Vanilla,
+}
 
 /// Where the folder DLL went: `Generated\Folder DLL.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +70,8 @@ the mods of its default profile in Stroma, however the game is started, by readi
 launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("game", "The game's folder."),
-        ("index", "The default profile's mods, compiled; Stroma keeps it current as they change."),
+        ("index", "The mods, compiled: the default profile's, or another's while a launch of that one runs."),
+        ("vanilla", "Whether the next start runs without mods (Play Vanilla); Stroma puts it back after it."),
         ("output", "Game Output: what the game writes goes there."),
         ("log", "What the game opened from the mods, started afresh at each run."),
         ("vfs", "Stroma's virtual file system, as this version of Stroma wrote it."),
@@ -70,7 +81,7 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
 
 /// Puts the folder DLL and its note into the game's `folder`, or brings them up to date. Refused when a file that
 /// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out).
-pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll) -> Result<Note> {
+pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll, plays: Plays) -> Result<Note> {
     let at = folder.join(dll.path);
     let record_path = setup.generated_dir().join(RECORD);
     let record = Record::read(&record_path)?;
@@ -96,7 +107,8 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     }
     let note = Note {
         game: folder.to_owned(),
-        index: setup.generated_dir().join(crate::session::INDEX),
+        index: setup.generated_dir().join(if plays == Plays::Launched { LAUNCH_INDEX } else { crate::session::INDEX }),
+        vanilla: plays == Plays::Vanilla,
         output: setup.output_dir(),
         log: setup.generated_dir().join(LOG),
         vfs: vfs_dll(data)?,
@@ -106,13 +118,25 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     Ok(note)
 }
 
-/// After the game's library folder moved (`setup` is the new one): the note written again with its new paths, if
-/// the game has a folder DLL.
-pub fn moved(data: &UserData, setup: &GameSetup, dll: FolderDll) -> Result<()> {
+/// The folder DLL and its note written again, if the game has them: for what the next start `plays`, or for the new
+/// paths after the game's library folder moved (`setup` is the new one).
+pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays) -> Result<()> {
     if let Some(record) = Record::read(&setup.generated_dir().join(RECORD))? {
-        install(data, setup, &record.game, dll)?;
+        install(data, setup, &record.game, dll, plays)?;
     }
     Ok(())
+}
+
+/// What a start of the game outside Stroma plays now; None when it has no folder DLL in place.
+pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays> {
+    let dll = plugin?.folder_dll()?;
+    let record = Record::read(&setup.generated_dir().join(RECORD)).ok()??;
+    let note = record.game.join(dll.path).parent().and_then(Note::read)?;
+    Some(match note.index.file_name() {
+        _ if note.vanilla => Plays::Vanilla,
+        Some(name) if name == LAUNCH_INDEX => Plays::Launched,
+        _ => Plays::Default,
+    })
 }
 
 /// Puts the folder DLL an earlier version of Stroma wrote under another name (`winmm.dll` until 0.3.6) where the
@@ -122,7 +146,7 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     if record.dll.eq_ignore_ascii_case(dll.path) {
         return;
     }
-    if let Err(e) = install(data, setup, &record.game, dll) {
+    if let Err(e) = install(data, setup, &record.game, dll, Plays::Default) {
         log::warn!("folder DLL: {} stays for now: {e}", record.dll);
     }
 }
@@ -140,20 +164,6 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
     }
     let note = Path::new(dll.path).with_file_name(NOTE).display().to_string();
     vec![dll.path.to_owned(), note]
-}
-
-/// The variables a launch from Stroma starts the game with: the note's, with `index` (the launched profile's).
-pub fn launch_env(note: &Note, index: &Path) -> Vec<(&'static str, OsString)> {
-    let mut env = vec![
-        (INDEX_VAR, index.as_os_str().to_owned()),
-        (GAME_VAR, note.game.as_os_str().to_owned()),
-        (OUTPUT_VAR, note.output.as_os_str().to_owned()),
-        (LOG_VAR, note.log.as_os_str().to_owned()),
-    ];
-    if let Some(exe) = &note.asi_exe {
-        env.push((ASI_EXE_VAR, exe.into()));
-    }
-    env
 }
 
 /// Compiles the default profile's mods (`order`) into the note's index, when the game has a folder DLL; a mod list
@@ -225,15 +235,37 @@ mod tests {
     #[test]
     fn the_folder_dll_goes_in_with_its_note_and_comes_out_again() {
         let (_dir, data, setup, game) = setup();
-        let note = install(&data, &setup, &game, DLL_AT).expect("installs");
+        let note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL);
         assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_DLL);
         assert_eq!(game_paths(&game, DLL_AT), [r"bin64\pdh.dll", r"bin64\StromaVFS.toml"]);
-        install(&data, &setup, &game, DLL_AT).expect("again: up to date");
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("again: up to date");
         assert!(remove(&setup).expect("removes"));
         assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn the_note_says_what_the_next_start_plays() {
+        struct Game;
+        impl GamePlugin for Game {
+            fn game(&self) -> &stroma_game_api::Game {
+                unimplemented!("(not asked)")
+            }
+            fn folder_dll(&self) -> Option<FolderDll> {
+                Some(DLL_AT)
+            }
+        }
+        let (_dir, data, setup, game) = setup();
+        refresh(&data, &setup, DLL_AT, Plays::Vanilla).expect("nothing to do");
+        assert_eq!(plays(&setup, Some(&Game)), None, "no DLL in place");
+        for next in [Plays::Launched, Plays::Vanilla, Plays::Default] {
+            install(&data, &setup, &game, DLL_AT, next).expect("installs");
+            assert_eq!(plays(&setup, Some(&Game)), Some(next));
+        }
+        refresh(&data, &setup, DLL_AT, Plays::Vanilla).expect("refreshes");
+        assert_eq!(plays(&setup, Some(&Game)), Some(Plays::Vanilla));
     }
 
     #[test]
@@ -242,7 +274,7 @@ mod tests {
         let old = FolderDll { path: r"bin64\winmm.dll", ..DLL_AT };
         bring_up_to_date(&data, &setup, DLL_AT);
         assert!(!game.join(DLL_AT.path).exists(), "a game without one gets none");
-        install(&data, &setup, &game, old).expect("installs");
+        install(&data, &setup, &game, old, Plays::Default).expect("installs");
         bring_up_to_date(&data, &setup, DLL_AT);
         assert!(!game.join(old.path).exists());
         assert!(game.join(DLL_AT.path).is_file());
@@ -254,10 +286,10 @@ mod tests {
     fn a_dll_that_isnt_stromas_is_never_replaced_or_removed() {
         let (_dir, data, setup, game) = setup();
         std::fs::write(game.join(DLL_AT.path), b"an ASI loader").expect("(written)");
-        assert!(install(&data, &setup, &game, DLL_AT).is_err());
+        assert!(install(&data, &setup, &game, DLL_AT, Plays::Default).is_err());
         assert!(game_paths(&game, DLL_AT).is_empty(), "the vanilla check still sees it");
         std::fs::remove_file(game.join(DLL_AT.path)).expect("(removed)");
-        install(&data, &setup, &game, DLL_AT).expect("installs");
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
         std::fs::write(game.join(DLL_AT.path), b"put back by hand").expect("(written)");
         assert!(remove(&setup).expect("removes the note"));
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(kept)"), b"put back by hand");

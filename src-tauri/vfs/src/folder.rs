@@ -4,8 +4,7 @@
 //! it loads, starts `StromaVFS.dll` for the game as this note beside it says. The note is Stroma's; it keeps it
 //! current.
 //!
-//! The DLL does nothing when the game was started by Stroma with the VFS's variables set already (a launch of another
-//! profile), when [`OFF_VAR`] is set (Play Vanilla), or without a note.
+//! The DLL does nothing when the note says so ([`Note::vanilla`]: Play Vanilla), or without a note.
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +12,6 @@ use serde::{Deserialize, Serialize};
 
 /// The note's file name, beside the folder DLL.
 pub const NOTE: &str = "StromaVFS.toml";
-/// Set (to anything) for a run without mods: the folder DLL starts nothing (Stroma's Play Vanilla).
-pub const OFF_VAR: &str = "STROMA_VFS_OFF";
 
 /// What the folder DLL is told: every path the VFS needs, spelt out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,8 +19,12 @@ pub const OFF_VAR: &str = "STROMA_VFS_OFF";
 pub struct Note {
     /// The game's folder (its install).
     pub game: PathBuf,
-    /// The default profile's compiled index, which Stroma keeps current as the mod list changes.
+    /// The compiled index the next start plays: the default profile's, which Stroma keeps current as the mod list
+    /// changes, or another's for a launch of that profile.
     pub index: PathBuf,
+    /// The next start runs without mods (Stroma's Play Vanilla): the DLL starts nothing.
+    #[serde(default)]
+    pub vanilla: bool,
     /// `Game Output\`: what the game makes goes there.
     pub output: PathBuf,
     /// The session log, started afresh at each run.
@@ -52,6 +53,7 @@ mod tests {
         let note = Note {
             game: r"D:\Games\Crimson Desert".into(),
             index: r"D:\StromaLibrary\Crimson Desert\Generated\Index.bin".into(),
+            vanilla: false,
             output: r"D:\StromaLibrary\Crimson Desert\Game Output".into(),
             log: r"D:\StromaLibrary\Crimson Desert\Generated\Session.log".into(),
             vfs: r"C:\Users\x\AppData\Roaming\Stroma\VFS\StromaVFS.dll".into(),

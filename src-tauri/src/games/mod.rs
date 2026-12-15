@@ -292,6 +292,11 @@ impl ManagedGame {
         &self.profile
     }
 
+    /// The game's default profile: the one a start from Steam runs.
+    pub fn default_profile(&self) -> &str {
+        &self.file.profile
+    }
+
     /// Whether the profile shown is the game's default one (in `Game.toml`; the one a start from Steam runs).
     pub fn shows_default(&self) -> bool {
         self.profile.as_str() == self.file.profile
@@ -489,7 +494,7 @@ impl ManagedGame {
         }
         this_pc.save_if_changed(data)?;
         if let Some(dll) = self.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
-            crate::folder_dll::moved(data, &GameSetup::at(&target), dll)?;
+            crate::folder_dll::refresh(data, &GameSetup::at(&target), dll, crate::folder_dll::Plays::Default)?;
         }
         log::info!("games: moved {} from {} to {}", self.name, from.display(), target.display());
         Ok(Some(new_id))
@@ -523,6 +528,15 @@ pub fn managed(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Game>> {
     }
     this_pc.save_if_changed(data)?;
     Ok(games)
+}
+
+/// Every managed game of this PC's libraries that can be opened.
+pub fn all(data: &UserData) -> Vec<ManagedGame> {
+    let in_library = |library: &Library| {
+        let folders = library.games().unwrap_or_default();
+        folders.into_iter().filter_map(|folder| ManagedGame::open_in(library, folder).ok()).collect::<Vec<_>>()
+    };
+    libraries::available(data).iter().flat_map(in_library).collect()
 }
 
 /// The Nexus Mods names of the games this PC's libraries hold (Crimson Desert's "crimsondesert"): which "Mod Manager

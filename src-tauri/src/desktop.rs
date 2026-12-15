@@ -221,15 +221,17 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Waits until no process runs the exe at `exe` (each one found is waited for, then the list is looked at again: a
-/// game Steam starts anew is caught too). Blocks: call it off the main thread.
-pub fn wait_for_exe(exe: &Path) {
+/// Whether a process of the exe at `exe` is there.
+pub fn exe_runs(exe: &Path) -> bool {
     #[cfg(windows)]
-    while let Some(pid) = win32::process_running(exe) {
-        win32::wait_for_process(pid);
+    {
+        win32::process_running(exe).is_some()
     }
     #[cfg(not(windows))]
-    let _ = exe;
+    {
+        let _ = exe;
+        false
+    }
 }
 
 /// The dialog's icon (VS Code's dialog `type`).
@@ -1031,20 +1033,6 @@ mod win32 {
         }
     }
 
-    /// Waits until the process `pid` ends (at once when it can't be opened: it ended already).
-    pub fn wait_for_process(pid: u32) {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
-
-        // SAFETY: the handle is opened for waiting only and closed after.
-        unsafe {
-            if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-                WaitForSingleObject(process, INFINITE);
-                let _ = CloseHandle(process);
-            }
-        }
-    }
-
     /// See [`super::reveal`].
     pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
         use windows::Win32::System::Com::{
@@ -1444,7 +1432,7 @@ mod win32 {
 #[cfg(all(test, windows))]
 mod tests {
     #[test]
-    fn waiting_for_an_exe_lasts_until_its_last_process_ends() {
+    fn an_exe_runs_until_its_process_ends() {
         // (a copy of ping.exe stands in for a game: it runs about two seconds)
         let tmp = tempfile::tempdir().unwrap();
         let exe = tmp.path().join("Fake Game.exe");
@@ -1456,8 +1444,7 @@ mod tests {
             .unwrap();
         assert_eq!(super::win32::process_running(&exe), Some(child.id()));
         assert_eq!(super::win32::process_running(&tmp.path().join("Other.exe")), None);
-        super::wait_for_exe(&exe);
-        assert_eq!(super::win32::process_running(&exe), None);
         child.wait().unwrap();
+        assert!(!super::exe_runs(&exe));
     }
 }

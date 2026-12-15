@@ -992,6 +992,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   and the backdrop do nothing; Cancel stops the check), shows the bytes read on VS Code's 2 px progress bar (the
   status bar shows the check too), then the result in place: a clean folder (Continue; Read Every File after a quick
   check) or the files found with Clean Up... and Not Now, where the sign-in step turns into the account.
+- The running game's card (`GameRunning.svelte`, the user's request 2026-12-15, after MO2's lock; VS Code has no such
+  thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:
   the library picked, or the `Stroma` folder in it, or, asked first, a new library there) and Find Libraries (the
   first start's search on demand). Opening a `Library.stromalibrary` in Explorer adds its library too.

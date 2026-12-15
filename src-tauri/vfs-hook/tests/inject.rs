@@ -177,6 +177,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let note = stroma_vfs::folder::Note {
         game: game.clone(),
         index,
+        vanilla: false,
         output: root.join("Game Output"),
         log: root.join("Session.log"),
         vfs: dll_dir().join(stroma_vfs::launch::DLL),
@@ -196,16 +197,12 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     assert!(!game.join("data\\made.txt").exists());
     assert!(root.join("Session.log").is_file());
 
-    // (Play Vanilla: the variable stops it)
-    let out = tempfile::NamedTempFile::new().expect("(a temp file)");
-    let ran = std::process::Command::new(&exe)
-        .args([out.path().as_os_str(), game.as_os_str(), OsStr::new("data\\replaced.txt")])
-        .env(stroma_vfs::folder::OFF_VAR, "1")
-        .status()
-        .expect("(it runs)");
-    assert!(ran.success());
-    let text = std::fs::read_to_string(out.path()).expect("(its lines)");
-    assert!(text.contains("std\tdata\\replaced.txt\tvanilla"), "{text}");
+    // (Play Vanilla: the note stops it)
+    let note = stroma_vfs::folder::Note { vanilla: true, ..note };
+    let text = toml::to_string(&note).expect("(it serializes)");
+    std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
+    let seen = probe_as(&exe, None, &game, &game, &paths[..1], None);
+    assert_eq!(seen[&("std".into(), "data\\replaced.txt".into())], "vanilla");
 }
 
 #[test]

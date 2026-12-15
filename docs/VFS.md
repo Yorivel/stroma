@@ -212,15 +212,17 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
   plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`). Each pdh function jumps on to System32's
   `pdh.dll`; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
-  VFS's variables. It does nothing when `STROMA_VFS_OFF` is set (Play Vanilla), when `StromaVFS.dll` is loaded
+  VFS's variables. It does nothing when the note says `vanilla` (Play Vanilla), when `StromaVFS.dll` is loaded
   already, or without a note.
 - **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's
   index (`Generated\Index.bin`), Game Output, the log (`Generated\Session.log`), `StromaVFS.dll`'s path and the
   exe that loads ASI mods. Readable and commented, as every file Stroma writes.
 - **What Stroma does (`folder_dll.rs`):** Stroma.exe carries both DLLs (its `build.rs` builds them). A launch writes
   `StromaVFS.dll` to `%APPDATA%\Stroma\VFS\<hash>\` (a running game keeps its own locked), the folder DLL and the
-  note into the game's folder (recorded first in `Generated\Folder DLL.toml`), and starts the exe with the VFS's
-  variables: a profile that isn't the default one gets `Generated\Launch Index.bin`. Every change to the game's mods
+  note into the game's folder (recorded first in `Generated\Folder DLL.toml`), and has Steam start the game
+  (`running.rs`: started directly, Crimson Desert quits and has Steam start it again, without any variables Stroma
+  gave it). So the note says what that start plays: the default profile's index, `Generated\Launch Index.bin` for
+  another profile, or no mods; it goes back to the default profile when the game has ended. Every change to the game's mods
   or profiles compiles the default profile's index again, so a start from Steam runs what Stroma shows; a mod list
   that can't compile removes it (a run without mods, never a stale list).
 - **ASI mods without an ASI loader:** `StromaVFS.dll` swaps the C runtime's start-up functions in the ASI exe's

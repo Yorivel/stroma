@@ -64,6 +64,7 @@
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Welcome from '$lib/components/Welcome.svelte';
   import GameCheck from '$lib/components/GameCheck.svelte';
+  import GameRunning from '$lib/components/GameRunning.svelte';
   import Onboarding from '$lib/components/Onboarding.svelte';
   import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
   import { findHistory, TabHistory } from '$lib/history.svelte';
@@ -114,6 +115,7 @@
     UpdateState,
     VanillaReport,
     GameCheckState,
+    RunningGame,
     LibraryView,
     GameSizes,
     StorageGame,
@@ -301,6 +303,7 @@
     'update-title-bar': true,
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
+    'lock-while-running': true,
     'log-level': 'info',
     'windows-nexus-links': false,
     'windows-archive-menu': false,
@@ -1547,19 +1550,32 @@
   }
 
   // --- Running a game (M3): the tab strip's ▷; the status bar is VS Code's debugging orange while it runs.
-  /** The games running now (ids). */
-  let running = $state<string[]>([]);
+  /** The games starting or running now, however they were started (core: running.rs). */
+  let runs = $state<RunningGame[]>([]);
+  const running = $derived(runs.map((r) => r.game));
+  /** The games whose lock was opened (Unlock), for the rest of their run. */
+  let unlocked = $state<string[]>([]);
+  /** The run that locks the window (GameRunning.svelte). */
+  const lockedBy = $derived(settings['lock-while-running'] ? runs.find((r) => !unlocked.includes(r.game)) : undefined);
   const isRunning = $derived(!!current && running.includes(current.game.id));
   $effect(() => {
     document.documentElement.classList.toggle('game-running', isRunning);
   });
-  $effect(() => unlisten(listen<string>('game-started', (e) => (running = [...new Set([...running, e.payload])]))));
+  function takeRuns(now: RunningGame[]) {
+    runs = now;
+    unlocked = unlocked.filter((id) => now.some((r) => r.game === id));
+  }
+  $effect(() => {
+    const listening = listen<RunningGame[]>('games-running', (e) => takeRuns(e.payload));
+    // (asked once listening, so a change between isn't missed)
+    void listening.then(() => call<RunningGame[]>('running_games')).then((now) => now && takeRuns(now));
+    return unlisten(listening);
+  });
   $effect(() =>
     unlisten(
       listen<{ game: string; ended: { removed: number; output: string[] } | null; error: string | null }>(
         'game-ended',
         ({ payload }) => {
-          running = running.filter((id) => id !== payload.game);
           const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
           const written = payload.ended?.output.length ?? 0;
           if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
@@ -1574,7 +1590,8 @@
     ),
   );
 
-  /** Launch: the card shows the check before it; the game started (or the launch refused), the card goes. */
+  /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
+   *  the running game's takes its place. */
   async function launchGame(game: Game) {
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
@@ -3127,6 +3144,17 @@
     atPointer={!contextMenu.open.keyboard}
     selectFirst={contextMenu.open.keyboard}
     onclose={() => contextMenu.close()}
+  />
+{/if}
+{#if lockedBy && !gameCheck}
+  {@const id = lockedBy.game}
+  <!-- (before the check's card: following it at a launch, it finds the window covered and comes without a fade) -->
+  <GameRunning
+    name={games.find((g) => g.id === id)?.name ?? 'The game'}
+    run={lockedBy}
+    onunlock={() => (unlocked = [...unlocked, id])}
+    onnever={() => changeSetting('lock-while-running', false)}
+    onstopwaiting={() => void call('stop_waiting', { game: id })}
   />
 {/if}
 {#if gameCheck}

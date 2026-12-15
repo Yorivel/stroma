@@ -33,6 +33,7 @@ mod net;
 mod nexus;
 mod plugins;
 mod progress;
+mod running;
 mod session;
 mod setup;
 mod shell;
@@ -184,6 +185,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::clean_up_game_files,
         commands::launch_game,
         commands::play_vanilla,
+        commands::running_games,
+        commands::stop_waiting,
         commands::progress_tasks,
         commands::ui_state,
         commands::save_ui_state,
@@ -265,6 +268,7 @@ fn start(app: &mut tauri::App, user_data: error::Result<UserData>) {
     if let Ok(data) = &user_data {
         update::start(app, data.updates(), |app| app.state::<commands::AppState>().update_mode());
         tools::start(app, data.tools());
+        running::watch(app.handle(), data.clone());
     }
     app.manage(commands::AppState::new(user_data));
     // (a library's marker double-clicked in Explorer: Stroma started with its path)
