@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-15
+
 ### Fixed
 
 - Crimson Desert quit at once when launched from Stroma: the ASI mods were loaded by hooking the game's entry point,
