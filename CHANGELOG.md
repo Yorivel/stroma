@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
+### Changed
+
+- Signing in with a Personal API Key asks for the key where you are looking when you come back from the browser: in
+  the welcome step itself (Continue with Nexus Mods turns into the key's box and Sign In), or in a dialog from the
+  Accounts menu, instead of the input at the window's top edge. The box has the focus, so Ctrl+V pastes the key, and a
+  key Nexus doesn't accept says so under it for another try.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
