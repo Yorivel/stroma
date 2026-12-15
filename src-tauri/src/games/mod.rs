@@ -525,6 +525,11 @@ pub fn managed(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Game>> {
     Ok(games)
 }
 
+/// The default profile of the game whose library folder is `dir`, as its `Game.toml` names it.
+pub fn default_profile_in(dir: &Path) -> Option<String> {
+    GameFile::read(&dir.join(GAME_FILE)).ok()?.map(|file| file.profile)
+}
+
 /// Every managed game of this PC's libraries that can be opened.
 pub fn all(data: &UserData) -> Vec<ManagedGame> {
     let in_library = |library: &Library| {
