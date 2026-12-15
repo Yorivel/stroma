@@ -106,13 +106,24 @@ impl Client {
         url: &str,
         credential: Option<&Credential>,
     ) -> Result<T> {
-        let mut request = self.http.get(url);
-        match credential {
-            Some(Credential::Bearer(token)) => request = request.bearer_auth(token),
-            Some(Credential::ApiKey(key)) => request = request.header("apikey", key),
-            None => {}
-        }
+        let request = signed(self.http.get(url), credential);
         self.send(action, request).await?.json().await.map_err(|e| Error::nexus(action, e.to_string()))
+    }
+
+    /// A signed request with a form, whose answer's body doesn't matter (tracking a mod: POST, untracking: DELETE).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::get_json`].
+    pub async fn send_form(
+        &self,
+        action: &'static str,
+        method: reqwest::Method,
+        url: &str,
+        credential: &Credential,
+        form: &[(&str, &str)],
+    ) -> Result<()> {
+        self.send(action, signed(self.http.request(method, url), Some(credential)).form(form)).await.map(drop)
     }
 
     /// POST of JSON, answered with JSON (GraphQL).
@@ -225,6 +236,15 @@ impl Client {
         if let Some(watch) = self.on_limits.get().filter(|_| changed) {
             watch(&limits);
         }
+    }
+}
+
+/// A request signed with `credential` (an access token, or the personal key in Nexus's `apikey` header).
+fn signed(request: RequestBuilder, credential: Option<&Credential>) -> RequestBuilder {
+    match credential {
+        Some(Credential::Bearer(token)) => request.bearer_auth(token),
+        Some(Credential::ApiKey(key)) => request.header("apikey", key),
+        None => request,
     }
 }
 

@@ -1763,6 +1763,55 @@ pub async fn nexus_pages(
     answer(nexus.pages(domain, &ids, fresh).await)
 }
 
+/// A mod the signed-in account tracks on Nexus Mods (#47), and the installed mods from its page.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedMod {
+    mod_id: u64,
+    /// The installed mods whose `Mod.toml` names this page (their folder names).
+    installed: Vec<String>,
+}
+
+/// The game's mods the account tracks on Nexus Mods (the Downloads view's Tracked section, #47). None: no one is
+/// signed in, or the game isn't on Nexus Mods.
+#[tauri::command]
+pub async fn nexus_tracked(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<Option<Vec<TrackedMod>>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let (Some(domain), setup) = (managed.nexus_domain(), managed.setup) else { return Ok(None) };
+    if nexus.view().account.is_none() {
+        return Ok(None);
+    }
+    let credential = answer(nexus.credential().await)?;
+    let tracked = answer(crate::nexus::tracked::fetch(nexus.client(), &credential).await)?;
+    let pages: Vec<(String, Option<u64>)> =
+        answer(setup.mod_names())?.into_iter().map(|n| (n.to_string(), setup.mod_info(&n).nexus_id)).collect();
+    Ok(Some(
+        tracked
+            .into_iter()
+            .filter(|t| t.domain_name == domain)
+            .map(|t| TrackedMod {
+                mod_id: t.mod_id,
+                installed: pages.iter().filter(|(_, id)| *id == Some(t.mod_id)).map(|(n, _)| n.clone()).collect(),
+            })
+            .collect(),
+    ))
+}
+
+/// Tracks (`track`) or untracks a mod page of the game on Nexus Mods (#47).
+#[tauri::command]
+pub async fn nexus_track(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+    track: bool,
+) -> Answer<()> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let domain = answer(managed.nexus_domain().ok_or(Error::NotFound { what: "Nexus Mods game", name: game }))?;
+    let credential = answer(nexus.credential().await)?;
+    answer(crate::nexus::tracked::set(nexus.client(), &credential, domain, mod_id, track).await)
+}
+
 /// A Nexus Mods page's files, newest first (the mod page's Changelog).
 #[tauri::command]
 pub async fn nexus_files(

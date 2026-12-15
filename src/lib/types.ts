@@ -561,6 +561,12 @@ export interface Download {
   installed: DownloadInstalled[];
 }
 
+/** A mod the Nexus account tracks (core: commands::TrackedMod, #47), and the installed mods from its page. */
+export interface TrackedMod {
+  modId: number;
+  installed: string[];
+}
+
 /** The Downloads view's contents. */
 export interface DownloadsView {
   folder: string;

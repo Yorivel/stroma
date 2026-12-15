@@ -13,6 +13,7 @@
 //! - [`lookup`]: which Nexus Mods file an archive is (its MD5, or the notes and name a download left), no sign-in.
 //! - [`pages`]: mod pages' names, summaries and pictures for the Downloads view, no sign-in.
 //! - [`files`]: mod pages' files (changelogs) and whether an installed file has an update, no sign-in.
+//! - [`tracked`]: the account's tracked mods, and tracking or untracking one.
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
@@ -32,6 +33,7 @@ pub mod oauth;
 pub mod pages;
 pub mod pkce;
 pub mod tokens;
+pub mod tracked;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

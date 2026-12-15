@@ -61,6 +61,7 @@
     onopendownload,
     updates = {},
     onupdate,
+    tracked = null,
     container = view,
     panes,
     label,
@@ -125,6 +126,8 @@
     updates?: Record<string, DownloadUpdate>;
     /** A download's "Update to ...". */
     onupdate?: (download: Download) => void;
+    /** The Nexus account's tracked mods of the game, as rows (null: no one signed in; the section hides). */
+    tracked?: Download[] | null;
     /** The container's id, for drops. */
     container?: string;
     /** The built-in view's sections and the views dropped among them, in order (default: its sections). */
@@ -142,7 +145,7 @@
 
   const SECTIONS = $derived(
     view === 'downloads'
-      ? ['Updates', 'Not Installed', 'Installed']
+      ? ['Updates', 'Not Installed', 'Installed', 'Tracked']
       : view === 'mods'
         ? ['Profiles', 'Output', 'Saves']
         : [],
@@ -165,7 +168,7 @@
   const menuEntries = $derived.by((): MenuEntry[] => {
     if (!openMenu) return [];
     if (openMenu.of === 'more') return view === 'downloads' ? downloadsMore : more;
-    const download = downloads?.downloads.find((d) => d.key === openMenu?.of);
+    const download = rowOf(openMenu.of);
     return download && downloadMenu ? downloadMenu(download) : [];
   });
 
@@ -174,20 +177,25 @@
   const sectionRows = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const name = (d: Download) => (d.modId === null ? undefined : pages[d.modId])?.name ?? d.name;
-    const rows = (downloads?.downloads ?? [])
+    const rows = [...(downloads?.downloads ?? []), ...(tracked ?? [])]
       .filter((d) => {
         const author = (d.modId === null ? undefined : pages[d.modId])?.author ?? '';
         const text = [name(d), author, ...d.archives.map((a) => a.file)].join(' ').toLowerCase();
         return words.every((w) => text.includes(w));
       })
       .sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }));
+    const isTracked = (d: Download) => d.key.startsWith('tracked:');
+    const own = rows.filter((d) => !isTracked(d));
     return {
-      Updates: rows.filter((d) => updates[d.key]?.update.kind === 'available'),
-      'Not Installed': rows.filter((d) => !d.installed.length),
-      Installed: rows.filter((d) => d.installed.length && updates[d.key]?.update.kind !== 'available'),
+      Updates: own.filter((d) => updates[d.key]?.update.kind === 'available'),
+      'Not Installed': own.filter((d) => !d.installed.length),
+      Installed: own.filter((d) => d.installed.length && updates[d.key]?.update.kind !== 'available'),
+      Tracked: rows.filter(isTracked),
     } as Record<string, Download[]>;
   });
   const shown = (title: string) => !hiddenSections.includes(title);
+  /** A row of the Downloads view by its key: a download, or a tracked mod. */
+  const rowOf = (key: string) => [...(downloads?.downloads ?? []), ...(tracked ?? [])].find((d) => d.key === key);
 
   /** Shows or hides a section; the last one shown stays. */
   function toggleSection(title: string) {
@@ -204,7 +212,7 @@
 
   function menu(target: Element): MenuEntry[] | null {
     const key = (target.closest('[data-download]') as HTMLElement | null)?.dataset.download;
-    const download = key ? downloads?.downloads.find((d) => d.key === key) : undefined;
+    const download = key ? rowOf(key) : undefined;
     if (download && downloadMenu) {
       selectedDownload = download.key;
       return downloadMenu(download);
@@ -334,8 +342,8 @@
             {@render paneBody?.(id)}
           </SideSection>
         {:else if view === 'downloads'}
-          <!-- (Updates only while there are some) -->
-          {#if shown(id) && (id !== 'Updates' || sectionRows[id]?.length)}
+          <!-- (Updates only while there are some; Tracked while someone is signed in) -->
+          {#if shown(id) && (id !== 'Updates' || sectionRows[id]?.length) && (id !== 'Tracked' || tracked)}
             <SideSection {...section(id, true)} pane={id} badge={sectionRows[id]?.length ?? 0}>
               <DownloadList
                 label={id}

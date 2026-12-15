@@ -13,6 +13,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Tracked mods: while you're signed in to Nexus Mods, the Downloads view has a Tracked section with the mods you
+  track for the game, marked when installed; right-click one to open its page, show it in the mod list or untrack it,
+  and right-click a download to track or untrack its mod. The account card lists it.
 - After a game update, the mods that replace files it changed or removed keep a "game updated" note in the mod list
   (its hover names the update and the files) until their files change, as updating the mod does; Dismiss Update Note
   in the mod's right-click menu takes it away sooner.

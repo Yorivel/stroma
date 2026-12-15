@@ -85,6 +85,7 @@
     Download,
     DownloadUpdate,
     DownloadsView,
+    TrackedMod,
     Entry,
     ModFile,
     Game,
@@ -575,6 +576,7 @@
     if (!view || game !== current?.game.id) return;
     downloads = view;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
+    void loadTracked(game, fresh);
     if (!ids.length) return;
     try {
       const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
@@ -584,6 +586,82 @@
     } catch (e) {
       console.warn(`Nexus Mods: ${e}`);
     }
+  }
+
+  // --- Tracked mods (#47, core: nexus/tracked.rs): the account's tracked mods of the game, a section of Downloads
+  /** The game's tracked mods (null: no one signed in, or not read). */
+  let tracked = $state<TrackedMod[] | null>(null);
+  const trackedIds = $derived(new Set(tracked?.map((t) => t.modId) ?? []));
+  /** Tracked mods as the Downloads view's rows (no archives: what is downloaded is in the other sections). */
+  const trackedRows = $derived(
+    tracked?.map(
+      (t): Download => ({
+        key: `tracked:${t.modId}`,
+        modId: t.modId,
+        name: nexusPages[t.modId]?.name ?? `Mod ${t.modId}`,
+        archives: [],
+        installed: t.installed.map((name) => ({ name, version: null, fileId: null })),
+      }),
+    ) ?? null,
+  );
+  const isTrackedRow = (d: Download) => d.key.startsWith('tracked:');
+
+  async function loadTracked(game: string, fresh: boolean) {
+    try {
+      const found = await invoke<TrackedMod[] | null>('nexus_tracked', { game });
+      if (game !== current?.game.id) return;
+      tracked = found;
+      const ids = found?.map((t) => t.modId).filter((id) => !nexusPages[id]) ?? [];
+      if (ids.length || fresh) {
+        const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids: found?.map((t) => t.modId), fresh });
+        nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+      }
+    } catch (e) {
+      tracked = null;
+      log.warn(`tracked mods: ${e}`);
+    }
+  }
+
+  // (signing in or out: the list follows, once Downloads was read)
+  $effect(() => {
+    const who = account?.account?.name;
+    untrack(() => {
+      if (!who) tracked = null;
+      else if (downloadsGame && downloadsGame === current?.game.id) void loadTracked(downloadsGame, false);
+    });
+  });
+
+  /** Tracks or untracks a mod page on Nexus Mods, then reads the list again. */
+  async function setTracked(modId: number, track: boolean) {
+    const game = current?.game.id;
+    if (!game) return;
+    try {
+      await invoke('nexus_track', { game, modId, track });
+    } catch (e) {
+      return void notify('error', `Couldn't ${track ? 'track' : 'untrack'} the mod: ${e}`);
+    }
+    await loadTracked(game, false);
+  }
+
+  /** A tracked mod's menu: its page, its installed mod, untracking it. */
+  function trackedMenu(d: Download): MenuEntry[] {
+    const mod = d.installed[0]?.name;
+    return [
+      { label: 'Open on Nexus Mods', disabled: !downloads?.nexusDomain, run: () => openOnNexus(d) },
+      ...(mod ? [{ label: 'Show in Mod List', run: () => void showInModList(mod) }] : []),
+      'separator',
+      { label: 'Untrack', run: () => d.modId !== null && void setTracked(d.modId, false) },
+    ];
+  }
+
+  /** A row's page in the Secondary Side Bar: a tracked mod's is its download's, when it was downloaded. */
+  function openDownloadRow(d: Download) {
+    if (isTrackedRow(d)) {
+      const download = downloads?.downloads.find((x) => x.modId === d.modId);
+      if (!download) return;
+      selectedDownload = download.key;
+    }
+    void openView('download');
   }
 
   /** "Update to ...": the update's archive when it is downloaded (installing it asks Replace for the installed mod),
@@ -628,11 +706,20 @@
   /** A download's Manage menu (also its right-click menu): install it (again), its Nexus page, its archive in File
    *  Explorer, and deleting it. */
   function downloadMenu(d: Download): MenuEntry[] {
+    if (isTrackedRow(d)) return trackedMenu(d);
     const page = d.modId !== null && downloads?.nexusDomain;
+    const id = d.modId;
     return [
       { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
       'separator',
       { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
+      ...(tracked && page && id !== null
+        ? [
+            trackedIds.has(id)
+              ? { label: 'Untrack', run: () => void setTracked(id, false) }
+              : { label: 'Track', run: () => void setTracked(id, true) },
+          ]
+        : []),
       {
         label: 'Reveal in File Explorer',
         run: () => void call('reveal_download', { game: current?.game.id, file: d.archives[0]?.file }),
@@ -3022,7 +3109,8 @@
           menuEntry(command('install-mod'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
-        onopendownload={() => void openView('download')}
+        onopendownload={openDownloadRow}
+        tracked={trackedRows}
         updates={downloadUpdates}
         onupdate={updateDownload}
         profiles={current?.profiles ?? []}

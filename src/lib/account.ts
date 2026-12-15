@@ -1,7 +1,7 @@
 /*
  * What a Nexus Mods account can do in Stroma, Free or Premium (#46): the rows of the account card (AccountTiers.svelte).
  * Kept current (the user's standing rule, 12-15): every feature touching the Nexus account updates these rows in the
- * same change (tracked mods #47, Premium's update downloads #11 / #46). Only what Stroma does now is listed. The speeds
+ * same change (tracked mods #47: built, Premium's update downloads #11 / #46). Only what Stroma does now is listed. The speeds
  * are Nexus's (help.nexusmods.com/article/96, read 2026-12-15).
  */
 
@@ -14,6 +14,10 @@ const ROWS: { free: string | null; premium: string }[] = [
   {
     free: 'Downloads with a newer version on Nexus Mods are marked, and Update opens the new file',
     premium: 'Downloads with a newer version on Nexus Mods are marked, and Update opens the new file',
+  },
+  {
+    free: 'Your tracked mods show in Downloads, marked when installed; track and untrack them there',
+    premium: 'Your tracked mods show in Downloads, marked when installed; track and untrack them there',
   },
   {
     free: "Downloads at Nexus Mods' free speed, about 3 MB/s (about 1 MB/s with an ad blocker)",

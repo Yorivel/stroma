@@ -123,7 +123,7 @@
               >
                 <span class="codicon codicon-gear"></span>
               </button>
-            {:else}
+            {:else if d.archives.length}
               <button class="install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
             {/if}
           </span>
