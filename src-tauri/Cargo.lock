@@ -3986,6 +3986,7 @@ dependencies = [
  "minhook",
  "serde_json",
  "stroma-vfs",
+ "tauri-winres",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
  "windows",
@@ -3996,6 +3997,7 @@ name = "stroma-vfs-proxy"
 version = "0.1.0"
 dependencies = [
  "stroma-vfs",
+ "tauri-winres",
  "windows",
 ]
 

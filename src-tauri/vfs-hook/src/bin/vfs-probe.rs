@@ -35,15 +35,15 @@ use windows::Win32::System::Memory::{
     CreateFileMappingW, FlushViewOfFile, MapViewOfFile, UnmapViewOfFile, FILE_MAP_WRITE, PAGE_READWRITE,
 };
 
-// (the probe imports winmm.dll, as Crimson Desert does, so a folder DLL by that name loads into it: tests/inject.rs)
-#[link(name = "winmm")]
+// (the probe imports pdh.dll, as Crimson Desert does, so a folder DLL by that name loads into it: tests/inject.rs)
+#[link(name = "pdh")]
 extern "system" {
-    fn timeGetTime() -> u32;
+    fn PdhCloseQuery(query: *mut std::ffi::c_void) -> u32;
 }
 
 fn main() {
-    // SAFETY: a winmm function without arguments.
-    let _ = unsafe { timeGetTime() };
+    // SAFETY: no query to close: it answers an error.
+    let _ = unsafe { PdhCloseQuery(std::ptr::null_mut()) };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, folder, paths @ ..] = args.as_slice() else { return };
     let mut lines = String::new();

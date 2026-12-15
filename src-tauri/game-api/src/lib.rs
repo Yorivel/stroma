@@ -86,7 +86,7 @@ pub trait GamePlugin: Sync {
 /// Where a game takes Stroma's folder DLL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderDll {
-    /// Its game path: `winmm.dll` in the folder of an exe that imports winmm (`bin64\winmm.dll`).
+    /// Its game path: a system DLL the exe beside it imports (`bin64\pdh.dll`).
     pub path: &'static str,
     /// The exe that loads the ASI mods in its folder, if the game has them (`bin64\CrimsonDesert.exe`).
     pub asi_exe: Option<&'static str>,

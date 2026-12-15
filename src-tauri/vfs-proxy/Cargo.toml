@@ -1,20 +1,23 @@
 [package]
 name = "stroma-vfs-proxy"
 version = "0.1.0"
-description = "StromaWinmm.dll: a game's folder DLL, as winmm.dll; it passes Windows' calls on and starts StromaVFS.dll (docs/VFS.md)"
+description = "StromaFolder.dll: a game's folder DLL, as pdh.dll; it passes Windows' calls on and starts StromaVFS.dll (docs/VFS.md)"
 authors = ["Yorivel"]
 edition = "2021"
 license = "LicenseRef-Proprietary"
 publish = false
 
 [lib]
-# (not winmm.dll here: the build folder holds Stroma.exe, which would load it; Stroma copies it in as winmm.dll)
-name = "StromaWinmm"
+# (not pdh.dll here: a program in the build folder could load it; Stroma copies it in as pdh.dll)
+name = "StromaFolder"
 crate-type = ["cdylib"]
 
 [dependencies]
 stroma-vfs = { path = "../vfs" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_SystemServices"] }
+
+[build-dependencies]
+tauri-winres = "0.3"
 
 [lints.rust]
 missing_docs = "warn"

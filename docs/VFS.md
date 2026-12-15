@@ -209,9 +209,9 @@ A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) 
 launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
-- **The DLL:** `StromaWinmm.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
-  plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\winmm.dll`). Each winmm function jumps on to System32's
-  `winmm.dll`; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
+- **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
+  plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`). Each pdh function jumps on to System32's
+  `pdh.dll`; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
   VFS's variables. It does nothing when `STROMA_VFS_OFF` is set (Play Vanilla), when `StromaVFS.dll` is loaded
   already, or without a note.
 - **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's
@@ -342,8 +342,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
    environment of its own gets the VFS's variables and the DLL's folder added to it; the DLL puts its folder first in
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
-   it by full path and sets no `PATH`: Crimson Desert's crash handler then failed with "StromaVFS.dll was not
-   found"). Only a program inside the game's folder is injected. A 32-bit child runs without the VFS.
+   it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A 32-bit child runs without the VFS.
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.
 8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).

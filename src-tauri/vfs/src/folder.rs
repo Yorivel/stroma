@@ -1,5 +1,5 @@
 //! A game's folder DLL (docs/VFS.md, "The folder DLL"): Stroma's small DLL in the game's folder, under the name of a
-//! system DLL the game imports (Crimson Desert: `bin64\winmm.dll`), so the game loads it however it is started (from
+//! system DLL the game imports (Crimson Desert: `bin64\pdh.dll`), so the game loads it however it is started (from
 //! Stroma, Steam, a shortcut, or Steam starting the exe again). It passes every call to the real system DLL and, as
 //! it loads, starts `StromaVFS.dll` for the game as this note beside it says. The note is Stroma's; it keeps it
 //! current.

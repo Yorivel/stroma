@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Stroma's DLL in Crimson Desert's folder is `pdh.dll` now, a name no other mod loader uses (ASI loaders, DMM's and
+  RED4ext all go by `winmm.dll`). The old `winmm.dll` is swapped for it at the next check or launch. Its file
+  properties, and `StromaVFS.dll`'s, name Stroma and its version.
+
 ## [0.3.6] - 2026-12-15
 
 ### Fixed

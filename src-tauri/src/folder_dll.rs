@@ -1,4 +1,4 @@
-//! A game's folder DLL (#44; docs/VFS.md, "The folder DLL"): Stroma's `StromaWinmm.dll`, put into the game's folder
+//! A game's folder DLL (#44; docs/VFS.md, "The folder DLL"): Stroma's `StromaFolder.dll`, put into the game's folder
 //! under the name of a system DLL the game imports (the plugin's [`FolderDll`]), with a note beside it
 //! ([`stroma_vfs::folder::Note`]). The game loads it however it is started (Stroma, Steam, a shortcut), and it
 //! starts `StromaVFS.dll` with the default profile's mods.
@@ -27,8 +27,8 @@ use crate::user_data::UserData;
 
 /// `StromaVFS.dll`, as this build of Stroma carries it.
 const VFS_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.dll"));
-/// The folder DLL (`StromaWinmm.dll`), as this build of Stroma carries it.
-const FOLDER_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaWinmm.dll"));
+/// The folder DLL (`StromaFolder.dll`), as this build of Stroma carries it.
+const FOLDER_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dll"));
 /// The record in `Generated\`.
 const RECORD: &str = "Folder DLL.toml";
 /// The index in `Generated\` of a launch of a profile that isn't the default one (the launch points the VFS at it).
@@ -42,7 +42,7 @@ pub const LOG: &str = "Session.log";
 struct Record {
     /// The game's folder.
     game: PathBuf,
-    /// The DLL's path in it (`bin64\winmm.dll`); the note is beside it.
+    /// The DLL's path in it (`bin64\pdh.dll`); the note is beside it.
     dll: String,
     /// The DLL's SHA-256 as Stroma wrote it: another file there (put back by hand) is left alone.
     sha256: String,
@@ -55,8 +55,7 @@ to take it out again when the game leaves Stroma. Don't edit it.";
 }
 
 impl Document for Note {
-    const HEADER: &'static str =
-        "Stroma's folder DLL beside this note (a winmm.dll the game loads) starts the game with
+    const HEADER: &'static str = "Stroma's folder DLL beside this note (a pdh.dll the game loads) starts the game with
 the mods of its default profile in Stroma, however the game is started, by reading this. Stroma writes it at each
 launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
     const NOTES: &'static [(&'static str, &'static str)] = &[
@@ -86,6 +85,9 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
             ));
         }
         _ => {
+            if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
+                remove(setup)?; // (an earlier version's, under another name)
+            }
             let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(FOLDER_DLL) };
             new.write(&record_path)?; // (first: what follows is taken out again from it)
             files::write_atomic(&at, FOLDER_DLL)?;
@@ -111,6 +113,18 @@ pub fn moved(data: &UserData, setup: &GameSetup, dll: FolderDll) -> Result<()> {
         install(data, setup, &record.game, dll)?;
     }
     Ok(())
+}
+
+/// Puts the folder DLL an earlier version of Stroma wrote under another name (`winmm.dll` until 0.3.6) where the
+/// plugin says now. One that can't go yet (the game runs, a file is in the way) stays as it is.
+pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
+    let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
+    if record.dll.eq_ignore_ascii_case(dll.path) {
+        return;
+    }
+    if let Err(e) = install(data, setup, &record.game, dll) {
+        log::warn!("folder DLL: {} stays for now: {e}", record.dll);
+    }
 }
 
 /// Whether the file at `path` is a folder DLL of Stroma's: its note is beside it (any version of Stroma).
@@ -197,7 +211,7 @@ fn remove_file(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    const DLL_AT: FolderDll = FolderDll { path: r"bin64\winmm.dll", asi_exe: Some(r"bin64\game.exe") };
+    const DLL_AT: FolderDll = FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(r"bin64\game.exe") };
 
     fn setup() -> (tempfile::TempDir, UserData, GameSetup, PathBuf) {
         let dir = tempfile::tempdir().expect("(a temp folder)");
@@ -215,11 +229,25 @@ mod tests {
         assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL);
         assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_DLL);
-        assert_eq!(game_paths(&game, DLL_AT), [r"bin64\winmm.dll", r"bin64\StromaVFS.toml"]);
+        assert_eq!(game_paths(&game, DLL_AT), [r"bin64\pdh.dll", r"bin64\StromaVFS.toml"]);
         install(&data, &setup, &game, DLL_AT).expect("again: up to date");
         assert!(remove(&setup).expect("removes"));
         assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn one_under_an_earlier_name_is_replaced() {
+        let (_dir, data, setup, game) = setup();
+        let old = FolderDll { path: r"bin64\winmm.dll", ..DLL_AT };
+        bring_up_to_date(&data, &setup, DLL_AT);
+        assert!(!game.join(DLL_AT.path).exists(), "a game without one gets none");
+        install(&data, &setup, &game, old).expect("installs");
+        bring_up_to_date(&data, &setup, DLL_AT);
+        assert!(!game.join(old.path).exists());
+        assert!(game.join(DLL_AT.path).is_file());
+        assert_eq!(game_paths(&game, DLL_AT).len(), 2, "with its note");
+        assert!(remove(&setup).expect("removes"));
     }
 
     #[test]

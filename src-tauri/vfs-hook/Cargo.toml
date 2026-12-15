@@ -28,6 +28,9 @@ serde_json = "1"
 tempfile = "3"
 toml = "1"
 
+[build-dependencies]
+tauri-winres = "0.3"
+
 [lints.rust]
 missing_docs = "warn"
 unused_must_use = "deny"

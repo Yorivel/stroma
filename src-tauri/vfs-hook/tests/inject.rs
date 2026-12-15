@@ -169,8 +169,8 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let exe = game.join("bin\\probe.exe");
     std::fs::create_dir_all(game.join("bin")).expect("(a temp folder)");
     std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
-    let proxy = built(&env!("CARGO_MANIFEST_PATH").replace("vfs-hook", "vfs-proxy"), "StromaWinmm.dll");
-    std::fs::copy(proxy, game.join("bin\\winmm.dll")).expect("(a copy)");
+    let proxy = built(&env!("CARGO_MANIFEST_PATH").replace("vfs-hook", "vfs-proxy"), "StromaFolder.dll");
+    std::fs::copy(proxy, game.join("bin\\pdh.dll")).expect("(a copy)");
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
     let index = root.join("Index.bin");
     std::fs::write(&index, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");

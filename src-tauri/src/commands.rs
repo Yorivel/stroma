@@ -631,6 +631,9 @@ const VANILLA_TASK: &str = "vanilla-check";
 fn vanilla_target(state: &AppState, game: &str) -> Result<(UserData, ManagedGame, SteamApp, std::path::PathBuf)> {
     let data = state.user_data()?.clone();
     let managed = ManagedGame::open(&data, game)?;
+    if let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
+        crate::folder_dll::bring_up_to_date(&data, &managed.setup, dll);
+    }
     let app = installed(state, &managed, true)?;
     let steam = steam::steam_folder().ok_or_else(|| Error::not_found("Steam", "on this PC"))?;
     Ok((data, managed, app, steam))

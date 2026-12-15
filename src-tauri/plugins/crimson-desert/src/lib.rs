@@ -44,10 +44,11 @@ impl GamePlugin for CrimsonDesert {
         is_under(path, "bin64")
     }
 
-    /// The game imports `WINMM.dll`; the folder DLL also loads the ASI mods, before the game's code runs (DMM's ASI
-    /// loader is a `winmm.dll` there too). No anti-cheat checks the game's folder.
+    /// The game imports `pdh.dll` (two clean-up functions of it) and no mod loader goes by that name, as they do by
+    /// `winmm.dll`, `dxgi.dll` and the like (DMM's, `ReShade`). The folder DLL also loads the ASI mods, before the
+    /// game's code runs. No anti-cheat checks the game's folder.
     fn folder_dll(&self) -> Option<FolderDll> {
-        Some(FolderDll { path: r"bin64\winmm.dll", asi_exe: Some(GAME.exe) })
+        Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe) })
     }
 
     /// The packed data (`files\`): the game reads it from its packs, not as files.

@@ -1,9 +1,9 @@
-//! `StromaWinmm.dll`: a game's folder DLL (docs/VFS.md, "The folder DLL"; `stroma_vfs::folder`). Stroma copies it into
-//! the game's folder as `winmm.dll` (Crimson Desert's `bin64`), so the game loads it as one of its own imports, before
+//! `StromaFolder.dll`: a game's folder DLL (docs/VFS.md, "The folder DLL"; `stroma_vfs::folder`). Stroma copies it into
+//! the game's folder as `pdh.dll` (Crimson Desert's `bin64`), so the game loads it as one of its own imports, before
 //! its code runs, however it is started.
 //!
-//! - Every winmm function goes on to the real `winmm.dll` in System32: a stub per export (`build.rs`, from
-//!   `winmm.exports`) jumps through [`REAL`], filled as the DLL loads.
+//! - Every pdh function goes on to the real `pdh.dll` in System32: a stub per export (`build.rs`, from
+//!   `pdh.exports`) jumps through [`REAL`], filled as the DLL loads.
 //! - Then it starts the VFS as the note beside it says ([`start`]): the VFS's variables set for this process (and so
 //!   for the programs it starts), and `StromaVFS.dll` loaded, which hooks the file calls and loads the ASI mods.
 #![allow(non_snake_case)] // (named as the DLL is)
@@ -23,10 +23,10 @@ use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
 include!(concat!(env!("OUT_DIR"), "/stubs.rs"));
 
-/// The real winmm's functions, in [`EXPORTS`]' order (one it doesn't have: [`missing`]).
+/// The real pdh's functions, in [`EXPORTS`]' order (one it doesn't have: [`missing`]).
 pub(crate) static REAL: [AtomicUsize; EXPORTS.len()] = [const { AtomicUsize::new(0) }; EXPORTS.len()];
 
-/// Stands in for a function the system's winmm.dll doesn't have (an older Windows): fails as "not supported".
+/// Stands in for a function the system's pdh.dll doesn't have (an older Windows): fails as "not supported".
 extern "system" fn missing() -> usize {
     0
 }
@@ -41,12 +41,12 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
     BOOL(1)
 }
 
-/// Fills [`REAL`] from System32's winmm.dll.
+/// Fills [`REAL`] from System32's pdh.dll.
 fn connect() {
     let mut dir = [0u16; 512];
     // SAFETY: the buffer is a local, its length given.
     let length = unsafe { GetSystemDirectoryW(Some(&mut dir)) } as usize;
-    let path: Vec<u16> = dir[..length].iter().copied().chain("\\winmm.dll".encode_utf16()).chain([0]).collect();
+    let path: Vec<u16> = dir[..length].iter().copied().chain("\\pdh.dll".encode_utf16()).chain([0]).collect();
     // SAFETY: a NUL-terminated path, alive for the call.
     let real = unsafe { LoadLibraryW(PCWSTR(path.as_ptr())) }.ok();
     for (slot, (ordinal, name)) in REAL.iter().zip(EXPORTS) {

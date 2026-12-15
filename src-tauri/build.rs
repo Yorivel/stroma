@@ -1,5 +1,5 @@
 //! Build script: generates Tauri's context (config, icons, capabilities) at compile time, and builds the two DLLs
-//! Stroma.exe carries (`folder_dll.rs` writes them out): `StromaVFS.dll` and the folder DLL `StromaWinmm.dll`.
+//! Stroma.exe carries (`folder_dll.rs` writes them out): `StromaVFS.dll` and the folder DLL `StromaFolder.dll`.
 //! Carried inside the exe, every update of Stroma brings the DLLs that match it.
 
 use std::path::PathBuf;
@@ -25,6 +25,7 @@ fn embed_vfs() {
         .args(["build", "--lib", "-p", "stroma-vfs-hook", "-p", "stroma-vfs-proxy", "--target-dir"])
         .arg(&target)
         .current_dir(&dir)
+        .env("STROMA_VERSION", var("CARGO_PKG_VERSION"))
         .stdout(Stdio::null());
     if release {
         cargo.arg("--release");
@@ -34,10 +35,10 @@ fn embed_vfs() {
         cargo.env_remove(name);
     }
     let built = cargo.status().expect("cargo runs");
-    assert!(built.success(), "StromaVFS.dll and StromaWinmm.dll build");
+    assert!(built.success(), "StromaVFS.dll and StromaFolder.dll build");
     let from = target.join(if release { "release" } else { "debug" });
     let out = PathBuf::from(var("OUT_DIR"));
-    for dll in ["StromaVFS.dll", "StromaWinmm.dll"] {
+    for dll in ["StromaVFS.dll", "StromaFolder.dll"] {
         std::fs::copy(from.join(dll), out.join(dll)).expect("the DLL was built");
     }
 }
