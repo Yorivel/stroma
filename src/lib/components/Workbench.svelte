@@ -51,6 +51,7 @@
   import SettingsEditor from '$lib/components/SettingsEditor.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import ApiKeyForm from '$lib/components/ApiKeyForm.svelte';
+  import AccountTiers from '$lib/components/AccountTiers.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import SideBar from '$lib/components/SideBar.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
@@ -1120,11 +1121,16 @@
     }
   }
 
-  /** The account after a sign-in: once connected, Stroma offers to open its links (#46). */
+  /** The account after a sign-in: once connected, Stroma says what it can do with it (the welcome step shows that
+   *  itself, else the account dialog) and offers to open its links (#46). */
   function connected(view: AccountView | null) {
     account = view ?? account;
-    if (view?.account) void offerLinks();
+    if (!view?.account) return;
+    if (!onboarding) accountShown = true;
+    void offerLinks();
   }
+  /** The account dialog (AccountTiers) shows. */
+  let accountShown = $state(false);
 
   async function signOut() {
     const name = account?.account?.name;
@@ -1141,7 +1147,11 @@
             {
               label: `${account.account.name} (Nexus Mods)`,
               run: () => {},
-              submenu: [{ label: 'Sign Out', run: signOut }],
+              submenu: [
+                { label: 'Account Status...', run: () => (accountShown = true) },
+                'separator',
+                { label: 'Sign Out', run: signOut },
+              ],
             },
           ]
         : [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: signIn }],
@@ -2775,6 +2785,18 @@
   />
 {/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
+{#if accountShown && account?.account}
+  <Dialog
+    title="Nexus Mods Account"
+    width={520}
+    buttons={[{ label: 'OK', run: () => (accountShown = false) }]}
+    cancel={null}
+    oncancel={() => (accountShown = false)}
+  >
+    {#snippet icon()}<span class="codicon codicon-account"></span>{/snippet}
+    <AccountTiers account={account.account} onlink={(url) => void call('open_link', { url })} />
+  </Dialog>
+{/if}
 {#if keyAsk && !onboarding}
   <Dialog
     title="Sign in with Nexus Mods"

@@ -15,12 +15,15 @@
    * window's shortcuts wait). The window's own buttons stay above it, usable (VS Code's are Windows' own).
    *
    * Without Nexus's OAuth (a build without its client id), "Continue with Nexus Mods" opens the API Access page and
-   * the button makes way for the key's form (ApiKeyForm) and Sign In, in the step itself (`keyAsk`).
+   * the button makes way for the key's form (ApiKeyForm) and Sign In, in the step itself (`keyAsk`). Signed in, the
+   * step shows what the account can do in Stroma, Free or Premium (AccountTiers), where VS Code says "You're signed
+   * in."
    */
   import { tick } from 'svelte';
   import { roveItems } from '$lib/keys';
   import { trapTab, tabbable } from '$lib/dom';
   import type { AccountView, ColorTheme } from '$lib/types';
+  import AccountTiers from './AccountTiers.svelte';
   import ApiKeyForm from './ApiKeyForm.svelte';
   import Logo from './Logo.svelte';
 
@@ -185,11 +188,8 @@
                 <h2 class="onboarding-a-signin-title">Welcome to Stroma</h2>
                 <p class="onboarding-a-signin-subtitle">Sign in to download mods from Nexus Mods.</p>
                 <div class="onboarding-a-signin-actions">
-                  {#if signedIn}
-                    <div class="onboarding-a-signin-confirmation">
-                      <span class="codicon codicon-check" aria-hidden="true"></span>
-                      <span>You're signed in. You can continue to the next step.</span>
-                    </div>
+                  {#if account?.account}
+                    <AccountTiers account={account.account} {onlink} />
                   {:else if account?.signingIn}
                     <div class="onboarding-a-signin-confirmation">
                       <span class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>

@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stroma - account status after signing in (mockups)</title>
+    <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
+    <style>
+      /* Stroma's Dark+ tokens (src/app.css) and the welcome card (Onboarding.svelte) */
+      :root {
+        --fg: #cccccc;
+        --fg-description: #9d9d9d;
+        --fg-link: #3794ff;
+        --widget-bg: #252526;
+        --widget-border: #454545;
+        --card-bg: #1f1f1f;
+        --button-bg: #0e639c;
+        --button-fg: #fff;
+        --badge-bg: #616161;
+        --premium: #e6a23c;
+        --check: #89d185;
+        --row-border: rgba(128, 128, 128, 0.22);
+        --mine-bg: rgba(14, 99, 156, 0.16);
+        --mine-border: #0e639c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #111;
+        color: var(--fg);
+        font:
+          13px/1.4 'Segoe WPC',
+          'Segoe UI',
+          sans-serif;
+      }
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 28px 0 8px;
+      }
+      .note {
+        color: #9d9d9d;
+        max-width: 1100px;
+        margin: 0 0 8px;
+      }
+      figure {
+        margin: 0 0 8px;
+      }
+      figcaption {
+        margin: 8px 0 0;
+        max-width: 960px;
+        color: #b5b5b5;
+      }
+      figcaption b {
+        color: var(--fg);
+      }
+      /* The welcome card's sign-in step, at its real size (960 x 570 in a 1200 x 800 window) */
+      .card {
+        width: 960px;
+        height: 570px;
+        background: var(--card-bg);
+        border: 1px solid var(--widget-border);
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .card-top {
+        height: 46px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 28px;
+      }
+      .dots {
+        display: flex;
+        gap: 6px;
+      }
+      .dots i {
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #3a3d41;
+      }
+      .dots i.on {
+        width: 32px;
+        background: #4a9eff;
+      }
+      .step {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 260px 1fr;
+        align-items: center;
+        padding: 0 48px 0 24px;
+        gap: 24px;
+      }
+      .logo {
+        display: flex;
+        justify-content: center;
+      }
+      .title {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .signed {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 14px;
+      }
+      .signed .codicon-check {
+        color: var(--check);
+      }
+      .badge {
+        padding: 1px 8px;
+        border-radius: 10px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--badge-bg);
+        color: #fff;
+      }
+      .badge.premium {
+        background: var(--premium);
+        color: #1e1e1e;
+      }
+      .footer {
+        height: 68px;
+        border-top: 1px solid var(--widget-border);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 0 28px;
+      }
+      .btn {
+        padding: 6px 16px;
+        border-radius: 6px;
+        background: var(--button-bg);
+        color: var(--button-fg);
+        font-size: 13px;
+      }
+      a {
+        color: var(--fg-link);
+        text-decoration: none;
+      }
+      .more {
+        margin-top: 12px;
+        color: var(--fg-description);
+      }
+      .ok {
+        color: var(--check);
+      }
+      .no {
+        color: var(--fg-description);
+      }
+      /* A: two columns */
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        max-width: 600px;
+      }
+      .col {
+        border: 1px solid var(--row-border);
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+      .col.mine {
+        border-color: var(--mine-border);
+        background: var(--mine-bg);
+      }
+      .col h3 {
+        margin: 0 0 8px;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        display: flex;
+        justify-content: space-between;
+      }
+      .col h3 span {
+        text-transform: none;
+        letter-spacing: 0;
+        font-weight: 400;
+        color: var(--fg-description);
+      }
+      .col ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .col li {
+        display: flex;
+        gap: 6px;
+        margin: 0 0 6px;
+        line-height: 18px;
+      }
+      .col li .codicon {
+        flex: none;
+        margin-top: 1px;
+      }
+      /* B: one list */
+      .list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-width: 560px;
+      }
+      .list li {
+        display: flex;
+        gap: 8px;
+        padding: 5px 0;
+        line-height: 18px;
+      }
+      .list li.locked {
+        color: var(--fg-description);
+      }
+      .tag {
+        margin-left: 6px;
+        padding: 0 6px;
+        border-radius: 8px;
+        font-size: 10px;
+        font-weight: 600;
+        background: rgba(230, 162, 60, 0.2);
+        color: var(--premium);
+      }
+      /* C: a table */
+      table {
+        border-collapse: collapse;
+        max-width: 620px;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--row-border);
+        vertical-align: top;
+        line-height: 18px;
+      }
+      th {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--fg-description);
+      }
+      th.mine,
+      td.mine {
+        background: var(--mine-bg);
+      }
+      th.mine {
+        color: var(--fg);
+        box-shadow: inset 0 2px 0 var(--mine-border);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Account status after signing in</h1>
+    <p class="note">
+      Stroma reads Premium or free from Nexus when you sign in (<code>is_premium</code>). These show the welcome step
+      right after signing in with a <b>free</b> account; the sign-in dialog from the Accounts menu would show the same
+      (narrower) under "Signed in as ...", and Accounts &gt; Yorivel (Nexus Mods) &gt; Account Status... shows it any
+      time. Facts: Nexus caps free downloads at about 3 MB/s (about 1 MB/s with an ad blocker), Premium has no cap
+      (Nexus's help page); the API downloads a file directly only for Premium, a free account needs the one-time key a
+      Mod Manager Download link carries.
+    </p>
+    <p class="note">
+      Not built yet, so the real thing waits for it: "Update downloads the new file" (Premium) and "Update opens the
+      mod's page" (free) come with the update work (#11, #46). Until then those rows would say what Stroma does now.
+    </p>
+
+    <h2>A. Two columns, yours highlighted (my suggestion)</h2>
+    <figure>
+      <div class="card">
+        <div class="card-top">
+          <div class="dots"><i class="on"></i><i></i></div>
+          <span class="codicon codicon-close"></span>
+        </div>
+        <div class="step">
+          <div class="logo">
+            <svg width="148" height="148" viewBox="0 0 24 24">
+              <path fill="#5aa2ff" d="M12 3 22 8l-10 5L2 8z" />
+              <path fill="#3f86e0" d="m2 11.5 10 5 10-5v2.5l-10 5-10-5z" />
+              <path fill="#2f6fc4" d="m2 16 10 5 10-5v2.5L12 23.5 2 18.5z" />
+            </svg>
+          </div>
+          <div>
+            <div class="title">Welcome to Stroma</div>
+            <div class="signed">
+              <span class="codicon codicon-check"></span><span>Signed in as <b>Yorivel</b></span
+              ><span class="badge">Free</span>
+            </div>
+            <div class="cols">
+              <div class="col mine">
+                <h3>Free <span>your account</span></h3>
+                <ul>
+                  <li><span class="codicon codicon-check ok"></span>Mod Manager Download links download into Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>See which mods are outdated</li>
+                  <li><span class="codicon codicon-dash no"></span>Update opens the mod's page on Nexus Mods</li>
+                  <li><span class="codicon codicon-dash no"></span>Downloads capped by Nexus Mods, about 3 MB/s</li>
+                </ul>
+              </div>
+              <div class="col">
+                <h3>Premium</h3>
+                <ul>
+                  <li><span class="codicon codicon-check ok"></span>Mod Manager Download links download into Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>See which mods are outdated</li>
+                  <li><span class="codicon codicon-check ok"></span>Update downloads the new file in Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>No download speed cap</li>
+                </ul>
+              </div>
+            </div>
+            <div class="more">Premium is Nexus Mods' own subscription. <a href="#">Get Premium</a></div>
+          </div>
+        </div>
+        <div class="footer"><span class="btn">Continue</span></div>
+      </div>
+      <figcaption>
+        <b>A.</b> The two plans side by side, yours outlined and tagged "your account", the badge after your name.
+        Easiest to compare at a glance; takes the most room (it fits the welcome step; the dialog stacks the columns).
+      </figcaption>
+    </figure>
+
+    <figure>
+      <div class="card">
+        <div class="card-top">
+          <div class="dots"><i class="on"></i><i></i></div>
+          <span class="codicon codicon-close"></span>
+        </div>
+        <div class="step">
+          <div class="logo">
+            <svg width="148" height="148" viewBox="0 0 24 24">
+              <path fill="#5aa2ff" d="M12 3 22 8l-10 5L2 8z" />
+              <path fill="#3f86e0" d="m2 11.5 10 5 10-5v2.5l-10 5-10-5z" />
+              <path fill="#2f6fc4" d="m2 16 10 5 10-5v2.5L12 23.5 2 18.5z" />
+            </svg>
+          </div>
+          <div>
+            <div class="title">Welcome to Stroma</div>
+            <div class="signed">
+              <span class="codicon codicon-check"></span><span>Signed in as <b>Yorivel</b></span
+              ><span class="badge premium">Premium</span>
+            </div>
+            <div class="cols">
+              <div class="col">
+                <h3>Free</h3>
+                <ul>
+                  <li><span class="codicon codicon-check ok"></span>Mod Manager Download links download into Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>See which mods are outdated</li>
+                  <li><span class="codicon codicon-dash no"></span>Update opens the mod's page on Nexus Mods</li>
+                  <li><span class="codicon codicon-dash no"></span>Downloads capped by Nexus Mods, about 3 MB/s</li>
+                </ul>
+              </div>
+              <div class="col mine">
+                <h3>Premium <span>your account</span></h3>
+                <ul>
+                  <li><span class="codicon codicon-check ok"></span>Mod Manager Download links download into Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>See which mods are outdated</li>
+                  <li><span class="codicon codicon-check ok"></span>Update downloads the new file in Stroma</li>
+                  <li><span class="codicon codicon-check ok"></span>No download speed cap</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="footer"><span class="btn">Continue</span></div>
+      </div>
+      <figcaption><b>A, Premium account.</b> The same, Premium outlined; no "Get Premium" line.</figcaption>
+    </figure>
+
+    <h2>B. One list of what you can do, Premium's extras locked</h2>
+    <figure>
+      <div class="card">
+        <div class="card-top">
+          <div class="dots"><i class="on"></i><i></i></div>
+          <span class="codicon codicon-close"></span>
+        </div>
+        <div class="step">
+          <div class="logo">
+            <svg width="148" height="148" viewBox="0 0 24 24">
+              <path fill="#5aa2ff" d="M12 3 22 8l-10 5L2 8z" />
+              <path fill="#3f86e0" d="m2 11.5 10 5 10-5v2.5l-10 5-10-5z" />
+              <path fill="#2f6fc4" d="m2 16 10 5 10-5v2.5L12 23.5 2 18.5z" />
+            </svg>
+          </div>
+          <div>
+            <div class="title">Welcome to Stroma</div>
+            <div class="signed">
+              <span class="codicon codicon-check"></span><span>Signed in as <b>Yorivel</b></span
+              ><span class="badge">Free</span>
+            </div>
+            <ul class="list">
+              <li><span class="codicon codicon-check ok"></span>Mod Manager Download links download into Stroma</li>
+              <li>
+                <span class="codicon codicon-check ok"></span>See which mods are outdated, and open their page to update
+              </li>
+              <li><span class="codicon codicon-check ok"></span>Downloads at Nexus Mods' free speed, about 3 MB/s</li>
+              <li class="locked">
+                <span class="codicon codicon-lock"></span>Update downloads the new file in Stroma<span class="tag"
+                  >Premium</span
+                >
+              </li>
+              <li class="locked">
+                <span class="codicon codicon-lock"></span>No download speed cap<span class="tag">Premium</span>
+              </li>
+            </ul>
+            <div class="more">Premium is Nexus Mods' own subscription. <a href="#">Get Premium</a></div>
+          </div>
+        </div>
+        <div class="footer"><span class="btn">Continue</span></div>
+      </div>
+      <figcaption>
+        <b>B.</b> Only what your account does, then Premium's extras dimmed with a lock and a tag. Compact (fits the
+        dialog as it is), reads as "here's what you have"; a Premium account sees every row ticked, no locks.
+      </figcaption>
+    </figure>
+
+    <h2>C. A table, your column highlighted</h2>
+    <figure>
+      <div class="card">
+        <div class="card-top">
+          <div class="dots"><i class="on"></i><i></i></div>
+          <span class="codicon codicon-close"></span>
+        </div>
+        <div class="step">
+          <div class="logo">
+            <svg width="148" height="148" viewBox="0 0 24 24">
+              <path fill="#5aa2ff" d="M12 3 22 8l-10 5L2 8z" />
+              <path fill="#3f86e0" d="m2 11.5 10 5 10-5v2.5l-10 5-10-5z" />
+              <path fill="#2f6fc4" d="m2 16 10 5 10-5v2.5L12 23.5 2 18.5z" />
+            </svg>
+          </div>
+          <div>
+            <div class="title">Welcome to Stroma</div>
+            <div class="signed">
+              <span class="codicon codicon-check"></span><span>Signed in as <b>Yorivel</b></span
+              ><span class="badge">Free</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th></th>
+                  <th class="mine">Free (yours)</th>
+                  <th>Premium</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Mod Manager Download links</td>
+                  <td class="mine"><span class="codicon codicon-check ok"></span></td>
+                  <td><span class="codicon codicon-check ok"></span></td>
+                </tr>
+                <tr>
+                  <td>Outdated mods marked</td>
+                  <td class="mine"><span class="codicon codicon-check ok"></span></td>
+                  <td><span class="codicon codicon-check ok"></span></td>
+                </tr>
+                <tr>
+                  <td>Update a mod</td>
+                  <td class="mine">Opens its page</td>
+                  <td>Downloads in Stroma</td>
+                </tr>
+                <tr>
+                  <td>Download speed</td>
+                  <td class="mine">About 3 MB/s</td>
+                  <td>No cap</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="more">Premium is Nexus Mods' own subscription. <a href="#">Get Premium</a></div>
+          </div>
+        </div>
+        <div class="footer"><span class="btn">Continue</span></div>
+      </div>
+      <figcaption>
+        <b>C.</b> A feature table, VS Code-like (its Keyboard Shortcuts table), your column tinted. The shortest text;
+        the differences stand out row by row.
+      </figcaption>
+    </figure>
+  </body>
+</html>

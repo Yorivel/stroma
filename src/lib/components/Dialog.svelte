@@ -15,6 +15,7 @@
     title,
     width = 620,
     buttons,
+    cancel = 'Cancel',
     oncancel,
     icon,
     children,
@@ -24,6 +25,8 @@
     width?: number;
     /** The buttons, the first one primary. */
     buttons: { label: string; run: () => void; disabled?: boolean }[];
+    /** The last button, which cancels (null: none, as a dialog that only tells something has OK alone). */
+    cancel?: string | null;
     /** Cancel, Escape or the close button. */
     oncancel: () => void;
     /** The icon left of the message. */
@@ -89,7 +92,7 @@
             onclick={button.run}>{button.label}</button
           >
         {/each}
-        <button class="monaco-button secondary" onclick={oncancel}>Cancel</button>
+        {#if cancel}<button class="monaco-button secondary" onclick={oncancel}>{cancel}</button>{/if}
       </div>
     </div>
     <div class="dialog-message-row">
