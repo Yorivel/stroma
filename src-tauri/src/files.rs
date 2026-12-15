@@ -244,8 +244,12 @@ pub fn copy_dir_with(
     Ok(true)
 }
 
-/// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete).
+/// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete). Files in it
+/// named like a device get an ordinary name first: that operation refuses them.
 pub fn recycle(path: &Path) -> Result<()> {
+    if path.is_dir() {
+        name_devices_plainly(path)?;
+    }
     #[cfg(test)] // (the tests' files don't go into the user's Recycle Bin)
     return if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(io("delete", path));
     #[cfg(not(test))]
@@ -254,6 +258,28 @@ pub fn recycle(path: &Path) -> Result<()> {
         path: path.to_owned(),
         source: std::io::Error::other(e.to_string()),
     })
+}
+
+/// Renames what is in `dir` (and its folders) and named like a device: `nul` becomes `_nul`.
+fn name_devices_plainly(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir).map_err(io("read", dir))? {
+        let entry = entry.map_err(io("read", dir))?;
+        let mut path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_device(&name) {
+            let mut plain = dir.join(format!("_{name}"));
+            while fs::symlink_metadata(&plain).is_ok() {
+                plain = dir.join(format!("_{}", plain.file_name().unwrap_or_default().to_string_lossy()));
+            }
+            fs::rename(literal(&path), &plain).map_err(io("rename", &path))?;
+            path = plain;
+        }
+        // (a link to a folder isn't one here: what it leads to is left alone)
+        if entry.file_type().map_err(io("read", &path))?.is_dir() {
+            name_devices_plainly(&path)?;
+        }
+    }
+    Ok(())
 }
 
 // --- Names
@@ -266,6 +292,12 @@ const RESERVED: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
     "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
+
+/// Whether Windows takes `name` for a device.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem))
+}
 
 /// A name that is one valid folder name on Windows: not empty, no slashes (so never a path, and never `.` or `..`),
 /// none of the characters Windows refuses, no control characters, no trailing dot, not a device name. Mods, profiles
@@ -295,8 +327,7 @@ impl FolderName {
         if trimmed.ends_with('.') {
             return Err(invalid("it ends with a dot"));
         }
-        let stem = trimmed.split('.').next().unwrap_or(trimmed);
-        if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
+        if is_device(trimmed) {
             return Err(invalid("Windows reserves it for a device"));
         }
         Ok(Self(trimmed.to_owned()))
@@ -379,6 +410,25 @@ pub fn same_name(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_named_like_a_device_get_an_ordinary_name_to_be_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        let found = game.join("Found");
+        fs::create_dir_all(&found).unwrap();
+        fs::write(literal(&found.join("nul")), "").unwrap();
+        fs::write(literal(&found.join("Aux.txt")), "").unwrap();
+        fs::write(found.join("_nul"), "").unwrap();
+        fs::write(found.join("null.txt"), "").unwrap();
+        name_devices_plainly(&game).unwrap();
+        let mut names: Vec<String> =
+            fs::read_dir(&found).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["_Aux.txt", "__nul", "_nul", "null.txt"]);
+        recycle(&game).unwrap();
+        assert!(!game.exists());
+    }
 
     #[test]
     fn a_big_file_reports_its_bytes_as_it_copies_and_cancels_mid_file() {

@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Removing a game, mod or profile whose folder holds a file named like a Windows device (a stray `nul`) works. It used to
+  stop with "couldn't move to the Recycle Bin" and leave that file behind.
+
 ## [0.9.1] - 2026-12-15
 
 ### Fixed
