@@ -4,9 +4,9 @@
 //!
 //! - It never takes the focus and never shows over the game: it hides while a window of the game's reaches its place,
 //!   in front or behind other programs, and shows while none does (the game loading, minimized, or in a small window).
-//! - It starts as a pill naming the game and its profile. Once the game has covered it, it comes back (the game
-//!   minimized) as a badge, only Stroma's icon. The pointer opens either into one line with its buttons: Don't Show
-//!   Again (the `game-notice` setting off), Open Stroma and close; the one pointed at says what it does.
+//! - It starts as a pill naming the game and its profile, and after a few seconds is a badge, only Stroma's icon. The
+//!   pointer opens either into one line with its buttons: Don't Show Again (the `game-notice` setting off), Open
+//!   Stroma and close; the one pointed at says what it does.
 //! - A plain Windows window in the theme's notification colours, without WebView2: the game has the PC to itself.
 
 use std::path::{Path, PathBuf};
@@ -224,6 +224,9 @@ mod win32 {
     /// How long it takes to open and close, in milliseconds, and the timer that draws it meanwhile.
     const SLIDE: f32 = 160.0;
     const SLIDE_TIMER: usize = 1;
+    /// How long the pill stays before it is the badge, in milliseconds: time to read it.
+    const READ: u32 = 5000;
+    const READ_TIMER: usize = 2;
 
     struct Notice {
         window: HWND,
@@ -233,7 +236,7 @@ mod win32 {
         layout: Layout,
         /// The pill's bottom right corner on the screen.
         corner: POINT,
-        /// Only the icon shows: the game has covered it once.
+        /// Only the icon shows, unless the pointer is there.
         badge: bool,
         /// The pointer is over it, and over which button.
         inside: bool,
@@ -298,6 +301,7 @@ mod win32 {
                     }
                     place(window);
                     update();
+                    SetTimer(Some(window), READ_TIMER, READ, None);
                     until_over(process);
                     let _ = DestroyWindow(window);
                 }
@@ -452,6 +456,14 @@ mod win32 {
                 point(true, button_at(lparam));
             }
             WM_MOUSELEAVE => point(false, None),
+            WM_TIMER if wparam.0 == READ_TIMER => {
+                let _ = KillTimer(Some(window), READ_TIMER);
+                NOTICE.with_borrow_mut(|n| {
+                    let Some(n) = n else { return };
+                    n.badge = true;
+                    resize(n);
+                });
+            }
             WM_TIMER => NOTICE.with_borrow_mut(|n| n.as_mut().map_or((), |n| slide(n))),
             WM_LBUTTONUP => {
                 let pressed = button_at(lparam);
@@ -480,8 +492,7 @@ mod win32 {
         NOTICE.with_borrow(|n| n.as_ref().filter(|n| n.inside && x < n.width)?.layout.button_at(x, y))
     }
 
-    /// The pointer came, moved over `button`, or left: the pill opens or closes, sliding unless Windows' animations
-    /// are off.
+    /// The pointer came, moved over `button`, or left: the pill opens or closes.
     unsafe fn point(inside: bool, button: Option<Button>) {
         NOTICE.with_borrow_mut(|n| {
             let Some(n) = n else { return };
@@ -489,20 +500,25 @@ mod win32 {
                 return;
             }
             (n.inside, n.hover) = (inside, button);
-            if n.width != n.wanted() {
-                let mut animate = BOOL(1);
-                let into = Some((&raw mut animate).cast());
-                let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
-                let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, into, none);
-                if animate.as_bool() {
-                    n.slide = Some((n.width, Instant::now()));
-                    SetTimer(Some(n.window), SLIDE_TIMER, 10, None);
-                } else {
-                    n.width = n.wanted();
-                }
-            }
-            draw(n);
+            resize(n);
         });
+    }
+
+    /// Brings the pill to the width it should have: it slides there, unless Windows' animations are off.
+    unsafe fn resize(n: &mut Notice) {
+        if n.width != n.wanted() {
+            let mut animate = BOOL(1);
+            let into = Some((&raw mut animate).cast());
+            let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+            let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, into, none);
+            if animate.as_bool() {
+                n.slide = Some((n.width, Instant::now()));
+                SetTimer(Some(n.window), SLIDE_TIMER, 10, None);
+            } else {
+                n.width = n.wanted();
+            }
+        }
+        draw(n);
     }
 
     /// The next step of the slide (decelerating).
