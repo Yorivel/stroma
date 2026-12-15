@@ -918,8 +918,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Code's (`messages.en.isl`: "Create a &desktop icon", "Additional icons:", "Other:", the finished label and the
   uninstall question). Wizard images at VS Code's seven scales and sizes, Stroma's icon fitted in the box VS Code's logo
   takes (white, as Code - OSS's). Left out: languages (English only), the licence page (no licence until #13), PATH and
-  the Explorer "Open with" entries (Stroma has no command line; "Install with Stroma" on archives is an open question
-  in #36), the Copilot pages, Quick Launch. Updates stay Stroma's own exe swap (see Updates).
+  the Explorer "Open with" entries (Stroma has no command line), the Copilot pages, Quick Launch. Stroma's own,
+  beyond VS Code's, first install only (afterwards Settings has them, so an update never undoes a choice made there):
+  "Open Nexus Mods download links with Stroma" (unticked, naming the program, when another has them) and "Install
+  with Stroma" on archives' right-click menu; `Stroma.exe --shell` writes both, the uninstaller's `--shell off` takes
+  them back (the links to the program that had them). Updates stay Stroma's own exe swap (see Updates).
 - Uninstalling: Inno's uninstaller as VS Code's (its question "Are you sure you want to completely remove Stroma and
   all of its components?", the program, the shortcuts, the file type and the Apps list entry removed). VS Code keeps
   its user data and asks nothing more; Stroma keeps everything by default too and then asks once (`Stroma.exe

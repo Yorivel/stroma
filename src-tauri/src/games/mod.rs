@@ -507,6 +507,20 @@ pub fn managed(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Game>> {
     Ok(games)
 }
 
+/// The Nexus Mods names of the games this PC's libraries hold (Crimson Desert's "crimsondesert"): which "Mod Manager
+/// Download" links are Stroma's (shell.rs). Read only, nothing made: it runs when a link starts Stroma.
+pub fn nexus_domains(data: &UserData) -> Vec<&'static str> {
+    let mut domains = Vec::new();
+    for library in libraries::available(data) {
+        for folder in library.games().unwrap_or_default() {
+            let file = GameFile::read(&library.dir.join(&folder).join(GAME_FILE)).ok().flatten();
+            let plugin = file.filter(|f| f.store == Store::Steam).and_then(|f| plugin_for(f.app_id));
+            domains.extend(plugin.map(|p| p.game().nexus_domain));
+        }
+    }
+    domains
+}
+
 /// The installed Steam games, for the "Add a Game" list: supported ones first, then by name.
 pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> {
     let managed: Vec<u32> = managed(data, apps)?.iter().filter(|g| g.store == Store::Steam).map(|g| g.app_id).collect();

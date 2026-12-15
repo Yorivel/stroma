@@ -71,6 +71,7 @@
   import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
     AccountView,
+    NexusLinks,
     ActivityBadge,
     Candidate,
     ModConflicts,
@@ -293,6 +294,8 @@
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
     'log-level': 'info',
+    'windows-nexus-links': false,
+    'windows-archive-menu': false,
   };
   let settings = $state<SettingValues>({ ...SETTINGS_BEFORE_READ });
   /** The settings Settings.toml sets (the Settings page's modified ones). */
@@ -327,7 +330,8 @@
 
   /** Changes a setting: it shows at once and is remembered in Settings.toml (only its line). If the file can't take
    *  it (a mistake in it), the setting shows as it was again, as VS Code shows what the file has. */
-  async function changeSetting<K extends keyof SettingValues>(key: K, value: SettingValues[K]) {
+  async function changeSetting<K extends keyof SettingValues>(key: K, value: SettingValues[K], asked = false) {
+    if (key === 'windows-nexus-links' && value && !asked && !(await mayTakeLinks())) return;
     const was = settings[key];
     settings[key] = value;
     try {
@@ -635,10 +639,43 @@
     await call('delete_download', { game: current?.game.id, files: d.archives.map((a) => a.file) });
     await loadDownloads();
   }
-  // --- "Mod Manager Download" links (#10, core: nexus/download.rs)
-  /** Downloads each link Stroma was given (the core keeps them until taken: one given at start waits for the window). */
-  async function takeLinks() {
-    for (const link of await invoke<string[]>('take_nxm_links')) await downloadLink(link);
+  // --- "Mod Manager Download" links (#10, core: nexus/download.rs) and "Install with Stroma" on archives (#36)
+  /** Downloads each link and installs each archive Stroma was given (the core keeps them until taken: what was given
+   *  at start waits for the window). Archives go into the game shown; with none shown, Stroma says to open one. */
+  async function takeGiven() {
+    const given = await invoke<{ links: string[]; archives: string[] }>('take_given');
+    if (given.archives.length) {
+      if (current) await installMods(given.archives);
+      else notify('info', 'Open a game to install the archive into, then choose Install with Stroma again.');
+    }
+    for (const link of given.links) await downloadLink(link);
+  }
+
+  // Which program opens Nexus Mods' links (#46, core: shell.rs): asked during setup, in Settings (Windows: Nexus Mods
+  // Links) and after connecting a Nexus account. Another program's links are only taken when the user says so.
+  /** Whether Stroma may take the links: yes when nobody or Stroma has them, else as the user answers. */
+  async function mayTakeLinks(): Promise<boolean> {
+    const links = await call<NexusLinks>('nexus_links');
+    if (!links?.other) return true;
+    return confirm(
+      `Open Nexus Mods links with Stroma instead of ${links.other}?`,
+      `Mod Manager Download links open with ${links.other} now. Turning this off in Settings gives them back to it.`,
+      'Use &Stroma',
+    );
+  }
+
+  /** After connecting a Nexus account: offers to open its links with Stroma, naming the program that has them. */
+  async function offerLinks() {
+    const links = await call<NexusLinks>('nexus_links');
+    if (!links || links.ours) return;
+    notify(
+      'info',
+      'Open Nexus Mods links with Stroma?',
+      links.other
+        ? `Mod Manager Download links open with ${links.other} now; Settings gives them back to it later.`
+        : "Mod Manager Download on Nexus Mods then downloads into the game's downloads.",
+      { label: 'Use Stroma', run: () => void changeSetting('windows-nexus-links', true, true) },
+    );
   }
 
   /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
@@ -873,11 +910,11 @@
   $effect(() => unlisten(listen<string>('handoff-failed', (e) => notify('error', e.payload))));
   // A library's marker opened from Explorer while Stroma runs (core: commands::open_paths): its games show.
   $effect(() => unlisten(listen<string>('library-added', (e) => libraryAdded(e.payload))));
-  // "Mod Manager Download" links Stroma was started with, or handed by a second start (#10): taken once the games are
-  // read (the core keeps them until then).
-  $effect(() => unlisten(listen('nxm-links', () => !loading && void takeLinks())));
+  // "Mod Manager Download" links and archives Stroma was started with, or handed by a second start (#10, #36): taken
+  // once the games are read (the core keeps them until then).
+  $effect(() => unlisten(listen('given', () => !loading && void takeGiven())));
   $effect(() => {
-    if (!loading) untrack(() => void takeLinks());
+    if (!loading) untrack(() => void takeGiven());
   });
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
 
@@ -1056,7 +1093,7 @@
 
   async function signIn() {
     if (account?.available) {
-      account = (await call<AccountView>('nexus_sign_in')) ?? account;
+      connected(await call<AccountView>('nexus_sign_in'));
       return;
     }
     const go = await confirm(
@@ -1072,9 +1109,15 @@
       password: true,
       ignoreFocusOut: true,
       onsubmit: async (key) => {
-        account = (await call<AccountView>('nexus_use_api_key', { key })) ?? account;
+        connected(await call<AccountView>('nexus_use_api_key', { key }));
       },
     };
+  }
+
+  /** The account after a sign-in: once connected, Stroma offers to open its links (#46). */
+  function connected(view: AccountView | null) {
+    account = view ?? account;
+    if (view?.account) void offerLinks();
   }
 
   async function signOut() {

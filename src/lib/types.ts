@@ -441,6 +441,16 @@ export interface SettingValues {
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';
+  /** Kept in Windows, not in Settings.toml (the core's shell.rs): Nexus Mods' links open with Stroma. */
+  'windows-nexus-links': boolean;
+  /** Kept in Windows: "Install with Stroma" on archives' right-click menu. */
+  'windows-archive-menu': boolean;
+}
+
+/** Who opens Nexus Mods' links now (the core's `shell::Links`): the other program's file name when not Stroma. */
+export interface NexusLinks {
+  ours: boolean;
+  other: string | null;
 }
 
 /** One setting as the Settings page shows it (the core's `SettingInfo`, from its one list of settings). */

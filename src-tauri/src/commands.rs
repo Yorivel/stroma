@@ -43,8 +43,8 @@ pub struct AppState {
     steam: Mutex<Option<Arc<[SteamApp]>>>,
     /// The games this Stroma has changed or shown this run, by id: their locks, held until it quits (games/lock.rs).
     locks: Mutex<HashMap<String, crate::games::lock::GameLock>>,
-    /// "Mod Manager Download" links Stroma was started with, until the interface takes them (`take_nxm_links`).
-    nxm_links: Mutex<Vec<String>>,
+    /// What Stroma was started with for the interface (links, archives), until it takes them (`take_given`).
+    given: Mutex<Given>,
 }
 
 impl AppState {
@@ -86,7 +86,7 @@ impl AppState {
             reload_problems: Mutex::default(),
             steam: Mutex::default(),
             locks: Mutex::default(),
-            nxm_links: Mutex::default(),
+            given: Mutex::default(),
         }
     }
 
@@ -147,9 +147,17 @@ pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
     use tauri::{Emitter, Manager};
     let links: Vec<String> =
         args.iter().filter(|a| a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("nxm://"))).cloned().collect();
-    if !links.is_empty() {
-        lock(&app.state::<AppState>().nxm_links).extend(links);
-        let _ = app.emit("nxm-links", ());
+    // (the archive menu's `--install "<archive>"`, shell.rs)
+    let archives: Vec<String> =
+        args.windows(2).filter(|w| w[0] == crate::shell::INSTALL_ARG).map(|w| w[1].clone()).collect();
+    if !links.is_empty() || !archives.is_empty() {
+        let state = app.state::<AppState>();
+        {
+            let mut given = lock(&state.given);
+            given.links.extend(links);
+            given.archives.extend(archives);
+        }
+        let _ = app.emit("given", ());
     }
     let markers = args.iter().map(std::path::Path::new).filter(|p| {
         p.file_name().is_some_and(|n| crate::files::same_name(&n.to_string_lossy(), crate::libraries::MARKER))
@@ -277,19 +285,34 @@ pub fn settings(state: State) -> SettingsView {
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsView {
     /// The settings as they are.
-    values: Settings,
+    values: SettingValues,
     /// The ones Settings.toml sets: shown as modified (VS Code's "modified" is "set in the file").
     set: Vec<String>,
     /// Each setting's default.
-    defaults: Settings,
-    /// Every setting, in the page's order.
-    list: &'static [settings::SettingInfo],
+    defaults: SettingValues,
+    /// Every setting, in the page's order: Settings.toml's, then the ones kept in Windows (shell.rs).
+    list: Vec<settings::SettingInfo>,
+}
+
+/// Settings.toml's settings and the ones kept in Windows, as one set of values for the page.
+#[derive(Debug, Clone, Serialize)]
+struct SettingValues {
+    #[serde(flatten)]
+    file: Settings,
+    #[serde(flatten)]
+    windows: crate::shell::State,
 }
 
 impl SettingsView {
     fn of(settings: &Settings) -> Self {
         let set = settings.set.iter().cloned().collect();
-        Self { values: settings.clone(), set, defaults: Settings::default(), list: settings::LIST }
+        let off = crate::shell::State { links: false, archive_menu: false };
+        Self {
+            values: SettingValues { file: settings.clone(), windows: crate::shell::state() },
+            set,
+            defaults: SettingValues { file: Settings::default(), windows: off },
+            list: settings::LIST.iter().chain(crate::shell::SETTINGS).copied().collect(),
+        }
     }
 }
 
@@ -301,8 +324,17 @@ pub fn set_setting(state: State, key: String, value: toml::Value) -> Answer<Sett
 }
 
 fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsView> {
-    let changed = state.settings().with(key, value)?;
-    change_settings(state, |s| *s = changed)?;
+    // (the ones kept in Windows: shell.rs; the interface asked before taking another program's links)
+    let on = value.as_bool() == Some(true);
+    match key {
+        "windows-nexus-links" if on => crate::shell::take_links()?,
+        "windows-nexus-links" => crate::shell::give_back_links()?,
+        "windows-archive-menu" => crate::shell::set_archive_menu(on)?,
+        _ => {
+            let changed = state.settings().with(key, value)?;
+            change_settings(state, |s| *s = changed)?;
+        }
+    }
     log::info!("setting changed: {key}");
     Ok(SettingsView::of(&state.settings()))
 }
@@ -662,10 +694,24 @@ pub async fn check_game_files(
     answer(checked?)
 }
 
-/// The "Mod Manager Download" links Stroma was given and the interface hasn't taken yet (they are its to download).
+/// What Stroma was started with (or a second start handed over) for the interface to do: "Mod Manager Download"
+/// links to download, archives to install ("Install with Stroma").
+#[derive(Debug, Default, Serialize)]
+pub struct Given {
+    links: Vec<String>,
+    archives: Vec<String>,
+}
+
+/// What Stroma was given and the interface hasn't taken yet (the `given` event says there is some).
 #[tauri::command]
-pub fn take_nxm_links(state: State) -> Vec<String> {
-    std::mem::take(&mut *lock(&state.nxm_links))
+pub fn take_given(state: State) -> Given {
+    std::mem::take(&mut *lock(&state.given))
+}
+
+/// Who opens Nexus Mods' links now (shell.rs): the interface names another program before taking them from it.
+#[tauri::command]
+pub fn nexus_links() -> crate::shell::Links {
+    crate::shell::links()
 }
 
 /// Downloads the file a "Mod Manager Download" link names (#10, `nexus/download.rs`) into game `game`'s downloads

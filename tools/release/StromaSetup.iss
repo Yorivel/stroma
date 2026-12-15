@@ -1,7 +1,10 @@
 ; StromaSetup.exe: Stroma's installer, VS Code's User Setup copied (github.com/microsoft/vscode,
 ; build/win32/code.iss, with InstallTarget "user"): Inno Setup's modern wizard, installed for the current user into
 ; %LOCALAPPDATA%\Programs\Stroma without admin rights, a Start Menu folder, the desktop icon as an unticked task,
-; Stroma's library files registered, Stroma launched at the end. Built by tools/release/release.py with Inno Setup 6
+; Stroma's library files registered, Stroma launched at the end. Stroma's own tasks, on a first install only (later
+; the Settings page has them, so an update never undoes a choice made there): Nexus Mods' links and "Install with
+; Stroma" on archives, which Stroma.exe writes itself (--shell, src-tauri/src/shell.rs), as the uninstaller takes them
+; away again (the links back to the program that had them). Built by tools/release/release.py with Inno Setup 6
 ; (ISCC.exe), which passes:
 ;   /DVersion=0.2.0  /DSourceExe=<Stroma.exe>  /DOutputDir=<dist\0.2.0>  /DImagesDir=<the wizard images>
 ;   /DIconFile=<icon.ico>
@@ -55,6 +58,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl,StromaSetup.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "associatewithfiles"; Description: "{cm:AssociateWithLibraries,{#NameLong}}"; GroupDescription: "{cm:Other}"
+Name: "nexuslinks"; Description: "{cm:NexusLinks,{#NameLong}}"; GroupDescription: "{cm:Other}"; Check: IsFirstInstall
+Name: "archivemenu"; Description: "{cm:ArchiveMenu,{#NameLong}}"; GroupDescription: "{cm:Other}"; Check: IsFirstInstall
 Name: "runcode"; Description: "{cm:RunAfter,{#NameLong}}"; GroupDescription: "{cm:Other}"; Check: WizardSilent
 
 [Files]
@@ -79,14 +84,78 @@ Root: HKCU; Subkey: "Software\Classes\{#RegValueName}{#LibraryExtension}\shell\o
 Root: HKCU; Subkey: "Software\Classes\{#RegValueName}{#LibraryExtension}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#ExeBasename}.exe"" ""%1"""; Tasks: associatewithfiles
 
 [Code]
+var
+  FirstInstall: Boolean;
+  TasksShown: Boolean;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
+  FirstInstall := not RegKeyExists(HKCU, ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppId}_is1'));
   if not WizardSilent() and IsAdmin() then begin
     if MsgBox('This User Installer is not meant to be run as an Administrator. Stroma is installed for one user at a time. Are you sure you want to continue?', mbError, MB_OKCANCEL) = IDCANCEL then begin
       Result := False;
     end;
   end;
+end;
+
+function IsFirstInstall(): Boolean;
+begin
+  Result := FirstInstall;
+end;
+
+// The program Nexus Mods' links open with now (its file name; '' for none or Stroma): Windows' merged view of the
+// user's and the machine's nxm key, as shell.rs reads it.
+function OtherLinksProgram(): String;
+var
+  Command, Exe: String;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKCR, 'nxm\shell\open\command', '', Command) then exit;
+  Command := Trim(Command);
+  if Copy(Command, 1, 1) = '"' then begin
+    Delete(Command, 1, 1);
+    Exe := Copy(Command, 1, Pos('"', Command) - 1);
+  end else if Pos(' ', Command) > 0 then
+    Exe := Copy(Command, 1, Pos(' ', Command) - 1)
+  else
+    Exe := Command;
+  if (Exe <> '') and (CompareText(Exe, ExpandConstant('{app}\{#ExeBasename}.exe')) <> 0) then
+    Result := ExtractFileName(Exe);
+end;
+
+// Another program has the links: the task names it and starts unticked (Stroma asks before taking them, #46).
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Other, Caption: String;
+  I: Integer;
+begin
+  if (CurPageID <> wpSelectTasks) or TasksShown then exit;
+  TasksShown := True;
+  // (a silent install's own /TASKS= list is what it asked for)
+  if WizardSilent() and (ExpandConstant('{param:TASKS|}') <> '') then exit;
+  Other := OtherLinksProgram();
+  if Other = '' then exit;
+  Caption := ExpandConstant('{cm:NexusLinks,{#NameLong}}');
+  for I := 0 to WizardForm.TasksList.Items.Count - 1 do
+    if WizardForm.TasksList.ItemCaption[I] = Caption then begin
+      WizardForm.TasksList.ItemCaption[I] := FmtMessage(CustomMessage('NexusLinksOther'), ['{#NameLong}', Other]);
+      WizardForm.TasksList.Checked[I] := False;
+    end;
+end;
+
+// Installed: Stroma.exe writes what the tasks chose (shell.rs).
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Args: String;
+  ResultCode: Integer;
+begin
+  if CurStep <> ssPostInstall then exit;
+  Args := '';
+  if WizardIsTaskSelected('nexuslinks') then Args := Args + ' links';
+  if WizardIsTaskSelected('archivemenu') then Args := Args + ' archives';
+  if Args <> '' then
+    Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--shell' + Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function WizardNotSilent(): Boolean;
@@ -101,6 +170,9 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
-  if (CurUninstallStep = usUninstall) and not UninstallSilent() then
+  if CurUninstallStep <> usUninstall then exit;
+  // (always, silent too: the links go back to the program that had them, the archive menu goes)
+  Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--shell off', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if not UninstallSilent() then
     Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--uninstall', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
 end;

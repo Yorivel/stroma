@@ -12,3 +12,7 @@ AssociateWithLibraries=Register %1 to open Stroma libraries (Library.stromalibra
 RunAfter=Run %1 after installation
 Other=Other:
 LibraryFile=%1 Library
+; (Stroma's own: the Windows integrations of src-tauri/src/shell.rs, first install only; Settings has them later)
+NexusLinks=Open Nexus Mods download links with %1
+NexusLinksOther=Open Nexus Mods download links with %1 (they open with %2 now)
+ArchiveMenu=Add "Install with %1" to the right-click menu of .zip, .7z and .rar archives

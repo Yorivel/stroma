@@ -13,6 +13,7 @@
 //! - [`nexus`]: the Nexus Mods account (signed in through Nexus's OAuth), its API requests, nxm links.
 //! - [`desktop`]: makes the window behave like a desktop app (no browser shortcuts or menus; Windows' window menu).
 //! - [`setup`]: the WebView2 check before start-up.
+//! - [`shell`]: Stroma in Windows' shell: Nexus Mods' links, "Install with Stroma" on archives.
 //! - [`handoff`]: one Stroma's window handing over to the next (Restart to Update) without a gap.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
@@ -33,6 +34,7 @@ mod plugins;
 mod progress;
 mod session;
 mod setup;
+mod shell;
 mod storage;
 mod tools;
 mod uninstall;
@@ -51,9 +53,21 @@ use user_data::UserData;
 /// at that point, and the panic message reaches the log and the console.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == uninstall::ARG) {
         return uninstall::run(UserData::locate().ok().as_ref()); // (the uninstaller's question: no window, nothing made)
+    }
+    if args.iter().any(|a| a == shell::ARG) {
+        return shell::run(&args); // (the setup's tasks and the uninstaller: no window)
+    }
+    // Nexus Mods links for games Stroma doesn't manage go on to the program that had the links before (shell.rs):
+    // started with only those, Stroma stays closed.
+    if args.iter().any(|a| a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("nxm://"))) {
+        let domains = UserData::locate().map_or_default(|data| games::nexus_domains(&data));
+        args = shell::pass_on_others(args, &domains);
+        if args.is_empty() {
+            return;
+        }
     }
     // Without WebView2 there is no window.
     if setup::check_webview2() == setup::Outcome::Quit {
@@ -117,7 +131,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::game_view,
         commands::conflicts,
         commands::game_update,
-        commands::take_nxm_links,
+        commands::take_given,
+        commands::nexus_links,
         commands::download_nxm,
         commands::set_mod_enabled,
         commands::move_entry,

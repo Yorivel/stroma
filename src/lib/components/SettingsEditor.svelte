@@ -182,7 +182,8 @@
       { label: 'Reset Setting', run: () => onchange(key, defaults[key]) },
       'separator',
       { label: 'Copy Setting ID', run: () => copyText(key) },
-      { label: 'Copy Setting as TOML', run: () => copyText(asToml(key)) },
+      // (none for the ones kept in Windows: Settings.toml doesn't take them)
+      ...(key.startsWith('windows-') ? [] : [{ label: 'Copy Setting as TOML', run: () => copyText(asToml(key)) }]),
     ];
   }
 

@@ -66,7 +66,8 @@ check they still hold with what we know now; change them here when they don't.
 
 - **Install and uninstall exactly as VS Code (decided 2026-12-13, #27, #36):** a `StromaSetup.exe` built with Inno
   Setup (VS Code's): licence, destination, Start Menu folder, tasks (desktop icon, the `.stromalibrary` file type,
-  maybe "Install with Stroma" on archives), launch. Updates stay Stroma's own exe swap (built 2026-12-13: a silent
+  Stroma's own tasks on a first install: Nexus Mods links and "Install with Stroma" on archives, built 2026-12-15),
+  launch. Updates stay Stroma's own exe swap (built 2026-12-13: a silent
   setup can't replace the running exe, and the swap keeps Restart to Update's window until the new one has drawn; the
   Apps list's version is written after it). First start (built 2026-12-13): VS Code's current
   onboarding instead of the walkthrough first planned (VS Code itself moved to it: sign in, then the colour theme),
@@ -103,8 +104,10 @@ check they still hold with what we know now; change them here when they don't.
   personal use, so the key path is removed before Stroma is public-facing; with a client id, sign-in uses OAuth.
   Nexus registers apps after reviewing their code with the base framework in place (support ticket, 2026-11-18), so
   the framework is built ahead (`src-tauri/src/nexus/`); a build without the client id Nexus issues can't sign in and
-  says so (#32). Stroma becomes the handler for nxm links only when the user turns it on, so it never takes them from
-  another manager unasked.
+  says so (#32). Stroma becomes the handler for nxm links only when the user turns it on (setup task, Settings,
+  after connecting an account; built 2026-12-15, `shell.rs`), so it never takes them from another manager unasked:
+  it names that program, asks, and gives the links back when turned off or uninstalled. Links of games Stroma doesn't
+  manage go on to that program before Stroma opens (decided 2026-12-15).
 - **License:** closed and unlicensed until release, then **MPL-2.0** (Stroma's own files stay open; plugins may use
   any license).
 
