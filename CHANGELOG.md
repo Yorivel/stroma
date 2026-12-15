@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+### Added
+
+- After signing in, Stroma says what your Nexus Mods account does in it (#46): "Signed in as <name>" with a Free or
+  Premium badge, then what you get, and for a free account what Premium adds (no download speed cap), locked, with a
+  link to Nexus Mods' Premium page. It shows in the welcome step, after signing in from the Accounts menu, and any time
+  from Accounts > your account > Account Status....
+
 ## [0.2.1] - 2026-12-15
 
 ### Changed
