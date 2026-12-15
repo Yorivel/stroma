@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Added
 
 - Crimson Desert runs with mods that change its packed data: replaced and new textures, models, interface files and the
