@@ -3,8 +3,8 @@
    * One section's downloads in the Downloads view, as VS Code's Extensions list (contrib/extensions/browser/
    * extensionsList.ts, media/extension.css, Modern UI's padding.css; measured live 2026-12-12): 72 px rows 4 px in
    * from the sides, the mod page's 36 px picture, its name in semi-bold with the version at the right, its summary
-   * dimmed, and a footer with the author and the row's action: Install (the prominent text button) or, once
-   * installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
+   * dimmed, and a footer with the author and the row's action: Install (the prominent text button; a mod
+   * not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
    * move through the list, which is one Tab stop (listWidget.ts).
    */
   import { hover } from '$lib/hover';
@@ -21,6 +21,8 @@
     onopen,
     updates = {},
     onupdate,
+    getLabel = 'Install',
+    onget,
   }: {
     /** The section's name, for screen readers. */
     label: string;
@@ -39,6 +41,9 @@
     updates?: Record<string, DownloadUpdate>;
     /** "Update to ..." was clicked. */
     onupdate?: (download: Download) => void;
+    /** A mod not downloaded yet: its button's text, and what it does. */
+    getLabel?: string;
+    onget?: (download: Download) => void;
   } = $props();
 
   /** Pictures that couldn't be loaded (the placeholder shows instead). */
@@ -131,6 +136,8 @@
               </button>
             {:else if d.archives.length}
               <button class="install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
+            {:else if d.modId !== null}
+              <button class="install" tabindex="-1" onclick={() => onget?.(d)}>{getLabel}</button>
             {/if}
           </span>
         </div>

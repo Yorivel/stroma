@@ -228,7 +228,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Secondary Side Bar (codicon close, "Hide Secondary Side Bar (Ctrl+Alt+B)"), 53 and 27px from the card's right edge;
   no separator when the view has no actions. With no views it still opens (Ctrl+Alt+B, checked live with Chat turned
   off in the sandbox) and shows VS Code's empty-part message "Drag a view here to display." (`paneCompositePart.css`:
-  centred, 12px margin), with Maximize and Hide alone in the strip.
+  centred, 12px margin), with Maximize and Hide alone in the strip. The panel and it hide when their last view goes
+  (`paneCompositePart.ts` onDidDeregister: no container with views left hides the part; a download's page closes with
+  its game or its archive) and start hidden with none to restore (`layout.ts` initLayoutState).
 - Maximized (`layout.ts` setAuxiliaryBarMaximized): it takes the editor's place, the side bar and the panel hidden,
   the activity bar kept; Restore (the button, Ctrl+F4 / Ctrl+W, "View: Restore Secondary Side Bar") gives back what
   showed. Showing the side bar or the panel, or hiding the secondary side bar, restores first. Commands "View:
@@ -324,7 +326,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The side bar's Profiles (#29): the profile shown carries VS Code's Profiles editor mark for the one in use, a tick
   and "Active" (`.profile-list-item-description`: .9em, opacity .7, 2 px after the name's 5 px margin, the tick
   16 px; measured live 2026-12-15, equal to the pixel). The number after each profile says what it is in its hover:
-  "2 of 4 mods on".
+  "2 of 4 mods on". Rename and New Profile / Duplicate type the name in its row (`RenameBox`, the mod list's box), a
+  new one's in a row after the profile it copies. A tab shown again is read again: another of the game's tabs may have
+  changed its profiles or mods.
   Restored tabs come back kept (VS Code keeps the preview state; not worth a stored field here).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
@@ -899,7 +903,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     A problem turns its border inputValidation.errorBorder (no outline) and shows under it, 1 px over its edge: 12 px
     text on 17 px lines, 0.4em padding, the name in bold, VS Code's wording ("A mod **X** already exists. Please
     choose a different name."). Enter or leaving the box keeps a good name, Escape drops it; the row keeps the focus
-    and the selection under its new name.
+    and the selection under its new name. The box is `RenameBox.svelte`, the profiles' too.
+  - A second click on the name of the only selected mod, the list focused, renames it after Windows' double-click time
+    (`lib/slowclick.ts`): File Explorer's, not VS Code's. Not on rows a click acts on (separators and mods with parts
+    fold, profiles open).
   - New Separator... as the Explorer's New Folder (explorerView.ts setEditable, checked live 2026-12-15): a row with
     the same box appears where the separator goes (above the row asked on; the end from the empty area, the empty
     list included), the mods below it already shown under it. The box starts empty and quiet ("idle": no message
@@ -1116,9 +1123,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   with VS Code's count badge (a 19 px pill, 10 px text, `badge.background`, 6 px in from the header's end), hideable
   as any side bar section. Tracked (#47) is the last, while a Nexus account is signed in: the account's tracked mods
   of the game, as VS Code's Extensions view lists one extension in several sections (Installed and Recommended); the
-  same rows without an action button unless installed (the gear), their menu Open on Nexus Mods, Show in Mod List
-  (installed) | Untrack; a click opens the page of its download, if it was downloaded. A download's menu has Track
-  / Untrack. Its header's Refresh (Refresh Tracked Mods) is the only thing that asks Nexus for the tracked and
+  same rows, page and menu as a download's (one that is downloaded is that download). One not downloaded has Install
+  (Premium: its main file downloaded and installed, a quick pick when the page has several) or Download (a free account:
+  its files page, where Mod Manager Download brings it back), and its page lists the files on Nexus Mods in the
+  downloaded files' place, each with that button. A download's menu has Track / Untrack. Its header's Refresh (Refresh Tracked Mods) is the only thing that asks Nexus for the tracked and
   endorsed lists again: they are read once a run (each costs a request of the account's allowance), the view's
   Refresh leaves them, and Track / Untrack / Endorse change the copy kept. Track All Installed Mods (the view's "...",
   the Mods menu, the palette's "Nexus Mods: Track All Installed Mods") tracks every installed mod's page not tracked

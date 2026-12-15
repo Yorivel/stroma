@@ -1,3 +1,5 @@
+import type { ModFile } from './types';
+
 /** A size in bytes as people read it: "840 KB", "12.4 MB", "412.0 GB", "1.8 TB" (the mod page's downloads, free space). */
 export function bytes(n: number): string {
   const units: [number, string][] = [
@@ -11,3 +13,25 @@ export function bytes(n: number): string {
 
 /** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
 export const BAD_NAME = /[<>:"/\\|?*]/;
+
+/** A Nexus page's files still offered (not old versions, archived or removed ones: core nexus/files.rs `current`),
+ *  main files first, each kind newest first. */
+export const currentFiles = (files: ModFile[]) =>
+  files
+    .filter((f) => !['OLD_VERSION', 'ARCHIVED', 'REMOVED', 'DELETED'].includes(f.category))
+    .sort((a, b) => Number(b.category === 'MAIN') - Number(a.category === 'MAIN') || b.date - a.date);
+
+/** What is wrong with a name being typed, its middle part bold; null when nothing is. */
+export type NameProblem = [before: string, name: string, after: string] | null;
+
+/** VS Code's messages for a new name (explorerViewer.ts validateFileName) of a `kind` ("mod"), `taken` by another or
+ *  not; `folder`: it names a folder too, so Windows' rules count. */
+export function nameProblem(kind: string, typed: string, taken: string[], folder = true): NameProblem {
+  const name = typed.trim();
+  if (!name) return [`A ${kind} name must be provided.`, '', ''];
+  if (folder && (BAD_NAME.test(name) || name.endsWith('.')))
+    return ['The name ', name, ` is not valid as a ${kind} name. Please choose a different name.`];
+  return taken.some((t) => t.toLowerCase() === name.toLowerCase())
+    ? [`A ${kind} `, name, ' already exists. Please choose a different name.']
+    : null;
+}

@@ -5,6 +5,32 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- Tracked mods work like downloads: a click opens the mod's page on the right with its files and changelog, even when you
+  never downloaded it, and its row has Install, Update and the gear with the full menu. Install downloads the mod's main
+  file and installs it (with Nexus Mods Premium), asking which when there are several; without Premium, Download opens its
+  files on Nexus Mods.
+- A download's menu has Show in Mod List when it is installed.
+- A second click on the name of the mod already selected renames it, as in File Explorer (after Windows' double-click
+  time).
+
+### Changed
+
+- Profiles are renamed right in the side bar, like mods, and a new or duplicated profile's name is typed there too.
+- The right side bar and the panel close by themselves once they have nothing to show, also when Stroma starts. Opened
+  by hand they stay, so a view can be dragged in.
+
+### Fixed
+
+- A mod's page on the right didn't scroll.
+- The gear's menu on a mod's page caused an error ("effect_update_depth_exceeded") in the log, from 0.4.1 on, as could
+  any menu that opened between two pixels.
+- A new profile was missing from the Profiles list after going back to another profile's tab. A tab now shows what changed
+  in the game's other tabs, such as a newly installed mod.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

@@ -17,8 +17,9 @@ const ROWS: { free: string | null; premium: string }[] = [
       'Downloads with a newer version on Nexus Mods are marked, and Update downloads and installs it; Auto Update does it by itself',
   },
   {
-    free: 'Your tracked mods show in Downloads; tracked and endorsed mods are marked in the mod list',
-    premium: 'Your tracked mods show in Downloads; tracked and endorsed mods are marked in the mod list',
+    free: 'Your tracked mods show in Downloads with their pages and files, and Download opens them on Nexus Mods; tracked and endorsed mods are marked in the mod list',
+    premium:
+      'Your tracked mods show in Downloads with their pages and files, and install from there; tracked and endorsed mods are marked in the mod list',
   },
   {
     free: 'Track, untrack and endorse mods from their right-click menus, or track every installed mod at once',

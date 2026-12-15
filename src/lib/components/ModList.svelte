@@ -61,7 +61,9 @@
   import type { Choice, Entry, MenuEntry, Part, UpdateNote } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
-  import { BAD_NAME } from '$lib/format';
+  import { nameProblem } from '$lib/format';
+  import RenameBox from './RenameBox.svelte';
+  import { readDoubleClickTime, slowClick } from '$lib/slowclick';
 
   let {
     entries,
@@ -287,35 +289,26 @@
   /** The row being renamed (its key), its text and the problem with it. */
   let renaming = $state<string | null>(null);
   let newName = $state('');
-  /** The name was typed in: an empty new row only says it needs one from then on (VS Code's input box is idle first). */
-  let typed = $state(false);
-  let renameInput = $state<HTMLInputElement>();
   const renamed = $derived(renaming ? rows.find((r) => r.key === renaming)?.entry : undefined);
-  /** VS Code's messages (explorerViewer.ts validateFileName), for a mod or a separator: the name is bold. */
-  const renameProblem = $derived.by((): [string, string, string] | null => {
-    if (!renamed) return null;
-    const kind = renamed.isSeparator ? 'separator' : 'mod';
-    const name = newName.trim();
-    if (!name) return renamed === placeholder && !typed ? null : [`A ${kind} name must be provided.`, '', ''];
-    if (!renamed.isSeparator && (BAD_NAME.test(name) || name.endsWith('.')))
-      return ['The name ', name, ` is not valid as a ${kind} name. Please choose a different name.`];
-    const taken = entries.some(
-      (e) => e !== renamed && e.isSeparator === renamed.isSeparator && e.name.toLowerCase() === name.toLowerCase(),
-    );
-    return taken ? [`A ${kind} `, name, ' already exists. Please choose a different name.'] : null;
-  });
+  const renameProblem = $derived(
+    renamed
+      ? nameProblem(
+          renamed.isSeparator ? 'separator' : 'mod',
+          newName,
+          entries.filter((e) => e !== renamed && e.isSeparator === renamed.isSeparator).map((e) => e.name),
+          !renamed.isSeparator,
+        )
+      : null,
+  );
 
   /** Starts renaming an entry in place (F2, the menu's Rename...): its whole name selected. */
-  export async function rename(entry: Entry) {
+  export function rename(entry: Entry) {
     const key = keyOf(entry);
     const group = entry.isSeparator ? null : groupOf(entries, entry.name);
     if (group && collapsed[group]) collapsed[group] = false;
     setFocus(key, !selection.has(key));
     newName = entry.name;
     renaming = key;
-    await tick();
-    renameInput?.focus();
-    renameInput?.select();
   }
 
   /** The new separator's key until its row comes back from the core: then it takes the focus and the selection. */
@@ -330,11 +323,9 @@
   export async function newSeparator(at: number) {
     adding = { at };
     newName = '';
-    typed = false;
     renaming = keyOf(placeholder);
     await tick();
     revealRow(rows.findIndex((r) => r.key === renaming));
-    renameInput?.focus();
   }
 
   /** Ends renaming: `keep` keeps a good new name (Enter, leaving the box); a bad one is dropped, as VS Code does. */
@@ -398,10 +389,17 @@
     return 'modules' in c ? `${c.modules.length}/${entry.parts.list.length}` : c.variant;
   }
 
+  /** The press was on the only selected row, the list focused: a click on its name renames it (lib/slowclick.ts), but
+   *  for rows a click folds. */
+  let pressedAgain = false;
+  readDoubleClickTime();
+
   /** Mouse selection (listWidget.ts MouseController): click, Ctrl+click, Shift+click. */
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
     tree?.focus();
+    if (pressedAgain && e.detail === 1 && !foldable(row) && (e.target as Element).closest('.name'))
+      slowClick(() => rename(row.entry));
     if (row.part) {
       focused = row.key;
       return;
@@ -536,6 +534,12 @@
   let justDragged = false;
 
   function pointerDown(e: PointerEvent, row: Row) {
+    pressedAgain =
+      !row.part &&
+      !(e.ctrlKey || e.shiftKey || e.altKey) &&
+      document.activeElement === tree &&
+      selection.size === 1 &&
+      selection.has(row.key);
     if (
       adding ||
       row.part ||
@@ -732,32 +736,13 @@
               </button>
             {/if}
             {#if renaming === row.key}
-              <!-- (the Explorer's box: from the name to the row's end, its message under it) -->
-              <div class="monaco-inputbox rename" class:invalid={renameProblem}>
-                <input
-                  bind:this={renameInput}
+              <div class="rename-place">
+                <RenameBox
                   bind:value={newName}
-                  aria-label={entry === placeholder
-                    ? 'Type the separator name. Press Enter to confirm or Escape to cancel.'
-                    : 'Type the new name and press Enter to confirm or Escape to cancel.'}
-                  oninput={() => (typed = true)}
-                  spellcheck="false"
-                  onkeydown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter' || e.key === 'Escape') {
-                      e.preventDefault();
-                      endRename(e.key === 'Enter');
-                    }
-                  }}
-                  onblur={() => renaming === row.key && endRename(true)}
-                  onclick={(e) => e.stopPropagation()}
-                  onpointerdown={(e) => e.stopPropagation()}
+                  label={entry === placeholder ? 'Type the separator name.' : 'Type the new name.'}
+                  problem={renameProblem}
+                  onend={endRename}
                 />
-                {#if renameProblem}
-                  <div class="rename-message">
-                    {renameProblem[0]}{#if renameProblem[1]}<b>{renameProblem[1]}</b>{/if}{renameProblem[2]}
-                  </div>
-                {/if}
               </div>
             {:else}
               <span class="name">
@@ -935,39 +920,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Renaming (explorerViewer.ts renderInputBox, measured live): the box runs from the name to the row's end, 22 px
-     with the input 20 px inside; a problem turns its border red and shows under it, 1 px over its edge. */
-  .rename {
-    position: relative;
+  .rename-place {
     flex: 1;
     align-self: stretch;
-    margin-right: -10px;
-    border: 1px solid transparent;
-    box-shadow: none;
-    cursor: text;
-  }
-  .rename > input {
-    height: 20px;
-    padding: 0;
-  }
-  .rename.invalid {
-    outline: none;
-    border-color: var(--validation-error-border);
-  }
-  .rename-message {
-    position: absolute;
-    z-index: 10;
-    top: 20px; /* (21 px from the box's outer edge) */
-    left: -1px;
-    right: -1px;
-    padding: 0.4em;
-    font-size: 12px;
-    line-height: 17px;
-    overflow-wrap: break-word;
-    white-space: normal;
-    border: 1px solid var(--validation-error-border);
-    background: var(--validation-error-bg);
-    color: var(--fg);
+    display: flex;
+    margin-right: -10px; /* (to the row's end) */
   }
   .monaco-list-row.off .name {
     color: var(--fg-deemphasized);

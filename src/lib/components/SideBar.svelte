@@ -2,7 +2,8 @@
   /*
    * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
    * title and buttons, and the view's sections (SideSection.svelte). Profiles lists the game's profiles: click one to
-   * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions. Context menus as VS
+   * make it active; its rename and delete buttons show on hover, as VS Code's tree row actions. A profile's
+   * name is typed in place (RenameBox), a new one's in a row after the profile it copies, as the Explorer's. Context menus as VS
    * Code's: the title's (the sections, ticked; Hide Primary Side Bar), a section header's (Hide '<section>'; the
    * sections) and a profile's (as the explorer's row: New Profile..., Rename... F2, Delete). The last section shown
    * can't be hidden. The title's "..." (Views and More Actions...) holds what VS Code's Extensions view keeps there:
@@ -17,7 +18,9 @@
    * of moved views (`view` 'container': its title `label`, `titleActions`, and ViewPanes as `children`). The
    * sections' room takes dropped views (`data-drop-container`, lib/viewdrag.svelte.ts).
    */
+  import { tick, untrack } from 'svelte';
   import { scrollbar } from '$lib/scrollbar';
+  import { nameProblem } from '$lib/format';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { rove, toolbar } from '$lib/keys';
@@ -28,6 +31,7 @@
   import DownloadList from './DownloadList.svelte';
   import { menuButton } from '$lib/menubutton';
   import Menu from './Menu.svelte';
+  import RenameBox from './RenameBox.svelte';
   import SideSection from './SideSection.svelte';
 
   let {
@@ -39,7 +43,6 @@
     onswitch,
     onnewprofile,
     onrenameprofile,
-    onduplicateprofile,
     ondeleteprofile,
     onaddgame,
     onrefresh,
@@ -61,6 +64,8 @@
     onopendownload,
     updates = {},
     onupdate,
+    getLabel = 'Install',
+    onget,
     tracked = null,
     ontrackedrefresh,
     container = view,
@@ -84,10 +89,10 @@
     /** A profile was clicked: make it active and show its mod list. */
     /** A profile picked: a click previews its tab, a double-click keeps it open (`preview` false). */
     onswitch: (profile: string, preview: boolean) => void;
-    onnewprofile: () => void;
-    onrenameprofile: (profile: string) => void;
-    /** A new profile, a copy of this one. */
-    onduplicateprofile: (profile: string) => void;
+    /** A new profile `name`, a copy of `from`. */
+    onnewprofile: (name: string, from: string) => void;
+    /** A profile renamed. */
+    onrenameprofile: (old: string, name: string) => void;
     ondeleteprofile: (profile: string) => void;
     onaddgame: () => void;
     onrefresh: () => void;
@@ -127,6 +132,9 @@
     updates?: Record<string, DownloadUpdate>;
     /** A download's "Update to ...". */
     onupdate?: (download: Download) => void;
+    /** A mod not downloaded yet: its button's text, and what it does. */
+    getLabel?: string;
+    onget?: (download: Download) => void;
     /** The Nexus account's tracked mods of the game, as rows (null: no one signed in; the section hides). */
     tracked?: Download[] | null;
     /** The Tracked section's Refresh: the account's lists read again (the view's Refresh doesn't: they cost requests). */
@@ -223,10 +231,10 @@
     const profile = (target.closest('.row') as HTMLElement | null)?.dataset.profile;
     if (profile !== undefined)
       return [
-        { label: 'New Profile...', run: onnewprofile },
-        { label: 'Duplicate...', run: () => onduplicateprofile(profile) },
+        { label: 'New Profile...', run: () => newProfile() },
+        { label: 'Duplicate...', run: () => newProfile(profile) },
         'separator',
-        { label: 'Rename...', keybinding: 'F2', run: () => onrenameprofile(profile) },
+        { label: 'Rename...', keybinding: 'F2', run: () => renameProfile(profile) },
         { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
       ];
     const pane = target.closest('.pane-header')?.closest('.pane') as HTMLElement | null;
@@ -257,12 +265,61 @@
     ontoggle: (open: boolean) => (sections = { ...sections, [title]: open }),
   });
 
+  // --- A profile's name typed in place: renaming `of`, or (`copy`) a new one, a copy of it
+  let naming = $state<{ of: string; copy: boolean } | null>(null);
+  let typedName = $state('');
+  const nameWrong = $derived(
+    nameProblem(
+      'profile',
+      typedName,
+      profiles.map((p) => p.name).filter((name) => naming?.copy || name !== naming?.of),
+    ),
+  );
+  let profileList = $state<HTMLElement>();
+  /** The profile to focus once its row is there (the one named last). */
+  let named: string | null = null;
+  $effect(() => {
+    const name = profiles.find((p) => p.name === named)?.name; // (profiles read first: the effect follows them)
+    if (name === undefined) return;
+    named = null;
+    untrack(() => focusProfile(name));
+  });
+  const focusProfile = (name: string) =>
+    profileList?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(name)}"] .pick`)?.focus();
+
+  function renameProfile(name: string) {
+    typedName = name;
+    naming = { of: name, copy: false };
+  }
+  /** New Profile... (Duplicate...: a copy of `from`): its row, the section shown first. */
+  export function newProfile(from = activeProfile) {
+    if (!shown('Profiles')) toggleSection('Profiles');
+    sections = { ...sections, Profiles: true };
+    typedName = '';
+    naming = { of: from, copy: true };
+  }
+  async function endNaming(keep: boolean) {
+    const at = naming;
+    const name = typedName.trim();
+    const good = keep && !nameWrong;
+    naming = null;
+    if (!at) return;
+    if (good && (at.copy || name !== at.of)) {
+      named = name;
+      if (at.copy) onnewprofile(name, at.of);
+      else onrenameprofile(at.of, name);
+    } else {
+      await tick();
+      focusProfile(at.of);
+    }
+  }
+
   /** The Profiles list's keys, as VS Code's lists and trees: one Tab stop (the active profile), Up / Down / Home / End
    *  move, F2 renames and Delete deletes the focused one (the explorer's keys); the row buttons stay the pointer's. */
   function listKeydown(e: KeyboardEvent, name: string) {
     if (e.key === 'F2' || (e.key === 'Delete' && profiles.length > 1)) {
       e.preventDefault();
-      (e.key === 'F2' ? onrenameprofile : ondeleteprofile)(name);
+      (e.key === 'F2' ? renameProfile : ondeleteprofile)(name);
     } else
       rove(e, e.currentTarget instanceof Element ? e.currentTarget.closest('.list') : null, '.pick', {
         orientation: 'vertical',
@@ -366,6 +423,8 @@
                 {pages}
                 {updates}
                 onupdate={(d) => onupdate?.(d)}
+                {getLabel}
+                onget={(d) => onget?.(d)}
                 bind:selected={selectedDownload}
                 oninstall={(d) => oninstalldownload?.(d)}
                 onmanage={(d, at) => (openMenu = { of: d.key, ...at })}
@@ -391,12 +450,12 @@
         class="icon-button small"
         aria-label="New profile"
         use:hover={{ text: 'New Profile (a copy of the current one)' }}
-        onclick={onnewprofile}
+        onclick={() => newProfile()}
       >
         <span class="codicon codicon-add"></span>
       </button>
     {/snippet}
-    <div class="list" role="list" aria-label="Profiles">
+    <div class="list" role="list" aria-label="Profiles" bind:this={profileList}>
       {#each profiles as p (p.name)}
         <!-- A row with inline buttons on hover, as VS Code's trees have. -->
         <div
@@ -406,51 +465,63 @@
           data-profile={p.name}
           aria-current={p.name === activeProfile ? 'true' : undefined}
         >
-          <button
-            class="pick"
-            tabindex={p.name === activeProfile ? 0 : -1}
-            onclick={() => onswitch(p.name, true)}
-            ondblclick={() => onswitch(p.name, false)}
-            onkeydown={(e) => listKeydown(e, p.name)}
-          >
-            <span class="name">{p.name}</span>
-            <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
-            {#if p.name === activeProfile}<span class="active-mark"
-                ><span class="codicon codicon-check"></span>Active</span
-              >{/if}
-          </button>
-          <span class="inline">
+          {#if naming?.of === p.name && !naming.copy}
+            {@render nameBox('Type the new name.')}
+          {:else}
             <button
-              class="icon-button small"
-              tabindex="-1"
-              aria-label="Rename {p.name}"
-              use:hover={{ text: 'Rename...' }}
-              onclick={() => onrenameprofile(p.name)}
+              class="pick"
+              tabindex={p.name === activeProfile ? 0 : -1}
+              onclick={() => onswitch(p.name, true)}
+              ondblclick={() => onswitch(p.name, false)}
+              onkeydown={(e) => listKeydown(e, p.name)}
             >
-              <span class="codicon codicon-edit"></span>
+              <span class="name">{p.name}</span>
+              <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
+              {#if p.name === activeProfile}<span class="active-mark"
+                  ><span class="codicon codicon-check"></span>Active</span
+                >{/if}
             </button>
-            <button
-              class="icon-button small"
-              tabindex="-1"
-              aria-label="Delete {p.name}"
-              use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
-              disabled={profiles.length <= 1}
-              onclick={() => ondeleteprofile(p.name)}
-            >
-              <span class="codicon codicon-trash"></span>
-            </button>
-          </span>
-          {#if p.enabledCount !== null}
-            <span
-              class="count"
-              use:hover={{ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` }}
-              aria-label="{p.enabledCount} of {modCount} mods on">{p.enabledCount}</span
-            >
+            <span class="inline">
+              <button
+                class="icon-button small"
+                tabindex="-1"
+                aria-label="Rename {p.name}"
+                use:hover={{ text: 'Rename...' }}
+                onclick={() => renameProfile(p.name)}
+              >
+                <span class="codicon codicon-edit"></span>
+              </button>
+              <button
+                class="icon-button small"
+                tabindex="-1"
+                aria-label="Delete {p.name}"
+                use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+                disabled={profiles.length <= 1}
+                onclick={() => ondeleteprofile(p.name)}
+              >
+                <span class="codicon codicon-trash"></span>
+              </button>
+            </span>
+            {#if p.enabledCount !== null}
+              <span
+                class="count"
+                use:hover={{ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` }}
+                aria-label="{p.enabledCount} of {modCount} mods on">{p.enabledCount}</span
+              >
+            {/if}
           {/if}
         </div>
+        {#if naming?.of === p.name && naming.copy}
+          <div class="row" role="listitem">{@render nameBox('Type the profile name.', `A copy of ${p.name}`)}</div>
+        {/if}
       {/each}
     </div>
   </SideSection>
+{/snippet}
+{#snippet nameBox(label: string, placeholder?: string)}
+  <div class="name-place">
+    <RenameBox bind:value={typedName} {label} {placeholder} problem={nameWrong} onend={endNaming} />
+  </div>
 {/snippet}
 {#if openMenu}
   <Menu
@@ -551,6 +622,12 @@
   :global(:root[data-theme$='-hc']) .row.selected {
     outline: 1px dotted var(--contrast-active-border);
     outline-offset: -1px;
+  }
+  .name-place {
+    flex: 1;
+    align-self: stretch;
+    display: flex;
+    margin: 0 -4px 0 -1px; /* (its text where the name is; to the row's end) */
   }
   .pick {
     flex: 1;

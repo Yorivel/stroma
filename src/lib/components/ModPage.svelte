@@ -1,18 +1,18 @@
 <script lang="ts">
   /*
-   * A download's page in the Secondary Side Bar (#10), as VS Code's extension page in a narrow editor
+   * A download's or tracked mod's page in the Secondary Side Bar (#10), as VS Code's extension page in a narrow editor
    * (contrib/extensions/browser/extensionEditor.ts, media/extensionEditor.css; measured live at 400 px, 2026-12-12):
    * a header 20 px in (12 px under it), the name in 26 px semi-bold, a 14 px subtitle whose entries a rule
    * separates (author, endorsements, the Nexus page), the summary 10 px under it, the actions 10 px under that (the
    * 11 px label buttons, 22 px, and the Manage gear), then the tabs (11 px capitals on a 36 px bar with the section
    * line under it, the open one underlined). Nexus's pictures are banners, not icons: the picture runs across the
-   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details lists the downloaded files
-   * as the page's additional details (a 120 % title, 90 % entries). Changelog: the Nexus files' own changelogs, one
+   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details lists the downloaded files,
+   * or the files on Nexus Mods while none is, as the page's additional details (a 120 % title, 90 % entries). Changelog: the Nexus files' own changelogs, one
    * entry per version, newest first; versions newer than the installed file open under "New since <version>", the
    * rest fold under "Earlier Versions" (not installed: the newest opens). Every entry folds; the text can be copied.
    */
   import { scrollbar } from '$lib/scrollbar';
-  import { bytes } from '$lib/format';
+  import { bytes, currentFiles } from '$lib/format';
   import { hover } from '$lib/hover';
   import type { Download, DownloadArchive, DownloadUpdate, ModFile, NexusPage } from '$lib/types';
 
@@ -27,6 +27,8 @@
     files = null,
     tab = $bindable('details'),
     onupdate,
+    getLabel,
+    onget,
   }: {
     download: Download;
     page?: NexusPage;
@@ -46,6 +48,9 @@
     tab?: 'details' | 'changelog';
     /** "Update to ...". */
     onupdate: () => void;
+    /** Not downloaded yet: the buttons' text, and getting one of the page's files (none: its main one). */
+    getLabel: string;
+    onget: (file?: ModFile) => void;
   } = $props();
 
   /** Entries folded or opened against their default, by version. */
@@ -81,6 +86,14 @@
       );
   }
 
+  /** Nexus's file categories, as its pages name them. */
+  const KINDS: Record<string, string> = {
+    MAIN: 'Main file',
+    UPDATE: 'Update file',
+    OPTIONAL: 'Optional file',
+    MISCELLANEOUS: 'Miscellaneous file',
+  };
+
   let pictureFailed = $state(false);
   $effect(() => {
     void download.key;
@@ -92,6 +105,8 @@
   const pageUrl = $derived(
     download.modId !== null && nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${download.modId}` : null,
   );
+  /** The page's files to choose from while none is downloaded. */
+  const offered = $derived(download.archives.length ? [] : currentFiles(files ?? []));
   const installedVersion = $derived(download.installed[0]?.version ?? null);
 
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -124,6 +139,8 @@
         <button class="label" class:prominent={!download.installed.length} onclick={() => oninstall(newest)}>
           {download.installed.length ? 'Reinstall' : 'Install'}
         </button>
+      {:else if !download.installed.length && download.modId !== null}
+        <button class="label prominent" onclick={() => onget()}>{getLabel}</button>
       {/if}
       {#if update?.update.kind === 'available'}
         <button class="label prominent" onclick={onupdate}>
@@ -213,34 +230,54 @@
           {/if}
         {/each}
       {/if}
+    {:else if !download.archives.length}
+      {#if offered.length}
+        <section class="additional">
+          <h2>Files on Nexus Mods</h2>
+          {#each offered as f (f.fileId)}
+            {@render file(f.name, f.version, `${KINDS[f.category] ?? 'File'} · ${date(f.date)}`, getLabel, () =>
+              onget(f),
+            )}
+          {/each}
+        </section>
+      {:else}
+        <p class="placeholder">
+          {files === null ? 'Reading the files...' : 'The mod has no files to download on Nexus Mods.'}
+        </p>
+      {/if}
     {:else}
       <section class="additional">
         <h2>Downloaded Files</h2>
         {#each download.archives as archive (archive.file)}
-          <div class="file">
-            <div class="file-text">
-              <div class="file-name">
-                {archive.title}{#if archive.version && !archive.title.includes(archive.version)}<span
-                    class="label-description">{archive.version}</span
-                  >{/if}
-              </div>
-              <div class="file-meta">
-                {bytes(archive.size)} · {date(archive.modified)}{archive.installed.length ? ' · installed' : ''}
-              </div>
-            </div>
-            <button class="label" onclick={() => oninstall(archive)}>
-              {archive.installed.length ? 'Reinstall' : 'Install'}
-            </button>
-          </div>
+          {@render file(
+            archive.title,
+            archive.version,
+            `${bytes(archive.size)} · ${date(archive.modified)}${archive.installed.length ? ' · installed' : ''}`,
+            archive.installed.length ? 'Reinstall' : 'Install',
+            () => oninstall(archive),
+          )}
         {/each}
       </section>
     {/if}
   </div>
 </div>
 
+{#snippet file(title: string, version: string | null, meta: string, action: string, run: () => void)}
+  <div class="file">
+    <div class="file-text">
+      <div class="file-name">
+        {title}{#if version && !title.includes(version)}<span class="label-description">{version}</span>{/if}
+      </div>
+      <div class="file-meta">{meta}</div>
+    </div>
+    <button class="label" onclick={run}>{action}</button>
+  </div>
+{/snippet}
+
 <style>
   .mod-page {
     flex: 1;
+    height: 100%; /* (alone in its container it isn't a flex item: ViewPanes `.single`) */
     min-height: 0;
     overflow: hidden auto;
     user-select: text;
@@ -252,6 +289,7 @@
   .picture {
     display: block;
     width: 100%;
+    max-width: 480px; /* (the side bar maximized: the page under it stays in view) */
     aspect-ratio: 16 / 9;
     object-fit: cover;
     border-radius: 2px;

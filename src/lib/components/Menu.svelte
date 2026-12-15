@@ -145,22 +145,24 @@
     // (its layout size: the open animation's scale doesn't count)
     const [w, h] = [menu.offsetWidth, menu.offsetHeight];
     const pad = atPointer ? 2 : 0; // (the pointer's anchor box)
+    // (worked out apart and set once: the effect would follow its own steps, and never end between two pixels)
+    let [toLeft, toTop] = [x, y];
     if (beside) {
-      left = beside.right + w <= window.innerWidth ? beside.right : beside.left - w;
-      top = beside.top + h <= window.innerHeight ? beside.top : beside.bottom - h;
-    } else if (alignRight) left = x - w;
-    else left = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
+      toLeft = beside.right + w <= window.innerWidth ? beside.right : beside.left - w;
+      toTop = beside.top + h <= window.innerHeight ? beside.top : beside.bottom - h;
+    } else if (alignRight) toLeft = x - w;
+    else toLeft = x + pad + w <= window.innerWidth || !atPointer ? Math.min(x, window.innerWidth - w) : x + pad - w;
     if (beside) {
       // (placed above)
-    } else if (alignBottom) top = y - h;
-    else if (above !== undefined && y + h > window.innerHeight) top = above - h;
-    else top = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
-    origin = `${alignRight || left + w <= x + pad ? 'right' : 'left'} ${top + h <= y ? 'bottom' : 'top'}`;
+    } else if (alignBottom) toTop = y - h;
+    else if (above !== undefined && y + h > window.innerHeight) toTop = above - h;
+    else toTop = y + pad + h <= window.innerHeight || !atPointer ? Math.min(y + pad, window.innerHeight - h) : y - h;
+    origin = `${alignRight || toLeft + w <= x + pad ? 'right' : 'left'} ${toTop + h <= y ? 'bottom' : 'top'}`;
     // (on whole pixels: a button's edge can lie between two, where the text is drawn a pixel off while the menu scales
     // in and jumps to its place as that ends)
     const whole = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
-    left = Math.max(0, whole(left));
-    top = Math.max(0, whole(top));
+    left = Math.max(0, whole(toLeft));
+    top = Math.max(0, whole(toTop));
     if (selectFirst) menu?.querySelector<HTMLElement>(ITEMS)?.focus();
     else menu?.focus();
   });

@@ -1469,3 +1469,10 @@ mod tests {
         assert!(!super::exe_runs(&exe));
     }
 }
+
+/// Windows' double-click time in milliseconds: a second click later than that is a click of its own (File Explorer
+/// then renames a selected file).
+pub fn double_click_time() -> u32 {
+    // SAFETY: it takes nothing and only reads the user's mouse setting.
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() }
+}

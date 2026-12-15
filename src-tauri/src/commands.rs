@@ -740,6 +740,12 @@ pub fn take_given(state: State) -> Given {
     std::mem::take(&mut *lock(&state.given))
 }
 
+/// Windows' double-click time (ms), which renaming with a second click waits out.
+#[tauri::command]
+pub fn double_click_time() -> u32 {
+    crate::desktop::double_click_time()
+}
+
 /// Who opens Nexus Mods' links now (shell.rs): the interface names another program before taking them from it.
 #[tauri::command]
 pub fn nexus_links() -> crate::shell::Links {

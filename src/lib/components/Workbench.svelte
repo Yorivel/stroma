@@ -42,7 +42,7 @@
   import type { ConflictRow, LocationRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
-  import { BAD_NAME, bytes } from '$lib/format';
+  import { bytes, currentFiles } from '$lib/format';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -418,24 +418,16 @@
   function openProfile(game: string, profile: string, preview = false) {
     const id = profileTabId(game, profile);
     openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' }, preview);
-    if (views[id]) show(id);
-    else void showView(viewOf(id), id);
   }
 
-  /** Shows profile tab `id`'s view, read already (its conflicts read again). */
-  function show(id: string) {
-    if (id === profileTab) return;
-    profileTab = id;
-    void loadConflicts(views[id].game.id, views[id].game.profile, ++viewsAsked);
-  }
-
-  // The active tab a profile's: it is the one shown (its view read when it hasn't been yet).
+  // The active tab a profile's: it is the one shown. As it was last until it is read again: what changed meanwhile
+  // in another of the game's tabs (a new profile, an installed mod) is in it too.
   $effect(() => {
     const id = activeTab;
     untrack(() => {
       if (!profileOf(id) || id === profileTab) return;
-      if (views[id]) show(id);
-      else void showView(viewOf(id), id);
+      if (views[id]) profileTab = id;
+      void showView(viewOf(id), id);
     });
   });
 
@@ -609,19 +601,33 @@
   /** The game's tracked mods (null: no one signed in, or not read). */
   let tracked = $state<TrackedMod[] | null>(null);
   const trackedIds = $derived(new Set(tracked?.map((t) => t.modId) ?? []));
-  /** Tracked mods as the Downloads view's rows (no archives: what is downloaded is in the other sections). */
+  /** Tracked mods as the Downloads view's rows: the same row as in the other sections where the mod is downloaded,
+   *  else one without archives (DownloadList offers it from Nexus Mods). */
   const trackedRows = $derived(
     tracked?.map(
       (t): Download => ({
-        key: `tracked:${t.modId}`,
         modId: t.modId,
         name: nexusPages[t.modId]?.name ?? `Mod ${t.modId}`,
         archives: [],
-        installed: t.installed.map((name) => ({ name, version: null, fileId: null })),
+        installed: t.installed.map((name) => ({
+          name,
+          version: current?.entries.find((e) => !e.isSeparator && e.name === name)?.version ?? null,
+          fileId: null,
+        })),
+        ...downloads?.downloads.find((d) => d.modId === t.modId),
+        key: `tracked:${t.modId}`,
       }),
     ) ?? null,
   );
-  const isTrackedRow = (d: Download) => d.key.startsWith('tracked:');
+  /** The rows' updates, by key: the downloads', and the tracked rows' of the same mods. */
+  const rowUpdates = $derived({
+    ...downloadUpdates,
+    ...Object.fromEntries(
+      (downloads?.downloads ?? [])
+        .filter((d) => downloadUpdates[d.key] && d.modId !== null)
+        .map((d) => [`tracked:${d.modId}`, downloadUpdates[d.key]]),
+    ),
+  });
 
   async function loadTracked(game: string, fresh: boolean) {
     try {
@@ -731,25 +737,38 @@
     } else notify('info', `Tracked ${n} on Nexus Mods.`);
   }
 
-  /** A tracked mod's menu: its page, its installed mod, untracking it. */
-  function trackedMenu(d: Download): MenuEntry[] {
-    const mod = d.installed[0]?.name;
-    return [
-      { label: 'Open on Nexus Mods', disabled: !downloads?.nexusDomain, run: () => openOnNexus(d) },
-      ...(mod ? [{ label: 'Show in Mod List', run: () => void showInModList(mod) }] : []),
-      'separator',
-      { label: 'Untrack', run: () => d.modId !== null && void setTracked(d.modId, false) },
-    ];
+  /** What the button of a mod not downloaded yet says: Premium accounts install it from here, free ones get it on its
+   *  page (Nexus gives them no download without the page's key). */
+  const getLabel = $derived.by(() => (account?.account?.premium ? 'Install' : 'Download'));
+
+  /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
+   *  Manager Download brings it back. Without `fileId`, all the mod's files. */
+  async function getFile(modId: number, fileId?: number, replace?: string) {
+    const game = current?.game;
+    if (!game?.nexusDomain) return;
+    if (fileId !== undefined && account?.account?.premium) {
+      const path = await downloadFile(game, `nxm://${game.nexusDomain}/mods/${modId}/files/${fileId}`);
+      if (path) void installMods([path], replace);
+      return;
+    }
+    const url = `https://www.nexusmods.com/${game.nexusDomain}/mods/${modId}?tab=files`;
+    void call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
   }
 
-  /** A row's page in the Secondary Side Bar: a tracked mod's is its download's, when it was downloaded. */
-  function openDownloadRow(d: Download) {
-    if (isTrackedRow(d)) {
-      const download = downloads?.downloads.find((x) => x.modId === d.modId);
-      if (!download) return;
-      selectedDownload = download.key;
-    }
-    void openView('download');
+  /** A mod not downloaded yet: its main file, asked which when its page has several. */
+  async function getMod(modId: number) {
+    if (!account?.account?.premium) return getFile(modId);
+    const files = pageFiles[modId] ?? (await call<ModFile[]>('nexus_files', { game: current?.game.id, modId }));
+    if (!files) return;
+    const main = files.filter((f) => f.category === 'MAIN');
+    const offered = main.length ? main : currentFiles(files);
+    if (!offered.length) return void notify('info', 'The mod has no files to download on Nexus Mods.');
+    if (offered.length === 1) return getFile(modId, offered[0].fileId);
+    quick = {
+      placeholder: 'Which file should be installed?',
+      items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
+      onpick: (item) => void getFile(modId, Number(item.id)),
+    };
   }
 
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
@@ -757,23 +776,13 @@
    *  Manager Download brings it back (Nexus gives free accounts no download without its page's key). */
   /** `auto`: Auto Update's, which replaces the mod without asking (Premium: no page to open). */
   async function updateDownload(d: Download, auto = false) {
-    const checked = downloadUpdates[d.key];
+    const checked = rowUpdates[d.key];
     const file = checked?.file;
-    const domain = downloads?.nexusDomain;
     if (!file) return;
     const replace = auto ? checked.modName : undefined;
     const archive = d.archives.find((a) => a.fileId === file.fileId);
     if (archive) return void installMods([`${downloads?.folder ?? ''}\\${archive.file}`], replace);
-    if (d.modId === null || !domain) return;
-    if (account?.account?.premium && current) {
-      const path = await downloadFile(current.game, `nxm://${domain}/mods/${d.modId}/files/${file.fileId}`);
-      if (path) void installMods([path], replace);
-      return;
-    }
-    if (auto) return;
-    void call('open_link', {
-      url: `https://www.nexusmods.com/${domain}/mods/${d.modId}?tab=files&file_id=${file.fileId}`,
-    });
+    if (d.modId !== null && (!auto || account?.account?.premium)) await getFile(d.modId, file.fileId, replace);
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
@@ -804,7 +813,9 @@
 
   const archivePath = (d: Download) => `${downloads?.folder ?? ''}\\${d.archives[0]?.file ?? ''}`;
   /** The download whose page the Secondary Side Bar shows: the selected one. */
-  const openDownload = $derived(downloads?.downloads.find((d) => d.key === selectedDownload) ?? null);
+  const openDownload = $derived(
+    [...(downloads?.downloads ?? []), ...(trackedRows ?? [])].find((d) => d.key === selectedDownload) ?? null,
+  );
   /** The pages' files, by page id (read as a page opens; the core keeps them for the run). */
   let pageFiles = $state<Record<number, ModFile[]>>({});
   /** The page's open tab, kept from one download to the next. */
@@ -827,17 +838,20 @@
     const domain = current?.game.nexusDomain;
     if (domain) void call('open_link', { url: `https://www.nexusmods.com/${domain}/mods/${modId}` });
   }
-  /** A download's Manage menu (also its right-click menu): install it (again), its Nexus page, its archive in File
-   *  Explorer, and deleting it. */
+  /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
+   *  page, its installed mod, its archive in File Explorer, and deleting it. */
   function downloadMenu(d: Download): MenuEntry[] {
-    if (isTrackedRow(d)) return trackedMenu(d);
     const page = d.modId !== null && downloads?.nexusDomain;
     const id = d.modId;
-    const checked = downloadUpdates[d.key];
+    const checked = rowUpdates[d.key];
+    const mod = d.installed[0]?.name;
     return [
-      { label: d.installed.length ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
-      ...(checked ? ['separator' as const, ...updateEntries(checked.modName, checked.updates)] : []),
-      'separator',
+      ...(d.archives.length
+        ? [{ label: mod ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) }, 'separator' as const]
+        : !mod && id !== null
+          ? [{ label: getLabel, disabled: !page, run: () => void getMod(id) }, 'separator' as const]
+          : []),
+      ...(checked ? [...updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
       { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
       ...(tracked && page && id !== null
         ? [
@@ -846,12 +860,17 @@
               : { label: 'Track', run: () => void setTracked(id, true) },
           ]
         : []),
-      {
-        label: 'Reveal in File Explorer',
-        run: () => void call('reveal_download', { game: current?.game.id, file: d.archives[0]?.file }),
-      },
-      'separator',
-      { label: 'Delete', run: () => deleteDownload(d) },
+      ...(mod ? [{ label: 'Show in Mod List', run: () => void showInModList(mod) }] : []),
+      ...(d.archives.length
+        ? [
+            {
+              label: 'Reveal in File Explorer',
+              run: () => void call('reveal_download', { game: current?.game.id, file: d.archives[0].file }),
+            },
+            'separator' as const,
+            { label: 'Delete', run: () => deleteDownload(d) },
+          ]
+        : []),
     ];
   }
 
@@ -2077,41 +2096,14 @@
     };
   }
 
-  /** Checks a profile name while it is typed: not empty, no characters Windows refuses, not taken (but `keep`). */
-  function profileName(taken: string[], keep?: string) {
-    return (v: string) => {
-      const name = v.trim();
-      if (!name) return 'Give it a name.';
-      if (BAD_NAME.test(name)) return 'A name can\'t contain < > : " / \\ | ? or *.';
-      if (taken.some((t) => t.toLowerCase() === name.toLowerCase() && t !== keep)) return `"${name}" exists already.`;
-      return null;
-    };
+  /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
+  async function newProfile() {
+    sideView = 'mods';
+    sidebarVisible = true;
+    await tick();
+    sideBar?.newProfile();
   }
-
-  /** New Profile...: a copy of the active profile (Duplicate...: of `from`). */
-  function newProfile(from = current?.game.profile) {
-    if (!current || !from) return;
-    quick = {
-      title: 'New Profile',
-      placeholder: `Name of the new profile (a copy of ${from})`,
-      validate: profileName(current.profiles.map((p) => p.name)),
-      onsubmit: (name) => void profileChange('create_profile', { name, copyOf: from }),
-    };
-  }
-
-  function renameProfile(old: string) {
-    if (!current) return;
-    quick = {
-      title: `Rename ${old}`,
-      placeholder: 'New name',
-      value: old,
-      validate: profileName(
-        current.profiles.map((p) => p.name),
-        old,
-      ),
-      onsubmit: (name) => name !== old && void profileChange('rename_profile', { old, new: name }, old, name),
-    };
-  }
+  let sideBar = $state<ReturnType<typeof SideBar>>();
 
   /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
   async function deleteProfile(profile: string) {
@@ -2413,8 +2405,19 @@
       outputView?.focus();
     }
   }
-  /** What is dropped (compositeBar.ts, viewPaneContainer.ts drops): moved, opened, and a part it leaves with nothing to
-   *  show hidden (measured live: VS Code hides the secondary side bar its last view leaves). */
+  // The panel and the secondary side bar hide when their last view goes (dragged away, its download's page closed:
+  // paneCompositePart.ts onDidDeregister) and at start with none to show (layout.ts initLayoutState). Opened by hand
+  // without a view, one stays, to drop a view into.
+  const hadViews = { panel: true, secondary: true };
+  $effect(() => {
+    if (!restored) return;
+    for (const at of ['panel', 'secondary'] as const) {
+      const has = layout.order[at].some(containerPresent);
+      if (hadViews[at] && !has) untrack(() => partVisible(at) && hidePart(at));
+      hadViews[at] = has;
+    }
+  });
+  /** What is dropped (compositeBar.ts, viewPaneContainer.ts drops): moved and opened. */
   function moveView(dragged: ViewDragged, drop: ViewDrop) {
     if (drop.part === 'editor') {
       const order = placeView(
@@ -2430,7 +2433,6 @@
       return;
     }
     const was = layout;
-    const had = (['panel', 'secondary'] as const).filter((at) => layout.order[at].some(containerPresent));
     const views = dragged.kind === 'view' ? [dragged.id] : movableViews(layout, dragged.id);
     if (drop.part === 'pane') layout = moveViews(layout, views, drop.container ?? '', drop.target, drop.before);
     else {
@@ -2443,7 +2445,6 @@
     if (layout === was || (dragged.kind === 'container' && isBuiltIn(dragged.id))) return;
     const shown = views.find(viewPresent);
     if (shown) void openView(shown);
-    for (const at of had) if (partVisible(at) && !layout.order[at].some(containerPresent)) hidePart(at);
   }
   viewDrag.onmove = moveView;
   /** The drop overlay glides once it has been placed (VS Code adds its transition a tick later: no first slide). */
@@ -2861,7 +2862,13 @@
       enabled: () => hasGame,
       run: () => current && void checkGameFiles(current.game),
     },
-    { id: 'new-profile', label: 'New Profile...', icon: 'new-file', enabled: () => hasGame, run: () => newProfile() },
+    {
+      id: 'new-profile',
+      label: 'New Profile...',
+      icon: 'new-file',
+      enabled: () => hasGame,
+      run: () => void newProfile(),
+    },
     {
       id: 'open-mod-list',
       label: 'Open Mod List',
@@ -3486,6 +3493,7 @@
       />{/if}
     {#if sidebarVisible}
       <SideBar
+        bind:this={sideBar}
         view={sideShown === 'downloads'
           ? 'downloads'
           : isBuiltIn(sideShown) && !TREES.includes(sideShown)
@@ -3513,10 +3521,12 @@
           menuEntry(command('track-installed'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
-        onopendownload={openDownloadRow}
+        onopendownload={() => void openView('download')}
+        {getLabel}
+        onget={(d) => d.modId !== null && void getMod(d.modId)}
         tracked={trackedRows}
         ontrackedrefresh={refreshAccountLists}
-        updates={downloadUpdates}
+        updates={rowUpdates}
         onupdate={updateDownload}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
@@ -3530,9 +3540,8 @@
           menuEntry(command(sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right'), bindings),
         ]}
         onswitch={switchProfile}
-        onnewprofile={() => newProfile()}
-        onrenameprofile={renameProfile}
-        onduplicateprofile={newProfile}
+        onnewprofile={(name, from) => void profileChange('create_profile', { name, copyOf: from })}
+        onrenameprofile={(old, name) => void profileChange('rename_profile', { old, new: name }, old, name)}
         ondeleteprofile={deleteProfile}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => loadDownloads(true) : refresh}
@@ -3846,7 +3855,12 @@
         oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
         onmanage={(at) => (pageMenu = at)}
         onlink={(url) => void call('open_link', { url })}
-        update={downloadUpdates[openDownload.key]}
+        update={rowUpdates[openDownload.key]}
+        {getLabel}
+        onget={(file) => {
+          const id = openDownload?.modId;
+          if (id != null) void (file ? getFile(id, file.fileId) : getMod(id));
+        }}
         files={openDownload.modId === null ? null : (pageFiles[openDownload.modId] ?? null)}
         bind:tab={pageTab}
         onupdate={() => openDownload && updateDownload(openDownload)}

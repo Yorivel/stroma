@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bytes } from './format';
+import { bytes, currentFiles, nameProblem } from './format';
+import type { ModFile } from './types';
 
 describe('bytes', () => {
   it('picks the largest unit that fits', () => {
@@ -8,5 +9,30 @@ describe('bytes', () => {
     expect(bytes(12.4 * 1024 ** 2)).toBe('12.4 MB');
     expect(bytes(412 * 1024 ** 3)).toBe('412.0 GB');
     expect(bytes(1.8 * 1024 ** 4)).toBe('1.8 TB');
+  });
+});
+
+describe('currentFiles', () => {
+  it('keeps what the page still offers, main files first, newest first', () => {
+    const file = (fileId: number, category: string, date: number) => ({ fileId, category, date }) as ModFile;
+    const files = [
+      file(1, 'OLD_VERSION', 5),
+      file(2, 'OPTIONAL', 4),
+      file(3, 'MAIN', 1),
+      file(4, 'ARCHIVED', 9),
+      file(5, 'MAIN', 2),
+    ];
+    expect(currentFiles(files).map((f) => f.fileId)).toEqual([5, 3, 2]);
+  });
+});
+
+describe('nameProblem', () => {
+  it('says what is wrong with a name', () => {
+    expect(nameProblem('profile', ' ', [])?.[0]).toBe('A profile name must be provided.');
+    expect(nameProblem('mod', 'a:b', [])?.[1]).toBe('a:b');
+    expect(nameProblem('mod', 'a.', [])?.[0]).toBe('The name ');
+    expect(nameProblem('separator', 'a: b', [], false)).toBeNull();
+    expect(nameProblem('profile', ' test ', ['Test'])?.[0]).toBe('A profile ');
+    expect(nameProblem('profile', 'Other', ['Test'])).toBeNull();
   });
 });
