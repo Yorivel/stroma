@@ -180,7 +180,7 @@ fn start() {
         if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
             let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
         }
-        asi::hook_entry(game);
+        asi::hook_first_call(game);
         let _ = minhook::MinHook::enable_all_hooks();
     }
 }

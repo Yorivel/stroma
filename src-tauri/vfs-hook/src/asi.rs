@@ -2,25 +2,44 @@
 //! game's folder, `bin64\CrimsonDesert.exe`) loads every `.asi` in its folder as the game sees it (the mods' and the
 //! game's own, through the hooks), in name order, as ASI loaders do. No ASI loader mod is needed.
 //!
-//! They load as the exe's entry point is called: Windows has loaded and started every DLL the exe imports by then
-//! (loading more while it is busy with them would hold its loader lock), and none of the game's own code has run.
-//! The entry point is hooked with `MinHook` as the DLL starts, and the hook calls the real entry point after.
-//! Programs the game starts inherit the variable but aren't that exe: they load nothing.
+//! They load at the exe's first call of a function its C runtime calls as it starts ([`FIRST_CALLS`]), as ASI
+//! loaders do: Windows has loaded and started every DLL the exe imports by then (loading more while it is busy with
+//! them would hold its loader lock), and none of the game's own code has run. Each of those functions it imports has
+//! its address in the exe's import table swapped; the first call puts them all back and loads the ASIs. The exe's code
+//! is never changed, which a protected exe checks (Crimson Desert quit at once, exit code 1, when its entry point was
+//! hooked; 2026-12-15). Several, because which one comes first depends on the C runtime: since Windows 8 the loader
+//! sets the security cookie, so `GetSystemTimeAsFileTime` isn't called at all. Programs the game starts inherit the
+//! variable but aren't that exe: they load nothing.
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 
 use windows::core::PCWSTR;
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, LoadLibraryW};
+use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
 
-/// The real entry point's trampoline, and the folder to load from.
-static ENTRY: OnceLock<usize> = OnceLock::new();
+/// A function taking one pointer and returning nothing (all of [`FIRST_CALLS`] but `IsProcessorFeaturePresent`).
+type Pointer = extern "system" fn(*mut c_void);
+
+/// The functions the C runtime's start-up calls (the CRT's `__isa_available_init` and `__scrt_initialize_type_info`,
+/// `GetStartupInfoW` for older runtimes, the security cookie's on Windows 7), each with its stand-in.
+const FIRST_CALLS: [(&[u8], usize); 4] = [
+    (b"IsProcessorFeaturePresent", 0),
+    (b"InitializeSListHead", 1),
+    (b"GetStartupInfoW", 2),
+    (b"GetSystemTimeAsFileTime", 3),
+];
+
+/// Each swapped slot of the import table, with the function it held (by [`FIRST_CALLS`]' index).
+static SLOTS: OnceLock<[Option<(usize, usize)>; 4]> = OnceLock::new();
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+static LOADED: Once = Once::new();
 
-/// Hooks this process's entry point when it is the exe named by `ASI_EXE_VAR` (`game`: the game's folder, spelt long).
-pub(crate) fn hook_entry(game: &str) {
+/// Swaps the [`FIRST_CALLS`] in this process's import table when it is the exe named by `ASI_EXE_VAR` (`game`: the
+/// game's folder, spelt long).
+pub(crate) fn hook_first_call(game: &str) {
     let Some(wanted) = std::env::var_os(stroma_vfs::launch::ASI_EXE_VAR) else { return };
     let wanted = Path::new(game).join(wanted);
     let mut buffer = [0u16; 1024];
@@ -33,28 +52,114 @@ pub(crate) fn hook_entry(game: &str) {
     }
     let Some(folder) = wanted.parent() else { return };
     let _ = FOLDER.set(folder.to_path_buf());
-    // SAFETY: the exe's own headers, as Windows mapped them: `e_lfanew` at 0x3C, then the optional header's
-    // `AddressOfEntryPoint` 0x28 past the PE signature; the detour has the entry point's signature.
-    unsafe {
-        let Ok(base) = GetModuleHandleW(PCWSTR::null()) else { return };
-        let base = base.0 as *const u8;
-        let nt = base.add(base.add(0x3C).cast::<u32>().read_unaligned() as usize);
-        let entry = base.add(nt.add(0x28).cast::<u32>().read_unaligned() as usize);
-        if let Ok(trampoline) = minhook::MinHook::create_hook(entry as *mut c_void, entry_hook as *mut c_void) {
-            let _ = ENTRY.set(trampoline as usize);
+    // SAFETY: the exe as Windows mapped it, its imports bound (this runs as a DLL the exe imports starts).
+    let Ok(base) = (unsafe { GetModuleHandleW(PCWSTR::null()) }) else { return };
+    let base = base.0 as usize;
+    let stand_ins: [usize; 4] = [
+        is_processor_feature_present as *const () as usize,
+        stand_in::<1> as *const () as usize,
+        stand_in::<2> as *const () as usize,
+        stand_in::<3> as *const () as usize,
+    ];
+    let mut slots = [None; 4];
+    for (name, i) in FIRST_CALLS {
+        // SAFETY: the exe's image, as above; a slot found holds a function's address.
+        if let Some(slot) = unsafe { import_slot(base, name) } {
+            slots[i] = Some((slot, unsafe { (slot as *const usize).read() }));
+        }
+    }
+    if SLOTS.set(slots).is_ok() {
+        for (i, found) in slots.iter().enumerate() {
+            if let Some((slot, _)) = found {
+                // SAFETY: a slot of the import table, written while its page is writable.
+                unsafe { write_slot(*slot, stand_ins[i]) };
+            }
         }
     }
 }
 
-/// The exe's entry point, hooked: the ASIs load, then the real one runs.
-extern "system" fn entry_hook(peb: *mut c_void) -> u32 {
-    if let Some(folder) = FOLDER.get() {
-        load_all(folder);
+/// The first of the swapped functions the exe calls: every slot gets its function back and the ASIs load (once).
+fn first_call() {
+    LOADED.call_once(|| {
+        for (slot, original) in SLOTS.get().into_iter().flatten().flatten() {
+            // SAFETY: a slot swapped in `hook_first_call`, given back the address it held.
+            unsafe { write_slot(*slot, *original) };
+        }
+        if let Some(folder) = FOLDER.get() {
+            load_all(folder);
+        }
+    });
+}
+
+/// The function [`FIRST_CALLS`]' entry `i` held.
+fn original(i: usize) -> usize {
+    SLOTS.get().and_then(|slots| slots[i]).map_or(0, |(_, original)| original)
+}
+
+/// Stands in for the [`Pointer`] functions of [`FIRST_CALLS`] (entry `I`).
+extern "system" fn stand_in<const I: usize>(argument: *mut c_void) {
+    first_call();
+    // SAFETY: the function the slot held, of this signature.
+    let original: Pointer = unsafe { std::mem::transmute(original(I)) };
+    original(argument);
+}
+
+/// Stands in for `IsProcessorFeaturePresent`.
+extern "system" fn is_processor_feature_present(feature: u32) -> i32 {
+    first_call();
+    // SAFETY: the function the slot held, of this signature.
+    let original: extern "system" fn(u32) -> i32 = unsafe { std::mem::transmute(original(0)) };
+    original(feature)
+}
+
+/// The import table slot of the function `wanted` (any DLL's) in the image at `base`, if it imports it by name.
+///
+/// # Safety
+/// `base` is a mapped PE32+ image with its imports bound.
+unsafe fn import_slot(base: usize, wanted: &[u8]) -> Option<usize> {
+    let at = |offset: usize| (base + offset) as *const u8;
+    let read_u32 = |offset: usize| at(offset).cast::<u32>().read_unaligned() as usize;
+    let nt = read_u32(0x3C);
+    // (the optional header follows the 4-byte signature and the 20-byte file header; its data directory starts
+    // 112 bytes in for PE32+, the import table's entry second)
+    let imports = read_u32(nt + 24 + 112 + 8);
+    if imports == 0 {
+        return None;
     }
-    let Some(&entry) = ENTRY.get() else { return 0 };
-    // SAFETY: the trampoline MinHook made for the entry point, which has this signature.
-    let entry: extern "system" fn(*mut c_void) -> u32 = unsafe { std::mem::transmute(entry) };
-    entry(peb)
+    let mut descriptor = imports;
+    loop {
+        let (names, name, bound) = (read_u32(descriptor), read_u32(descriptor + 12), read_u32(descriptor + 16));
+        if name == 0 {
+            return None;
+        }
+        let names = if names == 0 { bound } else { names };
+        for i in 0.. {
+            let entry = at(names + i * 8).cast::<usize>().read_unaligned(); // (PE32+: 8 bytes, as usize here)
+            if entry == 0 {
+                break;
+            }
+            if entry >> (usize::BITS - 1) == 0 {
+                // (IMAGE_IMPORT_BY_NAME: a 2-byte hint, then the name)
+                let name = std::ffi::CStr::from_ptr(at(entry + 2).cast());
+                if name.to_bytes() == wanted {
+                    return Some(base + bound + i * 8);
+                }
+            }
+        }
+        descriptor += 20;
+    }
+}
+
+/// Writes `value` into an import table slot, its page made writable for it.
+///
+/// # Safety
+/// `slot` is an import table slot of a mapped image.
+unsafe fn write_slot(slot: usize, value: usize) {
+    let mut old = PAGE_PROTECTION_FLAGS(0);
+    if VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &raw mut old).is_ok() {
+        (slot as *mut usize).write(value);
+        let _ = VirtualProtect(slot as *const c_void, 8, old, &raw mut old);
+    }
 }
 
 /// Loads every `.asi` in `folder`, in name order (the folder as the game sees it: the hooks are on).

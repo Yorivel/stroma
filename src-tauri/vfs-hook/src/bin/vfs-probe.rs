@@ -13,7 +13,8 @@
 //! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
 //! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. `module:<name>` says whether a
-//! DLL of that name is loaded (an ASI mod). Each `ok` or `failed`; paths are taken in order.
+//! DLL of that name is loaded (an ASI mod); `entry:` whether the code at the exe's entry point is as in its file (a protected
+//! exe checks it). Each `ok` or `failed`; paths are taken in order.
 
 use std::path::Path;
 
@@ -85,6 +86,9 @@ fn main() {
                         .map(drop)
                         .map_err(std::io::Error::other)
                 }
+                "entry" => entry_unchanged()
+                    .then_some(())
+                    .ok_or_else(|| std::io::Error::other("the entry point's code changed")),
                 "mv" => match target.split_once('>') {
                     Some((from, to)) => std::fs::rename(Path::new(folder).join(from), Path::new(folder).join(to)),
                     None => Err(std::io::ErrorKind::InvalidInput.into()),
@@ -220,4 +224,27 @@ fn create_file(wide: &[u16]) -> String {
         let _ = CloseHandle(file);
         text
     }
+}
+
+/// Whether the first 32 bytes at this exe's entry point are as its file has them.
+fn entry_unchanged() -> bool {
+    let Ok(exe) = std::env::current_exe().and_then(std::fs::read) else { return false };
+    let read = |at: usize| u32::from_le_bytes(exe[at..at + 4].try_into().unwrap_or_default()) as usize;
+    let nt = read(0x3C);
+    let entry = read(nt + 0x28);
+    let sections = nt + 24 + usize::from(u16::from_le_bytes([exe[nt + 20], exe[nt + 21]]));
+    let count = usize::from(u16::from_le_bytes([exe[nt + 6], exe[nt + 7]]));
+    // (the entry point's place in the file: its section's raw data, as far in as the entry is in the section)
+    let Some(offset) = (0..count).map(|i| sections + 40 * i).find_map(|s| {
+        let (size, address, raw) = (read(s + 8), read(s + 12), read(s + 20));
+        (address..address + size).contains(&entry).then(|| raw + entry - address)
+    }) else {
+        return false;
+    };
+    // SAFETY: this process's exe as Windows mapped it; the entry point and the 32 bytes after are its code.
+    let mapped = unsafe {
+        let Ok(base) = windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR::null()) else { return false };
+        std::slice::from_raw_parts((base.0 as *const u8).add(entry), 32)
+    };
+    exe.get(offset..offset + 32) == Some(mapped)
 }

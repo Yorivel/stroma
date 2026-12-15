@@ -133,11 +133,12 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
-    let paths = ["module:a-mod.asi", "module:b-game.asi"];
+    let paths = ["module:a-mod.asi", "module:b-game.asi", "entry:"];
 
     let seen = probe_as(&exe, Some("BIN\\Probe.exe"), &game, &game, &paths, Some(&index_path));
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "ok", "the mod's ASI is loaded");
     assert_eq!(seen[&("module".into(), "b-game.asi".into())], "ok", "and the game's own");
+    assert_eq!(seen[&("entry".into(), String::new())], "ok", "the exe's code untouched (a protected exe checks it)");
     let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its log)");
     let loaded: Vec<Event> =
         stroma_vfs::access::read(&log).into_iter().filter(|e| matches!(e, Event::Asi { .. })).collect();

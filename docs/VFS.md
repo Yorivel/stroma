@@ -223,8 +223,12 @@ game's folder, which the game loads itself, and the mods reach the game however 
   variables: a profile that isn't the default one gets `Generated\Launch Index.bin`. Every change to the game's mods
   or profiles compiles the default profile's index again, so a start from Steam runs what Stroma shows; a mod list
   that can't compile removes it (a run without mods, never a stale list).
-- **ASI mods without an ASI loader:** `StromaVFS.dll` hooks the ASI exe's entry point and loads every `.asi` in its
-  folder (the mods' ones included, through the VFS) before the game's own code runs.
+- **ASI mods without an ASI loader:** `StromaVFS.dll` swaps the C runtime's start-up functions in the ASI exe's
+  import table (`IsProcessorFeaturePresent`, `InitializeSListHead`, `GetStartupInfoW`, `GetSystemTimeAsFileTime`);
+  the first one called puts them back and loads every `.asi` in its folder (the mods' ones included, through the
+  VFS) before the game's own code runs. The exe's code is never changed: hooking Crimson Desert's entry point made
+  it quit at once (exit code 1, its protection; first live launch, 2026-12-15), and `tests/inject.rs` checks the
+  entry point's bytes.
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
