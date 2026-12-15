@@ -664,17 +664,24 @@
     void openView('download');
   }
 
-  /** "Update to ...": the update's archive when it is downloaded (installing it asks Replace for the installed mod),
-   *  else its file on Nexus Mods (downloading from Stroma comes later). */
-  function updateDownload(d: Download) {
+  /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
+   *  installed (installing asks Replace for the installed mod); a free account gets its file on Nexus Mods, where Mod
+   *  Manager Download brings it back (Nexus gives free accounts no download without its page's key). */
+  async function updateDownload(d: Download) {
     const file = downloadUpdates[d.key]?.file;
+    const domain = downloads?.nexusDomain;
     if (!file) return;
     const archive = d.archives.find((a) => a.fileId === file.fileId);
-    if (archive) void installMods([`${downloads?.folder ?? ''}\\${archive.file}`]);
-    else if (d.modId !== null && downloads?.nexusDomain)
-      void call('open_link', {
-        url: `https://www.nexusmods.com/${downloads.nexusDomain}/mods/${d.modId}?tab=files&file_id=${file.fileId}`,
-      });
+    if (archive) return void installMods([`${downloads?.folder ?? ''}\\${archive.file}`]);
+    if (d.modId === null || !domain) return;
+    if (account?.account?.premium && current) {
+      const path = await downloadFile(current.game, `nxm://${domain}/mods/${d.modId}/files/${file.fileId}`);
+      if (path) void installMods([path]);
+      return;
+    }
+    void call('open_link', {
+      url: `https://www.nexusmods.com/${domain}/mods/${d.modId}?tab=files&file_id=${file.fileId}`,
+    });
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
@@ -806,11 +813,8 @@
             };
           });
     if (!game) return;
-    const path = await withProgress(`download:${game.id}`, 'Downloading', (progress) =>
-      call<string | null>('download_nxm', { game: game.id, link, progress }),
-    );
+    const path = await downloadFile(game, link);
     if (!path) return;
-    if (downloadsGame === game.id) void loadDownloads();
     const name = path.split('\\').pop() ?? path;
     const here = current?.game.id === game.id;
     notify(
@@ -819,6 +823,16 @@
       '',
       here ? { label: 'Install', run: () => void installMods([path]) } : undefined,
     );
+  }
+
+  /** Downloads a link's file into the game's downloads, its progress in a notification; the file's path (null when
+   *  cancelled or refused: said already). */
+  async function downloadFile(game: Game, link: string): Promise<string | null> {
+    const path = await withProgress(`download:${game.id}`, 'Downloading', (progress) =>
+      call<string | null>('download_nxm', { game: game.id, link, progress }),
+    );
+    if (path && downloadsGame === game.id) void loadDownloads();
+    return path ?? null;
   }
 
   async function chooseDownloadsFolder() {

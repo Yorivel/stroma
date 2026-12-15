@@ -15,6 +15,9 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- With a Premium account, "Update to ..." on a download downloads the new file from Nexus Mods and installs it, no
+  browser step (free accounts still get the file's page, as Nexus gives them no download without it). The account
+  card says so.
 - A profile tab's right-click menu has its game's Launch Game, Check Game Files and Reveal in File Explorer (the
   game's folder in its library).
 - Tracked mods: while you're signed in to Nexus Mods, the Downloads view has a Tracked section with the mods you
