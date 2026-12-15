@@ -865,8 +865,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     selected row the selection stays and the row takes the focus; the empty area clears both. Shift+F10 opens the
     menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
   - Mod row: Enable / Disable (Space; "Enable All" for several) | Choose Parts... (a mod with parts) | New
-    Separator... (above it), Move to Separator... | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2), Delete
-    (Del). Separator row: Enable All / Disable All (its mods) | New Separator... | Rename... (F2), Delete (Del; its
+    Separator... (above it), Move to Separator... | a mod from a Nexus page, signed in: Open on Nexus Mods, Track /
+    Untrack, Endorse / Abstain from Endorsing (one mod) | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2),
+    Delete (Del). A mod row also marks, before its priority number, a page the account tracks (`eye`) and endorsed
+    (`thumbsup`), 14 px in `descriptionForeground`, hover text "Tracked on Nexus Mods" / "Endorsed on Nexus Mods"
+    (Stroma's own, as the Extensions list's row marks its state at the row end). Separator row: Enable All / Disable All (its mods) | New Separator... | Rename... (F2), Delete (Del; its
     mods stay). Empty area (also the empty list's text): Install Mod from File..., New Separator... | Reveal in File
     Explorer (the Mods folder).
   - Rename in place, the Explorer's (explorerViewer.ts renderInputBox): the box runs from the name to the row's end
@@ -1080,7 +1083,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   of the game, as VS Code's Extensions view lists one extension in several sections (Installed and Recommended); the
   same rows without an action button unless installed (the gear), their menu Open on Nexus Mods, Show in Mod List
   (installed) | Untrack; a click opens the page of its download, if it was downloaded. A download's menu has Track
-  / Untrack.
+  / Untrack. Its header's Refresh (Refresh Tracked Mods) is the only thing that asks Nexus for the tracked and
+  endorsed lists again: they are read once a run (each costs a request of the account's allowance), the view's
+  Refresh leaves them, and Track / Untrack / Endorse change the copy kept.
 - Rows as the Extensions list's, every box equal to VS Code's: 72 px, 4 px in, 16 px before the 36 px picture (the
   Nexus page's thumbnail; a package icon without one), the name semi-bold in a 20 px header 4.5 px down with the
   version (11 px) where VS Code puts the install count, the summary dimmed (`descriptionForeground`, normal line

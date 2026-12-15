@@ -62,6 +62,7 @@
     updates = {},
     onupdate,
     tracked = null,
+    ontrackedrefresh,
     container = view,
     panes,
     label,
@@ -128,6 +129,8 @@
     onupdate?: (download: Download) => void;
     /** The Nexus account's tracked mods of the game, as rows (null: no one signed in; the section hides). */
     tracked?: Download[] | null;
+    /** The Tracked section's Refresh: the account's lists read again (the view's Refresh doesn't: they cost requests). */
+    ontrackedrefresh?: () => void;
     /** The container's id, for drops. */
     container?: string;
     /** The built-in view's sections and the views dropped among them, in order (default: its sections). */
@@ -345,6 +348,18 @@
           <!-- (Updates only while there are some; Tracked while someone is signed in) -->
           {#if shown(id) && (id !== 'Updates' || sectionRows[id]?.length) && (id !== 'Tracked' || tracked)}
             <SideSection {...section(id, true)} pane={id} badge={sectionRows[id]?.length ?? 0}>
+              {#snippet actions()}
+                {#if id === 'Tracked'}
+                  <button
+                    class="icon-button small"
+                    aria-label="Refresh Tracked Mods"
+                    use:hover={{ text: 'Refresh Tracked Mods' }}
+                    onclick={ontrackedrefresh}
+                  >
+                    <span class="codicon codicon-refresh"></span>
+                  </button>
+                {/if}
+              {/snippet}
               <DownloadList
                 label={id}
                 rows={sectionRows[id] ?? []}

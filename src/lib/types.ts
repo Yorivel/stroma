@@ -114,6 +114,8 @@ export interface Entry {
   parts: PartsView | null;
   /** The game update that touched files it replaces, until its files change or it is dismissed (#11). */
   updateNote?: UpdateNote | null;
+  /** Its Nexus Mods page (its Mod.toml's). */
+  nexusId?: number | null;
 }
 
 /** A game update's note on a mod (core: games::update::Note). */

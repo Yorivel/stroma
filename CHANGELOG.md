@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mod rows mark a mod whose Nexus page you track (an eye) or endorsed (a thumbs-up), and a Nexus mod's right-click
+  menu has Open on Nexus Mods, Track / Untrack and Endorse / Abstain from Endorsing (#47).
+
+### Changed
+
+- Your tracked mods and endorsements are asked of Nexus once a run: the Downloads view's Refresh no longer spends
+  API requests on them; the Tracked section's own Refresh reads them again.
+
 ### Fixed
 
 - The side bar's "..." button no longer shifts the title's buttons to the left (and dims itself) while its menu is

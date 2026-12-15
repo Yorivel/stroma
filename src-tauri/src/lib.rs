@@ -145,6 +145,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::dismiss_update_note,
         commands::nexus_tracked,
         commands::nexus_track,
+        commands::nexus_endorsed,
+        commands::nexus_endorse,
         commands::reveal_download,
         commands::delete_download,
         commands::add_separator,

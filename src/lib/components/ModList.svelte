@@ -76,6 +76,8 @@
     onreveal,
     conflicts = {},
     onconflicts,
+    tracked = new Set(),
+    endorsed = new Set(),
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
@@ -99,6 +101,9 @@
     conflicts?: Record<string, { wins: number; loses: number }>;
     /** A click on that note: the mod in the Conflicts view. */
     onconflicts?: (entry: Entry) => void;
+    /** The Nexus Mods pages the account tracks and endorsed: marks at the mods' row ends (#47). */
+    tracked?: Set<number>;
+    endorsed?: Set<number>;
   } = $props();
 
   /** How far the pointer moves before a press becomes a drag (listView.ts). */
@@ -813,6 +818,23 @@
                   <span class="codicon codicon-warning"></span>game updated
                 </span>
               {/if}
+              {#if entry.nexusId != null && !part && (tracked.has(entry.nexusId) || endorsed.has(entry.nexusId))}
+                <!-- (the account's marks on its Nexus page: tracked, endorsed) -->
+                <span class="marks">
+                  {#if tracked.has(entry.nexusId)}<span
+                      class="codicon codicon-eye"
+                      role="img"
+                      aria-label="Tracked"
+                      use:hover={{ text: 'Tracked on Nexus Mods' }}
+                    ></span>{/if}
+                  {#if endorsed.has(entry.nexusId)}<span
+                      class="codicon codicon-thumbsup"
+                      role="img"
+                      aria-label="Endorsed"
+                      use:hover={{ text: 'Endorsed on Nexus Mods' }}
+                    ></span>{/if}
+                </span>
+              {/if}
               {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
             {/if}
           </div>
@@ -971,6 +993,17 @@
     margin-right: 12px;
   }
   .note .codicon {
+    font-size: 14px;
+  }
+  /* The account's marks (tracked, endorsed): 14 px icons, 4 px apart, dimmed as a description, before the priority. */
+  .marks {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 12px;
+    color: var(--fg-description);
+  }
+  .marks .codicon {
     font-size: 14px;
   }
   .note.warn,

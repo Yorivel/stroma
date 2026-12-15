@@ -576,7 +576,7 @@
     if (!view || game !== current?.game.id) return;
     downloads = view;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
-    void loadTracked(game, fresh);
+    void loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
     if (!ids.length) return;
     try {
       const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
@@ -608,7 +608,7 @@
 
   async function loadTracked(game: string, fresh: boolean) {
     try {
-      const found = await invoke<TrackedMod[] | null>('nexus_tracked', { game });
+      const found = await invoke<TrackedMod[] | null>('nexus_tracked', { game, fresh });
       if (game !== current?.game.id) return;
       tracked = found;
       const ids = found?.map((t) => t.modId).filter((id) => !nexusPages[id]) ?? [];
@@ -622,16 +622,55 @@
     }
   }
 
-  // (signing in or out: the list follows, once Downloads was read)
+  /** The game's mods the account endorsed (page ids; null: no one signed in, or not read). */
+  let endorsed = $state<Set<number> | null>(null);
+  async function loadEndorsed(game: string, fresh = false) {
+    try {
+      const found = await invoke<number[] | null>('nexus_endorsed', { game, fresh });
+      if (game === current?.game.id) endorsed = found ? new Set(found) : null;
+    } catch (e) {
+      endorsed = null;
+      log.warn(`endorsements: ${e}`);
+    }
+  }
+
+  /** Endorses a mod page on Nexus Mods (or abstains), then reads the endorsements again. Nexus says why it refuses
+   *  (a mod never downloaded from it). */
+  async function setEndorsed(modId: number, version: string | null, endorse: boolean) {
+    const game = current?.game.id;
+    if (!game) return;
+    try {
+      await invoke('nexus_endorse', { game, modId, version, endorse });
+    } catch (e) {
+      return void notify('error', `Couldn't ${endorse ? 'endorse' : 'abstain from'} the mod: ${e}`);
+    }
+    await loadEndorsed(game);
+  }
+
+  // (the mod list's marks: read for the game shown, and again when someone signs in or out)
+  let marksFor = '';
   $effect(() => {
     const who = account?.account?.name;
+    const game = current?.game.id;
     untrack(() => {
-      if (!who) tracked = null;
-      else if (downloadsGame && downloadsGame === current?.game.id) void loadTracked(downloadsGame, false);
+      if (!who) [tracked, endorsed, marksFor] = [null, null, ''];
+      else if (game && marksFor !== `${who}|${game}`) {
+        marksFor = `${who}|${game}`;
+        void loadTracked(game, false);
+        void loadEndorsed(game);
+      }
     });
   });
 
-  /** Tracks or untracks a mod page on Nexus Mods, then reads the list again. */
+  /** The Tracked section's Refresh: the account's lists asked of Nexus again (two requests of its allowance). */
+  function refreshAccountLists() {
+    const game = current?.game.id;
+    if (!game) return;
+    void loadTracked(game, true);
+    void loadEndorsed(game, true);
+  }
+
+  /** Tracks or untracks a mod page on Nexus Mods; the list kept this run follows (no request to read it again). */
   async function setTracked(modId: number, track: boolean) {
     const game = current?.game.id;
     if (!game) return;
@@ -707,8 +746,12 @@
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   function openOnNexus(d: Download) {
-    if (d.modId !== null && downloads?.nexusDomain)
-      void call('open_link', { url: `https://www.nexusmods.com/${downloads.nexusDomain}/mods/${d.modId}` });
+    if (d.modId !== null) openNexusPage(d.modId);
+  }
+  /** A mod page of the open game on Nexus Mods, in the browser. */
+  function openNexusPage(modId: number) {
+    const domain = current?.game.nexusDomain;
+    if (domain) void call('open_link', { url: `https://www.nexusmods.com/${domain}/mods/${modId}` });
   }
   /** A download's Manage menu (also its right-click menu): install it (again), its Nexus page, its archive in File
    *  Explorer, and deleting it. */
@@ -915,6 +958,7 @@
         ? []
         : [
             { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
+            ...nexusEntries(at, selected.length === 1),
             'separator' as const,
             ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
             ...(at.updateNote && selected.length === 1
@@ -925,6 +969,27 @@
       'separator',
       { label: 'Rename...', keybinding: 'F2', run: () => void modList?.rename(at) },
       { label: 'Delete', keybinding: 'Del', run: () => deleteEntries(selected) },
+    ];
+  }
+
+  /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in. */
+  function nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
+    const id = mod.nexusId;
+    if (!one || id === null || id === undefined || !current?.game.nexusDomain) return [];
+    const isTracked = trackedIds.has(id);
+    const isEndorsed = !!endorsed?.has(id);
+    return [
+      'separator',
+      { label: 'Open on Nexus Mods', run: () => openNexusPage(id) },
+      ...(tracked ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void setTracked(id, !isTracked) }] : []),
+      ...(endorsed
+        ? [
+            {
+              label: isEndorsed ? 'Abstain from Endorsing' : 'Endorse',
+              run: () => void setEndorsed(id, mod.version, !isEndorsed),
+            },
+          ]
+        : []),
     ];
   }
 
@@ -3144,6 +3209,7 @@
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
         onopendownload={openDownloadRow}
         tracked={trackedRows}
+        ontrackedrefresh={refreshAccountLists}
         updates={downloadUpdates}
         onupdate={updateDownload}
         profiles={current?.profiles ?? []}
@@ -3230,6 +3296,8 @@
           ondelete={deleteEntries}
           onreveal={revealMod}
           conflicts={conflictCounts}
+          tracked={trackedIds}
+          endorsed={endorsed ?? new Set()}
           onconflicts={(e) => void showConflicts(e.name)}
         />
       {:else if !loading && activeTab === WELCOME.id}

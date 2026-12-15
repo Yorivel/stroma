@@ -14,6 +14,7 @@
 //! - [`pages`]: mod pages' names, summaries and pictures for the Downloads view, no sign-in.
 //! - [`files`]: mod pages' files (changelogs) and whether an installed file has an update, no sign-in.
 //! - [`tracked`]: the account's tracked mods, and tracking or untracking one.
+//! - [`endorsements`]: the account's endorsements, and endorsing or abstaining.
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
@@ -25,6 +26,7 @@ pub mod account;
 pub mod client;
 pub mod config;
 pub mod download;
+pub mod endorsements;
 pub mod files;
 pub mod lookup;
 pub mod loopback;
@@ -60,6 +62,16 @@ pub struct Nexus {
     pages: Mutex<HashMap<(String, u64), pages::Page>>,
     /// Their files read this run, by Nexus's game number and page id.
     files: Mutex<HashMap<(u64, u64), Vec<files::ModFile>>>,
+    /// The account's tracked mods and endorsements, read once a run: each read is a request of the account's own
+    /// allowance (#47). Stroma's own track / endorse change them here; they are read again only when asked.
+    lists: Mutex<Lists>,
+}
+
+/// The account's lists as read this run (None: not read yet).
+#[derive(Default)]
+struct Lists {
+    tracked: Option<Vec<tracked::Tracked>>,
+    endorsements: Option<Vec<endorsements::Endorsement>>,
 }
 
 /// What the interface shows about the account.
@@ -96,6 +108,7 @@ impl Nexus {
             cancel: Mutex::new(None),
             pages: Mutex::new(HashMap::new()),
             files: Mutex::new(HashMap::new()),
+            lists: Mutex::new(Lists::default()),
         })
     }
 
@@ -143,6 +156,7 @@ impl Nexus {
         let session = Session { auth: Auth::ApiKey { key: key.to_owned() }, account };
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
+        *lock(&self.lists) = Lists::default(); // (another account's lists, maybe)
         log::info!("Nexus Mods: signed in with a personal API key");
         Ok(self.view())
     }
@@ -225,6 +239,7 @@ impl Nexus {
         let session = Session { auth: Auth::OAuth(tokens), account };
         tokens::save(&session)?;
         *lock(&self.session) = Some(session);
+        *lock(&self.lists) = Lists::default(); // (another account's lists, maybe)
         Ok(())
     }
 
@@ -250,6 +265,7 @@ impl Nexus {
             }
         }
         tokens::delete()?;
+        *lock(&self.lists) = Lists::default();
         log::info!("Nexus Mods: signed out");
         Ok(self.view())
     }
@@ -314,6 +330,65 @@ impl Nexus {
         }
         let known = lock(&self.files);
         Ok(ids.iter().filter_map(|&id| known.get(&(game_id, id)).map(|f| (id, f.clone()))).collect())
+    }
+
+    /// The account's tracked mods: as read earlier this run, else (or when `fresh`) asked of Nexus.
+    ///
+    /// # Errors
+    ///
+    /// When no one is signed in, or Nexus can't be reached or refuses.
+    pub async fn tracked(&self, fresh: bool) -> Result<Vec<tracked::Tracked>> {
+        if let Some(known) = lock(&self.lists).tracked.clone().filter(|_| !fresh) {
+            return Ok(known);
+        }
+        let read = tracked::fetch(&self.client, &self.credential().await?).await?;
+        lock(&self.lists).tracked = Some(read.clone());
+        Ok(read)
+    }
+
+    /// Tracks or untracks a mod, and the list read this run follows (no request to read it again).
+    ///
+    /// # Errors
+    ///
+    /// When no one is signed in, or Nexus can't be reached or refuses.
+    pub async fn track(&self, domain: &str, mod_id: u64, track: bool) -> Result<()> {
+        tracked::set(&self.client, &self.credential().await?, domain, mod_id, track).await?;
+        if let Some(list) = &mut lock(&self.lists).tracked {
+            list.retain(|t| !(t.mod_id == mod_id && t.domain_name == domain));
+            if track {
+                list.push(tracked::Tracked { mod_id, domain_name: domain.to_owned() });
+            }
+        }
+        Ok(())
+    }
+
+    /// The account's endorsements: as read earlier this run, else (or when `fresh`) asked of Nexus.
+    ///
+    /// # Errors
+    ///
+    /// When no one is signed in, or Nexus can't be reached or refuses.
+    pub async fn endorsements(&self, fresh: bool) -> Result<Vec<endorsements::Endorsement>> {
+        if let Some(known) = lock(&self.lists).endorsements.clone().filter(|_| !fresh) {
+            return Ok(known);
+        }
+        let read = endorsements::fetch(&self.client, &self.credential().await?).await?;
+        lock(&self.lists).endorsements = Some(read.clone());
+        Ok(read)
+    }
+
+    /// Endorses a mod (or abstains), and the list read this run follows.
+    ///
+    /// # Errors
+    ///
+    /// When no one is signed in, or Nexus can't be reached or refuses.
+    pub async fn endorse(&self, domain: &str, mod_id: u64, version: Option<&str>, endorse: bool) -> Result<()> {
+        endorsements::set(&self.client, &self.credential().await?, domain, mod_id, version, endorse).await?;
+        if let Some(list) = &mut lock(&self.lists).endorsements {
+            list.retain(|e| !(e.mod_id == mod_id && e.domain_name == domain));
+            let status = if endorse { "Endorsed" } else { "Abstained" };
+            list.push(endorsements::Endorsement { mod_id, domain_name: domain.to_owned(), status: status.into() });
+        }
+        Ok(())
     }
 
     /// The HTTP client (for API requests made with [`Nexus::credential`]).
