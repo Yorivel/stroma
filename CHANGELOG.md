@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-15
+
 ### Changed
 
 - Moving a game to another drive shows its progress byte by byte, so a large file no longer holds the bar still, and
