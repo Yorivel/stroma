@@ -7,8 +7,8 @@
    * 11 px label buttons, 22 px, and the Manage gear), then the tabs (11 px capitals on a 36 px bar with the section
    * line under it, the open one underlined). Nexus's pictures are banners, not icons: the picture runs across the
    * top (the approved design) where VS Code puts a 128 px icon beside the name. Details lists the downloaded files,
-   * or the files on Nexus Mods while none is, as the page's additional details (a 120 % title, 90 % entries). Changelog: the Nexus files' own changelogs, one
-   * entry per version, newest first; versions newer than the installed file open under "New since <version>", the
+   * then the others on Nexus Mods, as the page's additional details (a 120 % title, 90 % entries). Changelog: the Nexus
+   * files' own changelogs, one entry per version, newest first; versions newer than the installed file open under "New since <version>", the
    * rest fold under "Earlier Versions" (not installed: the newest opens). Every entry folds; the text can be copied.
    */
   import { scrollbar } from '$lib/scrollbar';
@@ -105,8 +105,15 @@
   const pageUrl = $derived(
     download.modId !== null && nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${download.modId}` : null,
   );
-  /** The page's files to choose from while none is downloaded. */
-  const offered = $derived(download.archives.length ? [] : currentFiles(files ?? []));
+  /** The page's files not downloaded yet (a download whose Nexus file isn't known goes by its name and version). */
+  const offered = $derived(
+    currentFiles(files ?? []).filter(
+      (f) =>
+        !download.archives.some((a) =>
+          a.fileId === null ? a.title === f.name && a.version === f.version : a.fileId === f.fileId,
+        ),
+    ),
+  );
   const installedVersion = $derived(download.installed[0]?.version ?? null);
 
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
@@ -230,34 +237,35 @@
           {/if}
         {/each}
       {/if}
-    {:else if !download.archives.length}
+    {:else}
+      {#if download.archives.length}
+        <section class="additional">
+          <h2>Downloaded Files</h2>
+          {#each download.archives as archive (archive.file)}
+            {@render file(
+              archive.title,
+              archive.version,
+              `${bytes(archive.size)} · ${date(archive.modified)}${archive.installed.length ? ' · installed' : ''}`,
+              archive.installed.length ? 'Reinstall' : 'Install',
+              () => oninstall(archive),
+            )}
+          {/each}
+        </section>
+      {/if}
       {#if offered.length}
         <section class="additional">
-          <h2>Files on Nexus Mods</h2>
+          <h2>{download.archives.length ? 'More Files' : 'Files'} on Nexus Mods</h2>
           {#each offered as f (f.fileId)}
             {@render file(f.name, f.version, `${KINDS[f.category] ?? 'File'} · ${date(f.date)}`, getLabel, () =>
               onget(f),
             )}
           {/each}
         </section>
-      {:else}
+      {:else if !download.archives.length}
         <p class="placeholder">
           {files === null ? 'Reading the files...' : 'The mod has no files to download on Nexus Mods.'}
         </p>
       {/if}
-    {:else}
-      <section class="additional">
-        <h2>Downloaded Files</h2>
-        {#each download.archives as archive (archive.file)}
-          {@render file(
-            archive.title,
-            archive.version,
-            `${bytes(archive.size)} · ${date(archive.modified)}${archive.installed.length ? ' · installed' : ''}`,
-            archive.installed.length ? 'Reinstall' : 'Install',
-            () => oninstall(archive),
-          )}
-        {/each}
-      </section>
     {/if}
   </div>
 </div>
@@ -394,6 +402,9 @@
   /* The additional details (extensionEditor.css:450-505): 12 px in, a 120 % title 12 px above its entries. */
   .content {
     padding: 12px;
+  }
+  .additional + .additional {
+    margin-top: 20px;
   }
   .additional h2 {
     margin: 0;

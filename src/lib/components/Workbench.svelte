@@ -3772,7 +3772,7 @@
           {keyOf}
           dropPart="editor"
           {tabActions}
-          onnew={() => openTab(HOME)}
+          onnew={homeShown ? undefined : () => openTab(HOME)}
         >
           {#snippet actions()}
             {#if current && activeTab === profileTab}

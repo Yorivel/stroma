@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-16
+
+### Changed
+
+- The New Tab button is gone while Home is showing, where it had nothing to open.
+- A mod's page in the side bar lists the mod's other files on Nexus Mods under the ones you have downloaded, each with
+  its own Install (or Download) button.
+
 ## [0.10.2] - 2026-12-15
 
 ### Fixed

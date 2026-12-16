@@ -53,7 +53,8 @@
     /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
      *  Reveal in File Explorer): a profile tab's game. */
     tabActions?: (id: string) => MenuEntry[];
-    /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). */
+    /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while that
+     *  tab is the open one. */
     onnew?: () => void;
   } = $props();
 
