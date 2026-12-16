@@ -7,6 +7,8 @@ import type { Contest, Entry, LocatedFolder, ModConflicts, Part, Place } from '.
 
 /** A row's height (list.css:34-39). */
 export const ROW_HEIGHT = 22;
+/** A table's row height (the Keyboard Shortcuts editor's: keybindingsEditor.ts), the mod list's. */
+export const TABLE_ROW_HEIGHT = 24;
 /** Rows kept in the page above and below the view, so a quick scroll shows no gap. */
 export const OVERSCAN = 10;
 /** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
@@ -16,17 +18,29 @@ export const TYPE_AHEAD_MS = 800;
 
 /** The rows in the page for a list of `count` rows scrolled to `scrollTop` in a view `viewHeight` high: those in view
  *  and {@link OVERSCAN} either side, `first` .. `last` (`last` not included). */
-export function shownRange(scrollTop: number, viewHeight: number, count: number): { first: number; last: number } {
-  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const last = Math.min(count, Math.ceil((scrollTop + viewHeight) / ROW_HEIGHT) + OVERSCAN);
+export function shownRange(
+  scrollTop: number,
+  viewHeight: number,
+  count: number,
+  rowHeight = ROW_HEIGHT,
+): { first: number; last: number } {
+  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
+  const last = Math.min(count, Math.ceil((scrollTop + viewHeight) / rowHeight) + OVERSCAN);
   return { first, last: Math.max(first, last) };
 }
 
-/** Where to scroll so row `index` is in view, as little as needed (listView.ts reveal). */
-export function revealTop(index: number, scrollTop: number, viewHeight: number): number {
-  const top = index * ROW_HEIGHT;
-  if (top < scrollTop) return top;
-  if (top + ROW_HEIGHT > scrollTop + viewHeight) return top + ROW_HEIGHT - viewHeight;
+/** Where to scroll so row `index` is in view, as little as needed (listView.ts reveal); `covered`: how much of the
+ *  view's top a sticky row covers. */
+export function revealTop(
+  index: number,
+  scrollTop: number,
+  viewHeight: number,
+  rowHeight = ROW_HEIGHT,
+  covered = 0,
+): number {
+  const top = index * rowHeight;
+  if (top - covered < scrollTop) return Math.max(0, top - covered);
+  if (top + rowHeight > scrollTop + viewHeight) return top + rowHeight - viewHeight;
   return scrollTop;
 }
 
@@ -191,8 +205,8 @@ export interface Row {
   index: number;
   /** 0 for separators and mods above the first one, 1 for mods in a group. */
   depth: number;
-  /** For a separator: how many of its mods show. */
-  groupSize: number;
+  /** For a separator: the mods under it that show (folded or not). */
+  group: Entry[];
   /** For a mod's module or variant (a row under the mod; `entry` is the mod's): which part. */
   part?: Part;
 }
@@ -214,37 +228,51 @@ export function groupOf(entries: Entry[], name: string): string | null {
 }
 
 /**
- * The rows to show. Separators carry their group's (visible) size; mods in a folded group are left out; with
+ * The rows to show. Separators carry their group's (visible) mods; mods in a folded group are left out; with
  * `matches` (a filter: "show only matches"), so are mods it doesn't take and groups it leaves empty. A mod with parts
- * that is `open` has its modules or variants under it.
+ * that is `open` has its modules or variants under it. With `compare`, the mods of each group are sorted by it (the
+ * separators stay in their order).
  */
 export function buildRows(
   entries: Entry[],
   folded: Record<string, boolean>,
-  matches: ((name: string) => boolean) | null,
+  matches: ((entry: Entry) => boolean) | null,
   open: Record<string, boolean> = {},
+  compare: ((a: Entry, b: Entry) => number) | null = null,
 ): Row[] {
-  const out: Row[] = [];
-  let group: Row | null = null;
-  let groupFolded = false;
+  const groups: { head: Row | null; mods: Row[] }[] = [{ head: null, mods: [] }];
   entries.forEach((entry, index) => {
-    if (entry.isSeparator) {
-      group = { entry, key: keyOf(entry), index, depth: 0, groupSize: 0 };
-      groupFolded = !!folded[entry.name];
-      out.push(group);
-      return;
+    const row: Row = { entry, key: keyOf(entry), index, depth: 0, group: [] };
+    if (entry.isSeparator) return void groups.push({ head: row, mods: [] });
+    if (matches && !matches(entry)) return;
+    const { head, mods } = groups[groups.length - 1];
+    if (head) {
+      row.depth = 1;
+      head.group.push(entry);
     }
-    const shown = !matches || matches(entry.name);
-    if (!shown) return;
-    if (group) group.groupSize++;
-    if (group && groupFolded) return;
-    const depth = group ? 1 : 0;
-    out.push({ entry, key: keyOf(entry), index, depth, groupSize: 0 });
-    if (entry.parts && open[entry.name])
-      for (const part of entry.parts.list)
-        out.push({ entry, key: partKey(entry.name, part.folder), index, depth: depth + 1, groupSize: 0, part });
+    mods.push(row);
   });
-  return matches ? out.filter((r) => !(r.entry.isSeparator && r.groupSize === 0)) : out;
+  return groups.flatMap(({ head, mods }) => {
+    if (matches && !mods.length) return [];
+    if (head && folded[head.entry.name]) return [head];
+    if (compare) mods.sort((a, b) => compare(a.entry, b.entry));
+    const rows = mods.flatMap((row) => {
+      const parts = open[row.entry.name] ? (row.entry.parts?.list ?? []) : [];
+      return [
+        row,
+        ...parts.map((part) => ({ ...row, key: partKey(row.entry.name, part.folder), depth: row.depth + 1, part })),
+      ];
+    });
+    return head ? [head, ...rows] : rows;
+  });
+}
+
+/** Where a separator's group ends in the load order: the next separator, or the list's end (no separator: the mods
+ *  above the first one). */
+export function groupEnd(entries: Entry[], separator: string | null): number {
+  const at = separator === null ? -1 : entries.findIndex((e) => e.isSeparator && e.name === separator);
+  const next = entries.findIndex((e, i) => i > at && e.isSeparator);
+  return next < 0 ? entries.length : next;
 }
 
 /** Where a drag would land: a position in the load order, and the separator it goes into (dropped on its middle). */

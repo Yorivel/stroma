@@ -187,6 +187,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::open_link,
         commands::storage,
         commands::storage_sizes,
+        commands::mod_sizes,
         commands::open_library_folder,
         commands::locations,
         commands::reveal_location,

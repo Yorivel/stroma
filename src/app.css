@@ -107,6 +107,7 @@
   --keybinding-table-rows-bg: rgba(204, 204, 204, 0.04); /* keybindingTable.rowsBackground: every other row */
   --button-separator: rgba(255, 255, 255, 0.4); /* button.separator: a split button's line */
   --profiles-sash-border: rgba(128, 128, 128, 0.35); /* profiles.sashBorder: the Storage page's split */
+  --table-columns-border: rgba(204, 204, 204, 0.13); /* tree.tableColumnsBorder: a table's column lines */
   --charts-blue: #59a4f9; /* charts.blue: the Storage page's mods */
   --charts-purple: #b180d7; /* charts.purple: its downloads */
   --charts-lines: rgba(204, 204, 204, 0.5); /* charts.lines: the rest of the drive */

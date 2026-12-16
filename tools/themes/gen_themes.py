@@ -106,6 +106,7 @@ TOKENS = {
     '--badge-fg': 'badge.foreground',
     '--keybinding-table-header-bg': 'keybindingTable.headerBackground',
     '--keybinding-table-rows-bg': 'keybindingTable.rowsBackground',
+    '--table-columns-border': 'tree.tableColumnsBorder',
     '--button-separator': 'button.separator',
     '--profiles-sash-border': 'profiles.sashBorder',
     '--charts-blue': 'charts.blue',

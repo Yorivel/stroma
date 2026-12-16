@@ -5,6 +5,30 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- The mod list is a table with columns: On, Name, Flags, Version and Priority, and if you like Nexus ID, Author,
+  Installed and Size. Right-click a column title to choose them, drag titles to reorder them, drag the lines between them
+  to resize them. View > Mod List Columns has the same list.
+- Click a column title to sort by it, and again to turn the sorting around. Separators always stay where they are: the
+  mods under each one are sorted. Priority is the order the game gets, and where the list starts.
+- Flags show at a glance which mods have an update on Nexus Mods, need a check after a game update, share files with
+  other mods, and are tracked or endorsed. Hover over one to see what it means. A folded separator sums up its updates and
+  checks.
+- Filter the mod list from the find box (Ctrl+F, then the funnel, or Filter Mods... in the menus): updates, conflicts,
+  enabled, tracked, endorsed and more, several at once. "Tracked, Not Installed" lists the mods you track on Nexus Mods and
+  don't have yet, each with a button to get it.
+
+### Changed
+
+- The separator of the mods you are looking at stays at the top while you scroll, and says how many of its mods are on.
+- Each profile remembers which separators you folded.
+- While the list is sorted by something other than priority, a mod can only be dropped on a separator, which puts it at
+  the end of that group.
+- Updates on Nexus Mods are looked up when a game opens, not only when Downloads does.
+
 ## [0.10.3] - 2026-12-16
 
 ### Changed

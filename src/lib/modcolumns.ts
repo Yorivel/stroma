@@ -1,0 +1,197 @@
+/**
+ * The mod list as a table (#53): its columns, the flags of a mod, sorting and the find box's filters. Pure functions,
+ * tested without a window (modcolumns.test.ts); ModList.svelte draws them.
+ *
+ * On (the checkbox) and Name always show, first; the others show as the user picked them, in their order. Sorting by
+ * a column sorts the mods inside each separator's group; separators stay where they are. Without a sort, and by
+ * Priority ascending, the list is the load order.
+ */
+import type { Entry, ModListState } from './types';
+
+/** The columns the user can show, hide and reorder. */
+export const COLUMNS = {
+  flags: { label: 'Flags', width: 116, shown: true },
+  version: { label: 'Version', width: 100, shown: true },
+  priority: { label: 'Priority', width: 90, shown: true },
+  'nexus-id': { label: 'Nexus ID', width: 90, shown: false },
+  author: { label: 'Author', width: 140, shown: false },
+  installed: { label: 'Installed', width: 130, shown: false },
+  size: { label: 'Size', width: 90, shown: false },
+} as const;
+export type ColumnId = keyof typeof COLUMNS;
+/** What a click on a header sorts by. */
+export type SortKey = 'on' | 'name' | ColumnId;
+
+/** The On column's width: a checkbox's, whatever the others do. */
+export const ON_WIDTH = 62;
+/** The Name column's weight until the user changes it. */
+const NAME_WIDTH = 360;
+/** The narrowest a column can be dragged. */
+export const MIN_WIDTH = 50;
+
+const isColumn = (id: string): id is ColumnId => Object.hasOwn(COLUMNS, id);
+export const COLUMN_IDS = Object.keys(COLUMNS).filter(isColumn);
+
+/** The columns as they start, and as Reset Columns puts them. */
+export const DEFAULT_COLUMNS: Pick<ModListState, 'columns' | 'widths'> = {
+  columns: COLUMN_IDS.filter((id) => COLUMNS[id].shown),
+  widths: {},
+};
+
+/** The columns that show, in order (a name State.toml has that isn't one, or twice, is left out). */
+export const shownColumns = (saved: string[]): ColumnId[] => [...new Set(saved)].filter(isColumn);
+
+/** A column's width as a share of the list's (they always fill it). */
+export const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): number =>
+  widths[id] > 0 ? widths[id] : id === 'name' ? NAME_WIDTH : COLUMNS[id].width;
+
+/** The grid the header and every row lay out on. */
+export const gridOf = (shown: ColumnId[], widths: Record<string, number>): string =>
+  [`${ON_WIDTH}px`, ...(['name', ...shown] as const).map((id) => `minmax(0, ${widthOf(id, widths)}fr)`)].join(' ');
+
+/** Shows or hides a column: a new one goes in where it stands by default, before the first one that comes after it. */
+export function toggleColumn(shown: ColumnId[], id: ColumnId): ColumnId[] {
+  if (shown.includes(id)) return shown.filter((c) => c !== id);
+  const at = shown.findIndex((c) => COLUMN_IDS.indexOf(c) > COLUMN_IDS.indexOf(id));
+  return at < 0 ? [...shown, id] : shown.toSpliced(at, 0, id);
+}
+
+/** Moves a column so it stands before the one at `to` (the end: the number shown). */
+export function moveColumn(shown: ColumnId[], id: ColumnId, to: number): ColumnId[] {
+  const from = shown.indexOf(id);
+  return shown.toSpliced(from, 1).toSpliced(to > from ? to - 1 : to, 0, id);
+}
+
+/** Drags the line between two neighbours by `dx` px: what one gains the other loses. `widths` are those at the drag's
+ *  start, `room` the px the columns share (without On). */
+export function resizeColumns(
+  shown: ColumnId[],
+  widths: Record<string, number>,
+  left: 'name' | ColumnId,
+  dx: number,
+  room: number,
+): Record<string, number> {
+  const all = ['name', ...shown] as const;
+  const right = all[all.indexOf(left) + 1];
+  if (!right || room <= 0) return widths;
+  const total = all.reduce((sum, id) => sum + widthOf(id, widths), 0);
+  const px = total / room;
+  const [a, b] = [widthOf(left, widths), widthOf(right, widths)];
+  const least = Math.min(MIN_WIDTH * px, a, b);
+  const by = Math.max(least - a, Math.min(b - least, dx * px));
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return { ...widths, [left]: round(a + by), [right]: round(b - by) };
+}
+
+/** What a mod's flags say of it, each in its own place in the column. */
+export interface Flags {
+  /** The newer version on Nexus Mods ('' when it has no number). */
+  update?: string;
+  /** To check: the game's update touched its files, or its folder is gone. */
+  check: boolean;
+  /** Files other mods have too. */
+  conflicts?: { wins: number; loses: number };
+  tracked: boolean;
+  endorsed: boolean;
+}
+
+/** How a mod sorts by its flags: the earlier flag counts more than all after it. */
+const flagWeight = (f: Flags): number =>
+  [f.update !== undefined, f.check, !!f.conflicts, f.tracked, f.endorsed].reduce((sum, on) => sum * 2 + Number(on), 0);
+
+export interface Sort {
+  by: SortKey;
+  descending: boolean;
+}
+export const BY_PRIORITY: Sort = { by: 'priority', descending: false };
+
+/** The list shows the load order, so dragging between rows means something. */
+export const inLoadOrder = (s: Sort): boolean => s.by === 'priority' && !s.descending;
+
+/** A click on a header: sorts by it, again turns it around. */
+export const sortBy = (now: Sort, by: SortKey): Sort => ({ by, descending: now.by === by && !now.descending });
+
+const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+/** Compares two mods for a sort: enabled first, the most telling flags first; a mod without a value goes last either
+ *  way; equal ones go by name. */
+export function compareMods(
+  sort: Sort,
+  flagsOf: (e: Entry) => Flags,
+  sizes: Record<string, number>,
+): (a: Entry, b: Entry) => number {
+  const turn = sort.descending ? -1 : 1;
+  const value = (e: Entry): string | number | null | undefined => {
+    switch (sort.by) {
+      case 'on':
+        return e.enabled ? 0 : 1;
+      case 'name':
+        return e.name;
+      case 'flags':
+        return -flagWeight(flagsOf(e));
+      case 'nexus-id':
+        return e.nexusId;
+      case 'size':
+        return sizes[e.name];
+      default:
+        return e[sort.by];
+    }
+  };
+  return (a, b) => {
+    const [x, y] = [value(a), value(b)];
+    if (x == null || y == null) return Number(x == null) - Number(y == null) || text(a.name, b.name);
+    return turn * (typeof x === 'number' ? x - Number(y) : text(x, `${y}`)) || text(a.name, b.name);
+  };
+}
+
+/** The filters, as the find box's menu lists them (null: a line). `not`: its opposite, which it replaces. */
+export const FILTERS = [
+  { id: 'update', label: 'Update Available' },
+  { id: 'check', label: 'Check After Game Update' },
+  { id: 'conflicts', label: 'Conflicts' },
+  null,
+  { id: 'enabled', label: 'Enabled', not: 'disabled' },
+  { id: 'disabled', label: 'Disabled', not: 'enabled' },
+  null,
+  { id: 'tracked', label: 'Tracked', not: 'not-tracked' },
+  { id: 'not-tracked', label: 'Not Tracked', not: 'tracked' },
+  { id: 'endorsed', label: 'Endorsed', not: 'not-endorsed' },
+  { id: 'not-endorsed', label: 'Not Endorsed', not: 'endorsed' },
+  { id: 'not-nexus', label: 'Not From Nexus Mods' },
+  { id: 'not-installed', label: 'Tracked, Not Installed' },
+] as const;
+export type FilterId = NonNullable<(typeof FILTERS)[number]>['id'];
+
+const FILTERS_BY_ID = new Map(FILTERS.flatMap((f) => (f ? [[f.id, f] as const] : [])));
+
+/** The names of the filters that are on, in the menu's order. */
+export const filterLabels = (on: FilterId[]): string[] =>
+  FILTERS.flatMap((f) => (f && on.includes(f.id) ? [f.label] : []));
+
+/** Ticks a filter on or off. It replaces its opposite; Tracked, Not Installed shows other mods than the list's, so it
+ *  stands alone. */
+export function toggleFilter(on: FilterId[], id: FilterId): FilterId[] {
+  if (on.includes(id)) return on.filter((f) => f !== id);
+  const filter = FILTERS_BY_ID.get(id);
+  const not = filter && 'not' in filter ? filter.not : null;
+  if (id === 'not-installed') return [id];
+  return [...on.filter((f) => f !== not && f !== 'not-installed'), id];
+}
+
+/** Whether a mod passes every filter that is on. */
+export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
+  const tests: Record<FilterId, boolean> = {
+    update: flags.update !== undefined,
+    check: flags.check,
+    conflicts: !!flags.conflicts,
+    enabled: e.enabled,
+    disabled: !e.enabled,
+    tracked: flags.tracked,
+    'not-tracked': e.nexusId != null && !flags.tracked,
+    endorsed: flags.endorsed,
+    'not-endorsed': e.nexusId != null && !flags.endorsed,
+    'not-nexus': e.nexusId == null,
+    'not-installed': false,
+  };
+  return on.every((id) => tests[id]);
+}

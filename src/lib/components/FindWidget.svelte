@@ -1,9 +1,9 @@
 <script lang="ts">
   /*
    * VS Code's find box (Ctrl+F), from editor/contrib/find/browser/findWidget.css + findWidget.ts and Modern UI's
-   * rounding: 419 px wide and 33 px tall, 4 px below the top of the area it searches and 28 px from its right edge; it
+   * rounding: 443 px wide (419 and the funnel) and 33 px tall, 4 px below the top of the area it searches and 28 px from its right edge; it
    * slides down from under the edge when opened and back up when closed (200 ms, linear). The thin edge on its left
-   * widens it by dragging (never below 419 px); a double-click widens it as far as it goes, or back to 419. In a narrow
+   * widens it by dragging (never below that); a double-click widens it as far as it goes, or back. In a narrow
    * area it drops the match count (reduced), shrinks (narrow) or keeps only the field (collapsed).
    *
    * Keys while it has focus: Enter / F3 next match, Shift+Enter / Shift+F3 previous, Escape or Shift+Escape closes,
@@ -11,10 +11,15 @@
    * the field walk the search history (a search joins it half a second after typing stops: findWidget.ts:445-453; the
    * placeholder says so while the field has focus and the history isn't empty). (VS Code's Alt+L is Find in
    * Selection, so "show only matches" has no key.)
+   *
+   * A search that can filter too (`filters`: the mod list's) has a funnel after Show Only Matches, as a notebook's
+   * find box has (notebookFindReplaceWidget.ts): its menu ticks them. It is lit while any is on, its hover names them,
+   * and with no search typed the count says how many rows pass ("11 of 68").
    */
   import type { FindOptions } from '$lib/find';
   import { findHistory as history } from '$lib/history.svelte';
   import { hover } from '$lib/hover';
+  import { menuButton } from '$lib/menubutton';
   import { sash } from '$lib/sash';
 
   let {
@@ -26,6 +31,7 @@
     current,
     invalid,
     areaWidth,
+    filters,
     onnext,
     onprevious,
     onclose,
@@ -43,13 +49,21 @@
     invalid: boolean;
     /** The width of the area it searches (it sizes itself to fit). */
     areaWidth: number;
+    /** The funnel: the names of the filters that are on, how many rows pass of how many, and its menu opened. */
+    filters: {
+      on: string[];
+      shown: number;
+      of: number;
+      open: boolean;
+      onopen: (at: DOMRect, keyboard: boolean) => void;
+    };
     onnext: () => void;
     onprevious: () => void;
     onclose: () => void;
   } = $props();
 
-  /** VS Code's starting width, which is also the narrowest (FIND_WIDGET_INITIAL_WIDTH). */
-  const MIN_WIDTH = 419;
+  /** VS Code's starting width, which is also the narrowest (FIND_WIDGET_INITIAL_WIDTH: 419), and the funnel's 24. */
+  const MIN_WIDTH = 443;
   /** The match count's minimum width (MAX_MATCHES_COUNT_WIDTH). */
   const COUNT_WIDTH = 69;
   /** Its distance from the area's right edge (findWidget.css: right 28 px). */
@@ -83,7 +97,14 @@
   const placeholder = $derived(focused && remembered > 0 ? 'Find (⇅ for history)' : 'Find');
 
   const noResults = $derived(query !== '' && (invalid || total === 0));
-  const count = $derived(query === '' || noResults ? 'No results' : `${current >= 0 ? current + 1 : '?'} of ${total}`);
+  const filtering = $derived(filters.on.length > 0);
+  const count = $derived(
+    query === '' && filtering
+      ? `${filters.shown} of ${filters.of}`
+      : query === '' || noResults
+        ? 'No results'
+        : `${current >= 0 ? current + 1 : '?'} of ${total}`,
+  );
   const canMove = $derived(query !== '' && total > 0);
   // (findWidget.ts _tryUpdateWidgetWidth)
   const reduced = $derived(!resized && MIN_WIDTH + RIGHT_GAP >= areaWidth);
@@ -96,6 +117,10 @@
     input?.focus();
     input?.select();
   }
+
+  let funnelButton = $state<HTMLButtonElement>();
+  /** The funnel (its menu opens under it). */
+  export const funnel = () => funnelButton;
 
   function keydown(e: KeyboardEvent) {
     const toggle = e.altKey && !e.ctrlKey ? TOGGLES.find((t) => t.key === e.key.toLowerCase()) : undefined;
@@ -208,6 +233,18 @@
       onclick={() => (filter = !filter)}
     >
       <span class="codicon codicon-list-filter"></span>
+    </button>
+    <button
+      bind:this={funnelButton}
+      class="button toggle"
+      class:checked={filtering}
+      aria-haspopup="menu"
+      aria-expanded={filters.open}
+      aria-label={filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...'}
+      use:hover={{ text: filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...' }}
+      use:menuButton={(button, keyboard) => filters.onopen(button.getBoundingClientRect(), keyboard)}
+    >
+      <span class="codicon codicon-filter"></span>
     </button>
   </div>
 

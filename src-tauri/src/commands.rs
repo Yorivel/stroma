@@ -388,6 +388,15 @@ pub async fn storage(state: State<'_>) -> Answer<Vec<crate::storage::LibraryView
     tauri::async_runtime::spawn_blocking(move || crate::storage::libraries(&data)).await.map_err(|e| e.to_string())
 }
 
+/// The sizes of a game's mods in bytes, by name: the mod list's Size column (every file walked, off the main thread).
+#[tauri::command]
+pub async fn mod_sizes(state: State<'_>, game: String) -> Answer<std::collections::BTreeMap<String, u64>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let sizes = tauri::async_runtime::spawn_blocking(move || crate::storage::mod_sizes(&managed));
+    answer(sizes.await.map_err(|e| e.to_string())?)
+}
+
 /// The room a game takes (every file walked, off the main thread).
 #[tauri::command]
 pub async fn storage_sizes(state: State<'_>, game: String) -> Answer<crate::storage::Sizes> {
@@ -1512,6 +1521,10 @@ pub struct EntryView {
     nexus_id: Option<u64>,
     /// What Stroma does with its updates (`Mod.toml`; none: shows them).
     updates: Option<crate::library::mod_info::Updates>,
+    /// Who made it.
+    author: Option<String>,
+    /// When it was installed, as `Mod.toml` has it (it sorts as text).
+    installed: Option<String>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1564,6 +1577,8 @@ fn entry_views(
                 update_note: None,
                 nexus_id: None,
                 updates: None,
+                author: None,
+                installed: None,
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
@@ -1580,6 +1595,8 @@ fn entry_views(
                     update_note: notes.get(name.as_str()).cloned(),
                     nexus_id: info.nexus_id,
                     updates: info.updates,
+                    author: info.author,
+                    installed: info.installed.map(|d| d.to_string()),
                 }
             }
         })

@@ -364,9 +364,27 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   keeps it. Open in External Terminal starts `cmd.exe` there, as VS Code's default does (`externalTerminalService.ts`).
 - Stroma's own: the folders' icons (VS Code's default icon theme draws none for folders) and the counts.
 
-## Lists (the mod list)
+## The mod list's table (#53)
 
-- Row 22, radius 4, inset 4px each side (`list.css`, `roundedCorners.css:48-50`, `padding.css:42-47`).
+- VS Code's table, as the Keyboard Shortcuts editor draws it (`table.css`, `tableWidget.ts`, `keybindingsEditor.ts`;
+  measured live 2026-12-16): a 30px header in bold on `keybindingTable.headerBackground`, its 1px bottom line and the
+  column lines fading in (0.2s ease-out, `tree.tableColumnsBorder`) while the pointer is over the table; rows 24px,
+  square, edge to edge, cells 10px in; 4px sashes in the header that trade width between two neighbours. No striped
+  rows (the user's word; the Keyboard Shortcuts editor has them).
+- In it, the tree below. A separator runs across the columns, over their lines; a mod's checkbox sits 30px in, under
+  the separator's name, its parts' checkboxes in the Name column.
+- The separator whose mods are at the top stays there, pushed up by the next one (the Explorer's sticky scroll, one
+  level).
+- Stroma's own: sorting (VS Code's tables don't sort), a small chevron beside the title; dragging titles; the column
+  list on the header's right-click; flags, each in its own 20px place; a folded separator's sums of updates and checks.
+- Sorted by another column than Priority ascending, mods are sorted inside their groups and can only be dropped on a
+  separator (the end of its group); anywhere else the pointer shows it can't (the cursors of a dragged view).
+- The On column stays as wide as a checkbox needs (62px).
+
+## Lists (the mod list, the trees)
+
+- Row 22, radius 4, inset 4px each side (`list.css`, `roundedCorners.css:48-50`, `padding.css:42-47`); the mod list's
+  are a table's (above).
 - Hover `#2A2D2E` (not while dragging); selected `#04395E` + white text when the list has focus, `#37373D` when not;
   focused row 1px `#007FD4` outline offset -1 (not after a mouse focus in the side bar).
 - Tree: twistie 16px (padding-right 6, translateX 3) with padding-left `8 + (depth − 1) × 8` (`abstractTree.ts:444,
@@ -389,7 +407,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checkbox (tree, `views.css:164-187`, `toggle.css:54-64`): 15×15 at the top of a `3px 6px 3px 0` margin, radius 3,
   border `#6B6B6B`, background `#3C3C3C`, tick `#F0F0F0` 13px on a 15px line, not filled when on, no hover change; the
   same in a selected row (views.css:164's select colours lose to the widget's inline colours: checked live). Rows
-  without children have no twistie, only the indent, so a mod's checkbox sits 16px in and its label at 37. A click
+  without children have no twistie, only the indent, (the mod list's is in its table's On column). A click
   on it toggles without selecting the row. Checked against an extension tree view in the sandbox
   (`tools/parity/checks/checkboxes_bg.py`, 2026-11-15): box, colours and the tick pixel for pixel.
 - Deliberate: Space ticks the focused mod. In VS Code's trees Space only folds (`list.toggleExpand`) and a checkbox is
@@ -424,16 +442,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
   problems item opens Problems).
-- The mod list: a yellow note at a mod's row end ("overwrites 2, overwritten 1"; white in a focused selection), its
-  hover saying what it means; a click on it, or the row's Show Conflicts, opens the view at the mod. In a narrow side
-  bar a file's name gives way last.
-- A game update's note (#11, Stroma's own) sits in the same place in the same yellow, as the missing folder's: a
-  warning codicon and "game updated", its hover the builds and up to 8 files (then "and N more"); not clickable.
-  Dismiss Update Note is in the mod's menu, in the group with Show Conflicts.
+- The mod list: a flag (`git-compare`) in a mod's Flags column, its hover saying how many files win and lose; a click
+  on it, or the row's Show Conflicts, opens the view at the mod. In a narrow side bar a file's name gives way last.
+- A game update's note (#11, Stroma's own) is the yellow warning flag, as a missing folder's: its hover has the builds
+  and up to 8 files (then "and N more"); not clickable. Dismiss Update Note is in the mod's menu, in the group with
+  Show Conflicts.
 
 ## Find widget
 
-- 419 wide, 33 high (findWidget.ts:87, 833 sets it inline over the CSS's 34), `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides
+- 419 wide (443 with the funnel), 33 high (findWidget.ts:87, 833 sets it inline over the CSS's 34), `padding 0 4px 0 9px`, radius 8, border `#303031`, background `#252526`, shadow-lg; slides
   200ms linear; find part `margin 3px 25px 0 17px`; input radius 4, placeholder `#A6A6A6`; toggles 20×20 radius 3,
   hover `#5A5D5E80`, keyboard focus dashed ring; count `min-width 69`, "? of N" when none is current, "No results"
   `#F48771`; buttons disabled with colour `#CCCCCC80` when the input is empty or there are no matches; close at
@@ -450,6 +467,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checked in the background against the editor's find widget (`tools/parity/checks/find_bg.py`, 2026-11-15): place,
   motion, every box, colour, pointer, count, keys, history, text position. Deliberate: no replace (VS Code's chevron on
   the left), and the third button filters the list instead of Find in Selection.
+- The funnel after it (#53) is a notebook find box's filter button (`notebookFindReplaceWidget.ts`), lit while a
+  filter is on; its menu ticks filters, its hover names them, and with no search typed the count is how many mods pass.
+  The list gives the box 41px of room at its top, as the editor's view zone does, without moving the rows in view.
 
 ## Status bar
 

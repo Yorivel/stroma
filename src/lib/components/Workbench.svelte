@@ -64,6 +64,16 @@
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Home from '$lib/components/Home.svelte';
   import { HOME_ORDERS, HOME_VIEWS, ordered } from '$lib/home';
+  import {
+    BY_PRIORITY,
+    COLUMN_IDS,
+    COLUMNS,
+    DEFAULT_COLUMNS,
+    shownColumns,
+    toggleColumn,
+    type Flags,
+    type Sort,
+  } from '$lib/modcolumns';
   import GameCheck from '$lib/components/GameCheck.svelte';
   import GameRunning from '$lib/components/GameRunning.svelte';
   import Onboarding from '$lib/components/Onboarding.svelte';
@@ -81,6 +91,7 @@
     NexusLinks,
     ActivityBadge,
     ModUpdates,
+    ModListState,
     Candidate,
     ModConflicts,
     GamePlace,
@@ -456,12 +467,72 @@
   /** How many mods win files of others: the status bar's count. */
   const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
   let conflictsTree = $state<ConflictsTree>();
-  /** Each mod's counts, for the mod list's notes. */
+  /** Each mod's counts, for the mod list's flags. */
   const conflictCounts = $derived(
     Object.fromEntries(conflicts.map((m) => [m.name, { wins: m.wins.length, loses: m.loses.length }])),
   );
 
-  /** The mod list's "Show Conflicts" (its note, its menu): the Conflicts view, at the mod. */
+  // --- The mod list's table (#53, lib/modcolumns.ts)
+  /** Its columns (once for every game) and each profile's folded separators, by tab id (State.toml's mod-list). */
+  let listState = $state<ModListState>({ ...DEFAULT_COLUMNS, folded: {} });
+  const listColumns = $derived(shownColumns(listState.columns));
+  /** Each tab's sorting, until it closes. */
+  let sorts = $state<Record<string, Sort>>({});
+  /** The shown tab's (by a column since hidden: the load order again). */
+  const listSort = $derived.by(() => {
+    const sort = sorts[profileTab] ?? BY_PRIORITY;
+    return sort.by === 'on' || sort.by === 'name' || listColumns.includes(sort.by) ? sort : BY_PRIORITY;
+  });
+  const listFolded = $derived(Object.fromEntries((listState.folded[profileTab] ?? []).map((name) => [name, true])));
+  /** Keeps a profile's folded separators (those of its list; none: no entry). */
+  function setFolded(folded: Record<string, boolean>) {
+    const names = Object.keys(folded).filter((name) => folded[name]);
+    const { [profileTab]: _, ...others } = listState.folded;
+    listState.folded = names.length ? { ...others, [profileTab]: names } : others;
+  }
+  /** The columns to tick: the header's right-click menu and View > Mod List Columns. */
+  const columnsMenu = (): MenuEntry[] => [
+    ...COLUMN_IDS.map((id) => ({
+      label: COLUMNS[id].label,
+      checked: listColumns.includes(id),
+      run: () => (listState.columns = toggleColumn(listColumns, id)),
+    })),
+    'separator',
+    { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
+  ];
+  /** What each mod's flags say, by name: its update on Nexus Mods (unless its updates are ignored), what to check,
+   *  its conflicts, and the account's marks. */
+  const modFlags = $derived.by(() => {
+    const updates = new Map(
+      Object.values(downloadUpdates)
+        .filter((u) => u.update.kind === 'available' && u.updates !== 'ignore')
+        .map((u) => [u.modName, u.file?.version ?? '']),
+    );
+    const flags: Record<string, Flags> = {};
+    for (const e of current?.entries ?? []) {
+      if (e.isSeparator) continue;
+      flags[e.name] = {
+        update: downloadsGame === current?.game.id ? updates.get(e.name) : undefined,
+        check: !!e.updateNote || e.missing,
+        conflicts: conflictCounts[e.name],
+        tracked: e.nexusId != null && trackedIds.has(e.nexusId),
+        endorsed: e.nexusId != null && !!endorsed?.has(e.nexusId),
+      };
+    }
+    return flags;
+  });
+  /** The mods' sizes (walked while the Size column shows, again when the installed mods change). */
+  let modSizes = $state<Record<string, number>>({});
+  $effect(() => {
+    const mods = installedMods;
+    if (!mods || !listColumns.includes('size')) return;
+    const game: string = JSON.parse(mods)[0];
+    modSizes = {};
+    invoke<Record<string, number>>('mod_sizes', { game })
+      .then((sizes) => installedMods === mods && (modSizes = sizes))
+      .catch((e) => log.warn(`mod sizes of ${game}: ${e}`));
+  });
+  /** The mod list's "Show Conflicts" (its flag, its menu): the Conflicts view, at the mod. */
   async function showConflicts(name: string) {
     sideView = 'conflicts';
     sidebarVisible = true;
@@ -623,6 +694,26 @@
       }),
     ) ?? null,
   );
+  /** The tracked mods that aren't installed, as the list's rows ("Tracked, Not Installed"). */
+  const availableMods = $derived(
+    trackedRows
+      ?.filter((d) => !d.installed.length)
+      .map((d): Entry => {
+        const page = d.modId === null ? undefined : nexusPages[d.modId];
+        return {
+          name: page?.name ?? d.name,
+          isSeparator: false,
+          enabled: true,
+          priority: null,
+          version: page?.version ?? null,
+          missing: false,
+          parts: null,
+          nexusId: d.modId,
+          author: page?.author ?? null,
+        };
+      }) ?? null,
+  );
+  const trackedRow = (mod: Entry) => trackedRows?.find((d) => d.modId === mod.nexusId);
   /** The rows' updates, by key: the downloads', and the tracked rows' of the same mods. */
   const rowUpdates = $derived({
     ...downloadUpdates,
@@ -817,13 +908,14 @@
     if (sidebarVisible && sideShown === 'downloads' && current && current.game.id !== downloadsGame)
       void loadDownloads();
   });
-  // Auto Update: a mod set to it updates once its update is found (each file once a run). A game with such a mod has
-  // its updates read when it shows, as VS Code checks in the background (Nexus's files: no API requests spent).
+  // A game with mods from Nexus Mods has their updates read when it shows, for the mod list's flags and Auto Update, as
+  // VS Code checks in the background (Nexus's files: no API requests spent).
   $effect(() => {
     const game = current?.game.id;
-    const auto = current?.entries.some((e) => e.updates === 'auto') && account?.account?.premium;
-    if (game && auto && game !== downloadsGame) untrack(() => void loadDownloads());
+    const nexus = nexusDomain && current?.entries.some((e) => e.nexusId != null);
+    if (game && nexus && game !== downloadsGame) untrack(() => void loadDownloads());
   });
+  // Auto Update: a mod set to it updates once its update is found (each file once a run).
   const autoUpdated = new Set<string>();
   $effect(() => {
     const found = Object.values(downloadUpdates);
@@ -1075,10 +1167,13 @@
 
   function modMenu(at: Entry | null, selected: Entry[]): MenuEntry[] {
     const addSeparator = { label: 'New Separator...', run: () => newSeparator(at) };
+    const filterMods = menuEntry(command('filter-mods'), bindings);
     if (!at)
       return [
         menuEntry(command('install-mod'), bindings),
         addSeparator,
+        'separator',
+        filterMods,
         'separator',
         {
           label: 'Reveal in File Explorer',
@@ -1099,6 +1194,7 @@
       ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
       'separator',
       addSeparator,
+      filterMods,
       ...(at.isSeparator
         ? []
         : [
@@ -2201,6 +2297,10 @@
       recentProfiles = renamed
         ? recentProfiles.map((r) => (r === before ? profileTabId(game, renamed) : r))
         : recentProfiles.filter((r) => r !== before);
+    if (before && listState.folded[before]) {
+      const { [before]: names, ...others } = listState.folded;
+      listState.folded = renamed ? { ...others, [profileTabId(game, renamed)]: names } : others;
+    }
     // (the game's other tabs: read again when they show; the shown one's stays until its answer is in)
     views = Object.fromEntries(
       Object.entries(views).filter(([id]) => profileOf(id)?.game !== game || id === profileTab),
@@ -2601,6 +2701,7 @@
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
       homeOrder = ui['home-order'];
+      listState = ui['mod-list'];
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
       // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
@@ -2643,6 +2744,7 @@
       }))(savedLayout(layout)),
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
+      'mod-list': $state.snapshot(listState),
       sections,
       'hidden-sections': hiddenSections,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
@@ -2798,6 +2900,7 @@
   function closeTab(id: string) {
     if (!tabs.some((t) => t.id === id)) return;
     tabs = tabs.filter((t) => t.id !== id);
+    delete sorts[id];
     if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
   }
 
@@ -3095,6 +3198,13 @@
       keys: ['Ctrl+F'],
       enabled: () => hasGame && activeTab === profileTab,
       run: () => modList?.openFind(),
+    },
+    {
+      id: 'filter-mods',
+      label: 'Mods: Filter Mods...',
+      menuLabel: 'Filter Mods...',
+      enabled: () => hasGame && activeTab === profileTab,
+      run: () => void modList?.openFilters(),
     },
     {
       id: 'command-palette',
@@ -3454,6 +3564,9 @@
       '-',
       'home',
       'explorer',
+      '-',
+      'filter-mods',
+      { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
       '-',
       'output',
     ]),
@@ -3838,10 +3951,22 @@
           onnewseparator={(label, at) => void edit('add_separator', { label, at })}
           ondelete={deleteEntries}
           onreveal={revealMod}
-          conflicts={conflictCounts}
-          tracked={trackedIds}
-          endorsed={endorsed ?? new Set()}
           onconflicts={(e) => void showConflicts(e.name)}
+          flags={modFlags}
+          columns={listColumns}
+          widths={listState.widths}
+          oncolumns={(columns) => (listState.columns = columns)}
+          onwidths={(widths) => (listState.widths = widths)}
+          {columnsMenu}
+          sort={listSort}
+          onsort={(sort) => (sorts[profileTab] = sort)}
+          collapsed={listFolded}
+          oncollapsed={setFolded}
+          sizes={modSizes}
+          available={availableMods}
+          availableMenu={(mod) => downloadMenu(trackedRow(mod)!)}
+          {getLabel}
+          onget={(mod) => mod.nexusId != null && void getMod(mod.nexusId)}
         />
       {:else if homeShown}
         <Home

@@ -3,6 +3,7 @@ import {
   buildRows,
   conflictRows,
   dropTarget,
+  groupEnd,
   groupOf,
   locationRows,
   movesAnything,
@@ -25,7 +26,7 @@ const sep = (name: string): Entry => ({ ...mod(name), isSeparator: true, priorit
 
 // Loose, [Core] A B, [Extras] C
 const entries = [mod('Loose'), sep('Core'), mod('A'), mod('B'), sep('Extras'), mod('C')];
-const shown = (rows: ReturnType<typeof buildRows>) => rows.map((r) => `${r.entry.name}:${r.depth}:${r.groupSize}`);
+const shown = (rows: ReturnType<typeof buildRows>) => rows.map((r) => `${r.entry.name}:${r.depth}:${r.group.length}`);
 
 describe('buildRows', () => {
   it('nests mods under their separator and counts them', () => {
@@ -44,7 +45,7 @@ describe('buildRows', () => {
   });
 
   it('filters mods and drops the groups left empty', () => {
-    expect(shown(buildRows(entries, {}, (n) => n === 'B' || n === 'Loose'))).toEqual([
+    expect(shown(buildRows(entries, {}, (e) => e.name === 'B' || e.name === 'Loose'))).toEqual([
       'Loose:0:0',
       'Core:0:1',
       'B:1:0',
@@ -70,6 +71,13 @@ describe('buildRows', () => {
       'p:Pack/Kliff:2:1',
       'm:B:1:2',
     ]);
+  });
+
+  it('sorts mods inside their groups only', () => {
+    const list = [mod('Z'), mod('Loose'), sep('Core'), mod('B'), mod('A'), sep('Any'), mod('C')];
+    const rows = buildRows(list, {}, null, {}, (a, b) => a.name.localeCompare(b.name));
+    expect(rows.map((r) => r.entry.name)).toEqual(['Loose', 'Z', 'Core', 'A', 'B', 'Any', 'C']);
+    expect(rows.map((r) => r.index)).toEqual([1, 0, 2, 4, 3, 5, 6]);
   });
 
   it('keeps positions in the load order', () => {
@@ -98,6 +106,12 @@ describe('dropping', () => {
     expect(movesAnything(2, -1)).toBe(false);
   });
 
+  it('finds where a group ends', () => {
+    expect(groupEnd(entries, null)).toBe(1);
+    expect(groupEnd(entries, 'Core')).toBe(4);
+    expect(groupEnd(entries, 'Extras')).toBe(6);
+  });
+
   it('finds the group a mod is in', () => {
     expect(groupOf(entries, 'B')).toBe('Core');
     expect(groupOf(entries, 'Loose')).toBeNull();
@@ -115,6 +129,8 @@ describe('virtual rows', () => {
     expect(revealTop(5, 0, 220)).toBe(0);
     expect(revealTop(10, 0, 220)).toBe(22);
     expect(revealTop(2, 110, 220)).toBe(44);
+    // (24 px rows, the first under a sticky one)
+    expect(revealTop(5, 110, 220, 24, 24)).toBe(96);
   });
 });
 

@@ -197,6 +197,9 @@ export interface Entry {
   nexusId?: number | null;
   /** What Stroma does with its updates (null: shows them). */
   updates?: ModUpdates | null;
+  author?: string | null;
+  /** When it was installed (its Mod.toml's date and time). */
+  installed?: string | null;
 }
 
 /** A game update's note on a mod (core: games::update::Note). */
@@ -314,6 +317,16 @@ export interface TitleBarShown {
   'hidden-layout-controls': string[];
 }
 
+/** The mod list as the user set it up (lib/modcolumns.ts). */
+export interface ModListState {
+  /** The columns after On and Name, in order. */
+  columns: string[];
+  /** The widths the user gave columns, as shares of the list's. */
+  widths: Record<string, number>;
+  /** The folded separators, by the profile's tab id. */
+  folded: Record<string, string[]>;
+}
+
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
@@ -342,6 +355,7 @@ export interface UiState {
   'panel-visible': boolean;
   'panel-height': number;
   'panel-maximized': boolean;
+  'mod-list': ModListState;
   /** Side bar sections by title: open or folded. */
   sections: Record<string, boolean>;
   /** Side bar sections hidden (their context menu), by title. */

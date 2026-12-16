@@ -153,6 +153,15 @@ pub fn sizes(data: &UserData, game: &ManagedGame) -> Sizes {
     }
 }
 
+/// Each of `game`'s mods' size, by folder name. Walks every file: call it off the main thread.
+///
+/// # Errors
+/// The Mods folder can't be read.
+pub fn mod_sizes(game: &ManagedGame) -> crate::error::Result<std::collections::BTreeMap<String, u64>> {
+    let dir = game.setup.mods_dir();
+    Ok(files::subfolders(&dir)?.into_iter().map(|name| (name.clone(), files::size_of(&dir.join(name)))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

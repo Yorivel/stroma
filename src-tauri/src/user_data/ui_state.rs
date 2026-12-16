@@ -54,6 +54,8 @@ pub struct UiState {
     pub title_bar: TitleBarState,
     /// The activity bar.
     pub activity_bar: ActivityBarState,
+    /// The mod list's columns and folded separators.
+    pub mod_list: ModListState,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -105,6 +107,7 @@ impl Default for UiState {
             views: ViewsState::default(),
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
+            mod_list: ModListState::default(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             status_bar: StatusBarState::default(),
@@ -118,6 +121,28 @@ impl Default for UiState {
             last_version: None,
             outdated_build_reminder_shown: None,
             notifications: NotificationsState::default(),
+        }
+    }
+}
+
+/// The mod list as the user set it up: its columns once for every game, its folded separators per profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ModListState {
+    /// The columns after On and Name, in order.
+    pub columns: Vec<String>,
+    /// The widths the user gave columns, as shares of the list's.
+    pub widths: BTreeMap<String, f64>,
+    /// The folded separators, by the profile's tab id.
+    pub folded: BTreeMap<String, Vec<String>>,
+}
+
+impl Default for ModListState {
+    fn default() -> Self {
+        Self {
+            columns: ["flags", "version", "priority"].map(String::from).to_vec(),
+            widths: BTreeMap::new(),
+            folded: BTreeMap::new(),
         }
     }
 }
@@ -411,6 +436,12 @@ hidden one by one (hidden-layout-controls), by label.",
             "The profiles opened, most recent first, as tab ids: a game opened from Home shows the one opened last.",
         ),
         ("home-order", "The games of the Home page in the order they were dragged into (home-order = custom)."),
+        (
+            "mod-list",
+            "The mod list: the columns after On and Name, in order (flags, version, priority, nexus-id, author,
+installed, size); the widths they were given, as shares of the list's; and each profile's
+folded separators.",
+        ),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -583,6 +614,11 @@ mod tests {
                 ..TitleBarState::default()
             },
             activity_bar: ActivityBarState { visible: false },
+            mod_list: ModListState {
+                columns: vec!["size".into(), "flags".into()],
+                widths: BTreeMap::from([("name".to_owned(), 410.5)]),
+                folded: BTreeMap::from([("profile:dev/Game|Default".to_owned(), vec!["Armor".to_owned()])]),
+            },
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },

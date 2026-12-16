@@ -1,9 +1,15 @@
 <script lang="ts">
   /*
-   * The mod list of a game's active profile, as a VS Code tree (base/browser/ui/list/listWidget.ts, listView.ts,
-   * tree/abstractTree.ts, workbench/browser/actions/listCommands.ts, list.css, tree.css, dnd.css): separators are
-   * collapsible rows with their mods under them (lib/tree.ts builds the rows). Changes go to the core through
-   * `ontoggle` / `onmove`; the list shows what the core answers, so it always matches what is saved.
+   * The mod list of a game's active profile: VS Code's table (ModListHeader.svelte; its rows 24 px, square, full
+   * width) with VS Code's tree in it (base/browser/ui/list/listWidget.ts, listView.ts, tree/abstractTree.ts,
+   * workbench/browser/actions/listCommands.ts, list.css, tree.css, dnd.css): separators are collapsible rows with
+   * their mods under them (lib/tree.ts builds the rows). Changes go to the core through `ontoggle` / `onmove`; the
+   * list shows what the core answers, so it always matches what is saved.
+   *
+   * Columns (#53, lib/modcolumns.ts): On and Name, then those the user picked. Sorting by another than the load order
+   * sorts inside each separator's group; then a mod can only be dropped on a separator (it goes to the end of its
+   * group). The separator whose mods are at the top of the view stays there (the Explorer's sticky scroll, one
+   * level). A folded one sums up its mods' updates and checks.
    *
    * Focus and selection are VS Code's: the list itself holds the keyboard focus; one row is focused (outlined while the
    * list has focus) and any number are selected (blue while the list has focus, grey otherwise). Click selects; Ctrl+
@@ -18,7 +24,11 @@
    * pointer is over (lib/tree.ts dropTarget); over a separator's middle the separator lights up and the mod goes to
    * the top of its group. Escape cancels.
    *
-   * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them.
+   * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them; its funnel
+   * filters the list (modcolumns.ts FILTERS). While the list is filtered every group is open and those without a
+   * match are left out; closing the box clears the filters. The rows make room for the box above them, as the editor
+   * does (findWidget.ts' view zone). "Tracked, Not Installed" shows `available` instead of the list's mods, each with
+   * a button to get it.
    *
    * Virtual, as VS Code's listView (#31): only the rows in view (and a few either side) are in the page, between two
    * spacers as tall as the rows left out, so the cost of anything that touches rows doesn't grow with the list.
@@ -40,20 +50,36 @@
   import { scrollbar } from '$lib/scrollbar';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
+  import Menu from './Menu.svelte';
+  import ModListHeader from './ModListHeader.svelte';
   import { matcher, pieces, ranges, type FindOptions, type Matcher } from '$lib/find';
   import type { Match } from '$lib/filters';
+  import {
+    compareMods,
+    filterLabels,
+    FILTERS,
+    gridOf,
+    inLoadOrder,
+    passes,
+    sortBy,
+    toggleFilter,
+    type ColumnId,
+    type FilterId,
+    type Flags,
+    type Sort,
+  } from '$lib/modcolumns';
   import { navigate } from '$lib/keys';
   import { trackPointer } from '$lib/pointer';
   import {
     buildRows,
     dropTarget,
+    groupEnd,
     groupOf,
-    INDENT,
     keyOf,
     movesAnything,
     revealTop,
-    ROW_HEIGHT,
     shownRange as shownRangeOf,
+    TABLE_ROW_HEIGHT as ROW_HEIGHT,
     TypeAhead,
     type DropTarget,
     type Row,
@@ -61,7 +87,7 @@
   import type { Choice, Entry, MenuEntry, Part, UpdateNote } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
-  import { nameProblem } from '$lib/format';
+  import { bytes, nameProblem } from '$lib/format';
   import RenameBox from './RenameBox.svelte';
   import { readDoubleClickTime, slowClick } from '$lib/slowclick';
 
@@ -76,10 +102,22 @@
     onnewseparator,
     ondelete,
     onreveal,
-    conflicts = {},
     onconflicts,
-    tracked = new Set(),
-    endorsed = new Set(),
+    flags,
+    columns,
+    widths,
+    oncolumns,
+    onwidths,
+    columnsMenu,
+    sort,
+    onsort,
+    collapsed,
+    oncollapsed,
+    sizes,
+    available,
+    availableMenu,
+    getLabel,
+    onget,
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
@@ -99,13 +137,30 @@
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
     onreveal: (entry: Entry) => void;
-    /** Each enabled mod's shared files (the Conflicts view's counts), by name: the note at its row's end. */
-    conflicts?: Record<string, { wins: number; loses: number }>;
-    /** A click on that note: the mod in the Conflicts view. */
-    onconflicts?: (entry: Entry) => void;
-    /** The Nexus Mods pages the account tracks and endorsed: marks at the mods' row ends (#47). */
-    tracked?: Set<number>;
-    endorsed?: Set<number>;
+    /** A click on a mod's conflicts flag: the mod in the Conflicts view. */
+    onconflicts: (entry: Entry) => void;
+    /** What each mod's flags say, by name. */
+    flags: Record<string, Flags>;
+    /** The columns after On and Name, in order, and the widths the user gave them. */
+    columns: ColumnId[];
+    widths: Record<string, number>;
+    oncolumns: (columns: ColumnId[]) => void;
+    onwidths: (widths: Record<string, number>) => void;
+    /** The header's right-click menu: which columns show. */
+    columnsMenu: () => MenuEntry[];
+    sort: Sort;
+    onsort: (sort: Sort) => void;
+    /** The folded separators of this profile, by name. */
+    collapsed: Record<string, boolean>;
+    oncollapsed: (collapsed: Record<string, boolean>) => void;
+    /** The mods' sizes in bytes, by name (read while the Size column shows). */
+    sizes: Record<string, number>;
+    /** The tracked mods that aren't installed (null: no one is signed in), as entries without a priority. */
+    available: Entry[] | null;
+    availableMenu: (mod: Entry) => MenuEntry[];
+    /** What getting one is called (a free account downloads on Nexus Mods), and doing it. */
+    getLabel: string;
+    onget: (mod: Entry) => void;
   } = $props();
 
   /** How far the pointer moves before a press becomes a drag (listView.ts). */
@@ -113,14 +168,16 @@
   /** Where the drag image sits from the pointer. */
   const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
 
-  let collapsed = $state<Record<string, boolean>>({});
+  /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
+  const FIND_ROOM = 41;
+  const NO_FLAGS: Flags = { check: false, tracked: false, endorsed: false };
+  const flagsOf = (e: Entry): Flags => flags[e.name] ?? NO_FLAGS;
+
   /** Mods with parts that are open (closed at first). */
   let openParts = $state<Record<string, boolean>>({});
   let focused = $state<string | null>(null);
   let selection = $state<Set<string>>(new Set());
   let anchor: string | null = null;
-  /** The list is scrolled down: VS Code's shadow shows under the breadcrumbs. */
-  let scrolled = $state(false);
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
@@ -136,13 +193,38 @@
   let current = $state(-1);
   let finder = $state<FindWidget>();
 
+  /** The filters ticked in the find box's funnel, and its menu while open. */
+  let filters = $state<FilterId[]>([]);
+  let filterMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  const filterEntries = $derived<MenuEntry[]>([
+    ...FILTERS.map((f) =>
+      f
+        ? { label: f.label, checked: filters.includes(f.id), run: () => (filters = toggleFilter(filters, f.id)) }
+        : ('separator' as const),
+    ),
+    ...(filters.length ? ['separator' as const, { label: 'Clear Filters', run: () => (filters = []) }] : []),
+  ]);
+  /** "Tracked, Not Installed": other mods than the list's show. */
+  const showsAvailable = $derived(filters.includes('not-installed'));
+  const listed = $derived(showsAvailable ? (available ?? []) : entries);
+  const passing = $derived(
+    new Set(listed.filter((e) => !e.isSeparator && (showsAvailable || passes(e, flagsOf(e), filters)))),
+  );
+  /** What an empty list says. */
+  const noneText = $derived(
+    !showsAvailable || available?.length
+      ? 'No mods match.'
+      : available
+        ? 'Every mod you track is installed.'
+        : 'Connect your Nexus Mods account to see the mods you track.',
+  );
+
   const search: Matcher = $derived(findOpen ? matcher(query, options) : { kind: 'empty' });
   /** Matching mods (by name, in list order) and where their names match. */
   const hits = $derived.by(() => {
     const out = new Map<string, Match[]>();
     if (search.kind !== 'ok') return out;
-    for (const e of entries) {
-      if (e.isSeparator) continue;
+    for (const e of passing) {
       const found = ranges(e.name, search.regex);
       if (found.length) out.set(e.name, found);
     }
@@ -166,17 +248,28 @@
     const n = hitNames.length;
     if (n === 0) return;
     current = ((index % n) + n) % n;
-    await reveal(hitNames[current], false);
+    await show(hitNames[current], false);
   }
 
-  /** Selects mod `name`, its group unfolded, and scrolls it into view; `focus`: the list takes the focus (the
-   *  Conflicts view's Show in Mod List). */
-  export async function reveal(name: string, focus = true) {
-    const group = groupOf(entries, name);
-    if (group && collapsed[group]) collapsed[group] = false;
+  /** Selects mod `name`, its group unfolded, and scrolls it into view; `focus`: the list takes the focus. */
+  async function show(name: string, focus: boolean) {
+    unfoldGroup(name);
     await tick();
-    setFocus('m:' + name, true);
+    const row = rows.find((r) => !r.part && !r.entry.isSeparator && r.entry.name === name);
+    if (row) setFocus(row.key, true);
     if (focus) tree?.focus({ preventScroll: true });
+  }
+  /** The Conflicts view's Show in Mod List: the mod shows whatever was filtered. */
+  export async function reveal(name: string) {
+    if (!rows.some((r) => r.key === 'm:' + name)) {
+      filters = [];
+      onlyMatches = false;
+    }
+    await show(name, true);
+  }
+  function unfoldGroup(name: string) {
+    const group = groupOf(entries, name);
+    if (group && collapsed[group]) oncollapsed({ ...collapsed, [group]: false });
   }
 
   /** Opens the find box and puts the focus in it (Ctrl+F, Edit > Find). */
@@ -186,8 +279,19 @@
     finder?.focus();
   }
 
+  /** Filter Mods...: the find box with its filters open. */
+  export async function openFilters() {
+    await openFind();
+    const funnel = finder?.funnel()?.getBoundingClientRect();
+    if (funnel && !filterMenu) openFilterMenu(funnel, true);
+  }
+  function openFilterMenu(at: DOMRect, keyboard: boolean) {
+    filterMenu = filterMenu ? null : { x: at.right, y: at.bottom, keyboard };
+  }
+
   function closeFind() {
     findOpen = false;
+    filters = [];
     tree?.focus(); // (back to the list, as VS Code returns the focus to the editor)
   }
 
@@ -206,16 +310,29 @@
   const shownEntries = $derived(
     adding ? [...entries.slice(0, adding.at), placeholder, ...entries.slice(adding.at)] : entries,
   );
-  const rows = $derived(
-    buildRows(shownEntries, collapsed, onlyMatches && search.kind === 'ok' ? (n) => hits.has(n) : null, openParts),
-  );
+  const searching = $derived(onlyMatches && search.kind === 'ok');
+  /** Only some of the mods show: every group is open. */
+  const filtering = $derived(filters.length > 0 || searching);
+  const ordered = $derived(inLoadOrder(sort));
+  const rows = $derived.by(() => {
+    const matches = (e: Entry) => passing.has(e) && (!searching || hits.has(e.name));
+    const compare = ordered ? null : compareMods(sort, flagsOf, sizes);
+    if (showsAvailable) {
+      // (by name until another sort is picked; two pages can share a name, so a row goes by its page)
+      const mods = listed
+        .filter(matches)
+        .sort(compare ?? compareMods({ by: 'name', descending: false }, flagsOf, sizes));
+      return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
+    }
+    return buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+  });
 
   // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
   // show again with it, as in VS Code's trees). The focus must be a shown row (the screen reader's active row): a
   // hidden mod passes it to its separator.
   $effect(() => {
     const shown = new Set(rows.map((r) => r.key));
-    const keys = new Set(entries.map(keyOf));
+    const keys = showsAvailable ? shown : new Set(entries.map(keyOf));
     untrack(() => {
       if (focused && !shown.has(focused)) {
         // (a hidden part passes the focus to its mod, a hidden mod to its separator)
@@ -230,13 +347,31 @@
   });
 
   /** The rows in the page (virtual: tree.ts shownRange). */
-  const shownRange = $derived(shownRangeOf(scrollTop, viewHeight, rows.length));
+  const room = $derived(findOpen ? FIND_ROOM : 0);
+  const shownRange = $derived(shownRangeOf(scrollTop - room, viewHeight, rows.length, ROW_HEIGHT));
   const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
+  // (scrolled, the rows stay where they are while the find box makes its room or gives it back)
+  let roomMade = 0;
+  $effect(() => {
+    const by = room - roomMade;
+    roomMade = room;
+    if (by && untrack(() => scrollTop) > 0) scroller?.scrollBy(0, by);
+  });
+  /** The separator that stays at the top over its mods, and how far the next one pushes it up. */
+  const sticky = $derived.by(() => {
+    const top = scrollTop - room;
+    const at = Math.min(rows.length - 1, Math.floor(top / ROW_HEIGHT));
+    const own = top > 0 ? rows.findLastIndex((r, i) => i <= at && r.entry.isSeparator) : -1;
+    if (own < 0 || own * ROW_HEIGHT === top) return null;
+    return { row: rows[own], i: own, up: rows[at + 1]?.entry.isSeparator ? at * ROW_HEIGHT - top : 0 };
+  });
 
   /** Scrolls row `index` into view, as little as needed (listView.ts reveal). */
   function revealRow(index: number) {
     if (!scroller || index < 0) return;
-    const to = revealTop(index, scroller.scrollTop, scroller.clientHeight);
+    // (a mod isn't left under its separator's sticky row)
+    const covered = rows[index].depth > 0 ? ROW_HEIGHT : 0;
+    const to = revealTop(index, scroller.scrollTop - room, scroller.clientHeight, ROW_HEIGHT, covered) + room;
     if (to !== scroller.scrollTop) scroller.scrollTop = to;
     // (the window follows at once, so the row is in the page before the next tick)
     scrollTop = scroller.scrollTop;
@@ -280,6 +415,10 @@
     }
     const own = row.part ? rows.find((r) => !r.part && r.entry === row.entry) : row;
     if (!own) return null;
+    if (showsAvailable) {
+      setFocus(own.key, true);
+      return availableMenu(own.entry);
+    }
     if (!selection.has(own.key)) setFocus(own.key, true);
     else focused = own.key;
     return menu(own.entry, selectedEntries());
@@ -304,8 +443,7 @@
   /** Starts renaming an entry in place (F2, the menu's Rename...): its whole name selected. */
   export function rename(entry: Entry) {
     const key = keyOf(entry);
-    const group = entry.isSeparator ? null : groupOf(entries, entry.name);
-    if (group && collapsed[group]) collapsed[group] = false;
+    if (!entry.isSeparator) unfoldGroup(entry.name);
     setFocus(key, !selection.has(key));
     newName = entry.name;
     renaming = key;
@@ -321,6 +459,8 @@
   /** New Separator...: a new separator row above position `at` (the end: the list's length), its name typed in place
    *  as VS Code's New Folder does (explorerView.ts setEditable, checked live). */
   export async function newSeparator(at: number) {
+    filters = []; // (its group is empty: a filter would leave it out)
+    onlyMatches = false;
     adding = { at };
     newName = '';
     renaming = keyOf(placeholder);
@@ -350,17 +490,20 @@
     focused = key;
     selection = new Set([key]);
     anchor = key;
+    if (entry.isSeparator && collapsed[entry.name]) oncollapsed({ ...collapsed, [name]: true });
     onrename(entry, name);
   }
 
   function fold(entry: Entry, open?: boolean) {
     if (!entry.isSeparator) openParts[entry.name] = open === undefined ? !openParts[entry.name] : open;
-    else collapsed[entry.name] = open === undefined ? !collapsed[entry.name] : !open;
+    else if (!filtering)
+      oncollapsed({ ...collapsed, [entry.name]: open === undefined ? !collapsed[entry.name] : !open });
   }
 
   /** Whether a row can fold (a separator, a mod with parts) and is folded. */
   const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.entry.parts);
-  const folded = (row: Row) => (row.entry.isSeparator ? !!collapsed[row.entry.name] : !openParts[row.entry.name]);
+  const folded = (row: Row) =>
+    row.entry.isSeparator ? !filtering && !!collapsed[row.entry.name] : !openParts[row.entry.name];
 
   /** Whether a part is used in this profile. */
   function isChosen(entry: Entry, part: Part): boolean {
@@ -398,7 +541,7 @@
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
     tree?.focus();
-    if (pressedAgain && e.detail === 1 && !foldable(row) && (e.target as Element).closest('.name'))
+    if (pressedAgain && e.detail === 1 && !foldable(row) && !showsAvailable && (e.target as Element).closest('.name'))
       slowClick(() => rename(row.entry));
     if (row.part) {
       focused = row.key;
@@ -443,6 +586,32 @@
     ].join('\n');
   }
 
+  /** The update flag's hover. */
+  const updateText = (version: string) => `${version ? `Version ${version}` : 'A newer version'} is on Nexus Mods`;
+  /** Why a mod is to be checked. */
+  const checkText = (entry: Entry) =>
+    entry.updateNote && !entry.missing ? updateTip(entry.updateNote) : "Its folder is gone from the game's Mods folder";
+  /** A column's text, for those that show one. */
+  function cellText(entry: Entry, id: ColumnId): string {
+    switch (id) {
+      case 'nexus-id':
+        return `${entry.nexusId ?? ''}`;
+      case 'installed':
+        return entry.installed ? new Date(entry.installed).toLocaleDateString() : '';
+      case 'size':
+        return sizes[entry.name] === undefined ? '' : bytes(sizes[entry.name]);
+      case 'flags':
+        return '';
+      default:
+        return `${entry[id] ?? ''}`;
+    }
+  }
+  /** A separator's count: its mods, and how many of them are on when some aren't. */
+  function groupCount(group: Entry[]): string {
+    const on = group.filter((e) => e.enabled).length;
+    return on === group.length ? `${on}` : `${on} of ${group.length} on`;
+  }
+
   // Type to jump (tree.ts TypeAhead).
   const typeAhead = new TypeAhead();
 
@@ -457,9 +626,9 @@
       if (r) setFocus(r.key, false);
     };
     const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    const own = row?.part ? null : row?.entry;
+    const own = row?.part || showsAvailable ? null : row?.entry;
     if (e.key === 'F2' && own && !e.shiftKey && !e.ctrlKey && !e.altKey) void rename(own);
-    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && (selection.size || own))
+    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && (selection.size || own) && !showsAvailable)
       ondelete(selection.size ? selectedEntries() : [own!]);
     else if (e.key.toLowerCase() === 'r' && e.shiftKey && e.altKey && !e.ctrlKey && own && !own.isSeparator)
       onreveal(own);
@@ -478,7 +647,7 @@
     else if (e.key === 'PageDown') move(at + page);
     else if (e.key === 'PageUp') move(at - page);
     else if (e.key === 'ArrowLeft' && e.ctrlKey) {
-      for (const r of rows) if (r.entry.isSeparator) fold(r.entry, false);
+      if (!filtering) oncollapsed(Object.fromEntries(entries.filter((s) => s.isSeparator).map((s) => [s.name, true])));
       if (row && row.depth > 0) setFocus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key, false);
     } else if (e.key === 'ArrowLeft' && row) {
       if (foldable(row) && !folded(row)) fold(row.entry, false);
@@ -495,7 +664,7 @@
       else next.add(row.key);
       selection = next;
     } else if (e.key === 'Enter' && row) setFocus(row.key, true);
-    else if (e.key === ' ' && row) {
+    else if (e.key === ' ' && row && !showsAvailable) {
       if (row.part) choosePart(row.entry, row.part);
       else if (row.entry.isSeparator) fold(row.entry);
       else toggleEntry(row.entry);
@@ -542,6 +711,7 @@
       selection.has(row.key);
     if (
       adding ||
+      showsAvailable ||
       row.part ||
       e.button !== 0 ||
       (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
@@ -569,10 +739,26 @@
       drag.moving = true;
     }
     if (!drag.moving) return;
+    aim(drag, e);
+    // (Windows' drag cursors, as a dragged view's: app.css)
+    document.documentElement.classList.add('dragging-view');
+    document.documentElement.classList.toggle('drop-here', drag.to >= 0);
+  }
+
+  /** Where the drag would land with the pointer here. */
+  function aim(drag: Drag, e: PointerEvent) {
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-index]');
     if (!over || !tree?.contains(over)) {
       drag.to = -1;
       drag.into = null;
+      return;
+    }
+    if (!ordered) {
+      // (the rows aren't in the load order: between two of them means nothing, a separator means its group's end)
+      const name = over.dataset.name ?? '';
+      const takes = over.dataset.separator === 'true' && !entries[drag.from]?.isSeparator;
+      drag.to = takes ? groupEnd(entries, name) : -1;
+      drag.into = takes ? name : null;
       return;
     }
     const r = over.getBoundingClientRect();
@@ -591,6 +777,7 @@
   function endDrag(drop: boolean) {
     stopDrag?.();
     stopDrag = null;
+    document.documentElement.classList.remove('dragging-view', 'drop-here');
     if (drag?.moving) {
       justDragged = true;
       setTimeout(() => (justDragged = false));
@@ -600,7 +787,7 @@
   }
 
   // A drag in progress ends with the list.
-  $effect(() => () => stopDrag?.());
+  $effect(() => () => endDrag(false));
 
   /** The landing line: an "after" on one row is drawn as a "before" on the next (listView.ts:1478-1485). */
   function dropEdge(row: Row, i: number): 'before' | 'after' | null {
@@ -613,222 +800,301 @@
 
 <svelte:window onkeydown={(e) => drag && e.key === 'Escape' && endDrag(false)} />
 
-<div class="area" bind:clientWidth={areaWidth}>
-  <FindWidget
-    bind:this={finder}
-    open={findOpen}
-    bind:query
-    bind:options
-    bind:filter={onlyMatches}
-    total={hitNames.length}
-    {current}
-    invalid={search.kind === 'invalid'}
-    {areaWidth}
-    onnext={() => go(current + 1)}
-    onprevious={() => go(current - 1)}
-    onclose={closeFind}
-  />
+{#snippet label(entry: Entry, found: Match[] | undefined)}
+  <span class="name">
+    {#if found}
+      {@const isCurrent = hitNames[current] === entry.name}
+      {#each pieces(entry.name, found) as piece}
+        {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
+      {/each}
+    {:else}
+      {entry.name}
+    {/if}
+  </span>
+{/snippet}
 
+{#snippet renameBox(entry: Entry)}
+  <div class="rename-place">
+    <RenameBox
+      bind:value={newName}
+      label={entry === placeholder ? 'Type the separator name.' : 'Type the new name.'}
+      problem={renameProblem}
+      onend={endRename}
+    />
+  </div>
+{/snippet}
+
+{#snippet flag(icon: string, kind: string, text: string)}
+  <span class="codicon codicon-{icon} {kind}" role="img" aria-label={text} use:hover={{ text }}></span>
+{/snippet}
+
+{#snippet twistie(row: Row)}
+  <span class="twistie" class:collapsible={foldable(row)} class:collapsed={foldable(row) && folded(row)}>
+    {#if foldable(row)}<span class="codicon codicon-chevron-down"></span>{/if}
+  </span>
+{/snippet}
+
+<!-- A separator: across the columns, its count after its name. -->
+{#snippet separatorRow(row: Row)}
+  {@render twistie(row)}
+  {#if renaming === row.key}
+    {@render renameBox(row.entry)}
+  {:else}
+    {@render label(row.entry, undefined)}
+    <span class="label-description">{groupCount(row.group)}</span>
+    <span class="spacer"></span>
+    {#if folded(row)}
+      {@const updates = row.group.filter((e) => flagsOf(e).update !== undefined).length}
+      {@const checks = row.group.filter((e) => flagsOf(e).check).length}
+      {#if updates}
+        <span class="sum">{@render flag('cloud-download', 'update', 'Updates available')}{updates}</span>
+      {/if}
+      {#if checks}<span class="sum">{@render flag('warning', 'check', 'Mods to check')}{checks}</span>{/if}
+    {/if}
+  {/if}
+{/snippet}
+
+<!-- A mod's module or variant: its tick and name in the Name column. -->
+{#snippet partRow(entry: Entry, part: Part)}
+  {@const chosen = isChosen(entry, part)}
+  {@const radio = entry.parts?.kind === 'variants'}
+  <div class="cell on"><span class="indent guide"></span></div>
+  <div class="cell">
+    <button
+      class="checkbox monaco-checkbox"
+      class:radio
+      class:checked={chosen}
+      class:locked={part.required}
+      tabindex="-1"
+      role={radio ? 'radio' : 'checkbox'}
+      aria-checked={chosen}
+      aria-disabled={part.required}
+      aria-label="{part.folder}{part.required ? ' (always on)' : ''}"
+      onclick={(e) => {
+        e.stopPropagation();
+        choosePart(entry, part);
+      }}
+    >
+      {#if chosen && !radio}<span class="codicon codicon-check"></span>{/if}
+    </button>
+    <span class="name">{part.folder}</span>
+    {#if part.required}<span class="label-description">always on</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet modRow(row: Row)}
+  {@const entry = row.entry}
+  <div class="cell on">
+    {#if !showsAvailable}
+      {#if row.depth > 0}<span class="indent guide"></span>{/if}
+      {@render twistie(row)}
+      <button
+        class="checkbox monaco-checkbox"
+        tabindex="-1"
+        role="checkbox"
+        aria-checked={entry.enabled}
+        aria-label="{entry.enabled ? 'Disable' : 'Enable'} {entry.name}"
+        onclick={(e) => {
+          e.stopPropagation();
+          toggleEntry(entry);
+        }}
+      >
+        {#if entry.enabled}<span class="codicon codicon-check"></span>{/if}
+      </button>
+    {/if}
+  </div>
+  <div class="cell">
+    {#if renaming === row.key}
+      {@render renameBox(entry)}
+    {:else}
+      {@render label(entry, hits.get(entry.name))}
+      {#if entry.parts}
+        <span class="label-description">{partsLabel(entry)}</span>
+        <span class="spacer"></span>
+        <span class="actions">
+          <button
+            class="icon-button"
+            tabindex="-1"
+            aria-label="Configure..."
+            use:hover={{ text: 'Configure...' }}
+            onclick={(e) => {
+              e.stopPropagation();
+              onconfigure(entry);
+            }}
+          >
+            <span class="codicon codicon-gear"></span>
+          </button>
+        </span>
+      {:else if showsAvailable}
+        <span class="spacer"></span>
+        <button
+          class="monaco-button primary get"
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            onget(entry);
+          }}>{getLabel}</button
+        >
+      {/if}
+    {/if}
+  </div>
+  {#each columns as id (id)}
+    {#if id === 'flags'}
+      {@const f = flagsOf(entry)}
+      <!-- (each flag keeps its own place, so they line up down the list) -->
+      <div class="cell flags">
+        {#if f.update !== undefined}{@render flag('cloud-download', 'update', updateText(f.update))}{/if}
+        {#if f.check}{@render flag('warning', 'check', checkText(entry))}{/if}
+        {#if f.conflicts}
+          <button
+            class="codicon codicon-git-compare"
+            tabindex="-1"
+            aria-label="Conflicts"
+            use:hover={{ text: conflictTip(f.conflicts) }}
+            onclick={(e) => {
+              e.stopPropagation();
+              onconflicts(entry);
+            }}
+          ></button>
+        {/if}
+        {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
+        {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}
+      </div>
+    {:else}
+      <div class="cell text">{cellText(entry, id)}</div>
+    {/if}
+  {/each}
+{/snippet}
+
+<!-- `pinned`: the sticky separator (its own row may be in the page too). -->
+{#snippet rowAt(row: Row, i: number, pinned: boolean)}
+  {@const entry = row.entry}
+  {@const edge = pinned ? null : dropEdge(row, i)}
+  {@const part = row.part}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div
+    id={pinned ? undefined : `row-${row.key}`}
+    class="monaco-list-row"
+    class:separator={entry.isSeparator}
+    class:selected={selection.has(row.key)}
+    class:focused={focused === row.key}
+    class:off={part
+      ? !isChosen(entry, part)
+      : !entry.isSeparator && !showsAvailable && (!entry.enabled || entry.missing)}
+    class:drop-target={drag?.into === entry.name && entry.isSeparator}
+    class:drop-target-before={edge === 'before'}
+    class:drop-target-after={edge === 'after'}
+    role="treeitem"
+    tabindex="-1"
+    aria-hidden={pinned || undefined}
+    aria-selected={part ? undefined : selection.has(row.key)}
+    aria-expanded={foldable(row) ? !folded(row) : undefined}
+    aria-level={row.depth + 1}
+    aria-setsize={rows.length}
+    aria-posinset={i + 1}
+    data-key={row.key}
+    data-index={part ? undefined : row.index}
+    data-name={part ? undefined : entry.name}
+    data-separator={entry.isSeparator}
+    onpointerdown={(e) => pointerDown(e, row)}
+    onclick={(e) => rowClick(e, row)}
+  >
+    {#if entry.isSeparator}
+      {@render separatorRow(row)}
+    {:else if part}
+      {@render partRow(entry, part)}
+    {:else}
+      {@render modRow(row)}
+    {/if}
+  </div>
+{/snippet}
+
+<div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
   {#if shownEntries.length === 0}
     <div class="empty" use:contextmenu={() => menu(null, [])}>
       <p>No mods in this profile yet.</p>
       <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
     </div>
   {:else}
-    <div
-      class="scroll"
-      class:scrolled
-      bind:this={scroller}
-      bind:clientHeight={viewHeight}
-      onscroll={(e) => {
-        scrollTop = e.currentTarget.scrollTop;
-        scrolled = scrollTop > 0;
-      }}
-      use:scrollbar
-    >
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <ModListHeader
+      {columns}
+      {widths}
+      {sort}
+      onsort={(by) => onsort(sortBy(sort, by))}
+      onmove={oncolumns}
+      onresize={onwidths}
+      menu={columnsMenu}
+    />
+    <div class="body">
+      <FindWidget
+        bind:this={finder}
+        open={findOpen}
+        bind:query
+        bind:options
+        bind:filter={onlyMatches}
+        total={hitNames.length}
+        {current}
+        invalid={search.kind === 'invalid'}
+        {areaWidth}
+        filters={{
+          on: filterLabels(filters),
+          shown: passing.size,
+          of: listed.filter((e) => !e.isSeparator).length,
+          open: !!filterMenu,
+          onopen: openFilterMenu,
+        }}
+        onnext={() => go(current + 1)}
+        onprevious={() => go(current - 1)}
+        onclose={closeFind}
+      />
       <div
-        class="monaco-list tree-list"
-        class:dragging={drag?.moving}
-        role="tree"
-        aria-label="Mod list"
-        aria-multiselectable="true"
-        aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `row-${focused}` : undefined}
-        tabindex="0"
-        bind:this={tree}
-        onkeydown={treeKeydown}
-        use:contextmenu={rowMenu}
-        onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
+        class="scroll"
+        bind:this={scroller}
+        bind:clientHeight={viewHeight}
+        onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+        use:scrollbar
       >
-        <div class="spacer-rows" style:height="{shownRange.first * ROW_HEIGHT}px"></div>
-        {#each shownRows as row, n (row.key)}
-          {@const i = shownRange.first + n}
-          {@const entry = row.entry}
-          {@const edge = dropEdge(row, i)}
-          {@const part = row.part}
-          {@const found = entry.isSeparator || part ? undefined : hits.get(entry.name)}
-          <div
-            id="row-{row.key}"
-            class="monaco-list-row"
-            class:selected={selection.has(row.key)}
-            class:focused={focused === row.key}
-            class:off={part ? !isChosen(entry, part) : !entry.isSeparator && !entry.enabled}
-            class:part={!!part}
-            class:drop-target={drag?.into === entry.name && entry.isSeparator}
-            class:drop-target-before={edge === 'before'}
-            class:drop-target-after={edge === 'after'}
-            role="treeitem"
-            tabindex="-1"
-            aria-selected={part ? undefined : selection.has(row.key)}
-            aria-expanded={foldable(row) ? !folded(row) : undefined}
-            aria-level={row.depth + 1}
-            aria-setsize={rows.length}
-            aria-posinset={i + 1}
-            data-key={row.key}
-            data-index={part ? undefined : row.index}
-            data-name={part ? undefined : entry.name}
-            data-separator={entry.isSeparator}
-            onpointerdown={(e) => pointerDown(e, row)}
-            onclick={(e) => rowClick(e, row)}
-          >
-            <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * INDENT}px"></span>
-            <span
-              style:padding-left="{INDENT + row.depth * INDENT}px"
-              class="twistie"
-              class:collapsible={foldable(row)}
-              class:collapsed={foldable(row) && folded(row)}
-            >
-              {#if foldable(row)}<span class="codicon codicon-chevron-down"></span>{/if}
-            </span>
-            {#if part}
-              {@const chosen = isChosen(entry, part)}
-              {@const radio = entry.parts?.kind === 'variants'}
-              <button
-                class="checkbox monaco-checkbox"
-                class:radio
-                class:checked={chosen}
-                class:locked={part.required}
-                tabindex="-1"
-                role={radio ? 'radio' : 'checkbox'}
-                aria-checked={chosen}
-                aria-disabled={part.required}
-                aria-label="{part.folder}{part.required ? ' (always on)' : ''}"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  choosePart(entry, part);
-                }}
-              >
-                {#if chosen && !radio}<span class="codicon codicon-check"></span>{/if}
-              </button>
-            {:else if !entry.isSeparator}
-              <button
-                class="checkbox monaco-checkbox"
-                tabindex="-1"
-                role="checkbox"
-                aria-checked={entry.enabled}
-                aria-label="{entry.enabled ? 'Disable' : 'Enable'} {entry.name}"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  toggleEntry(entry);
-                }}
-              >
-                {#if entry.enabled}<span class="codicon codicon-check"></span>{/if}
-              </button>
-            {/if}
-            {#if renaming === row.key}
-              <div class="rename-place">
-                <RenameBox
-                  bind:value={newName}
-                  label={entry === placeholder ? 'Type the separator name.' : 'Type the new name.'}
-                  problem={renameProblem}
-                  onend={endRename}
-                />
-              </div>
-            {:else}
-              <span class="name">
-                {#if part}
-                  {part.folder}
-                {:else if found}
-                  {@const isCurrent = hitNames[current] === entry.name}
-                  {#each pieces(entry.name, found) as piece}
-                    {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
-                  {/each}
-                {:else}
-                  {entry.name}
-                {/if}
-              </span>
-              {#if entry.isSeparator}<span class="label-description">{row.groupSize}</span>{/if}
-              {#if entry.version && !part}<span class="label-description">{entry.version}</span>{/if}
-              {#if entry.parts && !part}<span class="label-description">{partsLabel(entry)}</span>{/if}
-              {#if part?.required}<span class="label-description">always on</span>{/if}
-              <span class="spacer"></span>
-              {#if entry.parts && !part}
-                <span class="actions">
-                  <button
-                    class="icon-button"
-                    tabindex="-1"
-                    aria-label="Configure..."
-                    use:hover={{ text: 'Configure...' }}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      onconfigure(entry);
-                    }}
-                  >
-                    <span class="codicon codicon-gear"></span>
-                  </button>
-                </span>
-              {/if}
-              {#if entry.missing}
-                <span class="note warn"><span class="codicon codicon-warning"></span>folder missing</span>
-              {/if}
-              {@const shared = part ? undefined : conflicts[entry.name]}
-              {#if shared && !entry.isSeparator}
-                <!-- (yellow, as conflicts are throughout; a click shows them in the Conflicts view) -->
-                <button
-                  class="note conflict"
-                  tabindex="-1"
-                  use:hover={{ text: conflictTip(shared) }}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    onconflicts?.(entry);
-                  }}
-                >
-                  {[shared.wins && `overwrites ${shared.wins}`, shared.loses && `overwritten ${shared.loses}`]
-                    .filter(Boolean)
-                    .join(', ')}
-                </button>
-              {/if}
-              {#if entry.updateNote && !part}
-                <span class="note warn" use:hover={{ text: updateTip(entry.updateNote) }}>
-                  <span class="codicon codicon-warning"></span>game updated
-                </span>
-              {/if}
-              {#if entry.nexusId != null && !part && (tracked.has(entry.nexusId) || endorsed.has(entry.nexusId))}
-                <!-- (the account's marks on its Nexus page: tracked, endorsed) -->
-                <span class="marks">
-                  {#if tracked.has(entry.nexusId)}<span
-                      class="codicon codicon-eye"
-                      role="img"
-                      aria-label="Tracked"
-                      use:hover={{ text: 'Tracked on Nexus Mods' }}
-                    ></span>{/if}
-                  {#if endorsed.has(entry.nexusId)}<span
-                      class="codicon codicon-thumbsup"
-                      role="img"
-                      aria-label="Endorsed"
-                      use:hover={{ text: 'Endorsed on Nexus Mods' }}
-                    ></span>{/if}
-                </span>
-              {/if}
-              {#if !entry.isSeparator && !part}<span class="prio">{entry.priority}</span>{/if}
-            {/if}
-          </div>
-        {/each}
-        <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="monaco-list tree-list"
+          class:dragging={drag?.moving}
+          role="tree"
+          aria-label="Mod list"
+          aria-multiselectable="true"
+          aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `row-${focused}` : undefined}
+          tabindex="0"
+          bind:this={tree}
+          onkeydown={treeKeydown}
+          use:contextmenu={rowMenu}
+          onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
+        >
+          {#if sticky}
+            <div class="sticky">
+              <div style:transform="translateY({sticky.up}px)">{@render rowAt(sticky.row, sticky.i, true)}</div>
+            </div>
+          {/if}
+          <div class="spacer-rows" style:height="{room + shownRange.first * ROW_HEIGHT}px"></div>
+          {#each shownRows as row, n (row.key)}{@render rowAt(row, shownRange.first + n, false)}{/each}
+          <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
+          {#if !rows.length}
+            <p class="none">{noneText}</p>
+          {/if}
+        </div>
       </div>
     </div>
   {/if}
 </div>
+
+{#if filterMenu}
+  <Menu
+    entries={filterEntries}
+    x={filterMenu.x}
+    y={filterMenu.y}
+    alignRight
+    selectFirst={filterMenu.keyboard}
+    onclose={() => (filterMenu = null)}
+  />
+{/if}
 
 {#if drag?.moving}
   <!-- The drag image: VS Code's label pill (base/browser/ui/dnd/dnd.css). -->
@@ -842,8 +1108,15 @@
 {/if}
 
 <style>
+  .mod-table {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* Clips the find box while it slides in from above. */
-  .area {
+  .body {
     position: relative;
     flex: 1;
     min-height: 0;
@@ -854,9 +1127,7 @@
   .scroll {
     flex: 1;
     overflow: auto;
-  }
-  .scroll.scrolled {
-    box-shadow: var(--scrollbar-shadow) 0 6px 6px -6px inset;
+    overflow-anchor: none; /* (the find box's room moves the scroll itself) */
   }
   .empty {
     padding: 24px 32px;
@@ -868,6 +1139,116 @@
     margin: 0;
   }
   .muted {
+    color: var(--fg-description);
+  }
+  /* The rows: a table's (24 px, square, to the edges), the columns on the header's grid. */
+  .mod-table .monaco-list-row {
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    display: grid;
+    grid-template-columns: var(--columns);
+  }
+  /* A separator runs across the columns, over their lines (ModListHeader.svelte's are at 2). */
+  .mod-table .monaco-list-row.separator {
+    z-index: 3;
+    display: flex;
+    padding: 0 16px 0 8px;
+  }
+  .separator:not(.selected):not(:hover) {
+    background: var(--editor-bg);
+  }
+  .sticky {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    height: 0;
+    flex-shrink: 0;
+  }
+  .cell {
+    position: relative;
+    height: 24px;
+    min-width: 0;
+    padding-left: 10px;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+  }
+  .cell.text {
+    display: block;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    color: var(--fg-description);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The checkbox 30 px in, under a separator's name; a mod with parts has its chevron before it. */
+  .cell.on {
+    padding-left: 30px;
+  }
+  .cell.on .twistie {
+    position: absolute;
+    left: 10px;
+  }
+  .flags {
+    display: grid;
+    grid-template-columns: repeat(5, 20px);
+    color: var(--fg-description);
+  }
+  .flags > * {
+    font-size: 16px;
+  }
+  .flags .codicon-warning {
+    grid-column: 2;
+  }
+  .flags button {
+    grid-column: 3;
+    justify-self: start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .flags .codicon-eye {
+    grid-column: 4;
+  }
+  .flags .codicon-thumbsup {
+    grid-column: 5;
+  }
+  .codicon.update {
+    color: var(--charts-blue);
+  }
+  .codicon.check {
+    color: var(--warning);
+  }
+  .off .flags {
+    opacity: 0.55;
+  }
+  /* A folded separator's sums, at its end. */
+  .sum {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 12px;
+    font-size: 12px;
+    color: var(--fg-description);
+  }
+  .sum .codicon {
+    font-size: 14px;
+  }
+  .get {
+    flex: none;
+    width: auto;
+    height: 18px;
+    margin-right: 8px;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .none {
+    margin: 0;
+    padding: 24px 32px;
     color: var(--fg-description);
   }
   /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
@@ -911,7 +1292,7 @@
     --checkbox-size: 15px;
     --checkbox-tick: 13px; /* (on a 15 px line from the top of the box's inside, views.css:184-187) */
     align-self: flex-start;
-    margin: 3px 6px 3px 0;
+    margin: 4px 6px 3px 0;
   }
   .checkbox .codicon {
     line-height: 15px;
@@ -924,12 +1305,11 @@
     flex: 1;
     align-self: stretch;
     display: flex;
-    margin-right: -10px; /* (to the row's end) */
   }
-  .monaco-list-row.off .name {
+  .monaco-list-row.off :is(.name, .text) {
     color: var(--fg-deemphasized);
   }
-  .monaco-list:focus .monaco-list-row.selected .name {
+  .monaco-list:focus .monaco-list-row.selected :is(.name, .text, .flags) {
     color: inherit;
   }
   mark {
@@ -943,40 +1323,6 @@
   .spacer {
     flex: 1;
   }
-  .note {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-right: 12px;
-  }
-  .note .codicon {
-    font-size: 14px;
-  }
-  /* The account's marks (tracked, endorsed): 14 px icons, 4 px apart, dimmed as a description, before the priority. */
-  .marks {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-right: 12px;
-    color: var(--fg-description);
-  }
-  .marks .codicon {
-    font-size: 14px;
-  }
-  .note.warn,
-  .note.conflict {
-    color: var(--warning);
-  }
-  .note.conflict {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    cursor: pointer;
-  }
-  .monaco-list:focus .monaco-list-row.selected .note.conflict {
-    color: inherit;
-  }
   /* A mod with parts: its ⚙ shows on hover, or while the row is selected or focused (VS Code's tree item actions). */
   .actions {
     display: none;
@@ -987,11 +1333,5 @@
   }
   .actions .icon-button {
     color: inherit;
-  }
-  .prio {
-    width: 28px;
-    text-align: right;
-    color: var(--fg-deemphasized);
-    font-variant-numeric: tabular-nums;
   }
 </style>
