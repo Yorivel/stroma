@@ -17,11 +17,13 @@
 //! - [`downloads`] lists the archives in the game's downloads folder.
 //! - [`install`] installs a mod from an archive.
 //! - [`mod_info`] reads and writes `Mod.toml`.
+//! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
 pub mod downloads;
 pub mod install;
 pub mod load_order;
+pub mod mod_files;
 pub mod mod_info;
 
 use std::fs;

@@ -1156,14 +1156,23 @@ fn found_folder(game_dir: &std::path::Path) -> std::path::PathBuf {
     dir
 }
 
-/// Opens a Nexus Mods page in the browser (a link in the install dialog, the sign-in's terms). Only Nexus's own https
-/// pages are opened: the site and its help pages.
+/// Opens a web page in the browser: a Nexus Mods page, a link in the user's notes. Only web addresses are opened, never
+/// a file or a program.
 #[tauri::command]
 pub async fn open_link(window: tauri::WebviewWindow, url: String) -> Answer<()> {
-    if !["https://www.nexusmods.com/", "https://help.nexusmods.com/"].iter().any(|site| url.starts_with(site)) {
-        return Err(Error::refused("Link", url, "only Nexus Mods pages open from here").to_string());
+    if !is_web_address(&url) {
+        return Err(Error::refused("Link", url, "only web pages open from here").to_string());
     }
     open_in_windows(window, url.into()).await
+}
+
+/// Whether `url` is the address of a web page, and nothing else.
+fn is_web_address(url: &str) -> bool {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    rest.is_some_and(|rest| {
+        rest.starts_with(|c: char| c.is_alphanumeric())
+            && !rest.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\".contains(c))
+    })
 }
 
 /// Opens `path` as Explorer does on a double-click (a folder in Explorer), off the main thread.
@@ -1525,6 +1534,8 @@ pub struct EntryView {
     author: Option<String>,
     /// When it was installed, as `Mod.toml` has it (it sorts as text).
     installed: Option<String>,
+    /// The user's notes on it.
+    notes: Option<String>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1551,6 +1562,8 @@ pub struct GameView {
     game: Game,
     profiles: Vec<ProfileView>,
     entries: Vec<EntryView>,
+    /// How many files `Game Output` holds.
+    output: usize,
 }
 
 /// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
@@ -1579,6 +1592,7 @@ fn entry_views(
                 updates: None,
                 author: None,
                 installed: None,
+                notes: None,
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
@@ -1597,6 +1611,7 @@ fn entry_views(
                     updates: info.updates,
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
+                    notes: info.notes,
                 }
             }
         })
@@ -1612,7 +1627,8 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
         std::collections::BTreeMap::new()
     });
     let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), &notes);
-    Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries })
+    let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
+    Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
 }
 
 /// A game's profiles, each with how many mods it has on.
@@ -1712,6 +1728,103 @@ pub fn set_mod_updates(
     updates: Option<crate::library::mod_info::Updates>,
 ) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
+}
+
+/// A mod's files and folders, for the mod window (none: `Game Output`'s).
+#[tauri::command]
+pub async fn mod_files(
+    state: State<'_>,
+    game: String,
+    name: Option<String>,
+) -> Answer<Vec<crate::library::mod_files::FileView>> {
+    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let list = move || name.map_or_else(|| setup.output_files(), |name| setup.mod_files(&name));
+    answer(tauri::async_runtime::spawn_blocking(list).await.map_err(|e| e.to_string())?)
+}
+
+/// [`change_game`] for a change to files the game reads: refused while it runs.
+fn change_files(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
+    change_game(state, game, profile, |g| {
+        if crate::running::is_running(game) {
+            let reason = "it is running: close it first".to_owned();
+            return Err(Error::Refused { what: "Game", name: g.name.to_string(), reason });
+        }
+        crate::games::index_is_current();
+        change(g)
+    })
+}
+
+/// Hides files or folders of a mod from the game, or shows them again (the mod window's eyes).
+#[tauri::command]
+pub fn hide_mod_files(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    paths: Vec<String>,
+    hidden: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.hide_mod_files(&name, &paths, hidden))
+}
+
+/// Keeps the user's notes on a mod.
+#[tauri::command]
+pub fn set_mod_notes(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    notes: String,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_notes(&name, &notes))
+}
+
+/// Moves files of `Game Output` (none: all) into a mod: an installed one, or a new one called `name` (`new`).
+#[tauri::command]
+pub fn output_to_mod(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    paths: Vec<String>,
+    name: String,
+    new: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| {
+        if new {
+            // (on, after every other mod: the game gets the files as it did from `Game Output`)
+            let made = g.setup.output_as_mod(&paths, &name)?;
+            let (mut order, _) = g.load_order()?;
+            order.set_enabled(made.as_str(), true)?;
+            g.save_load_order(&order)
+        } else {
+            g.setup.output_into_mod(&paths, &g.setup.existing_mod(&name)?)
+        }
+    })
+}
+
+/// Deletes files of `Game Output` (none: all), to the Recycle Bin. The interface asks first.
+#[tauri::command]
+pub fn delete_output(state: State, game: String, profile: Option<String>, paths: Vec<String>) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_output(&paths))
+}
+
+/// Shows a file of a mod (none: of `Game Output`) in Explorer, selected; no path: the folder itself.
+#[tauri::command]
+pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String>, path: String) -> Answer<()> {
+    let file = answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        let dir = match name {
+            Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
+            None => setup.output_dir(),
+        };
+        Ok(if path.is_empty() { dir } else { dir.join(path) })
+    }))?;
+    reveal_in_windows(file).await
 }
 
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
@@ -1841,6 +1954,8 @@ pub struct InstallReport {
     view: GameView,
     installed: usize,
     pending: Vec<PendingView>,
+    /// Files hidden from the game in the mods replaced that the new ones don't have, by mod.
+    unhidden: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// An archive unpacked and waiting for the install dialog (`finish_install` / `cancel_install`).
@@ -2252,6 +2367,7 @@ pub async fn install_mods(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let (mut installed, mut pending) = (0, Vec::new());
+        let mut unhidden = std::collections::BTreeMap::new();
         let waiting = app.state::<PendingInstalls>();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             // (ended once all are in, or one failed: the progress shows for the whole run)
@@ -2265,18 +2381,20 @@ pub async fn install_mods(
                 crate::games::index_is_current();
                 if let Some(old) = &replace {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
-                    g.setup.finish(staged, &g.setup.existing_mod(old)?)?;
+                    let name = g.setup.existing_mod(old)?;
+                    let gone = g.setup.finish(staged, &name)?;
+                    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
                     log::info!("{}: updated {old} from {}", g.name, archive.display());
                     installed += 1;
                 } else if staged.info.parts().is_some() {
                     pending.push(waiting.add(staged));
-                } else if place(hwnd, g, staged, None)? {
+                } else if place(hwnd, g, staged, None, &mut unhidden)? {
                     installed += 1;
                 }
             }
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending })
+        Ok(InstallReport { view, installed, pending, unhidden })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2309,6 +2427,7 @@ pub async fn finish_install(
     tauri::async_runtime::spawn_blocking(move || {
         let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
         let mut installed = 0;
+        let mut unhidden = std::collections::BTreeMap::new();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             let (mut staged, found) = taken?;
             report_install(&app, staged.archive(), (1, 1));
@@ -2323,12 +2442,12 @@ pub async fn finish_install(
                 staged.add_file(&name, &bytes)?;
                 staged.info.picture = Some(name);
             }
-            if place(hwnd, g, staged, Some(choice))? {
+            if place(hwnd, g, staged, Some(choice), &mut unhidden)? {
                 installed = 1;
             }
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending: Vec::new() })
+        Ok(InstallReport { view, installed, pending: Vec::new(), unhidden })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2412,6 +2531,7 @@ fn place(
     game: &ManagedGame,
     staged: crate::library::install::Staged,
     choice: Option<Choice>,
+    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
 ) -> Result<bool> {
     let archive = staged.archive().to_owned();
     let mut name = staged.name()?;
@@ -2436,7 +2556,8 @@ fn place(
         }
     }
     crate::games::index_is_current();
-    game.setup.finish(staged, &name)?;
+    let gone = game.setup.finish(staged, &name)?;
+    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
     if let Some(choice) = choice {
         game.setup.choose_parts(&name, None, choice)?;
     }
@@ -2574,6 +2695,16 @@ pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_addresses_open_as_links() {
+        assert!(is_web_address("https://www.nexusmods.com/skyrim/mods/1?tab=files") && is_web_address("http://a.b"));
+        for url in
+            ["file:///C:/a.exe", "C:\\a.exe", "https://", "https:///x", "https://a b", "steam://run/1", "https://a\\b"]
+        {
+            assert!(!is_web_address(url), "{url}");
+        }
+    }
 
     #[test]
     fn entry_views_number_mods_only_and_leave_missing_ones_without_a_version() {

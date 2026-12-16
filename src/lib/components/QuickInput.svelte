@@ -363,7 +363,7 @@
               >{/if}
             <span class="label">
               {#if item.icon}<span class="codicon codicon-{item.icon}"
-                ></span>{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight"
+                ></span>{' '}{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight"
                     >{piece.text}</span
                   >{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
                 ></span>{/if}</span

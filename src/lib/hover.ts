@@ -65,6 +65,7 @@ function element(): HTMLDivElement {
 function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   if (!target.isConnected) return; // (gone while its delay ran)
   if (document.documentElement.classList.contains('dragging-view')) return; // (none mid-drag)
+  if (!options.text) return; // (nothing to say, for now)
   const el = element();
   const placement = options.placement ?? 'bottom';
   box.textContent = options.text;

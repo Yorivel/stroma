@@ -200,7 +200,23 @@ export interface Entry {
   author?: string | null;
   /** When it was installed (its Mod.toml's date and time). */
   installed?: string | null;
+  /** The user's notes on it. */
+  notes?: string | null;
 }
+
+/** A file or folder of a mod, or of Game Output (core: mod_files::FileView). */
+export interface FileView {
+  /** Its path in the mod as it is on the disk (a hidden one's name with its ending). */
+  path: string;
+  dir: boolean;
+  /** Hidden from the game itself (what is in a hidden folder isn't marked). */
+  hidden: boolean;
+  /** A file's size in bytes. */
+  size: number;
+}
+
+/** A tab of a mod's window (ModWindow.svelte). */
+export type ModWindowTab = 'files' | 'conflicts' | 'notes';
 
 /** A game update's note on a mod (core: games::update::Note). */
 export interface UpdateNote {
@@ -263,6 +279,8 @@ export interface InstallReport {
   view: GameView;
   installed: number;
   pending: PendingInstall[];
+  /** Files hidden from the game in the mods replaced that the new ones don't have, by mod. */
+  unhidden: Record<string, string[]>;
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */
@@ -270,6 +288,8 @@ export interface GameView {
   game: Game;
   profiles: Profile[];
   entries: Entry[];
+  /** How many files Game Output holds. */
+  output: number;
 }
 
 /** A game on the Home page (core: commands::HomeGame). */

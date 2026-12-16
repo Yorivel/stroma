@@ -380,6 +380,21 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Sorted by another column than Priority ascending, mods are sorted inside their groups and can only be dropped on a
   separator (the end of its group); anywhere else the pointer shows it can't (the cursors of a dragged view).
 - The On column stays as wide as a checkbox needs (62px).
+- Notes: a mod's first line of notes, all of them on hover; a double-click opens them.
+- Game Output is the last row in every sorting (while it has files and nothing filters the list): VS Code's `output`
+  icon where a checkbox would be, its name in italics, how many files it has.
+
+## A mod's window (#54)
+
+- VS Code's extension page (`extensionEditor.css`) in its modal editor: the picture (176 x 99, Nexus's are wide, not
+  square), the name, the subtitle, the 22px label buttons with the Manage gear, the tabs. The same header styles as the
+  page in the side bar (app.css `.mod-page`).
+- Opened by a double-click on the mod or Enter, as an extension's page is from the Extensions view. Where it was dragged
+  and its size are the modal's, as for Settings.
+- Files: the shared tree, with several rows selected as in the Explorer (Ctrl and Shift clicks, Shift with the arrows,
+  Ctrl+A). Stroma's own: the eye at a row's end (`eye` / `eye-closed`, as the layout picks' buttons), shown while the
+  pointer is on the row, always on a hidden file, which is dimmed with all that is in it.
+- Notes: a plain text box; web addresses are underlined and followed with Ctrl+click (the editor's links).
 
 ## Lists (the mod list, the trees)
 

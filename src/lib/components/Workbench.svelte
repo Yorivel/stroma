@@ -39,13 +39,14 @@
   import ModList from '$lib/components/ModList.svelte';
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
   import ExplorerTree from '$lib/components/ExplorerTree.svelte';
-  import type { ConflictRow, LocationRow } from '$lib/tree';
+  import { shownPath, type ConflictRow, type FileRow, type LocationRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
-  import { bytes, currentFiles } from '$lib/format';
+  import { bytes, currentFiles, nameProblem } from '$lib/format';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
+  import ModWindow from '$lib/components/ModWindow.svelte';
   import Panel from '$lib/components/Panel.svelte';
   import QuickInput from '$lib/components/QuickInput.svelte';
   import Sash from '$lib/components/Sash.svelte';
@@ -102,6 +103,8 @@
     DownloadsView,
     TrackedMod,
     Entry,
+    FileView,
+    ModWindowTab,
     ModFile,
     Game,
     GameUpdate,
@@ -464,6 +467,8 @@
   /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; none known while a
    *  game isn't installed (only logged: the mod list works without it). */
   let conflicts = $state<ModConflicts[]>([]);
+  /** What the core calls the files the game and its mods wrote, as if they were a mod after all others. */
+  const OUTPUT = 'Game Output';
   /** How many mods win files of others: the status bar's count. */
   const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
   let conflictsTree = $state<ConflictsTree>();
@@ -519,6 +524,7 @@
         endorsed: e.nexusId != null && !!endorsed?.has(e.nexusId),
       };
     }
+    flags[OUTPUT] = { check: false, conflicts: conflictCounts[OUTPUT], tracked: false, endorsed: false };
     return flags;
   });
   /** The mods' sizes (walked while the Size column shows, again when the installed mods change). */
@@ -540,8 +546,193 @@
     conflictsTree?.reveal(name);
   }
 
+  // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
+  let modal = $state<'settings' | 'keybindings' | 'storage' | 'mod' | null>(null);
+  // --- The mod window (#54, ModWindow.svelte), and Game Output's files (#53)
+  /** The mod whose window is open (null: Game Output's), and the open tab. */
+  let openMod = $state<{ name: string | null; tab: ModWindowTab }>({ name: null, tab: 'files' });
+  const windowMod = $derived(
+    modal === 'mod' ? (current?.entries.find((e) => !e.isSeparator && e.name === openMod.name) ?? null) : null,
+  );
+  /** Its files (null: being read). */
+  let modFiles = $state.raw<FileView[] | null>(null);
+
+  function openModWindow(mod: Entry | null, tab: ModWindowTab = 'files') {
+    openMod = { name: mod?.name ?? null, tab };
+    modFiles = null;
+    modal = 'mod';
+    const id = mod?.nexusId;
+    const game = current?.game.id;
+    if (id == null || nexusPages[id] || !game) return;
+    invoke<NexusPage[]>('nexus_pages', { game, ids: [id], fresh: false })
+      .then((pages) => (nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) }))
+      .catch((e) => log.warn(`Nexus Mods page ${id}: ${e}`));
+  }
+  // (read as the window opens, and after every change; a mod gone closes it)
+  $effect(() => {
+    if (modal !== 'mod' || !current) return;
+    const { name } = openMod;
+    if (name !== null && !windowMod) return void (modal = null);
+    if (openMod.tab === 'notes') return;
+    let gone = false;
+    void call<FileView[]>('mod_files', { game: current.game.id, name }).then((files) => {
+      if (!gone) modFiles = files ?? [];
+    });
+    return () => (gone = true);
+  });
+
+  /** Keeps a mod's notes. The answer shows without the rest of the view being read again: nothing else changed. */
+  async function saveNotes(name: string, notes: string) {
+    if (!current) return;
+    const tab = profileTab;
+    const args = { game: current.game.id, profile: current.game.profile, name, notes };
+    const view = await call<GameView>('set_mod_notes', args);
+    if (view && views[tab]) views[tab] = view;
+  }
+
+  const hideFiles = (files: FileView[], hidden: boolean) =>
+    void edit('hide_mod_files', { name: openMod.name, paths: files.map((f) => f.path), hidden });
+
+  const revealFile = (path: string) =>
+    void call('reveal_mod_file', { game: current?.game.id, name: openMod.name, path });
+
+  /** The right-click menu of a file in the window: what its eye does, or where Game Output's file can go. */
+  function fileMenu(row: FileRow, selected: FileRow[]): MenuEntry[] {
+    const files = selected.map((r) => r.file);
+    const hidden = files.every((f) => f.hidden);
+    return [
+      ...(openMod.name === null
+        ? outputEntries(files.map((f) => f.path))
+        : [
+            {
+              label: hidden ? 'Show to the Game' : 'Hide from the Game',
+              disabled: isRunning,
+              run: () => hideFiles(files, !hidden),
+            },
+          ]),
+      'separator',
+      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealFile(row.file.path) },
+      { label: 'Copy Relative Path', run: () => void copyText(shownPath(row.file.path)) },
+    ];
+  }
+
+  /** What can be done with files of Game Output (none: all of them). */
+  function outputEntries(paths: string[]): MenuEntry[] {
+    return [
+      { label: 'Create Mod from Files...', disabled: isRunning, run: () => modFromOutput(paths) },
+      { label: 'Move Files to Mod...', disabled: isRunning, run: () => outputToMod(paths) },
+      'separator',
+      {
+        label: paths.length ? 'Delete' : 'Delete All Files...',
+        keybinding: paths.length ? undefined : 'Del',
+        disabled: isRunning,
+        run: () => void deleteOutput(paths),
+      },
+    ];
+  }
+  const outputMenu = (): MenuEntry[] => [
+    { label: 'Show Files', keybinding: 'Enter', run: () => openModWindow(null) },
+    ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
+    {
+      label: 'Open in File Explorer',
+      run: () => void call('reveal_mod_file', { game: current?.game.id, name: null, path: '' }),
+    },
+    'separator',
+    ...outputEntries([]),
+  ];
+
+  function modFromOutput(paths: string[]) {
+    const names = current?.entries.filter((e) => !e.isSeparator).map((e) => e.name) ?? [];
+    quick = {
+      title: 'Create Mod from Files',
+      placeholder: 'Name of the mod',
+      prompt: 'The files move out of Game Output into a new mod, which goes to the end of the list and is on.',
+      validate: (value) => nameProblem('mod', value, names)?.join('') ?? null,
+      onsubmit: (name) => void edit('output_to_mod', { paths, name: name.trim(), new: true }),
+    };
+  }
+
+  function outputToMod(paths: string[]) {
+    const list = current?.entries.filter((e) => !e.isSeparator && !e.missing) ?? [];
+    quick = {
+      placeholder: 'Move the files to which mod? Files it already has are replaced.',
+      items: list.map((e) => ({
+        id: e.name,
+        label: e.name,
+        icon: 'package',
+        description: e.enabled ? undefined : 'off in this profile',
+      })),
+      onpick: (item) => void edit('output_to_mod', { paths, name: item.id, new: false }),
+    };
+  }
+
+  async function deleteOutput(paths: string[]) {
+    const sure = await confirm(
+      paths.length === 1
+        ? `Are you sure you want to delete '${shownPath(paths[0]).split('\\').pop()}'?`
+        : paths.length
+          ? `Are you sure you want to delete the ${paths.length} selected files and folders?`
+          : 'Are you sure you want to delete all files in Game Output?',
+      "The files the game and its mods wrote can include mods' settings. They go to the Recycle Bin; where it is off, " +
+        'they are gone for good.',
+      '&Delete',
+    );
+    if (sure) await edit('delete_output', { paths });
+  }
+
+  /** The window's buttons: what VS Code's extension page has for an installed extension. */
+  const windowActions = $derived.by(() => {
+    if (openMod.name === null)
+      return outputEntries([]).flatMap((e) =>
+        typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : [],
+      );
+    const mod = windowMod;
+    if (!mod) return [];
+    const download = downloads?.downloads.find((d) => d.installed.some((i) => i.name === mod.name));
+    const archive = download?.archives.find((a) => a.installed.includes(mod.name));
+    const newer = modFlags[mod.name]?.update;
+    return [
+      ...(download && newer !== undefined
+        ? [
+            {
+              label: `Update to ${newer || 'the Newest File'}`,
+              prominent: true,
+              run: () => void updateDownload(download),
+            },
+          ]
+        : []),
+      { label: mod.enabled ? 'Disable' : 'Enable', run: () => setEnabled([mod], !mod.enabled) },
+      ...(archive
+        ? [
+            {
+              label: 'Reinstall',
+              disabled: isRunning,
+              run: () => void installMods([`${downloads?.folder ?? ''}\\${archive.file}`], mod.name),
+            },
+          ]
+        : []),
+      { label: 'Uninstall', disabled: isRunning, run: () => void deleteEntries([mod]) },
+    ];
+  });
+  /** The window's Manage menu, while open. */
+  let windowGear = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
+  /** The window's Manage menu: the mod list's for this mod, but what is in the window itself or is about the list. */
+  function windowMenu(mod: Entry): MenuEntry[] {
+    const nexus = nexusEntries(mod, true).slice(1);
+    return [
+      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => configureParts(mod) }, 'separator' as const] : []),
+      ...nexus,
+      ...(nexus.length ? ['separator' as const] : []),
+      { label: 'Show in Mod List', run: () => void showInModList(mod.name) },
+      { label: 'Reveal in File Explorer', run: () => revealMod(mod) },
+      'separator',
+      { label: 'Rename...', run: () => void showInModList(mod.name).then(() => modList?.rename(mod)) },
+    ];
+  }
+
   /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
   async function showInModList(name: string) {
+    if (modal === 'mod') modal = null;
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
     await modList?.reveal(name);
@@ -550,7 +741,7 @@
   /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
    *  mod's folder) in Explorer; a file's path in the game's folder to copy (VS Code's Copy Relative Path). */
   function conflictMenu(row: ConflictRow): MenuEntry[] | null {
-    const output = row.mod === 'Game Output';
+    const output = row.mod === OUTPUT;
     const path = row.path;
     const entries: MenuEntry[] = [
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
@@ -567,7 +758,7 @@
     if (!current) return;
     const game = current.game;
     if (row.path) void call('reveal_conflict', { game: game.id, profile: game.profile, name: row.mod, path: row.path });
-    else if (row.mod !== 'Game Output') void call('reveal_mod', { game: game.id, name: row.mod });
+    else if (row.mod !== OUTPUT) void call('reveal_mod', { game: game.id, name: row.mod });
   }
 
   /** Keys on a Conflicts row, the Explorer's: Shift+Alt+R reveals it. */
@@ -618,6 +809,7 @@
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
     let installed = done.installed;
+    const unhidden = { ...done.unhidden };
     // Mods with parts wait for the install dialog, one after the other (Cancel drops that one's unpacked files).
     for (const pending of done.pending) {
       // (the dialog opens at once; Nexus answers into it while it is open)
@@ -634,8 +826,15 @@
       if (!placed) return refresh();
       await showView(Promise.resolve(placed.view));
       installed += placed.installed;
+      Object.assign(unhidden, placed.unhidden);
     }
     if (installed) notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
+    for (const [name, files] of Object.entries(unhidden))
+      notify(
+        'info',
+        `${name} no longer has ${files.length === 1 ? 'a file' : `${files.length} files`} you had hidden from the game: ${files.join(', ')}.`,
+        'The others are still hidden.',
+      );
     if (downloads) await loadDownloads();
   }
 
@@ -1185,6 +1384,13 @@
     const allOn = mods.length > 0 && mods.every((m) => m.enabled);
     const several = selected.length > 1 || at.isSeparator;
     return [
+      ...(several
+        ? []
+        : [
+            { label: 'Open', keybinding: 'Enter', run: () => openModWindow(at) },
+            { label: 'Edit Notes', run: () => openModWindow(at, 'notes') },
+            'separator' as const,
+          ]),
       {
         label: `${allOn ? 'Disable' : 'Enable'}${several ? ' All' : ''}`,
         keybinding: several ? undefined : 'Space',
@@ -1764,12 +1970,15 @@
       }>('game-ended', ({ payload }) => {
         const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
         const written = payload.ended?.output.length ?? 0;
+        const here = current?.game.id === payload.game;
+        if (here && written) void showView(viewOf(profileTab)); // (Game Output's row)
         if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
         else if (written)
           notify(
             'info',
             `${name} ended. ${written} ${written === 1 ? 'file' : 'files'} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
             'The log lists them.',
+            here ? { label: 'Show Files', run: () => openModWindow(null) } : undefined,
           );
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
       }),
@@ -2702,6 +2911,9 @@
       recentProfiles = ui.recent;
       homeOrder = ui['home-order'];
       listState = ui['mod-list'];
+      // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
+      if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
+        listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
       if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
       lastVersion = ui['last-version'];
       // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
@@ -3046,9 +3258,6 @@
     const id = history.step(direction, isOpen);
     if (id) activeTab = id;
   }
-
-  // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
-  let modal = $state<'settings' | 'keybindings' | 'storage' | null>(null);
 
   // --- Keyboard shortcuts (#22): the command table's keys with Keybindings.toml's entries over them
   let userKeybindings = $state.raw<UserKeybinding[]>([]);
@@ -3724,6 +3933,44 @@
       onmove={moveGame}
     />
   </Modal>
+{:else if modal === 'mod' && (windowMod || openMod.name === null)}
+  {@const mod = windowMod}
+  <Modal
+    title={mod?.name ?? OUTPUT}
+    icon={mod ? 'extensions' : 'output'}
+    bind:place={modalPlace}
+    onclose={() => (modal = null)}
+  >
+    <ModWindow
+      {mod}
+      page={mod?.nexusId == null ? undefined : nexusPages[mod.nexusId]}
+      pageUrl={mod?.nexusId != null && nexusDomain
+        ? `https://www.nexusmods.com/${nexusDomain}/mods/${mod.nexusId}`
+        : null}
+      files={modFiles}
+      conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
+      running={isRunning}
+      bind:tab={openMod.tab}
+      actions={windowActions}
+      manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
+      onlink={(url) => void call('open_link', { url })}
+      onhide={(file) => hideFiles([file], !file.hidden)}
+      onnotes={(notes) => mod && void saveNotes(mod.name, notes)}
+      {fileMenu}
+      {conflictMenu}
+      onreveal={(row) => ('file' in row ? revealFile(row.file.path) : revealConflict(row))}
+    />
+    {#if windowGear && mod}
+      <Menu
+        entries={windowMenu(mod)}
+        x={windowGear.x}
+        y={windowGear.y}
+        alignRight
+        selectFirst={windowGear.keyboard}
+        onclose={() => (windowGear = null)}
+      />
+    {/if}
+  </Modal>
 {:else if modal === 'keybindings'}
   <Modal
     title="Keyboard Shortcuts"
@@ -3952,6 +4199,10 @@
           ondelete={deleteEntries}
           onreveal={revealMod}
           onconflicts={(e) => void showConflicts(e.name)}
+          onopen={openModWindow}
+          output={current.output}
+          {outputMenu}
+          ondeleteoutput={() => !isRunning && void deleteOutput([])}
           flags={modFlags}
           columns={listColumns}
           widths={listState.widths}

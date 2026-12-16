@@ -16,7 +16,7 @@
    * click adds or removes a row; Shift+click selects from the anchor. Keys move the focus only, as in VS Code's
    * Explorer (no `selectionNavigation`): Up / Down, PageUp / PageDown, Home / End, Left / Right fold / unfold or go to
    * the separator or its first mod, typing jumps to the next row starting with the letters typed. Shift+Up / Down adds
-   * the row it reaches (or drops the one it leaves, going back over the selection), Enter selects, Ctrl+Shift+Enter
+   * the row it reaches (or drops the one it leaves, going back over the selection), Enter selects (and opens a mod), Ctrl+Shift+Enter
    * adds or removes the focused row, Space ticks a mod or folds a separator, Ctrl+Left folds all, Ctrl+A selects all,
    * Escape clears the selection (and the focus, unless several were selected). Checked live against the Explorer.
    *
@@ -35,6 +35,10 @@
    * Everything that works on all rows (selection, focus, type to jump, find, drag targets) works on `rows`, never on
    * the page; a row is scrolled into view from its index. Rendered rows carry `aria-setsize` / `aria-posinset`, and the
    * list's active descendant is the focused row while it is rendered (focusing a row scrolls it into view first).
+   *
+   * A double-click on a mod, or Enter, opens its window (#54; on the Notes cell: its notes). Game Output, the files the
+   * game and its mods wrote, is the last row whatever the sorting (while it has files and nothing filters the list): the
+   * game gets them over every mod's, so it has a conflicts flag too, but no checkbox, place or group.
    *
    * A mod with parts (#5: a DMM pack's modules, or variants) is a collapsible item, closed at first, as a folder is:
    * its modules (checkboxes, a required one locked on) or variants (radios) are rows under it, chosen per profile
@@ -84,7 +88,7 @@
     type DropTarget,
     type Row,
   } from '$lib/tree';
-  import type { Choice, Entry, MenuEntry, Part, UpdateNote } from '$lib/types';
+  import type { Choice, Entry, MenuEntry, ModWindowTab, Part, UpdateNote } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { bytes, nameProblem } from '$lib/format';
@@ -103,6 +107,10 @@
     ondelete,
     onreveal,
     onconflicts,
+    onopen,
+    output,
+    outputMenu,
+    ondeleteoutput,
     flags,
     columns,
     widths,
@@ -139,7 +147,13 @@
     onreveal: (entry: Entry) => void;
     /** A click on a mod's conflicts flag: the mod in the Conflicts view. */
     onconflicts: (entry: Entry) => void;
-    /** What each mod's flags say, by name. */
+    /** A mod's window (null: Game Output's), at a tab. */
+    onopen: (mod: Entry | null, tab: ModWindowTab) => void;
+    /** How many files Game Output holds (none: no row), and its row's menu. */
+    output: number;
+    outputMenu: () => MenuEntry[];
+    ondeleteoutput: () => void;
+    /** What each mod's flags say, by name (Game Output's under its own). */
     flags: Record<string, Flags>;
     /** The columns after On and Name, in order, and the widths the user gave them. */
     columns: ColumnId[];
@@ -307,6 +321,9 @@
     missing: false,
     parts: null,
   };
+  /** Game Output's row. */
+  const OUTPUT: Entry = { ...placeholder, name: 'Game Output', isSeparator: false };
+  const OUTPUT_KEY = 'o:';
   const shownEntries = $derived(
     adding ? [...entries.slice(0, adding.at), placeholder, ...entries.slice(adding.at)] : entries,
   );
@@ -324,7 +341,9 @@
         .sort(compare ?? compareMods({ by: 'name', descending: false }, flagsOf, sizes));
       return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
     }
-    return buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+    const list = buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+    if (output && !filtering) list.push({ entry: OUTPUT, key: OUTPUT_KEY, index: -1, depth: 0, group: [] });
+    return list;
   });
 
   // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
@@ -332,7 +351,7 @@
   // hidden mod passes it to its separator.
   $effect(() => {
     const shown = new Set(rows.map((r) => r.key));
-    const keys = showsAvailable ? shown : new Set(entries.map(keyOf));
+    const keys = showsAvailable ? shown : new Set([...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]);
     untrack(() => {
       if (focused && !shown.has(focused)) {
         // (a hidden part passes the focus to its mod, a hidden mod to its separator)
@@ -418,6 +437,10 @@
     if (showsAvailable) {
       setFocus(own.key, true);
       return availableMenu(own.entry);
+    }
+    if (own.entry === OUTPUT) {
+      setFocus(own.key, true);
+      return outputMenu();
     }
     if (!selection.has(own.key)) setFocus(own.key, true);
     else focused = own.key;
@@ -541,7 +564,8 @@
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
     tree?.focus();
-    if (pressedAgain && e.detail === 1 && !foldable(row) && !showsAvailable && (e.target as Element).closest('.name'))
+    const renames = !foldable(row) && !showsAvailable && row.entry !== OUTPUT;
+    if (pressedAgain && e.detail === 1 && renames && (e.target as Element).closest('.name'))
       slowClick(() => rename(row.entry));
     if (row.part) {
       focused = row.key;
@@ -562,6 +586,16 @@
       // "singleClick")
       if (foldable(row)) fold(row.entry);
     }
+  }
+
+  /** Opens a mod's window, or Game Output's. */
+  function open(row: Row, tab: ModWindowTab = 'files') {
+    if (!row.entry.isSeparator && !row.part && !showsAvailable) onopen(row.entry === OUTPUT ? null : row.entry, tab);
+  }
+  function rowDoubleClick(e: MouseEvent, row: Row) {
+    const at = e.target as Element;
+    if (e.ctrlKey || e.shiftKey || at.closest('button, input, .twistie')) return;
+    open(row, at.closest('.notes') ? 'notes' : 'files');
   }
 
   /** The conflicts note's hover. */
@@ -602,6 +636,8 @@
         return sizes[entry.name] === undefined ? '' : bytes(sizes[entry.name]);
       case 'flags':
         return '';
+      case 'notes':
+        return entry.notes?.trimStart().split('\n')[0] ?? '';
       default:
         return `${entry[id] ?? ''}`;
     }
@@ -626,10 +662,19 @@
       if (r) setFocus(r.key, false);
     };
     const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    const own = row?.part || showsAvailable ? null : row?.entry;
+    const isOutput = row?.entry === OUTPUT;
+    const own = row?.part || showsAvailable || isOutput ? null : row?.entry;
     if (e.key === 'F2' && own && !e.shiftKey && !e.ctrlKey && !e.altKey) void rename(own);
-    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && (selection.size || own) && !showsAvailable)
-      ondelete(selection.size ? selectedEntries() : [own!]);
+    else if (
+      e.key === 'Delete' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      (selectedEntries().length || own) &&
+      !showsAvailable
+    )
+      ondelete(selectedEntries().length || !own ? selectedEntries() : [own]);
+    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && isOutput) ondeleteoutput();
     else if (e.key.toLowerCase() === 'r' && e.shiftKey && e.altKey && !e.ctrlKey && own && !own.isSeparator)
       onreveal(own);
     else if (e.shiftKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && step !== null) {
@@ -663,8 +708,10 @@
       if (next.has(row.key)) next.delete(row.key);
       else next.add(row.key);
       selection = next;
-    } else if (e.key === 'Enter' && row) setFocus(row.key, true);
-    else if (e.key === ' ' && row && !showsAvailable) {
+    } else if (e.key === 'Enter' && row) {
+      setFocus(row.key, true);
+      open(row);
+    } else if (e.key === ' ' && row && !showsAvailable && !isOutput) {
       if (row.part) choosePart(row.entry, row.part);
       else if (row.entry.isSeparator) fold(row.entry);
       else toggleEntry(row.entry);
@@ -711,6 +758,7 @@
       selection.has(row.key);
     if (
       adding ||
+      row.entry === OUTPUT ||
       showsAvailable ||
       row.part ||
       e.button !== 0 ||
@@ -826,6 +874,19 @@
 
 {#snippet flag(icon: string, kind: string, text: string)}
   <span class="codicon codicon-{icon} {kind}" role="img" aria-label={text} use:hover={{ text }}></span>
+{/snippet}
+
+{#snippet conflictsFlag(entry: Entry, conflicts: { wins: number; loses: number })}
+  <button
+    class="codicon codicon-git-compare"
+    tabindex="-1"
+    aria-label="Conflicts"
+    use:hover={{ text: conflictTip(conflicts) }}
+    onclick={(e) => {
+      e.stopPropagation();
+      onconflicts(entry);
+    }}
+  ></button>
 {/snippet}
 
 {#snippet twistie(row: Row)}
@@ -945,24 +1006,30 @@
       <div class="cell flags">
         {#if f.update !== undefined}{@render flag('cloud-download', 'update', updateText(f.update))}{/if}
         {#if f.check}{@render flag('warning', 'check', checkText(entry))}{/if}
-        {#if f.conflicts}
-          <button
-            class="codicon codicon-git-compare"
-            tabindex="-1"
-            aria-label="Conflicts"
-            use:hover={{ text: conflictTip(f.conflicts) }}
-            onclick={(e) => {
-              e.stopPropagation();
-              onconflicts(entry);
-            }}
-          ></button>
-        {/if}
+        {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}
       </div>
+    {:else if id === 'notes'}
+      <div class="cell text notes" use:hover={{ text: entry.notes ?? '' }}>{cellText(entry, id)}</div>
     {:else}
       <div class="cell text">{cellText(entry, id)}</div>
     {/if}
+  {/each}
+{/snippet}
+
+<!-- Game Output: its own icon where a mod has its checkbox. -->
+{#snippet outputRow()}
+  {@const conflicts = flagsOf(OUTPUT).conflicts}
+  <div class="cell on"><span class="codicon codicon-output output-icon"></span></div>
+  <div class="cell">
+    {@render label(OUTPUT, undefined)}
+    <span class="label-description">{output} {output === 1 ? 'file' : 'files'}</span>
+  </div>
+  {#each columns as id (id)}
+    <div class="cell" class:flags={id === 'flags'}>
+      {#if id === 'flags' && conflicts}{@render conflictsFlag(OUTPUT, conflicts)}{/if}
+    </div>
   {/each}
 {/snippet}
 
@@ -976,11 +1043,12 @@
     id={pinned ? undefined : `row-${row.key}`}
     class="monaco-list-row"
     class:separator={entry.isSeparator}
+    class:output={entry === OUTPUT}
     class:selected={selection.has(row.key)}
     class:focused={focused === row.key}
     class:off={part
       ? !isChosen(entry, part)
-      : !entry.isSeparator && !showsAvailable && (!entry.enabled || entry.missing)}
+      : !entry.isSeparator && entry !== OUTPUT && !showsAvailable && (!entry.enabled || entry.missing)}
     class:drop-target={drag?.into === entry.name && entry.isSeparator}
     class:drop-target-before={edge === 'before'}
     class:drop-target-after={edge === 'after'}
@@ -993,16 +1061,19 @@
     aria-setsize={rows.length}
     aria-posinset={i + 1}
     data-key={row.key}
-    data-index={part ? undefined : row.index}
+    data-index={part || entry === OUTPUT ? undefined : row.index}
     data-name={part ? undefined : entry.name}
     data-separator={entry.isSeparator}
     onpointerdown={(e) => pointerDown(e, row)}
     onclick={(e) => rowClick(e, row)}
+    ondblclick={(e) => rowDoubleClick(e, row)}
   >
     {#if entry.isSeparator}
       {@render separatorRow(row)}
     {:else if part}
       {@render partRow(entry, part)}
+    {:else if entry === OUTPUT}
+      {@render outputRow()}
     {:else}
       {@render modRow(row)}
     {/if}
@@ -1010,7 +1081,7 @@
 {/snippet}
 
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
-  {#if shownEntries.length === 0}
+  {#if shownEntries.length === 0 && !output}
     <div class="empty" use:contextmenu={() => menu(null, [])}>
       <p>No mods in this profile yet.</p>
       <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
@@ -1224,6 +1295,17 @@
   }
   .off .flags {
     opacity: 0.55;
+  }
+  .output .name {
+    font-style: italic;
+  }
+  /* (where a checkbox is) */
+  .output-icon {
+    font-size: 16px;
+    color: var(--fg-icon);
+  }
+  .monaco-list:focus .output.selected .output-icon {
+    color: inherit;
   }
   /* A folded separator's sums, at its end. */
   .sum {

@@ -3,7 +3,8 @@
  * virtual, as VS Code's listView), and where a dragged mod lands. Pure functions, tested without a window
  * (tree.test.ts).
  */
-import type { Contest, Entry, LocatedFolder, ModConflicts, Part, Place } from './types';
+import { bytes } from './format';
+import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place } from './types';
 
 /** A row's height (list.css:34-39). */
 export const ROW_HEIGHT = 22;
@@ -81,6 +82,10 @@ export interface TreeRow {
   missing?: boolean;
   /** Its tooltip, when not its label. */
   title?: string;
+  /** Dimmed (a file kept from the game). */
+  dim?: boolean;
+  /** A button at its end, shown while the pointer is on the row (`always`: the whole time). */
+  action?: { icon: string; label: string; always?: boolean };
   foldable: boolean;
 }
 
@@ -126,6 +131,78 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
       }
     }
   }
+  return out;
+}
+
+/** A mod's conflicts without its own row: the mod window's Conflicts tab. */
+export const ownConflictRows = (mod: ModConflicts, folded: Record<string, boolean>): ConflictRow[] =>
+  conflictRows([mod], folded)
+    .slice(1)
+    .map((row) => ({ ...row, depth: row.depth - 1 }));
+
+/** A row of a mod's files (the mod window's Files tab). */
+export interface FileRow extends TreeRow {
+  file: FileView;
+}
+
+/** What a hidden file's name ends in (vfs: name.rs; the other is what mods hidden elsewhere come with). */
+const HIDDEN = /\.(stromahidden|mohidden)$/i;
+/** A path as the game would see it. */
+export const shownPath = (path: string): string =>
+  path
+    .split('\\')
+    .map((name) => name.replace(HIDDEN, ''))
+    .join('\\');
+
+/** A mod's files as a tree: a folder's folders first, then its files; under a key in `folded`, nothing. What is hidden
+ *  from the game is dimmed, with all in it. `over`: the mods a file of Game Output wins over, by its path in lower case.
+ *  `hides`: each has its eye. */
+export function fileRows(
+  files: FileView[],
+  folded: Record<string, boolean>,
+  hides: boolean,
+  over: Map<string, string[]> = new Map(),
+): FileRow[] {
+  const inside = new Map<string, FileView[]>();
+  for (const f of files) {
+    const parent = f.path.slice(0, Math.max(0, f.path.lastIndexOf('\\')));
+    const list = inside.get(parent);
+    if (list) list.push(f);
+    else inside.set(parent, [f]);
+  }
+  const out: FileRow[] = [];
+  const keys = new Set<string>();
+  const add = (parent: string, depth: number, dim: boolean) => {
+    const list = inside.get(parent) ?? [];
+    for (const f of [...list.filter((x) => x.dir), ...list.filter((x) => !x.dir)]) {
+      const path = shownPath(f.path);
+      // (the same row hidden or not; a file next to a hidden one of its name has its own)
+      const key = keys.has(path) ? f.path : path;
+      keys.add(key);
+      const beats = over.get(f.path.toLowerCase());
+      out.push({
+        key,
+        depth,
+        label: path.slice(path.lastIndexOf('\\') + 1),
+        icon: f.dir ? undefined : 'file',
+        description: beats && `over ${beats.join(', ')}`,
+        aside: f.hidden ? 'hidden from the game' : f.dir ? undefined : bytes(f.size),
+        title: path,
+        dim: dim || f.hidden,
+        // (in a hidden folder everything is hidden with it)
+        action:
+          hides && (f.hidden || !dim)
+            ? f.hidden
+              ? { icon: 'eye-closed', label: 'Show to the Game', always: true }
+              : { icon: 'eye', label: 'Hide from the Game' }
+            : undefined,
+        foldable: f.dir,
+        file: f,
+      });
+      if (f.dir && !folded[key]) add(f.path, depth + 1, dim || f.hidden);
+    }
+  };
+  add('', 0, false);
   return out;
 }
 

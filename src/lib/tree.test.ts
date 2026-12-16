@@ -3,10 +3,12 @@ import {
   buildRows,
   conflictRows,
   dropTarget,
+  fileRows,
   groupEnd,
   groupOf,
   locationRows,
   movesAnything,
+  ownConflictRows,
   revealTop,
   shownRange,
   TypeAhead,
@@ -205,5 +207,48 @@ describe('locationRows', () => {
   it('says where a folder kept elsewhere is', () => {
     const rows = locationRows(tree, { 'game|B|': false }, 'A', (l) => l.name).rows;
     expect(rows.filter((r) => r.label === 'Downloads').map((r) => r.description)).toEqual(['E:\\Downloads', undefined]);
+  });
+});
+
+describe('fileRows', () => {
+  const file = (path: string, hidden = false, dir = false) => ({ path, dir, hidden, size: 2048 });
+  const files = [
+    file('a.txt'),
+    file('data', false, true),
+    file('data\\b.xml'),
+    file('data\\b.xml.stromahidden', true),
+    file('off.mohidden', true, true),
+    file('off.mohidden\\c.txt'),
+  ];
+  const rows = (folded = {}, hides = true) => fileRows(files, folded, hides);
+
+  it('puts folders first, names hidden files without their ending and dims them', () => {
+    expect(rows().map((r) => `${r.depth} ${r.label}${r.dim ? ' dim' : ''}`)).toEqual([
+      '0 data',
+      '1 b.xml',
+      '1 b.xml dim',
+      '0 off dim',
+      '1 c.txt dim',
+      '0 a.txt',
+    ]);
+    expect(new Set(rows().map((r) => r.key)).size).toBe(6);
+  });
+  it('gives an eye to what can be hidden or shown by itself', () => {
+    expect(rows().map((r) => r.action?.icon)).toEqual(['eye', 'eye', 'eye-closed', 'eye-closed', undefined, 'eye']);
+    expect(rows({}, false).some((r) => r.action)).toBe(false);
+  });
+  it('leaves out what a folded folder holds', () => {
+    expect(rows({ data: true, off: true }).map((r) => r.label)).toEqual(['data', 'off', 'a.txt']);
+  });
+  it('names the mods a file of Game Output wins over', () => {
+    const over = new Map([['data\\b.xml', ['A', 'B']]]);
+    expect(fileRows(files, {}, false, over)[1].description).toBe('over A, B');
+  });
+});
+
+describe('ownConflictRows', () => {
+  it('has the groups at the top', () => {
+    const own = { name: 'A', wins: [{ path: 'x\\y', mods: ['B'] }], loses: [] };
+    expect(ownConflictRows(own, {}).map((r) => `${r.depth} ${r.label}`)).toEqual(['0 Winning', '1 y']);
   });
 });

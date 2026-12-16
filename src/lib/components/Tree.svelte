@@ -3,11 +3,13 @@
    * A read-only tree of a side bar view (ConflictsTree, ExplorerTree), working as VS Code's trees do: one focused and
    * selected row, the arrows, Home / End / Page Up / Page Down, Left and Right to fold, type to jump; virtual, as the
    * mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
-   * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts). The right-click menu and Enter act
-   * on the row.
+   * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts), and a button. The right-click menu
+   * and Enter act on the row. With `multiple`, several rows can be selected as in the Explorer (Ctrl and Shift clicks,
+   * Shift with the arrows, Ctrl+A), and the menu acts on them.
    */
   import { scrollbar } from '$lib/scrollbar';
   import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { navigate } from '$lib/keys';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { hover } from '$lib/hover';
@@ -23,6 +25,8 @@
     onopen,
     onpick,
     onkey,
+    multiple = false,
+    onaction,
   }: {
     /** The rows showing: those under a key in `folded` left out. */
     rows: Row[];
@@ -31,18 +35,25 @@
     onfold: (folded: Record<string, boolean>) => void;
     /** Its name for screen readers. */
     label: string;
-    /** The right-click menu of a row. */
-    menu: (row: Row) => MenuEntry[] | null;
+    /** The right-click menu of a row, with the rows selected (it among them), in the tree's order. */
+    menu: (row: Row, selected: Row[]) => MenuEntry[] | null;
     /** Enter or a double click on a row. */
     onopen: (row: Row) => void;
     /** A click on a row that doesn't fold. */
     onpick?: (row: Row) => void;
     /** A key the tree has no use for, on the focused row: whether it was used. */
     onkey?: (e: KeyboardEvent, row: Row) => boolean;
+    /** Several rows can be selected. */
+    multiple?: boolean;
+    /** A row's button was pressed. */
+    onaction?: (row: Row) => void;
   } = $props();
 
   const id = $props.id();
   let focused = $state<string | null>(null);
+  /** The selected rows' keys, and where a Shift selection starts. */
+  const selection = new SvelteSet<string>();
+  let anchor: string | null = null;
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let viewHeight = $state(0);
@@ -57,13 +68,25 @@
     const keys = new Set(rows.map((r) => r.key));
     untrack(() => {
       if (focused && !keys.has(focused)) focused = null;
+      for (const key of selection) if (!keys.has(key)) selection.delete(key);
     });
   });
 
-  /** Focuses (and selects) a row, scrolling it into view. */
-  function setFocus(key: string) {
+  /** Makes rows the only ones selected. */
+  function select(keys: string[]) {
+    selection.clear();
+    for (const key of keys) selection.add(key);
+  }
+
+  /** Focuses (and selects) a row, scrolling it into view; `extend`: selects from the anchor to it. */
+  function setFocus(key: string, extend = false) {
     focused = key;
     const index = rows.findIndex((r) => r.key === key);
+    const from = multiple && extend ? rows.findIndex((r) => r.key === anchor) : -1;
+    if (from < 0) {
+      anchor = key;
+      select([key]);
+    } else select(rows.slice(Math.min(from, index), Math.max(from, index) + 1).map((r) => r.key));
     if (!scroller || index < 0) return;
     const to = revealTop(index, scroller.scrollTop, scroller.clientHeight);
     if (to !== scroller.scrollTop) scroller.scrollTop = to;
@@ -81,9 +104,15 @@
     if (key) setFocus(key);
   }
 
-  function rowClick(row: Row) {
+  function rowClick(e: MouseEvent, row: Row) {
     tree?.focus();
-    setFocus(row.key);
+    if (multiple && e.ctrlKey) {
+      if (!selection.delete(row.key)) selection.add(row.key);
+      focused = anchor = row.key;
+      return;
+    }
+    setFocus(row.key, e.shiftKey);
+    if (multiple && e.shiftKey) return;
     // (a group folds with a single click, as folders do with workbench.tree.expandMode "singleClick")
     if (row.foldable) fold(row);
     else onpick?.(row);
@@ -97,11 +126,15 @@
     const at = rows.findIndex((r) => r.key === focused);
     const row = rows[at];
     if (row && onkey?.(e, row)) return e.preventDefault();
+    if (multiple && e.ctrlKey && e.key === 'a') {
+      select(rows.map((r) => r.key));
+      return e.preventDefault();
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
     const move = (to: number) => {
       const r = rows[Math.max(0, Math.min(rows.length - 1, to))];
-      if (r) setFocus(r.key);
+      if (r) setFocus(r.key, e.shiftKey);
     };
     const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
     if (step !== null) move(step);
@@ -115,8 +148,10 @@
       else if (rows[at + 1]?.depth === row.depth + 1) move(at + 1);
     } else if (e.key === ' ' && row) fold(row);
     else if (e.key === 'Enter' && row) onopen(row);
-    else if (e.key === 'Escape') focused = null;
-    else if (e.key.length === 1 && !e.shiftKey) {
+    else if (e.key === 'Escape' && focused) {
+      focused = null;
+      selection.clear();
+    } else if (e.key.length === 1 && !e.shiftKey) {
       const to = typeAhead.find(
         e.key,
         at,
@@ -131,8 +166,12 @@
     const key = target === tree ? focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
     const row = key ? rows.find((r) => r.key === key) : undefined;
     if (!row) return null;
-    focused = row.key;
-    return menu(row);
+    if (selection.has(row.key)) focused = row.key;
+    else setFocus(row.key);
+    return menu(
+      row,
+      rows.filter((r) => selection.has(r.key)),
+    );
   }
 </script>
 
@@ -152,12 +191,17 @@
     class="monaco-list tree-list twisties"
     role="tree"
     aria-label={label}
+    aria-multiselectable={multiple || undefined}
     aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `${id}-${focused}` : undefined}
     tabindex="0"
     bind:this={tree}
     onkeydown={treeKeydown}
     use:contextmenu={rowMenu}
-    onclick={(e) => e.target === tree && (focused = null)}
+    onclick={(e) => {
+      if (e.target !== tree) return;
+      focused = null;
+      selection.clear();
+    }}
   >
     <div class="spacer-rows" style:height="{shownRange.first * ROW_HEIGHT}px"></div>
     {#each shownRows as row, n (row.key)}
@@ -165,18 +209,19 @@
       <div
         id="{id}-{row.key}"
         class="monaco-list-row"
-        class:selected={focused === row.key}
+        class:selected={selection.has(row.key)}
         class:focused={focused === row.key}
         class:missing={row.missing}
+        class:dim={row.dim}
         role="treeitem"
         tabindex="-1"
-        aria-selected={focused === row.key}
+        aria-selected={selection.has(row.key)}
         aria-expanded={row.foldable ? !folded[row.key] : undefined}
         aria-level={row.depth + 1}
         aria-setsize={rows.length}
         aria-posinset={i + 1}
         data-key={row.key}
-        onclick={() => rowClick(row)}
+        onclick={(e) => rowClick(e, row)}
         ondblclick={() => onopen(row)}
         use:hover={{ text: row.title ?? row.label }}
       >
@@ -195,6 +240,23 @@
         {#if row.badge !== undefined}<span class="count-badge">{row.badge}</span>{/if}
         {#if row.missing}<span class="decoration">!</span>{/if}
         {#if row.aside}<span class="label-description aside">{row.aside}</span>{/if}
+        {#if row.action}
+          <button
+            class="icon-button action"
+            class:always={row.action.always}
+            class:last={!row.aside}
+            tabindex="-1"
+            aria-label={row.action.label}
+            use:hover={{ text: row.action.label }}
+            onclick={(e) => {
+              e.stopPropagation();
+              onaction?.(row);
+            }}
+            ondblclick={(e) => e.stopPropagation()}
+          >
+            <span class="codicon codicon-{row.action.icon}"></span>
+          </button>
+        {/if}
       </div>
     {/each}
     <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
@@ -244,6 +306,24 @@
     box-sizing: content-box;
     font-size: 16px;
     color: var(--fg-icon);
+  }
+  .dim :is(.name, .icon, .aside) {
+    color: var(--fg-deemphasized);
+  }
+  /* (its room stays while it is hidden, so what is before it doesn't move) */
+  .action {
+    flex-shrink: 0;
+    margin-left: 4px;
+    color: inherit;
+  }
+  .action.last {
+    margin-left: auto;
+  }
+  .action:not(.always) {
+    visibility: hidden;
+  }
+  .monaco-list-row:is(:hover, .focused) .action {
+    visibility: visible;
   }
   /* A folder that isn't there (explorerDecorationsProvider.ts: an unresolvable root, its letter and label in
      list.invalidItemForeground). */

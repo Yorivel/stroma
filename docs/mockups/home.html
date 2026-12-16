@@ -1,20 +1,477 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Stroma - Home page (mockups)</title>
-<!-- The game art is read from Steam's own cache on this PC (nothing of it is in the repo): made by hand, not by the app. -->
-<link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css">
-<style>
-*{box-sizing:border-box}body{margin:0;padding:24px;background:#111;color:#ccc;font:13px/1.4 "Segoe WPC","Segoe UI",sans-serif}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:36px 0 2px}.note{color:#9d9d9d;margin:0 0 10px;max-width:1000px}
-.win{width:1000px;height:600px;background:#3c3c3c;border-radius:8px;padding:6px;display:flex;flex-direction:column}
-.tabs{height:34px;display:flex;align-items:center;gap:6px}.tab{display:flex;gap:8px;align-items:center;background:#1e1e1e;border-radius:6px;padding:5px 10px}.plus{padding:4px}
-.ed{flex:1;background:#1e1e1e;border-radius:8px;display:flex;flex-direction:column;padding:32px 56px 12px;overflow:hidden}
-.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}h3{font-size:22px;font-weight:400;margin:0}
-.btn,.btn2{display:inline-flex;align-items:center;gap:5px;border-radius:4px;padding:5px 11px}.btn{background:#0e639c;color:#fff}.btn2{background:#2a2d2e;border:1px solid #cccccc26}
-.d{color:#ccccccb3;font-size:12px}.st{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:#ccccccb3;white-space:nowrap}.ok i{color:#89d185}.upd i{color:#59a4f9}.warn i{color:#cca700}
-.chips{display:flex;gap:5px}.chip{border:1px solid #cccccc33;border-radius:10px;padding:0 9px;font-size:12px;line-height:19px}.chip.on{background:#04395e;border-color:#007acc;color:#fff}
-.t{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;align-items:flex-start}.t b{font-size:15px;font-weight:600}
-.row{display:flex;align-items:center;gap:16px;padding:10px;border-radius:6px}.row.hov{background:#2a2d2e}.row img{width:172px;height:80px;object-fit:cover;border-radius:4px}.ib{width:24px;height:24px;font-size:16px}
-.cards{display:flex;gap:22px}.card{width:190px;display:flex;flex-direction:column;gap:3px}.cov{position:relative;height:285px;border-radius:6px;overflow:hidden;margin-bottom:6px;border:1px solid #cccccc26}.cov img{width:100%;height:100%;object-fit:cover;display:block}.hov .cov{border-color:#007acc;outline:1px solid #007acc}.ov{position:absolute;inset:auto 0 0 0;padding:40px 0 12px;text-align:center;background:linear-gradient(transparent,#000c)}.add .cov{display:flex;align-items:center;justify-content:center;border-style:dashed}.add .cov i{font-size:36px;color:#ccccccb3}
-.hero{display:flex;align-items:center;gap:18px;border-radius:6px;padding:14px 18px;height:96px;background-size:cover;background-position:center 30%;margin-bottom:10px;border:1px solid #cccccc1f}.hero.big{height:180px;align-items:flex-end}.hero.big .t b{font-size:22px}.hero .st{background:#1e1e1ecc;border-radius:10px;padding:2px 9px}.hero .chip:not(.on){background:#1e1e1ea0}
-.foot{margin-top:auto;display:flex;gap:26px;justify-content:center;color:#ccccccb3;font-size:12px;padding-top:10px}.foot button{display:flex;align-items:center;gap:5px}kbd{font:11px "Segoe UI";background:#8080802b;border:1px solid #33333399;border-bottom-color:#44444499;border-radius:3px;padding:1px 4px}
-</style></head><body><h1>Home page: three looks</h1><p class="note">Shown when nothing is open, and what a new tab opens. The first game is shown as if the mouse were over it. Names, counts and states are examples.</p><section id="rows"><h2>A. Rows</h2><p class="note">Most like VS Code. Every profile is one click away, and ten games still fit by scrolling.</p><div class="win"><div class="tabs"><div class="tab"><img src="../../static/logo-16.png" width="16">Home<i class="codicon codicon-close"></i></div><i class="codicon codicon-add plus"></i></div><div class="ed"><div class="hd"><h3>Games</h3><button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button></div><div class="row hov"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/2a9754975cf3bbf08f89fd82d0e2400505a8f4b8/library_header.jpg"><div class="t"><b>Crimson Desert</b><span class="d">57 of 75 mods on &nbsp;&middot;&nbsp; Played today</span><span class="chips"><button class="chip on">Default</button><button class="chip">Testing</button></span></div><span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button><button class="ib codicon codicon-ellipsis"></button></div><div class="row"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/3be8f52eca710d14954e19a69e4e4432c0fa06c1/library_header.jpg"><div class="t"><b>The Witcher 3</b><span class="d">112 of 118 mods on &nbsp;&middot;&nbsp; Played 3 days ago</span><span class="chips"><button class="chip">Default</button><button class="chip on">Ursine</button><button class="chip">Photo mode</button></span></div><span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button><button class="ib codicon codicon-ellipsis"></button></div><div class="row"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/812a216dbc8e6bc613cbbebcdb797ae707900a9c/library_header.jpg"><div class="t"><b>Cyberpunk 2077</b><span class="d">No mods yet &nbsp;&middot;&nbsp; Never played from Stroma</span><span class="chips"><button class="chip on">Default</button></span></div><span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button><button class="ib codicon codicon-ellipsis"></button></div><div class="foot"><button><i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></button><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button><button><i class="codicon codicon-question"></i>Getting Started</button></div></div></div></section><section id="cards"><h2>B. Cover cards</h2><p class="note">Like Steam's library. Prettiest with many games; profiles move to the right-click menu, Launch appears on hover.</p><div class="win"><div class="tabs"><div class="tab"><img src="../../static/logo-16.png" width="16">Home<i class="codicon codicon-close"></i></div><i class="codicon codicon-add plus"></i></div><div class="ed"><div class="hd"><h3>Games</h3><button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button></div><div class="cards"><div class="card hov"><div class="cov"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/85f762166594b84330761c11d3106182634c882c/library_capsule.jpg"><div class=ov><button class="btn"><i class="codicon codicon-play"></i>Launch</button></div></div><b>Crimson Desert</b><span class="d">Default &middot; 57 of 75 mods on</span><span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span></div><div class="card"><div class="cov"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/dd1c19c4e41b120ddfa35734cc31f79254c25082/library_capsule.jpg"></div><b>The Witcher 3</b><span class="d">Ursine &middot; 112 of 118 mods on</span><span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span></div><div class="card"><div class="cov"><img src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/6399de67cce3cecadce7900e03f6e09ff910a235/library_capsule.jpg"></div><b>Cyberpunk 2077</b><span class="d">Default &middot; No mods yet</span><span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span></div><div class="card add"><div class="cov"><i class="codicon codicon-add"></i></div><b>Add a Game...</b></div></div><div class="foot"><button><i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></button><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button><button><i class="codicon codicon-question"></i>Getting Started</button></div></div></div></section><section id="banners"><h2>C. Banners</h2><p class="note">In between: the last game you opened is large, the others are slimmer. Full profiles and status as in A, with more of the art.</p><div class="win"><div class="tabs"><div class="tab"><img src="../../static/logo-16.png" width="16">Home<i class="codicon codicon-close"></i></div><i class="codicon codicon-add plus"></i></div><div class="ed"><div class="hd"><h3>Games</h3><button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button></div><div class="hero big" style="background-image:linear-gradient(90deg,#1e1e1ef2 0%,#1e1e1ea0 45%,#1e1e1e20 100%),url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/fa05258232b2b970e2730d2ad5917842e914283c/library_hero.jpg')"><div class="t"><b>Crimson Desert</b><span class="d">57 of 75 mods on &nbsp;&middot;&nbsp; Played today</span><span class="chips"><button class="chip on">Default</button><button class="chip">Testing</button></span></div><span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button></div><div class="hero" style="background-image:linear-gradient(90deg,#1e1e1ef2 0%,#1e1e1ea0 45%,#1e1e1e20 100%),url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/2dbca4868f3a9912aad6966bb0b6ab2d270f6da6/library_hero.jpg')"><div class="t"><b>The Witcher 3</b><span class="d">112 of 118 mods on &nbsp;&middot;&nbsp; Played 3 days ago</span><span class="chips"><button class="chip">Default</button><button class="chip on">Ursine</button><button class="chip">Photo mode</button></span></div><span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button></div><div class="hero" style="background-image:linear-gradient(90deg,#1e1e1ef2 0%,#1e1e1ea0 45%,#1e1e1e20 100%),url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/cf8cec802dc47d0f24b75f9eee135e96812e2652/library_hero.jpg')"><div class="t"><b>Cyberpunk 2077</b><span class="d">No mods yet &nbsp;&middot;&nbsp; Never played from Stroma</span><span class="chips"><button class="chip on">Default</button></span></div><span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span><button class="btn"><i class="codicon codicon-play"></i>Launch</button></div><div class="foot"><button><i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></button><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button><button><i class="codicon codicon-question"></i>Getting Started</button></div></div></div></section></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stroma - Home page (mockups)</title>
+    <!-- The game art is read from Steam's own cache on this PC (nothing of it is in the repo): made by hand, not by the app. -->
+    <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #111;
+        color: #ccc;
+        font:
+          13px/1.4 'Segoe WPC',
+          'Segoe UI',
+          sans-serif;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 36px 0 2px;
+      }
+      .note {
+        color: #9d9d9d;
+        margin: 0 0 10px;
+        max-width: 1000px;
+      }
+      .win {
+        width: 1000px;
+        height: 600px;
+        background: #3c3c3c;
+        border-radius: 8px;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+      }
+      .tabs {
+        height: 34px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tab {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        background: #1e1e1e;
+        border-radius: 6px;
+        padding: 5px 10px;
+      }
+      .plus {
+        padding: 4px;
+      }
+      .ed {
+        flex: 1;
+        background: #1e1e1e;
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        padding: 32px 56px 12px;
+        overflow: hidden;
+      }
+      .hd {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 14px;
+      }
+      h3 {
+        font-size: 22px;
+        font-weight: 400;
+        margin: 0;
+      }
+      .btn,
+      .btn2 {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border-radius: 4px;
+        padding: 5px 11px;
+      }
+      .btn {
+        background: #0e639c;
+        color: #fff;
+      }
+      .btn2 {
+        background: #2a2d2e;
+        border: 1px solid #cccccc26;
+      }
+      .d {
+        color: #ccccccb3;
+        font-size: 12px;
+      }
+      .st {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+        font-size: 12px;
+        color: #ccccccb3;
+        white-space: nowrap;
+      }
+      .ok i {
+        color: #89d185;
+      }
+      .upd i {
+        color: #59a4f9;
+      }
+      .warn i {
+        color: #cca700;
+      }
+      .chips {
+        display: flex;
+        gap: 5px;
+      }
+      .chip {
+        border: 1px solid #cccccc33;
+        border-radius: 10px;
+        padding: 0 9px;
+        font-size: 12px;
+        line-height: 19px;
+      }
+      .chip.on {
+        background: #04395e;
+        border-color: #007acc;
+        color: #fff;
+      }
+      .t {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        flex: 1;
+        min-width: 0;
+        align-items: flex-start;
+      }
+      .t b {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 10px;
+        border-radius: 6px;
+      }
+      .row.hov {
+        background: #2a2d2e;
+      }
+      .row img {
+        width: 172px;
+        height: 80px;
+        object-fit: cover;
+        border-radius: 4px;
+      }
+      .ib {
+        width: 24px;
+        height: 24px;
+        font-size: 16px;
+      }
+      .cards {
+        display: flex;
+        gap: 22px;
+      }
+      .card {
+        width: 190px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .cov {
+        position: relative;
+        height: 285px;
+        border-radius: 6px;
+        overflow: hidden;
+        margin-bottom: 6px;
+        border: 1px solid #cccccc26;
+      }
+      .cov img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .hov .cov {
+        border-color: #007acc;
+        outline: 1px solid #007acc;
+      }
+      .ov {
+        position: absolute;
+        inset: auto 0 0 0;
+        padding: 40px 0 12px;
+        text-align: center;
+        background: linear-gradient(transparent, #000c);
+      }
+      .add .cov {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-style: dashed;
+      }
+      .add .cov i {
+        font-size: 36px;
+        color: #ccccccb3;
+      }
+      .hero {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        border-radius: 6px;
+        padding: 14px 18px;
+        height: 96px;
+        background-size: cover;
+        background-position: center 30%;
+        margin-bottom: 10px;
+        border: 1px solid #cccccc1f;
+      }
+      .hero.big {
+        height: 180px;
+        align-items: flex-end;
+      }
+      .hero.big .t b {
+        font-size: 22px;
+      }
+      .hero .st {
+        background: #1e1e1ecc;
+        border-radius: 10px;
+        padding: 2px 9px;
+      }
+      .hero .chip:not(.on) {
+        background: #1e1e1ea0;
+      }
+      .foot {
+        margin-top: auto;
+        display: flex;
+        gap: 26px;
+        justify-content: center;
+        color: #ccccccb3;
+        font-size: 12px;
+        padding-top: 10px;
+      }
+      .foot button {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      kbd {
+        font: 11px 'Segoe UI';
+        background: #8080802b;
+        border: 1px solid #33333399;
+        border-bottom-color: #44444499;
+        border-radius: 3px;
+        padding: 1px 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Home page: three looks</h1>
+    <p class="note">
+      Shown when nothing is open, and what a new tab opens. The first game is shown as if the mouse were over it. Names,
+      counts and states are examples.
+    </p>
+    <section id="rows">
+      <h2>A. Rows</h2>
+      <p class="note">Most like VS Code. Every profile is one click away, and ten games still fit by scrolling.</p>
+      <div class="win">
+        <div class="tabs">
+          <div class="tab">
+            <img src="../../static/logo-16.png" width="16" />Home<i class="codicon codicon-close"></i>
+          </div>
+          <i class="codicon codicon-add plus"></i>
+        </div>
+        <div class="ed">
+          <div class="hd">
+            <h3>Games</h3>
+            <button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button>
+          </div>
+          <div class="row hov">
+            <img
+              src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/2a9754975cf3bbf08f89fd82d0e2400505a8f4b8/library_header.jpg"
+            />
+            <div class="t">
+              <b>Crimson Desert</b><span class="d">57 of 75 mods on &nbsp;&middot;&nbsp; Played today</span
+              ><span class="chips"><button class="chip on">Default</button><button class="chip">Testing</button></span>
+            </div>
+            <span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button
+            ><button class="ib codicon codicon-ellipsis"></button>
+          </div>
+          <div class="row">
+            <img
+              src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/3be8f52eca710d14954e19a69e4e4432c0fa06c1/library_header.jpg"
+            />
+            <div class="t">
+              <b>The Witcher 3</b><span class="d">112 of 118 mods on &nbsp;&middot;&nbsp; Played 3 days ago</span
+              ><span class="chips"
+                ><button class="chip">Default</button><button class="chip on">Ursine</button
+                ><button class="chip">Photo mode</button></span
+              >
+            </div>
+            <span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button
+            ><button class="ib codicon codicon-ellipsis"></button>
+          </div>
+          <div class="row">
+            <img
+              src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/812a216dbc8e6bc613cbbebcdb797ae707900a9c/library_header.jpg"
+            />
+            <div class="t">
+              <b>Cyberpunk 2077</b><span class="d">No mods yet &nbsp;&middot;&nbsp; Never played from Stroma</span
+              ><span class="chips"><button class="chip on">Default</button></span>
+            </div>
+            <span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button
+            ><button class="ib codicon codicon-ellipsis"></button>
+          </div>
+          <div class="foot">
+            <button>
+              <i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd
+              ><kbd>P</kbd></button
+            ><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button
+            ><button><i class="codicon codicon-question"></i>Getting Started</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="cards">
+      <h2>B. Cover cards</h2>
+      <p class="note">
+        Like Steam's library. Prettiest with many games; profiles move to the right-click menu, Launch appears on hover.
+      </p>
+      <div class="win">
+        <div class="tabs">
+          <div class="tab">
+            <img src="../../static/logo-16.png" width="16" />Home<i class="codicon codicon-close"></i>
+          </div>
+          <i class="codicon codicon-add plus"></i>
+        </div>
+        <div class="ed">
+          <div class="hd">
+            <h3>Games</h3>
+            <button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button>
+          </div>
+          <div class="cards">
+            <div class="card hov">
+              <div class="cov">
+                <img
+                  src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/85f762166594b84330761c11d3106182634c882c/library_capsule.jpg"
+                />
+                <div class="ov">
+                  <button class="btn"><i class="codicon codicon-play"></i>Launch</button>
+                </div>
+              </div>
+              <b>Crimson Desert</b><span class="d">Default &middot; 57 of 75 mods on</span
+              ><span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span>
+            </div>
+            <div class="card">
+              <div class="cov">
+                <img
+                  src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/dd1c19c4e41b120ddfa35734cc31f79254c25082/library_capsule.jpg"
+                />
+              </div>
+              <b>The Witcher 3</b><span class="d">Ursine &middot; 112 of 118 mods on</span
+              ><span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span>
+            </div>
+            <div class="card">
+              <div class="cov">
+                <img
+                  src="file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/6399de67cce3cecadce7900e03f6e09ff910a235/library_capsule.jpg"
+                />
+              </div>
+              <b>Cyberpunk 2077</b><span class="d">Default &middot; No mods yet</span
+              ><span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span>
+            </div>
+            <div class="card add">
+              <div class="cov"><i class="codicon codicon-add"></i></div>
+              <b>Add a Game...</b>
+            </div>
+          </div>
+          <div class="foot">
+            <button>
+              <i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd
+              ><kbd>P</kbd></button
+            ><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button
+            ><button><i class="codicon codicon-question"></i>Getting Started</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="banners">
+      <h2>C. Banners</h2>
+      <p class="note">
+        In between: the last game you opened is large, the others are slimmer. Full profiles and status as in A, with
+        more of the art.
+      </p>
+      <div class="win">
+        <div class="tabs">
+          <div class="tab">
+            <img src="../../static/logo-16.png" width="16" />Home<i class="codicon codicon-close"></i>
+          </div>
+          <i class="codicon codicon-add plus"></i>
+        </div>
+        <div class="ed">
+          <div class="hd">
+            <h3>Games</h3>
+            <button class="btn2"><i class="codicon codicon-add"></i>Add a Game...</button>
+          </div>
+          <div
+            class="hero big"
+            style="
+              background-image: linear-gradient(90deg, #1e1e1ef2 0%, #1e1e1ea0 45%, #1e1e1e20 100%),
+                url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/3321460/fa05258232b2b970e2730d2ad5917842e914283c/library_hero.jpg');
+            "
+          >
+            <div class="t">
+              <b>Crimson Desert</b><span class="d">57 of 75 mods on &nbsp;&middot;&nbsp; Played today</span
+              ><span class="chips"><button class="chip on">Default</button><button class="chip">Testing</button></span>
+            </div>
+            <span class="st ok"><i class="codicon codicon-pass-filled"></i>Ready</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button>
+          </div>
+          <div
+            class="hero"
+            style="
+              background-image: linear-gradient(90deg, #1e1e1ef2 0%, #1e1e1ea0 45%, #1e1e1e20 100%),
+                url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/292030/2dbca4868f3a9912aad6966bb0b6ab2d270f6da6/library_hero.jpg');
+            "
+          >
+            <div class="t">
+              <b>The Witcher 3</b><span class="d">112 of 118 mods on &nbsp;&middot;&nbsp; Played 3 days ago</span
+              ><span class="chips"
+                ><button class="chip">Default</button><button class="chip on">Ursine</button
+                ><button class="chip">Photo mode</button></span
+              >
+            </div>
+            <span class="st upd"><i class="codicon codicon-arrow-circle-up"></i>4 mod updates</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button>
+          </div>
+          <div
+            class="hero"
+            style="
+              background-image: linear-gradient(90deg, #1e1e1ef2 0%, #1e1e1ea0 45%, #1e1e1e20 100%),
+                url('file:///C:/Program%20Files%20(x86)/Steam/appcache/librarycache/1091500/cf8cec802dc47d0f24b75f9eee135e96812e2652/library_hero.jpg');
+            "
+          >
+            <div class="t">
+              <b>Cyberpunk 2077</b><span class="d">No mods yet &nbsp;&middot;&nbsp; Never played from Stroma</span
+              ><span class="chips"><button class="chip on">Default</button></span>
+            </div>
+            <span class="st warn"><i class="codicon codicon-warning"></i>Game updated</span
+            ><button class="btn"><i class="codicon codicon-play"></i>Launch</button>
+          </div>
+          <div class="foot">
+            <button>
+              <i class="codicon codicon-list-selection"></i>All Commands<kbd>Ctrl</kbd><kbd>Shift</kbd
+              ><kbd>P</kbd></button
+            ><button><i class="codicon codicon-layout-sidebar-left"></i>Side Bar<kbd>Ctrl</kbd><kbd>B</kbd></button
+            ><button><i class="codicon codicon-question"></i>Getting Started</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>

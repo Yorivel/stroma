@@ -42,6 +42,9 @@ export function ranges(text: string, regex: RegExp): Match[] {
   return out;
 }
 
+/** The web addresses in a text (VS Code's links), without the punctuation after them. */
+export const LINKS = /https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]}]/g;
+
 /** A piece of a text for display: plain or matched. */
 export interface Piece {
   text: string;

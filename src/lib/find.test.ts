@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matcher, pieces, ranges } from './find';
+import { LINKS, matcher, pieces, ranges } from './find';
 
 const options = { matchCase: false, wholeWord: false, regex: false };
 
@@ -37,4 +37,9 @@ describe('find', () => {
       { text: 'alk', match: false },
     ]);
   });
+});
+
+it('finds web addresses without the punctuation after them', () => {
+  const text = 'See https://a.b/c?d=1. (or http://e.f/g) not ftp://x';
+  expect(ranges(text, LINKS).map((r) => text.slice(r.start, r.end))).toEqual(['https://a.b/c?d=1', 'http://e.f/g']);
 });

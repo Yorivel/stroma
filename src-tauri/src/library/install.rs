@@ -225,19 +225,22 @@ impl GameSetup {
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
     /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
-    /// its update choice with it).
-    pub fn finish(&self, staged: Staged, name: &FolderName) -> Result<()> {
-        let updates = self.has_mod(name).then(|| self.mod_info(name).updates).flatten();
-        let info = ModInfo { installed: Some(now()), updates, ..staged.info.clone() };
+    /// its update choice, the user's notes and the files hidden from the game with it). Answers with the hidden files
+    /// the new one doesn't have.
+    pub fn finish(&self, staged: Staged, name: &FolderName) -> Result<Vec<String>> {
+        let old = if self.has_mod(name) { self.mod_info(name) } else { ModInfo::default() };
+        let info = ModInfo { installed: Some(now()), updates: old.updates, notes: old.notes, ..staged.info.clone() };
         info.write(&staged.root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);
+        let mut gone = Vec::new();
         if target.exists() {
+            gone = super::mod_files::hide_again(&target, &staged.root)?;
             files::recycle(&target)?;
         }
         std::fs::create_dir_all(self.mods_dir()).map_err(io("create", self.mods_dir()))?;
         let moved = std::fs::rename(&staged.root, &target).map_err(io("move into place", &target));
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
-        moved
+        moved.map(|()| gone)
     }
 }
 
@@ -318,7 +321,7 @@ mod tests {
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
         let staged = lib.stage(archive, None, None)?;
-        lib.finish(staged, name)
+        lib.finish(staged, name).map(|_| ())
     }
 
     fn library() -> (tempfile::TempDir, GameSetup) {

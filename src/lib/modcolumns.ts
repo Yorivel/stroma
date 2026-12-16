@@ -11,6 +11,7 @@ import type { Entry, ModListState } from './types';
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
   flags: { label: 'Flags', width: 116, shown: true },
+  notes: { label: 'Notes', width: 160, shown: true },
   version: { label: 'Version', width: 100, shown: true },
   priority: { label: 'Priority', width: 90, shown: true },
   'nexus-id': { label: 'Nexus ID', width: 90, shown: false },
@@ -113,7 +114,7 @@ export const sortBy = (now: Sort, by: SortKey): Sort => ({ by, descending: now.b
 
 const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-/** Compares two mods for a sort: enabled first, the most telling flags first; a mod without a value goes last either
+/** Compares two mods for a sort: enabled first, the most telling flags first, those with notes first; a mod without a value goes last either
  *  way; equal ones go by name. */
 export function compareMods(
   sort: Sort,
@@ -129,6 +130,8 @@ export function compareMods(
         return e.name;
       case 'flags':
         return -flagWeight(flagsOf(e));
+      case 'notes':
+        return e.notes ? 0 : 1;
       case 'nexus-id':
         return e.nexusId;
       case 'size':
@@ -152,6 +155,7 @@ export const FILTERS = [
   null,
   { id: 'enabled', label: 'Enabled', not: 'disabled' },
   { id: 'disabled', label: 'Disabled', not: 'enabled' },
+  { id: 'has-notes', label: 'Has Notes' },
   null,
   { id: 'tracked', label: 'Tracked', not: 'not-tracked' },
   { id: 'not-tracked', label: 'Not Tracked', not: 'tracked' },
@@ -186,6 +190,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
     conflicts: !!flags.conflicts,
     enabled: e.enabled,
     disabled: !e.enabled,
+    'has-notes': !!e.notes,
     tracked: flags.tracked,
     'not-tracked': e.nexusId != null && !flags.tracked,
     endorsed: flags.endorsed,

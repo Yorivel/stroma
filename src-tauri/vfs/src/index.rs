@@ -226,7 +226,7 @@ impl Index {
     }
 }
 
-/// Everything under `dir` but the top-level names in `skip`, as paths relative to it (`\` between parts) and whether
+/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the top-level names in `skip`, as paths relative to it (`\` between parts) and whether
 /// each is a folder; folders before what is in them.
 fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
     let mut found = Vec::new();
@@ -236,6 +236,9 @@ fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
             let entry = entry?;
             let file_name = entry.file_name().to_string_lossy().into_owned();
             if relative.is_empty() && skip.iter().any(|s| name::compare(s, &file_name).is_eq()) {
+                continue;
+            }
+            if name::is_hidden(&file_name) {
                 continue;
             }
             let path = name::join(&relative, &file_name);

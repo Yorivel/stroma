@@ -46,6 +46,27 @@ pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('\\').unwrap_or(("", path))
 }
 
+/// The ending that hides a mod's file or folder from the game.
+pub const HIDDEN: &str = ".stromahidden";
+/// The endings that do: ours, and Mod Organizer 2's (mods copied from it).
+const HIDDEN_ENDINGS: [&str; 2] = [HIDDEN, ".mohidden"];
+
+/// A file or folder name without its hidden ending.
+pub fn shown_name(name: &str) -> &str {
+    HIDDEN_ENDINGS
+        .iter()
+        .find_map(|ending| {
+            let cut = name.len().checked_sub(ending.len())?;
+            (cut > 0 && name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(ending)).then(|| &name[..cut])
+        })
+        .unwrap_or(name)
+}
+
+/// Whether a mod's file or folder is hidden from the game (by its name's ending).
+pub fn is_hidden(name: &str) -> bool {
+    shown_name(name).len() < name.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

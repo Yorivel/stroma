@@ -720,3 +720,93 @@ html.dragging-view.drop-here * {
 .tree-list:focus .monaco-list-row.selected .twistie {
   color: var(--list-selected-fg);
 }
+
+/* --- A mod's page (ModPage in the side bar, ModWindow): the header and the tabs of VS Code's extension page. */
+.mod-page h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (extensionEditor.css:138-183: entries separated by a 1 px rule 14 px either side) */
+.mod-page .subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 6px;
+  line-height: 20px;
+}
+.mod-page .subtitle-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mod-page .subtitle-entry:not(:last-child) {
+  border-right: 1px solid rgba(128, 128, 128, 0.7);
+  margin-right: 14px;
+  padding-right: 14px;
+}
+.mod-page .link {
+  color: var(--fg-link);
+  font-size: inherit;
+}
+.mod-page .link:hover {
+  color: var(--fg-link-active);
+  text-decoration: underline;
+}
+/* (extensionEditor.css:189-258: label buttons 22 px high, 6 px apart, 2 px under) */
+.mod-page .actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mod-page .label {
+  margin: 0 6px 2px 2px;
+  padding: 0 5px;
+  line-height: 22px;
+  font-size: 11px;
+  border: 1px solid var(--button-border, transparent);
+  border-radius: var(--radius-s);
+  background: var(--button-secondary-bg);
+  color: var(--button-secondary-fg);
+  white-space: nowrap;
+}
+.mod-page .label:hover {
+  background: var(--button-secondary-hover);
+}
+.mod-page .label.prominent {
+  background: var(--button-bg);
+  color: var(--button-fg);
+}
+.mod-page .label.prominent:hover {
+  background: var(--button-hover);
+}
+/* The tabs (extensionEditor.css:358-392). */
+.mod-page .navbar {
+  height: 37px;
+  padding-left: 20px;
+  display: flex;
+  border-bottom: 1px solid var(--panel-section-border);
+}
+.mod-page .tab {
+  padding: 0 10px;
+  line-height: 36px;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--pane-tab-fg);
+}
+.mod-page .tab:hover,
+.mod-page .tab.checked {
+  color: var(--pane-tab-active-fg);
+}
+.mod-page .tab.checked {
+  box-shadow: inset 0 -1px 0 var(--pane-tab-active-border);
+}
+.mod-page .label:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -43,6 +43,9 @@ pub struct ModInfo {
     /// What Stroma does when its Nexus page has a newer file (none: shows the update; kept when it is updated).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updates: Option<Updates>,
+    /// The user's own notes on it (kept when it is updated).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
@@ -144,6 +147,7 @@ each part's files in its own folder, and the profiles say which parts are used."
             "When its Nexus Mods page has a newer file: \"auto\" installs it (Premium accounts), \"ignore\" doesn't show it.\n\
              Left out: the update shows, to install when you choose.",
         ),
+        ("notes", "Your own notes on it, as the mod list and the mod's window show them; an update keeps them."),
         (
             "parts",
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
@@ -173,6 +177,7 @@ mod tests {
             installed: Some("2026-11-14T12:00:00Z".parse().unwrap()),
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),
+            notes: Some("F10 opens it\nhttps://example.com".into()),
             part: vec![
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
                 Part { folder: "Kliff".into(), description: None, required: false },

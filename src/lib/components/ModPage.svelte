@@ -124,7 +124,7 @@
     {#if page?.pictureUrl && !pictureFailed}
       <img class="picture" src={page.pictureUrl} alt="" onerror={() => (pictureFailed = true)} />
     {/if}
-    <h1 class="name">{name}</h1>
+    <h1>{name}</h1>
     <div class="subtitle">
       <span class="subtitle-entry"
         >{page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}</span
@@ -303,72 +303,9 @@
     border-radius: 2px;
     margin-bottom: 12px;
   }
-  .name {
-    margin: 0;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 30px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* (extensionEditor.css:138-183: entries separated by a 1 px rule 14 px either side) */
-  .subtitle {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    padding-top: 6px;
-    line-height: 20px;
-  }
-  .subtitle-entry {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .subtitle-entry:not(:last-child) {
-    border-right: 1px solid rgba(128, 128, 128, 0.7);
-    margin-right: 14px;
-    padding-right: 14px;
-  }
-  .link {
-    color: var(--fg-link);
-    font-size: inherit;
-  }
-  .link:hover {
-    color: var(--fg-link-active);
-    text-decoration: underline;
-  }
   .description {
     margin-top: 10px;
     line-height: 18.2px;
-  }
-  /* (extensionEditor.css:189-258: label buttons 22 px high, 6 px apart, 2 px under) */
-  .actions {
-    margin-top: 10px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  .label {
-    margin: 0 6px 2px 2px;
-    padding: 0 5px;
-    line-height: 22px;
-    font-size: 11px;
-    border: 1px solid var(--button-border, transparent);
-    border-radius: var(--radius-s);
-    background: var(--button-secondary-bg);
-    color: var(--button-secondary-fg);
-    white-space: nowrap;
-  }
-  .label:hover {
-    background: var(--button-secondary-hover);
-  }
-  .label.prominent {
-    background: var(--button-bg);
-    color: var(--button-fg);
-  }
-  .label.prominent:hover {
-    background: var(--button-hover);
   }
   .status {
     margin-right: 6px;
@@ -377,27 +314,6 @@
   }
   .manage {
     color: var(--fg-icon);
-  }
-  /* The tabs (extensionEditor.css:358-392). */
-  .navbar {
-    height: 37px;
-    padding-left: 20px;
-    display: flex;
-    border-bottom: 1px solid var(--panel-section-border);
-  }
-  .tab {
-    padding: 0 10px;
-    line-height: 36px;
-    font-size: 11px;
-    text-transform: uppercase;
-    color: var(--pane-tab-fg);
-  }
-  .tab:hover,
-  .tab.checked {
-    color: var(--pane-tab-active-fg);
-  }
-  .tab.checked {
-    box-shadow: inset 0 -1px 0 var(--pane-tab-active-border);
   }
   /* The additional details (extensionEditor.css:450-505): 12 px in, a 120 % title 12 px above its entries. */
   .content {

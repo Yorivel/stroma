@@ -27,3 +27,4 @@ pub mod name;
 pub mod stored;
 
 pub use index::{Child, Clash, Index, Layer, Provided, Side};
+pub use name::{is_hidden, shown_name, HIDDEN};

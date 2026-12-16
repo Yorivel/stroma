@@ -5,6 +5,27 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- Double-click a mod (or press Enter on it) to open its window, with its picture and details from Nexus Mods, buttons to
+  disable, reinstall, update or uninstall it, and these tabs:
+  - **Files:** everything in the mod. The eye on a file or folder hides it from the game without deleting it, in every
+    profile. Updating the mod hides the same files again, and tells you when one is no longer there.
+  - **Conflicts:** which files it shares with other mods, and who wins.
+  - **Notes:** whatever you want to remember about the mod. Notes are saved while you type, and links in them open with
+    Ctrl+click.
+- The mod list has a Notes column: it shows the first line, and all of it when you hover over it. Sort by it to bring mods
+  with notes to the top, or filter by "Has Notes".
+- Game Output, the files your game and its mods wrote while playing, is now the last row of the mod list while there are
+  any. It shows when they replace a mod's files. Open it to see them all; turn them into a mod, move them into one or delete
+  them, all at once or file by file.
+
+### Changed
+
+- The message after playing has a button to see the files that were written.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

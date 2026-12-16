@@ -140,7 +140,7 @@ pub struct ModListState {
 impl Default for ModListState {
     fn default() -> Self {
         Self {
-            columns: ["flags", "version", "priority"].map(String::from).to_vec(),
+            columns: ["flags", "notes", "version", "priority"].map(String::from).to_vec(),
             widths: BTreeMap::new(),
             folded: BTreeMap::new(),
         }

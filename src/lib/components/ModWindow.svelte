@@ -1,0 +1,217 @@
+<script lang="ts">
+  /*
+   * A mod's window (#54): over the workbench as the Settings are (Modal.svelte), laid out as VS Code's extension page
+   * (ModPage.svelte has the same header and tabs in the side bar; their shared look is app.css's `.mod-page`). Files:
+   * the mod's files as a tree, with an eye on each that hides it from the game. Conflicts: the files it shares with
+   * other enabled mods. Notes: the user's own.
+   * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
+   */
+  import NotesEditor from './NotesEditor.svelte';
+  import Tree from './Tree.svelte';
+  import { hover } from '$lib/hover';
+  import { scrollbar } from '$lib/scrollbar';
+  import { fileRows, ownConflictRows, type ConflictRow, type FileRow } from '$lib/tree';
+  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage } from '$lib/types';
+
+  let {
+    mod,
+    page,
+    pageUrl,
+    files,
+    conflicts,
+    running,
+    tab = $bindable(),
+    actions,
+    manage,
+    onlink,
+    onhide,
+    onnotes,
+    fileMenu,
+    conflictMenu,
+    onreveal,
+  }: {
+    /** The mod; null: Game Output. */
+    mod: Entry | null;
+    page?: NexusPage;
+    /** Its page's address, if it has one. */
+    pageUrl: string | null;
+    /** Its files; null while they are read. */
+    files: FileView[] | null;
+    /** Its conflicts, if it has any. */
+    conflicts?: ModConflicts;
+    /** The game runs: nothing about the files can change. */
+    running: boolean;
+    tab: ModWindowTab;
+    /** The header's buttons (`prominent`: the one in the button colours). */
+    actions: { label: string; prominent?: boolean; disabled?: boolean; run: () => void }[];
+    /** The Manage gear was clicked (its menu opens under it, right-aligned). */
+    manage?: (at: { x: number; y: number; keyboard: boolean }) => void;
+    /** A web address: the mod's page, or a link in the notes. */
+    onlink: (url: string) => void;
+    /** A file or folder's eye. */
+    onhide: (file: FileView) => void;
+    /** The notes changed (a moment after the last key, or on leaving them). */
+    onnotes: (notes: string) => void;
+    fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[] | null;
+    conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
+    /** Enter or a double click on a file, or Shift+Alt+R: in File Explorer. */
+    onreveal: (row: FileRow | ConflictRow) => void;
+  } = $props();
+
+  let foldedFiles = $state<Record<string, boolean>>({});
+  let foldedConflicts = $state<Record<string, boolean>>({});
+  let pictureFailed = $state(false);
+
+  const over = $derived(new Map(mod ? [] : conflicts?.wins.map((c) => [c.path.toLowerCase(), c.mods])));
+  const tree = $derived(files && fileRows(files, foldedFiles, !!mod && !running, over));
+  const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
+  const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
+  const tabs: [ModWindowTab, string][] = $derived([
+    ['files', 'Files'],
+    ['conflicts', 'Conflicts'],
+    ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
+  ]);
+  const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
+    if (!(e.shiftKey && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'r')) return false;
+    onreveal(row);
+    return true;
+  };
+</script>
+
+<div class="mod-page window">
+  <header>
+    {#if page?.pictureUrl && !pictureFailed}
+      <img class="picture" src={page.pictureUrl} alt="" onerror={() => (pictureFailed = true)} />
+    {/if}
+    <div class="about">
+      <h1>{mod?.name ?? 'Game Output'}</h1>
+      <div class="subtitle">
+        {#if mod}
+          {#if mod.author ?? page?.author}<span class="subtitle-entry">{mod.author ?? page?.author}</span>{/if}
+          {#if page?.endorsements != null}
+            <span class="subtitle-entry" use:hover={{ text: 'Endorsements' }}>
+              <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
+            </span>
+          {/if}
+          {#if pageUrl}
+            <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>Nexus Mods</button>
+          {/if}
+          {#if mod.version}<span class="subtitle-entry">Version {mod.version}</span>{/if}
+        {:else}
+          <span class="subtitle-entry">What the game and its mods wrote while playing</span>
+          {#if files}<span class="subtitle-entry">{count} {count === 1 ? 'file' : 'files'}</span>{/if}
+        {/if}
+      </div>
+      <div class="actions">
+        <!-- (by place, not by label: Disable turning into Enable keeps the focus) -->
+        {#each actions as a}
+          <button class="label" class:prominent={a.prominent} disabled={a.disabled} onclick={a.run}>{a.label}</button>
+        {/each}
+        {#if manage}
+          <button
+            class="icon-button"
+            aria-label="Manage"
+            use:hover={{ text: 'Manage' }}
+            onclick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              manage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });
+            }}
+          >
+            <span class="codicon codicon-gear"></span>
+          </button>
+        {/if}
+      </div>
+    </div>
+  </header>
+  <div class="navbar" role="tablist" aria-label={mod ? 'Mod' : 'Game Output'}>
+    {#each tabs as [id, label] (id)}
+      <button class="tab" class:checked={tab === id} role="tab" aria-selected={tab === id} onclick={() => (tab = id)}
+        >{label}</button
+      >
+    {/each}
+  </div>
+  <div class="content" class:notes={tab === 'notes'} use:scrollbar>
+    {#if tab === 'notes' && mod}
+      <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
+    {:else if tab === 'conflicts'}
+      {#if shared.length}
+        <Tree
+          rows={shared}
+          folded={foldedConflicts}
+          onfold={(next) => (foldedConflicts = next)}
+          label="Conflicts"
+          menu={(row) => conflictMenu(row)}
+          onopen={(row) => row.path && onreveal(row)}
+          onkey={revealKey}
+        />
+      {:else}
+        <p class="message">
+          {mod && !mod.enabled
+            ? 'This mod is off in this profile: turn it on to see which files it shares with other mods.'
+            : mod
+              ? 'No other enabled mod has any of its files.'
+              : 'No enabled mod has any of these files.'}
+        </p>
+      {/if}
+    {:else if !tree}
+      <p class="message">Reading the files...</p>
+    {:else if tree.length}
+      <Tree
+        rows={tree}
+        folded={foldedFiles}
+        onfold={(next) => (foldedFiles = next)}
+        label="Files"
+        multiple
+        menu={fileMenu}
+        onopen={(row) => !row.foldable && onreveal(row)}
+        onkey={revealKey}
+        onaction={(row) => onhide(row.file)}
+      />
+    {:else}
+      <p class="message">{mod ? 'This mod has no files.' : 'Game Output is empty.'}</p>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .window {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    flex-shrink: 0;
+    display: flex;
+    gap: 20px;
+    padding: 20px 20px 14px;
+    font-size: 14px;
+  }
+  .picture {
+    flex-shrink: 0;
+    width: 176px;
+    height: 99px;
+    object-fit: cover;
+    border-radius: var(--radius-s);
+  }
+  .about {
+    min-width: 0;
+    user-select: text;
+  }
+  .navbar {
+    flex-shrink: 0;
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px 0;
+  }
+  .content.notes {
+    padding: 12px 20px 20px;
+  }
+  .message {
+    margin: 4px 8px;
+    color: var(--fg-description);
+  }
+</style>

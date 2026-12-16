@@ -30,7 +30,7 @@ const none: Flags = { check: false, tracked: false, endorsed: false };
 
 describe('columns', () => {
   it('start with the ones shown by default and forget unknown ones', () => {
-    expect(shownColumns(DEFAULT_COLUMNS.columns)).toEqual(['flags', 'version', 'priority']);
+    expect(shownColumns(DEFAULT_COLUMNS.columns)).toEqual(['flags', 'notes', 'version', 'priority']);
     expect(shownColumns(['size', 'gone', 'size', 'flags'])).toEqual(['size', 'flags']);
   });
 
@@ -89,6 +89,12 @@ describe('sorting', () => {
       'a',
     ]);
     expect(sorted([mod('a', { enabled: false }), mod('b')], { by: 'on', descending: false })).toEqual(['b', 'a']);
+  });
+
+  it('puts mods with notes first', () => {
+    const mods = [mod('a'), mod('b', { notes: 'x' }), mod('c')];
+    expect(sorted(mods, { by: 'notes', descending: false })).toEqual(['b', 'a', 'c']);
+    expect(mods.filter((m) => passes(m, none, ['has-notes'])).map((m) => m.name)).toEqual(['b']);
   });
 
   it('sorts by size, a mod not measured yet last', () => {

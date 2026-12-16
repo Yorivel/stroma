@@ -388,7 +388,7 @@ fn stamp(path: &Path) -> std::io::Result<(u64, u64)> {
 }
 
 /// Moves a file to `to` (its folder made; a file there replaced; another drive: copied, then removed).
-fn move_file(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn move_file(from: &Path, to: &Path) -> Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(io("create", parent))?;
     }
