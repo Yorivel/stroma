@@ -1,0 +1,177 @@
+<script lang="ts">
+  /*
+   * The mod window's Nexus Mods tab (#54): the mod's page, drawn by Stroma from Nexus's API: the whole description, the
+   * changelog, the files. A link to another mod of the game shows that mod's page here, under its name with a button
+   * back; every other link opens in the browser.
+   */
+  import { untrack } from 'svelte';
+  import Description from './Description.svelte';
+  import PageChangelog from './PageChangelog.svelte';
+  import PageFiles from './PageFiles.svelte';
+  import { hover } from '$lib/hover';
+  import { scrollbar } from '$lib/scrollbar';
+  import type { Download, DownloadArchive, DownloadUpdate, ModFile, NexusPage, NexusSubTab } from '$lib/types';
+
+  let {
+    download,
+    page,
+    pageUrl,
+    description,
+    files,
+    update,
+    followed,
+    subTab = $bindable(),
+    getLabel,
+    onback,
+    onlink,
+    onbrowser,
+    oninstall,
+    onget,
+    onupdate,
+  }: {
+    /** The mod whose page shows, as the Downloads view has it. */
+    download: Download;
+    page?: NexusPage;
+    pageUrl: string;
+    /** Its description (BBCode); undefined while it is read. */
+    description: string | undefined;
+    files: ModFile[] | null;
+    update?: DownloadUpdate;
+    /** The page came from a link: it has its own header, with the way back. */
+    followed: boolean;
+    subTab: NexusSubTab;
+    getLabel: string;
+    onback: () => void;
+    /** A link in the page. */
+    onlink: (url: string) => void;
+    /** A page to open in the browser. */
+    onbrowser: (url: string) => void;
+    oninstall: (archive: DownloadArchive) => void;
+    onget: (file?: ModFile) => void;
+    onupdate: () => void;
+  } = $props();
+
+  const SUB_TABS: [NexusSubTab, string][] = [
+    ['description', 'Description'],
+    ['changelog', 'Changelog'],
+    ['files', 'Files'],
+  ];
+
+  // Where each page was scrolled to, for the way back.
+  let scroller = $state<HTMLDivElement>();
+  const tops = new Map<string, number>();
+  const place = $derived(`${download.modId}|${subTab}`);
+  $effect(() => {
+    const top = tops.get(place) ?? 0;
+    untrack(() => {
+      if (!scroller) return;
+      scroller.scrollTop = top;
+      // (a link or button that led here may be gone: the keys scroll the page)
+      if (document.activeElement === document.body) scroller.focus();
+    });
+  });
+</script>
+
+<div class="nexus">
+  {#if followed}
+    <div class="followed">
+      <button class="icon-button" aria-label="Go Back" use:hover={{ text: 'Go Back' }} onclick={onback}>
+        <span class="codicon codicon-arrow-left"></span>
+      </button>
+      <div class="followed-text">
+        <span class="followed-name">{page?.name ?? download.name}</span>
+        {#if page?.author}<span class="label-description">{page.author}</span>{/if}
+        {#if download.installed.length}<span class="label-description">installed</span>{/if}
+      </div>
+      {#if !download.installed.length}
+        <button
+          class="label prominent"
+          onclick={() => (download.archives[0] ? oninstall(download.archives[0]) : onget())}
+          >{download.archives[0] ? 'Install' : getLabel}</button
+        >
+      {/if}
+    </div>
+  {/if}
+  <div class="bar" role="tablist" aria-label="Page on Nexus Mods">
+    {#each SUB_TABS as [id, label] (id)}
+      <button
+        class="label"
+        class:prominent={subTab === id}
+        role="tab"
+        aria-selected={subTab === id}
+        onclick={() => (subTab = id)}>{label}</button
+      >
+    {/each}
+    <button class="link" onclick={() => onbrowser(pageUrl)}>Open on Nexus Mods</button>
+  </div>
+  <div
+    class="sheet"
+    tabindex="-1"
+    bind:this={scroller}
+    onscroll={(e) => tops.set(place, e.currentTarget.scrollTop)}
+    use:scrollbar={{ smooth: 125 }}
+  >
+    {#if subTab === 'changelog'}
+      <div class="inset"><PageChangelog {download} {files} {update} {pageUrl} onlink={onbrowser} /></div>
+    {:else if subTab === 'files'}
+      <div class="inset"><PageFiles {download} {files} {update} {getLabel} {oninstall} {onget} {onupdate} /></div>
+    {:else if description === undefined}
+      <p class="placeholder">Reading the description...</p>
+    {:else if description.trim()}
+      <Description source={description} {onlink} />
+    {:else}
+      <p class="placeholder">This mod has no description on Nexus Mods.</p>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .nexus {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .followed {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px 0 16px;
+  }
+  .followed-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .followed-name {
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 12px 20px 8px 18px;
+  }
+  .bar .link {
+    margin-left: auto;
+  }
+  .sheet {
+    outline: none;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+  }
+  .inset {
+    max-width: 882px;
+    margin: 0 auto;
+    padding: 4px 20px 20px;
+  }
+  .sheet > .placeholder {
+    margin: 4px 20px;
+    color: var(--fg-description);
+  }
+</style>

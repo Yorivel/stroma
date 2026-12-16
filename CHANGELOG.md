@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
 ### Added
 
 - A mod's window has a **Text Files** tab: read and edit the mod's settings and other text files in VS Code's own editor,
@@ -12,6 +14,13 @@ All notable changes to Stroma are recorded here. The format follows
   Double-click a text file under Files to open it there. Ctrl+S saves, and closing with unsaved changes asks first.
   - When the game has its own changed copy of a file, that one opens, as it is the one the game uses.
   - Updating a mod keeps the files you edited. When the new version changed one of them too, Stroma asks which to keep.
+- A mod's window has a **Nexus Mods** tab: the mod's whole description with its pictures, its changelog and its files, to
+  install or update from there. Links to other mods of the game open in the same place, with a button to go back. It works
+  without signing in.
+
+### Fixed
+
+- Escape closes a window like the Settings also when the button or link you last used is gone.
 
 ## [0.12.0] - 2026-12-16
 

@@ -2114,6 +2114,19 @@ pub async fn nexus_pages(
     answer(nexus.pages(domain, &ids, fresh).await)
 }
 
+/// The whole description of a Nexus Mods page of the game (`BBCode`), for the mod window; the interface keeps it.
+#[tauri::command]
+pub async fn nexus_description(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+) -> Answer<Option<String>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(None) };
+    answer(crate::nexus::pages::description(nexus.client(), domain, mod_id).await)
+}
+
 /// A mod the signed-in account tracks on Nexus Mods (#47), and the installed mods from its page.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

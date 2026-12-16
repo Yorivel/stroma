@@ -4,11 +4,12 @@
    * (ModPage.svelte has the same header and tabs in the side bar; their shared look is app.css's `.mod-page`). Files:
    * the mod's files as a tree, with an eye on each that hides it from the game. Text Files: those in VS Code's editor
    * (TextFiles.svelte). Conflicts: the files it shares with
-   * other enabled mods. Notes: the user's own.
+   * other enabled mods. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
    * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
    */
   import NotesEditor from './NotesEditor.svelte';
   import TextFiles from './TextFiles.svelte';
+  import type { Snippet } from 'svelte';
   import Tree from './Tree.svelte';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
@@ -36,6 +37,7 @@
     fileMenu,
     conflictMenu,
     onreveal,
+    nexus,
   }: {
     /** The mod; null: Game Output. */
     mod: Entry | null;
@@ -49,6 +51,8 @@
     /** The game runs: nothing about the files can change. */
     running: boolean;
     tab: ModWindowTab;
+    /** The Nexus Mods tab (NexusTab.svelte), for a mod that has a page there. */
+    nexus?: Snippet;
     /** The text file open in the editor, by its path in the mod. */
     textFile: string | null;
     /** The text files with changes that aren't saved. */
@@ -91,6 +95,7 @@
     ['files', 'Files'],
     ...(mod ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
     ['conflicts', 'Conflicts'],
+    ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
   const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
@@ -166,7 +171,8 @@
       {fileMenu}
     />
   {/if}
-  <div class="content" class:notes={tab === 'notes'} hidden={tab === 'text'} use:scrollbar>
+  {#if tab === 'nexus'}{@render nexus?.()}{/if}
+  <div class="content" class:notes={tab === 'notes'} hidden={tab === 'text' || tab === 'nexus'} use:scrollbar>
     {#if tab === 'notes' && mod}
       <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
     {:else if tab === 'conflicts'}

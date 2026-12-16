@@ -39,6 +39,20 @@ pub struct Page {
     pub status: Option<String>,
 }
 
+/// The whole description of page `id` on `domain`'s game, as its author wrote it (`BBCode`, with `<br />`); none: Nexus
+/// doesn't have the page.
+pub async fn description(client: &Client, domain: &str, id: u64) -> Result<Option<String>> {
+    const ACTION: &str = "reading a mod's description";
+    const QUERY: &str =
+        "query($ids: [CompositeDomainWithIdInput!]!) { legacyModsByDomain(ids: $ids) { nodes { description } } }";
+    let body = serde_json::json!({ "query": QUERY, "variables": { "ids": [{ "gameDomain": domain, "modId": id }] } });
+    let answer: serde_json::Value = client.post_json(ACTION, config::GRAPHQL, &body).await?;
+    if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
+        return Err(Error::nexus(ACTION, message));
+    }
+    Ok(answer.pointer("/data/legacyModsByDomain/nodes/0/description").and_then(|d| d.as_str()).map(str::to_owned))
+}
+
 /// The pages of `ids` on `domain`'s game, as Nexus has them (pages it doesn't know are left out).
 pub async fn fetch(client: &Client, domain: &str, ids: &[u64]) -> Result<Vec<Page>> {
     // (the answer comes in pages, 20 by default: `count` asks for the whole batch)

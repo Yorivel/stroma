@@ -402,6 +402,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Leaving with changes asks VS Code's question ("Do you want to save the changes you made to ...?": Save, Don't Save,
   Cancel), also when Stroma itself closes. A file changed on the disk meanwhile is only written over after asking (VS Code
   offers to compare the two instead).
+- Nexus Mods: the description is drawn as the release notes are (VS Code's Markdown page: 22 px lines, at most 882 px
+  wide, centred); the changelog and the files are the side bar page's. Colours an author chose are lightened or darkened
+  until they read on the theme, and left out in high contrast.
 
 ## Lists (the mod list, the trees)
 

@@ -263,7 +263,12 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
+<!-- (what had the focus may be gone, a link whose page was left: its keys are the modal's still) -->
+<svelte:window
+  bind:innerWidth={windowWidth}
+  bind:innerHeight={windowHeight}
+  onkeydown={(e) => e.target === document.body && onkeydown(e)}
+/>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (the backdrop: a press outside the card closes it, as VS Code's) -->
 <div class="modal-block" onmousedown={backdropPress} {onkeydown}>

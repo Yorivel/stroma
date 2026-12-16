@@ -35,3 +35,6 @@ export function nameProblem(kind: string, typed: string, taken: string[], folder
     ? [`A ${kind} `, name, ' already exists. Please choose a different name.']
     : null;
 }
+
+/** A day as the user's Windows writes it; `seconds` since 1970. */
+export const shortDate = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
