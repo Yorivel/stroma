@@ -12,7 +12,7 @@
 //! [`open_main_window`] opens the window as it was left and remembers it (`user_data::ui_state`, as VS Code's
 //! `windowsStateHandler.ts`).
 //!
-//! [`confirm`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
+//! [`ask`] asks before something that can't simply be undone, in Windows' own dialog, as VS Code's (its
 //! `window.dialogStyle` is "native" by default); [`ask`], [`tell`] and [`pick_folder`] are the same dialogs for the
 //! first run, before there is a window; [`webview2_version`] says whether the window can open at all.
 //!
@@ -71,7 +71,7 @@ pub fn open_main_window<R: Runtime>(
     from: Option<isize>,
 ) -> tauri::Result<WebviewWindow<R>> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().unwrap_or_default();
-    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false).enable_clipboard_access();
     let mut centre_on = None;
     let monitors = app.available_monitors().unwrap_or_default();
     let screens: Vec<WorkArea> = monitors
@@ -265,29 +265,10 @@ pub enum DialogKind {
     Warning,
 }
 
-/// Asks `message` (with `detail` under it) in Windows' task dialog owned by `window`, as VS Code's native dialogs:
-/// the app's name as its title, the message as the main instruction, `primary` (with its `&` mnemonic) and Cancel;
-/// Escape or the close box cancel. Whether `primary` was chosen. Blocks until it closes: call it off the main thread.
-pub fn confirm<R: Runtime>(
-    window: &WebviewWindow<R>,
-    kind: DialogKind,
-    message: &str,
-    detail: &str,
-    primary: &str,
-) -> bool {
-    #[cfg(windows)]
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    #[cfg(not(windows))]
-    let hwnd = {
-        let _ = window;
-        0
-    };
-    ask(hwnd, kind, message, detail, &[primary], 0) == Some(0)
-}
-
-/// Windows' task dialog, as [`confirm`] shows it, with any number of `buttons` (with their `&` mnemonics) and Cancel;
-/// `default` is the button Enter picks. Which button was chosen, or None for Cancel, Escape or the close box. `hwnd`
-/// 0: no window yet (first run), centred on the screen. Blocks until it closes.
+/// Asks `message` (with `detail` under it) in Windows' task dialog owned by `hwnd` (0: no window yet, at the first run:
+/// centred on the screen), as VS Code's native dialogs: the app's name as its title, the message as the main
+/// instruction, `buttons` (with their `&` mnemonics; `default` is the one Enter picks) and Cancel. Which button was
+/// chosen, or None for Cancel, Escape or the close box. Blocks until it closes: call it off the main thread.
 pub fn ask(
     hwnd: isize,
     kind: DialogKind,

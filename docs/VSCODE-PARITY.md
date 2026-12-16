@@ -395,6 +395,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Ctrl+A). Stroma's own: the eye at a row's end (`eye` / `eye-closed`, as the layout picks' buttons), shown while the
   pointer is on the row, always on a hidden file, which is dimmed with all that is in it.
 - Notes: a plain text box; web addresses are underlined and followed with Ctrl+click (the editor's links).
+- Text Files: the editor is Monaco, VS Code's own, with VS Code's default settings but for the minimap (off), the glyph
+  margin (off) and yellow boxes on letters of other scripts (off). Its colours are VS Code's for each of the four
+  themes (`gen_themes.py`). The right-click menu is Stroma's, with VS Code's entries and Find, Replace, Save and Revert
+  File. A right-click moves the cursor there unless it is on selected text (`contextmenu.ts`).
+- Leaving with changes asks VS Code's question ("Do you want to save the changes you made to ...?": Save, Don't Save,
+  Cancel), also when Stroma itself closes. A file changed on the disk meanwhile is only written over after asking (VS Code
+  offers to compare the two instead).
 
 ## Lists (the mod list, the trees)
 

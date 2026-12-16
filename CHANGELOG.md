@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A mod's window has a **Text Files** tab: read and edit the mod's settings and other text files in VS Code's own editor,
+  with colours, folding and find and replace. While you search, the list shows how often each file has the words.
+  Double-click a text file under Files to open it there. Ctrl+S saves, and closing with unsaved changes asks first.
+  - When the game has its own changed copy of a file, that one opens, as it is the one the game uses.
+  - Updating a mod keeps the files you edited. When the new version changed one of them too, Stroma asks which to keep.
+
 ## [0.12.0] - 2026-12-16
 
 ### Added

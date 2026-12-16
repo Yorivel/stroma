@@ -353,19 +353,22 @@ fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsVi
     Ok(SettingsView::of(&state.settings()))
 }
 
-/// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::confirm`]);
-/// whether `primary` was chosen. The interface's `confirm` (`$lib/tauri`) calls it.
+/// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::ask`]); which of
+/// `buttons` was chosen, none for Cancel. The interface's `choose` and `confirm` (`$lib/tauri`) call it.
 #[tauri::command]
-pub async fn confirm(
+pub async fn ask(
     window: tauri::WebviewWindow,
     kind: crate::desktop::DialogKind,
     message: String,
     detail: String,
-    primary: String,
-) -> bool {
-    tauri::async_runtime::spawn_blocking(move || crate::desktop::confirm(&window, kind, &message, &detail, &primary))
-        .await
-        .unwrap_or(false)
+    buttons: Vec<String>,
+) -> Option<usize> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let shown = move || {
+        let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+        crate::desktop::ask(hwnd, kind, &message, &detail, &buttons, 0)
+    };
+    tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
 }
 
 /// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
@@ -1807,6 +1810,38 @@ pub fn output_to_mod(
     })
 }
 
+/// Reads a mod's text file for the editor (the copy the game uses: `library/mod_texts.rs`).
+#[tauri::command]
+pub async fn mod_text(
+    state: State<'_>,
+    game: String,
+    name: String,
+    path: String,
+) -> Answer<crate::library::mod_texts::TextView> {
+    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let read = move || setup.mod_text(&name, &path);
+    answer(tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?)
+}
+
+/// Saves a mod's text file. Answers with its new stamp; none: it changed on the disk since `stamp`, and wasn't saved.
+#[tauri::command]
+pub fn save_mod_text(
+    state: State,
+    game: String,
+    name: String,
+    path: String,
+    text: String,
+    encoding: crate::library::mod_texts::Encoding,
+    stamp: Option<String>,
+) -> Answer<Option<String>> {
+    let mut saved = None;
+    change_files(&state, &game, None, |g| {
+        saved = g.setup.save_mod_text(&name, &path, &text, encoding, stamp.as_deref())?;
+        Ok(())
+    })?;
+    Ok(saved)
+}
+
 /// Deletes files of `Game Output` (none: all), to the Recycle Bin. The interface asks first.
 #[tauri::command]
 pub fn delete_output(state: State, game: String, profile: Option<String>, paths: Vec<String>) -> Answer<GameView> {
@@ -2382,7 +2417,8 @@ pub async fn install_mods(
                 if let Some(old) = &replace {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
                     let name = g.setup.existing_mod(old)?;
-                    let gone = g.setup.finish(staged, &name)?;
+                    let Some(drop) = edits_to_drop(hwnd, g, &staged, &name) else { continue };
+                    let gone = g.setup.finish(staged, &name, &drop)?;
                     unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
                     log::info!("{}: updated {old} from {}", g.name, archive.display());
                     installed += 1;
@@ -2523,6 +2559,37 @@ fn stage_one(
     game.setup.stage(archive, game.plugin(), seven_zip)
 }
 
+/// Before `staged` replaces the installed mod `name`: the files the user edited that the new version is to have as its
+/// author made them, asked when they are in question (none: cancelled).
+fn edits_to_drop(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: &crate::library::install::Staged,
+    name: &FolderName,
+) -> Option<Vec<String>> {
+    const SHOWN: usize = 10;
+    if !game.setup.has_mod(name) {
+        return Some(Vec::new());
+    }
+    let same = staged.same_as(&game.setup.mod_info(name));
+    let files = game.setup.edits_in_question(name, staged.root(), same);
+    if files.is_empty() {
+        return Some(files);
+    }
+    let list = files.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n");
+    let more = if files.len() > SHOWN { format!("\nand {} more", files.len() - SHOWN) } else { String::new() };
+    let why = if same { "" } else { "\n\nThe new version has other ones, so yours may not fit it." };
+    let chosen = crate::desktop::ask(
+        hwnd,
+        crate::desktop::DialogKind::Warning,
+        &format!("Do you want to keep the files you edited in '{name}'?"),
+        &format!("{list}{more}{why}"),
+        &["&Keep Mine", "&Use the Mod's"],
+        0,
+    )?;
+    Some(if chosen == 0 { Vec::new() } else { files })
+}
+
 /// Puts a staged mod into `game`, asking first when its name is taken, or an installed mod came from the same download
 /// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
 /// Cancel).
@@ -2556,7 +2623,8 @@ fn place(
         }
     }
     crate::games::index_is_current();
-    let gone = game.setup.finish(staged, &name)?;
+    let Some(drop) = edits_to_drop(hwnd, game, &staged, &name) else { return Ok(false) };
+    let gone = game.setup.finish(staged, &name, &drop)?;
     unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
     if let Some(choice) = choice {
         game.setup.choose_parts(&name, None, choice)?;

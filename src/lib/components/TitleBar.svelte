@@ -207,7 +207,14 @@
       <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
         {#if maximized}&#xE923;{:else}&#xE922;{/if}
       </button>
-      <button aria-label="Close" class="close" tabindex="-1" onclick={() => win.close()}>&#xE8BB;</button>
+      <!-- (the focus stays where it is: closing may be called off, where there is something to save) -->
+      <button
+        aria-label="Close"
+        class="close"
+        tabindex="-1"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => win.close()}>&#xE8BB;</button
+      >
     </div>
   </div>
 </header>

@@ -216,7 +216,18 @@ export interface FileView {
 }
 
 /** A tab of a mod's window (ModWindow.svelte). */
-export type ModWindowTab = 'files' | 'conflicts' | 'notes';
+export type ModWindowTab = 'files' | 'text' | 'conflicts' | 'notes';
+
+/** A text file of a mod as the editor gets it (core: library::mod_texts::TextView). */
+export interface TextView {
+  text: string;
+  /** How its characters are kept on the disk: handed back when it is saved. */
+  encoding: string;
+  /** It is the game's own copy, in Game Output. */
+  output: boolean;
+  /** Tells whether the file on the disk is still the one read. */
+  stamp: string;
+}
 
 /** A game update's note on a mod (core: games::update::Note). */
 export interface UpdateNote {

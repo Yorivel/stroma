@@ -49,6 +49,19 @@ pub struct ModInfo {
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
+    /// The files the user edited (`[[edited]]` tables): an update doesn't simply replace them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub edited: Vec<Edited>,
+}
+
+/// A file of the mod the user edited (`mod_texts.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Edited {
+    /// Its path in the mod.
+    pub file: String,
+    /// The SHA-256 of the mod's own version of it.
+    pub original: String,
 }
 
 /// A mod's updates as its menu sets them (VS Code's Auto Update, and Stroma's Ignore Updates).
@@ -154,6 +167,11 @@ each part's files in its own folder, and the profiles say which parts are used."
              on). \"variants\": the parts replace each other, and each profile uses one.",
         ),
         ("part", "A part: its folder next to this file, what it does, and whether it is required."),
+        (
+            "edited",
+            "A file you edited in Stroma, with the checksum of the mod's own version: an update keeps your file, or asks\n\
+             when its author changed it too.",
+        ),
     ];
 }
 
@@ -182,6 +200,7 @@ mod tests {
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
                 Part { folder: "Kliff".into(), description: None, required: false },
             ],
+            edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],
         };
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

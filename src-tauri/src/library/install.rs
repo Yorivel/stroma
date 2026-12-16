@@ -45,6 +45,20 @@ pub struct Staged {
 }
 
 impl Staged {
+    /// Whether it is the version of the mod that is installed as `name`: the same file of its Nexus page, or the same
+    /// archive.
+    pub fn same_as(&self, installed: &ModInfo) -> bool {
+        match (self.info.nexus_file_id, installed.nexus_file_id) {
+            (Some(new), Some(old)) => new == old,
+            _ => self.info.source.is_some() && self.info.source == installed.source,
+        }
+    }
+
+    /// Where its files are until it is in place.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The mod's name: its title, else the archive's ([`mod_name`]).
     pub fn name(&self) -> Result<FolderName> {
         match self.title.as_deref().map(FolderName::new) {
@@ -225,11 +239,14 @@ impl GameSetup {
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
     /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
-    /// its update choice, the user's notes and the files hidden from the game with it). Answers with the hidden files
-    /// the new one doesn't have.
-    pub fn finish(&self, staged: Staged, name: &FolderName) -> Result<Vec<String>> {
-        let old = if self.has_mod(name) { self.mod_info(name) } else { ModInfo::default() };
-        let info = ModInfo { installed: Some(now()), updates: old.updates, notes: old.notes, ..staged.info.clone() };
+    /// its update choice, the user's notes, the files hidden from the game and those the user edited with it, but
+    /// the edits in `drop`). Answers with the hidden files the new one doesn't have.
+    pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
+        let replaces = self.has_mod(name);
+        let old = if replaces { self.mod_info(name) } else { ModInfo::default() };
+        let edited = if replaces { self.carry_edits(name, &staged.root, drop_edits)? } else { Vec::new() };
+        let kept = ModInfo { updates: old.updates, notes: old.notes, edited, ..staged.info.clone() };
+        let info = ModInfo { installed: Some(now()), ..kept };
         info.write(&staged.root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);
         let mut gone = Vec::new();
@@ -321,7 +338,7 @@ mod tests {
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
         let staged = lib.stage(archive, None, None)?;
-        lib.finish(staged, name).map(|_| ())
+        lib.finish(staged, name, &[]).map(|_| ())
     }
 
     fn library() -> (tempfile::TempDir, GameSetup) {
@@ -356,7 +373,7 @@ mod tests {
         zip_with(&asi, &[("bin64/x.asi", "x")]);
         // (the game's plugin names its content folders: alone in an archive, one stays)
         let staged = lib.stage(&asi, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
-        lib.finish(staged, &mod_name(&asi, None).unwrap()).unwrap();
+        lib.finish(staged, &mod_name(&asi, None).unwrap(), &[]).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         // (without a plugin, a folder alone is a wrapper)
         install(&lib, &asi, &FolderName::new("plain").unwrap()).unwrap();
@@ -478,7 +495,7 @@ mod tests {
         let staged = lib.stage(&archive, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
         let name = staged.name().unwrap();
         assert_eq!(name.as_str(), "Smaller Crosshair");
-        lib.finish(staged, &name).unwrap();
+        lib.finish(staged, &name, &[]).unwrap();
         let mod_dir = lib.mods_dir().join("Smaller Crosshair");
         assert!(mod_dir.join("ui").join("crosshair.css").is_file());
         assert!(!mod_dir.join("manifest.json").exists() && !mod_dir.join("files").exists());

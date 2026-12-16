@@ -34,7 +34,7 @@ pub struct FileView {
 }
 
 /// Everything in `dir` but its top-level names in `skip`: folders before what is in them, sorted as Windows sorts.
-fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
+pub(super) fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
     let mut found = Vec::new();
     let mut pending = vec![(dir.to_owned(), String::new())];
     while let Some((at, inside)) = pending.pop() {
@@ -58,7 +58,7 @@ fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
 }
 
 /// `path`, checked to stay inside the folder it is used in.
-fn inside(path: &str) -> Result<&Path> {
+pub(super) fn inside(path: &str) -> Result<&Path> {
     let path = Path::new(path);
     let plain = path.components().all(|c| matches!(c, Component::Normal(_))) && path.components().next().is_some();
     plain.then_some(path).ok_or_else(|| Error::not_found("file", path.display().to_string()))
@@ -72,7 +72,7 @@ fn renamed(path: &Path, hidden: bool) -> PathBuf {
 }
 
 /// The path as the game would see it: no hidden ending anywhere in it.
-fn shown_path(path: &str) -> String {
+pub(super) fn shown_path(path: &str) -> String {
     path.split('\\').map(shown_name).collect::<Vec<_>>().join("\\")
 }
 

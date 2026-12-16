@@ -35,6 +35,7 @@
   import Modal from '$lib/components/Modal.svelte';
   import StorageEditor from '$lib/components/StorageEditor.svelte';
   import { copyText } from '$lib/dom';
+  import { isTextFile } from '$lib/textfiles';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
@@ -85,7 +86,7 @@
   import { log } from '$lib/log';
   import { OutputState } from '$lib/output.svelte';
   import { WindowProgress, type ProgressTask } from '$lib/progress.svelte';
-  import { confirm, unlisten, windowReady } from '$lib/tauri';
+  import { choose, confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
     AccountView,
     NexusLimits,
@@ -102,6 +103,7 @@
     DownloadUpdate,
     DownloadsView,
     TrackedMod,
+    TextView,
     Entry,
     FileView,
     ModWindowTab,
@@ -550,7 +552,14 @@
   let modal = $state<'settings' | 'keybindings' | 'storage' | 'mod' | null>(null);
   // --- The mod window (#54, ModWindow.svelte), and Game Output's files (#53)
   /** The mod whose window is open (null: Game Output's), and the open tab. */
-  let openMod = $state<{ name: string | null; tab: ModWindowTab }>({ name: null, tab: 'files' });
+  let openMod = $state<{ name: string | null; tab: ModWindowTab; file: string | null }>({
+    name: null,
+    tab: 'files',
+    file: null,
+  });
+  let modWindow = $state<{ saveAll: () => Promise<boolean> }>();
+  /** Its text files with changes that aren't saved. */
+  let unsavedTexts = $state<string[]>([]);
   const windowMod = $derived(
     modal === 'mod' ? (current?.entries.find((e) => !e.isSeparator && e.name === openMod.name) ?? null) : null,
   );
@@ -558,8 +567,9 @@
   let modFiles = $state.raw<FileView[] | null>(null);
 
   function openModWindow(mod: Entry | null, tab: ModWindowTab = 'files') {
-    openMod = { name: mod?.name ?? null, tab };
+    openMod = { name: mod?.name ?? null, tab, file: null };
     modFiles = null;
+    unsavedTexts = [];
     modal = 'mod';
     const id = mod?.nexusId;
     const game = current?.game.id;
@@ -571,6 +581,7 @@
   // (read as the window opens, and after every change; a mod gone closes it)
   $effect(() => {
     if (modal !== 'mod' || !current) return;
+    void textsSaved;
     const { name } = openMod;
     if (name !== null && !windowMod) return void (modal = null);
     if (openMod.tab === 'notes') return;
@@ -579,6 +590,68 @@
       if (!gone) modFiles = files ?? [];
     });
     return () => (gone = true);
+  });
+
+  /** How often a text file was saved: its size in the list is read again. */
+  let textsSaved = $state(0);
+  /** Saves a text file of the window's mod; changed by something else since it was read: only if the user says so.
+   *  Its new stamp; null: not saved. */
+  async function writeText(path: string, text: string, view: TextView): Promise<string | null> {
+    const file = { game: current?.game.id, name: openMod.name, path };
+    const save = (stamp: string | null) =>
+      invoke<string | null>('save_mod_text', { ...file, text, encoding: view.encoding, stamp });
+    try {
+      let stamp = await save(view.stamp);
+      if (stamp === null) {
+        const sure = await confirm(
+          `'${shownPath(path).split('\\').pop()}' has changed since you opened it. Do you want to overwrite it?`,
+          'What changed in it meanwhile is lost then.',
+          '&Overwrite',
+          'warning',
+        );
+        if (sure) stamp = await save(null);
+      }
+      if (stamp !== null) textsSaved += 1;
+      return stamp;
+    } catch (e) {
+      notify('error', String(e));
+      return null;
+    }
+  }
+
+  /** Before the mod window goes: text files with changes are saved or given up, as the user says (VS Code's question).
+   *  Whether it can go. */
+  async function canLeaveMod(): Promise<boolean> {
+    if (modal !== 'mod' || !unsavedTexts.length) return true;
+    const names = unsavedTexts.map((path) => shownPath(path).split('\\').pop());
+    const one = names.length === 1;
+    const choice = await choose(
+      one
+        ? `Do you want to save the changes you made to ${names[0]}?`
+        : `Do you want to save the changes to the following ${names.length} files?`,
+      `${one ? '' : `${names.join('\n')}\n\n`}Your changes will be lost if you don't save them.`,
+      [one ? '&Save' : '&Save All', "Do&n't Save"],
+      'warning',
+    );
+    if (choice === null || (choice === 0 && !(await modWindow?.saveAll()))) return false;
+    unsavedTexts = [];
+    return true;
+  }
+  /** Closes the mod window, if it can go; whether it did. */
+  async function closeMod(): Promise<boolean> {
+    if (!(await canLeaveMod())) return false;
+    if (modal === 'mod') modal = null;
+    return true;
+  }
+  // (closing Stroma asks too; only while there is something to lose does the page have a say in it)
+  const textsToLose = $derived(modal === 'mod' && unsavedTexts.length > 0);
+  $effect(() => {
+    if (!textsToLose) return;
+    return unlisten(
+      getCurrentWindow().onCloseRequested(async (e) => {
+        if (!(await canLeaveMod())) e.preventDefault();
+      }),
+    );
   });
 
   /** Keeps a mod's notes. The answer shows without the rest of the view being read again: nothing else changed. */
@@ -600,7 +673,15 @@
   function fileMenu(row: FileRow, selected: FileRow[]): MenuEntry[] {
     const files = selected.map((r) => r.file);
     const hidden = files.every((f) => f.hidden);
+    const { path, dir } = row.file;
+    const text = openMod.name !== null && openMod.tab !== 'text' && !dir && isTextFile(shownPath(path));
     return [
+      ...(text
+        ? [
+            { label: 'Edit', keybinding: 'Enter', run: () => (openMod = { ...openMod, tab: 'text', file: path }) },
+            'separator' as const,
+          ]
+        : []),
       ...(openMod.name === null
         ? outputEntries(files.map((f) => f.path))
         : [
@@ -732,7 +813,7 @@
 
   /** The Conflicts view's "Show in Mod List" (Enter, a double click): the mod selected in the mod list. */
   async function showInModList(name: string) {
-    if (modal === 'mod') modal = null;
+    if (!(await closeMod())) return;
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
     await modList?.reveal(name);
@@ -3939,9 +4020,10 @@
     title={mod?.name ?? OUTPUT}
     icon={mod ? 'extensions' : 'output'}
     bind:place={modalPlace}
-    onclose={() => (modal = null)}
+    onclose={() => void closeMod()}
   >
     <ModWindow
+      bind:this={modWindow}
       {mod}
       page={mod?.nexusId == null ? undefined : nexusPages[mod.nexusId]}
       pageUrl={mod?.nexusId != null && nexusDomain
@@ -3951,6 +4033,10 @@
       conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
       running={isRunning}
       bind:tab={openMod.tab}
+      bind:textFile={openMod.file}
+      bind:unsaved={unsavedTexts}
+      readText={(path) => invoke<TextView>('mod_text', { game: current?.game.id, name: openMod.name, path })}
+      {writeText}
       actions={windowActions}
       manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
       onlink={(url) => void call('open_link', { url })}

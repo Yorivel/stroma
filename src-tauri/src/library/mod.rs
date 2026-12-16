@@ -25,6 +25,7 @@ pub mod install;
 pub mod load_order;
 pub mod mod_files;
 pub mod mod_info;
+pub mod mod_texts;
 
 use std::fs;
 use std::path::{Path, PathBuf};

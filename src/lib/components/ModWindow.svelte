@@ -2,16 +2,19 @@
   /*
    * A mod's window (#54): over the workbench as the Settings are (Modal.svelte), laid out as VS Code's extension page
    * (ModPage.svelte has the same header and tabs in the side bar; their shared look is app.css's `.mod-page`). Files:
-   * the mod's files as a tree, with an eye on each that hides it from the game. Conflicts: the files it shares with
+   * the mod's files as a tree, with an eye on each that hides it from the game. Text Files: those in VS Code's editor
+   * (TextFiles.svelte). Conflicts: the files it shares with
    * other enabled mods. Notes: the user's own.
    * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
    */
   import NotesEditor from './NotesEditor.svelte';
+  import TextFiles from './TextFiles.svelte';
   import Tree from './Tree.svelte';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
-  import { fileRows, ownConflictRows, type ConflictRow, type FileRow } from '$lib/tree';
-  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage } from '$lib/types';
+  import { isTextFile } from '$lib/textfiles';
+  import { fileRows, ownConflictRows, shownPath, type ConflictRow, type FileRow } from '$lib/tree';
+  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '$lib/types';
 
   let {
     mod,
@@ -21,6 +24,10 @@
     conflicts,
     running,
     tab = $bindable(),
+    textFile = $bindable(),
+    unsaved = $bindable(),
+    readText,
+    writeText,
     actions,
     manage,
     onlink,
@@ -42,6 +49,12 @@
     /** The game runs: nothing about the files can change. */
     running: boolean;
     tab: ModWindowTab;
+    /** The text file open in the editor, by its path in the mod. */
+    textFile: string | null;
+    /** The text files with changes that aren't saved. */
+    unsaved: string[];
+    readText: (path: string) => Promise<TextView>;
+    writeText: (path: string, text: string, view: TextView) => Promise<string | null>;
     /** The header's buttons (`prominent`: the one in the button colours). */
     actions: { label: string; prominent?: boolean; disabled?: boolean; run: () => void }[];
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
@@ -52,15 +65,23 @@
     onhide: (file: FileView) => void;
     /** The notes changed (a moment after the last key, or on leaving them). */
     onnotes: (notes: string) => void;
-    fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[] | null;
+    fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[];
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
-    /** Enter or a double click on a file, or Shift+Alt+R: in File Explorer. */
+    /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
     onreveal: (row: FileRow | ConflictRow) => void;
   } = $props();
 
   let foldedFiles = $state<Record<string, boolean>>({});
   let foldedConflicts = $state<Record<string, boolean>>({});
   let pictureFailed = $state(false);
+  let textFiles = $state<{ saveAll: () => Promise<boolean> }>();
+  /** The text editor was opened: it stays, with what was typed, while another tab shows. */
+  let edits = $state(false);
+  $effect(() => {
+    if (tab === 'text') edits = true;
+  });
+  /** Saves every changed text file; whether all are. */
+  export const saveAll = async (): Promise<boolean> => (await textFiles?.saveAll()) ?? true;
 
   const over = $derived(new Map(mod ? [] : conflicts?.wins.map((c) => [c.path.toLowerCase(), c.mods])));
   const tree = $derived(files && fileRows(files, foldedFiles, !!mod && !running, over));
@@ -68,6 +89,7 @@
   const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
   const tabs: [ModWindowTab, string][] = $derived([
     ['files', 'Files'],
+    ...(mod ? [['text', 'Text Files'] as [ModWindowTab, string]] : []),
     ['conflicts', 'Conflicts'],
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
@@ -130,7 +152,21 @@
       >
     {/each}
   </div>
-  <div class="content" class:notes={tab === 'notes'} use:scrollbar>
+  {#if edits && files}
+    <TextFiles
+      bind:this={textFiles}
+      {files}
+      bind:file={textFile}
+      bind:unsaved
+      active={tab === 'text'}
+      {running}
+      read={readText}
+      write={writeText}
+      {onlink}
+      {fileMenu}
+    />
+  {/if}
+  <div class="content" class:notes={tab === 'notes'} hidden={tab === 'text'} use:scrollbar>
     {#if tab === 'notes' && mod}
       <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
     {:else if tab === 'conflicts'}
@@ -163,7 +199,13 @@
         label="Files"
         multiple
         menu={fileMenu}
-        onopen={(row) => !row.foldable && onreveal(row)}
+        onopen={(row) => {
+          if (row.foldable) return;
+          if (mod && isTextFile(shownPath(row.file.path))) {
+            textFile = row.file.path;
+            tab = 'text';
+          } else onreveal(row);
+        }}
         onkey={revealKey}
         onaction={(row) => onhide(row.file)}
       />
@@ -206,6 +248,9 @@
     display: flex;
     flex-direction: column;
     padding: 8px 12px 0;
+  }
+  .content[hidden] {
+    display: none;
   }
   .content.notes {
     padding: 12px 20px 20px;

@@ -16,11 +16,21 @@ export async function confirm(
   primary: string,
   kind: 'info' | 'warning' = 'info',
 ): Promise<boolean> {
+  return (await choose(message, detail, [primary], kind)) === 0;
+}
+
+/** {@link confirm} with several `buttons` before Cancel (the first is the default): which was chosen, or null. */
+export async function choose(
+  message: string,
+  detail: string,
+  buttons: string[],
+  kind: 'info' | 'warning' = 'info',
+): Promise<number | null> {
   try {
-    return await invoke<boolean>('confirm', { kind, message, detail, primary });
+    return await invoke<number | null>('ask', { kind, message, detail, buttons });
   } catch (e) {
-    log.error(`confirm dialog: ${e}`);
-    return false;
+    log.error(`dialog: ${e}`);
+    return null;
   }
 }
 

@@ -104,6 +104,9 @@
     if (key) setFocus(key);
   }
 
+  /** Selects row `key` and scrolls it into view, the focus staying where it is. */
+  export const show = (key: string) => setFocus(key);
+
   function rowClick(e: MouseEvent, row: Row) {
     tree?.focus();
     if (multiple && e.ctrlKey) {

@@ -764,7 +764,7 @@ html.dragging-view.drop-here * {
   flex-wrap: wrap;
   align-items: center;
 }
-.mod-page .label {
+.mod-page button.label {
   margin: 0 6px 2px 2px;
   padding: 0 5px;
   line-height: 22px;
@@ -775,14 +775,14 @@ html.dragging-view.drop-here * {
   color: var(--button-secondary-fg);
   white-space: nowrap;
 }
-.mod-page .label:hover {
+.mod-page button.label:hover {
   background: var(--button-secondary-hover);
 }
-.mod-page .label.prominent {
+.mod-page button.label.prominent {
   background: var(--button-bg);
   color: var(--button-fg);
 }
-.mod-page .label.prominent:hover {
+.mod-page button.label.prominent:hover {
   background: var(--button-hover);
 }
 /* The tabs (extensionEditor.css:358-392). */
@@ -806,7 +806,7 @@ html.dragging-view.drop-here * {
 .mod-page .tab.checked {
   box-shadow: inset 0 -1px 0 var(--pane-tab-active-border);
 }
-.mod-page .label:disabled {
+.mod-page button.label:disabled {
   opacity: 0.4;
   cursor: default;
 }
