@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-17
+
 ### Added
 
 - A click on a mod's update flag in the mod list updates it, as does Update to... in its right-click menu.
