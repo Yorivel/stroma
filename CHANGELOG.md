@@ -5,6 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
+### Added
+
+- **Conflicts inside Cyberpunk 2077's archives**: the Conflicts view and the mod list show the mods whose archives change
+  the same file of the game, and which of them the game uses. Identical copies are no conflict. Files an archive doesn't
+  name are shown as a number.
+- Let This Mod Win, in the right-click menu of a mod that loses such files: the game then uses its version. Use the Game's
+  Order takes it back. Without it, nothing changes: the game loads archives by name, or as a mod's `modlist.txt` says.
+
+### Fixed
+
+- Update installs the new version in the mod's place whatever the download is called. One with another name than the
+  mod's was installed as a second mod, and the old one stayed under Updates.
+
 ## [0.18.0] - 2026-12-17
 
 ### Added
