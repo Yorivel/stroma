@@ -66,7 +66,7 @@ fn probe_as(
             (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
         let asi_exe = asi_exe.map(OsStr::new);
         let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
-        let child = stroma_vfs::launch::launch(exe, &args, game, &vfs).expect("(it starts)");
+        let child = stroma_vfs::launch::launch(exe, &args, game, &[], &vfs).expect("(it starts)");
         assert_eq!(child.wait().expect("(it ends)"), 0);
     } else {
         // (as Windows starts a game: no test folders in PATH, where the DLL would be found by chance)
@@ -134,22 +134,25 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     std::fs::copy(&system, game.join("bin\\b-game.asi")).expect("(a copy)");
     std::fs::create_dir_all(root.join("Mod\\bin")).expect("(a temp folder)");
     std::fs::copy(&system, root.join("Mod\\bin\\a-mod.asi")).expect("(a copy)");
+    // (a DLL the exe imports itself, as Cyberpunk's version.dll and winmm.dll mods: Windows maps System32's first)
+    std::fs::copy(&system, root.join("Mod\\bin\\version.dll")).expect("(a copy)");
     let exe = game.join("bin\\probe.exe");
     std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
-    let paths = ["module:a-mod.asi", "module:b-game.asi", "entry:"];
+    let paths = ["module:a-mod.asi", "module:b-game.asi", "import:bin\\version.dll", "entry:"];
 
     let seen = probe_as(&exe, Some("BIN\\Probe.exe"), &game, &game, &paths, Some(&index_path));
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "ok", "the mod's ASI is loaded");
     assert_eq!(seen[&("module".into(), "b-game.asi".into())], "ok", "and the game's own");
+    assert_eq!(seen[&("import".into(), "bin\\version.dll".into())], "ok", "its imports are the mod's DLL's");
     assert_eq!(seen[&("entry".into(), String::new())], "ok", "the exe's code untouched (a protected exe checks it)");
     let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its log)");
     let loaded: Vec<Event> =
         stroma_vfs::access::read(&log).into_iter().filter(|e| matches!(e, Event::Asi { .. })).collect();
     let asi = |name: &str| Event::Asi { name: name.into(), loaded: true };
-    assert_eq!(loaded, [asi("a-mod.asi"), asi("b-game.asi")], "in name order, once each");
+    assert_eq!(loaded[1..], [asi("a-mod.asi"), asi("b-game.asi")], "after the DLL, in name order, once each");
 
     let plain = probe_as(&exe, None, &game, &game, &paths[..1], Some(&index_path));
     assert_eq!(plain[&("module".into(), "a-mod.asi".into())], "failed", "no ASI mods unless asked for");

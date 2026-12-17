@@ -26,6 +26,7 @@
     bell,
     api = null,
     onconflicts,
+    onupdates,
     onhide,
   }: {
     /** The active profile's name. */
@@ -37,7 +38,7 @@
     total: number;
     /** Mods overwriting files of other enabled mods (M4: the core's conflicts). */
     conflicts?: number;
-    /** Mods with updates (filled in with Nexus Mods, milestone M5). */
+    /** Mods with updates. */
     updates?: number;
     /** A status message (a chord waiting for its second key): VS Code's, the last item on the left, plain text. */
     message?: string;
@@ -54,6 +55,8 @@
     api?: { text: string; tip: string; run: () => void } | null;
     /** The conflicts item's click: the Conflicts view (as VS Code's problems item opens Problems). */
     onconflicts?: () => void;
+    /** The updates item's click: the Downloads view, which lists them. */
+    onupdates?: () => void;
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -91,7 +94,14 @@
       tip: `Conflicts: ${conflicts} mods overwrite files of others`,
       run: onconflicts,
     },
-    { id: 'updates', name: 'Updates', icon: 'arrow-up', text: `${updates}`, tip: `Updates: ${updates} available` },
+    {
+      id: 'updates',
+      name: 'Updates',
+      icon: 'arrow-up',
+      text: `${updates}`,
+      tip: `Updates: ${updates} available`,
+      run: onupdates,
+    },
     ...(progress
       ? [{ id: 'progress', name: 'Progress Message', icon: 'loading', spin: true, text: progress, tip: progress }]
       : []),

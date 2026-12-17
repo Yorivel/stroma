@@ -3,7 +3,8 @@
 **Stroma Mod Manager**: a mod manager for PC games with a VS Code-style interface. Mods stay in their own folders and are
 layered over the game (a virtual file system), so the game folder stays vanilla.
 
-Status: early development. Crimson Desert first; other Steam games work with mods that are files in the game folder.
+Status: early development. Stroma starts Crimson Desert and Cyberpunk 2077 with mods; for other Steam games it can
+install and organise them.
 
 ## Stack
 

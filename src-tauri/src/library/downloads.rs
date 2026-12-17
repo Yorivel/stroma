@@ -1,6 +1,8 @@
 //! A game's downloads (#10): the archives in its downloads folder, grouped by the Nexus Mods page they come from (an
 //! archive Nexus doesn't name is a group of its own), each with what its notes or name say of its Nexus file
 //! (`nexus::lookup::offline`), and which installed mods came from them (`Mod.toml`'s source, file id or page id).
+//! The pages of the other installed mods (their archive deleted, or a mod brought over from somewhere else) are listed
+//! too, without archives: they have updates all the same.
 //! Nothing here asks Nexus: the pages' names, pictures and summaries come separately (`nexus::pages`).
 
 use std::path::Path;
@@ -43,7 +45,7 @@ pub struct Installed {
     pub file_id: Option<u64>,
 }
 
-/// A download: the archives of one Nexus Mods page (or one archive Nexus doesn't name).
+/// A download: the archives of one Nexus Mods page (or one archive Nexus doesn't name), or an installed mod's page.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
@@ -53,23 +55,24 @@ pub struct Download {
     pub mod_id: Option<u64>,
     /// Its name until Nexus gives the page's: the notes' page name, else the newest archive's own name.
     pub name: String,
-    /// Its archives, newest first.
+    /// Its archives, newest first (none: only its installed mods are left).
     pub archives: Vec<Archive>,
     /// The installed mods that came from it.
     pub installed: Vec<Installed>,
 }
 
-/// The downloads in `dir` (none when it doesn't exist), sorted by name, with the mods of `setup` that came from them.
+/// The downloads in `dir` (none when it doesn't exist) and the installed mods' pages, sorted by name, with the mods of
+/// `setup` that came from them.
 pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
     let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(entries) => Some(entries),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(io("read", dir)(e)),
     };
     let mods: Vec<(String, super::mod_info::ModInfo)> =
         setup.mod_names()?.into_iter().map(|name| (name.to_string(), setup.mod_info(&name))).collect();
     let mut downloads: Vec<Download> = Vec::new();
-    for entry in entries {
+    for entry in entries.into_iter().flatten() {
         let entry = entry.map_err(io("read", dir))?;
         let path = entry.path();
         let meta = entry.metadata().map_err(io("read", &path))?;
@@ -116,6 +119,16 @@ pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
                 installed: Vec::new(),
             }),
         }
+    }
+    for (name, info) in &mods {
+        let Some(id) = info.nexus_id.filter(|id| downloads.iter().all(|d| d.mod_id != Some(*id))) else { continue };
+        downloads.push(Download {
+            key: format!("nexus:{id}"),
+            mod_id: Some(id),
+            name: name.clone(),
+            archives: Vec::new(),
+            installed: Vec::new(),
+        });
     }
     for download in &mut downloads {
         download.archives.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.file.cmp(&b.file)));
@@ -217,6 +230,10 @@ mod tests {
         assert!(found[0].archives.iter().all(|a| a.installed.is_empty()), "installed from the page, not these files");
         assert_eq!(found[1].archives[0].installed, ["Crosshair"], "the source path, whatever its case");
         assert_eq!(found[1].installed[0].name, "Crosshair");
-        assert!(list(&tmp.path().join("missing"), &setup).unwrap().is_empty());
+        // (the archives gone: the installed mod's page is left, for its updates)
+        let left = list(&tmp.path().join("missing"), &setup).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!((left[0].key.as_str(), left[0].name.as_str(), left[0].archives.len()), ("nexus:3364", "Body", 0));
+        assert_eq!(left[0].installed[0].name, "Body");
     }
 }

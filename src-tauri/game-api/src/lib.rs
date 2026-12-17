@@ -16,6 +16,8 @@
 //! fetched when Stroma finds their game (asked first, as VS Code offers an extension); until that exists, the app links
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
+pub mod described;
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -40,7 +42,7 @@ pub trait GamePlugin: Sync {
 
     /// Folders a mod's content can start with: one of them alone in an archive is kept, not taken for a wrapping
     /// folder around the mod (Crimson Desert's `bin64\`). None by default.
-    fn content_folders(&self) -> &'static [&'static str] {
+    fn content_folders(&self) -> &[&'static str] {
         &[]
     }
 
@@ -86,6 +88,18 @@ pub trait GamePlugin: Sync {
         Use::Used
     }
 
+    /// How Stroma starts it with its mods. Through its store by default, which needs a [`folder_dll`](Self::folder_dll)
+    /// for the mods to reach it.
+    fn start(&self) -> Start<'_> {
+        Start::Store
+    }
+
+    /// Folders the game and its mods make anew when they are missing (caches): what `Game Output\` has of them is
+    /// dropped once the game was updated, as it would take the place of the update's own files. None by default.
+    fn rebuilt(&self) -> &[&'static str] {
+        &[]
+    }
+
     /// Where the game takes Stroma's folder DLL (docs/VFS.md, "The folder DLL"), so its mods reach it however it is
     /// started. None by default: the game can't have one (an anti-cheat checks its folder), and a launch puts the
     /// mods' files into its folder for the session instead ([`deploys`](Self::deploys)).
@@ -110,6 +124,27 @@ pub trait GamePlugin: Sync {
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
     }
+}
+
+/// How Stroma starts a game with its mods ([`GamePlugin::start`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start<'a> {
+    /// Its store is asked to (a game that has its store start it again otherwise, as Crimson Desert does).
+    Store,
+    /// Its exe is started by Stroma itself, with the virtual file system in it from the start. Nothing is put into the
+    /// game's folder; started outside Stroma it runs without mods.
+    Exe {
+        /// What the exe is given.
+        arguments: &'a [&'static str],
+    },
+}
+
+/// Whether a file of this name is for people, not for a game: a readme, a picture. Where a game has such files of its
+/// own (in its folders), it is the game's all the same.
+#[must_use]
+pub fn is_document(path: &str) -> bool {
+    const KINDS: &[&str] = &["txt", "md", "rtf", "pdf", "url", "png", "jpg", "jpeg", "gif", "webp"];
+    path.rsplit_once('.').is_some_and(|(_, end)| KINDS.iter().any(|kind| end.eq_ignore_ascii_case(kind)))
 }
 
 /// What a game does with a mod's file ([`GamePlugin::uses`]).

@@ -31,6 +31,7 @@ use crate::user_data::placement::{self, Notice};
 use crate::user_data::settings::{self, Settings};
 use crate::user_data::ui_state::UiState;
 use crate::user_data::UserData;
+use stroma_game_api::Start;
 
 /// What the commands share, kept by Tauri for the app's lifetime.
 pub struct AppState {
@@ -959,8 +960,8 @@ pub enum Launch {
 /// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
 /// then the game's folder must be as Steam installed it (the quick vanilla check) and the mods are compiled. A game
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
-/// its plugin puts into the folder put there for a session. Then Steam starts the game (`running.rs`), and when it has
-/// ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
+/// its plugin puts into the folder put there for a session. Then Steam starts the game, or Stroma its exe
+/// (`running.rs`; the virtual file system serves the mods then too), and when it has ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
 /// is only started when the user says so (`updated`). `prepare-progress` (per mille, and what is being done) says how far its mods are.
 #[tauri::command]
 pub async fn launch_game(
@@ -987,6 +988,7 @@ pub async fn launch_game(
     let profile = managed.profile().to_string();
     let prepared = tauri::async_runtime::spawn_blocking({
         let (app, name) = (app.clone(), name.clone());
+        let (data, managed, steam_app) = (data.clone(), managed.clone(), steam_app.clone());
         let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
         // (Err: what the launch answers instead of starting the game)
         move || -> Result<std::result::Result<Vec<String>, Launch>> {
@@ -1006,7 +1008,9 @@ pub async fn launch_game(
             if !report.is_vanilla() {
                 return Ok(Err(Launch::NotVanilla { report }));
             }
-            let Some(dll) = plugin.folder_dll() else {
+            let dll = plugin.folder_dll();
+            let by_exe = matches!(plugin.start(), Start::Exe { .. });
+            if dll.is_none() && !by_exe {
                 let built = session::build(&setup, &order, &folder, Some(plugin))?;
                 unserved(&name, built.unserved.len(), built.unserved.first())?;
                 session::deploy(&setup, &folder, &built)?;
@@ -1016,7 +1020,7 @@ pub async fn launch_game(
                     built.served
                 );
                 return Ok(Ok(Vec::new()));
-            };
+            }
             let mut shown = None;
             let told = crate::progress::Told::new(|mille, doing| {
                 let _ = app.emit("prepare-progress", (mille, doing));
@@ -1033,7 +1037,9 @@ pub async fn launch_game(
             for note in &ready.notes {
                 log::warn!("{name}: {note}");
             }
-            crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
+            if let Some(dll) = dll {
+                crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
+            }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
@@ -1046,7 +1052,13 @@ pub async fn launch_game(
         Ok(notes) => notes,
         Err(instead) => return Ok(instead),
     };
-    answer(launching.start(&app, Some(&profile)))?;
+    let started = match plugin.start() {
+        Start::Store => launching.start(&app, Some(&profile)),
+        Start::Exe { arguments } => launching.start_exe(&app, data.clone(), &profile, || {
+            crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments)
+        }),
+    };
+    answer(started)?;
     Ok(Launch::Started { notes })
 }
 
@@ -2310,6 +2322,7 @@ pub async fn download_updates(
     game: String,
     fresh: bool,
 ) -> Answer<Vec<DownloadUpdate>> {
+    use crate::library::mod_info::Updates;
     use crate::nexus::files::{update_for, Update};
     let data = answer(state.user_data())?.clone();
     let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
@@ -2324,27 +2337,30 @@ pub async fn download_updates(
     .map_err(|e| e.to_string())??;
     let updates_of = |name: &str| choices.get(name).copied().flatten();
     let Some(game_id) = game_id else { return Ok(Vec::new()) };
-    // (each installed download with a page and a known file: the first such mod of it)
-    let checked: Vec<(String, u64, u64, String)> = list
-        .iter()
+    // (the installed downloads with a page, and their mods with a known file)
+    let checked: Vec<_> = list
+        .into_iter()
         .filter_map(|d| {
-            let m = d.installed.iter().find(|m| m.file_id.is_some())?;
-            Some((d.key.clone(), d.mod_id?, m.file_id?, m.name.clone()))
+            let mods: Vec<_> = d.installed.into_iter().filter_map(|m| Some((m.file_id?, m.name))).collect();
+            Some((d.key, d.mod_id?, mods)).filter(|(_, _, mods)| !mods.is_empty())
         })
         .collect();
-    let mut ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
-    ids.dedup();
+    let ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
     let files = answer(nexus.files(game_id, &ids, fresh).await)?;
     Ok(checked
         .into_iter()
-        .map(|(key, mod_id, installed_file, mod_name)| {
+        .filter_map(|(key, mod_id, mods)| {
             let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
-            let update = update_for(page, installed_file);
+            // (one per page: a mod of it that has an update, before one that hasn't or whose updates are ignored)
+            let (update, (installed_file, mod_name)) =
+                mods.into_iter().map(|m| (update_for(page, m.0), m)).min_by_key(|(update, (_, name))| {
+                    !matches!(update, Update::Available { .. }) || updates_of(name) == Some(Updates::Ignore)
+                })?;
             let file = match &update {
                 Update::Available { file_id } => page.iter().find(|f| f.file_id == *file_id).cloned(),
                 _ => None,
             };
-            DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file }
+            Some(DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file })
         })
         .collect())
 }

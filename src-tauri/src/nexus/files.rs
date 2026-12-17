@@ -5,7 +5,8 @@
 //! Updates follow Nexus's files, never version strings (authors re-upload under the same number, or go backwards):
 //!
 //! 1. A newer current file in the installed file's group (Nexus keeps a file's versions in one group).
-//! 2. Else the page's only current main file, when it is newer.
+//! 2. Else the page's only current main file, when it is newer and the page no longer offers the installed file (an
+//!    add-on it still offers isn't replaced with the mod it is for).
 //! 3. Else a newer current file of the same name, but for its version.
 //! 4. Else, when the installed file isn't current any more, it was retired: no guess at a successor.
 
@@ -76,7 +77,7 @@ pub fn update_for(files: &[ModFile], installed: u64) -> Update {
         .filter(|f| mine.group_id.is_some() && f.group_id == mine.group_id)
         .max_by_key(|f| (f.date, f.file_id));
     let mains: Vec<&ModFile> = files.iter().filter(|f| f.current() && f.category == "MAIN").collect();
-    let only_main = (mains.len() == 1).then(|| mains[0]).filter(newer);
+    let only_main = (mains.len() == 1 && !mine.current()).then(|| mains[0]).filter(newer);
     let same_name =
         files.iter().filter(newer).filter(|f| stem(&f.name) == stem(&mine.name)).max_by_key(|f| (f.date, f.file_id));
     match in_group.or(only_main).or(same_name) {
@@ -151,6 +152,10 @@ mod tests {
         // (a fresh upload instead of a new version: the only main file)
         let files = [file(1, "Mod 1.0", "OLD_VERSION", 10, 1), file(2, "Mod Reworked", "MAIN", 20, 2)];
         assert_eq!(update_for(&files, 1), Update::Available { file_id: 2 });
+
+        // (an add-on still on the page isn't the main file's older version)
+        let files = [file(1, "Mod - Props", "MISCELLANEOUS", 10, 1), file(2, "Mod", "MAIN", 20, 2)];
+        assert_eq!(update_for(&files, 1), Update::Current);
 
         // (several main files: the same name but for the version)
         let files = [

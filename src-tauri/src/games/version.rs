@@ -76,8 +76,15 @@ pub fn updated(
     Ok(Some(Updated { from, to, mods: crate::session::mods_with_code(setup, order)? }))
 }
 
-/// The installed version is the one its mods are played with from now on.
+/// The installed version is the one its mods are played with from now on. After an update, what `Game Output\` has of
+/// the caches the game makes anew goes: it was made from the old version's files.
 pub fn accept(setup: &GameSetup, app: &SteamApp, plugin: &dyn GamePlugin) -> Result<()> {
+    if Known::read(&setup.generated_dir().join(KNOWN)).is_some_and(|known| known.changed(&app.folder)) {
+        for old in plugin.rebuilt().iter().map(|folder| setup.output_dir().join(folder)).filter(|old| old.is_dir()) {
+            std::fs::remove_dir_all(&old).map_err(crate::error::io("remove", &old))?;
+            log::info!("{}: made anew after the game's update: {}", app.name, old.display());
+        }
+    }
     now(app, plugin).write(&setup.generated_dir().join(KNOWN))
 }
 

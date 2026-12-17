@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movedTo, ordered, playedText, stepView } from './home';
+import { launchProblem, movedTo, ordered, playedText, stepView } from './home';
 import type { HomeGame } from './types';
 
 const game = (name: string, lastPlayed: number | null) =>
@@ -15,6 +15,14 @@ describe('the Home page', () => {
     // (games the user's order doesn't know: after it; ids of games gone: nothing)
     const custom = ['lib/Gone', 'lib/Witcher', 'lib/Cyberpunk'];
     expect(names(ordered(games, 'custom', custom))).toEqual(['Witcher', 'Cyberpunk', 'Alba', 'Crimson']);
+  });
+
+  it('says why a game cannot be launched', () => {
+    const game = { id: 'lib/Alba', name: 'Alba', install: 'D:\\Alba', supported: true };
+    expect(launchProblem(game, [])).toBeUndefined();
+    expect(launchProblem(game, ['lib/Alba'])).toBe('Alba is running');
+    expect(launchProblem({ ...game, install: null }, [])).toMatch("isn't installed");
+    expect(launchProblem({ ...game, supported: false }, [])).toMatch("doesn't know how to start Alba");
   });
 
   it('moves a game into a gap', () => {

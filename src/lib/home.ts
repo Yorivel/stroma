@@ -3,7 +3,7 @@
  * from Steam's own cache.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { HomeGame, SettingValues } from './types';
+import type { Game, HomeGame, SettingValues } from './types';
 
 /** The View menu's looks: the setting's value, its name and its icon. */
 export const HOME_VIEWS = [
@@ -42,6 +42,17 @@ export function movedTo(ids: string[], from: number, to: number): string[] {
   const rest = ids.filter((_, i) => i !== from);
   rest.splice(to > from ? to - 1 : to, 0, ids[from]);
   return rest;
+}
+
+/** Why a game can't be launched with its mods now, for everywhere Launch is offered; undefined when it can. */
+export function launchProblem(
+  game: Pick<Game, 'id' | 'name' | 'install' | 'supported'>,
+  running: string[],
+): string | undefined {
+  if (running.includes(game.id)) return `${game.name} is running`;
+  if (!game.install) return `${game.name} isn't installed on this PC`;
+  if (!game.supported)
+    return `Stroma doesn't know how to start ${game.name} with mods yet. You can already install and organise its mods here.`;
 }
 
 /** When a game was last played (seconds since 1970), counted in calendar days as people do. */

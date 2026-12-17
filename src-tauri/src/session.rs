@@ -414,6 +414,24 @@ mod tests {
     use super::*;
     use crate::files::FolderName;
 
+    /// What a game's mods come to in a real library, to compare with another way of putting them in order: each file's
+    /// path and the file the game gets for it, written to `STROMA_OUT`. The library's game folder is `STROMA_LIBRARY`,
+    /// the game `STROMA_GAME` (its Steam app id `STROMA_APP_ID`).
+    #[test]
+    #[ignore = "reads a real library"]
+    fn real_winners() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let setup = GameSetup::at(var("STROMA_LIBRARY"));
+        let plugin = crate::games::plugin_for(var("STROMA_APP_ID").parse().unwrap());
+        let (order, _) = setup.load_order(&setup.existing_profile("Default").unwrap()).unwrap();
+        let start = std::time::Instant::now();
+        let game = PathBuf::from(var("STROMA_GAME"));
+        let ready = prepare(&setup, &order, &game, plugin, "Test Index.bin", &|_, _| {}).unwrap();
+        println!("ready in {:?}; {:#?}", start.elapsed(), ready.notes);
+        let lines: Vec<String> = ready.index.files().map(|f| format!("{}\t{}", f.path, f.source.display())).collect();
+        std::fs::write(var("STROMA_OUT"), lines.join("\n")).unwrap();
+    }
+
     /// Puts files with `text` under `root`.
     fn files(root: &Path, paths: &[(&str, &str)]) {
         for (path, text) in paths {

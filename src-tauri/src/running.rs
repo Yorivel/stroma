@@ -5,7 +5,8 @@
 //! quits and has Steam start it again (2026-12-15: the second process came 49 s after the first had ended). So a game
 //! is *starting* from Stroma's launch until Steam says it runs, then *running* until Steam says it doesn't. What a
 //! launch plays (another profile than the default, or no mods) is in the folder DLL's note (`folder_dll.rs`), put
-//! back to the default profile once the game has ended.
+//! back to the default profile once the game has ended. A game whose exe Stroma starts itself (`Start::Exe`) runs until
+//! that process has ended, whatever Steam says.
 //!
 //! While its mods are being mounted, the session log says how far that is ([`Mounting`]): it is watched until they are in
 //! ([`follow_mounting`]), so nothing is read while the game is played.
@@ -17,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use stroma_vfs::access::{Event, Mounting};
+use stroma_vfs::launch::Process;
 use tauri::{Emitter, Manager};
 
 use crate::error::{Error, Result};
@@ -52,6 +54,9 @@ pub struct RunningGame {
     mounting: Option<Mounting>,
     #[serde(skip)]
     app_id: u32,
+    /// Stroma started its process, and follows that.
+    #[serde(skip)]
+    own: bool,
 }
 
 /// What the `game-ended` event carries.
@@ -117,8 +122,38 @@ impl Launching {
             modded: false,
             mounting: None,
             app_id,
+            own: false,
         });
         Ok(Self { game, log: session_log(managed), app_id, started: false })
+    }
+
+    /// Starts the game itself (`run`) with the mods of `profile`, and follows its process until it has ended.
+    ///
+    /// # Errors
+    /// It can't be started.
+    pub fn start_exe(
+        mut self,
+        app: &tauri::AppHandle,
+        data: UserData,
+        profile: &str,
+        run: impl FnOnce() -> Result<Process>,
+    ) -> Result<()> {
+        self.begin(app, Some(profile), true)?;
+        let process = run()?;
+        self.started = true;
+        log::info!("{}: started (process {})", self.game, process.pid);
+        tell(app);
+        let (app, game) = (app.clone(), self.game.clone());
+        std::thread::spawn(move || {
+            match process.wait() {
+                Ok(code) => log::info!("{game}: ended (exit code {code:#x})"),
+                Err(e) => log::warn!("{game}: its process can't be followed: {e}"),
+            }
+            games().retain(|g| g.game != game);
+            ended(&app, &data, &game, true);
+            tell(&app);
+        });
+        Ok(())
     }
 
     /// Asks Steam to start the game, with the mods of `profile` (None: without mods).
@@ -126,6 +161,18 @@ impl Launching {
     /// # Errors
     /// Windows can't hand Steam the link.
     pub fn start(mut self, app: &tauri::AppHandle, profile: Option<&str>) -> Result<()> {
+        self.begin(app, profile, false)?;
+        let link = format!("steam://run/{}", self.app_id);
+        let window = app.get_webview_window("main").ok_or_else(|| Error::not_found("window", "main"))?;
+        crate::desktop::open_file(&window, link.as_ref()).map_err(crate::error::io("open", &link))?;
+        self.started = true;
+        log::info!("{}: Steam asked to start it ({link})", self.game);
+        tell(app);
+        Ok(())
+    }
+
+    /// Notes what is about to start, and follows its session log when it plays mods. `own`: Stroma starts its process.
+    fn begin(&self, app: &tauri::AppHandle, profile: Option<&str>, own: bool) -> Result<()> {
         if profile.is_some() {
             let _ = std::fs::remove_file(&self.log); // (the last run's)
             follow_mounting(app, &self.game, &self.log);
@@ -135,16 +182,11 @@ impl Launching {
             if g.phase == Phase::Running {
                 return Err(Error::refused("Game", &self.game, "it was started outside Stroma meanwhile"));
             }
-            g.phase = Phase::Starting;
+            g.phase = if own { Phase::Running } else { Phase::Starting };
+            g.own = own;
             g.profile = profile.map(str::to_owned);
             g.modded = profile.is_some();
         }
-        let link = format!("steam://run/{}", self.app_id);
-        let window = app.get_webview_window("main").ok_or_else(|| Error::not_found("window", "main"))?;
-        crate::desktop::open_file(&window, link.as_ref()).map_err(crate::error::io("open", &link))?;
-        self.started = true;
-        log::info!("{}: Steam asked to start it ({link})", self.game);
-        tell(app);
         Ok(())
     }
 }
@@ -153,7 +195,7 @@ impl Drop for Launching {
     fn drop(&mut self) {
         if !self.started {
             stop_following(&self.game);
-            games().retain(|g| g.game != self.game || g.phase == Phase::Running);
+            games().retain(|g| g.game != self.game || (g.phase == Phase::Running && !g.own));
         }
     }
 }
@@ -272,7 +314,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 changed = true;
                 true
             }
-            (Phase::Running, false) => {
+            (Phase::Running, false) if !g.own => {
                 over.push(g.game.clone());
                 changed = true;
                 false
@@ -294,6 +336,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 modded: plays.is_some_and(|p| p != Plays::Vanilla),
                 mounting: None,
                 app_id,
+                own: false,
             });
             if plays.is_some_and(|p| p != Plays::Vanilla) {
                 mounting.push((game.id.to_string(), session_log(&game)));

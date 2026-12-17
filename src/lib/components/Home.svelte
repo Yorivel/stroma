@@ -14,7 +14,7 @@
    */
   import type { Command } from '$lib/commands';
   import { contextmenu } from '$lib/contextmenu.svelte';
-  import { gameArt, HOME_ORDERS, HOME_VIEWS, movedTo, playedText, stepView, type Art } from '$lib/home';
+  import { gameArt, HOME_ORDERS, HOME_VIEWS, launchProblem, movedTo, playedText, stepView, type Art } from '$lib/home';
   import { hover } from '$lib/hover';
   import { menuButton } from '$lib/menubutton';
   import { DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
@@ -94,13 +94,6 @@
     return on == null ? `${g.mods} mods` : `${on} of ${g.mods} ${g.mods === 1 ? 'mod' : 'mods'} on`;
   };
   const isRunning = (g: HomeGame) => running.includes(g.game.id);
-  const canLaunch = (g: HomeGame) => !isRunning(g) && !!g.game.install && g.game.supported;
-  const launchTip = (g: HomeGame) => {
-    if (isRunning(g)) return `${g.game.name} is running`;
-    if (!g.game.install) return `${g.game.name} isn't installed`;
-    if (!g.game.supported) return `Stroma can't launch ${g.game.name} with mods yet`;
-    return `Launch ${g.game.name} with ${g.game.profile}`;
-  };
 
   // --- The drop-downs (View, a game's profile, Launch's arrow): one open at a time
   let open = $state<{ of: string; entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean }>();
@@ -259,6 +252,10 @@
 {#snippet status(g: HomeGame)}
   {#if !g.game.install}
     <span class="state"><span class="codicon codicon-warning"></span>Not installed</span>
+  {:else if !g.game.supported}
+    <span class="state" use:hover={{ text: launchProblem(g.game, []) ?? '' }}
+      ><span class="codicon codicon-info"></span>Can't be launched yet</span
+    >
   {/if}
   {#if g.notes}
     <button
@@ -281,8 +278,8 @@
   <SplitButton
     label={isRunning(g) ? 'Running' : 'Launch'}
     icon="play"
-    tip={launchTip(g)}
-    disabled={!canLaunch(g)}
+    tip={launchProblem(g.game, running) ?? `Launch ${g.game.name} with ${g.game.profile}`}
+    disabled={!!launchProblem(g.game, running)}
     onclick={() => onlaunch(g)}
     onmore={(b, keyboard) => drop(`launch:${g.game.id}`, b, keyboard, launchMenu(g))}
   />
@@ -368,7 +365,9 @@
           Each game you add gets its own folder in a Stroma library (a Stroma folder on the game's drive), with its mods
           and profiles. The game's own folder stays untouched.
         </p>
-        <p class="detail">Crimson Desert is supported. Other games can be added to organise their mods.</p>
+        <p class="detail">
+          Stroma can start Crimson Desert and Cyberpunk 2077 with mods. Other games can be added to organise their mods.
+        </p>
       </div>
     {/if}
     <footer>

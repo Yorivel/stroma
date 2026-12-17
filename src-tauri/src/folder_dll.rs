@@ -11,13 +11,14 @@
 //! - [`remove`]: both files taken out again, when the game leaves Stroma or Stroma is uninstalled. A file there that
 //!   Stroma didn't write is left alone.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use stroma_game_api::{FolderDll, GamePlugin};
 use stroma_vfs::folder::{Note, NOTE};
-use stroma_vfs::launch::DLL;
+use stroma_vfs::launch::{Process, Vfs, DLL};
 use stroma_vfs::made;
 
 use crate::error::{io, Error, Result};
@@ -130,6 +131,32 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
         install(data, setup, &record.game, dll, plays)?;
     }
     Ok(())
+}
+
+/// Starts the game's own exe (`plugin`'s) in its `folder` with the mods of [`LAUNCH_INDEX`], the virtual file system in
+/// it from the start: nothing is put into the game's folder. It knows its `app_id`, so Steam counts it as the game.
+pub fn start_exe(
+    data: &UserData,
+    setup: &GameSetup,
+    folder: &Path,
+    plugin: &dyn GamePlugin,
+    arguments: &[&str],
+) -> Result<Process> {
+    let game = plugin.game();
+    let exe = folder.join(game.exe);
+    let app_id = game.steam_app_id.to_string();
+    let dll = carried(data, DLL, VFS_DLL)?;
+    let vfs = Vfs {
+        dll_dir: dll.parent().unwrap_or(&data.dir),
+        index: &setup.generated_dir().join(LAUNCH_INDEX),
+        game: folder,
+        log: &setup.generated_dir().join(LOG),
+        output: &setup.output_dir(),
+        asi_exe: Some(game.exe.as_ref()),
+    };
+    let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
+    let vars = [("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
+    stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
 }
 
 /// What a start of the game outside Stroma plays now; None when it has no folder DLL in place.

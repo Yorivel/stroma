@@ -195,12 +195,13 @@ The hard case is a DLL the game imports directly (`dinput8.dll`, `winmm.dll`, `v
 ASI loaders and ReShade use): Windows loads those while the process starts, before code injected by a remote thread
 runs, so the hooks miss them. That is why Root Builder copies DLLs even in its link mode. Stroma's answer is to load
 first: start the game suspended and add our DLL as the first entry of its import table in memory (the method Microsoft
-Detours ships as `DetourCreateProcessWithDlls`), so the hooks are in place before Windows looks for the next import.
+Detours ships as `DetourCreateProcessWithDlls`), so the hooks are in place before any other DLL runs. That alone doesn't
+replace an imported DLL: Windows maps all of an exe's imports before it runs any of their code. The next point does.
 Not covered either way: Windows' KnownDLLs (system DLLs no mod replaces) and anything loaded before the game's own
 imports.
 
-- **Started through the folder DLL** (#51; next section) the VFS comes in too late for that: Windows finds all of an
-  exe's imports before it runs any of their code. So `StromaVFS.dll` (`asi.rs`, `Proxies`) loads a mod's copy of an
+- **A mod's copy of a DLL the game imports** (#51), on both ways in (the import table and the folder DLL, next section):
+  Windows has the system's copy by then. So `StromaVFS.dll` (`asi.rs`, `Proxies`) loads a mod's copy of an
   imported DLL itself, before the ASI mods, and puts its functions into the import tables of the game's own images
   (the exe and the DLLs in the game's folder) in place of the system's. Loading alone isn't enough: ReShade as
   `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
@@ -208,6 +209,8 @@ imports.
   A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so.
 - **Proven with ReShade 6.8** in a Direct3D 12 test program started through the folder DLL (2026-12-17): its log reads as
   with the DLL really in the folder, up to its effect runtime. Its settings and log go to Game Output.
+- **Proven with Cyberpunk 2077's loaders** (2026-12-17), in a test program started through its import table: RED4ext's
+  `winmm.dll` loads `RED4ext.dll`, and Cyber Engine Tweaks' `version.dll` finds and loads the plugins in `bin\x64\plugins`.
 - **Crimson Desert is where this is proven first** (next section).
 
 ## The folder DLL (#44, built 2026-12-15)

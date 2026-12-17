@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::Use;
+use stroma_game_api::{is_document, Use};
 
 use crate::dmm::GAME_ROOTS;
 use crate::make::{extension, has_place, is_xml, read};
@@ -12,9 +12,6 @@ use crate::packs;
 use crate::partial::{self, Json};
 use crate::place::{self, Place};
 use crate::xml::Doc;
-
-/// Files that are read by people, not by the game, outside the game's folders.
-const DOCUMENTS: &[&str] = &["txt", "md", "rtf", "pdf", "url", "png", "jpg", "jpeg", "gif", "webp"];
 
 /// What the game does with a mod's `file` at `path`; `game` is its folder, when known.
 pub fn uses(path: &str, file: &Path, game: Option<&Path>) -> Use {
@@ -29,7 +26,7 @@ pub fn uses(path: &str, file: &Path, game: Option<&Path>) -> Use {
             if ["paz", "pamt"].contains(&end.as_str()) {
                 Use::Broken("is a prebuilt pack, which Stroma can't use".into())
             } else if !is_top(top, game) {
-                if DOCUMENTS.contains(&end.as_str()) {
+                if is_document(path) {
                     Use::Nothing
                 } else {
                     Use::Elsewhere

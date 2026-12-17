@@ -101,18 +101,22 @@ impl Drop for Process {
     }
 }
 
-/// Starts `exe` with `args` in `dir`, `StromaVFS.dll` loaded first as `vfs` says.
+/// Starts `exe` with `args` in `dir`, `StromaVFS.dll` loaded first as `vfs` says; its environment is this program's
+/// and `vars`.
 ///
 /// # Errors
 /// The exe can't be started, isn't a 64-bit program, or its memory can't be read or written (it is then ended).
-pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vfs: &Vfs) -> io::Result<Process> {
+pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
     let mut command = quote(exe.as_os_str());
     for arg in args {
         command.push(" ");
         command.push(quote(arg));
     }
     let mut command: Vec<u16> = command.encode_wide().chain([0]).collect();
-    let environment = environment(vfs);
+    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
+    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
+    let environment =
+        environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
     let exe_w = wide(exe.as_os_str());
     let dir_w = wide(dir.as_os_str());
     let startup =
@@ -149,11 +153,6 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vfs: &Vfs) -> io::Result<
         added?;
     }
     Ok(process)
-}
-
-/// The child's environment: ours, with the DLL's folder first in `PATH` and the DLL's variables.
-fn environment(vfs: &Vfs) -> Vec<u16> {
-    environment_block(std::env::vars_os(), vfs)
 }
 
 /// An environment block (UTF-16, as `CREATE_UNICODE_ENVIRONMENT` wants it) of `vars` with the DLL's folder first in

@@ -5,6 +5,25 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-17
+
+### Added
+
+- **Cyberpunk 2077**: Stroma starts it with its mods, and nothing is put into the game's folder. Cyber Engine Tweaks,
+  RED4ext, redscript, TweakXL and ArchiveXL are installed like any other mod, without a separate tool for files that
+  belong beside the game's exe. The game is started by Stroma itself, past its launcher; started from Steam it runs
+  without mods. After a game update, the script caches kept in Game Output are made anew. REDmods aren't deployed yet.
+- A game Stroma can't launch with mods yet says so on its Home card, and everywhere Launch is greyed out its hover gives
+  the reason.
+- Every mod installed from Nexus Mods is in the Downloads view and checked for updates, also when its archive was deleted.
+- A click on the updates in the status bar opens them.
+
+### Fixed
+
+- An add-on on a mod's page is no longer offered the page's main file as its update, which would have replaced it.
+- The status bar shows how many updates there are; it always said 0.
+- Of several mods from one page, the one with an update is checked, not only the first.
+
 ## [0.14.1] - 2026-12-17
 
 ### Fixed

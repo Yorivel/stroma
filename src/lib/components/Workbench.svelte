@@ -68,7 +68,7 @@
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
   import Home from '$lib/components/Home.svelte';
-  import { HOME_ORDERS, HOME_VIEWS, ordered } from '$lib/home';
+  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '$lib/home';
   import {
     BY_PRIORITY,
     COLUMN_IDS,
@@ -2223,6 +2223,9 @@
    *  the running game's takes its place. A game updated since its mods were last played is asked about first
    *  (`updated`: the user said to go on). */
   async function launchGame(game: Game, updated = false) {
+    // (its button says it already; the keys and menus come here)
+    const problem = launchProblem(game, running);
+    if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
       | { kind: 'started'; notes: string[] }
@@ -4408,8 +4411,8 @@
               <button
                 class="icon-button"
                 aria-label="Launch {current.game.name}"
-                disabled={isRunning}
-                use:hover={{ text: isRunning ? `${current.game.name} is running` : `Launch ${current.game.name}` }}
+                disabled={!!launchProblem(current.game, running)}
+                use:hover={{ text: launchProblem(current.game, running) ?? `Launch ${current.game.name}` }}
                 onclick={() => current && void launchGame(current.game)}
               >
                 <span class="codicon codicon-play"></span>
@@ -4744,6 +4747,11 @@
       conflicts={overwriting}
       onconflicts={() => {
         sideView = 'conflicts';
+        sidebarVisible = true;
+      }}
+      updates={(current && homeUpdates[current.game.id]) || 0}
+      onupdates={() => {
+        sideView = 'downloads';
         sidebarVisible = true;
       }}
       message={statusMessage}

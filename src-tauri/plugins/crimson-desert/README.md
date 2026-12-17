@@ -39,6 +39,9 @@ virtual file system gives them mods' files as files.
 
 ## Adding a game
 
+A game whose mods are files for its own folder needs no code: copy `src-tauri\plugins\cyberpunk2077.toml`, change what it
+says, and add it to `DESCRIBED` in `src-tauri\src\plugins.rs`. For a game that needs more:
+
 1. Copy this folder to `src-tauri\plugins\<game>\` and rename the crate in `Cargo.toml`.
 2. Change `GAME` in `src/lib.rs` to the new game's facts.
 3. Keep only what is truly that game's. Anything another game would need too belongs in Stroma's core instead.

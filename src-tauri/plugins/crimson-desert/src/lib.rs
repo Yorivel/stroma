@@ -44,7 +44,7 @@ impl GamePlugin for CrimsonDesert {
     }
 
     /// DMM's `files\` and the game's `bin64\`.
-    fn content_folders(&self) -> &'static [&'static str] {
+    fn content_folders(&self) -> &[&'static str] {
         &["files", "bin64"]
     }
 
