@@ -809,6 +809,14 @@
     if (sure) await edit('delete_output', { paths });
   }
 
+  /** "Update to ..." of a mod with an update (its window, its menu, its flag in the list); empty without one. */
+  function modUpdate(name: string) {
+    const newer = modFlags[name]?.update;
+    const download = downloads?.downloads.find((d) => d.installed.some((i) => i.name === name));
+    if (!download || newer === undefined) return [];
+    return [{ label: `Update to ${newer || 'the Newest File'}`, run: () => void updateDownload(download) }];
+  }
+
   /** The window's buttons: what VS Code's extension page has for an installed extension. */
   const windowActions = $derived.by(() => {
     if (openMod.name === null)
@@ -819,17 +827,8 @@
     if (!mod) return [];
     const download = downloads?.downloads.find((d) => d.installed.some((i) => i.name === mod.name));
     const archive = download?.archives.find((a) => a.installed.includes(mod.name));
-    const newer = modFlags[mod.name]?.update;
     return [
-      ...(download && newer !== undefined
-        ? [
-            {
-              label: `Update to ${newer || 'the Newest File'}`,
-              prominent: true,
-              run: () => void updateDownload(download),
-            },
-          ]
-        : []),
+      ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
       { label: mod.enabled ? 'Disable' : 'Enable', run: () => setEnabled([mod], !mod.enabled) },
       ...(archive
         ? [
@@ -1286,7 +1285,7 @@
     if (!game || !nexusDomain) return;
     if (fileId !== undefined && account?.account?.premium) {
       const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
-      if (path) void installMods([path], replace);
+      if (path) await installMods([path], replace);
       return;
     }
     const url = `https://www.nexusmods.com/${nexusDomain}/mods/${modId}?tab=files`;
@@ -1309,18 +1308,27 @@
     };
   }
 
+  /** The downloads being updated, by key: a second click while one is on its way does nothing. */
+  const updating = new Set<string>();
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
    *  installed (installing asks Replace for the installed mod); a free account gets its file on Nexus Mods, where Mod
-   *  Manager Download brings it back (Nexus gives free accounts no download without its page's key). */
-  /** `auto`: Auto Update's, which replaces the mod without asking (Premium: no page to open). */
+   *  Manager Download brings it back (Nexus gives free accounts no download without its page's key).
+   *  `auto`: Auto Update's, which replaces the mod without asking (Premium: no page to open). */
   async function updateDownload(d: Download, auto = false) {
     const checked = rowUpdates[d.key];
     const file = checked?.file;
-    if (!file) return;
-    const replace = auto ? checked.modName : undefined;
-    const archive = d.archives.find((a) => a.fileId === file.fileId);
-    if (archive) return void installMods([`${downloads?.folder ?? ''}\\${archive.file}`], replace);
-    if (d.modId !== null && (!auto || account?.account?.premium)) await getFile(d.modId, file.fileId, replace);
+    if (!file || updating.has(d.key)) return;
+    updating.add(d.key);
+    try {
+      await installUpdate(d, file.fileId, auto ? checked.modName : undefined, auto);
+    } finally {
+      updating.delete(d.key);
+    }
+  }
+  async function installUpdate(d: Download, fileId: number, replace: string | undefined, auto: boolean) {
+    const archive = d.archives.find((a) => a.fileId === fileId);
+    if (archive) return installMods([`${downloads?.folder ?? ''}\\${archive.file}`], replace);
+    if (d.modId !== null && (!auto || account?.account?.premium)) await getFile(d.modId, fileId, replace);
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
@@ -1691,6 +1699,7 @@
           ]
         : []),
       'separator',
+      ...modUpdate(mod.name),
       ...updateEntries(mod.name, mod.updates),
     ];
   }
@@ -4481,6 +4490,7 @@
           ondelete={deleteEntries}
           onreveal={revealMod}
           onconflicts={(e) => void showConflicts(e.name)}
+          onupdate={(e) => modUpdate(e.name)[0]?.run()}
           onopen={openModWindow}
           output={current.output}
           {outputMenu}

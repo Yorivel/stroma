@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A click on a mod's update flag in the mod list updates it, as does Update to... in its right-click menu.
+
+### Fixed
+
+- The Flags column of the mod list stays as wide as its icons.
+
 ## [0.17.0] - 2026-12-17
 
 ### Added

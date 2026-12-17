@@ -111,6 +111,7 @@
     ondelete,
     onreveal,
     onconflicts,
+    onupdate,
     onopen,
     output,
     outputMenu,
@@ -152,6 +153,8 @@
     onreveal: (entry: Entry) => void;
     /** A click on a mod's conflicts flag: the mod in the Conflicts view. */
     onconflicts: (entry: Entry) => void;
+    /** A click on a mod's update flag: the mod is updated. */
+    onupdate: (entry: Entry) => void;
     /** A mod's window (null: Game Output's), at a tab. */
     onopen: (mod: Entry | null, tab: ModWindowTab) => void;
     /** How many files Game Output holds (none: no row), and its row's menu. */
@@ -652,7 +655,7 @@
   }
 
   /** The update flag's hover. */
-  const updateText = (version: string) => `${version ? `Version ${version}` : 'A newer version'} is on Nexus Mods`;
+  const updateText = (version: string) => `Update to ${version || 'the newest file'}`;
   /** Why a mod is to be checked. */
   const checkText = (entry: Entry) =>
     entry.trouble
@@ -911,18 +914,24 @@
   <span class="codicon codicon-{icon} {kind}" role="img" aria-label={text} use:hover={{ text }}></span>
 {/snippet}
 
-{#snippet conflictsFlag(entry: Entry, conflicts: { wins: number; loses: number })}
-  {@const as = standing(conflicts)}
+<!-- A flag that does something about what it says. -->
+{#snippet flagButton(icon: string, kind: string, label: string, text: string, run: () => void)}
   <button
-    class="codicon codicon-{STANDING_ICONS[as]} {as}"
+    class="codicon codicon-{icon} {kind}"
     tabindex="-1"
-    aria-label="Conflicts"
-    use:hover={{ text: conflictTip(conflicts) }}
+    aria-label={label}
+    use:hover={{ text }}
     onclick={(e) => {
       e.stopPropagation();
-      onconflicts(entry);
+      run();
     }}
+    ondblclick={(e) => e.stopPropagation()}
   ></button>
+{/snippet}
+
+{#snippet conflictsFlag(entry: Entry, conflicts: { wins: number; loses: number })}
+  {@const as = standing(conflicts)}
+  {@render flagButton(STANDING_ICONS[as], as, 'Conflicts', conflictTip(conflicts), () => onconflicts(entry))}
 {/snippet}
 
 {#snippet twistie(row: Row)}
@@ -1044,7 +1053,10 @@
       {@const f = flagsOf(entry)}
       <!-- (each flag keeps its own place, so they line up down the list) -->
       <div class="cell flags">
-        {#if f.update !== undefined}{@render flag('cloud-download', 'update', updateText(f.update))}{/if}
+        {#if f.update !== undefined}
+          {@const text = updateText(f.update)}
+          {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
+        {/if}
         {#if f.check || f.broken}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
@@ -1326,8 +1338,10 @@
   .flags .codicon-warning {
     grid-column: 2;
   }
-  .flags button {
+  .flags :is(.wins, .loses, .both) {
     grid-column: 3;
+  }
+  .flags button {
     justify-self: start;
     padding: 0;
     border: none;

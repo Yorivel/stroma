@@ -27,8 +27,10 @@ export type SortKey = 'on' | 'name' | ColumnId;
 export const ON_WIDTH = 62;
 /** The Name column's weight until the user changes it. */
 const NAME_WIDTH = 360;
-/** The narrowest a column can be dragged. */
-export const MIN_WIDTH = 50;
+/** The narrowest a column can be dragged; Flags stays as wide as its five icons, also in a narrow list. */
+const MIN_WIDTH = 50;
+const FLAGS_WIDTH = 110;
+const minOf = (id: 'name' | ColumnId) => (id === 'flags' ? FLAGS_WIDTH : MIN_WIDTH);
 
 const isColumn = (id: string): id is ColumnId => Object.hasOwn(COLUMNS, id);
 export const COLUMN_IDS = Object.keys(COLUMNS).filter(isColumn);
@@ -48,7 +50,12 @@ export const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): 
 
 /** The grid the header and every row lay out on. */
 export const gridOf = (shown: ColumnId[], widths: Record<string, number>): string =>
-  [`${ON_WIDTH}px`, ...(['name', ...shown] as const).map((id) => `minmax(0, ${widthOf(id, widths)}fr)`)].join(' ');
+  [
+    `${ON_WIDTH}px`,
+    ...(['name', ...shown] as const).map(
+      (id) => `minmax(${id === 'flags' ? `${FLAGS_WIDTH}px` : 0}, ${widthOf(id, widths)}fr)`,
+    ),
+  ].join(' ');
 
 /** Shows or hides a column: a new one goes in where it stands by default, before the first one that comes after it. */
 export function toggleColumn(shown: ColumnId[], id: ColumnId): ColumnId[] {
@@ -78,10 +85,11 @@ export function resizeColumns(
   const total = all.reduce((sum, id) => sum + widthOf(id, widths), 0);
   const px = total / room;
   const [a, b] = [widthOf(left, widths), widthOf(right, widths)];
-  const least = Math.min(MIN_WIDTH * px, a, b);
-  const by = Math.max(least - a, Math.min(b - least, dx * px));
+  const [leastA, leastB] = [minOf(left) * px, minOf(right) * px];
+  if (leastA + leastB > a + b) return widths; // (no room for both)
+  const to = Math.max(leastA, Math.min(a + b - leastB, a + dx * px));
   const round = (n: number) => Math.round(n * 10) / 10;
-  return { ...widths, [left]: round(a + by), [right]: round(b - by) };
+  return { ...widths, [left]: round(to), [right]: round(a + b - to) };
 }
 
 /** What a mod's flags say of it, each in its own place in the column. */
