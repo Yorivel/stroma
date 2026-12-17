@@ -294,7 +294,7 @@
   .monaco-menu-container {
     --glass-color: var(--menu-bg);
     position: fixed;
-    z-index: 980;
+    z-index: 2580; /* (over a dialog) */
     min-width: 160px;
     border-radius: var(--radius-l);
     font-size: 13px;

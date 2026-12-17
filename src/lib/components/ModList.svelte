@@ -73,7 +73,7 @@
     type Sort,
   } from '$lib/modcolumns';
   import { navigate } from '$lib/keys';
-  import { trackPointer } from '$lib/pointer';
+  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
   import {
     buildRows,
     dropTarget,
@@ -177,14 +177,9 @@
     onget: (mod: Entry) => void;
   } = $props();
 
-  /** How far the pointer moves before a press becomes a drag (listView.ts). */
-  const DRAG_THRESHOLD = 4;
-  /** Where the drag image sits from the pointer. */
-  const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
-
   /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
   const FIND_ROOM = 41;
-  const NO_FLAGS: Flags = { check: false, tracked: false, endorsed: false };
+  const NO_FLAGS: Flags = { broken: false, check: false, tracked: false, endorsed: false };
   const flagsOf = (e: Entry): Flags => flags[e.name] ?? NO_FLAGS;
 
   /** Mods with parts that are open (closed at first). */
@@ -624,7 +619,11 @@
   const updateText = (version: string) => `${version ? `Version ${version}` : 'A newer version'} is on Nexus Mods`;
   /** Why a mod is to be checked. */
   const checkText = (entry: Entry) =>
-    entry.updateNote && !entry.missing ? updateTip(entry.updateNote) : "Its folder is gone from the game's Mods folder";
+    entry.trouble
+      ? `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`
+      : entry.updateNote && !entry.missing
+        ? updateTip(entry.updateNote)
+        : "Its folder is gone from the game's Mods folder";
   /** A column's text, for those that show one. */
   function cellText(entry: Entry, id: ColumnId): string {
     switch (id) {
@@ -906,7 +905,7 @@
     <span class="spacer"></span>
     {#if folded(row)}
       {@const updates = row.group.filter((e) => flagsOf(e).update !== undefined).length}
-      {@const checks = row.group.filter((e) => flagsOf(e).check).length}
+      {@const checks = row.group.filter((e) => flagsOf(e).check || flagsOf(e).broken).length}
       {#if updates}
         <span class="sum">{@render flag('cloud-download', 'update', 'Updates available')}{updates}</span>
       {/if}
@@ -1005,7 +1004,7 @@
       <!-- (each flag keeps its own place, so they line up down the list) -->
       <div class="cell flags">
         {#if f.update !== undefined}{@render flag('cloud-download', 'update', updateText(f.update))}{/if}
-        {#if f.check}{@render flag('warning', 'check', checkText(entry))}{/if}
+        {#if f.check || f.broken}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}
@@ -1048,7 +1047,10 @@
     class:focused={focused === row.key}
     class:off={part
       ? !isChosen(entry, part)
-      : !entry.isSeparator && entry !== OUTPUT && !showsAvailable && (!entry.enabled || entry.missing)}
+      : !entry.isSeparator &&
+        entry !== OUTPUT &&
+        !showsAvailable &&
+        (!entry.enabled || entry.missing || !!entry.trouble)}
     class:drop-target={drag?.into === entry.name && entry.isSeparator}
     class:drop-target-before={edge === 'before'}
     class:drop-target-after={edge === 'after'}
@@ -1333,10 +1335,6 @@
     padding: 24px 32px;
     color: var(--fg-description);
   }
-  /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
-  .monaco-list-row.drop-target {
-    background: var(--list-drop) !important;
-  }
   .monaco-list-row.drop-target-before::before,
   .monaco-list-row.drop-target-after::after {
     content: '';
@@ -1351,22 +1349,6 @@
   }
   .monaco-list-row.drop-target-after::after {
     bottom: 0;
-  }
-  .monaco-drag-image {
-    position: fixed;
-    z-index: 1000;
-    max-width: 120px;
-    padding: 1px 7px;
-    border-radius: 10px;
-    font-size: 12px;
-    background: var(--list-selected);
-    color: var(--list-selected-fg);
-    outline: 1px solid var(--focus);
-    outline-offset: -1px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    pointer-events: none;
   }
   /* The checkbox (toggle.css:54-64, views.css:168-182, checkbox.ts: size 15), at the top of its margin, not centred.
      A selected row doesn't change it: views.css:164's select colours lose to the widget's inline ones (checked live). */

@@ -1,0 +1,288 @@
+//! Whether the game gets anything from a mod (#55): a mod it gets nothing from is broken. Installing one asks the user to
+//! sort its files ([`super::layout`]), the mod list marks it, and a launch leaves it out.
+//!
+//! What a file is to the game is its plugin's to say (`GamePlugin::uses`); without one, every file counts.
+
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use stroma_game_api::{GamePlugin, Use};
+
+use super::install::is_archive;
+use super::load_order::{Entry, LoadOrder};
+use super::mod_files::shown_path;
+use super::mod_info::{self, ModInfo};
+use super::GameSetup;
+use crate::files;
+
+/// Who is asked what the game does with a file: its plugin, with the game's folder when it is known.
+#[derive(Clone, Copy, Default)]
+pub struct Judge<'a> {
+    pub plugin: Option<&'a dyn GamePlugin>,
+    pub game: Option<&'a Path>,
+}
+
+/// Why a mod is broken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trouble {
+    pub kind: Kind,
+    /// It in words for the user: a sentence about the mod ("It has no files.").
+    pub why: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// No files at all.
+    Empty,
+    /// Only files that are nothing to the game.
+    Useless,
+    /// None of its files is where the game looks for it.
+    Misplaced,
+    /// Its files are in an archive in it.
+    Archive,
+    /// A file of it can't be used.
+    Broken,
+}
+
+/// What the game gets from a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Look {
+    /// How many of its files.
+    pub used: usize,
+    /// The first few of them.
+    pub some: Vec<String>,
+    /// Why it gets none.
+    pub trouble: Option<Trouble>,
+}
+
+/// How many files [`Look::some`] names.
+const SOME: usize = 3;
+
+impl Judge<'_> {
+    /// What the game gets from the mod in `dir`. A mod with parts: from its own files and all its parts'.
+    pub fn look(&self, dir: &Path, info: &ModInfo) -> Look {
+        self.judge(dir, info, usize::MAX)
+    }
+
+    /// Why the mod in `dir` is broken, if it is. (Reads no further than the first file of use.)
+    pub fn trouble(&self, dir: &Path, info: &ModInfo) -> Option<Trouble> {
+        self.judge(dir, info, 1).trouble
+    }
+
+    /// [`Self::look`] until `enough` files of use are found.
+    fn judge(&self, dir: &Path, info: &ModInfo, enough: usize) -> Look {
+        let parts: Vec<String> = info.parts().map_or_default(|p| p.list.into_iter().map(|p| p.folder).collect());
+        let own: Vec<String> =
+            [mod_info::FILE.to_owned()].into_iter().chain(info.picture.clone()).chain(parts.clone()).collect();
+        let (mut used, mut some, mut any) = (0, Vec::new(), false);
+        let (mut broken, mut archive, mut elsewhere) = (None, None, false);
+        let mut each = |path: &str, file: &Path| {
+            any = true;
+            // (a file the user hid from the game is as good as it was)
+            let path = shown_path(path);
+            match self.plugin.map_or(Use::Used, |p| p.uses(&path, file, self.game)) {
+                Use::Used => {
+                    used += 1;
+                    if some.len() < SOME {
+                        some.push(path);
+                    }
+                }
+                Use::Nothing => {}
+                Use::Elsewhere if is_archive(file) => archive = archive.take().or(Some(path)),
+                Use::Elsewhere => elsewhere = true,
+                Use::Broken(why) => broken = broken.take().or_else(|| Some(format!("{path} {why}."))),
+            }
+            if used < enough {
+                ControlFlow::Continue(())
+            } else {
+                ControlFlow::Break(())
+            }
+        };
+        let mut seen = walk(dir, "", &own, &mut each);
+        for part in &parts {
+            if seen.is_continue() {
+                seen = walk(&dir.join(part), "", &[], &mut each);
+            }
+        }
+        let trouble = (used == 0).then(|| {
+            let (kind, why) = if !any {
+                (Kind::Empty, "It has no files.".into())
+            } else if let Some(why) = broken {
+                (Kind::Broken, why)
+            } else if elsewhere {
+                (Kind::Misplaced, "The game doesn't use any of its files where they are.".into())
+            } else if let Some(archive) = archive {
+                (Kind::Archive, format!("Its files are in another archive inside it ({archive})."))
+            } else {
+                (Kind::Useless, "It only has files the game doesn't read, such as readmes and pictures.".into())
+            };
+            Trouble { kind, why }
+        });
+        Look { used, some, trouble }
+    }
+}
+
+/// Gives `each` the files in `dir` (named `inside` in the mod) but its top names in `skip`, a folder's own files before
+/// its folders', until it has enough. What can't be read isn't there.
+fn walk(
+    dir: &Path,
+    inside: &str,
+    skip: &[String],
+    each: &mut dyn FnMut(&str, &Path) -> ControlFlow<()>,
+) -> ControlFlow<()> {
+    let mut folders: Vec<(String, PathBuf)> = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if inside.is_empty() && skip.iter().any(|s| files::same_name(s, &name)) {
+            continue;
+        }
+        let path = if inside.is_empty() { name } else { format!("{inside}\\{name}") };
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            folders.push((path, entry.path()));
+        } else {
+            each(&path, &entry.path())?;
+        }
+    }
+    folders.into_iter().try_for_each(|(path, dir)| walk(&dir, &path, &[], each))
+}
+
+impl GameSetup {
+    /// `order` with its broken mods off, as a launch takes it, and those left out with the reason, in words for the user.
+    pub fn without_broken(&self, order: &LoadOrder, judge: Judge) -> (LoadOrder, Vec<String>) {
+        let (mut order, mut left) = (order.clone(), Vec::new());
+        for entry in &mut order.entries {
+            let Entry::Mod { name, enabled: enabled @ true, .. } = entry else { continue };
+            let dir = self.mods_dir().join(&*name);
+            if !dir.is_dir() {
+                continue; // (the mod list says it is gone)
+            }
+            if let Some(trouble) = judge.trouble(&dir, &self.mod_info(name)) {
+                *enabled = false;
+                left.push(format!("{name} was left out. {}", trouble.why));
+            }
+        }
+        (order, left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::FolderName;
+
+    const JUDGE: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
+
+    /// What is wrong with a mod of these files.
+    fn kind(files: &[(&str, &str)], judge: Judge) -> Option<Kind> {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), files);
+        judge.trouble(dir.path(), &ModInfo::default()).map(|t| t.kind)
+    }
+
+    fn write(root: &Path, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_mod_the_game_gets_nothing_from_is_broken() {
+        for (files, wrong) in [
+            (&[("Mod.toml", "")][..], Some(Kind::Empty)),
+            (&[("README.txt", ""), ("Screenshots\\a.png", "")], Some(Kind::Useless)),
+            (&[("Root\\bin64\\x.asi", ""), ("README.txt", "")], Some(Kind::Misplaced)),
+            (&[("Inner.zip", ""), ("README.txt", "")], Some(Kind::Archive)),
+            (&[("Old.zip", ""), ("Root\\bin64\\x.asi", "")], Some(Kind::Misplaced)),
+            (&[("x.json", "{"), ("README.txt", "")], Some(Kind::Broken)),
+            (&[("x.json", "{"), ("bin64\\x.asi", "")], None),
+            (&[("bin64\\x.asi.stromahidden", "")], None),
+        ] {
+            assert_eq!(kind(files, JUDGE), wrong, "{files:?}");
+        }
+        // (a game without a plugin: only an empty mod)
+        assert_eq!(kind(&[("README.txt", "")], Judge::default()), None);
+        assert_eq!(kind(&[], Judge::default()), Some(Kind::Empty));
+    }
+
+    #[test]
+    fn what_the_game_gets_is_counted_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &[("ui\\a.css", ""), ("ui\\b.css", ""), ("ui\\c.css", ""), ("ui\\d.css", ""), ("a.txt", "")]);
+        let look = JUDGE.look(dir.path(), &ModInfo::default());
+        assert_eq!((look.used, look.some.len(), look.trouble), (4, 3, None));
+    }
+
+    #[test]
+    fn a_launch_leaves_broken_mods_out_and_names_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        write(&setup.mods_dir(), &[("Good\\bin64\\x.asi", ""), ("Bad\\x.txt", ""), ("Off\\x.txt", "")]);
+        let mut order = setup.load_order(&FolderName::new("Default").unwrap()).unwrap().0;
+        order.set_enabled("Good", true).unwrap();
+        order.set_enabled("Bad", true).unwrap();
+        let (kept, left) = setup.without_broken(&order, JUDGE);
+        let on = |order: &LoadOrder| {
+            let name = |e: &Entry| match e {
+                Entry::Mod { name, enabled: true, .. } => Some(name.to_string()),
+                _ => None,
+            };
+            order.entries.iter().filter_map(name).collect::<Vec<_>>()
+        };
+        assert_eq!(on(&kept), ["Good"]);
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("Bad was left out. It only has files"), "{left:?}");
+    }
+
+    /// What a real library's mods come to: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the game's. Only
+    /// reads. And `STROMA_ARCHIVES`, a folder of archives: what installing each would come to.
+    #[test]
+    #[ignore = "reads a real library"]
+    fn real_mods() {
+        let var = |name: &str| std::env::var(name).ok().map(PathBuf::from);
+        let game = var("STROMA_GAME");
+        let judge = Judge { game: game.as_deref(), ..JUDGE };
+        if let Some(dir) = var("STROMA_LIBRARY") {
+            let setup = GameSetup::at(dir);
+            let start = std::time::Instant::now();
+            for name in setup.mod_names().unwrap() {
+                if let Some(trouble) = judge.trouble(&setup.mods_dir().join(&name), &setup.mod_info(&name)) {
+                    println!("{name}: {:?}: {}", trouble.kind, trouble.why);
+                }
+            }
+            println!("all in {:?}", start.elapsed());
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        for file in var("STROMA_ARCHIVES").into_iter().flat_map(|dir| std::fs::read_dir(dir).unwrap()) {
+            let file = file.unwrap().path();
+            if !is_archive(&file) || super::super::install::needs_seven_zip(&file) {
+                continue;
+            }
+            let start = std::time::Instant::now();
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            match setup.stage(&file, judge, None, None) {
+                Ok(mut staged) => {
+                    let (took, again) = (start.elapsed(), std::time::Instant::now());
+                    let layout = staged.layout().clone();
+                    staged.lay_out(&layout, judge).unwrap();
+                    println!("{took:?}, laid out again in {:?}", again.elapsed());
+                    let look = staged.look();
+                    let trouble = look.trouble.as_ref().map(|t| &t.why);
+                    println!(
+                        "{name}: [{}] {} used, {trouble:?}, {:?}",
+                        staged.layout().root,
+                        look.used,
+                        start.elapsed()
+                    );
+                }
+                Err(e) => println!("{name}: {e}"),
+            }
+        }
+    }
+}

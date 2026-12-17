@@ -18,10 +18,14 @@
 //! - [`install`] installs a mod from an archive.
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
+//! - [`check`] tells whether the game gets anything from a mod.
+//! - [`layout`] is which of an archive's files make up the mod, and where they go.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
 
+pub mod check;
 pub mod downloads;
 pub mod install;
+pub mod layout;
 pub mod load_order;
 pub mod mod_files;
 pub mod mod_info;

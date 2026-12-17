@@ -24,6 +24,7 @@ use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, name_key, Document};
+use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
 use crate::library::GameSetup;
@@ -106,9 +107,8 @@ pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option
 pub struct Prepared {
     /// Who wins each path.
     pub index: Index,
-    /// The mods' files nothing can bring into the game yet (game paths).
-    pub unready: Vec<String>,
-    /// What of the mods the plugin couldn't use, in words for the user.
+    /// The broken mods left out, what of the others the plugin couldn't use, and their files nothing can bring into the
+    /// game, in words for the user.
     pub notes: Vec<String>,
 }
 
@@ -127,8 +127,9 @@ pub fn prepare(
     // (the parts of the work, roughly by how long they take)
     const COMPILED: f32 = 0.1;
     const MADE_ALL: f32 = 0.8;
-    let layers = layers(setup, order);
     progress(0.0, "Reading the mods");
+    let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
+    let layers = layers(setup, &order);
     let mut index = compile_layers(setup, &layers, folder)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
@@ -164,7 +165,16 @@ pub fn prepare(
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
     progress(1.0, "");
-    Ok(Prepared { index, unready, notes })
+    left.extend(notes);
+    if let Some(first) = unready.first() {
+        let (files, they) = if unready.len() == 1 { ("file", "it goes") } else { ("files", "they go") };
+        left.push(format!(
+            "{} {files} of the mods can't reach the game (the first: {first}): Stroma doesn't know where {they}, or \
+             can't use the kind (prebuilt packs).",
+            unready.len()
+        ));
+    }
+    Ok(Prepared { index, notes: left })
 }
 
 /// The enabled mods of `order` that bring programs (ASI plugins, DLLs): the ones a game update breaks, as they are

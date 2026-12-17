@@ -23,8 +23,8 @@
     title: string;
     /** The box's width (VS Code's is 620 px for a detailed dialog). */
     width?: number;
-    /** The buttons, the first one primary. */
-    buttons: { label: string; run: () => void; disabled?: boolean }[];
+    /** The buttons, the first one primary (unless it is `secondary`). */
+    buttons: { label: string; run: () => void; disabled?: boolean; secondary?: boolean }[];
     /** The last button, which cancels (null: none, as a dialog that only tells something has OK alone). */
     cancel?: string | null;
     /** Cancel, Escape or the close button. */
@@ -48,13 +48,16 @@
     };
   });
 
+  /** What Tab goes through (a tree: as a whole). */
+  const STOPS = ':is(button, input, a[href], [tabindex="0"]):not(:disabled, [tabindex="-1"])';
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
       oncancel();
     } else if (e.key === 'Tab') {
       // (Tab stays in the dialog, as dialog.ts's focus trap)
-      const stops = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]')];
+      const stops = [...box.querySelectorAll<HTMLElement>(STOPS)];
       const at = stops.indexOf(document.activeElement as HTMLElement);
       const next = stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length];
       if (next) {
@@ -85,9 +88,9 @@
   >
     <div class="dialog-buttons-row">
       <div class="dialog-buttons" bind:this={buttonRow}>
-        {#each buttons as button, i (button.label)}
+        {#each buttons as button, i (i)}
           <button
-            class="monaco-button {i === 0 ? 'primary' : 'secondary'}"
+            class="monaco-button {i === 0 && !button.secondary ? 'primary' : 'secondary'}"
             disabled={button.disabled}
             onclick={button.run}>{button.label}</button
           >

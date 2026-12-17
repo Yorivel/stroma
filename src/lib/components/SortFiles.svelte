@@ -1,0 +1,229 @@
+<script lang="ts">
+  /*
+   * Sorting a mod's files by hand (#55), when the game would get nothing from an archive as Stroma found it, or as the
+   * user asks ("Fix Files..." on a mod, "Choose Files..." on a download). VS Code's dialog (Dialog.svelte) with the
+   * archive's whole tree (sortfiles.ts): "Use as Game Folder" makes a folder's contents the mod's, the tick boxes leave
+   * files out, dragging puts them into another folder, and archives in it can be unpacked. Each change is laid out by
+   * the core at once (one at a time, the last one last) and the line under the tree says what the game gets. With
+   * nothing to get, the button is Install Anyway: the mod is marked then, and launches leave it out.
+   */
+  import { invoke } from '@tauri-apps/api/core';
+  import Dialog from '$lib/components/Dialog.svelte';
+  import RenameBox from '$lib/components/RenameBox.svelte';
+  import Tree from '$lib/components/Tree.svelte';
+  import { nameProblem } from '$lib/format';
+  import * as sort from '$lib/sortfiles';
+  import type { SortRow, Sorting } from '$lib/sortfiles';
+  import type { FileView, Layout, Look, MenuEntry, PartsView, PendingInstall } from '$lib/types';
+
+  let {
+    game,
+    pending,
+    asked,
+    onanswer,
+  }: {
+    game: string;
+    pending: PendingInstall;
+    /** The user asked for it (else Stroma couldn't place the files). */
+    asked: boolean;
+    /** Laid out as it is to be installed, with the parts it has then; null: cancelled. */
+    onanswer: (laid: { parts: PartsView | null } | null) => void;
+  } = $props();
+
+  // (the window is for this one archive: what it starts with doesn't change)
+  // svelte-ignore state_referenced_locally
+  const { id, title, archive, replaces } = pending;
+  // svelte-ignore state_referenced_locally
+  const start = pending.sort!;
+  const full = (l: Partial<Layout>): Layout => ({ root: '', without: [], moved: [], ...l });
+  const name = archive.slice(archive.lastIndexOf('\\') + 1);
+  let sorting = $state.raw<Sorting>(sort.sortingOf(name, start.files, full(start.layout)));
+  let folded = $state<Record<string, boolean>>({});
+  const rows = $derived(sort.sortRows(sorting, folded));
+
+  // --- What the game gets
+  let look = $state<Look>(start.look);
+  let failed = $state('');
+  // svelte-ignore state_referenced_locally
+  let parts = $state.raw<PartsView | null>(pending.parts);
+  /** The layout the core has, and the work that gives it the next one. */
+  let laid = JSON.stringify(full(start.layout));
+  let laying: Promise<void> | null = null;
+  async function lay() {
+    for (;;) {
+      const layout = sort.layoutOf(sorting);
+      const now = JSON.stringify(layout);
+      if (now === laid) return;
+      try {
+        const got = await invoke<{ look: Look; parts: PartsView | null }>('lay_out_install', { game, id, layout });
+        ({ look, parts } = got);
+        failed = '';
+      } catch (e) {
+        failed = String(e);
+      }
+      laid = now;
+    }
+  }
+  function change(next: Sorting) {
+    sorting = next;
+    laying ??= lay().finally(() => (laying = null));
+  }
+  const good = $derived(!failed && !look.trouble);
+  const found = $derived(
+    `Looks right: the game gets ${look.used} ${look.used === 1 ? 'file' : 'files'} (${look.some.join(', ')}${
+      look.used > look.some.length ? ', ...' : ''
+    }).`,
+  );
+  const wrong = $derived(
+    failed ||
+      (look.trouble?.kind === 'empty'
+        ? 'There are no files left to install.'
+        : look.trouble?.kind === 'misplaced' || look.trouble?.kind === 'useless'
+          ? "The game wouldn't use any of these files where they are now."
+          : look.trouble?.why),
+  );
+
+  // svelte-ignore state_referenced_locally
+  const heading =
+    start.look.trouble && !asked ? `Stroma can't tell how to install ${title}` : `Choose the files of ${title}`;
+  const why = start.look.trouble;
+  const help =
+    why && why.kind !== 'misplaced' && why.kind !== 'archive'
+      ? 'You can install it anyway: launches leave it out until its files are fixed.'
+      : "Pick the folder whose contents belong in the game's folder, and untick what you don't want. Files can be dragged into other folders.";
+
+  async function answer(yes: boolean) {
+    if (!yes) return onanswer(null);
+    await laying;
+    onanswer({ parts });
+  }
+
+  // --- The tree
+  let problem = $state('');
+  async function unpack(path: string) {
+    try {
+      const files = await invoke<FileView[]>('unpack_in_install', { id, path });
+      problem = '';
+      change(sort.sortingOf(name, files, sort.layoutOf(sorting)));
+    } catch (e) {
+      problem = String(e);
+    }
+  }
+  function act(row: SortRow) {
+    if (row.item.dir) change(sort.setRoot(sorting, row.key));
+    else void unpack(row.key);
+  }
+
+  /** The folder made last, while its name is typed. */
+  let naming = $state<{ id: string; parent: string } | null>(null);
+  let typed = $state('');
+  const nameWrong = $derived(
+    naming &&
+      nameProblem(
+        'folder',
+        typed,
+        sort.namesIn(sorting, naming.parent).filter((n) => n !== ''),
+      ),
+  );
+  function newFolder(parent: string) {
+    const made = sort.makeFolder(sorting, parent, '');
+    sorting = made.sorting;
+    folded = { ...folded, [parent]: false };
+    typed = '';
+    naming = { id: made.id, parent };
+  }
+  function named(keep: boolean) {
+    if (!naming) return;
+    const items = new Map(sorting.items);
+    if (keep && !nameWrong) items.set(naming.id, { ...items.get(naming.id)!, name: typed.trim() });
+    else items.delete(naming.id);
+    naming = null;
+    change({ ...sorting, items });
+  }
+
+  function menu(row: SortRow): MenuEntry[] {
+    const { item, action, check } = row;
+    return [
+      ...(action ? [{ label: action.label, run: () => act(row) }] : []),
+      ...(check === 'none' ? [] : [{ label: check === 'on' ? 'Leave Out' : 'Include', run: () => toggle(row) }]),
+      ...(item.dir ? [{ label: 'New Folder...', run: () => newFolder(row.key) }] : []),
+    ];
+  }
+  const toggle = (row: SortRow) => row.check !== 'none' && change(sort.toggle(sorting, row.key));
+</script>
+
+{#snippet box()}
+  <RenameBox bind:value={typed} label="Type folder name." problem={nameWrong} onend={named} />
+{/snippet}
+
+<Dialog
+  title={heading}
+  width={640}
+  buttons={[
+    {
+      label: `${replaces ? 'Save' : 'Install'}${good ? '' : ' Anyway'}`,
+      secondary: !good,
+      run: () => void answer(true),
+    },
+  ]}
+  oncancel={() => void answer(false)}
+>
+  {#snippet icon()}
+    <span class="codicon {why && !asked ? 'codicon-warning warning' : 'codicon-package'}"></span>
+  {/snippet}
+  <div class="dialog-message-detail">{why ? `${why.why} ` : ''}{help}</div>
+  <div class="tree">
+    <Tree
+      {rows}
+      {folded}
+      onfold={(f) => (folded = f)}
+      label="The files of {title}"
+      {menu}
+      onopen={(row) => row.action && act(row)}
+      onaction={act}
+      oncheck={toggle}
+      drop={{
+        takes: (row, to) => sort.canMove(sorting, row.key, to.key),
+        put: (row, to) => change(sort.move(sorting, row.key, to.key)),
+      }}
+      edit={naming && { key: naming.id, box }}
+    />
+  </div>
+  <div class="state" role="status">
+    <span class="codicon {good && !problem ? 'codicon-check' : 'codicon-warning'}"></span>
+    <span>{problem || (good ? found : wrong)}</span>
+  </div>
+</Dialog>
+
+<style>
+  .codicon.warning,
+  .state .codicon-warning {
+    color: var(--warning);
+  }
+  .tree {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    height: 270px;
+    margin-top: 12px;
+    overflow: hidden;
+    user-select: none;
+    border: 1px solid var(--widget-border);
+    border-radius: var(--radius-m);
+    background: var(--editor-bg);
+  }
+  .state {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 40px;
+    margin-top: 10px;
+    line-height: 20px;
+  }
+  .state .codicon {
+    line-height: 20px;
+  }
+  .state .codicon-check {
+    color: var(--success, #89d185);
+  }
+</style>

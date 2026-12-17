@@ -218,16 +218,16 @@ fn given<'a>(files: &'a [ModFile<'a>], making: &mut Making) -> Result<(Vec<Given
     Ok((given, changes.into_iter().map(|c| c.1).collect()))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(io("read", path))
 }
 
-fn extension(path: &str) -> String {
+pub(crate) fn extension(path: &str) -> String {
     path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase()
 }
 
 /// Whether it is XML by its name (`.xml`, `.pac_xml`, `.app_xml` ...).
-fn is_xml(path: &str) -> bool {
+pub(crate) fn is_xml(path: &str) -> bool {
     extension(path).ends_with("xml")
 }
 
@@ -247,18 +247,16 @@ type Named = HashMap<String, Vec<Packed>>;
 struct Places(Named);
 
 impl Places {
-    /// Looks them up in the packs of `game`. Reading every index takes a moment, so what was looked up stays for this
-    /// run, until the game changes.
+    /// Looks them up in the packs of `game`.
     fn find(game: &Path, given: &[Given], changes: &[Change], progress: Progress) -> Result<Self> {
+        let names = given.iter().flat_map(|(_, _, target, _)| spellings(target));
+        Self::named(game, names.chain(changes.iter().flat_map(|c| tables::names(&c.target))).collect(), progress)
+    }
+
+    /// The packed files with these names. Reading every index takes a moment, so what was looked up stays for this run,
+    /// until the game changes.
+    fn named(game: &Path, names: HashSet<String>, progress: Progress) -> Result<Self> {
         static KNOWN: Mutex<Option<(PathBuf, Option<SystemTime>, Named)>> = Mutex::new(None);
-        let names: HashSet<String> = given
-            .iter()
-            .flat_map(|(_, _, target, _)| {
-                let name = name_of(target).to_ascii_lowercase();
-                [other_spelling(&name), untagged(&name).unwrap_or_default(), name]
-            })
-            .chain(changes.iter().flat_map(|c| tables::names(&c.target)))
-            .collect();
         let written = std::fs::metadata(game.join(packs::GROUPS)).and_then(|m| m.modified()).ok();
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         if !known.as_ref().is_some_and(|(of, at, _)| of == game && *at == written && at.is_some()) {
@@ -305,6 +303,20 @@ impl Places {
             _ => (path.to_owned(), does),
         }
     }
+}
+
+/// The names the packs may have the file at `path` under.
+fn spellings(path: &str) -> [String; 3] {
+    let name = name_of(path).to_ascii_lowercase();
+    [other_spelling(&name), untagged(&name).unwrap_or_default(), name]
+}
+
+/// Whether the packs have one place for a file at a mod's top, `name`; `beside`: the files next to it, looked up in the
+/// same go.
+pub(crate) fn has_place(game: &Path, name: &str, beside: &[String]) -> Result<bool> {
+    let names = beside.iter().map(String::as_str).chain([name]).flat_map(spellings).collect();
+    let target = name.strip_suffix(".merge").or_else(|| name.strip_suffix(".patch")).unwrap_or(name);
+    Ok(Places::named(game, names, &|_, _| ())?.of(target, Does::Replace).0.contains('\\'))
 }
 
 /// `name` without its `cd_`, or with one.

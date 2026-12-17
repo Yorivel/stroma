@@ -18,6 +18,9 @@ use crate::files::{Document, FolderName};
 use crate::folder_dll::Plays;
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
+use crate::library::check::{Judge, Look, Trouble};
+use crate::library::install::Staged;
+use crate::library::layout::Layout;
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
 use crate::library::mod_info::{ModInfo, Part, Parts, PartsChoice as _, PartsKind};
 use crate::nexus::lookup::Found;
@@ -1027,7 +1030,6 @@ pub async fn launch_game(
             let ready = session::prepare(&setup, &order, &folder, Some(plugin), launched, &progress);
             crate::progress::done(&app, PREPARE_TASK);
             let ready = ready?;
-            unserved(&name, ready.unready.len(), ready.unready.first())?;
             for note in &ready.notes {
                 log::warn!("{name}: {note}");
             }
@@ -1539,6 +1541,8 @@ pub struct EntryView {
     installed: Option<String>,
     /// The user's notes on it.
     notes: Option<String>,
+    /// Why the game gets nothing from it, when it doesn't (#55).
+    trouble: Option<Trouble>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1570,11 +1574,12 @@ pub struct GameView {
 }
 
 /// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
-/// `notes` are the game updates' notes by mod.
+/// `trouble_of` says why it is broken, and `notes` are the game updates' notes by mod.
 fn entry_views(
     order: &LoadOrder,
     report: &SyncReport,
     info_of: impl Fn(&FolderName) -> ModInfo,
+    trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
     notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
 ) -> Vec<EntryView> {
     let mut priority = 0;
@@ -1596,12 +1601,14 @@ fn entry_views(
                 author: None,
                 installed: None,
                 notes: None,
+                trouble: None,
             },
             Entry::Mod { name, enabled, choice } => {
                 priority += 1;
                 let missing = report.missing.iter().any(|m| m == name.as_str());
                 let info = if missing { ModInfo::default() } else { info_of(name) };
                 EntryView {
+                    trouble: if missing { None } else { trouble_of(name, &info) },
                     name: name.to_string(),
                     is_separator: false,
                     enabled: *enabled,
@@ -1621,6 +1628,12 @@ fn entry_views(
         .collect()
 }
 
+/// Who says what the game does with its mods' files.
+fn judge<'a>(apps: &'a [SteamApp], game: &ManagedGame) -> Judge<'a> {
+    let app = apps.iter().find(|a| Some(a.app_id) == game.steam_app_id());
+    Judge { plugin: game.plugin(), game: app.map(|a| a.folder.as_path()) }
+}
+
 /// The view of an opened game.
 fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
     // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
@@ -1629,7 +1642,9 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
         log::warn!("{e}");
         std::collections::BTreeMap::new()
     });
-    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), &notes);
+    let judge = judge(apps, game);
+    let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), trouble_of, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
 }
@@ -1982,8 +1997,8 @@ pub fn delete_profile(state: State, game: String, profile: String) -> Answer<Gam
     change_game(&state, &game, None, |g| g.delete_profile(&profile))
 }
 
-/// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for the
-/// install dialog (mods with parts: which to use is asked first).
+/// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for an
+/// answer (mods with parts: which to use; mods the game would get nothing from: where their files go).
 #[derive(Debug, Serialize)]
 pub struct InstallReport {
     view: GameView,
@@ -1993,7 +2008,7 @@ pub struct InstallReport {
     unhidden: std::collections::BTreeMap<String, Vec<String>>,
 }
 
-/// An archive unpacked and waiting for the install dialog (`finish_install` / `cancel_install`).
+/// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingView {
@@ -2004,49 +2019,91 @@ pub struct PendingView {
     description: Option<String>,
     /// The archive's full path.
     archive: String,
-    parts: PartsView,
+    /// What the install dialog asks: which of its parts to use.
+    parts: Option<PartsView>,
+    /// What the window that sorts its files starts with (#55); none: they don't need it.
+    sort: Option<SortView>,
+    /// The installed mod it replaces, when that is known.
+    replaces: Option<String>,
 }
 
-/// The archives waiting for the install dialog, by id; a dropped one removes its staging folder.
+/// An archive's files and how they are laid out, for the user to sort.
+#[derive(Debug, Serialize)]
+pub struct SortView {
+    files: Vec<crate::library::mod_files::FileView>,
+    layout: Layout,
+    look: Look,
+}
+
+/// What a layout comes to (`lay_out_install`).
+#[derive(Debug, Serialize)]
+pub struct Laid {
+    look: Look,
+    parts: Option<PartsView>,
+}
+
+/// An archive waiting, and the installed mod it replaces when that is known.
+type Waiting = (Staged, Option<FolderName>);
+
+/// The archives waiting for an answer, by id; a dropped one removes its staging folder.
 #[derive(Default)]
 pub struct PendingInstalls {
-    staged: Mutex<HashMap<u64, crate::library::install::Staged>>,
+    staged: Mutex<HashMap<u64, Waiting>>,
     /// What Nexus Mods said of each (`nexus_lookup`), for `Mod.toml` and the picture.
     found: Mutex<HashMap<u64, Found>>,
     next: AtomicU64,
 }
 
 impl PendingInstalls {
-    fn add(&self, staged: crate::library::install::Staged) -> PendingView {
+    /// Keeps an archive until it is answered; `sort`: its files are to be sorted first.
+    fn add(&self, staged: Staged, replaces: Option<FolderName>, sort: bool) -> Result<PendingView> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let parts = staged.info.parts().expect("only mods with parts wait");
+        let sort = sort
+            .then(|| {
+                let (layout, look) = (staged.layout().clone(), staged.look().clone());
+                Ok::<_, Error>(SortView { files: staged.files()?, layout, look })
+            })
+            .transpose()?;
         let view = PendingView {
             id,
-            title: staged.title(),
+            title: replaces.as_ref().map_or_else(|| staged.title(), ToString::to_string),
             version: staged.info.version.clone(),
             author: staged.info.author.clone(),
             description: staged.info.description.clone(),
             archive: staged.archive().display().to_string(),
-            parts: PartsView::of(parts, None),
+            parts: parts_of(&staged),
+            sort,
+            replaces: replaces.as_ref().map(ToString::to_string),
         };
-        self.staged.lock().unwrap_or_else(PoisonError::into_inner).insert(id, staged);
-        view
+        lock(&self.staged).insert(id, (staged, replaces));
+        Ok(view)
     }
 
     /// A waiting archive and what Nexus Mods said of it, taken out.
-    fn take(&self, id: u64) -> Option<(crate::library::install::Staged, Option<Found>)> {
+    fn take(&self, id: u64) -> Option<(Waiting, Option<Found>)> {
         let found = lock(&self.found).remove(&id);
         lock(&self.staged).remove(&id).map(|staged| (staged, found))
     }
 
     /// A waiting archive's path.
     fn archive(&self, id: u64) -> Option<std::path::PathBuf> {
-        lock(&self.staged).get(&id).map(|s| s.archive().to_owned())
+        lock(&self.staged).get(&id).map(|(s, _)| s.archive().to_owned())
+    }
+
+    /// Works on a waiting archive.
+    fn with<T>(&self, id: u64, work: impl FnOnce(&mut Staged) -> Result<T>) -> Result<T> {
+        let mut staged = lock(&self.staged);
+        work(&mut staged.get_mut(&id).ok_or_else(|| Error::not_found("install", id.to_string()))?.0)
     }
 
     fn picture_url(&self, id: u64) -> Option<String> {
         lock(&self.found).get(&id).and_then(|f| f.picture_url.clone())
     }
+}
+
+/// The parts of a staged mod, as every profile starts with them.
+fn parts_of(staged: &Staged) -> Option<PartsView> {
+    staged.info.parts().map(|parts| PartsView::of(parts, None))
 }
 
 // --- Downloads (#10)
@@ -2408,35 +2465,34 @@ pub async fn install_mods(
         .await
         .map_err(|e| e.to_string())?,
     };
-    let seven_zip = if archives.iter().any(|a| crate::library::install::needs_seven_zip(a)) {
-        Some(answer(app.state::<crate::tools::Tools>().seven_zip(&app).await)?)
-    } else {
-        None
-    };
+    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let (mut installed, mut pending) = (0, Vec::new());
         let mut unhidden = std::collections::BTreeMap::new();
         let waiting = app.state::<PendingInstalls>();
+        let apps = app.state::<AppState>().steam_apps(false);
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             // (ended once all are in, or one failed: the progress shows for the whole run)
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             for (n, archive) in archives.iter().enumerate() {
                 report_install(&app, archive, (n + 1, archives.len()));
-                let mut staged = stage_one(g, archive, seven_zip.as_deref())?;
+                let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
+                let mut staged = stage_one(g, &apps, archive, seven_zip.as_deref(), old.as_ref())?;
                 let page = g.nexus_domain().zip(staged.info.nexus_id);
                 let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                 staged.page_name = known.or(staged.page_name.take());
                 crate::games::index_is_current();
-                if let Some(old) = &replace {
+                if staged.look().trouble.is_some() {
+                    pending.push(waiting.add(staged, old, true)?);
+                } else if let Some(name) = old {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
-                    let name = g.setup.existing_mod(old)?;
                     let Some(drop) = edits_to_drop(hwnd, g, &staged, &name) else { continue };
                     let gone = g.setup.finish(staged, &name, &drop)?;
                     unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
-                    log::info!("{}: updated {old} from {}", g.name, archive.display());
+                    log::info!("{}: updated {name} from {}", g.name, archive.display());
                     installed += 1;
                 } else if staged.info.parts().is_some() {
-                    pending.push(waiting.add(staged));
+                    pending.push(waiting.add(staged, None, false)?);
                 } else if place(hwnd, g, staged, None, &mut unhidden)? {
                     installed += 1;
                 }
@@ -2449,8 +2505,91 @@ pub async fn install_mods(
     .map_err(|e| e.to_string())?
 }
 
-/// Installs an archive that waited for the install dialog, with the parts chosen there (every profile starts with
-/// them). An installed mod of its name asks Replace or Keep Both, as `install_mods`.
+/// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it.
+async fn seven_zip_for(
+    app: &tauri::AppHandle,
+    mut archives: impl Iterator<Item = &std::path::Path>,
+) -> Answer<Option<std::path::PathBuf>> {
+    use tauri::Manager;
+    if !archives.any(crate::library::install::needs_seven_zip) {
+        return Ok(None);
+    }
+    Ok(Some(answer(app.state::<crate::tools::Tools>().seven_zip(app).await)?))
+}
+
+/// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
+/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces.
+#[tauri::command]
+pub async fn sort_files(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    archive: Option<String>,
+    name: Option<String>,
+) -> Answer<PendingView> {
+    use tauri::Manager;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
+    let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
+    let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new)).await?;
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let waiting = app.state::<PendingInstalls>();
+        answer((|| {
+            let staged = if let (None, Some(name)) = (&archive, &name) {
+                managed.setup.stage_again(name, judge(&apps, &managed), seven_zip.as_deref())?
+            } else {
+                let archive = std::path::PathBuf::from(archive.unwrap_or_default());
+                stage_one(&managed, &apps, &archive, seven_zip.as_deref(), None)?
+            };
+            waiting.add(staged, name, true)
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lays a waiting archive out as the user sorted it, and answers what the game gets from it so.
+#[tauri::command]
+pub async fn lay_out_install(app: tauri::AppHandle, game: String, id: u64, layout: Layout) -> Answer<Laid> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let apps = state.steam_apps(false);
+        answer((|| {
+            let managed = ManagedGame::open(state.user_data()?, &game)?;
+            app.state::<PendingInstalls>().with(id, |staged| {
+                staged.lay_out(&layout, judge(&apps, &managed))?;
+                Ok(Laid { look: staged.look().clone(), parts: parts_of(staged) })
+            })
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Unpacks an archive among a waiting archive's files (a folder of its name takes its place), and answers the files.
+#[tauri::command]
+pub async fn unpack_in_install(
+    app: tauri::AppHandle,
+    id: u64,
+    path: String,
+) -> Answer<Vec<crate::library::mod_files::FileView>> {
+    use tauri::Manager;
+    let seven_zip = seven_zip_for(&app, [std::path::Path::new(&path)].into_iter()).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(app.state::<PendingInstalls>().with(id, |staged| {
+            staged.unpack_inside(&path, seven_zip.as_deref())?;
+            staged.files()
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Installs an archive that waited for an answer, laid out as it is now, with the parts chosen (every profile starts
+/// with them; none: its profiles' own choice, or all). An installed mod of its name asks Replace or Keep Both, as
+/// `install_mods`, unless it is known to replace one.
 #[tauri::command]
 pub async fn finish_install(
     app: tauri::AppHandle,
@@ -2458,7 +2597,7 @@ pub async fn finish_install(
     game: String,
     profile: Option<String>,
     id: u64,
-    choice: Choice,
+    choice: Option<Choice>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -2478,7 +2617,7 @@ pub async fn finish_install(
         let mut installed = 0;
         let mut unhidden = std::collections::BTreeMap::new();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
-            let (mut staged, found) = taken?;
+            let ((mut staged, replaces), found) = taken?;
             report_install(&app, staged.archive(), (1, 1));
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             if let Some(found) = found {
@@ -2491,9 +2630,17 @@ pub async fn finish_install(
                 staged.add_file(&name, &bytes)?;
                 staged.info.picture = Some(name);
             }
-            if place(hwnd, g, staged, Some(choice), &mut unhidden)? {
-                installed = 1;
-            }
+            let placed = match replaces {
+                Some(name) if g.setup.has_mod(&name) => {
+                    if crate::running::is_running(&game) {
+                        return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
+                    }
+                    crate::games::index_is_current();
+                    put(hwnd, g, staged, &name, choice, &mut unhidden)?
+                }
+                _ => place(hwnd, g, staged, choice, &mut unhidden)?,
+            };
+            installed = usize::from(placed);
             Ok(())
         })?;
         Ok(InstallReport { view, installed, pending: Vec::new(), unhidden })
@@ -2559,33 +2706,31 @@ fn report_install(app: &tauri::AppHandle, archive: &std::path::Path, (at, of): (
 }
 
 /// Unpacks and prepares one archive for `game` (refused unless it is an archive Stroma installs).
+/// `of`: the installed mod it is a version of, when that is known.
 fn stage_one(
     game: &ManagedGame,
+    apps: &[SteamApp],
     archive: &std::path::Path,
     seven_zip: Option<&std::path::Path>,
-) -> Result<crate::library::install::Staged> {
+    of: Option<&FolderName>,
+) -> Result<Staged> {
     use crate::library::install;
     let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    game.setup.stage(archive, game.plugin(), seven_zip)
+    game.setup.stage(archive, judge(apps, game), seven_zip, of)
 }
 
 /// Before `staged` replaces the installed mod `name`: the files the user edited that the new version is to have as its
 /// author made them, asked when they are in question (none: cancelled).
-fn edits_to_drop(
-    hwnd: isize,
-    game: &ManagedGame,
-    staged: &crate::library::install::Staged,
-    name: &FolderName,
-) -> Option<Vec<String>> {
+fn edits_to_drop(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<Vec<String>> {
     const SHOWN: usize = 10;
     if !game.setup.has_mod(name) {
         return Some(Vec::new());
     }
     let same = staged.same_as(&game.setup.mod_info(name));
-    let files = game.setup.edits_in_question(name, staged.root(), same);
+    let files = game.setup.edits_in_question(name, &staged.root(), same);
     if files.is_empty() {
         return Some(files);
     }
@@ -2609,11 +2754,10 @@ fn edits_to_drop(
 fn place(
     hwnd: isize,
     game: &ManagedGame,
-    staged: crate::library::install::Staged,
+    staged: Staged,
     choice: Option<Choice>,
     unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
 ) -> Result<bool> {
-    let archive = staged.archive().to_owned();
     let mut name = staged.name()?;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
     if let Some(old) = taken {
@@ -2636,11 +2780,25 @@ fn place(
         }
     }
     crate::games::index_is_current();
-    let Some(drop) = edits_to_drop(hwnd, game, &staged, &name) else { return Ok(false) };
-    let gone = game.setup.finish(staged, &name, &drop)?;
+    put(hwnd, game, staged, &name, choice, unhidden)
+}
+
+/// Puts a staged mod into `game` as `name`, in place of the one there. Whether it was (false: Cancel when asked about
+/// the files edited in that one).
+fn put(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: Staged,
+    name: &FolderName,
+    choice: Option<Choice>,
+    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
+) -> Result<bool> {
+    let archive = staged.archive().to_owned();
+    let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(false) };
+    let gone = game.setup.finish(staged, name, &drop)?;
     unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
     if let Some(choice) = choice {
-        game.setup.choose_parts(&name, None, choice)?;
+        game.setup.choose_parts(name, None, choice)?;
     }
     log::info!("{}: installed {name} from {}", game.name, archive.display());
     Ok(true)
@@ -2804,6 +2962,7 @@ mod tests {
             &order,
             &report,
             |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() },
+            |_, _| None,
             &notes,
         );
         let summary: Vec<_> =

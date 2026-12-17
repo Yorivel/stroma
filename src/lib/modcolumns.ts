@@ -90,6 +90,8 @@ export interface Flags {
   update?: string;
   /** To check: the game's update touched its files, or its folder is gone. */
   check: boolean;
+  /** The game gets nothing from it (#55). */
+  broken: boolean;
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number };
   tracked: boolean;
@@ -98,7 +100,10 @@ export interface Flags {
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
-  [f.update !== undefined, f.check, !!f.conflicts, f.tracked, f.endorsed].reduce((sum, on) => sum * 2 + Number(on), 0);
+  [f.update !== undefined, f.broken || f.check, !!f.conflicts, f.tracked, f.endorsed].reduce(
+    (sum, on) => sum * 2 + Number(on),
+    0,
+  );
 
 export interface Sort {
   by: SortKey;
@@ -151,6 +156,7 @@ export function compareMods(
 export const FILTERS = [
   { id: 'update', label: 'Update Available' },
   { id: 'check', label: 'Check After Game Update' },
+  { id: 'broken', label: 'Needs Fixing' },
   { id: 'conflicts', label: 'Conflicts' },
   null,
   { id: 'enabled', label: 'Enabled', not: 'disabled' },
@@ -187,6 +193,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
   const tests: Record<FilterId, boolean> = {
     update: flags.update !== undefined,
     check: flags.check,
+    broken: flags.broken,
     conflicts: !!flags.conflicts,
     enabled: e.enabled,
     disabled: !e.enabled,

@@ -5,14 +5,16 @@
    * mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
    * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts), and a button. The right-click menu
    * and Enter act on the row. With `multiple`, several rows can be selected as in the Explorer (Ctrl and Shift clicks,
-   * Shift with the arrows, Ctrl+A), and the menu acts on them.
+   * Shift with the arrows, Ctrl+A), and the menu acts on them. Rows can have a checkbox (`oncheck`, Space too), be
+   * dragged into others (`drop`), and have their name typed in place (`edit`).
    */
   import { scrollbar } from '$lib/scrollbar';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { navigate } from '$lib/keys';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { hover } from '$lib/hover';
+  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
   import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, TypeAhead, type TreeRow } from '$lib/tree';
   import type { MenuEntry } from '$lib/types';
 
@@ -27,6 +29,9 @@
     onkey,
     multiple = false,
     onaction,
+    oncheck,
+    drop,
+    edit = null,
   }: {
     /** The rows showing: those under a key in `folded` left out. */
     rows: Row[];
@@ -47,6 +52,12 @@
     multiple?: boolean;
     /** A row's button was pressed. */
     onaction?: (row: Row) => void;
+    /** A row's checkbox was pressed. */
+    oncheck?: (row: Row) => void;
+    /** Rows can be dragged: whether `to` takes `row`, and putting it there. */
+    drop?: { takes: (row: Row, to: Row) => boolean; put: (row: Row, to: Row) => void };
+    /** The row (by its key) whose name is typed, and the box for it. */
+    edit?: { key: string; box: Snippet } | null;
   } = $props();
 
   const id = $props.id();
@@ -107,7 +118,39 @@
   /** Selects row `key` and scrolls it into view, the focus staying where it is. */
   export const show = (key: string) => setFocus(key);
 
+  // Dragging a row into another (listView.ts; pointer events, as HTML5 drags are dead in this window: viewdrag.svelte.ts)
+  let drag = $state<{ row: Row; x: number; y: number; to: string | null } | null>(null);
+  let stopDrag: (() => void) | null = null;
+  /** A drag just ended: the click after it mustn't select or fold. */
+  let justDragged = false;
+  function press(e: PointerEvent, row: Row) {
+    if (!drop || e.button !== 0 || (e.target instanceof Element && e.target.closest('button, input'))) return;
+    const move = (m: PointerEvent) => {
+      if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
+      const over = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-key]');
+      const to = over && tree?.contains(over) ? rows.find((r) => r.key === over.dataset.key) : undefined;
+      drag = { row, x: m.clientX, y: m.clientY, to: to && drop.takes(row, to) ? to.key : null };
+      document.documentElement.classList.add('dragging-view');
+      document.documentElement.classList.toggle('drop-here', drag.to !== null);
+    };
+    stopDrag = trackPointer(e, { move, end: (_, released) => endDrag(released) });
+  }
+  function endDrag(released: boolean) {
+    stopDrag?.();
+    stopDrag = null;
+    if (!drag) return;
+    document.documentElement.classList.remove('dragging-view', 'drop-here');
+    justDragged = true;
+    setTimeout(() => (justDragged = false));
+    const { row, to } = drag;
+    drag = null;
+    const target = rows.find((r) => r.key === to);
+    if (released && target) drop?.put(row, target);
+  }
+  $effect(() => () => endDrag(false));
+
   function rowClick(e: MouseEvent, row: Row) {
+    if (justDragged) return;
     tree?.focus();
     if (multiple && e.ctrlKey) {
       if (!selection.delete(row.key)) selection.add(row.key);
@@ -149,8 +192,10 @@
     } else if (e.key === 'ArrowRight' && row?.foldable) {
       if (folded[row.key]) fold(row, true);
       else if (rows[at + 1]?.depth === row.depth + 1) move(at + 1);
-    } else if (e.key === ' ' && row) fold(row);
-    else if (e.key === 'Enter' && row) onopen(row);
+    } else if (e.key === ' ' && row) {
+      if (oncheck) oncheck(row);
+      else fold(row);
+    } else if (e.key === 'Enter' && row) onopen(row);
     else if (e.key === 'Escape' && focused) {
       focused = null;
       selection.clear();
@@ -178,6 +223,14 @@
   }
 </script>
 
+<svelte:window
+  onkeydowncapture={(e) => {
+    if (!drag || e.key !== 'Escape') return;
+    e.stopPropagation(); // (Escape ends the drag, not what the tree is in)
+    endDrag(false);
+  }}
+/>
+
 <div
   class="scroll"
   class:scrolled
@@ -192,6 +245,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     class="monaco-list tree-list twisties"
+    class:dragging={drag}
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
@@ -216,6 +270,7 @@
         class:focused={focused === row.key}
         class:missing={row.missing}
         class:dim={row.dim}
+        class:drop-target={drag?.to === row.key}
         role="treeitem"
         tabindex="-1"
         aria-selected={selection.has(row.key)}
@@ -224,40 +279,67 @@
         aria-setsize={rows.length}
         aria-posinset={i + 1}
         data-key={row.key}
+        onpointerdown={(e) => press(e, row)}
         onclick={(e) => rowClick(e, row)}
         ondblclick={() => onopen(row)}
         use:hover={{ text: row.title ?? row.label }}
       >
         <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * INDENT}px"></span>
-        <span
-          style:padding-left="{INDENT + row.depth * INDENT}px"
-          class="twistie"
-          class:collapsible={row.foldable}
-          class:collapsed={row.foldable && folded[row.key]}
-        >
-          {#if row.foldable}<span class="codicon codicon-chevron-down"></span>{/if}
-        </span>
-        {#if row.icon}<span class="icon codicon codicon-{row.icon}"></span>{/if}
-        <span class="name">{row.label}</span>
+        {#if row.check && row.icon}
+          <!-- (the icon in the arrow's place: the checkboxes of a folder's files and folders line up) -->
+          <span class="icon codicon codicon-{row.icon}" style:padding-left="{INDENT + row.depth * INDENT}px"></span>
+        {:else}
+          <span
+            style:padding-left="{INDENT + row.depth * INDENT}px"
+            class="twistie"
+            class:collapsible={row.foldable}
+            class:collapsed={row.foldable && folded[row.key]}
+          >
+            {#if row.foldable}<span class="codicon codicon-chevron-down"></span>{/if}
+          </span>
+          {#if row.icon}<span class="icon codicon codicon-{row.icon}"></span>{/if}
+        {/if}
+        {#if row.check}
+          <button
+            class="monaco-checkbox"
+            class:checked={row.check === 'on'}
+            class:absent={row.check === 'none'}
+            role="checkbox"
+            tabindex="-1"
+            aria-label={row.label}
+            aria-checked={row.check === 'mixed' ? 'mixed' : row.check === 'on'}
+            disabled={row.check === 'none'}
+            onclick={(e) => {
+              e.stopPropagation();
+              oncheck?.(row);
+            }}
+            ondblclick={(e) => e.stopPropagation()}
+          >
+            {#if row.check === 'on'}<span class="codicon codicon-check"></span>{/if}
+            {#if row.check === 'mixed'}<span class="codicon codicon-dash"></span>{/if}
+          </button>
+        {/if}
+        {#if edit?.key === row.key}{@render edit.box()}{:else}<span class="name">{row.label}</span>{/if}
+        {#if row.tag}<span class="tag">{row.tag}</span>{/if}
         {#if row.description}<span class="label-description name">{row.description}</span>{/if}
         {#if row.badge !== undefined}<span class="count-badge">{row.badge}</span>{/if}
         {#if row.missing}<span class="decoration">!</span>{/if}
         {#if row.aside}<span class="label-description aside">{row.aside}</span>{/if}
         {#if row.action}
           <button
-            class="icon-button action"
+            class="action {row.action.text ? 'monaco-button secondary' : 'icon-button'}"
             class:always={row.action.always}
             class:last={!row.aside}
             tabindex="-1"
             aria-label={row.action.label}
-            use:hover={{ text: row.action.label }}
+            use:hover={{ text: row.action.text ? '' : row.action.label }}
             onclick={(e) => {
               e.stopPropagation();
               onaction?.(row);
             }}
             ondblclick={(e) => e.stopPropagation()}
           >
-            <span class="codicon codicon-{row.action.icon}"></span>
+            {#if row.action.text}{row.action.label}{:else}<span class="codicon codicon-{row.action.icon}"></span>{/if}
           </button>
         {/if}
       </div>
@@ -265,6 +347,16 @@
     <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
   </div>
 </div>
+
+{#if drag}
+  <div
+    class="monaco-drag-image"
+    style:left="{drag.x + DRAG_IMAGE_OFFSET.x}px"
+    style:top="{drag.y + DRAG_IMAGE_OFFSET.y}px"
+  >
+    {drag.row.label}
+  </div>
+{/if}
 
 <style>
   .scroll {
@@ -309,6 +401,31 @@
     box-sizing: content-box;
     font-size: 16px;
     color: var(--fg-icon);
+  }
+  /* (the mod list's: 15 px) */
+  .monaco-checkbox {
+    --checkbox-size: 15px;
+    --checkbox-tick: 13px;
+    margin-right: 6px;
+  }
+  .monaco-checkbox.absent {
+    visibility: hidden;
+  }
+  .tag {
+    flex-shrink: 0;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--badge-fg);
+    background: var(--badge-bg);
+  }
+  .action.monaco-button {
+    width: auto;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 16px;
   }
   .dim :is(.name, .icon, .aside) {
     color: var(--fg-deemphasized);

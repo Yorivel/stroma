@@ -1,8 +1,10 @@
 //! Installing a mod from an archive (#5), in two parts:
 //!
 //! 1. [`GameSetup::stage`]: the archive is unpacked into its own staging folder next to `Mods\` (same drive, so the
-//!    finished mod moves into place whole), the folder its files start in found, and the game's plugin lays it out
-//!    (`GamePlugin::prepare`: DMM's format for Crimson Desert). The result ([`Staged`]) knows the mod's name and facts.
+//!    finished mod moves into place whole). Of its files the mod is laid out beside them (as hard links, so it takes no
+//!    room and can be done again: [`Staged::lay_out`]): the folder they start in is found, or the user's [`Layout`] is
+//!    followed, and the game's plugin has its turn (`GamePlugin::prepare`: DMM's format for Crimson Desert). The result
+//!    ([`Staged`]) knows the mod's name and facts, and what the game gets from it ([`Staged::look`], #55).
 //! 2. [`GameSetup::finish`]: `Mod.toml` written and the folder moved to `Mods\<name>\`. A staged mod that isn't
 //!    finished (a question cancelled, an error) is removed with its staging folder.
 //!
@@ -13,13 +15,15 @@
 //! (fetched into `%APPDATA%\Stroma\Tools\`, `tools.rs`). A mod with parts (a DMM pack's modules, variants) is
 //! installed whole, each part in its folder; which parts each profile uses is kept in its load order.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use stroma_game_api::GamePlugin;
-
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
+use crate::library::check::{Judge, Kind, Look, Trouble};
+use crate::library::layout::Layout;
+use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
@@ -30,12 +34,17 @@ pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
 /// staging folder is removed.
 #[derive(Debug)]
 pub struct Staged {
-    /// Its own staging folder.
+    /// Its own staging folder: the archive's files in [`ALL`], the mod laid out of them in [`LAID`].
     staging: PathBuf,
-    /// Where the mod's files start in it.
-    root: PathBuf,
-    /// The archive.
+    /// The archive (or the installed mod's folder, when its archive is gone).
     archive: PathBuf,
+    /// How its files are laid out now, and how Stroma does it by itself.
+    layout: Layout,
+    own: Layout,
+    /// What the game gets from it so.
+    look: Look,
+    /// What is known of the mod but for what the archive itself says.
+    known: ModInfo,
     /// The mod's title, when the archive names it (DMM's metadata).
     title: Option<String>,
     /// Its Nexus page's name, when known (it spells the archive's own name out: [`mod_name`]).
@@ -55,8 +64,168 @@ impl Staged {
     }
 
     /// Where its files are until it is in place.
-    pub fn root(&self) -> &Path {
-        &self.root
+    pub fn root(&self) -> PathBuf {
+        self.staging.join(LAID)
+    }
+
+    /// Where the archive's files are.
+    fn all(&self) -> PathBuf {
+        self.staging.join(ALL)
+    }
+
+    /// The archive's files and folders, for the user to sort.
+    pub fn files(&self) -> Result<Vec<FileView>> {
+        mod_files::list(&self.all(), &[])
+    }
+
+    /// How they are laid out now.
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// What the game gets from the mod so.
+    pub fn look(&self) -> &Look {
+        &self.look
+    }
+
+    /// Lays the mod out of the archive's files by `layout`, and has the game's plugin do its part. What the game gets
+    /// from it, and what the archive says about itself, is new then.
+    pub fn lay_out(&mut self, layout: &Layout, judge: Judge) -> Result<()> {
+        self.put_in_place(layout)?;
+        let prepared = judge.plugin.map(|p| p.prepare(&self.root())).transpose();
+        let (meta, refused) = match prepared {
+            Ok(meta) => (meta.unwrap_or_default(), None),
+            Err(e @ stroma_game_api::Error::Refused { .. }) => {
+                self.put_in_place(layout)?; // (it may have stopped half way)
+                (stroma_game_api::Prepared::default(), Some(format!("{e}.")))
+            }
+            Err(e) => return Err(e.into()),
+        };
+        self.title = meta.title;
+        self.info = self.known.clone();
+        self.info.version = meta.version.or(self.info.version.take());
+        self.info.author = meta.author.or(self.info.author.take());
+        self.info.description = meta.description.or(self.info.description.take());
+        self.info.set_parts(meta.parts);
+        self.look = match refused {
+            Some(why) => Look { used: 0, some: Vec::new(), trouble: Some(Trouble { kind: Kind::Broken, why }) },
+            None => judge.look(&self.root(), &self.info),
+        };
+        // (one of an installed mod's own files says nothing about the next version's archive)
+        if self.archive.is_file() {
+            self.info.layout = (*layout != self.own).then(|| layout.kept(only_entry(&self.all()).as_deref()));
+        }
+        self.layout = layout.clone();
+        Ok(())
+    }
+
+    /// Links the archive's files to where `layout` has them, in a folder of their own.
+    fn put_in_place(&self, layout: &Layout) -> Result<()> {
+        let (all, root) = (self.all(), self.root());
+        if root.exists() {
+            std::fs::remove_dir_all(&root).map_err(io("clear", &root))?;
+        }
+        std::fs::create_dir_all(&root).map_err(io("create", &root))?;
+        let mut links: BTreeMap<String, (PathBuf, PathBuf)> = BTreeMap::new();
+        for file in self.files()?.iter().filter(|f| !f.dir) {
+            let Some(path) = layout.place(&file.path) else { continue };
+            let to = root.join(mod_files::inside(&path)?);
+            if links.insert(files::name_key(&path), (all.join(&file.path), to)).is_some() {
+                return Err(Error::exists("file", path));
+            }
+        }
+        let links: Vec<(PathBuf, PathBuf)> = links.into_values().collect();
+        files::create_dirs(links.iter().filter_map(|(_, to)| to.parent()).collect::<BTreeSet<_>>())?;
+        // (thousands of files in some mods: several at once, as each waits for the virus scanner)
+        std::thread::scope(|scope| {
+            let each = links.len().div_ceil(LINKERS).max(1);
+            let link = |part: &[(PathBuf, PathBuf)]| part.iter().try_for_each(|(from, to)| files::stand_in(from, to));
+            let parts: Vec<_> = links.chunks(each).map(|part| scope.spawn(move || link(part))).collect();
+            parts.into_iter().try_for_each(|p| p.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+        })
+    }
+
+    /// Lays it out as Stroma finds it: from the folder its files start in. When the game gets nothing from it so, from
+    /// the one folder in there (a leftover wrapper, a folder too many), or the one archive, and on inwards; when that
+    /// doesn't help either, as at first.
+    fn lay_out_itself(&mut self, judge: Judge, seven_zip: Option<&Path>) -> Result<()> {
+        let first = content_root(&self.all(), judge);
+        let mut root = first.clone();
+        loop {
+            self.own = Layout::of(root.clone());
+            self.lay_out(&self.own.clone(), judge)?;
+            if self.look.trouble.is_none() {
+                return Ok(());
+            }
+            let Some(next) = self.only_one_inside(&root, seven_zip)? else { break };
+            root = next;
+        }
+        self.own = Layout::of(first.clone());
+        if root == first {
+            Ok(())
+        } else {
+            self.lay_out(&self.own.clone(), judge)
+        }
+    }
+
+    /// The only folder in the archive's folder `root`, whatever files are beside it; without one, the only archive in
+    /// it, unpacked.
+    fn only_one_inside(&self, root: &str, seven_zip: Option<&Path>) -> Result<Option<String>> {
+        let inside = |f: &&FileView| f.path.rsplit_once('\\').map_or("", |(dir, _)| dir) == root;
+        let files = self.files()?;
+        let (dirs, plain): (Vec<_>, Vec<_>) = files.iter().filter(inside).partition(|f| f.dir);
+        let archives: Vec<_> = plain.into_iter().filter(|f| is_archive(Path::new(&f.path))).collect();
+        Ok(match (&dirs[..], &archives[..]) {
+            ([only], _) => Some(only.path.clone()),
+            ([], [only]) if seven_zip.is_some() || !needs_seven_zip(Path::new(&only.path)) => {
+                self.unpack_inside(&only.path, seven_zip)?;
+                Some(only.path.clone())
+            }
+            _ => None,
+        })
+    }
+
+    /// Unpacks the archive at `path` among the archive's files: a folder of its name takes its place. Nothing when there
+    /// is a folder already.
+    pub fn unpack_inside(&self, path: &str, seven_zip: Option<&Path>) -> Result<()> {
+        let archive = self.all().join(mod_files::inside(path)?);
+        if !archive.is_file() || !is_archive(&archive) {
+            return Ok(());
+        }
+        let into = self.staging.join("Unpacking");
+        std::fs::create_dir_all(&into).map_err(io("create", &into))?;
+        unpack(&archive, &into, seven_zip)?;
+        std::fs::remove_file(&archive).map_err(io("remove", &archive))?;
+        std::fs::rename(&into, &archive).map_err(io("move into place", &archive))
+    }
+
+    /// Lays it out as the user sorted an earlier version (`kept`), when this one is like it, else as Stroma finds it.
+    fn sort(&mut self, kept: Option<&Layout>, judge: Judge, seven_zip: Option<&Path>) -> Result<()> {
+        self.lay_out_itself(judge, seven_zip)?;
+        if let Some(kept) = kept {
+            self.lay_out_as_before(kept, judge, seven_zip)?;
+        }
+        Ok(())
+    }
+
+    /// Lays it out as the user did an earlier version (`kept`, from its `Mod.toml`), when this one has the folders and
+    /// files for it. Whether it has.
+    fn lay_out_as_before(&mut self, kept: &Layout, judge: Judge, seven_zip: Option<&Path>) -> Result<bool> {
+        let all = self.all();
+        let Some(layout) = kept.of_kept(only_entry(&all).as_deref()) else { return Ok(false) };
+        for path in layout.paths() {
+            // (what is in an archive inside the archive)
+            for (end, _) in path.match_indices('\\').chain([(path.len(), "")]) {
+                if !path.is_empty() && (seven_zip.is_some() || !needs_seven_zip(Path::new(&path[..end]))) {
+                    self.unpack_inside(&path[..end], seven_zip)?;
+                }
+            }
+        }
+        if !all.join(&layout.root).is_dir() || layout.moved.iter().any(|m| !all.join(&m.from).exists()) {
+            return Ok(false);
+        }
+        self.lay_out(&layout, judge)?;
+        Ok(true)
     }
 
     /// The mod's name: its title, else the archive's ([`mod_name`]).
@@ -79,7 +248,7 @@ impl Staged {
 
     /// Puts a file of Stroma's next to where `Mod.toml` will be (the mod's picture).
     pub fn add_file(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let path = self.root.join(name);
+        let path = self.root().join(name);
         std::fs::write(&path, bytes).map_err(io("write", &path))
     }
 }
@@ -93,6 +262,13 @@ impl Drop for Staged {
         }
     }
 }
+
+/// In a staging folder: everything in the archive, and the mod laid out of it.
+const ALL: &str = "Archive";
+const LAID: &str = "Mod";
+
+/// How many files are put in their places at once.
+const LINKERS: usize = 8;
 
 /// Numbers staging folders apart within a run (several archives can be staged at once).
 static STAGED: AtomicU64 = AtomicU64::new(0);
@@ -199,41 +375,82 @@ impl GameSetup {
         self.dir.join(".installing")
     }
 
-    /// Unpacks `archive` and lets the game's `plugin` lay it out (see the module notes; none: the files as they are). `seven_zip` is 7-Zip's `7z.exe`, for the
-    /// archives that need it ([`needs_seven_zip`]).
-    pub fn stage(&self, archive: &Path, plugin: Option<&dyn GamePlugin>, seven_zip: Option<&Path>) -> Result<Staged> {
+    /// Unpacks `archive` and lays the mod in it out (see the module notes). `seven_zip` is 7-Zip's `7z.exe`, for the
+    /// archives that need it ([`needs_seven_zip`]). `of`: the installed mod it is a version of, when that is known; its
+    /// files are sorted as that one's were.
+    pub fn stage(
+        &self,
+        archive: &Path,
+        judge: Judge,
+        seven_zip: Option<&Path>,
+        of: Option<&FolderName>,
+    ) -> Result<Staged> {
+        let known = ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() };
+        let mut staged = self.staging_for(archive, known)?;
+        // (what the download's notes or name say of its Nexus page; the install dialog may ask Nexus itself)
+        if let Some(found) = crate::nexus::lookup::offline(archive) {
+            staged.known.nexus_id = Some(found.mod_id);
+            staged.known.nexus_file_id = found.file_id;
+            staged.known.version = found.file_version;
+            staged.page_name = found.mod_name;
+        }
+        staged.info = staged.known.clone();
+        unpack(archive, &staged.all(), seven_zip)?;
+        if std::fs::read_dir(staged.all()).map_err(io("read", staged.all()))?.next().is_none() {
+            return Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() });
+        }
+        let same = if of.is_none() { self.same_download(&staged)? } else { None };
+        let kept = of.or(same.as_ref()).and_then(|name| self.mod_info(name).layout);
+        staged.sort(kept.as_ref(), judge, seven_zip)?;
+        Ok(staged)
+    }
+
+    /// The installed mod `name`, ready to have its files sorted again: those of its archive, or its own where that is
+    /// gone.
+    pub fn stage_again(&self, name: &FolderName, judge: Judge, seven_zip: Option<&Path>) -> Result<Staged> {
+        let info = self.mod_info(name);
+        let known = ModInfo { parts: None, part: Vec::new(), edited: Vec::new(), ..info.clone() };
+        let source = info.source.as_deref().map(Path::new).filter(|a| a.is_file() && is_archive(a));
+        let Some(archive) = source else {
+            if info.parts().is_some() {
+                let reason = "the archive it was installed from is gone, and its parts can only be sorted from that";
+                return Err(Error::refused("Mod", name.as_str(), reason));
+            }
+            let mut staged = self.staging_for(&self.mods_dir().join(name), known)?;
+            for file in self.mod_files(name)?.iter().filter(|f| !f.dir) {
+                let to = staged.all().join(&file.path);
+                files::create_dirs(to.parent())?;
+                std::fs::copy(staged.archive.join(&file.path), &to).map_err(io("copy", &to))?;
+            }
+            staged.own = Layout::default();
+            staged.lay_out(&Layout::default(), judge)?;
+            return Ok(staged);
+        };
+        let mut staged = self.staging_for(archive, ModInfo { layout: None, ..known })?;
+        unpack(archive, &staged.all(), seven_zip)?;
+        staged.sort(info.layout.as_ref(), judge, seven_zip)?;
+        Ok(staged)
+    }
+
+    /// A staging folder of its own for `archive`, with nothing in it yet.
+    fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
         if n == 0 && self.staging_dir().exists() {
             // (what an earlier run left: a crash mid-install)
             std::fs::remove_dir_all(self.staging_dir()).map_err(io("clear", self.staging_dir()))?;
         }
-        let staging = self.staging_dir().join(n.to_string());
-        std::fs::create_dir_all(&staging).map_err(io("create", &staging))?;
-        let mut staged = Staged {
-            root: staging.clone(),
-            staging,
+        let staged = Staged {
+            staging: self.staging_dir().join(n.to_string()),
             archive: archive.to_owned(),
+            layout: Layout::default(),
+            own: Layout::default(),
+            look: Look { used: 0, some: Vec::new(), trouble: None },
             title: None,
             page_name: None,
-            info: ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() },
+            info: known.clone(),
+            known,
         };
-        // (what the download's notes or name say of its Nexus page; the install dialog may ask Nexus itself)
-        if let Some(found) = crate::nexus::lookup::offline(archive) {
-            staged.info.nexus_id = Some(found.mod_id);
-            staged.info.nexus_file_id = found.file_id;
-            staged.info.version = found.file_version;
-            staged.page_name = found.mod_name;
-        }
-        unpack(archive, &staged.staging, seven_zip)?;
-        staged.root = content_root(&staged.staging, plugin)?;
-        if let Some(plugin) = plugin {
-            let meta = plugin.prepare(&staged.root)?;
-            staged.title = meta.title;
-            staged.info.version = meta.version.or(staged.info.version.take());
-            staged.info.author = meta.author;
-            staged.info.description = meta.description;
-            staged.info.set_parts(meta.parts);
-        }
+        files::create_dirs([staged.all()])?;
         Ok(staged)
     }
 
@@ -244,18 +461,22 @@ impl GameSetup {
     pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
         let replaces = self.has_mod(name);
         let old = if replaces { self.mod_info(name) } else { ModInfo::default() };
-        let edited = if replaces { self.carry_edits(name, &staged.root, drop_edits)? } else { Vec::new() };
+        let root = staged.root();
+        let edited = if replaces { self.carry_edits(name, &root, drop_edits)? } else { Vec::new() };
         let kept = ModInfo { updates: old.updates, notes: old.notes, edited, ..staged.info.clone() };
         let info = ModInfo { installed: Some(now()), ..kept };
-        info.write(&staged.root.join(mod_info::FILE))?;
+        info.write(&root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);
+        if let Some(picture) = info.picture.filter(|p| target.join(p).is_file() && !root.join(p).exists()) {
+            std::fs::copy(target.join(&picture), root.join(&picture)).map_err(io("copy", target.join(&picture)))?;
+        }
         let mut gone = Vec::new();
         if target.exists() {
-            gone = super::mod_files::hide_again(&target, &staged.root)?;
+            gone = super::mod_files::hide_again(&target, &root)?;
             files::recycle(&target)?;
         }
         std::fs::create_dir_all(self.mods_dir()).map_err(io("create", self.mods_dir()))?;
-        let moved = std::fs::rename(&staged.root, &target).map_err(io("move into place", &target));
+        let moved = std::fs::rename(&root, &target).map_err(io("move into place", &target));
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
         moved.map(|()| gone)
     }
@@ -276,25 +497,19 @@ fn unpack(archive: &Path, into: &Path, seven_zip: Option<&Path>) -> Result<()> {
     }
 }
 
-/// Where the mod's files start: the staging folder, or the one folder it holds when that is all there is (most
-/// archives wrap their files in a folder named after the mod), unless that folder is content itself.
-fn content_root(staging: &Path, plugin: Option<&dyn GamePlugin>) -> Result<PathBuf> {
-    let entries: Vec<_> = std::fs::read_dir(staging)
-        .map_err(io("read", staging))?
-        .collect::<std::io::Result<_>>()
-        .map_err(io("read", staging))?;
-    match entries.as_slice() {
-        [] => Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() }),
-        [only] if only.path().is_dir() && !is_content_folder(&only.file_name().to_string_lossy(), plugin) => {
-            Ok(only.path())
-        }
-        _ => Ok(staging.to_owned()),
-    }
+/// The name of the only thing in `dir`; None when there are more, or none.
+fn only_entry(dir: &Path) -> Option<String> {
+    let mut entries = std::fs::read_dir(dir).ok()?;
+    let only = entries.next()?.ok()?;
+    entries.next().is_none().then(|| only.file_name().to_string_lossy().into_owned())
 }
 
-/// Whether `name` is one of the game's content folders (its plugin's), kept even alone in an archive.
-fn is_content_folder(name: &str, plugin: Option<&dyn GamePlugin>) -> bool {
-    plugin.is_some_and(|p| p.content_folders().iter().any(|c| c.eq_ignore_ascii_case(name)))
+/// Where the mod's files start in `all`, an unpacked archive: at its top, or in the one folder it holds when that is all there is (most
+/// archives wrap their files in a folder named after the mod), unless that folder is content itself.
+fn content_root(all: &Path, judge: Judge) -> String {
+    let content =
+        |name: &String| judge.plugin.is_some_and(|p| p.content_folders().iter().any(|c| c.eq_ignore_ascii_case(name)));
+    only_entry(all).filter(|only| all.join(only).is_dir() && !content(only)).unwrap_or_default()
 }
 
 /// Now, in UTC, as Mod.toml's `installed` takes it.
@@ -321,6 +536,8 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    const CRIMSON: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
+
     /// A zip at `path` holding `entries` (name, content; a name ending in / is a folder).
     fn zip_with(path: &Path, entries: &[(&str, &str)]) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
@@ -337,7 +554,7 @@ mod tests {
 
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
-        let staged = lib.stage(archive, None, None)?;
+        let staged = lib.stage(archive, Judge::default(), None, None)?;
         lib.finish(staged, name, &[]).map(|_| ())
     }
 
@@ -372,7 +589,7 @@ mod tests {
         let asi = dir.path().join("asi.zip");
         zip_with(&asi, &[("bin64/x.asi", "x")]);
         // (the game's plugin names its content folders: alone in an archive, one stays)
-        let staged = lib.stage(&asi, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
+        let staged = lib.stage(&asi, CRIMSON, None, None).unwrap();
         lib.finish(staged, &mod_name(&asi, None).unwrap(), &[]).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         // (without a plugin, a folder alone is a wrapper)
@@ -460,7 +677,7 @@ mod tests {
         };
         let old = archive("Way 1.0 3931 1.0 2026-11-13T14-11Z bJyGDfUf5.zip");
         install(&lib, &old, &FolderName::new("My Way").unwrap()).unwrap();
-        let found = |path: &Path| lib.same_download(&lib.stage(path, None, None).unwrap()).unwrap();
+        let found = |path: &Path| lib.same_download(&lib.stage(path, Judge::default(), None, None).unwrap()).unwrap();
         assert_eq!(found(&old).as_deref(), Some("My Way"));
         let new = archive("Way 1.1 3931 1.1 2026-11-14T14-11Z cJyGDfUf5.zip");
         assert_eq!(found(&new).as_deref(), Some("My Way"));
@@ -492,7 +709,7 @@ mod tests {
                 ("Smaller Crosshair/files/0012/ui/crosshair.css", "css"),
             ],
         );
-        let staged = lib.stage(&archive, Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
+        let staged = lib.stage(&archive, CRIMSON, None, None).unwrap();
         let name = staged.name().unwrap();
         assert_eq!(name.as_str(), "Smaller Crosshair");
         lib.finish(staged, &name, &[]).unwrap();
@@ -508,10 +725,109 @@ mod tests {
         let (dir, lib) = library();
         let archive = dir.path().join("m.zip");
         zip_with(&archive, &[("a.txt", "a")]);
-        let staged = lib.stage(&archive, None, None).unwrap();
+        let staged = lib.stage(&archive, Judge::default(), None, None).unwrap();
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 1);
         drop(staged);
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 0);
+    }
+
+    /// Stages a Crimson Desert archive of `entries` named `file`.
+    fn stage(lib: &GameSetup, dir: &Path, file: &str, entries: &[(&str, &str)]) -> Staged {
+        let archive = dir.join(file);
+        zip_with(&archive, entries);
+        lib.stage(&archive, CRIMSON, None, None).unwrap()
+    }
+
+    /// The mod's files as laid out now.
+    fn laid(staged: &Staged) -> Vec<String> {
+        let list = mod_files::list(&staged.root(), &[]).unwrap();
+        list.into_iter().filter(|f| !f.dir).map(|f| f.path).collect()
+    }
+
+    #[test]
+    fn folders_too_many_and_an_archive_inside_are_seen_through() {
+        let (dir, lib) = library();
+        let deep = [("Cool/README.txt", ""), ("Cool/Root/bin64/x.asi", "x")];
+        assert_eq!(laid(&stage(&lib, dir.path(), "deep.zip", &deep)), ["bin64\\x.asi"]);
+
+        let inner = dir.path().join("Inner.zip");
+        zip_with(&inner, &[("Inner/ui/x.css", "x")]);
+        let outer = dir.path().join("outer.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&outer).unwrap());
+        zip.start_file("Inner.zip", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&std::fs::read(&inner).unwrap()).unwrap();
+        zip.finish().unwrap();
+        let staged = lib.stage(&outer, CRIMSON, None, None).unwrap();
+        assert_eq!(laid(&staged), ["ui\\x.css"]);
+        assert_eq!(staged.layout().root, "Inner.zip\\Inner");
+        assert_eq!(staged.info.layout, None, "found by Stroma itself");
+    }
+
+    #[test]
+    fn what_stroma_cant_place_the_user_sorts_once() {
+        let files = |v: &'static str| {
+            let at = |path: &str| format!("Sword {v}/{path}");
+            [at("Black/bin64/x.asi"), at("Gold/bin64/x.asi"), at("Gold/bin64/y.ini"), at("more/z.ini")]
+        };
+        let (dir, lib) = library();
+        let staged_of = |v: &'static str| {
+            let all = files(v);
+            // (three folders, so they aren't variants of each other)
+            stage(
+                &lib,
+                dir.path(),
+                &format!("Sword {v} 77 {v} 2026-11-13T14-11Z b.zip"),
+                &all.each_ref().map(|f| (f.as_str(), v)),
+            )
+        };
+        let mut staged = staged_of("1.0");
+        assert_eq!(staged.look().trouble.as_ref().map(|t| t.kind), Some(Kind::Misplaced));
+        let layout = Layout {
+            root: "Sword 1.0\\Gold".into(),
+            without: vec!["Sword 1.0\\Gold\\bin64\\y.ini".into()],
+            moved: vec![crate::library::layout::Moved {
+                from: "Sword 1.0\\more\\z.ini".into(),
+                to: "bin64\\z.ini".into(),
+            }],
+        };
+        staged.lay_out(&layout, CRIMSON).unwrap();
+        assert_eq!(laid(&staged), ["bin64\\x.asi", "bin64\\z.ini"]);
+        assert_eq!((staged.look().used, &staged.look().trouble), (2, &None));
+        let name = staged.name().unwrap();
+        lib.finish(staged, &name, &[]).unwrap();
+        assert_eq!(lib.mod_info(&name).layout.unwrap().root, "*\\Gold");
+
+        // (the next version goes the same way, and its archive can be sorted again)
+        let staged = staged_of("1.1");
+        assert_eq!(laid(&staged), ["bin64\\x.asi", "bin64\\z.ini"]);
+        lib.finish(staged, &name, &[]).unwrap();
+        let mut again = lib.stage_again(&name, CRIMSON, None).unwrap();
+        assert_eq!(again.layout().root, "Sword 1.1\\Gold");
+        again.lay_out(&Layout::of("Sword 1.1\\Black".into()), CRIMSON).unwrap();
+        lib.finish(again, &name, &[]).unwrap();
+        assert!(!lib.mods_dir().join(&name).join("bin64\\z.ini").exists());
+        assert!(lib.mod_info(&name).nexus_id.is_some(), "what was known of it stays");
+    }
+
+    #[test]
+    fn a_mod_without_its_archive_is_sorted_from_its_own_files() {
+        let (_dir, lib) = library();
+        let name = FolderName::new("A").unwrap();
+        let dir = lib.mods_dir().join(&name);
+        std::fs::create_dir_all(dir.join("Cool\\bin64")).unwrap();
+        std::fs::write(dir.join("Cool\\bin64\\x.ini"), "mine").unwrap();
+        let edited = vec![mod_info::Edited { file: "Cool\\bin64\\x.ini".into(), original: "00".into() }];
+        ModInfo { author: Some("B".into()), edited, ..ModInfo::default() }.write(&dir.join(mod_info::FILE)).unwrap();
+        let mut staged = lib.stage_again(&name, CRIMSON, None).unwrap();
+        assert!(staged.look().trouble.is_some());
+        staged.lay_out(&Layout::of("Cool".into()), CRIMSON).unwrap();
+        assert_eq!(lib.edits_in_question(&name, &staged.root(), true), [""; 0], "it has the user's already");
+        lib.finish(staged, &name, &[]).unwrap();
+        let info = lib.mod_info(&name);
+        assert_eq!((info.author.as_deref(), info.layout), (Some("B"), None));
+        assert_eq!(std::fs::read_to_string(dir.join("bin64\\x.ini")).unwrap(), "mine");
+        assert!(!dir.join("Cool").exists());
+        assert_eq!((info.edited[0].file.as_str(), info.edited[0].original.as_str()), ("bin64\\x.ini", "00"));
     }
 
     #[test]

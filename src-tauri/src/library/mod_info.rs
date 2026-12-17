@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::files::Document;
+use crate::library::layout::Layout;
 use crate::library::load_order::Choice;
 
 /// The file's name inside a mod's folder.
@@ -49,6 +50,9 @@ pub struct ModInfo {
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
+    /// How the user sorted its archive's files; none: as Stroma found them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
     /// The files the user edited (`[[edited]]` tables): an update doesn't simply replace them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edited: Vec<Edited>,
@@ -168,6 +172,11 @@ each part's files in its own folder, and the profiles say which parts are used."
         ),
         ("part", "A part: its folder next to this file, what it does, and whether it is required."),
         (
+            "layout",
+            "How you sorted the files of its archive, for the next version: the folder whose contents go into the game's\n\
+             (\"*\": the one folder around everything), what is left out, and what is put elsewhere.",
+        ),
+        (
             "edited",
             "A file you edited in Stroma, with the checksum of the mod's own version: an update keeps your file, or asks\n\
              when its author changed it too.",
@@ -200,6 +209,7 @@ mod tests {
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
                 Part { folder: "Kliff".into(), description: None, required: false },
             ],
+            layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],
         };
         info.write(&path).unwrap();

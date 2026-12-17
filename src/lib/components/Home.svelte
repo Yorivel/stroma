@@ -17,7 +17,7 @@
   import { gameArt, HOME_ORDERS, HOME_VIEWS, movedTo, playedText, stepView, type Art } from '$lib/home';
   import { hover } from '$lib/hover';
   import { menuButton } from '$lib/menubutton';
-  import { trackPointer } from '$lib/pointer';
+  import { DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
   import { scrollbar } from '$lib/scrollbar';
   import type { Candidate, HomeGame, MenuEntry, SettingValues } from '$lib/types';
   import { tick } from 'svelte';
@@ -161,7 +161,6 @@
     if (to >= 0 && to <= ids().length) onreorder(movedTo(ids(), at, to));
   }
 
-  const DRAG_THRESHOLD = 4;
   let list = $state<HTMLElement>();
   let drag = $state<{ from: number; gap: number | null; x: number; y: number; stop: () => void }>();
   /** The gap the dragged game would land in: null where that changes nothing. */

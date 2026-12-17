@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Progress, Result};
+use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Progress, Result, Use};
 
 pub mod dmm;
 pub mod exe;
@@ -15,6 +15,7 @@ pub mod packs;
 mod partial;
 pub mod place;
 pub mod tables;
+mod uses;
 mod xml;
 
 use place::Place;
@@ -73,6 +74,11 @@ impl GamePlugin for CrimsonDesert {
     /// XML, partial files and JSON changes are merged; readmes are nothing to the game.
     fn shares(&self, path: &str) -> bool {
         make::shares(path)
+    }
+
+    /// `bin64\`, the folders of the packs, and what becomes a packed file ([`mod@uses`]).
+    fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {
+        uses::uses(path, file, game)
     }
 
     /// The mods' packed files at their places, merged and patched, in the packs' form ([`make`](mod@make)).

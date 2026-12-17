@@ -202,6 +202,32 @@ export interface Entry {
   installed?: string | null;
   /** The user's notes on it. */
   notes?: string | null;
+  /** Why the game gets nothing from it, when it doesn't (#55). */
+  trouble?: Trouble | null;
+}
+
+/** Why a mod is broken (core: library::check::Trouble). */
+export interface Trouble {
+  kind: 'empty' | 'useless' | 'misplaced' | 'archive' | 'broken';
+  /** It in words for the user: a sentence about the mod. */
+  why: string;
+}
+
+/** What the game gets from a mod (core: library::check::Look): how many files, the first few, or why none. */
+export interface Look {
+  used: number;
+  some: string[];
+  trouble: Trouble | null;
+}
+
+/** Which of an archive's files make up the mod, and where they go (core: library::layout::Layout). */
+export interface Layout {
+  /** The folder whose contents go into the game's ('': the archive itself). */
+  root: string;
+  /** Files and folders in it left out (Rust leaves out an empty list). */
+  without: string[];
+  /** Files and folders put elsewhere: from their path in the archive to one in the game's folder. */
+  moved: { from: string; to: string }[];
 }
 
 /** A file or folder of a mod, or of Game Output (core: mod_files::FileView). */
@@ -260,7 +286,7 @@ export interface PartsView {
   choice: Choice;
 }
 
-/** An archive unpacked and waiting for the install dialog (core: commands::PendingView). */
+/** An archive unpacked and waiting for the user's answer (core: commands::PendingView). */
 export interface PendingInstall {
   id: number;
   title: string;
@@ -269,7 +295,12 @@ export interface PendingInstall {
   description: string | null;
   /** The archive's full path. */
   archive: string;
-  parts: PartsView;
+  /** Its parts, for the install dialog to ask about. */
+  parts: PartsView | null;
+  /** Its files, when they are to be sorted first (#55). */
+  sort: { files: FileView[]; layout: Partial<Layout>; look: Look } | null;
+  /** The installed mod it replaces, when that is known. */
+  replaces: string | null;
 }
 
 /** What is known of an archive's Nexus Mods file (core: nexus::lookup::Found): by its MD5 (everything), or offline

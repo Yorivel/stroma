@@ -5,6 +5,25 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-17
+
+### Added
+
+- When Stroma can't tell how to install a mod, a window shows everything in its archive so you can sort it out. Pick the
+  folder that belongs in the game's folder, untick what you don't want, drag files where they should go, and unpack
+  archives inside it. A line below the files tells you right away what the game would get.
+  - Stroma remembers it for the mod, so an update with the same folders is sorted the same way without asking.
+  - Open it any time with **Fix Files...** in an installed mod's menu, or **Choose Files...** in a download's.
+- A mod the game can't use anything from is greyed out in the mod list with a warning, which says what is wrong. The
+  **Needs Fixing** filter shows only these mods.
+
+### Changed
+
+- Launching leaves out mods the game can't use and tells you which, where a mod with unreadable files used to stop the
+  launch.
+- A mod in an archive inside its archive is found and installed by itself.
+- The New Tab button is a tab like the others in its place and highlight, and is gone while Home is open in any tab.
+
 ## [0.13.0] - 2026-12-17
 
 ### Added

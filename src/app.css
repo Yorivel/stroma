@@ -540,10 +540,28 @@ input {
   }
 }
 
+/* What is dragged in a tree, at the pointer: VS Code's label pill (base/browser/ui/dnd/dnd.css). Over a dialog too. */
+.monaco-drag-image {
+  position: fixed;
+  z-index: 2600;
+  max-width: 120px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--list-selected);
+  color: var(--list-selected-fg);
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Hovers (src/lib/hover.ts; platform/hover/browser/hover.css, hoverWidget.css, modernUI roundedCorners.css). */
 .workbench-hover-container {
   position: fixed;
-  z-index: 1000;
+  z-index: 2600; /* (over a dialog) */
   pointer-events: none;
 }
 .workbench-hover-container.fade-in {
@@ -670,6 +688,10 @@ html.dragging-view.drop-here * {
 .tree-list:focus .monaco-list-row.focused {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
+}
+/* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
+.tree-list .monaco-list-row.drop-target {
+  background: var(--list-drop) !important;
 }
 /* Indent guides: a layer 16 px into the row, a line at the start of each level (tree.css:16-38, abstractTree.ts:493,
    550), shown while the pointer is over the list (workbench.tree.renderIndentGuides "onHover", 3083). */

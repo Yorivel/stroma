@@ -38,6 +38,7 @@
   import { copyText } from '$lib/dom';
   import { isTextFile } from '$lib/textfiles';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
+  import SortFiles from '$lib/components/SortFiles.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
   import ExplorerTree from '$lib/components/ExplorerTree.svelte';
@@ -122,6 +123,7 @@
     MenuEntry,
     ModalPlace,
     Notice,
+    PartsView,
     PendingInstall,
     PanelAlignment,
     PickItem,
@@ -524,12 +526,13 @@
       flags[e.name] = {
         update: downloadsGame === current?.game.id ? updates.get(e.name) : undefined,
         check: !!e.updateNote || e.missing,
+        broken: !!e.trouble,
         conflicts: conflictCounts[e.name],
         tracked: e.nexusId != null && trackedIds.has(e.nexusId),
         endorsed: e.nexusId != null && !!endorsed?.has(e.nexusId),
       };
     }
-    flags[OUTPUT] = { check: false, conflicts: conflictCounts[OUTPUT], tracked: false, endorsed: false };
+    flags[OUTPUT] = { check: false, broken: false, conflicts: conflictCounts[OUTPUT], tracked: false, endorsed: false };
     return flags;
   });
   /** The mods' sizes (walked while the Size column shows, again when the installed mods change). */
@@ -860,7 +863,9 @@
   function windowMenu(mod: Entry): MenuEntry[] {
     const nexus = nexusEntries(mod, true).slice(1);
     return [
-      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => configureParts(mod) }, 'separator' as const] : []),
+      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => configureParts(mod) }] : []),
+      { ...fixFiles(mod), run: () => void closeMod().then((closed) => void (closed && sortFiles({ name: mod.name }))) },
+      'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
       { label: 'Show in Mod List', run: () => void showInModList(mod.name) },
@@ -950,31 +955,98 @@
     await showView(Promise.resolve(done.view));
     let installed = done.installed;
     const unhidden = { ...done.unhidden };
-    // Mods with parts wait for the install dialog, one after the other (Cancel drops that one's unpacked files).
+    // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
-      // (the dialog opens at once; Nexus answers into it while it is open)
-      const asked = ask({ ...pending, verb: 'Install', nexus: 'busy' });
-      void call<NexusFound | null>('nexus_lookup', { game, id: pending.id }).then((found) => {
-        if (dialog?.title === pending.title) dialog.nexus = found ?? null;
-      });
-      const choice = await asked;
-      if (!choice) {
-        await call('cancel_install', { id: pending.id });
-        continue;
-      }
-      const placed = await call<InstallReport>('finish_install', { game, profile, id: pending.id, choice });
-      if (!placed) return refresh();
-      await showView(Promise.resolve(placed.view));
+      const placed = await answerPending(game, profile, pending);
+      if (placed === null) return refresh();
+      if (!placed) continue;
       installed += placed.installed;
       Object.assign(unhidden, placed.unhidden);
     }
     if (installed) notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
+    tellUnhidden(unhidden);
+    if (downloads) await loadDownloads();
+  }
+
+  /** The hidden files updated mods don't have any more. */
+  function tellUnhidden(unhidden: InstallReport['unhidden']) {
     for (const [name, files] of Object.entries(unhidden))
       notify(
         'info',
         `${name} no longer has ${files.length === 1 ? 'a file' : `${files.length} files`} you had hidden from the game: ${files.join(', ')}.`,
         'The others are still hidden.',
       );
+  }
+
+  /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from
+   *  them (#55), and which parts to use. False: cancelled (its unpacked files are dropped); null: it failed. */
+  async function answerPending(
+    game: string,
+    profile: string,
+    pending: PendingInstall,
+  ): Promise<InstallReport | false | null> {
+    const { id, title, replaces } = pending;
+    // (a dialog opens at once; Nexus answers into it while it is open. A mod installed already is known)
+    if (!replaces)
+      void call<NexusFound | null>('nexus_lookup', { game, id }).then((found) => {
+        if (dialog?.title === title) dialog.nexus = found ?? null;
+      });
+    const answered = await (async () => {
+      let parts = pending.parts;
+      if (pending.sort) {
+        const sorted = await askSorting(game, pending);
+        if (!sorted) return null;
+        parts = sorted.parts;
+      }
+      // (a mod that is replaced keeps its profiles' choices)
+      if (!parts || replaces) return { choice: null };
+      const choice = await ask({ ...pending, parts, verb: 'Install', nexus: 'busy' });
+      return choice && { choice };
+    })();
+    if (!answered) {
+      await call('cancel_install', { id });
+      return false;
+    }
+    const placed = await call<InstallReport>('finish_install', { game, profile, id, choice: answered.choice });
+    if (placed) await showView(Promise.resolve(placed.view));
+    return placed;
+  }
+
+  /** The window that sorts an archive's files (SortFiles.svelte), while it is open. */
+  let sorting = $state<{
+    game: string;
+    pending: PendingInstall;
+    asked: boolean;
+    answer: (laid: { parts: PartsView | null } | null) => void;
+  } | null>(null);
+  /** Opened by the user, not by an archive Stroma can't place. */
+  let sortAsked = false;
+  function askSorting(game: string, pending: PendingInstall): Promise<{ parts: PartsView | null } | null> {
+    return new Promise((resolve) => {
+      sorting = {
+        game,
+        pending,
+        asked: sortAsked,
+        answer: (laid) => {
+          sorting = null;
+          resolve(laid);
+        },
+      };
+    });
+  }
+
+  /** "Fix Files..." on an installed mod (`name`), "Choose Files..." on a downloaded `archive`: its files to sort. */
+  async function sortFiles(of: { name: string } | { archive: string }) {
+    if (!current) return;
+    const { id: game, profile } = current.game;
+    const pending = await call<PendingInstall>('sort_files', { game, ...of });
+    if (!pending) return;
+    sortAsked = true;
+    const placed = await answerPending(game, profile, pending).finally(() => (sortAsked = false));
+    if (placed === null) return refresh();
+    if (!placed || !placed.installed) return;
+    notify('info', 'name' in of ? `The files of ${of.name} are sorted.` : 'Completed installing mod.');
+    tellUnhidden(placed.unhidden);
     if (downloads) await loadDownloads();
   }
 
@@ -1337,7 +1409,11 @@
     const mod = d.installed[0]?.name;
     return [
       ...(d.archives.length
-        ? [{ label: mod ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) }, 'separator' as const]
+        ? [
+            { label: mod ? 'Reinstall' : 'Install', run: () => installMods([archivePath(d)]) },
+            { label: 'Choose Files...', run: () => void sortFiles({ archive: archivePath(d) }) },
+            'separator' as const,
+          ]
         : !mod && id !== null
           ? [{ label: getLabel, disabled: !page, run: () => void getMod(id) }, 'separator' as const]
           : []),
@@ -1472,7 +1548,8 @@
   }
 
   /** The install dialog's question, while it is open; `answer` closes it. */
-  type DialogQuestion = Omit<PendingInstall, 'id' | 'archive'> & {
+  type DialogQuestion = Pick<PendingInstall, 'title' | 'version' | 'author' | 'description'> & {
+    parts: PartsView;
     verb: 'Install' | 'Save';
     nexus?: 'busy' | NexusFound | null;
   };
@@ -1547,6 +1624,7 @@
         run: () => setEnabled(mods, !allOn),
       },
       ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
+      ...(several || at.missing ? [] : [fixFiles(at)]),
       'separator',
       addSeparator,
       filterMods,
@@ -1567,6 +1645,13 @@
       { label: 'Delete', keybinding: 'Del', run: () => deleteEntries(selected) },
     ];
   }
+
+  /** A mod's "Fix Files..." (#55). */
+  const fixFiles = (mod: Entry) => ({
+    label: 'Fix Files...',
+    disabled: isRunning,
+    run: () => void sortFiles({ name: mod.name }),
+  });
 
   /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in. */
   // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a
@@ -2151,8 +2236,8 @@
       notify(
         'warning',
         answer.notes.length === 1
-          ? `A change of ${game.name}'s mods couldn't be used. ${answer.notes[0]}`
-          : `${answer.notes.length} changes of ${game.name}'s mods couldn't be used. The game starts without them.`,
+          ? `Not all of ${game.name}'s mods could be used. ${answer.notes[0]}`
+          : `${answer.notes.length} things of ${game.name}'s mods couldn't be used. The game starts without them.`,
         '',
         { label: 'Show Output', run: () => void openView('output') },
       );
@@ -4033,6 +4118,10 @@
       />
     </div>
   </Dialog>
+{/if}
+{#if sorting}
+  {@const { game, pending, asked, answer } = sorting}
+  <SortFiles {game} {pending} {asked} onanswer={answer} />
 {/if}
 {#if dialog}
   <InstallDialog

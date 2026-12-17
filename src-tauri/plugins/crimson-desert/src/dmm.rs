@@ -50,7 +50,7 @@ const NATIVE: &[&str] = &["asi", "addon64", "addon", "dll"];
 
 /// The top folders of the game's packs (game 1.0.0.3576, as its indexes list them): a mod's folder named so holds
 /// game paths. (Read from the game's own indexes once Stroma deploys, M3.)
-const GAME_ROOTS: &[&str] = &[
+pub(crate) const GAME_ROOTS: &[&str] = &[
     "actionchart",
     "aiscript",
     "character",

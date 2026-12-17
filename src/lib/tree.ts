@@ -84,8 +84,12 @@ export interface TreeRow {
   title?: string;
   /** Dimmed (a file kept from the game). */
   dim?: boolean;
-  /** A button at its end, shown while the pointer is on the row (`always`: the whole time). */
-  action?: { icon: string; label: string; always?: boolean };
+  /** A button at its end, shown while the pointer is on the row (`always`: the whole time): an icon, or its `text`. */
+  action?: { icon?: string; text?: boolean; label: string; always?: boolean };
+  /** Its checkbox (`mixed`: some of what is in it); `none`: only the checkbox's room. */
+  check?: 'on' | 'off' | 'mixed' | 'none';
+  /** A word in a badge after its label. */
+  tag?: string;
   foldable: boolean;
 }
 

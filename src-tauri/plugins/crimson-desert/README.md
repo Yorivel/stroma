@@ -12,7 +12,10 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
   (`src/dmm.rs`): wrapper folders such as `files\0012\`, a `manifest.json`, packs of modules and sets of variants,
   and native files (`.asi`, `.dll`) that belong in `bin64\`. A game whose archives hold the files as the game sees them
   needs no `prepare` at all: the default leaves them alone.
-
+- `uses(path, file, game)`: what the game does with a mod's file where it is now (`src/uses.rs`): uses it, has no use for
+  it (a readme), would use it elsewhere, or can't use it. A mod none of whose files is used is broken: installing it asks
+  the user to sort its files, the mod list greys it out, and launches leave it out. When in doubt, say `Used`; the
+  default does.
 - `folder_dll()`: the system DLL the game imports whose place Stroma's own takes, so the mods load however the game is
   started, and the plugin's in-game loader.
 - `serves(path)`: which files that loader gives the game (`src/place.rs` decides each file's place). Only for games like this one, whose data sits in packed archives.

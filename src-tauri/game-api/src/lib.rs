@@ -77,6 +77,15 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// What the game does with a mod's file at `path`: `file` is the file (look into it only when its name says too
+    /// little), `game` the game's folder when it is known. A mod none of whose files is [`Used`](Use::Used) is broken:
+    /// installing it asks the user to sort its files, the mod list marks it and a launch leaves it out. So when in
+    /// doubt, a file is used; the default, for every file.
+    fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {
+        let _ = (path, file, game);
+        Use::Used
+    }
+
     /// Where the game takes Stroma's folder DLL (docs/VFS.md, "The folder DLL"), so its mods reach it however it is
     /// started. None by default: the game can't have one (an anti-cheat checks its folder), and a launch puts the
     /// mods' files into its folder for the session instead ([`deploys`](Self::deploys)).
@@ -101,6 +110,19 @@ pub trait GamePlugin: Sync {
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
     }
+}
+
+/// What a game does with a mod's file ([`GamePlugin::uses`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Use {
+    /// The game gets it, or something made from it.
+    Used,
+    /// It is nothing to the game wherever it is: a readme, a picture.
+    Nothing,
+    /// The game has no use for it where it is; in another folder it may.
+    Elsewhere,
+    /// It can't be used, and why, to follow its name ("isn't written as JSON").
+    Broken(String),
 }
 
 /// Where a game takes Stroma's folder DLL.

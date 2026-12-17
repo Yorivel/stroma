@@ -20,7 +20,7 @@
  * dragged is a container (a tab, an activity bar item) or one view (a pane's header): src/lib/views.ts moves them.
  */
 import { hide as hideHover } from './hover';
-import { trackPointer } from './pointer';
+import { DRAG_THRESHOLD, trackPointer } from './pointer';
 
 /** Where a drag can land: a part's tab strip, the activity bar, a container's panes ('pane'), or the editor's own
  *  tabs. */
@@ -55,8 +55,6 @@ export interface DropOverlay {
   panel: boolean;
 }
 
-/** How far the pointer moves before a press on a tab becomes a drag (Chromium's drag threshold, as the mod list's). */
-const DRAG_THRESHOLD = 4;
 /** How a strip takes a tab: the share of each side that forces that side, and how long the pointer rests on a tab
  * before it opens (base/browser/dnd.ts DelayedDragHandler; multiEditorTabsControl.ts DRAG_OVER_OPEN_TAB_THRESHOLD). */
 const RULES = { pane: { edge: 0.4, open: 800 }, editor: { edge: 0.5, open: 1500 } };

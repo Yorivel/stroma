@@ -19,6 +19,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use stroma_game_api::{io, step, subfolders, Error, Progress, Result};
 
@@ -79,6 +81,43 @@ pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<
     Ok(found)
 }
 
+/// The folders at the packs' top, lower case. Kept for this run, until the game changes.
+///
+/// # Errors
+/// As [`find`].
+pub fn tops(game: &Path) -> Result<HashSet<String>> {
+    type Known = (PathBuf, Option<SystemTime>, HashSet<String>);
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let written = std::fs::metadata(game.join(GROUPS)).and_then(|m| m.modified()).ok();
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((of, at, tops)) = known.as_ref() {
+        if of == game && *at == written {
+            return Ok(tops.clone());
+        }
+    }
+    let mut tops = HashSet::new();
+    for group in groups(game)? {
+        let index = group.join("0.pamt");
+        let bytes = std::fs::read(&index).map_err(io("read", &index))?;
+        tops.extend(tops_in(&bytes).ok_or_else(|| unknown(&index))?);
+    }
+    *known = Some((game.to_owned(), written, tops.clone()));
+    Ok(tops)
+}
+
+/// [`tops`] of one group's `index`; None when it isn't laid out as known.
+fn tops_in(index: &[u8]) -> Option<HashSet<String>> {
+    let parts = Parts::of(index)?;
+    let mut tops = HashSet::new();
+    for folder in 0..parts.folders {
+        let mut path = String::new();
+        spell(parts.folder_names, size(index, parts.folders_at + 4 + folder * 16 + 4)?, &mut path)?;
+        let top = path.trim_start_matches('/').split('/').next().unwrap_or_default();
+        tops.extend((!top.is_empty()).then(|| top.to_ascii_lowercase()));
+    }
+    Some(tops)
+}
+
 fn unknown(path: &Path) -> Error {
     let reason = "it isn't laid out as this version of Stroma knows (a game update?), so the mods' changes to the \
                   game's files can't be made";
@@ -99,28 +138,50 @@ fn groups(game: &Path) -> Result<Vec<PathBuf>> {
     Ok(groups)
 }
 
+/// The number at `at`.
+fn size(index: &[u8], at: usize) -> Option<usize> {
+    Some(u32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?) as usize)
+}
+
+/// Where the parts of a group's index are (see the module notes).
+struct Parts<'a> {
+    folder_names: &'a [u8],
+    file_names: &'a [u8],
+    folders_at: usize,
+    folders: usize,
+    files_at: usize,
+    extensions: Vec<&'a str>,
+}
+
+impl<'a> Parts<'a> {
+    /// Those of `index`; None when it isn't laid out as known.
+    fn of(index: &'a [u8]) -> Option<Self> {
+        // (a count of things `each` bytes long, then those)
+        let part = |at: usize, each: usize| index.get(at + 4..size(index, at)?.checked_mul(each)?.checked_add(at + 4)?);
+        let at = size(index, 4)?.checked_mul(12)?.checked_add(12)?;
+        let folder_names = part(at, 1)?;
+        let at = at + 4 + folder_names.len();
+        let file_names = part(at, 1)?;
+        let folders_at = at + 4 + file_names.len();
+        let folders = part(folders_at, 16)?.len() / 16;
+        let files_at = folders_at + 4 + folders * 16;
+        let files = part(files_at, 20)?.len() / 20;
+        let extensions = part(files_at + 4 + files * 20, 1)?;
+        if files_at + 4 + files * 20 + 4 + extensions.len() != index.len() {
+            return None;
+        }
+        let extensions = std::str::from_utf8(extensions).ok()?.split('\0').collect();
+        Some(Self { folder_names, file_names, folders_at, folders, files_at, extensions })
+    }
+}
+
 /// [`find`] in one group's `index`; None when it isn't laid out as known.
 fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(String, Packed)>> {
     let mut found = Vec::new();
     let word = |at: usize| Some(u32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?));
-    let size = |at: usize| word(at).map(|v| v as usize);
+    let size = |at: usize| size(index, at);
     let short = |at: usize| Some(u16::from_le_bytes(index.get(at..at + 2)?.try_into().ok()?));
-    // (a count of things `each` bytes long, then those)
-    let part = |at: usize, each: usize| index.get(at + 4..size(at)?.checked_mul(each)?.checked_add(at + 4)?);
-
-    let at = size(4)?.checked_mul(12)?.checked_add(12)?;
-    let folder_names = part(at, 1)?;
-    let at = at + 4 + folder_names.len();
-    let file_names = part(at, 1)?;
-    let folders_at = at + 4 + file_names.len();
-    let folders = part(folders_at, 16)?.len() / 16;
-    let files_at = folders_at + 4 + folders * 16;
-    let files = part(files_at, 20)?.len() / 20;
-    let extensions = part(files_at + 4 + files * 20, 1)?;
-    if files_at + 4 + files * 20 + 4 + extensions.len() != index.len() {
-        return None;
-    }
-    let extensions: Vec<&str> = std::str::from_utf8(extensions).ok()?.split('\0').collect();
+    let Parts { folder_names, file_names, folders_at, folders, files_at, extensions } = Parts::of(index)?;
     let patterns: Vec<_> = names.iter().filter_map(|n| n.split_once('*').map(|ends| (n, ends))).collect();
     let mut name = String::new();
     for folder in 0..folders {
@@ -386,6 +447,12 @@ pub(crate) mod tests {
         let start = std::time::Instant::now();
         let found = find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| ()).unwrap();
         println!("found in {:?}", start.elapsed());
+        let start = std::time::Instant::now();
+        let tops = tops(game).unwrap();
+        println!("tops in {:?}: {tops:?}", start.elapsed());
+        for known in crate::dmm::GAME_ROOTS {
+            assert!(tops.contains(*known), "{known}");
+        }
         for name in names {
             for file in found.get(name).expect(name) {
                 let bytes = file.read().unwrap();

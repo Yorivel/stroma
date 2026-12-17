@@ -187,8 +187,11 @@ impl GameSetup {
         let dir = self.mods_dir().join(name);
         let mut asked = self.mod_info(name).edited;
         asked.retain(|e| {
-            on_disk(&dir, &e.file).is_some()
-                && (same_version || std::fs::read(new.join(&e.file)).map_or(true, |b| hash(&b) != e.original))
+            let Some(mine) = on_disk(&dir, &e.file).and_then(|file| std::fs::read(file).ok()).map(|b| hash(&b)) else {
+                return false;
+            };
+            let there = in_version(new, e, &mine).map(|(_, hash)| hash);
+            there.as_ref() != Some(&mine) && (same_version || there.as_ref() != Some(&e.original))
         });
         asked.into_iter().map(|e| e.file).collect()
     }
@@ -200,16 +203,41 @@ impl GameSetup {
         let mut kept = Vec::new();
         for edit in self.mod_info(name).edited {
             let Some(from) = on_disk(&dir, &edit.file).filter(|_| !drop.contains(&edit.file)) else { continue };
-            let to = new.join(inside(&edit.file)?);
-            let original = std::fs::read(&to).map_or(None, |b| Some(hash(&b)));
+            let mine = std::fs::read(&from).map(|b| hash(&b)).map_err(io("read", &from))?;
+            let there = in_version(new, &edit, &mine);
+            let file = there.as_ref().map_or_else(|| edit.file.clone(), |(file, _)| file.clone());
+            let to = new.join(inside(&file)?);
+            // (a new version laid out of the mod's own files has the user's already)
+            let original = there.map(|(_, hash)| hash).filter(|hash| *hash != mine);
             if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent).map_err(io("create", parent))?;
             }
+            if to.exists() {
+                // (it may be a link to the archive's unpacked one)
+                std::fs::remove_file(&to).map_err(io("replace", &to))?;
+            }
             std::fs::copy(&from, &to).map_err(io("copy", &from))?;
-            kept.push(Edited { original: original.unwrap_or(edit.original), file: edit.file });
+            kept.push(Edited { original: original.unwrap_or(edit.original), file });
         }
         Ok(kept)
     }
+}
+
+/// The file of the mod's version in `new` that is the edited one, with its hash: at the same path, else the only one of
+/// its name that is the same as the mod's own was, or as the user's is (`mine`: its folder may be another now).
+fn in_version(new: &Path, edit: &Edited, mine: &str) -> Option<(String, String)> {
+    let hash_of = |path: &str| std::fs::read(new.join(path)).ok().map(|b| hash(&b));
+    if let Some(hash) = hash_of(&edit.file) {
+        return Some((edit.file.clone(), hash));
+    }
+    let name = |path: &str| path.rsplit('\\').next().unwrap_or_default().to_owned();
+    let mut same =
+        list(new, &[]).ok()?.into_iter().filter(|f| !f.dir && files::same_name(&name(&f.path), &name(&edit.file)));
+    let found = same.by_ref().find_map(|f| {
+        let hash = hash_of(&f.path)?;
+        (hash == edit.original || hash == mine).then_some((f.path, hash))
+    });
+    found
 }
 
 #[cfg(test)]

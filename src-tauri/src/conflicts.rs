@@ -12,6 +12,7 @@ use stroma_game_api::GamePlugin;
 use stroma_vfs::Index;
 
 use crate::error::{io, Result};
+use crate::library::check::Judge;
 use crate::library::load_order::LoadOrder;
 use crate::library::GameSetup;
 
@@ -49,7 +50,9 @@ pub fn find(
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
 ) -> Result<Vec<ModConflicts>> {
-    let layers = crate::session::layers(setup, order);
+    // (a broken mod isn't in a launch)
+    let (order, _) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
+    let layers = crate::session::layers(setup, &order);
     let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
     let owner = |layer: usize| layers[layer].name.split(PART).next().unwrap_or_default().to_owned();
     // (keyed by the first layer of each mod: load order)

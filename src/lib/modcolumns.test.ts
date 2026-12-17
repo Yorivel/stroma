@@ -26,7 +26,7 @@ const mod = (name: string, more: Partial<Entry> = {}): Entry => ({
   parts: null,
   ...more,
 });
-const none: Flags = { check: false, tracked: false, endorsed: false };
+const none: Flags = { broken: false, check: false, tracked: false, endorsed: false };
 
 describe('columns', () => {
   it('start with the ones shown by default and forget unknown ones', () => {

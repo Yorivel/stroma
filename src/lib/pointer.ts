@@ -4,6 +4,11 @@
  * component goes away mid-drag.
  */
 
+/** How far the pointer moves before a press becomes a drag (listView.ts; Chromium's own). */
+export const DRAG_THRESHOLD = 4;
+/** Where the drag image sits from the pointer. */
+export const DRAG_IMAGE_OFFSET = { x: 12, y: 8 };
+
 /** What to do while a press is followed. */
 export interface PointerHandlers {
   /** The pointer moved. */
