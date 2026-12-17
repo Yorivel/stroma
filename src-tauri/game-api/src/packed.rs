@@ -9,7 +9,9 @@
 mod redengine;
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use serde::Deserialize;
 
@@ -23,18 +25,46 @@ pub enum Format {
     Redengine,
 }
 
-/// What tells one content of a file from another.
-type Version = [u8; 20];
+/// What tells one content of a file from another: the first of the archives that has it (its place among the mods').
+type Version = usize;
+
+/// A file in an archive: its path's hash and the pieces it is stored in.
+#[derive(Debug)]
+struct Packed {
+    hash: u64,
+    pieces: Vec<Piece>,
+}
+
+/// A piece of a packed file: where it is in the archive, its size there and unpacked.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    at: u64,
+    size: u32,
+    unpacked: u32,
+}
+
+/// An archive as it was when it was read: another one under its name has another date or size.
+type Stamp = (PathBuf, Option<SystemTime>, u64);
+
+type Compared = HashMap<(Stamp, Stamp, u64), bool>;
+
+/// The packed files compared so far (two archives and the file's hash): whether they are the same. The conflicts are
+/// looked for again after every change to the mod list, the archives seldom change.
+static COMPARED: LazyLock<Mutex<Compared>> = LazyLock::new(Mutex::default);
 
 /// A file in more than one archive: its path's hash, and the archives (their places among the mods'), each with its
 /// version.
 type Shared = (u64, Vec<(usize, Version)>);
 
+/// What was compared, whatever happened to another thread that had it.
+fn compared() -> MutexGuard<'static, Compared> {
+    COMPARED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What an archive holds.
 #[derive(Debug, Default)]
 struct Contents {
-    /// Its files, by their paths' hashes.
-    files: Vec<(u64, Version)>,
+    files: Vec<Packed>,
     /// The paths it has a list of, for names to the hashes.
     names: Vec<String>,
 }
@@ -44,6 +74,22 @@ impl Format {
         match self {
             Self::Redengine => redengine::read(path),
         }
+    }
+
+    /// Whether two files have the same content, whatever way each is packed.
+    fn same(self, (a, of_a): (&Path, &[Piece]), (b, of_b): (&Path, &[Piece])) -> std::io::Result<bool> {
+        for (x, y) in of_a.iter().zip(of_b) {
+            let same = match self {
+                Self::Redengine => {
+                    let (x_stored, y_stored) = (redengine::stored(a, x)?, redengine::stored(b, y)?);
+                    x_stored == y_stored || redengine::unpacked(x_stored, x)? == redengine::unpacked(y_stored, y)?
+                }
+            };
+            if !same {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn hash(self, path: &str) -> u64 {
@@ -87,6 +133,24 @@ struct Archive<'a> {
     path: &'a str,
     copy: &'a ModCopy<'a>,
     contents: Contents,
+    stamp: Stamp,
+}
+
+impl Archive<'_> {
+    /// Whether its `file` has the same content as `theirs` in the archive `other`. One that can't be read counts as
+    /// different: better a conflict too many than one that is hidden.
+    fn same(&self, file: &Packed, other: &Archive, theirs: &Packed, format: Format) -> bool {
+        if !file.pieces.iter().map(|p| p.unpacked).eq(theirs.pieces.iter().map(|p| p.unpacked)) {
+            return false;
+        }
+        let key = (self.stamp.clone(), other.stamp.clone(), file.hash);
+        if let Some(&same) = compared().get(&key) {
+            return same;
+        }
+        let same = format.same((&self.stamp.0, &file.pieces), (&other.stamp.0, &theirs.pieces)).unwrap_or(false);
+        compared().insert(key, same);
+        same
+    }
 }
 
 /// The name in game path `path`, when it lies right in `folder`.
@@ -130,8 +194,11 @@ impl Archives {
             .filter_map(|f| {
                 let at = *place.get(&name_in(f.path, self.folder)?.to_lowercase())?;
                 let copy = f.copies.last()?;
+                let facts = std::fs::metadata(&copy.source).ok();
+                let changed = facts.as_ref().and_then(|m| m.modified().ok());
+                let stamp = (copy.source.clone(), changed, facts.map_or(0, |m| m.len()));
                 let contents = self.format.read(&copy.source).unwrap_or_default();
-                Some((at, Archive { path: f.path, copy, contents }))
+                Some((at, Archive { path: f.path, copy, contents, stamp }))
             })
             .collect();
         all.sort_by_key(|(at, _)| *at);
@@ -139,15 +206,33 @@ impl Archives {
     }
 
     /// The files more than one of `archives` has, in different versions.
-    fn shared(archives: &[Archive]) -> Vec<Shared> {
-        let mut held: HashMap<u64, Vec<(usize, Version)>> = HashMap::new();
+    fn shared(&self, archives: &[Archive]) -> Vec<Shared> {
+        let mut held: HashMap<u64, Vec<(usize, &Packed)>> = HashMap::new();
         for (at, archive) in archives.iter().enumerate() {
-            for &(hash, version) in &archive.contents.files {
-                held.entry(hash).or_default().push((at, version));
+            for file in &archive.contents.files {
+                held.entry(file.hash).or_default().push((at, file));
             }
         }
-        held.retain(|_, by| by.iter().any(|(_, version)| *version != by[0].1));
-        held.into_iter().collect()
+        let versions = |by: Vec<(usize, &Packed)>| {
+            let mut first_of: Vec<(usize, &Packed)> = Vec::new();
+            by.into_iter()
+                .map(|(at, file)| {
+                    let known = first_of
+                        .iter()
+                        .find(|&&(first, its)| archives[first].same(its, &archives[at], file, self.format))
+                        .map(|&(first, _)| first);
+                    if known.is_none() {
+                        first_of.push((at, file));
+                    }
+                    (at, known.unwrap_or(at))
+                })
+                .collect::<Vec<(usize, Version)>>()
+        };
+        let several = held.into_iter().filter(|(_, by)| by.len() > 1);
+        several
+            .map(|(hash, by)| (hash, versions(by)))
+            .filter(|(_, by)| by.iter().any(|(_, version)| *version != by[0].1))
+            .collect()
     }
 
     /// The places in `archives` in the order they have to load for the user's choices; None when the game's order does.
@@ -189,7 +274,7 @@ impl Archives {
     /// The files inside the mods' archives that differ between mods, in the order of their names.
     pub(crate) fn contests(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
         let archives = self.read(&self.names(game, files), files);
-        let shared = Self::shared(&archives);
+        let shared = self.shared(&archives);
         let order = Self::chosen(&archives, &shared).unwrap_or_else(|| (0..archives.len()).collect());
         let mut rank = vec![0; order.len()];
         for (at, &archive) in order.iter().enumerate() {
@@ -222,7 +307,7 @@ impl Archives {
         }
         let mut names = self.names(game, files);
         let archives = self.read(&names, files);
-        let order = Self::chosen(&archives, &Self::shared(&archives))?;
+        let order = Self::chosen(&archives, &self.shared(&archives))?;
         // (the mods' archives trade places among themselves; one of the game's own folder stays where it is)
         let is_ours = |name: &String| {
             archives
@@ -292,7 +377,11 @@ mod tests {
             ("a.archive", &[("same", 1), ("cat", 2)], &[]),
             ("B.archive2", &[("cat", 3)], &[]), // (not an archive)
         ];
-        assert_eq!(contests(mods, None), [("cat".into(), vec![1, 0])], "an identical copy is no conflict");
+        assert_eq!(
+            contests(mods, None),
+            [("cat".into(), vec![1, 0])],
+            "an identical copy is no conflict, another content is one"
+        );
         assert_eq!(contests(mods, Some("B.ARCHIVE\r\n")), [("cat".into(), vec![0, 1])]);
         assert_eq!(order_file(mods, None), None, "no choice: the game's order stays");
     }

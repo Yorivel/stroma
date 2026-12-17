@@ -1,17 +1,20 @@
 //! The archives of `REDengine` 4's games (`.archive`, Cyberpunk 2077): a header (`RDAR`), the packed files, and an index of them, each by
-//! the 64-bit FNV-1a hash of its path with the SHA-1 of its content. The index has no paths; the tools mods are made
-//! with add a list of them behind the header (`LXRS`), as it is or compressed by Oodle's Kraken.
+//! the 64-bit FNV-1a hash of its path with the pieces it is stored in, each as it is or compressed by Oodle's Kraken.
+//! (The index's SHA-1 isn't the content's: mods' tools write one that different contents share.) It has no paths; the tools mods are made
+//! with add a list of them behind the header (`LXRS`), as it is or compressed too.
 
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::path::Path;
 
-use super::Contents;
+use super::{Contents, Packed, Piece};
 
 /// Where the list of paths starts, when the header says there is one.
 const PATHS_AT: u64 = 0xAC;
-/// A file in the index: its hash, 28 bytes of where it is, its SHA-1.
+/// A file in the index: its hash, and at 20 and 24 its first piece and the one after its last.
 const ENTRY: usize = 56;
+/// A piece in the index: where it is, its size there and its size unpacked.
+const PIECE: usize = 16;
 /// The most an index or a list may say it has, against a broken file.
 const MOST: u32 = 256 << 20;
 
@@ -29,8 +32,16 @@ pub fn read(path: &Path) -> Result<Contents> {
     if entries.len() / ENTRY < count {
         return Err(broken("its index is cut short"));
     }
-    let files =
-        entries.as_chunks::<ENTRY>().0.iter().take(count).map(|e| (u64::from_le_bytes(array(e, 0)), array(e, 36)));
+    let pieces: Vec<Piece> = entries[count * ENTRY..]
+        .as_chunks::<PIECE>()
+        .0
+        .iter()
+        .map(|p| Piece { at: u64::from_le_bytes(array(p, 0)), size: u32_at(p, 8), unpacked: u32_at(p, 12) })
+        .collect();
+    let files = entries.as_chunks::<ENTRY>().0.iter().take(count).map(|e| {
+        let its = pieces.get(u32_at(e, 20) as usize..u32_at(e, 24) as usize).unwrap_or_default();
+        Packed { hash: u64::from_le_bytes(array(e, 0)), pieces: its.to_vec() }
+    });
     let files = files.collect();
     let names = match u32_at(&header, 40) {
         0 => Vec::new(),
@@ -42,6 +53,24 @@ pub fn read(path: &Path) -> Result<Contents> {
 /// The hash the index has a path by.
 pub fn hash(path: &str) -> u64 {
     path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A piece as the archive at `path` has it.
+pub fn stored(path: &Path, piece: &Piece) -> Result<Vec<u8>> {
+    block(&mut File::open(path)?, piece.at, piece.size)
+}
+
+/// A piece's content, out of its `stored` bytes.
+pub fn unpacked(stored: Vec<u8>, piece: &Piece) -> Result<Vec<u8>> {
+    let Some(packed) = stored.strip_prefix(b"KARK").and_then(|rest| rest.get(4..)) else { return Ok(stored) };
+    if piece.unpacked > MOST {
+        return Err(broken("a file in it is larger than it can be"));
+    }
+    let mut content = vec![0; piece.unpacked as usize];
+    oozextract::Extractor::new()
+        .read_from_slice(packed, &mut content)
+        .map_err(|_| broken("a file in it is damaged"))?;
+    Ok(content)
 }
 
 /// The paths of an `LXRS` list: each ends with a zero byte.
@@ -81,7 +110,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(array(bytes, at))
 }
 
-/// An archive with these files (path, content's first byte of SHA-1), the paths listed when `named`; for tests.
+/// An archive with these files (path, its one byte), the paths listed when `named`; for tests.
 #[cfg(test)]
 pub fn write(path: &Path, files: &[(&str, u8)], named: bool) {
     let list = files.iter().flat_map(|(p, _)| [p.as_bytes(), b"\0"].concat()).collect::<Vec<u8>>();
@@ -91,15 +120,22 @@ pub fn write(path: &Path, files: &[(&str, u8)], named: bool) {
         paths.clear();
     }
     let count = u32::try_from(files.len()).unwrap();
+    // (the contents lie between the paths and the index)
+    let contents = PATHS_AT + paths.len() as u64;
+    paths.extend(files.iter().map(|(_, byte)| *byte));
     let mut index = [&[0; 16][..], &count.to_le_bytes(), &[0; 8]].concat();
-    for (p, sha) in files {
-        index.extend([&hash(p).to_le_bytes()[..], &[0; 28], &[*sha; 20]].concat());
+    for (i, (p, _)) in (0u32..).zip(files) {
+        let its = [i.to_le_bytes(), (i + 1).to_le_bytes()].concat();
+        index.extend([&hash(p).to_le_bytes()[..], &[0; 12], &its, &[0; 28]].concat());
+    }
+    for (at, _) in (contents..).zip(files) {
+        index.extend([&at.to_le_bytes()[..], &1u32.to_le_bytes(), &1u32.to_le_bytes()].concat());
     }
     let at = PATHS_AT + paths.len() as u64;
     let mut all = [b"RDAR", &12u32.to_le_bytes()[..], &at.to_le_bytes()].concat();
     all.extend(u32::try_from(index.len()).unwrap().to_le_bytes());
     all.resize(40, 0);
-    all.extend(u32::try_from(paths.len()).unwrap().to_le_bytes());
+    all.extend(u32::try_from(paths.len() - files.len()).unwrap().to_le_bytes());
     all.resize(usize::try_from(PATHS_AT).unwrap(), 0);
     all.extend(paths);
     all.extend(index);
@@ -116,7 +152,9 @@ mod tests {
         let path = tmp.path().join("a.archive");
         write(&path, &[("base\\cat.mesh", 7)], true);
         let read_back = read(&path).unwrap();
-        assert_eq!(read_back.files, [(hash("base\\cat.mesh"), [7; 20])]);
+        let [cat] = &read_back.files[..] else { panic!() };
+        assert_eq!((cat.hash, cat.pieces.len()), (hash("base\\cat.mesh"), 1));
+        assert_eq!(stored(&path, &cat.pieces[0]).unwrap(), [7]);
         assert_eq!(read_back.names, ["base\\cat.mesh"]);
         write(&path, &[("base\\cat.mesh", 7)], false);
         assert_eq!(read(&path).unwrap().names.len(), 0);

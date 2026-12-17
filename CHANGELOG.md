@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-17
+
+### Fixed
+
+- Many conflicts inside Cyberpunk 2077's archives were missing: different files were taken for identical copies, as the
+  checksums the archives give are often wrong. Stroma now compares the files themselves.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added
