@@ -4,11 +4,16 @@
 
 use std::time::Duration;
 
-/// An HTTP client that names Stroma and its version, giving up on a request after `timeout`.
-pub fn client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+/// How long a server may say nothing before a request is given up.
+const SILENCE: Duration = Duration::from_secs(30);
+
+/// An HTTP client that names Stroma and its version. It gives up on a server that goes silent, not on a slow one: a
+/// download takes as long as the connection needs.
+pub fn client() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(format!("Stroma/{} (Windows)", env!("CARGO_PKG_VERSION")))
-        .timeout(timeout)
+        .connect_timeout(SILENCE)
+        .read_timeout(SILENCE)
         .build()
 }
 

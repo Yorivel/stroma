@@ -485,6 +485,8 @@ export interface Notice {
   /** The interface's own notices: a button that does what fixes it ("Open Settings (TOML)"), instead of "Don't Show
    *  Again". */
   action?: { label: string; run: () => void };
+  /** The mods it is about: expanded (a click, or its chevron), it lists them, each to its row in the mod list. */
+  mods?: string[];
   /** A task running (VS Code's withProgress in a notification): how far, 0-1 (null while it doesn't say). Its toast
    *  stays until the task ends and has no close button; the action is its Cancel. */
   progress?: number | null;

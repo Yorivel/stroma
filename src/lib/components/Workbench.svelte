@@ -155,9 +155,9 @@
 
   /** Shows a notification of the interface's own. The core's errors are phrases in lower case (they also go into
    *  log lines): shown, they start with a capital, as every notification does. */
-  function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action']) {
+  function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action'], mods?: string[]) {
     message = message.charAt(0).toUpperCase() + message.slice(1);
-    notifications.add({ id: `ui-${++noticeCount}`, message, suggestion, severity, action });
+    notifications.add({ id: `ui-${++noticeCount}`, message, suggestion, severity, action, mods });
   }
 
   // --- Updates (the core's update.rs, VS Code's update service): the title bar's button, the Manage gear's badge and
@@ -165,8 +165,6 @@
   let update = $state<UpdateState>({ state: 'none' });
   /** Whether this build looks for updates (and `update-mode` isn't none): the Manage menu offers the check then. */
   let updatesEnabled = $state(false);
-  /** The user asked (Check for Updates, Download Update): the title bar shows the download too (VS Code's `explicit`). */
-  let updateExplicit = $state(false);
   /** "Developer: Simulate Update" is driving the button (nothing is downloaded or installed). */
   let simulatedUpdate = false;
 
@@ -181,26 +179,21 @@
     loadUpdateState();
     return unlisten(
       listen<UpdateState>('update-state', (e) => {
-        if (simulatedUpdate) return;
-        update = e.payload;
-        if (update.state === 'none') updateExplicit = false;
+        if (!simulatedUpdate) update = e.payload;
       }),
     );
   });
 
   /** "Check for Updates...": finding none, the core says so in Windows' dialog. */
   function checkForUpdates() {
-    updateExplicit = true;
     invoke('check_for_updates').catch((e) => notify('error', String(e)));
   }
 
   /** The update button: download what is available, or restart into what is ready. */
   function onupdate() {
     if (simulatedUpdate) return simulateStep();
-    if (update.state === 'available') {
-      updateExplicit = true;
-      invoke('download_update').catch((e) => notify('error', String(e)));
-    } else if (update.state === 'ready') invoke('restart_to_update').catch((e) => notify('error', String(e)));
+    if (update.state === 'available') invoke('download_update').catch((e) => notify('error', String(e)));
+    else if (update.state === 'ready') invoke('restart_to_update').catch((e) => notify('error', String(e)));
   }
 
   /** The simulation's steps: it downloads over three seconds and installs nothing. */
@@ -224,17 +217,10 @@
     }
   }
 
-  /** What the title bar's button shows (updateTitleBarEntry.ts): an update available or ready, the restart, and a
-   *  download the user asked for; checks and background downloads stay out of sight. Nothing when `update-title-bar`
-   *  is off (below). */
-  const titleUpdate = $derived<UpdateState>(
-    update.state === 'available' ||
-      update.state === 'ready' ||
-      update.state === 'restarting' ||
-      (update.state === 'downloading' && (updateExplicit || simulatedUpdate))
-      ? update
-      : { state: 'none' },
-  );
+  /** What the title bar's button shows (updateTitleBarEntry.ts): an update from the moment it is found, its download
+   *  included (VS Code hides a background one; on a slow connection that left an update found and nothing to see).
+   *  Checks stay out of sight. Nothing when `update-title-bar` is off (below). */
+  const titleUpdate = $derived<UpdateState>(update.state === 'checking' ? { state: 'none' } : update);
 
   /** The Manage gear's badge (update.ts updateBadge). */
   const updateBadge = $derived.by((): ActivityBadge | null => {
@@ -253,7 +239,7 @@
     }
   });
 
-  /** The Manage menu's update entry (update.ts's global activity actions). */
+  /** The update entry of the Manage and Help menus (update.ts's global activity actions; its Help menu's). */
   const updateEntry = $derived.by((): MenuEntry | null => {
     if (!updatesEnabled && !simulatedUpdate) return null;
     switch (update.state) {
@@ -1245,7 +1231,17 @@
     if (!game || !tracked) return;
     const pages = new Set(current?.entries.flatMap((e) => (e.nexusId ? [e.nexusId] : [])));
     const ids = [...pages].filter((id) => !trackedIds.has(id));
-    if (!ids.length) return void notify('info', 'Every installed mod from Nexus Mods is tracked already.');
+    /** The installed mods of these pages, by name as the list has them. */
+    const named = (pages: number[]) =>
+      current?.entries.filter((e) => e.nexusId && pages.includes(e.nexusId)).map((e) => e.name) ?? [];
+    if (!ids.length)
+      return void notify(
+        'info',
+        'Every installed mod from Nexus Mods is tracked already.',
+        '',
+        undefined,
+        named([...pages]),
+      );
     const n = ids.length === 1 ? '1 installed mod' : `${ids.length} installed mods`;
     const sure = await confirm(
       `Track ${n} on Nexus Mods?`,
@@ -1256,9 +1252,11 @@
     );
     if (!sure) return;
     const refused: string[] = [];
+    const done: number[] = [];
     for (const modId of ids) {
       try {
         await invoke('nexus_track', { game, modId, track: true });
+        done.push(modId);
       } catch (e) {
         refused.push(`${modId}: ${e}`);
       }
@@ -1266,8 +1264,15 @@
     await loadTracked(game, false);
     if (refused.length) {
       log.warn(`tracking installed mods, refused: ${refused.join('; ')}`);
-      notify('warning', `Tracked ${ids.length - refused.length} of ${ids.length} mods; Nexus refused the others.`);
-    } else notify('info', `Tracked ${n} on Nexus Mods.`);
+      const left = ids.filter((id) => !done.includes(id));
+      notify(
+        'warning',
+        `Nexus Mods refused to track ${left.length} of ${ids.length} mods; the others are tracked.`,
+        '',
+        undefined,
+        named(left),
+      );
+    } else notify('info', `Tracked ${n} on Nexus Mods.`, '', undefined, named(done));
   }
 
   /** What the button of a mod not downloaded yet says: Premium accounts install it from here, free ones get it on its
@@ -3886,6 +3891,12 @@
       enabled: () => !!releaseNotes,
       run: () => openTab(RELEASE_NOTES),
     },
+    {
+      id: 'check-for-updates',
+      label: 'Stroma: Check for Updates...', // (update.checkForUpdate, under the product's name)
+      enabled: () => updatesEnabled && (update.state === 'none' || update.state === 'available'),
+      run: checkForUpdates,
+    },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -4016,7 +4027,7 @@
       '-',
       'output',
     ]),
-    menu('Help', ['release-notes', '-', 'about']),
+    menu('Help', ['release-notes', '-', ...(updateEntry ? [updateEntry, '-'] : []), 'about']),
   ]);
 
   // --- The status bar
@@ -4037,6 +4048,7 @@
   position={settings['notifications-position']}
   statusBar={statusBarVisible}
   onposition={(position) => changeSetting('notifications-position', position)}
+  onmod={showInModList}
 />
 {#if contextMenu.open}
   <Menu

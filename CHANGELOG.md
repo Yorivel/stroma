@@ -5,6 +5,24 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Check for Updates... in the Help menu and the command palette, besides the Manage gear's menu.
+- The message after tracking your installed mods opens up: click it, and it lists the mods, each a link to its row in the
+  mod list.
+
+### Changed
+
+- The notice in the corner of the screen while a game starts with its mods looks like VS Code's notifications: one line,
+  with the progress along its bottom edge.
+
+### Fixed
+
+- The title bar shows an update from the moment it is found, its download too. On a slow connection, an update was found
+  and nothing showed for minutes.
+- An update's download is no longer given up after ten minutes: it takes as long as the connection needs. If it fails,
+  the Update button stays, to try again.
+
 ## [0.16.0] - 2026-12-17
 
 ### Added

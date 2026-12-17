@@ -119,6 +119,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   "Downloading..." / "Installing..." with a 1px line 1px under the label, `#0E70C0` up to the percentage and at 25 %
   after it, "Checking..." / "Restarting..." with a moving line (1.5s); clicking downloads, installs or restarts by state
   (`contrib/update/browser/updateTitleBarEntry.*`).
+- Not as VS Code: a background download shows too (VS Code shows only one the user asked for), and a failed one leaves
+  "Update" to try again (VS Code goes back to nothing). On a slow connection an update was found and nothing to see.
+- Check for Updates... (then Download Update / Restart to Update, by state) is in the Manage and the Help menu, and in
+  the palette.
 - Checked against VS Code's own markup in the sandbox's update toolbar (its CSS, live): boxes 56.8 × 22 ("Update") and
   96.6 × 22 ("Downloading..."), colours, border, progress line, the gap. VS Code can't be given a real update without
   editing its install's `product.json`, which the user's VS Code shares.
@@ -541,6 +545,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 
 - Hover: a toast is a row of the notifications list (`notificationsList.ts`, a WorkbenchList), so it takes
   `list.hoverBackground` `#2A2D2E` at once, over the glass (checked live 2026-11-19: (43,45,46) in both).
+
+### Notifications about mods
+
+- A notification about several mods (`Notice.mods`: Track All Installed Mods) has VS Code's Expand / Collapse
+  Notification chevron, always visible here; a click on its message expands it too (VS Code: a double-click). Expanded,
+  it lists the mods as links to their rows, ten before they scroll, and doesn't hide by itself.
 
 ### Progress notifications
 

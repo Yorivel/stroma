@@ -54,7 +54,7 @@ pub enum UpdateState {
     None,
     /// Looking for one ("Checking for Updates...").
     Checking,
-    /// A newer version exists, not downloaded yet (its download failed, or was never started).
+    /// A newer version exists, not downloaded yet, or its download failed (the next check tries again).
     Available {
         /// Its version.
         version: String,
@@ -107,7 +107,7 @@ impl Updater {
     pub fn new(folder: PathBuf) -> Result<Self> {
         let endpoint =
             std::env::var(ENDPOINT_VAR).ok().or_else(|| (!cfg!(debug_assertions)).then(|| ENDPOINT.to_owned()));
-        let http = crate::net::client(Duration::from_mins(10)).map_err(|e| Error::update("starting", e.to_string()))?;
+        let http = crate::net::client().map_err(|e| Error::update("starting", e.to_string()))?;
         let image = std::env::current_exe().ok().and_then(|exe| crate::desktop::file_id(&exe));
         Ok(Self { state: Mutex::new(UpdateState::None), found: Mutex::new(None), endpoint, folder, http, image })
     }
@@ -137,7 +137,7 @@ impl Updater {
     pub async fn check(&self, app: &AppHandle) -> Result<bool> {
         let Some(endpoint) = &self.endpoint else { return Ok(false) };
         let waiting = match self.state() {
-            UpdateState::None => None,
+            UpdateState::None | UpdateState::Available { .. } => None,
             UpdateState::Ready { version } => Some(version),
             _ => return Ok(true),
         };
@@ -159,6 +159,7 @@ impl Updater {
             return Ok(waiting.is_some());
         }
         let version = manifest.version.clone();
+        let failed = if waiting.is_some() { failed } else { UpdateState::Available { version: version.clone() } };
         *lock(&self.found) = Some(manifest);
         if let Some(old) = &waiting {
             log::info!("update available: {version}, newer than {old} waiting: it takes its place");
@@ -180,10 +181,11 @@ impl Updater {
     }
 
     /// Downloads the version found into `%APPDATA%\Stroma\Updates\` and checks its signature: then Ready. One already
-    /// there (an earlier run's) is only checked again. Failed, it is as if none was found (VS Code's Idle), so the
-    /// next check tries again.
+    /// there (an earlier run's) is only checked again. Failed, it is available still: the Update button stays to try
+    /// again, as does the next check (VS Code's Idle shows nothing then).
     pub async fn download(&self, app: &AppHandle) -> Result<()> {
-        self.download_or(app, UpdateState::None).await
+        let state = self.state();
+        self.download_or(app, state).await
     }
 
     /// [`Self::download`], `failed` the state if it fails.

@@ -2674,7 +2674,7 @@ async fn fetch_picture(url: &str) -> std::result::Result<(String, Vec<u8>), Stri
         .map(str::to_ascii_lowercase)
         .filter(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.as_str()))
         .unwrap_or_else(|| "png".into());
-    let client = crate::net::client(std::time::Duration::from_secs(30)).map_err(|e| e.to_string())?;
+    let client = crate::net::client().map_err(|e| e.to_string())?;
     let bytes = crate::net::download(&client, url, |_| {}).await.map_err(|e| e.without_url().to_string())?;
     Ok((format!("Mod picture.{ext}"), bytes))
 }

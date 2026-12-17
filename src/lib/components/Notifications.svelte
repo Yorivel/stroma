@@ -39,6 +39,7 @@
     position,
     statusBar,
     onposition,
+    onmod,
   }: {
     model: NotificationsModel;
     position: NotificationsPosition;
@@ -46,6 +47,8 @@
     statusBar: boolean;
     /** Configure Notifications Position...: one picked (the setting). */
     onposition: (position: NotificationsPosition) => void;
+    /** A mod of an expanded notification clicked: its row in the mod list. */
+    onmod: (name: string) => void;
   } = $props();
 
   /** At most this many toasts show at once (notificationsToasts.ts). */
@@ -75,6 +78,12 @@
   const rows = $derived(model.all.toReversed());
   /** A toast's own action is its button; else warnings offer "Don't Show Again"; no other toast has buttons. */
   const hasButtons = (n: Notice) => !!n.action || severityOf(n) === 'warning';
+  /** The notifications expanded to the mods they are about (notificationsViewItem `toggle`). */
+  let expanded = $state<Record<string, boolean>>({});
+  /** A click on the message expands it (VS Code: a double-click), unless it ended a text selection. */
+  function toggle(n: Notice) {
+    if (n.mods?.length && !getSelection()?.toString()) expanded[n.id] = !expanded[n.id];
+  }
   let faded = $state<Record<string, boolean>>({});
   /** The pointer is on it or it has focus. */
   const held: Record<string, boolean> = {};
@@ -108,7 +117,13 @@
     const wait = () => timers.set(n.id, window.setTimeout(check, STAY_MS[severityOf(n)]));
     const check = () => {
       if (!document.hasFocus()) window.addEventListener('focus', wait, { once: true });
-      else if (held[n.id] || (severityOf(n) === 'error' && hasButtons(n)) || byId(n.id)?.progress !== undefined) wait();
+      else if (
+        held[n.id] ||
+        expanded[n.id] ||
+        (severityOf(n) === 'error' && hasButtons(n)) ||
+        byId(n.id)?.progress !== undefined
+      )
+        wait();
       else model.hideToast(n.id);
     };
     wait();
@@ -164,7 +179,10 @@
   function rowKeydown(e: KeyboardEvent, n: Notice) {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Delete') clearRow(n.id);
-    else rove(e, list, ROWS, { orientation: 'vertical', wrap: false, start: 'first' });
+    else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggle(n);
+    } else rove(e, list, ROWS, { orientation: 'vertical', wrap: false, start: 'first' });
   }
 
   function centreKeydown(e: KeyboardEvent) {
@@ -205,11 +223,26 @@
 <svelte:window onkeydown={windowKeydown} />
 
 {#snippet item(n: Notice, clear: () => void)}
-  <div class="notification-list-item" class:expanded={hasButtons(n)}>
+  <div class="notification-list-item" class:expanded={hasButtons(n) || !!n.mods?.length}>
     <div class="main-row">
       <span class="icon codicon {ICONS[severityOf(n)]}"></span>
-      <p class="message">{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <!-- (the keyboard has the chevron, and Enter on the centre's row) -->
+      <p class="message" onclick={() => toggle(n)}>{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
       <div class="toolbar">
+        {#if n.mods?.length}
+          {@const label = expanded[n.id] ? 'Collapse Notification' : 'Expand Notification'}
+          <button
+            class="icon-button"
+            tabindex="-1"
+            aria-label={label}
+            aria-expanded={!!expanded[n.id]}
+            use:hover={{ text: label }}
+            onclick={() => (expanded[n.id] = !expanded[n.id])}
+          >
+            <span class="codicon codicon-chevron-{expanded[n.id] ? 'down' : 'up'}"></span>
+          </button>
+        {/if}
         {#if n.progress === undefined}<button
             class="icon-button"
             tabindex="-1"
@@ -221,6 +254,13 @@
           </button>{/if}
       </div>
     </div>
+    {#if expanded[n.id]}
+      <div class="mods" use:scrollbar>
+        {#each n.mods ?? [] as name (name)}
+          <button class="mod" onclick={() => onmod(name)}>{name}</button>
+        {/each}
+      </div>
+    {/if}
     {#if hasButtons(n)}
       <div class="details-row">
         <span class="source">Source: Stroma</span>
@@ -466,6 +506,31 @@
   }
   .toolbar .icon-button {
     margin-right: 4px;
+  }
+  /* The mods it is about, under the message (not VS Code's): links as a message's, ten rows before they scroll. */
+  .mods {
+    position: relative;
+    max-height: 220px;
+    margin: 4px 4px 0 30px;
+    overflow: hidden;
+  }
+  .mod {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-link);
+    font: inherit;
+    line-height: 22px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .mod:hover {
+    text-decoration: underline;
   }
   .details-row {
     display: flex;

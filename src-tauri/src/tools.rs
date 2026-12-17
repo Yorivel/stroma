@@ -9,7 +9,6 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
@@ -40,8 +39,7 @@ pub struct Tools {
 impl Tools {
     /// The tools kept in `folder` (the user data's `Tools\`).
     pub fn new(folder: PathBuf) -> Result<Self> {
-        let http =
-            crate::net::client(Duration::from_mins(5)).map_err(|e| Error::seven_zip("starting", e.to_string()))?;
+        let http = crate::net::client().map_err(|e| Error::seven_zip("starting", e.to_string()))?;
         Ok(Self { folder, http, busy: tokio::sync::Mutex::new(()) })
     }
 
