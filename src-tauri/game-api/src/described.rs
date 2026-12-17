@@ -17,6 +17,12 @@
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go
 //!
+//! [packed]                                # mods' archives with files packed inside ([`packed`](crate::packed))
+//! folder = 'archive\pc\mod'               # where they are, and their names
+//! files = "*.archive"
+//! format = "redengine"                    # how they are read ([`Format`](crate::packed::Format))
+//! order = "modlist.txt"                   # the file there that says in which order they load: the first wins
+//!
 //! [rebuilt]
 //! folders = ['r6\cache']                  # in Game Output, dropped after a game update
 //! ```
@@ -28,7 +34,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::{io, is_document, Game, GamePlugin, Prepared, Result, Start, Use};
+use crate::packed::{Archives, Contest, Format};
+use crate::{io, is_document, Game, GamePlugin, Making, ModFile, Prepared, Progress, Result, Start, Use};
 
 /// The file, as it is written.
 #[derive(Debug, Deserialize)]
@@ -38,6 +45,7 @@ struct File {
     #[serde(default)]
     start: StartTable,
     mods: ModsTable,
+    packed: Option<PackedTable>,
     #[serde(default)]
     rebuilt: RebuiltTable,
 }
@@ -66,6 +74,15 @@ struct ModsTable {
     loose_files: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct PackedTable {
+    folder: String,
+    files: String,
+    format: Format,
+    order: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct RebuiltTable {
@@ -82,6 +99,7 @@ pub struct Described {
     folders: Vec<&'static str>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
+    packed: Option<Archives>,
     rebuilt: Vec<&'static str>,
 }
 
@@ -104,10 +122,16 @@ impl Described {
             ok.then_some(()).ok_or_else(|| format!("\"{path}\" isn't a path in the game's folder, like bin\\x64"))
         };
         let paths = [&file.game.exe].into_iter().chain(&file.mods.folders).chain(file.mods.loose_files.values());
-        paths.chain(&file.rebuilt.folders).try_for_each(inside)?;
-        let ending = |(pattern, folder): (String, String)| match pattern.strip_prefix('*') {
-            Some(end) if end.starts_with('.') && !end.contains('*') => Ok((end.to_ascii_lowercase(), folder)),
+        let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
+        paths.chain(&file.rebuilt.folders).chain(packed).try_for_each(inside)?;
+        let ending = |pattern: &str| match pattern.strip_prefix('*') {
+            Some(end) if end.starts_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
             _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
+        };
+        let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
+        let archives = |p: PackedTable| {
+            let ending = ending(&p.files)?;
+            Ok::<_, String>(Archives { folder: keep(p.folder), ending, order_file: p.order, format: p.format })
         };
         Ok(Self {
             name: file.game.name,
@@ -119,7 +143,8 @@ impl Described {
             },
             arguments: file.start.arguments.into_iter().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
-            loose_files: file.mods.loose_files.into_iter().map(ending).collect::<std::result::Result<_, _>>()?,
+            loose_files: loose.collect::<std::result::Result<_, String>>()?,
+            packed: file.packed.map(archives).transpose()?,
             rebuilt: file.rebuilt.folders.into_iter().map(keep).collect(),
         })
     }
@@ -154,6 +179,16 @@ impl GamePlugin for Described {
 
     fn shares(&self, path: &str) -> bool {
         !path.contains('\\') && is_document(path)
+    }
+
+    fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
+        self.packed.as_ref().map_or_default(|a| a.contests(game, files))
+    }
+
+    /// The order of the mods' archives, where the user chose another than the game's.
+    fn make(&self, game: &Path, files: &[ModFile], _: &Path, _: Progress) -> Result<Making> {
+        let made = self.packed.as_ref().and_then(|a| a.order_for_choices(game, files)).into_iter().collect();
+        Ok(Making { made, ..Making::default() })
     }
 
     fn uses(&self, path: &str, _: &Path, game: Option<&Path>) -> Use {

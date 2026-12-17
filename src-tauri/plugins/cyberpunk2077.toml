@@ -23,6 +23,14 @@ folders = ["archive", "bin", "engine", "mods", "r6", "red4ext"]
 "*.archive" = 'archive\pc\mod'
 "*.xl" = 'archive\pc\mod'
 
+# The game's files packed in mods' archives. The archive loaded first wins a file that several have: by name, unless
+# modlist.txt has another order.
+[packed]
+folder = 'archive\pc\mod'
+files = "*.archive"
+format = "redengine"
+order = "modlist.txt"
+
 # What the game and its mods make anew when it is missing: copies in Game Output are dropped after a game update, as they
 # would take the place of the update's own files.
 [rebuilt]

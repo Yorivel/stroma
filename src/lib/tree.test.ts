@@ -163,6 +163,22 @@ describe('conflict rows', () => {
       [2, 'x.ini', '', 'over A, B'],
     ]);
   });
+  it('names the files inside archives, and counts those without a name', () => {
+    const path = 'archive\\a.archive';
+    const loses = [
+      { path, inside: { name: 'base\\cat.mesh', files: 1 }, mods: ['B'] },
+      { path, inside: { name: null, files: 102 }, mods: ['C'] },
+      { path: 'x.ini', mods: ['D'] },
+    ];
+    const rows = conflictRows([{ name: 'A', wins: [], loses }], {});
+    expect(rows.map((r) => [r.label, r.badge ?? r.description, r.winners])).toEqual([
+      ['A', 104, ['B', 'C']],
+      ['Losing', 104, undefined],
+      ['cat.mesh', 'base', ['B']],
+      ['102 files', 'inside a.archive', ['C']],
+      ['x.ini', undefined, []],
+    ]);
+  });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);
   });

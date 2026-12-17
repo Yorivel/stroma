@@ -23,7 +23,7 @@ use stroma_game_api::{step, Content, GamePlugin, Making, ModCopy, ModFile, Progr
 use stroma_vfs::{made, Index, Layer, Side};
 
 use crate::error::{io, Error, Result};
-use crate::files::{self, name_key, Document};
+use crate::files::{self, name_key, same_name, Document};
 use crate::library::check::Judge;
 use crate::library::load_order::{Entry, LoadOrder};
 use crate::library::mod_info::{self, PartsChoice as _};
@@ -44,7 +44,7 @@ const SET_ASIDE: &str = "Set Aside";
 pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
     let mut layers = Vec::new();
     for entry in &order.entries {
-        let Entry::Mod { name, enabled: true, choice } = entry else { continue };
+        let Entry::Mod { name, enabled: true, choice, .. } = entry else { continue };
         let dir = setup.mods_dir().join(name);
         if !dir.is_dir() {
             continue; // (a mod folder gone: the mod list says so)
@@ -63,7 +63,7 @@ pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
                 crate::library::load_order::Choice::Variant(v) => vec![v],
             };
             for part in used {
-                let name = format!("{name} > {part}");
+                let name = format!("{name}{PART}{part}");
                 layers.push(Layer { name, dir: dir.join(&part), target: String::new(), skip: Vec::new() });
             }
         }
@@ -134,7 +134,10 @@ pub fn prepare(
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
     let Making { made, unready, notes } = match plugin {
-        Some(plugin) => plugin.make(folder, &mod_files(&index, &layers), &dir, &making)?,
+        Some(plugin) => {
+            let over = wins_over(&order, &layers);
+            plugin.make(folder, &mod_files(&index, &layers, &over), &dir, &making)?
+        }
         None => Making::default(),
     };
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
@@ -186,8 +189,7 @@ pub fn mods_with_code(setup: &GameSetup, order: &LoadOrder) -> Result<Vec<String
             let end = path.rsplit('.').next().unwrap_or_default();
             ["asi", "dll"].iter().any(|code| end.eq_ignore_ascii_case(code))
         };
-        // (a mod's part is named "Mod > Part")
-        let name = layer.name.split(" > ").next().unwrap_or_default().to_owned();
+        let name = owner(&layer).to_owned();
         if !mods.contains(&name) && game_paths(&layer.dir)?.iter().any(code) {
             mods.push(name);
         }
@@ -195,9 +197,32 @@ pub fn mods_with_code(setup: &GameSetup, order: &LoadOrder) -> Result<Vec<String
     Ok(mods)
 }
 
-/// The mods' files as the plugin gets them: each path of `index` with every layer's copy.
-fn mod_files<'a>(index: &'a Index, layers: &'a [Layer]) -> Vec<ModFile<'a>> {
-    let copy = |order: usize, source: PathBuf| ModCopy { order, from: &layers[order].name, source };
+/// Between a layer's mod and its part in [`layers`]' names (`Mod > Part`); `>` can't be in a folder name.
+const PART: &str = " > ";
+
+/// The mod a layer is of.
+pub fn owner(layer: &Layer) -> &str {
+    layer.name.split(PART).next().unwrap_or_default()
+}
+
+/// For each of `layers`, the layers of the mods `order` lets its mod win over inside packed files.
+pub fn wins_over(order: &LoadOrder, layers: &[Layer]) -> Vec<Vec<usize>> {
+    let over = |layer: &Layer| {
+        order.entries.iter().find_map(|e| match e {
+            Entry::Mod { name, wins_over, .. } if same_name(name, owner(layer)) => Some(wins_over),
+            _ => None,
+        })
+    };
+    let of = |names: &Vec<String>| {
+        (0..layers.len()).filter(|&l| names.iter().any(|n| same_name(n, owner(&layers[l])))).collect()
+    };
+    layers.iter().map(|layer| over(layer).map_or_default(of)).collect()
+}
+
+/// The mods' files as the plugin gets them: each path of `index` with every layer's copy, and the layers each layer's
+/// mod wins over ([`wins_over`]).
+pub fn mod_files<'a>(index: &'a Index, layers: &'a [Layer], over: &'a [Vec<usize>]) -> Vec<ModFile<'a>> {
+    let copy = |order: usize, source: PathBuf| ModCopy { order, from: &layers[order].name, source, over: &over[order] };
     let of = |file: &'a stroma_vfs::Provided| ModFile {
         path: &file.path,
         copies: (file.losers.iter().map(|&l| copy(l, layers[l].dir.join(&file.path))))

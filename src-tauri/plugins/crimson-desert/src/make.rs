@@ -682,7 +682,12 @@ mod tests {
                 path,
                 copies: copies
                     .iter()
-                    .map(|(order, source)| ModCopy { order: *order, from: names[*order], source: source.clone() })
+                    .map(|(order, source)| ModCopy {
+                        order: *order,
+                        from: names[*order],
+                        source: source.clone(),
+                        over: &[],
+                    })
                     .collect(),
             });
             let files = files.collect::<Vec<_>>();

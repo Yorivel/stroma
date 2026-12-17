@@ -42,7 +42,7 @@
   import ModList from '$lib/components/ModList.svelte';
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
   import ExplorerTree from '$lib/components/ExplorerTree.svelte';
-  import { shownPath, type ConflictRow, type FileRow, type LocationRow } from '$lib/tree';
+  import { fileCount, packedWinners, shownPath, type ConflictRow, type FileRow, type LocationRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { bytes, currentFiles, nameProblem } from '$lib/format';
@@ -467,7 +467,7 @@
   let conflictsTree = $state<ConflictsTree>();
   /** Each mod's counts, for the mod list's flags. */
   const conflictCounts = $derived(
-    Object.fromEntries(conflicts.map((m) => [m.name, { wins: m.wins.length, loses: m.loses.length }])),
+    Object.fromEntries(conflicts.map((m) => [m.name, { wins: fileCount(m.wins), loses: fileCount(m.loses) }])),
   );
 
   // --- The mod list's table (#53, lib/modcolumns.ts)
@@ -875,12 +875,29 @@
     const path = row.path;
     const entries: MenuEntry[] = [
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
+      ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
         : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
     ];
     return entries.length ? entries : null;
+  }
+
+  /** Who wins the files inside archives (#58): the game's own order says, not the mod list's, so a mod that loses some
+   *  can be let win, and one let win left to the game's order again. */
+  function winEntries(name: string, winners: string[]): MenuEntry[] {
+    const winsOver = current?.entries.find((e) => !e.isSeparator && e.name === name)?.winsOver ?? [];
+    const over = winners.filter((w) => w !== OUTPUT);
+    const entries = [
+      ...(over.length
+        ? [{ label: 'Let This Mod Win', run: () => void edit('let_mod_win', { name, over, win: true }) }]
+        : []),
+      ...(winsOver.length
+        ? [{ label: "Use the Game's Order", run: () => void edit('let_mod_win', { name, over: winsOver, win: false }) }]
+        : []),
+    ];
+    return entries.length ? [...entries, 'separator'] : [];
   }
 
   /** A Conflicts row in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
@@ -930,8 +947,16 @@
   // --- Installing mods (#5): Install Mod from File... and archives dropped on the window
   /** Installs archives into the open game (none given: Windows' file picker), then says so as VS Code's Install from
    *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
+  /** The installed mod that the archive at `path` is the update of: it takes that mod's place, whatever its name. */
+  function updatedBy(path: string): string | undefined {
+    const file = path.slice(path.lastIndexOf('\\') + 1);
+    const id = downloads?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
+    return id == null ? undefined : Object.values(downloadUpdates).find((u) => u.file?.fileId === id)?.modName;
+  }
+
   async function installMods(files?: string[], replace?: string) {
     if (!current) return;
+    if (files?.length === 1) replace ??= updatedBy(files[0]);
     const game = current.game.id;
     const profile = current.game.profile;
     editorTabs?.keep(profileTab);
@@ -1311,24 +1336,22 @@
   /** The downloads being updated, by key: a second click while one is on its way does nothing. */
   const updating = new Set<string>();
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
-   *  installed (installing asks Replace for the installed mod); a free account gets its file on Nexus Mods, where Mod
+   *  installed in the mod's place (`installMods`); a free account gets its file on Nexus Mods, where Mod
    *  Manager Download brings it back (Nexus gives free accounts no download without its page's key).
-   *  `auto`: Auto Update's, which replaces the mod without asking (Premium: no page to open). */
+   *  `auto`: Auto Update's (Premium: no page to open). */
   async function updateDownload(d: Download, auto = false) {
     const checked = rowUpdates[d.key];
     const file = checked?.file;
     if (!file || updating.has(d.key)) return;
     updating.add(d.key);
     try {
-      await installUpdate(d, file.fileId, auto ? checked.modName : undefined, auto);
+      const archive = d.archives.find((a) => a.fileId === file.fileId);
+      if (archive) await installMods([`${downloads?.folder ?? ''}\\${archive.file}`], checked.modName);
+      else if (d.modId !== null && (!auto || account?.account?.premium))
+        await getFile(d.modId, file.fileId, checked.modName);
     } finally {
       updating.delete(d.key);
     }
-  }
-  async function installUpdate(d: Download, fileId: number, replace: string | undefined, auto: boolean) {
-    const archive = d.archives.find((a) => a.fileId === fileId);
-    if (archive) return installMods([`${downloads?.folder ?? ''}\\${archive.file}`], replace);
-    if (d.modId !== null && (!auto || account?.account?.premium)) await getFile(d.modId, fileId, replace);
   }
   // (read when the view opens, and again for another game)
   $effect(() => {
@@ -1648,6 +1671,9 @@
             ...nexusEntries(at, selected.length === 1),
             'separator' as const,
             ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
+            ...(selected.length === 1
+              ? winEntries(at.name, packedWinners(conflicts.find((c) => c.name === at.name)?.loses ?? []))
+              : []),
             ...(at.updateNote && selected.length === 1
               ? [{ label: 'Dismiss Update Note', run: () => void edit('dismiss_update_note', { name: at.name }) }]
               : []),

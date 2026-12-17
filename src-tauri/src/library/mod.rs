@@ -364,7 +364,10 @@ mod tests {
 
         let (again, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty());
-        assert_eq!(again.entries[1], Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None });
+        assert_eq!(
+            again.entries[1],
+            Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None, wins_over: Vec::new() }
+        );
     }
 
     #[test]
@@ -384,7 +387,10 @@ mod tests {
         assert_eq!(game.rename_mod("outfit manager", "Outfits").unwrap().as_str(), "Outfits");
         let (order, report) = game.load_order(&first).unwrap();
         assert!(!report.changed() && report.missing.is_empty(), "nothing added or missing: {report:?}");
-        assert_eq!(order.entries[1], Entry::Mod { name: profile("Outfits"), enabled: true, choice: None });
+        assert_eq!(
+            order.entries[1],
+            Entry::Mod { name: profile("Outfits"), enabled: true, choice: None, wins_over: Vec::new() }
+        );
         assert_eq!(game.saved_load_order(&testing).unwrap().entries[1].name(), "Outfits");
 
         game.delete_mod("BARBER UNLOCKED").unwrap();

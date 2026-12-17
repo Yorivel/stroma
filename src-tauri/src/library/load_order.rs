@@ -34,6 +34,8 @@ pub enum Entry {
         enabled: bool,
         /// For a mod with parts (`Mod.toml`), which of them this profile uses; none: what it was installed with.
         choice: Option<Choice>,
+        /// The mods it wins over inside packed files (archives), where the game's own order would let them win.
+        wins_over: Vec<String>,
     },
 }
 
@@ -61,6 +63,8 @@ struct RawEntry {
     modules: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     variant: Option<String>,
+    #[serde(default, rename = "wins-over", skip_serializing_if = "Vec::is_empty")]
+    wins_over: Vec<String>,
 }
 
 impl TryFrom<RawEntry> for Entry {
@@ -79,6 +83,7 @@ impl TryFrom<RawEntry> for Entry {
                     (None, Some(variant)) => Some(Choice::Variant(variant)),
                     (Some(_), Some(_)) => return Err("a mod has modules or a variant, not both".into()),
                 },
+                wins_over: raw.wins_over,
             }),
             (Some(_), Some(_)) => Err("an entry is a separator or a mod, not both".into()),
             (None, None) => Err("an entry needs separator = \"...\" or mod = \"...\"".into()),
@@ -89,16 +94,21 @@ impl TryFrom<RawEntry> for Entry {
 impl From<Entry> for RawEntry {
     fn from(entry: Entry) -> Self {
         match entry {
-            Entry::Separator { label } => {
-                Self { separator: Some(label), name: None, enabled: None, modules: None, variant: None }
-            }
-            Entry::Mod { name, enabled, choice } => {
+            Entry::Separator { label } => Self {
+                separator: Some(label),
+                name: None,
+                enabled: None,
+                modules: None,
+                variant: None,
+                wins_over: Vec::new(),
+            },
+            Entry::Mod { name, enabled, choice, wins_over } => {
                 let (modules, variant) = match choice {
                     None => (None, None),
                     Some(Choice::Modules(on)) => (Some(on), None),
                     Some(Choice::Variant(v)) => (None, Some(v)),
                 };
-                Self { separator: None, name: Some(name.into()), enabled: Some(enabled), modules, variant }
+                Self { separator: None, name: Some(name.into()), enabled: Some(enabled), modules, variant, wins_over }
             }
         }
     }
@@ -149,7 +159,9 @@ impl Document for LoadOrder {
         "This profile's load order, top to bottom: mods lower in the list win over mods above them.
 Each [[entry]] is a separator (a heading for the mods below it) or a mod: the name of its folder in Mods,
 and whether the game gets it (enabled = true or false; a mod without it is off). You can edit this while
-Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.";
+Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.
+A mod's wins-over names mods it wins over inside packed files (archives), where the game's own order decides instead of
+this one.";
 }
 
 impl LoadOrder {
@@ -190,19 +202,45 @@ impl LoadOrder {
         self.entries
             .iter_mut()
             .find_map(|e| match e {
-                Entry::Mod { name: n, enabled, choice } if same_name(n, name) => Some((enabled, choice)),
+                Entry::Mod { name: n, enabled, choice, .. } if same_name(n, name) => Some((enabled, choice)),
                 _ => None,
             })
             .ok_or_else(|| Error::not_found("mod", name))
     }
 
+    /// Lets a mod win over the mods `over` inside packed files (none of them wins over it any more), or with `win` off
+    /// leaves it to the game's order again.
+    pub fn set_wins_over(&mut self, name: &str, over: &[String], win: bool) -> Result<()> {
+        self.mod_entry(name)?;
+        for (other, theirs) in self.choices_of_winners() {
+            if same_name(other, name) {
+                theirs.retain(|n| !over.iter().any(|o| same_name(o, n)));
+                if win {
+                    theirs.extend_from_slice(over);
+                }
+            } else if win && over.iter().any(|o| same_name(o, other)) {
+                theirs.retain(|n| !same_name(n, name));
+            }
+        }
+        Ok(())
+    }
+
+    /// Each mod with the mods it wins over.
+    fn choices_of_winners(&mut self) -> impl Iterator<Item = (&mut FolderName, &mut Vec<String>)> {
+        self.entries.iter_mut().filter_map(|e| match e {
+            Entry::Mod { name, wins_over, .. } => Some((name, wins_over)),
+            Entry::Separator { .. } => None,
+        })
+    }
+
     /// Gives a mod's entry its new folder name (its place, on / off and parts stay); none: nothing to do.
     pub fn rename_mod(&mut self, old: &str, new: &FolderName) {
-        for e in &mut self.entries {
-            if let Entry::Mod { name, .. } = e {
-                if same_name(name, old) {
-                    *name = new.clone();
-                }
+        for (name, over) in self.choices_of_winners() {
+            if same_name(name, old) {
+                *name = new.clone();
+            }
+            for other in over.iter_mut().filter(|o| same_name(o, old)) {
+                *other = new.to_string();
             }
         }
     }
@@ -210,6 +248,9 @@ impl LoadOrder {
     /// Drops a mod's entry (its mod deleted).
     pub fn remove_mod(&mut self, name: &str) {
         self.entries.retain(|e| !e.mod_name().is_some_and(|n| same_name(n, name)));
+        for (_, over) in self.choices_of_winners() {
+            over.retain(|o| !same_name(o, name));
+        }
     }
 
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
@@ -271,7 +312,12 @@ impl LoadOrder {
         });
         for name in mod_folders {
             if seen.insert((false, name_key(name))) {
-                self.entries.push(Entry::Mod { name: name.clone(), enabled: false, choice: None });
+                self.entries.push(Entry::Mod {
+                    name: name.clone(),
+                    enabled: false,
+                    choice: None,
+                    wins_over: Vec::new(),
+                });
                 report.added.push(name.to_string());
             }
         }
@@ -318,7 +364,7 @@ mod tests {
     }
 
     fn a_mod(name: &str, enabled: bool) -> Entry {
-        Entry::Mod { name: folder(name), enabled, choice: None }
+        Entry::Mod { name: folder(name), enabled, choice: None, wins_over: Vec::new() }
     }
 
     fn separator(label: &str) -> Entry {
@@ -363,6 +409,26 @@ mod tests {
         assert_eq!(LoadOrder::load(dir.path()).unwrap(), order);
         assert_eq!(order.position_of_separator("core"), Some(0));
         assert_eq!(order.enabled_count(), 3);
+    }
+
+    #[test]
+    fn a_mod_wins_over_others_until_they_win_or_go() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C"]));
+        order.set_wins_over("A", &["B".into(), "C".into()], true).unwrap();
+        let text = toml::to_string(&order).unwrap();
+        assert!(text.contains("wins-over = [\"B\", \"C\"]"), "{text}");
+        assert_eq!(toml::from_str::<LoadOrder>(&text).unwrap(), order);
+        let over =
+            |order: &mut LoadOrder| order.choices_of_winners().map(|(_, over)| over.join(" ")).collect::<Vec<_>>();
+        order.set_wins_over("b", &["A".into()], true).unwrap();
+        assert_eq!(over(&mut order), ["C", "A", ""], "B wins now");
+        order.rename_mod("A", &folder("New"));
+        order.remove_mod("C");
+        assert_eq!(over(&mut order), ["", "New"]);
+        order.set_wins_over("B", &["new".into()], false).unwrap();
+        assert_eq!(over(&mut order), ["", ""]);
+        assert!(order.set_wins_over("Nope", &[], true).is_err());
     }
 
     #[test]

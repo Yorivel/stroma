@@ -17,6 +17,7 @@
 //! the ones in `src-tauri\plugins\`. `plugins\crimson-desert` is the example to copy.
 
 pub mod described;
+pub mod packed;
 
 use std::path::{Path, PathBuf};
 
@@ -77,6 +78,14 @@ pub trait GamePlugin: Sync {
     fn shares(&self, path: &str) -> bool {
         let _ = path;
         false
+    }
+
+    /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
+    /// what it knows of their format and order, with the user's choices ([`ModCopy::over`]) in. `game` is the game's
+    /// folder, `files` as [`make`](Self::make) gets them. None by default.
+    fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<packed::Contest> {
+        let _ = (game, files);
+        Vec::new()
     }
 
     /// What the game does with a mod's file at `path`: `file` is the file (look into it only when its name says too
@@ -214,6 +223,9 @@ pub struct ModCopy<'a> {
     pub from: &'a str,
     /// The file.
     pub source: PathBuf,
+    /// The mods (their [`order`](Self::order)s) the user lets this one win over where the load order doesn't decide:
+    /// inside packed files.
+    pub over: &'a [usize],
 }
 
 /// What a plugin made of the mods' files.

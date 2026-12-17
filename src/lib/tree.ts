@@ -100,7 +100,17 @@ export interface ConflictRow extends TreeRow {
   mod: string;
   /** A file's whole path. */
   path?: string;
+  /** The mods that win over the row's files inside their archive: they can be told to lose them (#58). */
+  winners?: string[];
 }
+
+/** How many files `contests` are about. */
+export const fileCount = (contests: Contest[]): number => contests.reduce((n, c) => n + (c.inside?.files ?? 1), 0);
+
+/** The mods that win over `mod`'s files inside archives. */
+export const packedWinners = (loses: Contest[]): string[] => [
+  ...new Set(loses.filter((c) => c.inside).flatMap((c) => c.mods)),
+];
 
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
  *  files; under a key in `folded`, nothing. */
@@ -108,7 +118,15 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
   const out: ConflictRow[] = [];
   for (const m of mods) {
     const key = `m:${m.name}`;
-    out.push({ key, depth: 0, label: m.name, badge: m.wins.length + m.loses.length, mod: m.name, foldable: true });
+    out.push({
+      key,
+      depth: 0,
+      label: m.name,
+      badge: fileCount(m.wins) + fileCount(m.loses),
+      mod: m.name,
+      winners: packedWinners(m.loses),
+      foldable: true,
+    });
     if (folded[key]) continue;
     const groups: [string, Contest[], string][] = [
       ['Winning', m.wins, 'over'],
@@ -117,19 +135,27 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
     for (const [label, files, word] of groups) {
       if (!files.length) continue;
       const group = `${key}/${label}`;
-      out.push({ key: group, depth: 1, label, badge: files.length, mod: m.name, foldable: true });
+      out.push({ key: group, depth: 1, label, badge: fileCount(files), mod: m.name, foldable: true });
       if (folded[group]) continue;
       for (const f of files) {
-        const cut = f.path.lastIndexOf('\\');
+        const archive = f.path.slice(f.path.lastIndexOf('\\') + 1);
+        const unnamed = f.inside && f.inside.name === null;
+        const path = f.inside?.name ?? f.path;
+        const cut = path.lastIndexOf('\\');
         out.push({
-          key: `${group}/${f.path}`,
+          key: `${group}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}`,
           depth: 2,
-          label: f.path.slice(cut + 1),
-          description: cut > 0 ? f.path.slice(0, cut) : undefined,
+          label: unnamed ? `${f.inside?.files} ${f.inside?.files === 1 ? 'file' : 'files'}` : path.slice(cut + 1),
+          description: unnamed ? `inside ${archive}` : cut > 0 ? path.slice(0, cut) : undefined,
           aside: `${word} ${f.mods.join(', ')}`,
           mod: m.name,
           path: f.path,
-          title: f.path,
+          winners: label === 'Losing' ? packedWinners([f]) : [],
+          title: unnamed
+            ? `${f.path}\nThe archive doesn't say what its files are called`
+            : f.inside
+              ? `${path}\ninside ${f.path}`
+              : f.path,
           foldable: false,
         });
       }

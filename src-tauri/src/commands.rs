@@ -1555,6 +1555,8 @@ pub struct EntryView {
     notes: Option<String>,
     /// Why the game gets nothing from it, when it doesn't (#55).
     trouble: Option<Trouble>,
+    /// The mods the user lets it win over inside packed files (#58).
+    wins_over: Vec<String>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1614,8 +1616,9 @@ fn entry_views(
                 installed: None,
                 notes: None,
                 trouble: None,
+                wins_over: Vec::new(),
             },
-            Entry::Mod { name, enabled, choice } => {
+            Entry::Mod { name, enabled, choice, wins_over } => {
                 priority += 1;
                 let missing = report.missing.iter().any(|m| m == name.as_str());
                 let info = if missing { ModInfo::default() } else { info_of(name) };
@@ -1634,6 +1637,7 @@ fn entry_views(
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
                     notes: info.notes,
+                    wins_over: wins_over.clone(),
                 }
             }
         })
@@ -1730,6 +1734,20 @@ pub fn set_mod_enabled(
 ) -> Answer<GameView> {
     let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
     edit_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+}
+
+/// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
+#[tauri::command]
+pub fn let_mod_win(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    over: Vec<String>,
+    win: bool,
+) -> Answer<GameView> {
+    let what = format!("{name} {} {}", if win { "wins over" } else { "no longer wins over" }, over.join(", "));
+    edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
 }
 
 /// Renames a mod: its folder and its entry in every profile.
@@ -2966,10 +2984,10 @@ mod tests {
         let name = |n: &str| FolderName::new(n).unwrap();
         let order = LoadOrder {
             entries: vec![
-                Entry::Mod { name: name("A"), enabled: true, choice: None },
+                Entry::Mod { name: name("A"), enabled: true, choice: None, wins_over: Vec::new() },
                 Entry::Separator { label: "S".into() },
-                Entry::Mod { name: name("Gone"), enabled: false, choice: None },
-                Entry::Mod { name: name("B"), enabled: false, choice: None },
+                Entry::Mod { name: name("Gone"), enabled: false, choice: None, wins_over: Vec::new() },
+                Entry::Mod { name: name("B"), enabled: false, choice: None, wins_over: Vec::new() },
             ],
         };
         let report = SyncReport { missing: vec!["Gone".into()], ..SyncReport::default() };

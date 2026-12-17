@@ -8,6 +8,8 @@ license = "LicenseRef-Proprietary"
 publish = false
 
 [dependencies]
+# Kraken, for the lists of paths in REDengine's archives (packed/redengine.rs)
+oozextract = "0.5"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 

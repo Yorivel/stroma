@@ -202,6 +202,8 @@ export interface Entry {
   installed?: string | null;
   /** The user's notes on it. */
   notes?: string | null;
+  /** The mods the user lets it win over inside packed files (#58). */
+  winsOver?: string[];
   /** Why the game gets nothing from it, when it doesn't (#55). */
   trouble?: Trouble | null;
 }
@@ -350,8 +352,10 @@ export interface HomeGame {
 
 /** One file two or more mods provide, from one mod's side (core: conflicts::Contest). */
 export interface Contest {
-  /** The path in the game's folder. */
+  /** The path in the game's folder (of the mod's archive, when the files are inside one). */
   path: string;
+  /** Files packed inside that archive (#58): one by its path, or how many the archive doesn't name. */
+  inside?: { name: string | null; files: number };
   /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
   mods: string[];
 }

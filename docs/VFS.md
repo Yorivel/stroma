@@ -251,6 +251,10 @@ game's folder, which the game loads itself, and the mods reach the game however 
   and `mounted`), each line written through a handle of its own, as Windows tells of a write only when the file is closed.
   `access::Mounting` reads them for both that show it: the window's card (`running.rs`, `GameRunning.svelte`) and the
   notice's pill. They watch the log until all is in, so nothing is read while the game is played.
+- **Files inside archives** (`stroma_game_api::packed`, `[packed]` in a game's file; Cyberpunk 2077's `.archive`): the
+  game's own order decides (the first archive wins: `modlist.txt`, then by name), not the mod list's, as authors name
+  their archives for it. `Load order.toml`'s `wins-over` keeps the user's exceptions; only with one that changes a winner
+  does a launch make a `modlist.txt` (every archive in it: what the game does with one left out isn't known).
 - **After a game update** (`folder::Known`, `Generated\Game Version.toml`: the exe's version, Steam's build and the
   files every update writes anew, as they were when the mods were last played) a start outside Stroma is held: the DLL
   starts `Stroma.exe --game-updated <pid>` and waits. The notice's pill asks (`notice::ask`), makes the default profile's

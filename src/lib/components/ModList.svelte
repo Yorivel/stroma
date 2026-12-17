@@ -637,7 +637,7 @@
     const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
     const parts = [
       shared.wins && `the game gets ${files(shared.wins)} from it that other mods have too`,
-      shared.loses && `${files(shared.loses)} of it come from later mods`,
+      shared.loses && `${files(shared.loses)} of it come from other mods`,
     ].filter(Boolean);
     return `${parts.join('; ')}. Click to see them in Conflicts.`.replace(/^./, (c) => c.toUpperCase());
   }

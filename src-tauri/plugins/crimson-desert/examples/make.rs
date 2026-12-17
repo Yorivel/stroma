@@ -34,7 +34,7 @@ fn main() {
         for source in found {
             let path = source.strip_prefix(dir).expect("(in it)").display().to_string();
             let entry = files.entry(path.to_lowercase()).or_insert_with(|| (path, Vec::new()));
-            entry.1.push(ModCopy { order, from: &names[order], source });
+            entry.1.push(ModCopy { order, from: &names[order], source, over: &[] });
         }
     }
     let files: Vec<ModFile> = files.values().map(|(path, copies)| ModFile { path, copies: copies.clone() }).collect();

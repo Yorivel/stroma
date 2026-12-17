@@ -87,7 +87,9 @@
   /** Saves every changed text file; whether all are. */
   export const saveAll = async (): Promise<boolean> => (await textFiles?.saveAll()) ?? true;
 
-  const over = $derived(new Map(mod ? [] : conflicts?.wins.map((c) => [c.path.toLowerCase(), c.mods])));
+  const over = $derived(
+    new Map(mod ? [] : conflicts?.wins.filter((c) => !c.inside).map((c) => [c.path.toLowerCase(), c.mods])),
+  );
   const tree = $derived(files && fileRows(files, foldedFiles, !!mod && !running, over));
   const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
   const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
