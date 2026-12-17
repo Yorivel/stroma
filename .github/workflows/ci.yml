@@ -46,6 +46,11 @@ jobs:
           workspaces: src-tauri
       # (Tauri's build step wants the built interface's folder; checking and testing don't need its contents)
       - run: mkdir build
-      # (the npm scripts only call cargo here: no npm install needed)
+      # (the notice's icon font comes from a package: notice.rs)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
       - run: npm run lint:core
       - run: npm run test:core

@@ -8,7 +8,8 @@
 //!   is in it; after a few seconds it is a badge, only Stroma's icon. When something of the mods isn't in, it stays a pill. The
 //!   pointer opens either into one line with its buttons: Don't Show Again (the `game-notice` setting off), Open
 //!   Stroma and close; the one pointed at says what it does.
-//! - A plain Windows window in the theme's notification colours, without WebView2: the game has the PC to itself.
+//! - A plain Windows window, without WebView2: the game has the PC to itself. It is drawn as VS Code's notifications
+//!   (Notifications.svelte: their colours, corners, shadow, text and codicons), on one line.
 //!
 //! The same pill asks about a game update before such a start ([`ask`]): the folder DLL holds the game and starts
 //! `Stroma.exe --game-updated <pid>`, whose exit code says how the game goes on. It stays open with its buttons
@@ -168,35 +169,56 @@ fn open_stroma() {
     }
 }
 
-/// The notification colours of a theme (`app.css`, `themes.generated.css`), 0xRRGGBB.
+/// The notification colours of a theme (`app.css`, `themes.generated.css`; translucent ones over the notification's
+/// background), 0xRRGGBB.
 #[derive(Debug, Clone, Copy)]
 struct Colors {
     background: u32,
     border: u32,
     text: u32,
     description: u32,
+    /// An icon button, and its fill under the pointer.
+    icon: u32,
     hover: u32,
-    /// The main button (`--button-bg`) and its text, and the progress bar.
-    button: u32,
-    button_text: u32,
+    /// The main button, the others, and the progress bar.
+    main: Fill,
+    other: Fill,
     progress: u32,
 }
 
+/// A button with its text on it: its fill, also under the pointer, its border and its text.
+#[derive(Debug, Clone, Copy)]
+struct Fill {
+    rest: u32,
+    hover: u32,
+    border: u32,
+    text: u32,
+}
+
 impl Colors {
-    const fn of(theme: ColorTheme) -> Self {
-        let [button, button_text, progress] = match theme {
-            ColorTheme::DarkPlus => [0x0E_63_9C, 0xFF_FF_FF, 0x0E_70_C0],
-            ColorTheme::LightPlus => [0x00_7A_CC, 0xFF_FF_FF, 0x0E_70_C0],
-            ColorTheme::DarkHc => [0x00_00_00, 0xFF_FF_FF, 0x6F_C3_DF],
-            ColorTheme::LightHc => [0x0F_4A_85, 0xFF_FF_FF, 0x0F_4A_85],
+    fn of(theme: ColorTheme) -> Self {
+        let [background, border, text, description, icon, hover, progress] = match theme {
+            ColorTheme::DarkPlus => {
+                [0x25_25_26, 0x30_30_31, 0xCC_CC_CC, 0x9A_9A_9A, 0xC5_C5_C5, 0x36_37_38, 0x0E_70_C0]
+            }
+            ColorTheme::LightPlus => {
+                [0xF3_F3_F3, 0xD4_D4_D4, 0x61_61_61, 0x71_71_71, 0x42_42_42, 0xE1_E1_E1, 0x0E_70_C0]
+            }
+            ColorTheme::DarkHc => [0x0C_14_1F, 0x6F_C3_DF, 0xFF_FF_FF, 0xB6_B9_BC, 0xFF_FF_FF, 0x24_3B_4D, 0x6F_C3_DF],
+            ColorTheme::LightHc => [0xFF_FF_FF, 0x0F_4A_85, 0x29_29_29, 0x69_69_69, 0x29_29_29, 0xD5_E2_EE, 0x0F_4A_85],
         };
-        let [background, border, text, description, hover] = match theme {
-            ColorTheme::DarkPlus => [0x25_25_26, 0x3C_3C_3D, 0xCC_CC_CC, 0x9A_9A_9A, 0x3F_40_41],
-            ColorTheme::LightPlus => [0xF3_F3_F3, 0xD4_D4_D4, 0x61_61_61, 0x71_71_71, 0xE0_E0_E0],
-            ColorTheme::DarkHc => [0x0C_14_1F, 0x6F_C3_DF, 0xFF_FF_FF, 0xB6_B9_BC, 0x24_3B_4D],
-            ColorTheme::LightHc => [0xFF_FF_FF, 0x0F_4A_85, 0x29_29_29, 0x69_69_69, 0xD5_E2_EE],
+        let [main, other] = match theme {
+            ColorTheme::DarkPlus => {
+                [[0x0E_63_9C, 0x11_77_BB, 0x0E_63_9C, 0xFF_FF_FF], [0x2A_2D_2E, 0x33_36_37, 0x42_45_46, text]]
+            }
+            ColorTheme::LightPlus => {
+                [[0x00_7A_CC, 0x00_62_A3, 0x00_7A_CC, 0xFF_FF_FF], [0xE8_E8_E8, 0xFF_FF_FF, 0xD4_D4_D4, text]]
+            }
+            ColorTheme::DarkHc => [[0, 0, border, 0xFF_FF_FF], [background, hover, border, text]],
+            ColorTheme::LightHc => [[border, border, border, 0xFF_FF_FF], [background, hover, border, text]],
         };
-        Self { background, border, text, description, hover, button, button_text, progress }
+        let fill = |[rest, hover, border, text]: [u32; 4]| Fill { rest, hover, border, text };
+        Self { background, border, text, description, icon, hover, main: fill(main), other: fill(other), progress }
     }
 }
 
@@ -210,15 +232,15 @@ enum Button {
     Goes(Answer),
 }
 
-/// A button: what it does, its icon (Segoe Fluent Icons, in Windows 10's older set too; None: its text is on it), and
+/// A button: what it does, its icon (a codicon; None: its text is on it), and
 /// its text (an icon's shows while the pointer is on it).
 type Choice = (Button, Option<&'static str>, &'static str);
 
 /// The buttons while the game runs, left to right.
 const RUNNING: &[Choice] = &[
-    (Button::Never, Some("\u{E7ED}"), "Don't Show Again"),
-    (Button::Open, Some("\u{E8A7}"), "Open Stroma"),
-    (Button::Close, Some("\u{E8BB}"), "Close"),
+    (Button::Never, Some("\u{EC08}"), "Don't Show Again"),
+    (Button::Open, Some("\u{EB7F}"), "Open Stroma"),
+    (Button::Close, Some("\u{EA76}"), "Close"),
 ];
 /// The answers about an update; the first is the main one.
 const ASKING: &[Choice] = &[
@@ -229,19 +251,30 @@ const ASKING: &[Choice] = &[
 /// The ones left when the mods couldn't be made ready.
 const WITHOUT: &[Choice] = &[ASKING[1], ASKING[2]];
 
-// The sizes at 96 DPI.
-const HEIGHT: i32 = 28;
+// The sizes at 96 DPI, the box's 1 px border included.
+const HEIGHT: i32 = 32;
 const MARGIN: i32 = 12;
+const RADIUS: i32 = 8;
 const ICON: i32 = 16;
-const TEXT_LEFT: i32 = 30;
-const GAP: i32 = 7;
-const END: i32 = 12;
+const TEXT_LEFT: i32 = 32;
+const GAP: i32 = 8;
+const END: i32 = 11;
+/// After the last button.
+const BUTTONS_END: i32 = 5;
 const BUTTON: i32 = 22;
+const BUTTON_RADIUS: i32 = 4;
+/// The text's size, and a button's.
+const TEXT: i32 = 13;
+const BUTTON_TEXT: i32 = 12;
+const PROGRESS: i32 = 2;
+/// How far the shadow reaches (`--shadow-lg`: `0 0 12px rgba(0, 0, 0, 0.14)`).
+const SHADOW: i32 = 12;
+const SHADOW_ALPHA: f32 = 0.14;
 /// The room for what is being done, beside a progress bar: it changes too often for the pill to follow its width.
 const DOING: i32 = 250;
 /// A button's space beside its text, and between two of them.
-const BUTTON_PAD: i32 = 8;
-const BUTTON_GAP: i32 = 4;
+const BUTTON_PAD: i32 = 10;
+const BUTTON_GAP: i32 = 6;
 
 /// Where the pill's parts are, in pixels from its left edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,14 +300,14 @@ impl Layout {
         let action = each().filter(|((_, icon, _), _)| icon.is_some()).map(|(_, width)| *width).max().unwrap_or(0);
         let text_end = px(TEXT_LEFT) + says.max(action);
         let pill = px(TEXT_LEFT) + says + px(END);
-        let mut at = text_end + px(GAP) * 2;
+        let mut at = text_end + px(GAP);
         let mut buttons = Vec::new();
         for ((button, icon, _), width) in each() {
             let right = at + if icon.is_some() { px(BUTTON) } else { width + px(BUTTON_PAD) * 2 };
             buttons.push((*button, [at, right]));
             at = right + if icon.is_some() { 0 } else { px(BUTTON_GAP) };
         }
-        let open = buttons.last().map_or(pill, |(_, [_, right])| right + px(4));
+        let open = buttons.last().map_or(pill, |(_, [_, right])| right + px(BUTTONS_END));
         Self { dpi, main, text_end, pill, open, buttons }
     }
 
@@ -297,14 +330,24 @@ fn scaled(value: i32, dpi: i32) -> i32 {
     (value * dpi + 48) / 96
 }
 
-/// How much of the pixel at `x`, `y` a rounded box covers (0 to 1): its edges come out smooth.
+/// How far the middle of the pixel at `x`, `y` is outside a rounded box (inside: less than 0).
 #[allow(clippy::cast_precision_loss)] // (pixels on a screen)
-fn covered([left, top, right, bottom]: [i32; 4], radius: f32, x: i32, y: i32) -> f32 {
+fn outside([left, top, right, bottom]: [i32; 4], radius: f32, x: i32, y: i32) -> f32 {
     let (half_w, half_h) = ((right - left) as f32 / 2.0, (bottom - top) as f32 / 2.0);
     let dx = ((x - left) as f32 + 0.5 - half_w).abs() - half_w + radius;
     let dy = ((y - top) as f32 + 0.5 - half_h).abs() - half_h + radius;
-    let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
-    (0.5 - distance).clamp(0.0, 1.0)
+    dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
+}
+
+/// How much of the pixel at `x`, `y` a rounded box covers (0 to 1): its edges come out smooth.
+fn covered(bounds: [i32; 4], radius: f32, x: i32, y: i32) -> f32 {
+    (0.5 - outside(bounds, radius, x, y)).clamp(0.0, 1.0)
+}
+
+/// How dark the box's shadow is `distance` from its edge (0 to [`SHADOW_ALPHA`]), reaching `reach`: CSS's blur, a
+/// Gaussian half as wide, its sum (a logistic curve comes within 1 % of it).
+fn shade(distance: f32, reach: f32) -> f32 {
+    SHADOW_ALPHA / (1.0 + (distance / (reach / 2.0) * 1.702).exp())
 }
 
 /// `over` on `under`, as much as `amount` (0 to 1) says; both 0xRRGGBB.
@@ -328,8 +371,8 @@ mod win32 {
         CloseHandle, COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, GdiFlush,
-        GetMonitorInfoW, GetTextExtentPoint32W, IntersectRect, MonitorFromWindow, SelectObject, SetBkMode,
+        AddFontMemResourceEx, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
+        GdiFlush, GetMonitorInfoW, GetTextExtentPoint32W, IntersectRect, MonitorFromWindow, SelectObject, SetBkMode,
         SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
         CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
         DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
@@ -356,12 +399,13 @@ mod win32 {
         SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ULW_ALPHA, WINDOW_EX_STYLE,
         WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
         WM_QUIT, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP,
+        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     use super::{
-        blend, covered, scaled, Answer, Button, Choice, Colors, Layout, Question, Running, Says, ASKING, DOING, END,
-        GAP, HEIGHT, ICON, MARGIN, RUNNING, TEXT_LEFT, WITHOUT,
+        blend, covered, outside, scaled, shade, Answer, Button, Choice, Colors, Fill, Layout, Question, Running, Says,
+        ASKING, BUTTON_RADIUS, BUTTON_TEXT, DOING, GAP, HEIGHT, ICON, MARGIN, PROGRESS, RADIUS, RUNNING, SHADOW, TEXT,
+        TEXT_LEFT, WITHOUT,
     };
     use crate::progress::Told;
     use crate::user_data::settings;
@@ -394,6 +438,8 @@ mod win32 {
 
     struct Notice {
         window: HWND,
+        /// Its shadow, which the pointer goes through: a window of its own under it.
+        shadow: HWND,
         pid: u32,
         says: Says,
         buttons: &'static [Choice],
@@ -419,6 +465,15 @@ mod win32 {
                 (true, _) => self.layout.open,
                 (false, true) => scaled(HEIGHT, self.layout.dpi),
                 (false, false) => self.layout.pill,
+            }
+        }
+
+        /// How a button with its text on it looks.
+        fn fill(&self, button: Button) -> Fill {
+            if button == Button::Goes(Answer::Play) {
+                self.colors.main
+            } else {
+                self.colors.other
             }
         }
 
@@ -501,10 +556,11 @@ mod win32 {
                 return;
             };
             if let Some(says) = exe_of(process).and_then(|exe| says(&exe)) {
-                if let Some(window) = make_window(&says.main, asks) {
+                if let Some([shadow, window]) = make_windows(&says.main, asks) {
                     let layout = Layout::new(96, [0, 0], &[], &[]);
                     NOTICE.set(Some(Notice {
                         window,
+                        shadow,
                         pid,
                         says,
                         buttons,
@@ -533,7 +589,7 @@ mod win32 {
                     }
                     opened(window);
                     until_over(process);
-                    let _ = DestroyWindow(window);
+                    let _ = DestroyWindow(shadow); // (and with it the notice it owns)
                 }
             }
             let _ = CloseHandle(process);
@@ -547,7 +603,12 @@ mod win32 {
         Some(String::from_utf16_lossy(&path[..length as usize]).into())
     }
 
-    unsafe fn make_window(says: &str, asks: bool) -> Option<HWND> {
+    /// The codicons' family, VS Code's icon font.
+    const CODICON: PCWSTR = w!("codicon");
+    static CODICON_FONT: &[u8] = include_bytes!("../../node_modules/@vscode/codicons/dist/codicon.ttf");
+
+    /// The shadow, and the notice over it.
+    unsafe fn make_windows(says: &str, asks: bool) -> Option<[HWND; 2]> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance: HINSTANCE = GetModuleHandleW(None).ok()?.into();
         let class = WNDCLASSW {
@@ -558,23 +619,22 @@ mod win32 {
             ..Default::default()
         };
         RegisterClassW(&raw const class);
+        load_codicons();
         let title = if asks { says.to_owned() } else { format!("{says} Is Running with Stroma") };
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
-        CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            w!("StromaGameNotice"),
-            PCWSTR(title.as_ptr()),
-            WS_POPUP,
-            0,
-            0,
-            HEIGHT,
-            HEIGHT,
-            None,
-            None,
-            Some(instance),
-            None,
-        )
-        .ok()
+        let style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        let make = |style, class, title, owner| {
+            CreateWindowExW(style, class, title, WS_POPUP, 0, 0, HEIGHT, HEIGHT, owner, None, Some(instance), None).ok()
+        };
+        let shadow = make(style | WS_EX_TRANSPARENT, w!("Static"), PCWSTR::null(), None)?;
+        // (a window is always over its owner)
+        Some([shadow, make(style, w!("StromaGameNotice"), PCWSTR(title.as_ptr()), Some(shadow))?])
+    }
+
+    /// The icons' font, for this process only.
+    unsafe fn load_codicons() {
+        let (mut fonts, size) = (0, u32::try_from(CODICON_FONT.len()).unwrap_or(0));
+        let _ = AddFontMemResourceEx(CODICON_FONT.as_ptr().cast(), size, None, &raw mut fonts);
     }
 
     /// Handles messages until the game's process ends or the notice is closed.
@@ -609,20 +669,28 @@ mod win32 {
         let dpi = i32::try_from(GetDpiForWindow(window)).ok().filter(|dpi| *dpi > 0).unwrap_or(96);
         NOTICE.with_borrow_mut(|n| {
             let Some(n) = n else { return };
-            let dc = CreateCompatibleDC(None);
-            let actions: Vec<i32> = n.buttons.iter().map(|(.., action)| width_of(dc, action, dpi)).collect();
-            let mut texts = [&n.says.main, &n.says.detail].map(|text| width_of(dc, text, dpi));
-            if n.says.progress.is_some() {
-                texts[1] = scaled(DOING, dpi);
-            }
-            let _ = DeleteDC(dc);
-            n.layout = Layout::new(dpi, texts, n.buttons, &actions);
+            measure(n, dpi);
             let margin = scaled(MARGIN, dpi);
             n.corner = POINT { x: screen.right - margin, y: screen.bottom - margin };
-            n.width = n.wanted();
-            n.slide = None;
             draw(n);
         });
+    }
+
+    /// Lays the pill out for what it says, at its whole width.
+    unsafe fn measure(n: &mut Notice, dpi: i32) {
+        let dc = CreateCompatibleDC(None);
+        // (an icon's action shows as text, the others' on their button)
+        let size = |icon: Option<_>| if icon.is_some() { TEXT } else { BUTTON_TEXT };
+        let widths = n.buttons.iter().map(|(_, icon, action)| width_of(dc, action, size(*icon), dpi));
+        let actions: Vec<i32> = widths.collect();
+        let mut texts = [&n.says.main, &n.says.detail].map(|text| width_of(dc, text, TEXT, dpi));
+        if n.says.progress.is_some() {
+            texts[1] = scaled(DOING, dpi);
+        }
+        let _ = DeleteDC(dc);
+        n.layout = Layout::new(dpi, texts, n.buttons, &actions);
+        n.width = n.wanted();
+        n.slide = None;
     }
 
     /// A window of the game's changed.
@@ -641,16 +709,16 @@ mod win32 {
 
     /// Shows the notice, or hides it while a window of the game's reaches its place; from then on it is the badge.
     unsafe fn update() {
-        let Some((window, pid, place)) = NOTICE.with_borrow(|n| n.as_ref().map(|n| (n.window, n.pid, n.reach())))
-        else {
-            return;
-        };
+        let about = NOTICE.with_borrow(|n| n.as_ref().map(|n| ([n.shadow, n.window], n.pid, n.reach())));
+        let Some((windows, pid, place)) = about else { return };
         let mut search = Search { pid, place, reached: false };
         let _ = EnumWindows(Some(reaches), LPARAM((&raw mut search) as isize));
-        if IsWindowVisible(window).as_bool() != search.reached {
+        if IsWindowVisible(windows[1]).as_bool() != search.reached {
             return;
         }
-        let _ = ShowWindow(window, if search.reached { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        for window in windows {
+            let _ = ShowWindow(window, if search.reached { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        }
         if search.reached {
             NOTICE.with_borrow_mut(|n| {
                 let Some(n) = n else { return };
@@ -823,10 +891,53 @@ mod win32 {
         draw(n);
     }
 
-    /// Draws the pill at its width: its parts from its left edge on, what doesn't fit cut off; smooth round ends.
+    /// Draws the pill at its width, and its shadow around it.
     unsafe fn draw(n: &Notice) {
         let dpi = n.layout.dpi;
-        let (width, height) = (n.width, scaled(HEIGHT, dpi));
+        let (width, height, reach) = (n.width, scaled(HEIGHT, dpi), scaled(SHADOW, dpi));
+        let alpha = if n.badge && !n.inside && n.slide.is_none() { 230 } else { 255 };
+        let at = POINT { x: n.corner.x - width, y: n.corner.y - height };
+        show_drawn(n.window, at, (width, height), alpha, |dc, pixels| paint(n, dc, pixels));
+        let around = POINT { x: at.x - reach, y: at.y - reach };
+        show_drawn(n.shadow, around, (width + 2 * reach, height + 2 * reach), alpha, |_, pixels| {
+            paint_shadow(pixels, (width, height), dpi);
+        });
+    }
+
+    /// Puts a picture of `size` on a window, at `at` on the screen: `paint` makes its pixels, the colours times their
+    /// alpha, as Windows takes them.
+    unsafe fn show_drawn(
+        window: HWND,
+        at: POINT,
+        (width, height): (i32, i32),
+        alpha: u8,
+        paint: impl FnOnce(HDC, &mut [u32]),
+    ) {
+        let (size, from) = (SIZE { cx: width, cy: height }, POINT::default());
+        let blending = BLENDFUNCTION {
+            BlendOp: u8::try_from(AC_SRC_OVER).unwrap_or(0),
+            SourceConstantAlpha: alpha,
+            AlphaFormat: u8::try_from(AC_SRC_ALPHA).unwrap_or(1),
+            ..Default::default()
+        };
+        on_bitmap((width, height), |dc, pixels| {
+            paint(dc, pixels);
+            let _ = UpdateLayeredWindow(
+                window,
+                None,
+                Some(&raw const at),
+                Some(&raw const size),
+                Some(dc),
+                Some(&raw const from),
+                COLORREF(0),
+                Some(&raw const blending),
+                ULW_ALPHA,
+            );
+        });
+    }
+
+    /// A black bitmap of `size` to draw on, with GDI (flushed before its pixels are touched) or pixel by pixel.
+    unsafe fn on_bitmap((width, height): (i32, i32), draw: impl FnOnce(HDC, &mut [u32])) {
         let header = BITMAPINFOHEADER {
             biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
             biWidth: width,
@@ -843,88 +954,77 @@ mod win32 {
         let dc = CreateCompatibleDC(None);
         let old = SelectObject(dc, bitmap.into());
         let count = usize::try_from(width * height).unwrap_or(0);
-        // SAFETY: the bitmap has that many 32-bit pixels, and lives until it is deleted below; GDI's own drawing into
-        // it is flushed before they are touched again.
-        let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), count);
-        let places = || (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
-        let main = n.layout.buttons.first().filter(|(button, _)| *button == Button::Goes(Answer::Play));
-        let main = main.map(|(_, edges)| n.layout.button(*edges));
-        let hovered = n.layout.buttons.iter().find(|(button, _)| n.hover == Some(*button));
-        let hovered = hovered.map(|(_, edges)| n.layout.button(*edges));
-        // (the progress bar, 2 px under the text, and how far it is)
-        let bar = n.says.progress.map(|mille| {
-            let [left, right] = [scaled(TEXT_LEFT, dpi), n.layout.pill - scaled(END, dpi)];
-            let done = i32::try_from(mille).unwrap_or(0) * (right - left) / 1000;
-            let bottom = height - scaled(4, dpi);
-            (left..right, bottom - scaled(2, dpi)..bottom, left + done)
-        });
-        let line = n.layout.text_end + scaled(GAP, dpi);
-        #[allow(clippy::cast_precision_loss)] // (pixels on a screen)
-        let round = |v: i32| scaled(v, dpi) as f32;
-        for (pixel, (x, y)) in pixels.iter_mut().zip(places()) {
-            *pixel = n.colors.background;
-            if let Some(main) = main {
-                // (edged, as in high contrast it has the pill's own black)
-                *pixel = blend(*pixel, n.colors.border, covered(main, round(5), x, y));
-                let [left, top, right, bottom] = main;
-                let inner = [left + 1, top + 1, right - 1, bottom - 1];
-                let shade = if hovered == Some(main) { 0.85 } else { 1.0 };
-                *pixel = blend(*pixel, n.colors.button, covered(inner, round(5) - 1.0, x, y) * shade);
-            }
-            if let Some(hovered) = hovered.filter(|h| Some(*h) != main) {
-                *pixel = blend(*pixel, n.colors.hover, covered(hovered, round(5), x, y));
-            }
-            if let Some((across, down, done)) = &bar {
-                if across.contains(&x) && down.contains(&y) {
-                    *pixel = if x < *done { n.colors.progress } else { n.colors.border };
-                }
-            }
-            if n.width > n.layout.pill && x == line && (height / 4..height - height / 4).contains(&y) {
-                *pixel = n.colors.border;
-            }
-        }
-        let pointed = n.buttons.iter().find(|(button, icon, _)| icon.is_some() && n.hover == Some(*button));
-        parts(n, dc, pointed.map(|(.., action)| *action));
-        let _ = GdiFlush();
-        for (pixel, (x, y)) in pixels.iter_mut().zip(places()) {
-            let whole = [0, 0, width, height];
-            let inner = covered([1, 1, width - 1, height - 1], round(HEIGHT) / 2.0 - 1.0, x, y);
-            let color = blend(n.colors.border, *pixel & 0xFF_FF_FF, inner);
-            let alpha = covered(whole, round(HEIGHT) / 2.0, x, y);
-            // (the colour times the alpha, as Windows takes it)
-            *pixel = blend(0, color, alpha) | blend(0, 0xFF, alpha) << 24;
-        }
-        let (size, from) = (SIZE { cx: width, cy: height }, POINT::default());
-        let at = POINT { x: n.corner.x - width, y: n.corner.y - height };
-        let faint = n.badge && !n.inside && n.slide.is_none();
-        let blending = BLENDFUNCTION {
-            BlendOp: u8::try_from(AC_SRC_OVER).unwrap_or(0),
-            SourceConstantAlpha: if faint { 217 } else { 255 },
-            AlphaFormat: u8::try_from(AC_SRC_ALPHA).unwrap_or(1),
-            ..Default::default()
-        };
-        let _ = UpdateLayeredWindow(
-            n.window,
-            None,
-            Some(&raw const at),
-            Some(&raw const size),
-            Some(dc),
-            Some(&raw const from),
-            COLORREF(0),
-            Some(&raw const blending),
-            ULW_ALPHA,
-        );
+        // SAFETY: the bitmap has that many 32-bit pixels, and lives until it is deleted below.
+        draw(dc, std::slice::from_raw_parts_mut(bits.cast::<u32>(), count));
         SelectObject(dc, old);
         let _ = DeleteDC(dc);
         let _ = DeleteObject(bitmap.into());
     }
 
+    fn places((width, height): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+        (0..height).flat_map(move |y| (0..width).map(move |x| (x, y)))
+    }
+
+    /// The pill: its parts from its left edge on, what doesn't fit cut off; smooth round corners.
+    unsafe fn paint(n: &Notice, dc: HDC, pixels: &mut [u32]) {
+        let dpi = n.layout.dpi;
+        let size @ (width, height) = (n.width, scaled(HEIGHT, dpi));
+        #[allow(clippy::cast_precision_loss)] // (pixels on a screen)
+        let round = |v: i32| scaled(v, dpi) as f32;
+        // (the buttons with a fill: those with their text on them, and the icon under the pointer)
+        let fills: Vec<_> = (n.buttons.iter().zip(&n.layout.buttons))
+            .filter_map(|((button, icon, _), (_, edges))| {
+                let over = n.hover == Some(*button);
+                let fill = n.fill(*button);
+                let fills = match icon {
+                    None => Some((fill.border, if over { fill.hover } else { fill.rest })),
+                    Some(_) => over.then_some((n.colors.hover, n.colors.hover)),
+                };
+                fills.map(|colors| (n.layout.button(*edges), colors))
+            })
+            .collect();
+        // (how far it is, along the bottom edge)
+        let done = n.says.progress.map(|mille| i32::try_from(mille).unwrap_or(0) * width / 1000);
+        let bar = height - 1 - scaled(PROGRESS, dpi);
+        for (pixel, (x, y)) in pixels.iter_mut().zip(places(size)) {
+            *pixel = n.colors.background;
+            for (bounds @ [left, top, right, bottom], (border, fill)) in &fills {
+                let inner = [left + 1, top + 1, right - 1, bottom - 1];
+                *pixel = blend(*pixel, *border, covered(*bounds, round(BUTTON_RADIUS), x, y));
+                *pixel = blend(*pixel, *fill, covered(inner, round(BUTTON_RADIUS) - 1.0, x, y));
+            }
+            if y >= bar && done.is_some_and(|done| x < done) {
+                *pixel = n.colors.progress;
+            }
+        }
+        let pointed = n.buttons.iter().find(|(button, icon, _)| icon.is_some() && n.hover == Some(*button));
+        parts(n, dc, pixels, pointed.map(|(.., action)| *action));
+        for (pixel, (x, y)) in pixels.iter_mut().zip(places(size)) {
+            let inner = covered([1, 1, width - 1, height - 1], round(RADIUS) - 1.0, x, y);
+            let color = blend(n.colors.border, *pixel & 0xFF_FF_FF, inner);
+            let alpha = covered([0, 0, width, height], round(RADIUS), x, y);
+            *pixel = blend(0, color, alpha) | blend(0, 0xFF, alpha) << 24;
+        }
+    }
+
+    /// The shadow of a box of `size`, around it (not under it).
+    fn paint_shadow(pixels: &mut [u32], (width, height): (i32, i32), dpi: i32) {
+        let reach = scaled(SHADOW, dpi);
+        let bounds = [reach, reach, reach + width, reach + height];
+        #[allow(clippy::cast_precision_loss)] // (pixels on a screen)
+        let [radius, far] = [scaled(RADIUS, dpi) as f32, reach as f32];
+        for (pixel, (x, y)) in pixels.iter_mut().zip(places((width + 2 * reach, height + 2 * reach))) {
+            let distance = outside(bounds, radius, x, y);
+            let alpha = shade(distance, far) * (1.0 - covered(bounds, radius, x, y));
+            *pixel = blend(0, 0xFF, alpha) << 24;
+        }
+    }
+
     /// The icon, the text (the game and its profile, or what the button pointed at does), and the buttons' icons.
-    unsafe fn parts(n: &Notice, dc: HDC, action: Option<&str>) {
+    unsafe fn parts(n: &Notice, dc: HDC, pixels: &mut [u32], action: Option<&str>) {
         let dpi = n.layout.dpi;
         let (height, side) = (scaled(HEIGHT, dpi), scaled(ICON, dpi));
         let inset = (height - side) / 2;
-        SetBkMode(dc, TRANSPARENT);
         // (the exe's own icon, at the id Tauri gives it)
         let id = PCWSTR(32512 as *const u16);
         let module = GetModuleHandleW(None).unwrap_or_default();
@@ -932,63 +1032,90 @@ mod win32 {
             let _ = DrawIconEx(dc, inset, inset, HICON(image.0), side, side, 0, None, DI_NORMAL);
             let _ = DestroyIcon(HICON(image.0));
         }
+        let _ = GdiFlush();
         if n.width <= height {
             return;
         }
         let left = scaled(TEXT_LEFT, dpi);
-        // (over the bar, when there is one)
-        let above_bar = if n.says.progress.is_some() { scaled(4, dpi) } else { 0 };
-        let text = |left| RECT { left, top: 0, right: n.layout.open, bottom: height - above_bar };
+        let text = |left| RECT { left, top: 0, right: n.layout.open, bottom: height };
+        let font = (w!("Segoe UI"), TEXT, dpi);
+        let mut write = |text: &str, at: RECT, font, color, aligned| {
+            write((&mut *pixels, n.width), text, at, font, color, aligned);
+        };
         if let Some(action) = action {
-            write(dc, action, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
+            write(action, text(left), font, n.colors.text, DT_LEFT);
         } else {
-            write(dc, &n.says.main, text(left), (w!("Segoe UI"), 12, dpi), n.colors.text, DT_LEFT);
+            write(&n.says.main, text(left), font, n.colors.text, DT_LEFT);
             let after = left + n.layout.main + scaled(GAP, dpi);
             let mut at = text(after);
             at.right = at.right.min(n.layout.text_end);
             let cut = DT_LEFT | DT_END_ELLIPSIS;
-            write(dc, &n.says.detail, at, (w!("Segoe UI"), 12, dpi), n.colors.description, cut);
+            write(&n.says.detail, at, font, n.colors.description, cut);
         }
         if n.width > n.layout.pill {
             for ((button, icon, action), (_, edges)) in n.buttons.iter().zip(&n.layout.buttons) {
                 let [left, top, right, bottom] = n.layout.button(*edges);
                 let at = RECT { left, top, right, bottom };
-                let main = *button == Button::Goes(Answer::Play);
-                let color = if main { n.colors.button_text } else { n.colors.text };
-                let (text, family) = icon.map_or((*action, w!("Segoe UI")), |icon| (icon, w!("Segoe Fluent Icons")));
-                write(dc, text, at, (family, 12, dpi), color, DT_CENTER);
+                let (text, font, color) = match icon {
+                    Some(icon) => (*icon, (CODICON, ICON, dpi), n.colors.icon),
+                    None => (*action, (w!("Segoe UI"), BUTTON_TEXT, dpi), n.fill(*button).text),
+                };
+                write(text, at, font, color, DT_CENTER);
             }
         }
     }
 
-    unsafe fn width_of(dc: HDC, text: &str, dpi: i32) -> i32 {
-        let font = font(w!("Segoe UI"), scaled(12, dpi));
+    /// Text is drawn this many times as large and scaled down: as light and as smooth as the browser draws it, where GDI
+    /// fits small letters to whole pixels.
+    const FINER: i32 = 4;
+
+    unsafe fn width_of(dc: HDC, text: &str, size: i32, dpi: i32) -> i32 {
+        let font = font(w!("Segoe UI"), scaled(size * FINER, dpi));
         let old = SelectObject(dc, font.into());
         let text: Vec<u16> = text.encode_utf16().collect();
-        let mut size = SIZE::default();
-        let _ = GetTextExtentPoint32W(dc, &text, &raw mut size);
+        let mut extent = SIZE::default();
+        let _ = GetTextExtentPoint32W(dc, &text, &raw mut extent);
         SelectObject(dc, old);
         let _ = DeleteObject(font.into());
-        size.cx
+        (extent.cx + FINER - 1) / FINER
     }
 
+    /// Writes `text` at `at` into `pixels`, which are `across` wide.
     unsafe fn write(
-        dc: HDC,
+        (pixels, across): (&mut [u32], i32),
         text: &str,
-        mut at: RECT,
+        at: RECT,
         (family, size, dpi): (PCWSTR, i32, i32),
         color: u32,
         aligned: DRAW_TEXT_FORMAT,
     ) {
-        let font = font(family, scaled(size, dpi));
-        let old = SelectObject(dc, font.into());
-        SetTextColor(dc, COLORREF((color & 0xFF) << 16 | color & 0xFF00 | color >> 16));
+        let (width, height) = (at.right - at.left, at.bottom - at.top);
         let mut text: Vec<u16> = text.encode_utf16().collect();
-        if !text.is_empty() {
-            DrawTextW(dc, &mut text, &raw mut at, aligned | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        if text.is_empty() || width <= 0 {
+            return;
         }
-        SelectObject(dc, old);
-        let _ = DeleteObject(font.into());
+        on_bitmap((width * FINER, height * FINER), |dc, finer| {
+            let font = font(family, scaled(size * FINER, dpi));
+            let old = SelectObject(dc, font.into());
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, COLORREF(0xFF_FF_FF));
+            let mut all = RECT { left: 0, top: 0, right: width * FINER, bottom: height * FINER };
+            DrawTextW(dc, &mut text, &raw mut all, aligned | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            SelectObject(dc, old);
+            let _ = DeleteObject(font.into());
+            let _ = GdiFlush();
+            let index = |x: i32, y: i32, across: i32| usize::try_from(y * across + x).unwrap_or(usize::MAX);
+            for (x, y) in places((width.min(across - at.left), height)) {
+                let each = places((FINER, FINER)).map(|(dx, dy)| {
+                    finer.get(index(x * FINER + dx, y * FINER + dy, width * FINER)).map_or(0, |white| white & 0xFF)
+                });
+                #[allow(clippy::cast_precision_loss)] // (at most 16 times 255)
+                let covered = each.sum::<u32>() as f32 / (255 * FINER * FINER) as f32;
+                if let Some(pixel) = pixels.get_mut(index(at.left + x, at.top + y, across)).filter(|_| covered > 0.0) {
+                    *pixel = blend(*pixel & 0xFF_FF_FF, color, covered);
+                }
+            }
+        });
     }
 
     /// (smoothed in greys: the pill has no fixed colour behind it for `ClearType`'s)
@@ -1009,6 +1136,64 @@ mod win32 {
             0,
             family,
         )
+    }
+
+    /// Draws every state in every theme into `%TEMP%\stroma-notice` (raw 32-bit pixels, `name-widthxheight.bgra`), to
+    /// look at without a game: `cargo test drawn_to_look_at -- --ignored`.
+    #[test]
+    #[ignore = "writes pictures to look at"]
+    fn drawn_to_look_at() {
+        use crate::user_data::settings::ColorTheme;
+        let folder = std::env::temp_dir().join("stroma-notice");
+        std::fs::create_dir_all(&folder).unwrap();
+        // SAFETY: GDI on this thread, without a window.
+        unsafe { load_codicons() };
+        let says = |main: &str, detail: &str, progress| Says {
+            main: main.into(),
+            detail: detail.into(),
+            progress,
+            stays: false,
+        };
+        let loaded = says("Crimson Desert", "Default \u{B7} 3 packed files \u{B7} 2 plugins", None);
+        let states = [
+            ("load", says("Crimson Desert", "Loading OutfitManager.asi", Some(420)), RUNNING, None, false),
+            ("done", loaded.clone(), RUNNING, None, false),
+            ("badge", loaded.clone(), RUNNING, None, true),
+            ("hover", loaded, RUNNING, Some(Button::Open), false),
+            ("ask", says("Crimson Desert was updated", "2.06 \u{2192} 2.07", None), ASKING, None, false),
+        ];
+        let themes = [ColorTheme::DarkPlus, ColorTheme::LightPlus, ColorTheme::DarkHc, ColorTheme::LightHc];
+        for (theme, dpi) in themes.map(|t| (t, 96)).into_iter().chain([(ColorTheme::DarkPlus, 144)]) {
+            for (name, says, buttons, hover, badge) in states.clone() {
+                let mut n = Notice {
+                    window: HWND::default(),
+                    shadow: HWND::default(),
+                    pid: 0,
+                    says,
+                    buttons,
+                    asks: buttons == ASKING,
+                    colors: Colors::of(theme),
+                    layout: Layout::new(dpi, [0, 0], &[], &[]),
+                    corner: POINT::default(),
+                    badge,
+                    inside: hover.is_some(),
+                    hover,
+                    width: 0,
+                    slide: None,
+                };
+                // SAFETY: as above; a picture for no window only isn't shown.
+                unsafe {
+                    measure(&mut n, dpi);
+                    let size = (n.width, scaled(HEIGHT, dpi));
+                    show_drawn(HWND::default(), POINT::default(), size, 255, |dc, pixels| {
+                        paint(&n, dc, pixels);
+                        let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+                        let file = format!("{theme:?}-{dpi}-{name}-{}x{}.bgra", size.0, size.1);
+                        std::fs::write(folder.join(file), bytes).unwrap();
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -1057,10 +1242,12 @@ mod tests {
 
     #[test]
     #[allow(clippy::float_cmp)] // (exactly none and all)
-    fn a_round_end_covers_its_middle_and_not_its_corner() {
-        let pill = [0, 0, 100, 28];
-        assert_eq!(covered(pill, 14.0, 0, 0), 0.0);
-        assert_eq!(covered(pill, 14.0, 50, 14), 1.0);
+    fn a_round_corner_is_not_covered_and_the_shadow_fades_out() {
+        let pill = [0, 0, 100, 32];
+        assert_eq!(covered(pill, 8.0, 0, 0), 0.0);
+        assert_eq!(covered(pill, 8.0, 50, 16), 1.0);
+        assert_eq!(shade(0.0, 12.0), SHADOW_ALPHA / 2.0);
+        assert!(shade(12.0, 12.0) < 0.005);
         assert_eq!(blend(0x00_00_00, 0xFF_80_00, 0.5), 0x80_40_00);
     }
 }
