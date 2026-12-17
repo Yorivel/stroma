@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-17
+
+### Fixed
+
+- Mods that replace a DLL the game loads by itself, such as ReShade's `dxgi.dll`, now load when the game is started with
+  its mods. ReShade's settings and log are kept in Game Output. If you already have ReShade as a mod and it is greyed out,
+  choose **Fix Files...** in its menu and use its `root` folder as the game folder.
+
 ## [0.14.0] - 2026-12-17
 
 ### Added

@@ -10,8 +10,8 @@
 //!                      Index::compile)
 //! deleted\t<path>      deleted (it is on the session's deleted list: hidden, nothing on disk changed)
 //! restored\t<path>     made again after it was deleted (off the list)
-//! asi\t<name>          an ASI mod loaded by the game's exe
-//! asi-failed\t<name>   an ASI mod Windows wouldn't load
+//! asi\t<name>          an ASI mod loaded by the game's exe, or a mod's copy of a DLL it imports (ReShade's dxgi.dll)
+//! asi-failed\t<name>   one Windows wouldn't load, or too late: the game's folder has a DLL of that name
 //! loader\t<text>       the game plugin's loader: what it does
 //! loader-failed\t<text> what it can't do, for the user to know
 //! step\t<n>/<of>\t<text> the mods are being mounted: what is done now, after `n` of `of` steps (all done: no text)

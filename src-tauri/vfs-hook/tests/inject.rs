@@ -173,6 +173,8 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     let exe = game.join("bin\\probe.exe");
     std::fs::create_dir_all(game.join("bin")).expect("(a temp folder)");
     std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
+    // (a DLL the exe imports itself, as ReShade's dxgi.dll: Windows takes System32's before the VFS is there)
+    std::fs::copy(&system, root.join("Mod\\bin\\version.dll")).expect("(a copy)");
     let proxy = built(&env!("CARGO_MANIFEST_PATH").replace("vfs-hook", "vfs-proxy"), "StromaFolder.dll");
     std::fs::copy(proxy, game.join("bin\\pdh.dll")).expect("(a copy)");
     let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
@@ -191,7 +193,14 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     };
     let text = toml::to_string(&note).expect("(it serializes)");
     std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");
-    let paths = ["data\\replaced.txt", "module:a-mod.asi", "write:data\\made.txt", "child:data\\replaced.txt"];
+    let paths = [
+        "data\\replaced.txt",
+        "module:a-mod.asi",
+        "import:bin\\version.dll",
+        "entry:",
+        "write:data\\made.txt",
+        "child:data\\replaced.txt",
+    ];
 
     // (started plainly, as Steam or a shortcut would: no variables)
     let seen = probe_as(&exe, None, &game, &game, &paths, None);
@@ -199,9 +208,16 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
     assert_eq!(seen[&("child".into(), "data\\replaced.txt".into())], "ok", "a program it starts runs");
     assert_eq!(seen[&("child.std".into(), "data\\replaced.txt".into())], "from the mod");
     assert_eq!(seen[&("module".into(), "a-mod.asi".into())], "ok", "the ASI mods load");
+    assert_eq!(seen[&("import".into(), "bin\\version.dll".into())], "ok", "its imports are the mod's DLL's");
+    assert_eq!(seen[&("entry".into(), String::new())], "ok", "its code is untouched");
     assert!(root.join("Game Output\\data\\made.txt").is_file(), "what it makes goes to Game Output");
     assert!(!game.join("data\\made.txt").exists());
     let log = || std::fs::read_to_string(root.join("Session.log")).expect("(there)");
+    let loaded: Vec<String> = stroma_vfs::access::read(&log())
+        .into_iter()
+        .filter_map(|e| if let Event::Asi { name, loaded: true } = e { Some(name.to_lowercase()) } else { None })
+        .collect();
+    assert_eq!(loaded[..2], ["version.dll", "a-mod.asi"], "the DLL before the ASI mods (then its child's)");
     let failed = stroma_vfs::access::read(&log()).iter().any(|e| matches!(e, Event::Loader { ok: false, .. }));
     assert!(failed, "a loader that isn't there is said: {}", log());
 

@@ -296,6 +296,12 @@ fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Optio
     redirected(attributes, source, layer)
 }
 
+/// Whether the file at the full Win32 path `path` is a mod's, as the game sees it.
+fn from_a_mod(state: &State, path: &[u16]) -> bool {
+    let inside = in_game(state, path);
+    inside.is_some_and(|inside| Stored::new(&state.index).is_ok_and(|stored| stored.file(&inside).is_some()))
+}
+
 /// `path` (in the game's folder) in `Game Output\`, when the game's writes go there.
 fn in_output(state: &State, path: &str) -> Option<Vec<u16>> {
     let mut real = state.output.clone()?;

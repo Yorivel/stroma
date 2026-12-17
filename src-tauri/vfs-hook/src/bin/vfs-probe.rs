@@ -13,7 +13,8 @@
 //! `rmdir:` (a folder), `rmtree:` (`std::fs::remove_dir_all`: opens relative to a folder handle) and `mv:<from>><to>` (`std::fs::rename`, replacing). Child processes (milestone 6): `child:<path>`
 //! runs the probe again on the path, with this environment, and `childenv:<path>` with one of its own (only
 //! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. `module:<name>` says whether a
-//! DLL of that name is loaded (an ASI mod); `entry:` whether the code at the exe's entry point is as in its file (a protected
+//! DLL of that name is loaded (an ASI mod); `import:<path>` whether the function the probe imports from version.dll is
+//! the one of the DLL at the path; `entry:` whether the code at the exe's entry point is as in its file (a protected
 //! exe checks it). Each `ok` or `failed`; paths are taken in order.
 
 use std::path::Path;
@@ -39,6 +40,41 @@ use windows::Win32::System::Memory::{
 #[link(name = "pdh")]
 extern "system" {
     fn PdhCloseQuery(query: *mut std::ffi::c_void) -> u32;
+}
+
+// (and version.dll, which a mod brings a copy of)
+#[link(name = "version")]
+extern "system" {
+    fn GetFileVersionInfoSizeW(file: PCWSTR, handle: *mut u32) -> u32;
+}
+
+/// Whether [`GetFileVersionInfoSizeW`] is, as this exe's import table has it, the DLL's at `dll`.
+fn imports_from(dll: &Path) -> bool {
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    };
+    let function = (GetFileVersionInfoSizeW as *const ()).cast::<u8>();
+    // SAFETY: the function's code in this exe: the linker's `jmp [slot]` (FF 25 and the slot's distance from the next
+    // instruction) unless it took the slot's address itself; then the module any code address is in.
+    unsafe {
+        let function = if std::slice::from_raw_parts(function, 2) == [0xFF, 0x25] {
+            let distance = function.add(2).cast::<i32>().read_unaligned();
+            let slot = (function as usize + 6).wrapping_add_signed(distance as isize) as *const *const u8;
+            slot.read()
+        } else {
+            function
+        };
+        let mut module = windows::Win32::Foundation::HMODULE::default();
+        let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+        if GetModuleHandleExW(flags, PCWSTR(function.cast()), &raw mut module).is_err() {
+            return false;
+        }
+        let mut path = [0u16; 1024];
+        let length = GetModuleFileNameW(Some(module), &mut path) as usize;
+        String::from_utf16_lossy(&path[..length]).eq_ignore_ascii_case(&dll.to_string_lossy())
+            && GetFileVersionInfoSizeW(windows::core::w!("C:\\Windows\\System32\\ntdll.dll"), std::ptr::null_mut()) > 0
+    }
 }
 
 fn main() {
@@ -85,6 +121,9 @@ fn main() {
                     unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(PCWSTR(name.as_ptr())) }
                         .map(drop)
                         .map_err(std::io::Error::other)
+                }
+                "import" => {
+                    imports_from(&full).then_some(()).ok_or_else(|| std::io::Error::other("another DLL's function"))
                 }
                 "entry" => entry_unchanged()
                     .then_some(())

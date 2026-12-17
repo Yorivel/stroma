@@ -199,8 +199,15 @@ Detours ships as `DetourCreateProcessWithDlls`), so the hooks are in place befor
 Not covered either way: Windows' KnownDLLs (system DLLs no mod replaces) and anything loaded before the game's own
 imports.
 
-- **Unproven until tested:** the early load must be checked on a real proxy loader (the Witcher 3 ASI loader, ReShade)
-  before relying on it; if a game resists, that game falls back to a known-setup method.
+- **Started through the folder DLL** (#51; next section) the VFS comes in too late for that: Windows finds all of an
+  exe's imports before it runs any of their code. So `StromaVFS.dll` (`asi.rs`, `Proxies`) loads a mod's copy of an
+  imported DLL itself, before the ASI mods, and puts its functions into the import tables of the game's own images
+  (the exe and the DLLs in the game's folder) in place of the system's. Loading alone isn't enough: ReShade as
+  `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
+  the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
+  A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so.
+- **Proven with ReShade 6.8** in a Direct3D 12 test program started through the folder DLL (2026-12-17): its log reads as
+  with the DLL really in the folder, up to its effect runtime. Its settings and log go to Game Output.
 - **Crimson Desert is where this is proven first** (next section).
 
 ## The folder DLL (#44, built 2026-12-15)

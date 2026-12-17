@@ -6,8 +6,8 @@
 //! loaders do: Windows has loaded and started every DLL the exe imports by then (loading more while it is busy with
 //! them would hold its loader lock), and none of the game's own code has run. Each of those functions it imports has
 //! its address in the exe's import table swapped; the first call puts them all back and loads the game plugin's
-//! loader ([`load_loader`]), then the ASIs. The exe's code
-//! is never changed, which a protected exe checks (Crimson Desert quit at once, exit code 1, when its entry point was
+//! loader ([`load_loader`]), then the ASIs. Before those, the mods' copies of DLLs the game imports ([`Proxies`]). The
+//! exe's code is never changed, which a protected exe checks (Crimson Desert quit at once, exit code 1, when its entry point was
 //! hooked; 2026-12-15). Several, because which one comes first depends on the C runtime: since Windows 8 the loader
 //! sets the security cookie, so `GetSystemTimeAsFileTime` isn't called at all. Programs the game starts inherit the
 //! variable but aren't that exe: they load nothing.
@@ -17,9 +17,12 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Once, OnceLock};
 
-use windows::core::PCWSTR;
-use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, LoadLibraryW};
+use windows::core::{PCSTR, PCWSTR};
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Memory::{VirtualProtect, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
+use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
+use windows::Win32::System::Threading::GetCurrentProcess;
 
 /// A function taking one pointer and returning nothing (all of [`FIRST_CALLS`] but `IsProcessorFeaturePresent`).
 type Pointer = extern "system" fn(*mut c_void);
@@ -65,10 +68,12 @@ pub(crate) fn hook_first_call(game: &str) {
         stand_in::<3> as *const () as usize,
     ];
     let mut slots = [None; 4];
+    // SAFETY: the exe's image, as above.
+    let imports = unsafe { imports(base) };
     for (name, i) in FIRST_CALLS {
-        // SAFETY: the exe's image, as above; a slot found holds a function's address.
-        if let Some(slot) = unsafe { import_slot(base, name) } {
-            slots[i] = Some((slot, unsafe { (slot as *const usize).read() }));
+        if let Some(Import { slot, .. }) = imports.iter().find(|import| import.is(name)) {
+            // SAFETY: an import table's slot holds a function's address.
+            slots[i] = Some((*slot, unsafe { (*slot as *const usize).read() }));
         }
     }
     if SLOTS.set(slots).is_ok() {
@@ -89,15 +94,17 @@ fn first_call() {
             unsafe { write_slot(*slot, *original) };
         }
         let asi_mods = FOLDER.get().map_or_default(|folder| asi_mods(folder));
+        let proxies = FOLDER.get().map_or_default(|folder| Proxies::find(folder));
         let loader = std::env::var_os(stroma_vfs::launch::LOADER_VAR);
-        let before = usize::from(loader.is_some());
+        let before = proxies.dlls.len() + usize::from(loader.is_some());
         let all = before + asi_mods.len();
+        proxies.load(&|done, name| stroma_vfs::access::step(done, all, &format!("Loading {name}")));
         if let Some(loader) = loader {
-            say(&stroma_vfs::access::step(0, all, "Mounting the mods' files"));
+            say(&stroma_vfs::access::step(proxies.dlls.len(), all, "Mounting the mods' files"));
             load_loader(Path::new(&loader));
         }
         for (i, asi) in asi_mods.iter().enumerate() {
-            load(asi, &|name| stroma_vfs::access::step(before + i, all, &format!("Loading {name}")));
+            let _ = load(asi, &|name| stroma_vfs::access::step(before + i, all, &format!("Loading {name}")));
         }
         say(&stroma_vfs::access::step(all, all, ""));
     });
@@ -124,42 +131,55 @@ extern "system" fn is_processor_feature_present(feature: u32) -> i32 {
     original(feature)
 }
 
-/// The import table slot of the function `wanted` (any DLL's) in the image at `base`, if it imports it by name.
+/// One function an image imports.
+struct Import {
+    /// The DLL it asks for, as its import table names it.
+    dll: String,
+    /// The function: its name, or its ordinal as `GetProcAddress` takes it.
+    function: PCSTR,
+    /// Where the import table has the function's address.
+    slot: usize,
+}
+
+impl Import {
+    /// Whether it asks for the function `name`.
+    fn is(&self, name: &[u8]) -> bool {
+        // SAFETY: not an ordinal (those have no address, only 16 bits): a name in the image's import table.
+        self.function.0 as usize >> 16 != 0 && unsafe { self.function.as_bytes() } == name
+    }
+}
+
+/// What the image at `base` imports.
 ///
 /// # Safety
 /// `base` is a mapped PE32+ image with its imports bound.
-unsafe fn import_slot(base: usize, wanted: &[u8]) -> Option<usize> {
+unsafe fn imports(base: usize) -> Vec<Import> {
     let at = |offset: usize| (base + offset) as *const u8;
     let read_u32 = |offset: usize| at(offset).cast::<u32>().read_unaligned() as usize;
     let nt = read_u32(0x3C);
     // (the optional header follows the 4-byte signature and the 20-byte file header; its data directory starts
     // 112 bytes in for PE32+, the import table's entry second)
-    let imports = read_u32(nt + 24 + 112 + 8);
-    if imports == 0 {
-        return None;
-    }
-    let mut descriptor = imports;
-    loop {
-        let (names, name, bound) = (read_u32(descriptor), read_u32(descriptor + 12), read_u32(descriptor + 16));
-        if name == 0 {
-            return None;
+    let table = read_u32(nt + 24 + 112 + 8);
+    let mut found = Vec::new();
+    for descriptor in (table..).step_by(20).take_while(|_| table != 0) {
+        let (names, dll, bound) = (read_u32(descriptor), read_u32(descriptor + 12), read_u32(descriptor + 16));
+        if dll == 0 {
+            break;
         }
+        let dll = PCSTR(at(dll)).to_string().unwrap_or_default();
         let names = if names == 0 { bound } else { names };
         for i in 0.. {
             let entry = at(names + i * 8).cast::<usize>().read_unaligned(); // (PE32+: 8 bytes, as usize here)
             if entry == 0 {
                 break;
             }
-            if entry >> (usize::BITS - 1) == 0 {
-                // (IMAGE_IMPORT_BY_NAME: a 2-byte hint, then the name)
-                let name = std::ffi::CStr::from_ptr(at(entry + 2).cast());
-                if name.to_bytes() == wanted {
-                    return Some(base + bound + i * 8);
-                }
-            }
+            let by_ordinal = entry >> (usize::BITS - 1) != 0;
+            // (IMAGE_IMPORT_BY_NAME: a 2-byte hint, then the name)
+            let function = PCSTR(if by_ordinal { (entry & 0xFFFF) as *const u8 } else { at(entry + 2) });
+            found.push(Import { dll: dll.clone(), function, slot: base + bound + i * 8 });
         }
-        descriptor += 20;
     }
+    found
 }
 
 /// Writes `value` into an import table slot, its page made writable for it.
@@ -183,12 +203,89 @@ fn say(line: &str) {
 
 /// Loads the game plugin's loader (`LOADER_VAR`), before the ASI mods. It says itself in the session log what it does.
 fn load_loader(path: &Path) {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let wide = wide(path);
     // SAFETY: a NUL-terminated path, alive for the call.
     if let Err(e) = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) } {
         let text = format!("Windows wouldn't load {}: {}", path.display(), e.message());
         say(&stroma_vfs::access::loader(false, &text));
     }
+}
+
+/// The mods' copies of DLLs the game imports itself, such as `ReShade`'s `dxgi.dll` (docs/VFS.md, "Root files and DLL
+/// loaders"): Windows had bound the game to System32's before the hooks were on.
+#[derive(Default)]
+struct Proxies {
+    /// What the game's own images import, read before any of `dlls` is loaded (theirs stay as they are: a proxy calls
+    /// the real DLL).
+    imports: Vec<Import>,
+    /// The DLLs in the exe's folder, as the game sees it, that they ask for and didn't get.
+    dlls: Vec<PathBuf>,
+}
+
+impl Proxies {
+    /// Those in `folder`, the exe's. One already loaded from there (a file of the game's own folder) stays; a mod's
+    /// in its place can't be used then, which the session log says.
+    fn find(folder: &Path) -> Self {
+        let Some(state) = crate::STATE.get() else { return Self::default() };
+        // SAFETY: the images are loaded, their imports bound, and the game keeps what it imports.
+        let imports: Vec<Import> = own_images(state).into_iter().flat_map(|base| unsafe { imports(base) }).collect();
+        let mut names: Vec<&str> = imports.iter().map(|import| import.dll.as_str()).collect();
+        names.sort_by_key(|name| stroma_vfs::name::key(name));
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        let mut dlls: Vec<PathBuf> = names.iter().map(|name| folder.join(name)).filter(|dll| dll.is_file()).collect();
+        dlls.retain(|dll| {
+            let wide = wide(dll);
+            // SAFETY: a NUL-terminated path, alive for the call.
+            let loaded = unsafe { GetModuleHandleW(PCWSTR(wide.as_ptr())) }.is_ok();
+            if loaded && crate::from_a_mod(state, &wide[..wide.len() - 1]) {
+                say(&stroma_vfs::access::asi(&dll.file_name().unwrap_or_default().to_string_lossy(), false));
+            }
+            !loaded
+        });
+        Self { imports, dlls }
+    }
+
+    /// Loads them, and gives the game's images their functions in place of the system DLL's, as if Windows had found
+    /// them first. `step` is the session log's line before one, for how many are done and its name.
+    fn load(&self, step: &dyn Fn(usize, &str) -> String) {
+        for (i, dll) in self.dlls.iter().enumerate() {
+            let Some(module) = load(dll, &|name| step(i, name)) else { continue };
+            let name = dll.file_name().unwrap_or_default().to_string_lossy();
+            for import in self.imports.iter().filter(|import| import.dll.eq_ignore_ascii_case(&name)) {
+                // SAFETY: the module just loaded; the name is in a loaded image; the slot is of its import table. (A
+                // function the mod's DLL doesn't have stays the system's.)
+                unsafe {
+                    if let Some(function) = GetProcAddress(module, import.function) {
+                        write_slot(import.slot, function as usize);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The base of every loaded image from the game's folder: the exe and its own DLLs.
+fn own_images(state: &crate::State) -> Vec<usize> {
+    let mut modules = [HMODULE::default(); 1024];
+    let mut bytes = 0;
+    let size = u32::try_from(size_of_val(&modules)).unwrap_or_default();
+    // SAFETY: the buffer is a local, its size given.
+    if unsafe { K32EnumProcessModules(GetCurrentProcess(), modules.as_mut_ptr(), size, &raw mut bytes) }.0 == 0 {
+        return Vec::new();
+    }
+    let count = (bytes as usize / size_of::<HMODULE>()).min(modules.len());
+    let mut path = [0u16; 1024];
+    let mut own = |module: &HMODULE| {
+        // SAFETY: a loaded module; the buffer is a local.
+        let length = unsafe { GetModuleFileNameW(Some(*module), &mut path) } as usize;
+        crate::in_game(state, &path[..length]).is_some()
+    };
+    modules[..count].iter().filter(|module| own(module)).map(|module| module.0 as usize).collect()
+}
+
+/// `path` as Windows' functions take it.
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain([0]).collect()
 }
 
 /// Every `.asi` in `folder`, in name order (the folder as the game sees it: the hooks are on).
@@ -203,12 +300,13 @@ fn asi_mods(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Loads the ASI mod at `path`; `step` is the session log's line before it, for its name.
-fn load(path: &Path, step: &dyn Fn(&str) -> String) {
+/// Loads the ASI mod (or other DLL of a mod's) at `path`; `step` is the session log's line before it, for its name.
+fn load(path: &Path, step: &dyn Fn(&str) -> String) -> Option<HMODULE> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     say(&step(&name));
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let wide = wide(path);
     // SAFETY: a NUL-terminated path, alive for the call; loading is what an ASI loader does.
-    let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.is_ok();
-    say(&stroma_vfs::access::asi(&name, loaded));
+    let loaded = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok();
+    say(&stroma_vfs::access::asi(&name, loaded.is_some()));
+    loaded
 }
