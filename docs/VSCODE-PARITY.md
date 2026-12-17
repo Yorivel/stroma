@@ -367,7 +367,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 ## The mod list's table (#53)
 
 - VS Code's table, as the Keyboard Shortcuts editor draws it (`table.css`, `tableWidget.ts`, `keybindingsEditor.ts`;
-  measured live 2026-12-16): a 30px header in bold on `keybindingTable.headerBackground`, its 1px bottom line and the
+  measured live 2026-12-16): a 30px header in bold (on the list's own background, at the user's wish; that table's is `keybindingTable.headerBackground`), its 1px bottom line and the
   column lines fading in (0.2s ease-out, `tree.tableColumnsBorder`) while the pointer is over the table; rows 24px,
   square, edge to edge, cells 10px in; 4px sashes in the header that trade width between two neighbours. No striped
   rows (the user's word; the Keyboard Shortcuts editor has them).

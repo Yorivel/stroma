@@ -161,7 +161,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    background: var(--keybinding-table-header-bg);
     cursor: pointer;
     outline: none;
   }
