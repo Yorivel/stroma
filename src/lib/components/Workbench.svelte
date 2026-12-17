@@ -4310,7 +4310,7 @@
           {keyOf}
           dropPart="editor"
           {tabActions}
-          onnew={homeShown ? undefined : () => openTab(HOME)}
+          onnew={tabs.some((t) => t.id === HOME.id) ? undefined : () => openTab(HOME)}
         >
           {#snippet actions()}
             {#if current && activeTab === profileTab}

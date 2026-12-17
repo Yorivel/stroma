@@ -53,8 +53,8 @@
     /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
      *  Reveal in File Explorer): a profile tab's game. */
     tabActions?: (id: string) => MenuEntry[];
-    /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while that
-     *  tab is the open one. */
+    /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while there
+     *  is one. */
     onnew?: () => void;
   } = $props();
 
@@ -257,21 +257,20 @@
           <span class="icon codicon codicon-more"></span>
         </div>
       {/if}
+      {#if onnew}
+        {@const keys = keyOf('new-tab')}
+        <button
+          class="tab new has-icon"
+          aria-label="New Tab"
+          use:hover={{ text: `New Tab${keys ? ` (${keys})` : ''}` }}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={onnew}
+          ><span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
+          ></span><span class="label">New Tab</span></button
+        >
+      {/if}
     </div>
   </div>
-  {#if onnew}
-    {@const keys = keyOf('new-tab')}
-    <button
-      class="tab new has-icon"
-      class:divided={tabs.at(-1)?.id !== active}
-      aria-label="New Tab"
-      use:hover={{ text: `New Tab${keys ? ` (${keys})` : ''}` }}
-      onmousedown={(e) => e.preventDefault()}
-      onclick={onnew}
-      ><span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
-      ></span><span class="label">New Tab</span></button
-    >
-  {/if}
   <!-- (the editor's actions are one toolbar; the panel's strip holds its views' and its own toolbars) -->
   {#if actions && pane}<div class="editor-actions" bind:this={actionsBox}>{@render actions()}</div>
   {:else if actions}<div class="editor-actions" use:toolbar={{ label: 'Editor actions' }}>{@render actions()}</div>{/if}
@@ -425,25 +424,9 @@
     border-radius: var(--radius-s);
     background: var(--pill-hover-bg);
   }
-  /* New Tab: an inactive tab in all it shows (icon, label, row, hover, divider), beside the last one. Short of room it
-     gives its label up first and stays in view as a +. */
-  .tabs-scroller:has(+ .new) {
-    flex: 0 1 auto;
-  }
+  /* New Tab: the row's last tab, an inactive one in all it shows; without a close button it needs no room for one. */
   .tab.new {
-    z-index: 1;
-    flex: 0 1000 auto;
-    min-width: 28px;
-    margin: 0 auto 1px 0; /* (over the seam, as the tabs; the editor's actions stay at the right end) */
-    padding: 0 10px 0 6px;
-  }
-  .tab.new > .label {
-    min-width: 0;
-    overflow: hidden;
-  }
-  .tab.new.divided:not(:hover) > .tab-divider {
-    display: block;
-    left: -8px; /* (past the last tab's room for its shoulder) */
+    padding-right: 10px;
   }
   .tab.active,
   .tab:hover {
