@@ -5,6 +5,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Conflicts show in the mod list itself: select a mod, and the mods that win over it are tinted green, those that lose
+  to it red, with marks beside the scrollbar and counts on folded separators. Several selected mods work too, and so does
+  Game Output.
+
+### Changed
+
+- The conflicts flag tells what it is: an arrow up for a mod that wins files, down for one that loses them, both ways for
+  both.
+- The arrow of a separator, or of a mod with parts, only folds it; the selection stays.
+
 ## [0.15.0] - 2026-12-17
 
 ### Added

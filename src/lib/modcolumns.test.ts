@@ -10,11 +10,13 @@ import {
   resizeColumns,
   shownColumns,
   sortBy,
+  standing,
+  standings,
   toggleColumn,
   toggleFilter,
   type Flags,
 } from './modcolumns';
-import type { Entry } from './types';
+import type { Entry, ModConflicts } from './types';
 
 const mod = (name: string, more: Partial<Entry> = {}): Entry => ({
   name,
@@ -120,5 +122,29 @@ describe('filters', () => {
     // (a mod that isn't from Nexus Mods can't be tracked: neither filter takes it)
     expect(passes(mod('b'), none, ['not-tracked'])).toBe(false);
     expect(passes(mod('b'), none, ['not-nexus'])).toBe(true);
+  });
+});
+
+describe('conflicts', () => {
+  const file = (...mods: string[]) => ({ path: 'x', mods });
+  const conflicts: ModConflicts[] = [
+    { name: 'low', wins: [], loses: [file('mid'), file('high')] },
+    { name: 'mid', wins: [file('low')], loses: [file('high')] },
+    { name: 'high', wins: [file('low', 'mid')], loses: [] },
+  ];
+
+  it('tell how a mod stands', () => {
+    expect([standing({ wins: 2, loses: 0 }), standing({ wins: 0, loses: 1 }), standing({ wins: 1, loses: 1 })]).toEqual(
+      ['wins', 'loses', 'both'],
+    );
+  });
+
+  it('mark who wins over the selected mod and who loses to it', () => {
+    expect(standings(conflicts, new Set(['mid']))).toEqual({ low: 'loses', high: 'wins' });
+    expect(standings(conflicts, new Set(['other']))).toEqual({});
+  });
+
+  it('mark a mod both ways between two selected ones, and never a selected one', () => {
+    expect(standings(conflicts, new Set(['low', 'high']))).toEqual({ mid: 'both' });
   });
 });

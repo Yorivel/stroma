@@ -467,8 +467,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
   problems item opens Problems).
-- The mod list: a flag (`git-compare`) in a mod's Flags column, its hover saying how many files win and lose; a click
-  on it, or the row's Show Conflicts, opens the view at the mod. In a narrow side bar a file's name gives way last.
+- The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,
+  `arrow-swap` yellow: both), its hover saying how many; a click on it, or the row's Show Conflicts, opens the view at
+  the mod. In a narrow side bar a file's name gives way last.
+- While mods (or Game Output) are selected, the mods that win over them have the diff editor's inserted line colour over
+  the whole row, those that lose to them the removed one, between several selected ones both ways in yellow (#57,
+  modcolumns.ts `standings`); High Contrast has the diff editor's dashed outlines instead. The same colours mark the rows
+  beside the scrollbar (the overview ruler), a folded separator for its mods, with their counts at its end.
 - A game update's note (#11, Stroma's own) is the yellow warning flag, as a missing folder's: its hover has the builds
   and up to 8 files (then "and N more"); not clickable. Dismiss Update Note is in the mod's menu, in the group with
   Show Conflicts.

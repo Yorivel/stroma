@@ -66,11 +66,15 @@
     inLoadOrder,
     passes,
     sortBy,
+    standing,
+    STANDING_ICONS,
+    standings,
     toggleFilter,
     type ColumnId,
     type FilterId,
     type Flags,
     type Sort,
+    type Standing,
   } from '$lib/modcolumns';
   import { navigate } from '$lib/keys';
   import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
@@ -88,7 +92,7 @@
     type DropTarget,
     type Row,
   } from '$lib/tree';
-  import type { Choice, Entry, MenuEntry, ModWindowTab, Part, UpdateNote } from '$lib/types';
+  import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { bytes, nameProblem } from '$lib/format';
@@ -112,6 +116,7 @@
     outputMenu,
     ondeleteoutput,
     flags,
+    conflicts,
     columns,
     widths,
     oncolumns,
@@ -155,6 +160,8 @@
     ondeleteoutput: () => void;
     /** What each mod's flags say, by name (Game Output's under its own). */
     flags: Record<string, Flags>;
+    /** The files two or more mods have, by mod. */
+    conflicts: ModConflicts[];
     /** The columns after On and Name, in order, and the widths the user gave them. */
     columns: ColumnId[];
     widths: Record<string, number>;
@@ -179,6 +186,12 @@
 
   /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
   const FIND_ROOM = 41;
+  /** What a folded separator's counts say of the mods that conflict with the selected ones. */
+  const STANDINGS: [Standing, string][] = [
+    ['wins', 'Win over the selected mods'],
+    ['loses', 'Lose to the selected mods'],
+    ['both', 'Win some files of the selected mods and lose others'],
+  ];
   const NO_FLAGS: Flags = { broken: false, check: false, tracked: false, endorsed: false };
   const flagsOf = (e: Entry): Flags => flags[e.name] ?? NO_FLAGS;
 
@@ -380,6 +393,24 @@
     return { row: rows[own], i: own, up: rows[at + 1]?.entry.isSeparator ? at * ROW_HEIGHT - top : 0 };
   });
 
+  /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57). */
+  const marks = $derived.by(() => {
+    const names = entries.filter((e) => !e.isSeparator && selection.has(keyOf(e))).map((e) => e.name);
+    if (selection.has(OUTPUT_KEY)) names.push(OUTPUT.name);
+    return standings(conflicts, new Set(names));
+  });
+  /** How many of a separator's mods stand so to the selected ones. */
+  const markedIn = (group: Entry[], as: Standing) => group.filter((e) => marks[e.name] === as).length;
+  /** The marks beside the scrollbar, by row (the editor's overview ruler); a folded separator stands for its mods. */
+  const ruler = $derived(
+    rows.flatMap((row, i) => {
+      const hidden = row.entry.isSeparator && folded(row) ? row.group : [];
+      const all = new Set([marks[row.entry.name], ...hidden.map((e) => marks[e.name])].filter(Boolean));
+      if (!all.size || row.part) return [];
+      return [{ i, as: all.size > 1 ? ('both' as const) : [...all][0] }];
+    }),
+  );
+
   /** Scrolls row `index` into view, as little as needed (listView.ts reveal). */
   function revealRow(index: number) {
     if (!scroller || index < 0) return;
@@ -559,6 +590,11 @@
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
     tree?.focus();
+    if (foldable(row) && (e.target as Element).closest('.twistie')) {
+      // (the chevron only folds, the selection stays: abstractTree.ts TreeNodeListMouseController.onViewPointer)
+      fold(row.entry);
+      return;
+    }
     const renames = !foldable(row) && !showsAvailable && row.entry !== OUTPUT;
     if (pressedAgain && e.detail === 1 && renames && (e.target as Element).closest('.name'))
       slowClick(() => rename(row.entry));
@@ -876,8 +912,9 @@
 {/snippet}
 
 {#snippet conflictsFlag(entry: Entry, conflicts: { wins: number; loses: number })}
+  {@const as = standing(conflicts)}
   <button
-    class="codicon codicon-git-compare"
+    class="codicon codicon-{STANDING_ICONS[as]} {as}"
     tabindex="-1"
     aria-label="Conflicts"
     use:hover={{ text: conflictTip(conflicts) }}
@@ -904,6 +941,10 @@
     <span class="label-description">{groupCount(row.group)}</span>
     <span class="spacer"></span>
     {#if folded(row)}
+      {#each STANDINGS as [as, text] (as)}
+        {@const n = markedIn(row.group, as)}
+        {#if n}<span class="sum">{@render flag(STANDING_ICONS[as], as, text)}{n}</span>{/if}
+      {/each}
       {@const updates = row.group.filter((e) => flagsOf(e).update !== undefined).length}
       {@const checks = row.group.filter((e) => flagsOf(e).check || flagsOf(e).broken).length}
       {#if updates}
@@ -1045,6 +1086,9 @@
     class:output={entry === OUTPUT}
     class:selected={selection.has(row.key)}
     class:focused={focused === row.key}
+    class:wins-over={!part && marks[entry.name] === 'wins'}
+    class:loses-to={!part && marks[entry.name] === 'loses'}
+    class:wins-and-loses={!part && marks[entry.name] === 'both'}
     class:off={part
       ? !isChosen(entry, part)
       : !entry.isSeparator &&
@@ -1154,6 +1198,14 @@
           {/if}
         </div>
       </div>
+      {#if ruler.length}
+        {@const length = room + rows.length * ROW_HEIGHT}
+        <div class="ruler" aria-hidden="true" style:height="{Math.min(viewHeight, length)}px">
+          {#each ruler as { i, as } (i)}
+            <span class={as} style:top="{((room + (i + 0.5) * ROW_HEIGHT) / length) * 100}%"></span>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -1288,6 +1340,57 @@
   }
   .flags .codicon-thumbsup {
     grid-column: 5;
+  }
+  /* Conflicts (#57): a mod that wins in the Explorer's green, one that loses in red, both in yellow. */
+  .codicon.wins {
+    color: var(--git-added);
+  }
+  .codicon.loses {
+    color: var(--error);
+  }
+  .codicon.both {
+    color: var(--warning);
+  }
+  /* The mods that conflict with the selected ones: the diff editor's added and removed lines. */
+  .monaco-list-row:is(.wins-over, .loses-to, .wins-and-loses):not(.selected) {
+    background: var(--tint) !important; /* (also under the pointer) */
+  }
+  :global(:root[data-theme$='-hc']) :is(.wins-over, .loses-to):not(.selected, .focused) {
+    outline: 1px dashed var(--tint-border);
+    outline-offset: -1px;
+  }
+  .wins-over {
+    --tint: var(--diff-added);
+    --tint-border: var(--diff-added-border);
+  }
+  .loses-to {
+    --tint: var(--diff-removed);
+    --tint-border: var(--diff-removed-border);
+  }
+  .wins-and-loses {
+    --tint: color-mix(in srgb, var(--warning) 20%, transparent);
+  }
+  /* Where they are in the whole list: the editor's overview ruler, under the scrollbar. */
+  .ruler {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 5px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .ruler span {
+    position: absolute;
+    width: 100%;
+    height: 3px;
+    margin-top: -1.5px;
+    background: var(--git-added);
+  }
+  .ruler .loses {
+    background: var(--error);
+  }
+  .ruler .both {
+    background: var(--warning);
   }
   .codicon.update {
     color: var(--charts-blue);

@@ -6,7 +6,7 @@
  * a column sorts the mods inside each separator's group; separators stay where they are. Without a sort, and by
  * Priority ascending, the list is the load order.
  */
-import type { Entry, ModListState } from './types';
+import type { Contest, Entry, ModConflicts, ModListState } from './types';
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
@@ -96,6 +96,28 @@ export interface Flags {
   conflicts?: { wins: number; loses: number };
   tracked: boolean;
   endorsed: boolean;
+}
+
+/** How a mod stands in its conflicts: it wins files, loses some, or both. */
+export type Standing = 'wins' | 'loses' | 'both';
+export const standing = (c: { wins: number; loses: number }): Standing =>
+  c.wins && c.loses ? 'both' : c.wins ? 'wins' : 'loses';
+export const STANDING_ICONS: Record<Standing, string> = { wins: 'arrow-up', loses: 'arrow-down', both: 'arrow-swap' };
+
+/** How the other mods stand to the selected ones (#57), by name: `wins` over them, `loses` to them, or both. */
+export function standings(conflicts: ModConflicts[], selected: ReadonlySet<string>): Record<string, Standing> {
+  const marks: Record<string, Standing> = {};
+  const mark = (files: Contest[], as: Standing) => {
+    for (const name of files.flatMap((f) => f.mods)) {
+      if (!selected.has(name)) marks[name] = marks[name] && marks[name] !== as ? 'both' : as;
+    }
+  };
+  for (const mod of conflicts) {
+    if (!selected.has(mod.name)) continue;
+    mark(mod.loses, 'wins');
+    mark(mod.wins, 'loses');
+  }
+  return marks;
 }
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */

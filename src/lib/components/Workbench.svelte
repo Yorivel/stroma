@@ -4474,6 +4474,7 @@
           {outputMenu}
           ondeleteoutput={() => !isRunning && void deleteOutput([])}
           flags={modFlags}
+          {conflicts}
           columns={listColumns}
           widths={listState.widths}
           oncolumns={(columns) => (listState.columns = columns)}

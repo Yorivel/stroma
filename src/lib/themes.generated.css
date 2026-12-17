@@ -81,6 +81,11 @@
   --charts-blue: #0063d3;
   --charts-purple: #652d90;
   --charts-lines: rgba(97, 97, 97, 0.5);
+  --git-added: #007100;
+  --diff-added: rgba(155, 185, 85, 0.2);
+  --diff-removed: rgba(255, 0, 0, 0.2);
+  --diff-added-border: rgba(0, 0, 0, 0);
+  --diff-removed-border: rgba(0, 0, 0, 0);
   --widget-shadow: rgba(0, 0, 0, 0.16);
   --widget-bg: #f3f3f3;
   --widget-border: #d4d4d4;
@@ -253,6 +258,11 @@
   --charts-blue: #59a4f9;
   --charts-purple: #b180d7;
   --charts-lines: rgba(255, 255, 255, 0.5);
+  --git-added: #73c991;
+  --diff-added: rgba(0, 0, 0, 0);
+  --diff-removed: rgba(0, 0, 0, 0);
+  --diff-added-border: #33ff2e;
+  --diff-removed-border: #ff008f;
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #0c141f;
   --widget-border: #6fc3df;
@@ -425,6 +435,11 @@
   --charts-blue: #0063d3;
   --charts-purple: #652d90;
   --charts-lines: rgba(41, 41, 41, 0.5);
+  --git-added: #007100;
+  --diff-added: rgba(0, 0, 0, 0);
+  --diff-removed: rgba(0, 0, 0, 0);
+  --diff-added-border: #374e06;
+  --diff-removed-border: #ad0707;
   --widget-shadow: rgba(0, 0, 0, 0);
   --widget-bg: #ffffff;
   --widget-border: #0f4a85;

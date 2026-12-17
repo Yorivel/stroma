@@ -114,6 +114,12 @@ TOKENS = {
     '--charts-blue': 'charts.blue',
     '--charts-purple': 'charts.purple',
     '--charts-lines': 'charts.lines',
+    '--git-added': 'gitDecoration.untrackedResourceForeground',
+    '--diff-added': 'diffEditor.insertedLineBackground',
+    '--diff-removed': 'diffEditor.removedLineBackground',
+    # (High Contrast's dashed outlines in place of the fills: none in Dark+ and Light+)
+    '--diff-added-border': 'diffEditor.insertedTextBorder',
+    '--diff-removed-border': 'diffEditor.removedTextBorder',
     '--widget-shadow': 'widget.shadow',
     '--widget-bg': 'editorWidget.background',
     '--widget-border': 'widget.border',
