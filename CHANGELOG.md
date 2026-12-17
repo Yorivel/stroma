@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-17
+
 ### Added
 
 - Conflicts show in the mod list itself: select a mod, and the mods that win over it are tinted green, those that lose
@@ -15,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The conflicts flag tells what it is: an arrow up for a mod that wins files, down for one that loses them, both ways for
   both.
+- The mod list's column titles have the list's own background, not a lighter one.
 - The arrow of a separator, or of a mod with parts, only folds it; the selection stays.
 
 ## [0.15.0] - 2026-12-17
