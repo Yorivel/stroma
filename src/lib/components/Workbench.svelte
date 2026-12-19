@@ -34,7 +34,6 @@
   import KeyboardShortcutsEditor from '$lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import StorageEditor from '$lib/components/StorageEditor.svelte';
-  import { modPageOf } from '$lib/bbcode';
   import { copyText } from '$lib/dom';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
   import FomodDialog from '$lib/components/FomodDialog.svelte';
@@ -54,6 +53,7 @@
   import { Tools } from '$lib/workbench/tools.svelte';
   import { ModWindowArea } from '$lib/workbench/modwindow.svelte';
   import { Downloads } from '$lib/workbench/downloads.svelte';
+  import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -124,7 +124,6 @@
     DownloadsView,
     Entry,
     ModWindowTab,
-    NexusSubTab,
     ModFile,
     Game,
     GameUpdate,
@@ -595,60 +594,30 @@
       return tools;
     },
     opened: (mod) => {
-      pageTrail = [];
-      nexusSubTab = 'description';
+      nexusTab.reset();
       if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
     },
   });
   const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => modWindow.show(mod, tab);
   const closeMod: () => Promise<boolean> = modWindow.close;
-  // --- The window's Nexus Mods tab (NexusTab.svelte)
-  /** The mod pages followed from links in it, the open one last. */
-  let pageTrail = $state<number[]>([]);
-  let nexusSubTab = $state<NexusSubTab>('description');
-  /** The page that shows: the last followed, else the mod's own. */
-  const tabPageId = $derived(pageTrail.at(-1) ?? modWindow.mod?.nexusId ?? null);
-  /** The page's mod as the Downloads view has it, or made up from the installed mods when it isn't there. */
-  const tabDownload = $derived.by((): Download | null => {
-    if (tabPageId === null) return null;
-    const listed = [...(downloads.view?.downloads ?? []), ...(downloads.trackedRows ?? [])].find(
-      (d) => d.modId === tabPageId,
-    );
-    if (listed) return listed;
-    const installed = current?.entries.filter((e) => !e.isSeparator && e.nexusId === tabPageId) ?? [];
-    return {
-      key: `page:${tabPageId}`,
-      modId: tabPageId,
-      name: installed[0]?.name ?? `Mod ${tabPageId}`,
-      archives: [],
-      installed: installed.map((e) => ({ name: e.name, version: e.version, fileId: null })),
-    };
+  // --- The window's Nexus Mods tab (NexusTab.svelte): lib/workbench/nexustab.svelte.ts
+  const nexusTab: NexusTabArea = new NexusTabArea({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get downloads(): Downloads {
+      return downloads;
+    },
+    modWindow,
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    openModWindow,
   });
-  $effect(() => {
-    const id = tabPageId;
-    const game = current?.game.id;
-    if (modal !== 'mod' || modWindow.open.tab !== 'nexus' || id === null || !game) return;
-    untrack(() => {
-      downloads.readPage(id);
-      void downloads.readFiles(id);
-      downloads.readDescription(id);
-    });
-  });
-  /** A link in the page: another mod of the game opens here, the rest in the browser. */
-  function followLink(url: string) {
-    const to = nexusDomain ? modPageOf(url, nexusDomain) : null;
-    const sub: NexusSubTab | null =
-      to?.tab === 'files'
-        ? 'files'
-        : to?.tab === 'logs'
-          ? 'changelog'
-          : !to?.tab || to.tab === 'description'
-            ? 'description'
-            : null;
-    if (!to || !sub) return void call('open_link', { url });
-    if (to.modId !== tabPageId) pageTrail = [...pageTrail, to.modId];
-    nexusSubTab = sub;
-  }
+  $effect(() => nexusTab.read());
 
   // --- The mod window's files, read as it opens and after every change (#54, #53)
   $effect(() => modWindow.read());
@@ -4632,10 +4601,10 @@
   </Modal>
 {:else if modal === 'mod' && (modWindow.mod || modWindow.open.name === null)}
   {@const mod = modWindow.mod}
-  {#snippet nexusTab()}
-    {#if tabDownload && tabPageId !== null}
-      {@const d = tabDownload}
-      {@const id = tabPageId}
+  {#snippet nexusTabSnippet()}
+    {#if nexusTab.download && nexusTab.pageId !== null}
+      {@const d = nexusTab.download}
+      {@const id = nexusTab.pageId}
       <NexusTab
         download={d}
         page={downloads.pages[id]}
@@ -4643,11 +4612,11 @@
         description={downloads.descriptions[id]}
         files={downloads.files[id] ?? null}
         update={downloads.rowUpdates[d.key]}
-        followed={pageTrail.length > 0}
-        bind:subTab={nexusSubTab}
+        followed={nexusTab.trail.length > 0}
+        bind:subTab={nexusTab.subTab}
         {getLabel}
-        onback={() => (pageTrail = pageTrail.slice(0, -1))}
-        onlink={followLink}
+        onback={nexusTab.back}
+        onlink={nexusTab.follow}
         onbrowser={(url) => void call('open_link', { url })}
         oninstall={(a) => installMods([downloads.archive(a.file)])}
         onget={(file) => void (file ? getFile(id, file.fileId) : getMod(id))}
@@ -4689,7 +4658,7 @@
       fileMenu={modWindow.fileMenu}
       {conflictMenu}
       onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
-      nexus={tabDownload && nexusDomain ? nexusTab : undefined}
+      nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
     />
     {#if windowGear && mod}
       <Menu
@@ -5030,7 +4999,7 @@
             : null}
           onupdate={() => open.details && updateCollection(open.game, open.details)}
           nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
-          onlink={followLink}
+          onlink={nexusTab.open}
         />
       {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
         <ReleaseNotes version={appVersion} source={releaseNotes} />

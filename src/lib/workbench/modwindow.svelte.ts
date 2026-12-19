@@ -53,6 +53,11 @@ export class ModWindowArea {
     this.#host = host;
   }
 
+  /** The window is open. */
+  get shown(): boolean {
+    return this.#host.shown;
+  }
+
   /** The open mod as the list has it (null: Game Output's window, or the window is shut). */
   get mod(): Entry | null {
     const { name } = this.open;

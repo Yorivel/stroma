@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A mod's name on a collection's page did nothing when the collection was for the open game. It now opens the mod's
+  window on its Nexus Mods tab when the mod is installed, and its page in the browser when it isn't.
+
 ## [0.33.0] - 2026-12-19
 
 ### Added
