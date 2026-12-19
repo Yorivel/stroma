@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-19
+
 ### Added
 
 - A Tools view (Ctrl+Shift+D, as VS Code's Run and Debug): a game's own programs next to it, such as save editors,
