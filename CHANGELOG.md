@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-19
+
 ### Changed
 
 - A tool mod whose files go into the game now runs from its place in the game (#56): it finds what other mods put
