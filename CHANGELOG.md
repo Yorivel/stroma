@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-19
+
 ### Added
 
 - Downloads: Reset Downloads Folder, in the Downloads view's "..." menu and the command palette, goes back to the
