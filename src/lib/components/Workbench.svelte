@@ -662,6 +662,8 @@
     if (to.modId !== tabPageId) pageTrail = [...pageTrail, to.modId];
     nexusSubTab = sub;
   }
+
+  // --- The mod window's files, notes and texts (#54), and Game Output's files (#53)
   // (read as the window opens, and after every change; a mod gone closes it)
   $effect(() => {
     if (modal !== 'mod' || !current) return;
@@ -919,6 +921,7 @@
     await modList?.reveal(name);
   }
 
+  // --- The Conflicts view's rows (M4, core: conflicts.rs)
   /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
    *  mod's folder) in Explorer; a file's path in the game's folder to copy (VS Code's Copy Relative Path). */
   function conflictMenu(row: ConflictRow): MenuEntry[] | null {
@@ -985,6 +988,7 @@
     }
   }
 
+  // --- The Tools view's actions (#65, #56): run, add, change
   async function loadTools(game: string, asked: number) {
     const found = await call<ToolsList>('tools', { game });
     if (!found || asked !== viewsAsked) return;
