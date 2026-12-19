@@ -22,7 +22,7 @@
    *
    * Dragging (press and move more than 4 px): a 1 px line shows where it lands, by which quarter of the row the
    * pointer is over (lib/tree.ts dropTarget); over a separator's middle the separator lights up and the mod goes to
-   * the top of its group. Escape cancels.
+   * the top of its group. Near the list's top or bottom the list scrolls, as VS Code's. Escape cancels.
    *
    * Find (Ctrl+F, a command of the window: `openFind`) highlights matching mods and can show only them; its funnel
    * filters the list (modcolumns.ts FILTERS). While the list is filtered every group is open and those without a
@@ -826,13 +826,37 @@
     }
     if (!drag.moving) return;
     aim(drag, e);
+    edgeFrame ||= requestAnimationFrame(scrollNearEdge);
     // (Windows' drag cursors, as a dragged view's: app.css)
     document.documentElement.classList.add('dragging-view');
     document.documentElement.classList.toggle('drop-here', drag.to >= 0);
   }
 
+  // While dragging, the list scrolls by itself with the pointer near its top or bottom, as VS Code's lists do
+  // (listView.ts:1556-1595): each frame, 30 % of how far the pointer is into the 35 px band, at most 14 px.
+  const EDGE = 35;
+  let edgeFrame = 0;
+  function scrollNearEdge() {
+    edgeFrame = 0;
+    if (!drag?.moving || !scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const into = drag.y - box.top;
+    const below = box.height - EDGE;
+    const by =
+      into < EDGE
+        ? Math.max(-14, Math.floor(0.3 * (into - EDGE)))
+        : into > below
+          ? Math.min(14, Math.floor(0.3 * (into - below)))
+          : 0;
+    if (by) {
+      scroller.scrollTop += by;
+      aim(drag, { clientX: drag.x, clientY: drag.y });
+    }
+    edgeFrame = requestAnimationFrame(scrollNearEdge);
+  }
+
   /** Where the drag would land with the pointer here. */
-  function aim(drag: Drag, e: PointerEvent) {
+  function aim(drag: Drag, e: { clientX: number; clientY: number }) {
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-index]');
     if (!over || !tree?.contains(over)) {
       drag.to = -1;
@@ -861,6 +885,8 @@
   }
 
   function endDrag(drop: boolean) {
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
     stopDrag?.();
     stopDrag = null;
     document.documentElement.classList.remove('dragging-view', 'drop-here');
@@ -1293,7 +1319,9 @@
     display: flex;
     padding: 0 16px 0 8px;
   }
-  .separator:not(.selected):not(:hover) {
+  /* (dragging, rows have no hover colour: a separator under the pointer keeps its own, over the column lines) */
+  .separator:not(.selected):not(:hover),
+  .dragging .separator:not(.selected) {
     background: var(--editor-bg);
   }
   .sticky {
