@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-19
+
 ### Added
 
 - A mod whose every file other mods override, loose files and those packed in its archives alike, is dimmed in the
