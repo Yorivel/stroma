@@ -448,6 +448,8 @@ export interface ModConflicts {
   name: string;
   wins: Contest[];
   loses: Contest[];
+  /** Every file it provides is won by other mods (its archives' every packed file): the game gets nothing from it. */
+  overridden: boolean;
 }
 
 /** How serious a notification is: its icon, how long it stays, and its buttons. */

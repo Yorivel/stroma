@@ -472,7 +472,9 @@
   let conflictsTree = $state<ConflictsTree>();
   /** Each mod's counts, for the mod list's flags. */
   const conflictCounts = $derived(
-    Object.fromEntries(conflicts.map((m) => [m.name, { wins: fileCount(m.wins), loses: fileCount(m.loses) }])),
+    Object.fromEntries(
+      conflicts.map((m) => [m.name, { wins: fileCount(m.wins), loses: fileCount(m.loses), overridden: m.overridden }]),
+    ),
   );
 
   // --- The mod list's table (#53, lib/modcolumns.ts)

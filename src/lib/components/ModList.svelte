@@ -636,8 +636,10 @@
   }
 
   /** The conflicts note's hover. */
-  function conflictTip(shared: { wins: number; loses: number }): string {
+  function conflictTip(shared: { wins: number; loses: number; overridden?: boolean }): string {
     const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    if (shared.overridden)
+      return 'Every file of it comes from other mods: the game gets nothing from it. Click to see them in Conflicts.';
     const parts = [
       shared.wins && `the game gets ${files(shared.wins)} from it that other mods have too`,
       shared.loses && `${files(shared.loses)} of it come from other mods`,
@@ -1142,7 +1144,7 @@
       : !entry.isSeparator &&
         entry !== OUTPUT &&
         !showsAvailable &&
-        (!entry.enabled || entry.missing || !!entry.trouble)}
+        (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden)}
     class:drop-target={drag?.into === entry.name && entry.isSeparator}
     class:drop-target-before={edge === 'before'}
     class:drop-target-after={edge === 'after'}

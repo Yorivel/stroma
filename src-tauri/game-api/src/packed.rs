@@ -115,6 +115,8 @@ pub struct Holder {
     pub path: String,
     /// The mod's place in the load order ([`ModCopy::order`]).
     pub order: usize,
+    /// How many files the archive holds (all of them losing: the game gets nothing from it).
+    pub files: usize,
 }
 
 /// Where a game has its mods' archives, and how it orders them.
@@ -290,7 +292,11 @@ impl Archives {
                 let archives = by
                     .into_iter()
                     .filter(|&(a, version)| a == first.0 || version != first.1)
-                    .map(|(a, _)| Holder { path: archives[a].path.to_owned(), order: archives[a].copy.order })
+                    .map(|(a, _)| Holder {
+                        path: archives[a].path.to_owned(),
+                        order: archives[a].copy.order,
+                        files: archives[a].contents.files.len(),
+                    })
                     .collect();
                 Contest { name: names.get(&hash).map(|&name| name.clone()), archives }
             })

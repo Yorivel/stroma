@@ -103,7 +103,7 @@ export interface Flags {
   /** What it needs that is switched off (types.ts `unmet`). */
   needs?: Requirement[];
   /** Files other mods have too. */
-  conflicts?: { wins: number; loses: number };
+  conflicts?: { wins: number; loses: number; overridden?: boolean };
   tracked: boolean;
   endorsed: boolean;
 }
@@ -191,6 +191,7 @@ export const FILTERS = [
   { id: 'broken', label: 'Needs Fixing' },
   { id: 'needs', label: 'Requirements Switched Off' },
   { id: 'conflicts', label: 'Conflicts' },
+  { id: 'overridden', label: 'Fully Overridden' },
   null,
   { id: 'enabled', label: 'Enabled', not: 'disabled' },
   { id: 'disabled', label: 'Disabled', not: 'enabled' },
@@ -229,6 +230,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
     broken: flags.broken,
     needs: !!flags.needs?.length,
     conflicts: !!flags.conflicts,
+    overridden: !!flags.conflicts?.overridden,
     enabled: e.enabled,
     disabled: !e.enabled,
     'has-notes': !!e.notes,

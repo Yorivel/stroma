@@ -479,6 +479,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,
   `arrow-swap` yellow: both), its hover saying how many; a click on it, or the row's Show Conflicts, opens the view at
   the mod. In a narrow side bar a file's name gives way last.
+- A mod every file of which other mods win (loose files to a later mod; an archive only when every file packed in it
+  loses to another version) is dimmed like a switched-off mod (the user's choice over an icon of its own), and its
+  loses arrow's hover says the game gets nothing from it. Files the game merges or doesn't read don't count. The filter
+  Fully Overridden finds them. For archives the plugin tells how many files each holds (`packed::Holder::files`).
 - Files inside archives (#58) are rows as the others: by their path in the archive, or "102 files, inside x.archive"
   where it doesn't name them. Let This Mod Win / Use the Game's Order in the menus of the rows and of the mod.
 - The update flag updates the mod on a click ("Update to ..." in its hover, the mod's menu and its window). The Flags

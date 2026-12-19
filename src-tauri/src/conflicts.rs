@@ -51,6 +51,9 @@ pub struct ModConflicts {
     pub wins: Vec<Contest>,
     /// The files it provides that a later mod wins.
     pub loses: Vec<Contest>,
+    /// Every file it provides is won by others (its archives' every packed file): the game gets nothing from it.
+    /// Files the game merges or doesn't read don't count.
+    pub overridden: bool,
 }
 
 /// The conflicts among the enabled mods of `order` over the game in `folder`: every mod in one, in load order, with
@@ -108,7 +111,8 @@ pub fn find(
     }
     let over = session::wins_over(&order, &layers);
     let files = session::mod_files(&index, &layers, &over);
-    for contest in plugin.map_or_default(|p| p.packed(folder, &files)) {
+    let packed = plugin.map_or_default(|p| p.packed(folder, &files));
+    for contest in packed.clone() {
         let inside = Some(Inside { name: contest.name, files: 1 });
         let Some((first, others)) = contest.archives.split_first() else { continue };
         let winner = owner(first.order);
@@ -125,7 +129,37 @@ pub fn find(
             entry(&winner, |m| &mut m.wins, Contest { path: first.path.clone(), inside, mods: losers });
         }
     }
+    let kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
+    for mods in found.values_mut() {
+        mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
+    }
     Ok(found.into_values().collect())
+}
+
+/// Whether each mod (`owner` of a copy's layer) keeps any file the game gets: a loose file it wins, or an archive
+/// that isn't every packed file a loser (`packed`). Files `shared` (merged, or not read) are left out: a mod with
+/// none else isn't named.
+fn kept_files(
+    files: &[stroma_game_api::ModFile],
+    packed: &[stroma_game_api::packed::Contest],
+    owner: impl Fn(usize) -> String,
+    shared: impl Fn(&str) -> bool,
+) -> BTreeMap<String, bool> {
+    // (each archive's packed files that lose, and how many it holds)
+    let mut lost: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for holder in packed.iter().flat_map(|c| c.archives.iter().skip(1)) {
+        lost.entry(holder.path.as_str()).or_insert((0, holder.files)).0 += 1;
+    }
+    let mut kept: BTreeMap<String, bool> = BTreeMap::new();
+    for file in files.iter().filter(|f| !shared(f.path)) {
+        let winner = file.copies.len() - 1;
+        for (at, copy) in file.copies.iter().enumerate() {
+            let all_lost = lost.get(file.path).is_some_and(|&(lost, of)| lost >= of && of > 0);
+            let keeps = at == winner && !all_lost;
+            *kept.entry(owner(copy.order)).or_default() |= keeps;
+        }
+    }
+    kept
 }
 
 /// Where mod `name`'s copy of the game's file `path` is (its own files or a part it uses; the part last in its order
@@ -183,6 +217,11 @@ mod tests {
         assert_eq!(b.loses, a.loses, "spelt as the first mod spells it");
         assert_eq!(c.wins, [contest("data\\shared.xml", &["A", "B"])]);
         assert_eq!(output.wins, [contest("bin64\\x.ini", &["A", "B"])]);
+        assert_eq!(
+            found.iter().map(|m| m.overridden).collect::<Vec<_>>(),
+            [false, true, false, false],
+            "B loses all it has, A keeps a.xml"
+        );
 
         let merging = find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN)).unwrap();
         assert!(merging.iter().all(|m| m.name != "C"), "the XML is merged: {merging:?}");
@@ -190,13 +229,18 @@ mod tests {
 
     #[test]
     fn files_inside_archives_are_the_plugins_to_tell() {
-        struct Packs;
+        /// Each archive with three packed files, all of them in both; or with one more of its own.
+        struct Packs(usize);
         impl GamePlugin for Packs {
             fn game(&self) -> &stroma_game_api::Game {
                 unreachable!()
             }
             fn packed(&self, _: &Path, files: &[stroma_game_api::ModFile]) -> Vec<Packed> {
-                let holder = |f: &stroma_game_api::ModFile| Holder { path: f.path.into(), order: f.copies[0].order };
+                let holder = |f: &stroma_game_api::ModFile| Holder {
+                    path: f.path.into(),
+                    order: f.copies[0].order,
+                    files: self.0,
+                };
                 let mut archives: Vec<Holder> = files.iter().map(holder).collect();
                 // (the second wins when it is let win)
                 if files[1].copies[0].over == [0] {
@@ -216,7 +260,7 @@ mod tests {
             order.set_enabled(name, true).unwrap();
         }
         let game = tmp.path().join("Game");
-        let found = find(&setup, &order, &game, Some(&Packs)).unwrap();
+        let found = find(&setup, &order, &game, Some(&Packs(3))).unwrap();
         let contest = |path: &str, name: Option<&str>, files, other: &str| Contest {
             path: path.into(),
             inside: Some(Inside { name: name.map(Into::into), files }),
@@ -224,8 +268,13 @@ mod tests {
         };
         assert_eq!(found[0].wins, [contest("a.pak", Some("cat.mesh"), 1, "B"), contest("a.pak", None, 2, "B")]);
         assert_eq!(found[1].loses, [contest("b.pak", Some("cat.mesh"), 1, "A"), contest("b.pak", None, 2, "A")]);
+        assert_eq!((found[0].overridden, found[1].overridden), (false, true), "every file of B's archive loses");
+        let more = find(&setup, &order, &game, Some(&Packs(4))).unwrap();
+        assert!(!more[1].overridden, "B's archive keeps a file of its own");
         order.set_wins_over("B", &["A".into()], true).unwrap();
-        assert_eq!(find(&setup, &order, &game, Some(&Packs)).unwrap()[1].wins.len(), 2, "B was let win");
+        let turned = find(&setup, &order, &game, Some(&Packs(3))).unwrap();
+        assert_eq!(turned[1].wins.len(), 2, "B was let win");
+        assert_eq!((turned[0].overridden, turned[1].overridden), (true, false));
     }
 
     #[test]

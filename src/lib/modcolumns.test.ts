@@ -134,9 +134,9 @@ describe('filters', () => {
 describe('conflicts', () => {
   const file = (...mods: string[]) => ({ path: 'x', mods });
   const conflicts: ModConflicts[] = [
-    { name: 'low', wins: [], loses: [file('mid'), file('high')] },
-    { name: 'mid', wins: [file('low')], loses: [file('high')] },
-    { name: 'high', wins: [file('low', 'mid')], loses: [] },
+    { name: 'low', wins: [], loses: [file('mid'), file('high')], overridden: false },
+    { name: 'mid', wins: [file('low')], loses: [file('high')], overridden: false },
+    { name: 'high', wins: [file('low', 'mid')], loses: [], overridden: false },
   ];
 
   it('tell how a mod stands', () => {
@@ -178,6 +178,12 @@ describe('requirements', () => {
     expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get'], ['warn']]);
     expect(requirementActions(need('DLC', 'unchecked', { nexusId: null, dlc: true }))).toEqual([]);
     expect(requirementActions(need('Site', 'unchecked', { nexusId: null, url: 'https://a.b' }))).toEqual(['open']);
+  });
+
+  it('leave the Fully Overridden filter to mods that lose every file', () => {
+    const lost = { ...none, conflicts: { wins: 0, loses: 3, overridden: true } };
+    expect(passes(mod('A'), lost, ['overridden'])).toBe(true);
+    expect(passes(mod('A'), { ...none, conflicts: { wins: 0, loses: 3 } }, ['overridden'])).toBe(false);
   });
 
   it('pass the Requirements Switched Off filter', () => {

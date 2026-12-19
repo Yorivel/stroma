@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A mod whose every file other mods override, loose files and those packed in its archives alike, is dimmed in the
+  mod list: the game gets nothing from it. Its conflicts arrow says so, and the filter Fully Overridden finds them. An
+  archive counts only when every file in it loses to another version.
+
 ## [0.24.1] - 2026-12-19
 
 ### Changed

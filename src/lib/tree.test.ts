@@ -165,8 +165,8 @@ describe('type to jump', () => {
 
 describe('conflict rows', () => {
   const mods: ModConflicts[] = [
-    { name: 'A', wins: [], loses: [{ path: 'data\\x.xml', mods: ['C'] }] },
-    { name: 'C', wins: [{ path: 'x.ini', mods: ['A', 'B'] }], loses: [] },
+    { name: 'A', wins: [], loses: [{ path: 'data\\x.xml', mods: ['C'] }], overridden: false },
+    { name: 'C', wins: [{ path: 'x.ini', mods: ['A', 'B'] }], loses: [], overridden: false },
   ];
   it('lists each mod, its groups and their files', () => {
     const rows = conflictRows(mods, {});
@@ -186,7 +186,7 @@ describe('conflict rows', () => {
       { path, inside: { name: null, files: 102 }, mods: ['C'] },
       { path: 'x.ini', mods: ['D'] },
     ];
-    const rows = conflictRows([{ name: 'A', wins: [], loses }], {});
+    const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {});
     expect(rows.map((r) => [r.label, r.badge ?? r.description, r.winners])).toEqual([
       ['A', 104, ['B', 'C']],
       ['Losing', 104, undefined],
@@ -280,7 +280,7 @@ describe('fileRows', () => {
 
 describe('ownConflictRows', () => {
   it('has the groups at the top', () => {
-    const own = { name: 'A', wins: [{ path: 'x\\y', mods: ['B'] }], loses: [] };
+    const own = { name: 'A', wins: [{ path: 'x\\y', mods: ['B'] }], loses: [], overridden: false };
     expect(ownConflictRows(own, {}).map((r) => `${r.depth} ${r.label}`)).toEqual(['0 Winning', '1 y']);
   });
 });
