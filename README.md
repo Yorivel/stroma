@@ -35,3 +35,9 @@ Logs: `%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log`.
 Conventional Commits, a Keep a Changelog [CHANGELOG.md](CHANGELOG.md), Semantic Versioning (`0.x` until the first
 public release). Details in [CONTRIBUTING.md](CONTRIBUTING.md). Never commit game files, anything extracted from
 them, mod archives or personal setups (profiles, sign-in tokens).
+
+## Licence
+
+Stroma is licensed under the [Mozilla Public License 2.0](LICENSE): its own files stay open when changed and shared,
+while game plugins and other work built on it may use any licence. Third-party work it includes or fetches is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

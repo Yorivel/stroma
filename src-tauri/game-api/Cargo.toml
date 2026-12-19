@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "What a Stroma game plugin implements: the game's facts and how its mods' archives are laid out"
 authors = ["Yorivel"]
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MPL-2.0"
 publish = false
 
 [dependencies]

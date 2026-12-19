@@ -115,6 +115,8 @@ def main() -> int:
     if notes is None:
         print(f'CHANGELOG.md has no "## [{version}]" section: move the Unreleased lines under it first.')
         return 1
+    if subprocess.run([sys.executable, str(ROOT / 'tools' / 'release' / 'notices.py'), '--check']).returncode:
+        return 1
     if not args.key.is_file():
         print(f'No update key at {args.key} (see this script\'s notes).')
         return 1

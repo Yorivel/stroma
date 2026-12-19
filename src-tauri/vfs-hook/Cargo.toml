@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "StromaVFS.dll: loaded first into a game, it serves the mods' files from the compiled index (docs/VFS.md)"
 authors = ["Yorivel"]
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MPL-2.0"
 publish = false
 
 [lib]

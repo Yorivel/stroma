@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Stroma is open source under the Mozilla Public License 2.0 (#13). THIRD_PARTY_NOTICES.md lists every package built
+  into it with its licence, and every release checks that the list is current.
+
 ## [0.28.0] - 2026-12-19
 
 ### Added

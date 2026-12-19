@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "For build scripts: builds the DLLs a crate carries inside itself"
 authors = ["Yorivel"]
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MPL-2.0"
 publish = false
 
 [lints.rust]

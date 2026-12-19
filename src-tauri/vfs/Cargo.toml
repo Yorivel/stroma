@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Stroma's virtual file system: the compiled index (docs/VFS.md); the launcher and hook DLL come later"
 authors = ["Yorivel"]
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MPL-2.0"
 publish = false
 
 [dependencies]

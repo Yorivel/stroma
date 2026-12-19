@@ -19,7 +19,7 @@
     "lint:ui": "prettier --check . && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint:core": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check && cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings"
   },
-  "license": "UNLICENSED",
+  "license": "MPL-2.0",
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-log": "^2.10.2",

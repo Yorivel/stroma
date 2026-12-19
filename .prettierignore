@@ -4,3 +4,5 @@ node_modules/
 src-tauri/
 package-lock.json
 CHANGELOG.md
+# Written by tools/release/notices.py
+THIRD_PARTY_NOTICES.md

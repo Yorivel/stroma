@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "StromaFolder.dll: a game's folder DLL, as pdh.dll; it passes Windows' calls on and starts StromaVFS.dll (docs/VFS.md)"
 authors = ["Yorivel"]
 edition = "2021"
-license = "LicenseRef-Proprietary"
+license = "MPL-2.0"
 publish = false
 
 [lib]
