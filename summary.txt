@@ -1,0 +1,1 @@
+A mod manager that looks and works like VS Code. Mods are layered over the game when it starts, so its folder stays vanilla. Crimson Desert and Cyberpunk 2077 launch with mods; Nexus Mods downloads, updates and collections built in.
