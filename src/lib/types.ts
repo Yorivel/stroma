@@ -204,6 +204,9 @@ export interface Entry {
   notes?: string | null;
   /** The mods the user lets it win over inside packed files (#58). */
   winsOver?: string[];
+  /** Whether Change Options... can ask its installer's questions again (#61): null, it has no installer; false, its
+   *  archive is gone. */
+  options?: boolean | null;
   /** Why the game gets nothing from it, when it doesn't (#55). */
   trouble?: Trouble | null;
 }
@@ -299,10 +302,44 @@ export interface PendingInstall {
   archive: string;
   /** Its parts, for the install dialog to ask about. */
   parts: PartsView | null;
+  /** What its FOMOD installer asks (#61), while unanswered. */
+  fomod: FomodQuestion | null;
   /** Its files, when they are to be sorted first (#55). */
   sort: { files: FileView[]; layout: Partial<Layout>; look: Look } | null;
   /** The installed mod it replaces, when that is known. */
   replaces: string | null;
+}
+
+/** The options chosen in one group of a FOMOD installer (core: library::fomod::Answer). */
+export interface FomodAnswer {
+  step: string;
+  group: string;
+  chosen: string[];
+}
+
+/** A FOMOD installer for some answers (core: library::fomod::State): the steps shown, and the answers as they hold. */
+export interface FomodState {
+  steps: {
+    name: string;
+    groups: {
+      name: string;
+      kind: 'atLeastOne' | 'atMostOne' | 'exactlyOne' | 'all' | 'any';
+      options: {
+        name: string;
+        description: string | null;
+        /** Its picture's path in the archive. */
+        image: string | null;
+        kind: 'required' | 'recommended' | 'optional' | 'couldBeUsable' | 'notUsable';
+      }[];
+    }[];
+  }[];
+  answers: FomodAnswer[];
+}
+
+/** What a FOMOD installer asks (core: library::fomod::Question): its name for the mod and picture, and its steps. */
+export interface FomodQuestion extends FomodState {
+  name: string | null;
+  image: string | null;
 }
 
 /** What is known of an archive's Nexus Mods file (core: nexus::lookup::Found): by its MD5 (everything), or offline

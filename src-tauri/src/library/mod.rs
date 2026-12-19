@@ -16,6 +16,7 @@
 //!
 //! - [`downloads`] lists the archives in the game's downloads folder.
 //! - [`install`] installs a mod from an archive.
+//! - [`fomod`] reads a FOMOD installer and works out its questions and files.
 //! - [`mod_info`] reads and writes `Mod.toml`.
 //! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
 //! - [`check`] tells whether the game gets anything from a mod.
@@ -24,6 +25,7 @@
 
 pub mod check;
 pub mod downloads;
+pub mod fomod;
 pub mod install;
 pub mod layout;
 pub mod load_order;

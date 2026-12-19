@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::files::Document;
+use crate::library::fomod;
 use crate::library::layout::Layout;
 use crate::library::load_order::Choice;
 
@@ -56,6 +57,9 @@ pub struct ModInfo {
     /// The files the user edited (`[[edited]]` tables): an update doesn't simply replace them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edited: Vec<Edited>,
+    /// The answers its FOMOD installer was given (`[[fomod]]` tables), for its next version and Change Options....
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fomod: Vec<fomod::Answer>,
 }
 
 /// A file of the mod the user edited (`mod_texts.rs`).
@@ -181,6 +185,11 @@ each part's files in its own folder, and the profiles say which parts are used."
             "A file you edited in Stroma, with the checksum of the mod's own version: an update keeps your file, or asks\n\
              when its author changed it too.",
         ),
+        (
+            "fomod",
+            "What you chose in the mod's installer: in each step's group, the options picked. Its next version installs\n\
+             with them when it asks the same; Change Options... in its menu asks again.",
+        ),
     ];
 }
 
@@ -211,6 +220,7 @@ mod tests {
             ],
             layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],
+            fomod: vec![fomod::Answer { step: "Look".into(), group: "Colour".into(), chosen: vec!["Gold".into()] }],
         };
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

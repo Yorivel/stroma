@@ -507,6 +507,60 @@ input {
   opacity: 0.5;
   cursor: default;
 }
+/* A dialog's list of choices (the install dialog's parts, a FOMOD installer's options): a heading, a hint, then a
+   row per choice, its box, its name (semibold) and what it does under it. */
+.choices {
+  padding-top: 15px;
+  user-select: none;
+}
+.choices h2 {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--fg-description);
+}
+.choices .hint {
+  margin-bottom: 6px;
+  color: var(--fg-description);
+  line-height: 18px;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.choice:hover {
+  background: var(--list-hover);
+}
+.choice:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.choice.locked {
+  cursor: default;
+}
+.choice-title {
+  font-weight: 600;
+}
+.choices .required {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--fg-description);
+}
+.choice-description {
+  grid-column: 2;
+  color: var(--fg-description);
+}
 /* The shadow under a scrolled area's top edge (scrollbars.css `.shadow.top`: from 3 px in, 3 px tall). */
 .scroll-shadow {
   position: absolute;

@@ -68,6 +68,8 @@ futures-util = { version = "0.3", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # (and from 7z archives: the methods 7-Zip uses, no encryption)
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
+# (FOMOD installers: fomod\ModuleConfig.xml, library/fomod.rs)
+roxmltree = "0.21"
 
 # Windows only: WebView2 settings Tauri doesn't expose, and Win32 calls for the window (desktop.rs).
 [target.'cfg(windows)'.dependencies]

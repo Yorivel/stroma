@@ -32,7 +32,7 @@ pub struct Moved {
 const WRAPPER: &str = "*";
 
 /// What is left of `path` inside `folder` (empty: they are the same); None when it isn't in it.
-fn inside<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+pub fn inside<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     let mut rest = path;
     for name in folder.split('\\').filter(|n| !n.is_empty()) {
         let (first, after) = rest.split_once('\\').unwrap_or((rest, ""));

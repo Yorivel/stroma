@@ -23,8 +23,8 @@
     title: string;
     /** The box's width (VS Code's is 620 px for a detailed dialog). */
     width?: number;
-    /** The buttons, the first one primary (unless it is `secondary`). */
-    buttons: { label: string; run: () => void; disabled?: boolean; secondary?: boolean }[];
+    /** The buttons, the first one primary (unless it is `secondary`, or another is `primary`). */
+    buttons: { label: string; run: () => void; disabled?: boolean; secondary?: boolean; primary?: boolean }[];
     /** The last button, which cancels (null: none, as a dialog that only tells something has OK alone). */
     cancel?: string | null;
     /** Cancel, Escape or the close button. */
@@ -41,7 +41,11 @@
   onMount(() => {
     const before = document.activeElement;
     document.documentElement.dataset.modal = '';
-    (box.querySelector<HTMLElement>('input') ?? buttonRow.querySelector<HTMLElement>('button'))?.focus();
+    (
+      box.querySelector<HTMLElement>('input') ??
+      buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)') ??
+      buttonRow.querySelector<HTMLElement>('button')
+    )?.focus();
     return () => {
       delete document.documentElement.dataset.modal;
       if (before instanceof HTMLElement && before.isConnected) before.focus();
@@ -90,7 +94,9 @@
       <div class="dialog-buttons" bind:this={buttonRow}>
         {#each buttons as button, i (i)}
           <button
-            class="monaco-button {i === 0 && !button.secondary ? 'primary' : 'secondary'}"
+            class="monaco-button {(button.primary ?? (i === 0 && !button.secondary && !buttons.some((b) => b.primary)))
+              ? 'primary'
+              : 'secondary'}"
             disabled={button.disabled}
             onclick={button.run}>{button.label}</button
           >

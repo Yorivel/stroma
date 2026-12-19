@@ -120,13 +120,13 @@
     {/if}
     {#if description}<div class="description">{description}</div>{/if}
   </div>
-  <div class="parts">
+  <div class="choices">
     <h2>{variants ? 'Variants' : 'Modules'}</h2>
     <div class="hint">{hint}</div>
     {#each parts.list as part (part.folder)}
       {@const checked = isOn(part.folder)}
       <button
-        class="part"
+        class="choice"
         class:locked={part.required}
         role={variants ? 'radio' : 'checkbox'}
         aria-checked={checked}
@@ -136,10 +136,10 @@
         <span class="monaco-checkbox" class:radio={variants} class:checked class:locked={part.required}>
           {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
         </span>
-        <span class="part-title"
+        <span class="choice-title"
           >{part.folder}{#if part.required}<span class="required">always on</span>{/if}</span
         >
-        {#if part.description}<span class="part-description">{part.description}</span>{/if}
+        {#if part.description}<span class="choice-description">{part.description}</span>{/if}
       </button>
     {/each}
     <div class="count">{count}</div>
@@ -216,59 +216,6 @@
   .description {
     margin-top: 4px;
     white-space: pre-wrap;
-  }
-  .parts {
-    padding-top: 15px;
-    user-select: none;
-  }
-  .parts h2 {
-    margin: 0 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: var(--fg-description);
-  }
-  .hint {
-    margin-bottom: 6px;
-    color: var(--fg-description);
-    line-height: 18px;
-  }
-  /* A part: its box, its name (semibold) and what it does under it. */
-  .part {
-    display: grid;
-    grid-template-columns: 18px 1fr;
-    gap: 2px 8px;
-    width: 100%;
-    padding: 6px 8px;
-    text-align: left;
-    color: inherit;
-    background: none;
-    border: 0;
-    border-radius: var(--radius-s);
-    cursor: pointer;
-  }
-  .part:hover {
-    background: var(--list-hover);
-  }
-  .part:focus-visible {
-    outline: 1px solid var(--focus);
-    outline-offset: -1px;
-  }
-  .part.locked {
-    cursor: default;
-  }
-  .part-title {
-    font-weight: 600;
-  }
-  .required {
-    margin-left: 6px;
-    font-weight: 400;
-    font-size: 12px;
-    color: var(--fg-description);
-  }
-  .part-description {
-    grid-column: 2;
-    color: var(--fg-description);
   }
   .count {
     margin: 6px 8px 0;

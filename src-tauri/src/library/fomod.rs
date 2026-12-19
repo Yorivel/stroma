@@ -1,0 +1,758 @@
+//! FOMOD installers (#61): an archive with `fomod\ModuleConfig.xml` says itself which of its files go where, after a
+//! few questions (steps of groups of options, each with a description and a picture). The format is the same for
+//! every game, so it is the core's, not a game plugin's.
+//!
+//! What it has: files always installed; steps, each shown or not by the flags earlier answers set; groups that take
+//! exactly one, at most one, at least one, all or any of their options; options with their files, the flags they set,
+//! and whether they are required, recommended, optional or not usable (fixed, or by flags and the files the game
+//! has); files installed when flags or the game's files say so; a priority for each file, the higher one winning.
+//! The game's version (`gameDependency`) and the installer program's own (`fommDependency`) count as met.
+//!
+//! [`Installer`] holds an archive's installer; the answers ([`Answer`]) go into `Mod.toml`, so an update can take them
+//! again ([`Installer::fits`]) and Change Options... starts from them.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{io, Error, Result};
+use crate::files::{name_key, same_name};
+use crate::library::layout::{inside, join};
+
+/// Where the installer is, in the folder its files start in, and what it says of the mod.
+const CONFIG: &str = "fomod\\ModuleConfig.xml";
+const INFO: &str = "fomod\\info.xml";
+
+/// The options chosen in one group (`[[fomod]]` in `Mod.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Answer {
+    pub step: String,
+    pub group: String,
+    #[serde(default)]
+    pub chosen: Vec<String>,
+}
+
+/// How many of its options a group takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GroupKind {
+    AtLeastOne,
+    AtMostOne,
+    ExactlyOne,
+    All,
+    Any,
+}
+
+/// What an option is for this game, as its installer says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OptionKind {
+    Required,
+    Recommended,
+    Optional,
+    CouldBeUsable,
+    NotUsable,
+}
+
+/// What a file the installer asks about is in the game: there and used, in a mod that is off, or not there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    Active,
+    Inactive,
+    Missing,
+}
+
+/// A file or folder to install: where it is (in the installer's folder) and where it goes.
+#[derive(Debug, Clone)]
+struct Entry {
+    source: String,
+    /// None: where it is.
+    destination: Option<String>,
+    folder: bool,
+    priority: i64,
+    /// Installed whether the option is chosen or not, or whenever the option is usable.
+    always: bool,
+    if_usable: bool,
+}
+
+#[derive(Debug, Clone)]
+enum Condition {
+    All(Vec<Condition>),
+    Any(Vec<Condition>),
+    Flag { name: String, value: String },
+    File { path: String, state: FileState },
+    Met,
+}
+
+#[derive(Debug, Clone)]
+struct Choice {
+    name: String,
+    description: Option<String>,
+    image: Option<String>,
+    files: Vec<Entry>,
+    flags: Vec<(String, String)>,
+    /// What it is: by default, and where a condition holds.
+    kind: OptionKind,
+    kinds: Vec<(Condition, OptionKind)>,
+}
+
+#[derive(Debug, Clone)]
+struct Group {
+    name: String,
+    kind: GroupKind,
+    options: Vec<Choice>,
+}
+
+#[derive(Debug, Clone)]
+struct Step {
+    name: String,
+    visible: Condition,
+    groups: Vec<Group>,
+}
+
+/// An archive's installer.
+#[derive(Debug, Clone)]
+pub struct Installer {
+    /// The archive's folder that holds `fomod\` (empty: its top); the paths it names start there.
+    base: String,
+    name: Option<String>,
+    image: Option<String>,
+    required: Vec<Entry>,
+    steps: Vec<Step>,
+    conditional: Vec<(Condition, Vec<Entry>)>,
+    /// What the files its conditions name are in the game (by [`key`]); one not here is missing.
+    files: HashMap<String, FileState>,
+    /// What `info.xml` says of the mod.
+    pub about: About,
+}
+
+/// What an installer's `info.xml` says of the mod.
+#[derive(Debug, Clone, Default)]
+pub struct About {
+    pub author: Option<String>,
+    pub version: Option<String>,
+    pub description: Option<String>,
+}
+
+/// What the install dialog asks: the installer's name for the mod, its picture (a path in the archive), and the
+/// steps for the answers it starts with.
+#[derive(Debug, Clone, Serialize)]
+pub struct Question {
+    pub name: Option<String>,
+    pub image: Option<String>,
+    #[serde(flatten)]
+    pub state: State,
+}
+
+/// A step as the install dialog shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct StepView {
+    pub name: String,
+    pub groups: Vec<GroupView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GroupView {
+    pub name: String,
+    pub kind: GroupKind,
+    pub options: Vec<OptionView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OptionView {
+    pub name: String,
+    pub description: Option<String>,
+    /// Its picture's path in the archive.
+    pub image: Option<String>,
+    pub kind: OptionKind,
+}
+
+/// The installer for some answers: the steps shown, and the answers as they hold (required options on, unusable ones
+/// off, a group that needs one with one).
+#[derive(Debug, Clone, Serialize)]
+pub struct State {
+    pub steps: Vec<StepView>,
+    pub answers: Vec<Answer>,
+}
+
+/// A path as the installer's conditions are matched: `\` between names, no case.
+fn key(path: &str) -> String {
+    name_key(path.replace('/', "\\").trim_matches('\\'))
+}
+
+/// A path the installer names, as the archive's are written.
+fn tidy(path: &str) -> String {
+    path.replace('/', "\\").trim_matches('\\').to_owned()
+}
+
+fn is(node: roxmltree::Node, name: &str) -> bool {
+    node.is_element() && node.tag_name().name().eq_ignore_ascii_case(name)
+}
+
+fn child<'a, 'i>(node: roxmltree::Node<'a, 'i>, name: &str) -> Option<roxmltree::Node<'a, 'i>> {
+    node.children().find(|c| is(*c, name))
+}
+
+fn children<'a, 'i>(
+    node: roxmltree::Node<'a, 'i>,
+    name: &'static str,
+) -> impl Iterator<Item = roxmltree::Node<'a, 'i>> {
+    node.children().filter(move |c| is(*c, name))
+}
+
+fn attr<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
+    node.attributes().find(|a| a.name().eq_ignore_ascii_case(name)).map(|a| a.value())
+}
+
+fn text(node: Option<roxmltree::Node>) -> Option<String> {
+    let text: String = node?.descendants().filter(roxmltree::Node::is_text).filter_map(|n| n.text()).collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Things in the order the installer asks for (by name unless it says `Explicit`, as the format's default).
+fn ordered<T>(node: roxmltree::Node, mut list: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+    match attr(node, "order").unwrap_or("Ascending") {
+        o if o.eq_ignore_ascii_case("Explicit") => {}
+        o if o.eq_ignore_ascii_case("Descending") => list.sort_by_key(|t| std::cmp::Reverse(name_key(&name(t)))),
+        _ => list.sort_by_key(|t| name_key(&name(t))),
+    }
+    list
+}
+
+fn yes(node: roxmltree::Node, name: &str) -> bool {
+    attr(node, name).is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1")
+}
+
+fn entries(files: Option<roxmltree::Node>) -> Vec<Entry> {
+    let Some(files) = files else { return Vec::new() };
+    files
+        .children()
+        .filter(|n| is(*n, "file") || is(*n, "folder"))
+        .map(|n| Entry {
+            source: tidy(attr(n, "source").unwrap_or_default()),
+            destination: attr(n, "destination").map(tidy),
+            folder: is(n, "folder"),
+            priority: attr(n, "priority").and_then(|p| p.trim().parse().ok()).unwrap_or(0),
+            always: yes(n, "alwaysInstall"),
+            if_usable: yes(n, "installIfUsable"),
+        })
+        .collect()
+}
+
+fn condition(node: Option<roxmltree::Node>) -> Condition {
+    let Some(node) = node else { return Condition::Met };
+    let parts = node
+        .children()
+        .filter(roxmltree::Node::is_element)
+        .map(|n| {
+            if is(n, "flagDependency") {
+                let name = attr(n, "flag").unwrap_or_default().to_owned();
+                Condition::Flag { name, value: attr(n, "value").unwrap_or_default().to_owned() }
+            } else if is(n, "fileDependency") {
+                let state = match attr(n, "state").unwrap_or_default().to_ascii_lowercase().as_str() {
+                    "active" => FileState::Active,
+                    "inactive" => FileState::Inactive,
+                    _ => FileState::Missing,
+                };
+                Condition::File { path: key(attr(n, "file").unwrap_or_default()), state }
+            } else if is(n, "dependencies") {
+                condition(Some(n))
+            } else {
+                Condition::Met
+            }
+        })
+        .collect();
+    if attr(node, "operator").is_some_and(|o| o.eq_ignore_ascii_case("Or")) {
+        Condition::Any(parts)
+    } else {
+        Condition::All(parts)
+    }
+}
+
+fn option_kind(name: Option<&str>) -> OptionKind {
+    match name.unwrap_or_default().to_ascii_lowercase().as_str() {
+        "required" => OptionKind::Required,
+        "recommended" => OptionKind::Recommended,
+        "notusable" => OptionKind::NotUsable,
+        "couldbeusable" => OptionKind::CouldBeUsable,
+        _ => OptionKind::Optional,
+    }
+}
+
+fn group_kind(name: Option<&str>) -> GroupKind {
+    match name.unwrap_or_default().to_ascii_lowercase().as_str() {
+        "selectatleastone" => GroupKind::AtLeastOne,
+        "selectatmostone" => GroupKind::AtMostOne,
+        "selectexactlyone" => GroupKind::ExactlyOne,
+        "selectall" => GroupKind::All,
+        _ => GroupKind::Any,
+    }
+}
+
+fn choice(node: roxmltree::Node) -> Choice {
+    let typing = child(node, "typeDescriptor");
+    let fixed = typing.and_then(|t| child(t, "type")).and_then(|t| attr(t, "name"));
+    let by = typing.and_then(|t| child(t, "dependencyType"));
+    let kind = option_kind(fixed.or_else(|| by.and_then(|b| child(b, "defaultType")).and_then(|d| attr(d, "name"))));
+    let patterns = by.and_then(|b| child(b, "patterns"));
+    let kinds = patterns.map_or_default(|p| {
+        children(p, "pattern")
+            .map(|p| {
+                let of = option_kind(child(p, "type").and_then(|t| attr(t, "name")));
+                (condition(child(p, "dependencies")), of)
+            })
+            .collect()
+    });
+    let flags = child(node, "conditionFlags").map_or_default(|f| {
+        children(f, "flag")
+            .map(|f| (attr(f, "name").unwrap_or_default().to_owned(), text(Some(f)).unwrap_or_default()))
+            .collect()
+    });
+    Choice {
+        name: attr(node, "name").unwrap_or_default().trim().to_owned(),
+        description: text(child(node, "description")),
+        image: child(node, "image").and_then(|i| attr(i, "path")).map(tidy).filter(|p| !p.is_empty()),
+        files: entries(child(node, "files")),
+        flags,
+        kind,
+        kinds: if fixed.is_some() { Vec::new() } else { kinds },
+    }
+}
+
+/// The text of an installer's file: UTF-8, or UTF-16 as some installers are written.
+fn decode(bytes: &[u8]) -> String {
+    let utf16 = |bytes: &[u8], big: bool| {
+        let units = bytes.as_chunks::<2>().0.iter().map(|p| {
+            if big {
+                u16::from_be_bytes([p[0], p[1]])
+            } else {
+                u16::from_le_bytes([p[0], p[1]])
+            }
+        });
+        String::from_utf16_lossy(&units.collect::<Vec<_>>())
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [b'<', 0, ..] => utf16(bytes, false),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// What an `info.xml` says (nothing, when it can't be read).
+fn about(path: &Path) -> About {
+    let Ok(bytes) = std::fs::read(path) else { return About::default() };
+    let source = decode(&bytes);
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..roxmltree::ParsingOptions::default() };
+    let Ok(document) = roxmltree::Document::parse_with_options(&source, options) else { return About::default() };
+    let root = document.root_element();
+    About {
+        author: text(child(root, "Author")),
+        version: text(child(root, "Version")),
+        description: text(child(root, "Description")),
+    }
+}
+
+impl Installer {
+    /// The installer among an archive's files (their paths, as `all` has them unpacked), the one nearest the top;
+    /// none when it has none.
+    pub fn find(all: &Path, paths: &[String]) -> Option<Result<Self>> {
+        let at = paths
+            .iter()
+            .filter(|p| key(p) == key(CONFIG) || key(p).ends_with(&format!("\\{}", key(CONFIG))))
+            .min_by_key(|p| p.matches('\\').count())?;
+        let base = at[..at.len() - CONFIG.len()].trim_end_matches('\\').to_owned();
+        let path = all.join(at);
+        let about = paths.iter().find(|p| key(p) == key(&join(&base, INFO))).map(|p| about(&all.join(p)));
+        let read = std::fs::read(&path).map_err(io("read", &path));
+        Some(read.and_then(|bytes| {
+            let installer = Self::parse(&decode(&bytes), base);
+            let installer = installer.map_err(|message| Error::Parse { path: path.clone(), message })?;
+            Ok(Self { about: about.unwrap_or_default(), ..installer })
+        }))
+    }
+
+    /// What it asks, starting from `given` answers.
+    pub fn question(&self, given: &[Answer]) -> Question {
+        Question { name: self.name.clone(), image: self.image(), state: self.state(given) }
+    }
+
+    fn parse(source: &str, base: String) -> std::result::Result<Self, String> {
+        let options = roxmltree::ParsingOptions { allow_dtd: true, ..roxmltree::ParsingOptions::default() };
+        let document = roxmltree::Document::parse_with_options(source, options).map_err(|e| e.to_string())?;
+        let config = document.root_element();
+        if !is(config, "config") {
+            return Err("it isn't a FOMOD installer".into());
+        }
+        let steps = child(config, "installSteps").map_or_default(|steps| {
+            let list = children(steps, "installStep")
+                .map(|step| {
+                    let groups = child(step, "optionalFileGroups").map_or_default(|groups| {
+                        let list = children(groups, "group")
+                            .map(|group| {
+                                let plugins = child(group, "plugins");
+                                let options = plugins.map_or_default(|p| {
+                                    ordered(p, children(p, "plugin").map(choice).collect(), |c| c.name.clone())
+                                });
+                                Group {
+                                    name: attr(group, "name").unwrap_or_default().trim().to_owned(),
+                                    kind: group_kind(attr(group, "type")),
+                                    options,
+                                }
+                            })
+                            .collect();
+                        ordered(groups, list, |g: &Group| g.name.clone())
+                    });
+                    Step {
+                        name: attr(step, "name").unwrap_or_default().trim().to_owned(),
+                        visible: condition(child(step, "visible")),
+                        groups,
+                    }
+                })
+                .collect();
+            ordered(steps, list, |s: &Step| s.name.clone())
+        });
+        let conditional =
+            child(config, "conditionalFileInstalls").and_then(|c| child(c, "patterns")).map_or_default(|p| {
+                children(p, "pattern")
+                    .map(|p| (condition(child(p, "dependencies")), entries(child(p, "files"))))
+                    .collect()
+            });
+        Ok(Self {
+            base,
+            name: text(child(config, "moduleName")),
+            image: child(config, "moduleImage").and_then(|i| attr(i, "path")).map(tidy).filter(|p| !p.is_empty()),
+            required: entries(child(config, "requiredInstallFiles")),
+            steps,
+            conditional,
+            files: HashMap::new(),
+            about: About::default(),
+        })
+    }
+
+    /// The mod's picture: its path in the archive.
+    pub fn image(&self) -> Option<String> {
+        self.image.as_ref().map(|i| join(&self.base, i))
+    }
+
+    /// Whether it asks anything.
+    pub fn asks(&self) -> bool {
+        self.steps.iter().any(|s| s.groups.iter().any(|g| !g.options.is_empty()))
+    }
+
+    /// The files its conditions ask about (game paths).
+    pub fn asked_files(&self) -> Vec<String> {
+        fn of(c: &Condition, into: &mut Vec<String>) {
+            match c {
+                Condition::All(list) | Condition::Any(list) => list.iter().for_each(|c| of(c, into)),
+                Condition::File { path, .. } => into.push(path.clone()),
+                Condition::Flag { .. } | Condition::Met => {}
+            }
+        }
+        let mut files = Vec::new();
+        for step in &self.steps {
+            of(&step.visible, &mut files);
+            let kinds = step.groups.iter().flat_map(|g| &g.options).flat_map(|o| &o.kinds);
+            kinds.for_each(|(c, _)| of(c, &mut files));
+        }
+        self.conditional.iter().for_each(|(c, _)| of(c, &mut files));
+        files.sort();
+        files.dedup();
+        files
+    }
+
+    /// Tells it what the files it asks about are in the game.
+    pub fn set_files(&mut self, state: impl Fn(&str) -> FileState) {
+        self.files = self.asked_files().into_iter().map(|f| (f.clone(), state(&f))).collect();
+    }
+
+    fn holds(&self, condition: &Condition, flags: &BTreeMap<String, String>) -> bool {
+        match condition {
+            Condition::All(list) => list.iter().all(|c| self.holds(c, flags)),
+            Condition::Any(list) => list.is_empty() || list.iter().any(|c| self.holds(c, flags)),
+            Condition::Flag { name, value } => flags.get(name).map_or("", String::as_str) == value,
+            Condition::File { path, state } => self.files.get(path).copied().unwrap_or(FileState::Missing) == *state,
+            Condition::Met => true,
+        }
+    }
+
+    fn kind(&self, option: &Choice, flags: &BTreeMap<String, String>) -> OptionKind {
+        option.kinds.iter().find(|(c, _)| self.holds(c, flags)).map_or(option.kind, |&(_, kind)| kind)
+    }
+
+    /// The steps shown for `given` answers, and the answers as they hold; a group without one gets the installer's
+    /// suggestion (its required and recommended options, or the first it can take).
+    pub fn state(&self, given: &[Answer]) -> State {
+        self.walk(given).0
+    }
+
+    /// [`Self::state`], and the flags the answers set.
+    fn walk(&self, given: &[Answer]) -> (State, BTreeMap<String, String>) {
+        let mut flags = BTreeMap::new();
+        let (mut steps, mut answers) = (Vec::new(), Vec::new());
+        for step in &self.steps {
+            if !self.holds(&step.visible, &flags) {
+                continue;
+            }
+            let mut set = Vec::new();
+            let mut groups = Vec::new();
+            for group in &step.groups {
+                let kinds: Vec<OptionKind> = group.options.iter().map(|o| self.kind(o, &flags)).collect();
+                let usable = |i: usize| kinds[i] != OptionKind::NotUsable;
+                let named = |name: &String| group.options.iter().position(|o| same_name(&o.name, name));
+                let given = given.iter().find(|a| same_name(&a.step, &step.name) && same_name(&a.group, &group.name));
+                let mut on: Vec<usize> = match given {
+                    Some(answer) => answer.chosen.iter().filter_map(named).filter(|&i| usable(i)).collect(),
+                    None => (0..kinds.len())
+                        .filter(|&i| matches!(kinds[i], OptionKind::Required | OptionKind::Recommended))
+                        .collect(),
+                };
+                let required = (0..kinds.len()).filter(|&i| kinds[i] == OptionKind::Required);
+                on.extend(required.filter(|i| !on.contains(i)).collect::<Vec<_>>());
+                let first_usable = (0..kinds.len()).find(|&i| usable(i));
+                match group.kind {
+                    GroupKind::All => on = (0..kinds.len()).filter(|&i| usable(i)).collect(),
+                    GroupKind::ExactlyOne | GroupKind::AtLeastOne if on.is_empty() => on.extend(first_usable),
+                    _ => {}
+                }
+                on.sort_unstable();
+                on.dedup();
+                if matches!(group.kind, GroupKind::ExactlyOne | GroupKind::AtMostOne) {
+                    on.truncate(1);
+                }
+                for &i in &on {
+                    set.extend(group.options[i].flags.iter().cloned());
+                }
+                answers.push(Answer {
+                    step: step.name.clone(),
+                    group: group.name.clone(),
+                    chosen: on.iter().map(|&i| group.options[i].name.clone()).collect(),
+                });
+                let options = group.options.iter().zip(&kinds).map(|(o, &kind)| OptionView {
+                    name: o.name.clone(),
+                    description: o.description.clone(),
+                    image: o.image.as_ref().map(|i| join(&self.base, i)),
+                    kind,
+                });
+                groups.push(GroupView { name: group.name.clone(), kind: group.kind, options: options.collect() });
+            }
+            // (a step's flags count from the next step on)
+            flags.extend(set);
+            steps.push(StepView { name: step.name.clone(), groups });
+        }
+        (State { steps, answers }, flags)
+    }
+
+    /// Whether earlier answers (`kept`) answer every question as it is asked now, each option they name still there:
+    /// an update then installs without asking.
+    pub fn fits(&self, kept: &[Answer]) -> bool {
+        let now = self.state(kept).answers;
+        now.iter().all(|answer| {
+            kept.iter().any(|k| {
+                let mut chosen: Vec<String> = k.chosen.iter().map(|c| name_key(c)).collect();
+                let mut held: Vec<String> = answer.chosen.iter().map(|c| name_key(c)).collect();
+                chosen.sort();
+                held.sort();
+                same_name(&k.step, &answer.step) && same_name(&k.group, &answer.group) && chosen == held
+            })
+        })
+    }
+
+    /// Where the archive's files go for `answers`: each of `paths` (the archive's files) that is installed, with its
+    /// path in the mod. Of two that go to one place, the one of higher priority wins, then the one named later.
+    pub fn plan(&self, answers: &[Answer], paths: &[String]) -> Vec<(String, String)> {
+        let (state, flags) = self.walk(answers);
+        let mut chosen: Vec<&Entry> = self.required.iter().collect();
+        for step in self.steps.iter().filter(|s| state.steps.iter().any(|v| v.name == s.name)) {
+            for group in &step.groups {
+                let answer = state.answers.iter().find(|a| a.step == step.name && a.group == group.name);
+                for option in &group.options {
+                    let on = answer.is_some_and(|a| a.chosen.contains(&option.name));
+                    let usable = self.kind(option, &flags) != OptionKind::NotUsable;
+                    chosen.extend(option.files.iter().filter(|e| on || e.always || (e.if_usable && usable)));
+                }
+            }
+        }
+        for (condition, files) in &self.conditional {
+            if self.holds(condition, &flags) {
+                chosen.extend(files);
+            }
+        }
+        chosen.sort_by_key(|e| e.priority); // (stable: the order named stays within a priority)
+        let mut placed: BTreeMap<String, (String, String)> = BTreeMap::new();
+        for entry in chosen {
+            let source = join(&self.base, &entry.source);
+            for path in paths {
+                let Some(rest) = inside(path, &source) else { continue };
+                let to = match (&entry.destination, entry.folder) {
+                    (None, _) => join(&entry.source, rest),
+                    (Some(d), true) => join(d, rest),
+                    (Some(d), false) if d.is_empty() => entry.source.clone(),
+                    (Some(d), false) => d.clone(),
+                };
+                if !to.is_empty() && (entry.folder || rest.is_empty()) {
+                    placed.insert(key(&to), (path.clone(), to));
+                }
+            }
+        }
+        placed.into_values().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONFIG_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <moduleName>Pistols</moduleName>
+  <requiredInstallFiles><folder source="00 Core" destination="" /></requiredInstallFiles>
+  <installSteps order="Explicit">
+    <installStep name="Look">
+      <optionalFileGroups order="Explicit">
+        <group name="Colour" type="SelectExactlyOne">
+          <plugins order="Explicit">
+            <plugin name="Clean"><description>As made.</description><image path="fomod\clean.png"/>
+              <files><file source="Clean\gun.tex" destination="tex\gun.tex" /></files>
+              <typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+            <plugin name="Gold">
+              <files><file source="Gold\gun.tex" destination="tex\gun.tex" priority="1"/></files>
+              <conditionFlags><flag name="gold">On</flag></conditionFlags>
+              <typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+          </plugins>
+        </group>
+      </optionalFileGroups>
+    </installStep>
+    <installStep name="Finish">
+      <visible><flagDependency flag="gold" value="On"/></visible>
+      <optionalFileGroups><group name="Shine" type="SelectAny"><plugins>
+        <plugin name="Polished"><files><folder source="Polished" destination="tex"/></files>
+          <typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+      </plugins></group></optionalFileGroups>
+    </installStep>
+    <installStep name="Patches">
+      <optionalFileGroups><group name="Patches" type="SelectAny"><plugins>
+        <plugin name="Phone patch"><files><folder source="Phone" destination=""/></files>
+          <typeDescriptor><dependencyType><defaultType name="Optional"/><patterns><pattern>
+            <dependencies operator="And"><fileDependency file="r6/scripts/Phone.reds" state="Active"/></dependencies>
+            <type name="Recommended"/></pattern></patterns></dependencyType></typeDescriptor></plugin>
+        <plugin name="Shop patch"><files><folder source="Shop" destination=""/></files>
+          <typeDescriptor><dependencyType><defaultType name="NotUsable"/><patterns><pattern>
+            <dependencies><fileDependency file="r6\scripts\Shop.reds" state="Active"/></dependencies>
+            <type name="Optional"/></pattern></patterns></dependencyType></typeDescriptor></plugin>
+      </plugins></group></optionalFileGroups>
+    </installStep>
+  </installSteps>
+  <conditionalFileInstalls><patterns><pattern>
+    <dependencies><flagDependency flag="gold" value="On"/></dependencies>
+    <files><file source="Extras\gold.txt" destination="docs\gold.txt"/></files>
+  </pattern></patterns></conditionalFileInstalls>
+</config>"#;
+
+    const PATHS: &[&str] = &[
+        "Pistols\\fomod\\ModuleConfig.xml",
+        "Pistols\\00 Core\\r6\\scripts\\Core.reds",
+        "Pistols\\Clean\\gun.tex",
+        "Pistols\\Gold\\gun.tex",
+        "Pistols\\Polished\\shine.tex",
+        "Pistols\\Phone\\r6\\scripts\\Patch.reds",
+        "Pistols\\Shop\\r6\\scripts\\Shop.reds",
+        "Pistols\\Extras\\gold.txt",
+    ];
+
+    fn installer(phone: bool) -> Installer {
+        let mut installer = Installer::parse(CONFIG_XML, "Pistols".into()).unwrap();
+        installer.set_files(|f| {
+            if phone && f == "r6\\scripts\\phone.reds" {
+                FileState::Active
+            } else {
+                FileState::Missing
+            }
+        });
+        installer
+    }
+
+    fn answer(step: &str, group: &str, chosen: &[&str]) -> Answer {
+        Answer { step: step.into(), group: group.into(), chosen: chosen.iter().map(|c| (*c).into()).collect() }
+    }
+
+    fn plan(installer: &Installer, answers: &[Answer]) -> Vec<String> {
+        let paths: Vec<String> = PATHS.iter().map(|p| (*p).into()).collect();
+        installer.plan(answers, &paths).into_iter().map(|(from, to)| format!("{to} <- {from}")).collect()
+    }
+
+    #[test]
+    fn finds_the_installer_and_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("Pistols\\fomod")).unwrap();
+        let utf16: Vec<u8> =
+            [0xFF, 0xFE].into_iter().chain(CONFIG_XML.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        std::fs::write(tmp.path().join("Pistols\\fomod\\moduleconfig.xml"), utf16).unwrap();
+        let paths = vec!["Pistols\\fomod\\moduleconfig.xml".to_owned()];
+        let found = Installer::find(tmp.path(), &paths).unwrap().unwrap();
+        assert_eq!((found.base.as_str(), found.name.as_deref()), ("Pistols", Some("Pistols")));
+        assert!(Installer::find(tmp.path(), &["a\\b.txt".to_owned()]).is_none());
+    }
+
+    #[test]
+    fn suggests_answers_and_shows_steps_by_flags() {
+        let fresh = installer(true).state(&[]);
+        let names: Vec<&str> = fresh.steps.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Look", "Patches"], "Finish waits for Gold");
+        assert_eq!(fresh.answers[0].chosen, ["Clean"], "one of exactly one");
+        assert_eq!(fresh.answers[1].chosen, ["Phone patch"], "recommended, as its file is there");
+        let kinds: Vec<OptionKind> = fresh.steps[1].groups[0].options.iter().map(|o| o.kind).collect();
+        assert_eq!(kinds, [OptionKind::Recommended, OptionKind::NotUsable]);
+        let two = installer(false).state(&[answer("Look", "Colour", &["Gold", "Clean"])]);
+        assert_eq!(two.answers[0].chosen, ["Clean"], "of two, the first in the installer's order");
+        let gold = installer(false)
+            .state(&[answer("Look", "Colour", &["Gold"]), answer("Patches", "Patches", &["Shop patch"])]);
+        let names: Vec<&str> = gold.steps.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Look", "Finish", "Patches"]);
+        assert!(gold.answers[2].chosen.is_empty(), "an option that isn't usable is left off");
+    }
+
+    #[test]
+    fn plans_files_by_answers_priority_and_flags() {
+        let clean = plan(&installer(false), &[]);
+        assert_eq!(
+            clean,
+            [
+                "r6\\scripts\\Core.reds <- Pistols\\00 Core\\r6\\scripts\\Core.reds",
+                "tex\\gun.tex <- Pistols\\Clean\\gun.tex"
+            ]
+        );
+        let gold = plan(
+            &installer(true),
+            &[
+                answer("Look", "Colour", &["Gold"]),
+                answer("Finish", "Shine", &["Polished"]),
+                answer("Patches", "Patches", &[]),
+            ],
+        );
+        assert_eq!(
+            gold,
+            [
+                "docs\\gold.txt <- Pistols\\Extras\\gold.txt",
+                "r6\\scripts\\Core.reds <- Pistols\\00 Core\\r6\\scripts\\Core.reds",
+                "tex\\gun.tex <- Pistols\\Gold\\gun.tex",
+                "tex\\shine.tex <- Pistols\\Polished\\shine.tex",
+            ]
+        );
+    }
+
+    #[test]
+    fn earlier_answers_fit_until_a_question_changes() {
+        let it = installer(true);
+        let kept = it.state(&[answer("Look", "Colour", &["Gold"])]).answers;
+        assert!(it.fits(&kept));
+        assert!(!it.fits(&kept[..1]), "a question without an answer");
+        let mut gone = kept.clone();
+        gone[0].chosen = vec!["Silver".into()];
+        assert!(!it.fits(&gone), "an option that isn't there any more");
+    }
+}

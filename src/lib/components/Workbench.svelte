@@ -38,6 +38,7 @@
   import { copyText } from '$lib/dom';
   import { isTextFile } from '$lib/textfiles';
   import InstallDialog from '$lib/components/InstallDialog.svelte';
+  import FomodDialog from '$lib/components/FomodDialog.svelte';
   import SortFiles from '$lib/components/SortFiles.svelte';
   import ModList from '$lib/components/ModList.svelte';
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
@@ -125,6 +126,9 @@
     Notice,
     PartsView,
     PendingInstall,
+    FomodAnswer,
+    FomodQuestion,
+    FomodState,
     PanelAlignment,
     PickItem,
     QuickRequest,
@@ -849,6 +853,11 @@
     const nexus = nexusEntries(mod, true).slice(1);
     return [
       ...(mod.parts ? [{ label: 'Choose Parts...', run: () => configureParts(mod) }] : []),
+      ...optionsEntries(mod).map((e) =>
+        e === 'separator'
+          ? e
+          : { ...e, run: () => void closeMod().then((closed) => void (closed && changeOptions(mod))) },
+      ),
       { ...fixFiles(mod), run: () => void closeMod().then((closed) => void (closed && sortFiles({ name: mod.name }))) },
       'separator',
       ...nexus,
@@ -1001,7 +1010,11 @@
       void call<NexusFound | null>('nexus_lookup', { game, id }).then((found) => {
         if (dialog?.title === title) dialog.nexus = found ?? null;
       });
-    const answered = await (async () => {
+    const answered = await (async (): Promise<{ choice: Choice | null; answers?: FomodAnswer[] } | null> => {
+      if (pending.fomod) {
+        const answers = await askFomod(pending, pending.fomod);
+        return answers && { choice: null, answers };
+      }
       let parts = pending.parts;
       if (pending.sort) {
         const sorted = await askSorting(game, pending);
@@ -1017,10 +1030,55 @@
       await call('cancel_install', { id });
       return false;
     }
-    const placed = await call<InstallReport>('finish_install', { game, profile, id, choice: answered.choice });
+    const { choice, answers } = answered;
+    const placed = await call<InstallReport>('finish_install', { game, profile, id, choice, answers });
     if (placed) await showView(Promise.resolve(placed.view));
     return placed;
   }
+
+  /** A FOMOD installer's questions (FomodDialog.svelte, #61), while they are asked. */
+  let fomodAsk = $state<{
+    pending: PendingInstall;
+    question: FomodQuestion;
+    answer: (answers: FomodAnswer[] | null) => void;
+  } | null>(null);
+  function askFomod(pending: PendingInstall, question: FomodQuestion): Promise<FomodAnswer[] | null> {
+    return new Promise((resolve) => {
+      fomodAsk = {
+        pending,
+        question,
+        answer: (answers) => {
+          fomodAsk = null;
+          resolve(answers);
+        },
+      };
+    });
+  }
+
+  /** Change Options... (#61): a mod's installer asks again, from the answers it was given; the mod is installed anew. */
+  async function changeOptions(mod: Entry) {
+    if (!current) return;
+    const { id: game, profile } = current.game;
+    const pending = await call<PendingInstall>('change_options', { game, name: mod.name });
+    if (!pending) return;
+    const placed = await answerPending(game, profile, pending);
+    if (placed === null) return refresh();
+    if (!placed || !placed.installed) return;
+    notify('info', `The options of ${mod.name} are changed.`);
+    tellUnhidden(placed.unhidden);
+  }
+
+  /** A mod's Change Options... (#61), when it has an installer: greyed out once its archive is gone. */
+  const optionsEntries = (mod: Entry): MenuEntry[] =>
+    mod.options == null
+      ? []
+      : [
+          {
+            label: mod.options ? 'Change Options...' : 'Change Options... (Archive Gone)',
+            disabled: !mod.options || isRunning,
+            run: () => void changeOptions(mod),
+          },
+        ];
 
   /** The window that sorts an archive's files (SortFiles.svelte), while it is open. */
   let sorting = $state<{
@@ -1660,7 +1718,7 @@
         run: () => setEnabled(mods, !allOn),
       },
       ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
-      ...(several || at.missing ? [] : [fixFiles(at)]),
+      ...(several || at.missing ? [] : [...optionsEntries(at), fixFiles(at)]),
       'separator',
       addSeparator,
       filterMods,
@@ -4172,6 +4230,18 @@
 {#if sorting}
   {@const { game, pending, asked, answer } = sorting}
   <SortFiles {game} {pending} {asked} onanswer={answer} />
+{/if}
+{#if fomodAsk}
+  {@const { pending, question, answer } = fomodAsk}
+  <FomodDialog
+    title={pending.title}
+    author={pending.author}
+    version={pending.version}
+    {question}
+    evaluate={(answers) => call<FomodState>('fomod_state', { id: pending.id, answers })}
+    picture={(path) => call<string | null>('fomod_image', { id: pending.id, path })}
+    onanswer={answer}
+  />
 {/if}
 {#if dialog}
   <InstallDialog

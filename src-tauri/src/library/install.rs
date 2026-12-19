@@ -13,7 +13,9 @@
 //!
 //! zip and 7z archives are unpacked by Stroma itself (the `zip` and `sevenz-rust2` crates), rar archives by 7-Zip
 //! (fetched into `%APPDATA%\Stroma\Tools\`, `tools.rs`). A mod with parts (a DMM pack's modules, variants) is
-//! installed whole, each part in its folder; which parts each profile uses is kept in its load order.
+//! installed whole, each part in its folder; which parts each profile uses is kept in its load order. An archive with a
+//! FOMOD installer (`fomod.rs`) is laid out by its answers instead: the earlier version's, when they still fit, or the
+//! user's in the install dialog.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
 use crate::library::check::{Judge, Kind, Look, Trouble};
+use crate::library::fomod::{self, FileState, Installer};
 use crate::library::layout::Layout;
 use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
@@ -51,6 +54,10 @@ pub struct Staged {
     pub page_name: Option<String>,
     /// What is known of the mod so far (`Mod.toml` to be).
     pub info: ModInfo,
+    /// Its FOMOD installer, when it has one; whether it was answered; the answers the mod it replaces was given.
+    fomod: Option<Installer>,
+    answered: bool,
+    kept: Vec<fomod::Answer>,
 }
 
 impl Staged {
@@ -92,11 +99,23 @@ impl Staged {
     /// from it, and what the archive says about itself, is new then.
     pub fn lay_out(&mut self, layout: &Layout, judge: Judge) -> Result<()> {
         self.put_in_place(layout)?;
+        self.prepare(judge, |me| me.put_in_place(layout))?;
+        // (one of an installed mod's own files says nothing about the next version's archive)
+        if self.archive.is_file() {
+            self.info.layout = (*layout != self.own).then(|| layout.kept(only_entry(&self.all()).as_deref()));
+        }
+        self.layout = layout.clone();
+        Ok(())
+    }
+
+    /// Has the game's plugin do its part on the mod as it is laid out (`again` lays it out anew, when the plugin
+    /// stopped half way), and sees what the game gets from it.
+    fn prepare(&mut self, judge: Judge, again: impl Fn(&Self) -> Result<()>) -> Result<()> {
         let prepared = judge.plugin.map(|p| p.prepare(&self.root())).transpose();
         let (meta, refused) = match prepared {
             Ok(meta) => (meta.unwrap_or_default(), None),
             Err(e @ stroma_game_api::Error::Refused { .. }) => {
-                self.put_in_place(layout)?; // (it may have stopped half way)
+                again(self)?; // (it may have stopped half way)
                 (stroma_game_api::Prepared::default(), Some(format!("{e}.")))
             }
             Err(e) => return Err(e.into()),
@@ -111,30 +130,32 @@ impl Staged {
             Some(why) => Look { used: 0, some: Vec::new(), trouble: Some(Trouble { kind: Kind::Broken, why }) },
             None => judge.look(&self.root(), &self.info),
         };
-        // (one of an installed mod's own files says nothing about the next version's archive)
-        if self.archive.is_file() {
-            self.info.layout = (*layout != self.own).then(|| layout.kept(only_entry(&self.all()).as_deref()));
-        }
-        self.layout = layout.clone();
         Ok(())
     }
 
     /// Links the archive's files to where `layout` has them, in a folder of their own.
     fn put_in_place(&self, layout: &Layout) -> Result<()> {
+        let mut links: BTreeMap<String, (String, String)> = BTreeMap::new();
+        for file in self.files()?.into_iter().filter(|f| !f.dir) {
+            let Some(path) = layout.place(&file.path) else { continue };
+            if links.insert(files::name_key(&path), (file.path, path.clone())).is_some() {
+                return Err(Error::exists("file", path));
+            }
+        }
+        self.link(links.into_values())
+    }
+
+    /// Links the archive's files (their paths there) to their paths in the mod, in a folder of their own.
+    fn link(&self, pairs: impl IntoIterator<Item = (String, String)>) -> Result<()> {
         let (all, root) = (self.all(), self.root());
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(io("clear", &root))?;
         }
         std::fs::create_dir_all(&root).map_err(io("create", &root))?;
-        let mut links: BTreeMap<String, (PathBuf, PathBuf)> = BTreeMap::new();
-        for file in self.files()?.iter().filter(|f| !f.dir) {
-            let Some(path) = layout.place(&file.path) else { continue };
-            let to = root.join(mod_files::inside(&path)?);
-            if links.insert(files::name_key(&path), (all.join(&file.path), to)).is_some() {
-                return Err(Error::exists("file", path));
-            }
-        }
-        let links: Vec<(PathBuf, PathBuf)> = links.into_values().collect();
+        let links = pairs
+            .into_iter()
+            .map(|(from, to)| Ok((all.join(mod_files::inside(&from)?), root.join(mod_files::inside(&to)?))))
+            .collect::<Result<Vec<(PathBuf, PathBuf)>>>()?;
         files::create_dirs(links.iter().filter_map(|(_, to)| to.parent()).collect::<BTreeSet<_>>())?;
         // (thousands of files in some mods: several at once, as each waits for the virus scanner)
         std::thread::scope(|scope| {
@@ -226,6 +247,71 @@ impl Staged {
         }
         self.lay_out(&layout, judge)?;
         Ok(true)
+    }
+
+    /// Reads the archive's FOMOD installer, when it has one: whether it has. One that can't be read is logged, and the
+    /// archive installs as one without.
+    fn read_fomod(&mut self) -> Result<bool> {
+        let paths: Vec<String> = self.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        match Installer::find(&self.all(), &paths) {
+            Some(Ok(installer)) => self.fomod = Some(installer),
+            Some(Err(e)) => log::warn!("{e}: the archive's installer is left out"),
+            None => {}
+        }
+        Ok(self.fomod.is_some())
+    }
+
+    /// Tells its installer what the files it asks about are in the game (`state`), then lays it out without asking
+    /// when it can: when the installer asks nothing, or the mod it replaces was given answers that still fit.
+    pub fn fomod_ready(&mut self, state: impl Fn(&str) -> FileState, judge: Judge) -> Result<()> {
+        let Some(installer) = &mut self.fomod else { return Ok(()) };
+        installer.set_files(state);
+        if !installer.asks() || (!self.kept.is_empty() && installer.fits(&self.kept)) {
+            self.answer_fomod(&self.kept.clone(), judge)?;
+        }
+        Ok(())
+    }
+
+    /// What its installer asks, while it is unanswered (it starts from the answers the mod it replaces was given).
+    pub fn question(&self) -> Option<fomod::Question> {
+        self.fomod.as_ref().filter(|_| !self.answered).map(|i| i.question(&self.kept))
+    }
+
+    /// Asks its installer's questions again, though the earlier answers fit (Change Options...); whether it has one.
+    pub fn ask_again(&mut self) -> bool {
+        self.answered = false;
+        self.fomod.as_ref().is_some_and(Installer::asks)
+    }
+
+    /// The installer's steps for `answers`.
+    pub fn fomod_state(&self, answers: &[fomod::Answer]) -> Result<fomod::State> {
+        let installer =
+            self.fomod.as_ref().ok_or_else(|| Error::refused("Mod", self.title(), "it has no installer"))?;
+        Ok(installer.state(answers))
+    }
+
+    /// A picture of its installer's (a path in the archive): the file's bytes.
+    pub fn fomod_image(&self, path: &str) -> Result<Vec<u8>> {
+        let file = self.all().join(mod_files::inside(path)?);
+        std::fs::read(&file).map_err(io("read", &file))
+    }
+
+    /// Lays it out by its installer's `answers` (as they hold: [`Installer::state`]), which `Mod.toml` keeps.
+    pub fn answer_fomod(&mut self, answers: &[fomod::Answer], judge: Judge) -> Result<()> {
+        let installer = self.fomod.clone().ok_or_else(|| Error::refused("Mod", self.title(), "it has no installer"))?;
+        let answers = installer.state(answers).answers;
+        let paths: Vec<String> = self.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        let plan = installer.plan(&answers, &paths);
+        self.link(plan.clone())?;
+        self.prepare(judge, |me| me.link(plan.clone()))?;
+        let about = installer.about;
+        self.info.author = self.info.author.take().or(about.author);
+        self.info.version = self.info.version.take().or(about.version);
+        self.info.description = self.info.description.take().or(about.description);
+        self.info.layout = None;
+        self.info.fomod = answers;
+        self.answered = true;
+        Ok(())
     }
 
     /// The mod's name: its title, else the archive's ([`mod_name`]).
@@ -400,8 +486,13 @@ impl GameSetup {
             return Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() });
         }
         let same = if of.is_none() { self.same_download(&staged)? } else { None };
-        let kept = of.or(same.as_ref()).and_then(|name| self.mod_info(name).layout);
-        staged.sort(kept.as_ref(), judge, seven_zip)?;
+        let before = of.or(same.as_ref()).map(|name| self.mod_info(name));
+        if staged.read_fomod()? {
+            // (laid out once the game's files are known, `Staged::fomod_ready`, or the user has answered)
+            staged.kept = before.map_or_default(|info| info.fomod);
+        } else {
+            staged.sort(before.and_then(|info| info.layout).as_ref(), judge, seven_zip)?;
+        }
         Ok(staged)
     }
 
@@ -409,7 +500,7 @@ impl GameSetup {
     /// gone.
     pub fn stage_again(&self, name: &FolderName, judge: Judge, seven_zip: Option<&Path>) -> Result<Staged> {
         let info = self.mod_info(name);
-        let known = ModInfo { parts: None, part: Vec::new(), edited: Vec::new(), ..info.clone() };
+        let known = ModInfo { parts: None, part: Vec::new(), edited: Vec::new(), fomod: Vec::new(), ..info.clone() };
         let source = info.source.as_deref().map(Path::new).filter(|a| a.is_file() && is_archive(a));
         let Some(archive) = source else {
             if info.parts().is_some() {
@@ -449,6 +540,9 @@ impl GameSetup {
             page_name: None,
             info: known.clone(),
             known,
+            fomod: None,
+            answered: false,
+            kept: Vec::new(),
         };
         files::create_dirs([staged.all()])?;
         Ok(staged)

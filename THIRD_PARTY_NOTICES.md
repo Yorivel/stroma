@@ -14,6 +14,7 @@ Stroma's own code is not licensed for reuse. It includes or depends on the follo
 - **minisign-verify** (MIT) and **futures-util** (MIT / Apache-2.0): checking an update's signature, streaming its
   download.
 - **oozextract** (MIT): unpacking the lists of file names in Cyberpunk 2077's archives.
+- **roxmltree** (MIT / Apache-2.0): reading FOMOD installers.
 - **MinHook** (© Tsuda Kageyu, BSD-2-Clause), compiled into `StromaVFS.dll` through the **minhook** crate (MIT):
   hooking the game's file calls. https://github.com/TsudaKageyu/minhook
 - **Log File Highlighter** (`emilast/vscode-logfile-highlighter`, MIT, © Emil Åström), the grammar VS Code ships for

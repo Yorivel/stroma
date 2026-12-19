@@ -19,6 +19,7 @@ use crate::folder_dll::Plays;
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::check::{Judge, Look, Trouble};
+use crate::library::fomod::{self, FileState};
 use crate::library::install::Staged;
 use crate::library::layout::Layout;
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
@@ -1557,6 +1558,9 @@ pub struct EntryView {
     trouble: Option<Trouble>,
     /// The mods the user lets it win over inside packed files (#58).
     wins_over: Vec<String>,
+    /// Whether Change Options... can ask its installer's questions again (#61): none, it has no installer; false, its
+    /// archive is gone.
+    options: Option<bool>,
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1617,6 +1621,7 @@ fn entry_views(
                 notes: None,
                 trouble: None,
                 wins_over: Vec::new(),
+                options: None,
             },
             Entry::Mod { name, enabled, choice, wins_over } => {
                 priority += 1;
@@ -1637,6 +1642,8 @@ fn entry_views(
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
                     notes: info.notes,
+                    options: (!info.fomod.is_empty())
+                        .then(|| info.source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file())),
                     wins_over: wins_over.clone(),
                 }
             }
@@ -2053,6 +2060,8 @@ pub struct PendingView {
     parts: Option<PartsView>,
     /// What the window that sorts its files starts with (#55); none: they don't need it.
     sort: Option<SortView>,
+    /// What its FOMOD installer asks (#61); none: it has none, or it was answered.
+    fomod: Option<fomod::Question>,
     /// The installed mod it replaces, when that is known.
     replaces: Option<String>,
 }
@@ -2102,6 +2111,7 @@ impl PendingInstalls {
             description: staged.info.description.clone(),
             archive: staged.archive().display().to_string(),
             parts: parts_of(&staged),
+            fomod: staged.question(),
             sort,
             replaces: replaces.as_ref().map(ToString::to_string),
         };
@@ -2516,7 +2526,9 @@ pub async fn install_mods(
                 let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                 staged.page_name = known.or(staged.page_name.take());
                 crate::games::index_is_current();
-                if staged.look().trouble.is_some() {
+                if staged.question().is_some() {
+                    pending.push(waiting.add(staged, old, false)?);
+                } else if staged.look().trouble.is_some() {
                     pending.push(waiting.add(staged, old, true)?);
                 } else if let Some(name) = old {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
@@ -2621,10 +2633,11 @@ pub async fn unpack_in_install(
     .map_err(|e| e.to_string())?
 }
 
-/// Installs an archive that waited for an answer, laid out as it is now, with the parts chosen (every profile starts
-/// with them; none: its profiles' own choice, or all). An installed mod of its name asks Replace or Keep Both, as
-/// `install_mods`, unless it is known to replace one.
+/// Installs an archive that waited for an answer, laid out as it is now (or by its installer's `answers`), with the
+/// parts chosen (every profile starts with them; none: its profiles' own choice, or all). An installed mod of its name
+/// asks Replace or Keep Both, as `install_mods`, unless it is known to replace one.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
 pub async fn finish_install(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
@@ -2632,6 +2645,7 @@ pub async fn finish_install(
     profile: Option<String>,
     id: u64,
     choice: Option<Choice>,
+    answers: Option<Vec<fomod::Answer>>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -2652,6 +2666,9 @@ pub async fn finish_install(
         let mut unhidden = std::collections::BTreeMap::new();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             let ((mut staged, replaces), found) = taken?;
+            if let Some(answers) = &answers {
+                staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
+            }
             report_install(&app, staged.archive(), (1, 1));
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             if let Some(found) = found {
@@ -2695,6 +2712,63 @@ async fn fetch_picture(url: &str) -> std::result::Result<(String, Vec<u8>), Stri
     let client = crate::net::client().map_err(|e| e.to_string())?;
     let bytes = crate::net::download(&client, url, |_| {}).await.map_err(|e| e.without_url().to_string())?;
     Ok((format!("Mod picture.{ext}"), bytes))
+}
+
+/// What a waiting archive's installer shows for `answers`, as the user answers (#61).
+#[tauri::command]
+pub fn fomod_state(
+    pending: tauri::State<PendingInstalls>,
+    id: u64,
+    answers: Vec<fomod::Answer>,
+) -> Answer<fomod::State> {
+    answer(pending.with(id, |staged| staged.fomod_state(&answers)))
+}
+
+/// A picture of a waiting archive's installer (its path in the archive), as a `data:` address for the dialog; none
+/// when it can't be read.
+#[tauri::command]
+pub fn fomod_image(pending: tauri::State<PendingInstalls>, id: u64, path: String) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = pending.with(id, |staged| staged.fomod_image(&path)).ok()?;
+    let ext = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let kind = match ext.as_str() {
+        "jpg" | "jpeg" => "jpeg",
+        "gif" | "webp" | "bmp" => ext.as_str(),
+        _ => "png",
+    };
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Change Options... (#61): unpacks the archive the installed mod `name` came from again, for its installer to ask its
+/// questions anew, starting from the answers it was given; the mod is replaced once they are answered.
+#[tauri::command]
+pub async fn change_options(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    name: String,
+) -> Answer<PendingView> {
+    use tauri::Manager;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let name = answer(managed.setup.existing_mod(&name))?;
+    let source = managed.setup.mod_info(&name).source.map(std::path::PathBuf::from).filter(|s| s.is_file());
+    let Some(archive) = source else {
+        let reason = "the archive it was installed from is gone: download it again to change its options";
+        return Err(Error::refused("Mod", name.as_str(), reason).to_string());
+    };
+    let seven_zip = seven_zip_for(&app, [archive.as_path()].into_iter()).await?;
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        answer((|| {
+            let mut staged = stage_one(&managed, &apps, &archive, seven_zip.as_deref(), Some(&name))?;
+            if !staged.ask_again() {
+                return Err(Error::refused("Mod", name.as_str(), "its archive has no installer that asks anything"));
+            }
+            app.state::<PendingInstalls>().add(staged, Some(name), false)
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Drops an archive that waited for the install dialog (Cancel): its unpacked files are removed.
@@ -2753,7 +2827,33 @@ fn stage_one(
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    game.setup.stage(archive, judge(apps, game), seven_zip, of)
+    let mut staged = game.setup.stage(archive, judge(apps, game), seven_zip, of)?;
+    staged.fomod_ready(file_state(game, judge(apps, game).game), judge(apps, game))?;
+    Ok(staged)
+}
+
+/// What a file a mod's installer asks about is in `game` (a game path): in the game's folder or a mod that is on in
+/// the active profile, in a mod that is off, or nowhere.
+fn file_state<'a>(game: &ManagedGame, folder: Option<&'a std::path::Path>) -> impl Fn(&str) -> FileState + 'a {
+    let order = game.load_order().map_or_else(|_| LoadOrder::default(), |(order, _)| order);
+    let mods: Vec<(std::path::PathBuf, bool)> = order
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Mod { name, enabled, .. } => Some((game.setup.mods_dir().join(name), *enabled)),
+            Entry::Separator { .. } => None,
+        })
+        .collect();
+    move |path| {
+        let there = |dir: &std::path::Path| dir.join(path).is_file();
+        if folder.is_some_and(there) || mods.iter().any(|(dir, on)| *on && there(dir)) {
+            FileState::Active
+        } else if mods.iter().any(|(dir, _)| there(dir)) {
+            FileState::Inactive
+        } else {
+            FileState::Missing
+        }
+    }
 }
 
 /// Before `staged` replaces the installed mod `name`: the files the user edited that the new version is to have as its
