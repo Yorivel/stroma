@@ -367,6 +367,62 @@ fn what_a_program_makes_goes_to_game_output() {
 }
 
 #[test]
+fn a_program_started_from_a_mod_is_at_its_place_in_the_game() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla")]);
+    // (the tool mod's program, and a file another mod puts beside it)
+    let tool = root.join("Tool\\tools\\probe");
+    std::fs::create_dir_all(&tool).expect("(a temp folder)");
+    let exe = tool.join("vfs-probe.exe");
+    std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(copied)");
+    files(&root.join("Other"), &[("tools\\probe\\extra.txt", "from another mod")]);
+    let layer = |name: &str| Layer { name: name.into(), dir: root.join(name), target: String::new(), skip: Vec::new() };
+    let index = Index::compile(&game, &[layer("Tool"), layer("Other")]).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let out = tempfile::NamedTempFile::new().expect("(a temp file)");
+    let paths = ["where:self", "where:cwd", "beside:extra.txt", "relwrite:made.txt", "env:STROMA_VFS_SELF"];
+    let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), game.as_os_str()];
+    args.extend(paths.iter().map(OsStr::new));
+    let (dll_dir, log, output) = (dll_dir(), root.join("Access.log"), root.join("Game Output"));
+    let vfs = stroma_vfs::launch::Vfs {
+        dll_dir: &dll_dir,
+        index: &index_path,
+        game: &game,
+        log: &log,
+        output: &output,
+        asi_exe: None,
+    };
+    let place = game.join("tools\\probe\\vfs-probe.exe");
+    let dir = game.join("tools\\probe");
+    let vars = [
+        (stroma_vfs::launch::SELF_VAR, place.to_str().expect("(a temp path)")),
+        (stroma_vfs::launch::DIR_VAR, dir.to_str().expect("(a temp path)")),
+    ];
+    let child = stroma_vfs::launch::launch(&exe, &args, &tool, &vars, &vfs).expect("(it starts)");
+    assert_eq!(child.wait().expect("(it ends)"), 0);
+    let text = std::fs::read_to_string(out.path()).expect("(the probe wrote its lines)");
+    eprintln!("probe:\n{text}");
+    let seen: HashMap<_, _> = text
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            Some(((parts.next()?.to_owned(), parts.next()?.to_owned()), parts.next()?.to_owned()))
+        })
+        .collect();
+    let at = |way: &str, what: &str| seen[&(way.to_owned(), what.to_owned())].clone();
+    assert_eq!(at("where", "self"), "tools\\probe\\vfs-probe.exe", "its own path is its place in the game");
+    assert_eq!(at("where", "cwd"), "tools\\probe", "it starts in the game's folder, there only through the mods");
+    assert_eq!(at("beside", "extra.txt"), "from another mod");
+    assert_eq!(at("relwrite", "made.txt"), "ok");
+    assert_eq!(std::fs::read_to_string(output.join("tools\\probe\\made.txt")).ok().as_deref(), Some("written!"));
+    assert!(!tool.join("made.txt").exists(), "the mod's folder is untouched");
+    assert_eq!(at("env", "STROMA_VFS_SELF"), "unset", "the programs it starts don't inherit its place");
+}
+
+#[test]
 fn a_file_that_exists_is_copied_to_game_output_on_the_first_real_write() {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();

@@ -148,16 +148,11 @@ fn start() {
     if STATE.set(state).is_err() {
         return;
     }
-    // (a program the game starts finds the DLL its import table names, also when the folder DLL loaded this one)
-    if let Some(dll_dir) = child::DLL_DIR.get() {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        if !std::env::split_paths(&path).any(|p| p == *dll_dir) {
-            let joined = std::env::join_paths(std::iter::once(dll_dir.clone()).chain(std::env::split_paths(&path)));
-            if let Ok(joined) = joined {
-                std::env::set_var("PATH", joined);
-            }
-        }
+    let own = own_place();
+    if let Some((place, _)) = &own {
+        names::set_own_path(place);
     }
+    dll_dir_on_path();
     // SAFETY: the targets are ntdll's exports, found by name; the detours have their exact signatures; the
     // trampolines are stored before the hooks are enabled, so a detour never runs without its original.
     unsafe {
@@ -175,6 +170,10 @@ fn start() {
             hook_in(kernelbase, s!("CreateProcessInternalW"), detour, &child::CREATE_PROCESS_INTERNAL_W);
             let detour = names::get_final_path_name_by_handle_w as *mut c_void;
             hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
+            if own.is_some() {
+                let detour = names::get_module_file_name_w as *mut c_void;
+                hook_in(kernelbase, s!("GetModuleFileNameW"), detour, &names::GET_MODULE_FILE_NAME_W);
+            }
         }
         hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
         hook(s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE);
@@ -208,6 +207,34 @@ fn start() {
         asi::hook_first_call(game);
         let _ = minhook::MinHook::enable_all_hooks();
     }
+    // (through the hooks: the folder may be there only through the mods)
+    if let Some(dir) = own.and_then(|(_, dir)| dir) {
+        let _ = std::env::set_current_dir(dir);
+    }
+}
+
+/// The DLL's folder first in `PATH`: a program the game starts finds the DLL its import table names, also when the
+/// folder DLL loaded this one.
+fn dll_dir_on_path() {
+    let Some(dll_dir) = child::DLL_DIR.get() else { return };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if !std::env::split_paths(&path).any(|p| p == *dll_dir) {
+        let joined = std::env::join_paths(std::iter::once(dll_dir.clone()).chain(std::env::split_paths(&path)));
+        if let Ok(joined) = joined {
+            std::env::set_var("PATH", joined);
+        }
+    }
+}
+
+/// A program started from a mod's folder as if from its place in the game's (#56): that place and the folder it
+/// starts in, taken out of the environment (the programs it starts are themselves).
+fn own_place() -> Option<(String, Option<String>)> {
+    use stroma_vfs::launch::{DIR_VAR, SELF_VAR};
+    let place = std::env::var(SELF_VAR).ok().filter(|p| !p.is_empty());
+    let dir = std::env::var(DIR_VAR).ok().filter(|d| !d.is_empty());
+    std::env::remove_var(SELF_VAR);
+    std::env::remove_var(DIR_VAR);
+    Some((place?, dir))
 }
 
 // --- ntdll's structures, as far as the hooks read them

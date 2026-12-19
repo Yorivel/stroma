@@ -376,7 +376,11 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    log (`deleted`, `restored`) for the review. Opens relative to an open folder of the game's (`RootDirectory`, as
    `remove_dir_all` uses) resolve through that folder's path; relative to a folder no hook saw opened (the process's
    current folder, opened with it before the hooks were in: a command prompt's `echo x> file`), through the path the
-   file system gives that folder (2026-12-19: such a write went into the real game folder). Still open: renaming a folder a mod or the game has
+   file system gives that folder (2026-12-19: such a write went into the real game folder).
+   A program started from a mod's folder as if from its place in the game (#56, a tool mod "Into the Game"):
+   `STROMA_VFS_SELF` names that place, which `GetModuleFileNameW` answers for its own module, and `STROMA_VFS_DIR`
+   the folder it starts in, set by the DLL through the hooks (it may be there only through the mods). Both are taken
+   out of the environment as the DLL starts, so the programs it starts are themselves. Still open: renaming a folder a mod or the game has
    (refused), rename targets relative to another handle (refused), the review.
 6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
    starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import

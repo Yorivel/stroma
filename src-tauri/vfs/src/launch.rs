@@ -46,6 +46,14 @@ pub const ASI_EXE_VAR: &str = "STROMA_VFS_ASI_EXE";
 /// The environment variable naming the game plugin's loader, a DLL [`ASI_EXE_VAR`]'s exe loads before the ASI mods.
 pub const LOADER_VAR: &str = "STROMA_VFS_LOADER";
 
+/// The environment variable naming a program's place in the game's folder when it was started from a mod's (a tool
+/// whose files go into the game, #56): it answers that as its own path. The DLL takes it out of the environment as it
+/// starts, so the programs it starts don't inherit it.
+pub const SELF_VAR: &str = "STROMA_VFS_SELF";
+/// The environment variable naming the folder such a program starts in, in the game's folder (it may be there only
+/// through the mods, so it can't be the folder it is created in). Taken out as [`SELF_VAR`] is.
+pub const DIR_VAR: &str = "STROMA_VFS_DIR";
+
 /// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
 pub struct Vfs<'a> {

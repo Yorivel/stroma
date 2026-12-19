@@ -159,18 +159,25 @@ pub fn start_exe(
     stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
 }
 
+/// A tool to start ([`start_tool`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ToolRun<'a> {
+    /// Its program, where it really is.
+    pub exe: &'a Path,
+    pub arguments: &'a [String],
+    /// The folder it starts in.
+    pub start_in: &'a Path,
+    /// Where what it writes goes: Game Output, or a mod's folder (#56).
+    pub output: &'a Path,
+    /// Its place in the game's folder, when its program is a mod's file the mods put there (#56): it is started from
+    /// the mod's folder but sees itself, and starts, there.
+    pub place: Option<&'a Path>,
+}
+
 /// Starts a tool (#65) the way [`start_exe`] starts the game: through the virtual file system with the mods of
-/// [`LAUNCH_INDEX`], what it writes going to `output` (Game Output, or a mod's folder); it loads no ASI mods and isn't
-/// counted as the game by Steam.
-pub fn start_tool(
-    data: &UserData,
-    setup: &GameSetup,
-    folder: &Path,
-    exe: &Path,
-    arguments: &[String],
-    start_in: &Path,
-    output: &Path,
-) -> Result<Process> {
+/// [`LAUNCH_INDEX`]; it loads no ASI mods and isn't counted as the game by Steam.
+pub fn start_tool(data: &UserData, setup: &GameSetup, folder: &Path, tool: ToolRun) -> Result<Process> {
+    let ToolRun { exe, arguments, start_in, output, place } = tool;
     let dll = carried(data, DLL, VFS_DLL)?;
     let vfs = Vfs {
         dll_dir: dll.parent().unwrap_or(&data.dir),
@@ -181,7 +188,17 @@ pub fn start_tool(
         asi_exe: None,
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-    stroma_vfs::launch::launch(exe, &arguments, start_in, &[], &vfs).map_err(io("start", exe))
+    // (created in the mod's folder, which is real; the DLL moves it to its start folder, which may be there only
+    // through the mods)
+    let (place, dir) = (place.map(Path::to_string_lossy), start_in.to_string_lossy());
+    let (created_in, vars) = match &place {
+        Some(place) => (
+            exe.parent().unwrap_or(start_in),
+            vec![(stroma_vfs::launch::SELF_VAR, place.as_ref()), (stroma_vfs::launch::DIR_VAR, dir.as_ref())],
+        ),
+        None => (start_in, Vec::new()),
+    };
+    stroma_vfs::launch::launch(exe, &arguments, created_in, &vars, &vfs).map_err(io("start", exe))
 }
 
 /// What a start of the game outside Stroma plays now; None when it has no folder DLL in place.

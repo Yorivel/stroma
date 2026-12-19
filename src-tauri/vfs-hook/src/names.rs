@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{SetLastError, ERROR_INSUFFICIENT_BUFFER, HANDLE, HMODULE, WIN32_ERROR};
 
 use crate::{listing, original, STATE};
 
@@ -64,6 +64,44 @@ pub(crate) fn real_path(handle: usize) -> Option<Vec<u16>> {
     let name = buffer.get(..size).filter(|_| size > 0 && size < buffer.len())?;
     let dos: Vec<u16> = DOS_PREFIX.encode_utf16().collect();
     name.strip_prefix(&dos[..]).map(<[u16]>::to_vec)
+}
+
+/// The program's own place in the game's folder, when it was started from a mod's ([`stroma_vfs::launch::SELF_VAR`]).
+static OWN_PATH: OnceLock<Vec<u16>> = OnceLock::new();
+/// kernelbase's `GetModuleFileNameW`.
+pub(crate) static GET_MODULE_FILE_NAME_W: OnceLock<usize> = OnceLock::new();
+type GetModuleFileNameW = unsafe extern "system" fn(HMODULE, *mut u16, u32) -> u32;
+
+/// The program answers `path` (full, in the game's folder) as its own.
+pub(crate) fn set_own_path(path: &str) {
+    let _ = OWN_PATH.set(path.encode_utf16().collect());
+}
+
+/// The detour: the program's own module (`None`, or its handle) is named by its place in the game's folder, as
+/// `GetModuleFileNameW` names it: cut to the buffer (its NUL included) and `ERROR_INSUFFICIENT_BUFFER` when it doesn't
+/// fit. A tool looks for its files beside its own exe.
+pub(crate) unsafe extern "system" fn get_module_file_name_w(module: HMODULE, buffer: *mut u16, size: u32) -> u32 {
+    let real = || unsafe { original::<GetModuleFileNameW>(&GET_MODULE_FILE_NAME_W)(module, buffer, size) };
+    let Some(own) = OWN_PATH.get() else { return real() };
+    // SAFETY: no name: the program's own module, which stays loaded.
+    let main = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::PCWSTR::null()) };
+    let ours = module.0.is_null() || main.is_ok_and(|m| m.0 == module.0);
+    let Ok(length) = u32::try_from(own.len()) else { return real() };
+    if !ours || buffer.is_null() || size == 0 {
+        return real();
+    }
+    let copied = length.min(size - 1);
+    // SAFETY: the caller's buffer holds `size` units: `copied` and the NUL fit.
+    unsafe {
+        std::ptr::copy_nonoverlapping(own.as_ptr(), buffer, copied as usize);
+        buffer.add(copied as usize).write(0);
+        SetLastError(if copied < length { ERROR_INSUFFICIENT_BUFFER } else { WIN32_ERROR(0) });
+    }
+    if copied < length {
+        size
+    } else {
+        length
+    }
 }
 
 fn name_of(handle: usize) -> Option<String> {

@@ -1651,9 +1651,9 @@ pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, ind
     run_program(app, state, game, tool).await
 }
 
-/// A program among a mod's files as a tool (named after it, seeing the mods): what its Run and Add to Tools use. It runs
-/// from the mod's folder: a tool mod whose files go into the game exists there only through the VFS, which Stroma itself
-/// doesn't see, so it starts where its file is in the game's folder (a mod's files sit as the game sees them).
+/// A program among a mod's files as a tool (named after it, seeing the mods): what its Run and Add to Tools use. A tool
+/// mod whose files go into the game starts in its folder there (a mod's files sit as the game sees them), and its
+/// program at its place there too ([`run_program`]: it exists there only through the VFS).
 #[tauri::command]
 pub fn mod_program(state: State, game: String, name: String, path: String) -> Answer<crate::library::tools::Tool> {
     answer(state.user_data().and_then(|data| {
@@ -1746,16 +1746,29 @@ pub async fn run_program(
         let (order, _) = managed.load_order()?;
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &steam_app.folder, plugin)?;
         let profile = managed.profile().to_owned();
+        // (a program the mods put into the game, a tool mod's "Into the Game", starts at its place there)
+        let place = ready
+            .index
+            .files()
+            .find(|p| p.source.as_os_str().eq_ignore_ascii_case(exe.as_os_str()))
+            .map(|p| steam_app.folder.join(&p.path));
+        if let Some(place) = &place {
+            log::info!("{name}: tool {} runs at its place in the game, {}", tool.name, place.display());
+        }
+        // (no start folder: its own, there)
+        let start_in = match place.as_deref().and_then(std::path::Path::parent) {
+            Some(own) if tool.start_in.trim().is_empty() => own.to_owned(),
+            _ => start_in,
+        };
         launching.start_exe(&app, data.clone(), &profile, Some(&tool.name), || {
-            crate::folder_dll::start_tool(
-                &data,
-                &managed.setup,
-                &steam_app.folder,
-                &exe,
-                &arguments,
-                &start_in,
-                &output,
-            )
+            let run = crate::folder_dll::ToolRun {
+                exe: &exe,
+                arguments: &arguments,
+                start_in: &start_in,
+                output: &output,
+                place: place.as_deref(),
+            };
+            crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, run)
         })?;
         Ok(ready.notes)
     })

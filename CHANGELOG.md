@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A tool mod whose files go into the game now runs from its place in the game (#56): it finds what other mods put
+  beside it, and its own files where it expects them. Before, it ran from its mod's folder.
+
 ## [0.29.0] - 2026-12-19
 
 ### Added

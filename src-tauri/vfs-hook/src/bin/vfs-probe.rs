@@ -19,6 +19,9 @@
 //! the one of the DLL at the path; `entry:` whether the code at the exe's entry point is as in its file (a protected
 //! exe checks it). Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
 //! opened file by (`std::fs::canonicalize`: `GetFinalPathNameByHandleW`), relative to the folder when inside it.
+//! A program started from a mod's folder as if from the game's (#56): `where:self` prints its own path
+//! (`GetModuleFileNameW`) and `where:cwd` its current folder, relative to the folder when inside it; `beside:<name>`
+//! reads a file beside its own exe; `env:<name>` prints an environment variable (`unset` when there is none).
 
 use std::path::Path;
 
@@ -111,6 +114,30 @@ fn main() {
     let vfs = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("StromaVFS.dll")) };
     let _ = writeln!(lines, "vfs\t\t{}", if vfs.is_ok() { "loaded" } else { "not loaded" });
     for path in paths {
+        if let Some(what) = path.strip_prefix("where:") {
+            let at = match what {
+                "self" => std::env::current_exe(),
+                "cwd" => std::env::current_dir(),
+                _ => Err(std::io::ErrorKind::InvalidInput.into()),
+            };
+            let shown = at.map_or_else(
+                |_| "failed".to_owned(),
+                |at| at.strip_prefix(folder).unwrap_or(&at).display().to_string(),
+            );
+            let _ = writeln!(lines, "where\t{what}\t{shown}");
+            continue;
+        }
+        if let Some(name) = path.strip_prefix("beside:") {
+            let beside = std::env::current_exe().map(|exe| exe.with_file_name(name));
+            let text = beside.and_then(std::fs::read_to_string).unwrap_or_else(|_| "failed".to_owned());
+            let _ = writeln!(lines, "beside\t{name}\t{text}");
+            continue;
+        }
+        if let Some(name) = path.strip_prefix("env:") {
+            let value = std::env::var(name).unwrap_or_else(|_| "unset".to_owned());
+            let _ = writeln!(lines, "env\t{name}\t{value}");
+            continue;
+        }
         if let Some(target) = path.strip_prefix("canon:") {
             let _ = writeln!(lines, "canon\t{target}\t{}", named(folder, target));
             continue;
