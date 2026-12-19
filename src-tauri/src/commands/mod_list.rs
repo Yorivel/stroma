@@ -520,6 +520,13 @@ pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String
     reveal_in_windows(file).await
 }
 
+/// The game's mods that no profile has on (Clean Up Unused Mods).
+#[tauri::command]
+pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
+    let names = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)?.setup.unused_mods()))?;
+    Ok(names.into_iter().map(String::from).collect())
+}
+
 /// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
 #[tauri::command]
 pub fn delete_mod(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {

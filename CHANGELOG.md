@@ -16,6 +16,9 @@ All notable changes to Stroma are recorded here. The format follows
   profile's `Collections.toml`), and the Collections view lists them in an Installed section with Update when a newer
   revision is out. Its page then marks what the new revision adds, changes and removes before Update to Revision N
   applies it: removed mods and replaced files are turned off, new and changed ones installed as Install does.
+- Clean Up Unused Mods... (Mods menu, the command palette, the mod list's and the Mods view's menus): the mods no
+  profile has on, each with a Keep box, unticked; what isn't kept goes to the Recycle Bin after a question. After a
+  collection's update it shows by itself when that update left mods unused, those marked as outdated and listed first.
 
 ## [0.32.0] - 2026-12-19
 

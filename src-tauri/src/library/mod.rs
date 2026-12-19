@@ -192,6 +192,24 @@ impl GameSetup {
         Ok(())
     }
 
+    /// The mods no profile has on (left behind by a collection's update, say): what Clean Up Unused Mods offers to
+    /// remove. A tool (`Mod.toml`'s `tool`) is run rather than turned on, so it is never one.
+    pub fn unused_mods(&self) -> Result<Vec<FolderName>> {
+        let mut on = Vec::new();
+        for profile in self.profile_names()? {
+            for entry in LoadOrder::load(&self.profile_dir(&profile))?.entries {
+                if let load_order::Entry::Mod { name, enabled: true, .. } = entry {
+                    on.push(name);
+                }
+            }
+        }
+        Ok(self
+            .mod_names()?
+            .into_iter()
+            .filter(|m| !on.iter().any(|o| same_name(o, m)) && self.mod_info(m).tool.is_none())
+            .collect())
+    }
+
     /// The profiles: the folders in `Profiles\`, sorted as Windows sorts them.
     pub fn profile_names(&self) -> Result<Vec<FolderName>> {
         folder_names(&self.profiles_dir(), "profile")
@@ -368,6 +386,25 @@ mod tests {
         assert_eq!(profile_list(&game), [FIRST_PROFILE]);
         game.create_folders().unwrap(); // (again: nothing changes)
         assert_eq!(profile_list(&game), [FIRST_PROFILE]);
+    }
+
+    #[test]
+    fn unused_mods_are_those_no_profile_has_on_tools_aside() {
+        let (_tmp, game) = setup();
+        for m in ["A", "B", "C", "Save Editor"] {
+            fs::create_dir_all(game.mods_dir().join(m)).unwrap();
+        }
+        game.edit_mod_info("Save Editor", |info| info.tool = Some(mod_info::ToolFiles::Own)).unwrap();
+        let first = profile(FIRST_PROFILE);
+        let (mut order, _) = game.load_order(&first).unwrap();
+        order.set_enabled("A", true).unwrap();
+        game.save_load_order(&first, &order).unwrap();
+        let other = game.create_profile("Other").unwrap();
+        let (mut order, _) = game.load_order(&other).unwrap();
+        order.set_enabled("A", false).unwrap();
+        order.set_enabled("B", true).unwrap();
+        game.save_load_order(&other, &order).unwrap();
+        assert_eq!(game.unused_mods().unwrap(), [profile("C")]);
     }
 
     #[test]

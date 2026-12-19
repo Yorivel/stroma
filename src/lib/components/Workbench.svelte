@@ -1264,6 +1264,8 @@
     const off = [...changes.removed, ...changes.changed.values()].flatMap(installedName);
     if (off.length) await edit('set_mod_enabled', { names: off, enabled: false });
     await installMembers(game, details, [...wanted, ...asked]);
+    const why = `Outdated: ${details.name} revision ${details.revision} no longer uses it`;
+    await cleanUpUnusedMods(Object.fromEntries(off.map((n) => [n, why])));
   }
 
   /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
@@ -2240,6 +2242,7 @@
     if (!at)
       return [
         menuEntry(command('install-mod'), bindings),
+        menuEntry(command('clean-up-unused'), bindings),
         addSeparator,
         'separator',
         filterMods,
@@ -2470,24 +2473,60 @@
   /** Delete: separators go at once (their mods stay); mods are asked about first, as the Explorer asks
    *  (fileActions.ts getMoveToTrashMessage), and go to the Recycle Bin. */
   async function deleteEntries(list: Entry[]) {
-    const mods = list.filter((e) => !e.isSeparator);
-    if (mods.length) {
-      const sure = await confirm(
-        mods.length === 1
-          ? `Are you sure you want to delete '${mods[0].name}'?`
-          : `Are you sure you want to delete the following ${mods.length} mods?`,
-        `${mods.length > 1 ? mods.map((m) => m.name).join('\n') + '\n\n' : ''}${
-          mods.length === 1 ? 'It leaves' : 'They leave'
-        } every profile. You can restore from the Recycle Bin.`,
-        '&Move to Recycle Bin',
-      );
-      if (!sure) return;
-    }
+    const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
+    if (mods.length && !(await sureToDelete(mods))) return;
     for (const e of list)
       await edit(
         e.isSeparator ? 'remove_separator' : 'delete_mod',
         e.isSeparator ? { label: e.name } : { name: e.name },
       );
+  }
+
+  /** The question before mods go to the Recycle Bin (`why`: a line on why these, first). */
+  function sureToDelete(mods: string[], why = '') {
+    return confirm(
+      mods.length === 1
+        ? `Are you sure you want to delete '${mods[0]}'?`
+        : `Are you sure you want to delete the following ${mods.length} mods?`,
+      `${why ? why + '\n\n' : ''}${mods.length > 1 ? mods.join('\n') + '\n\n' : ''}${
+        mods.length === 1 ? 'It leaves' : 'They leave'
+      } every profile. You can restore from the Recycle Bin.`,
+      '&Move to Recycle Bin',
+    );
+  }
+
+  /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick, each with its Keep box
+   *  unticked; those an update left behind (`outdated`: name, why) first and said so. What isn't kept goes to the
+   *  Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
+   *  is unused. */
+  async function cleanUpUnusedMods(outdated?: Record<string, string>) {
+    if (!current) return;
+    const names = await call<string[]>('unused_mods', { game: current.game.id });
+    if (!names) return;
+    const old = (n: string) => outdated?.[n];
+    if (outdated && !names.some(old)) return;
+    if (!names.length) return notify('info', 'Every mod is on in a profile: none to clean up.');
+    const sorted = [...names.filter(old), ...names.filter((n) => !old(n))];
+    const kept = await new Promise<PickItem[] | null>((resolve) => {
+      quick = {
+        title: `Clean Up Unused Mods: ${plural(names.length, 'mod')} not used in any profile`,
+        placeholder: 'Tick the mods to keep. The rest go to the Recycle Bin.',
+        items: sorted.map((n) => ({
+          id: n,
+          label: n,
+          icon: old(n) ? 'history' : 'package',
+          description: old(n) ?? 'Not on in any profile',
+        })),
+        canPickMany: true,
+        matchOnDescription: true,
+        onaccept: resolve,
+        oncancel: () => resolve(null),
+      };
+    });
+    if (!kept) return;
+    const gone = sorted.filter((n) => !kept.some((k) => k.id === n));
+    if (!gone.length || !(await sureToDelete(gone, 'No profile has these mods on.'))) return;
+    for (const name of gone) await edit('delete_mod', { name });
   }
 
   /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
@@ -4464,6 +4503,13 @@
       run: () => installMods(),
     },
     {
+      id: 'clean-up-unused',
+      label: 'Mods: Clean Up Unused Mods...',
+      menuLabel: 'Clean Up Unused Mods...',
+      enabled: () => hasGame,
+      run: () => void cleanUpUnusedMods(),
+    },
+    {
       id: 'track-installed',
       label: 'Nexus Mods: Track All Installed Mods',
       menuLabel: 'Track All Installed Mods',
@@ -4865,7 +4911,16 @@
   const menus = $derived([
     menu('File', ['new-tab', 'open-profile', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
     menu('Edit', ['find']),
-    menu('Mods', ['open-mod-list', 'new-profile', '-', 'install-mod', 'track-installed', '-', 'refresh']),
+    menu('Mods', [
+      'open-mod-list',
+      'new-profile',
+      '-',
+      'install-mod',
+      'track-installed',
+      'clean-up-unused',
+      '-',
+      'refresh',
+    ]),
     // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
     // and zoom items are left out)
     menu('View', [
@@ -5268,7 +5323,7 @@
         more={sideShown === 'explorer'
           ? ['add-library', 'find-libraries', 'storage'].map((id) => menuEntry(command(id), bindings))
           : isBuiltIn(sideShown)
-            ? [menuEntry(command('install-mod'), bindings)]
+            ? [menuEntry(command('install-mod'), bindings), menuEntry(command('clean-up-unused'), bindings)]
             : []}
         bind:sections
         bind:hiddenSections

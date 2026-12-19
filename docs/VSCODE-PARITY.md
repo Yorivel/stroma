@@ -1310,6 +1310,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   revision makes Update to Revision M the prominent button (Install beside it, secondary), the status line says
   "Revision N in this profile: a added, c changed, r removed", and the Mods rows carry New / Changed (its old version
   on hover) badges, the removed ones struck through after them (lib/collections.ts `collectionChanges`, by mod page).
+- Clean Up Unused Mods is VS Code's multi-select quick pick (`canPickMany`): the title says how many mods no profile
+  has on, the placeholder that ticked ones are kept, every box starts unticked; mods a collection's update left
+  behind come first with the `history` codicon and "Outdated: <collection> revision N no longer uses it". OK asks
+  as Delete does (the Explorer's Move to Recycle Bin question, `sureToDelete`, one implementation for both).
 - The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
   Collections alike.
 
