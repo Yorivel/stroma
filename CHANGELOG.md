@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.5] - 2026-12-19
+
+### Fixed
+
+- Restart to Update said each game "is open in another Stroma on this PC": the new Stroma opened the games while the
+  old one still held them. The old one now lets go of them before the new one starts, and a Stroma that took over
+  from an older one reads its games again once that one has quit.
+- The Downloads view froze for about half a second when the Nexus pages arrived: each row's text faded in through a
+  script that read every element's style first. It is a plain CSS fade now, and the skeletons' shimmer moves without
+  repainting.
+
 ## [0.25.4] - 2026-12-19
 
 ### Changed
