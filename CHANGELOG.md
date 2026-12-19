@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Collections view (#64, Ctrl+Shift+X): the game's Nexus Mods collections, most endorsed first, with a search. A
+  collection opens in the editor with its mods (optional ones marked) and its description. Installing a collection
+  comes in the next steps.
+
 ## [0.31.0] - 2026-12-19
 
 ### Added

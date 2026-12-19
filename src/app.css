@@ -983,3 +983,24 @@ html.dragging-view.drop-here * {
   opacity: 0.4;
   cursor: default;
 }
+
+/* --- A view's search box under its title (the Downloads and Collections views; extensionsViewlet.css:25-60 with
+   Modern UI's padding.css:332-334): 41 px, the box 4 px 8 px in, 26 px high (2 px 6 px inside a 1 px border, as VS
+   Code's suggest input). */
+.view-search {
+  height: 41px;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  box-sizing: border-box;
+}
+.view-search .monaco-inputbox {
+  height: 26px;
+  padding: 3px 7px;
+  box-sizing: border-box;
+}
+/* (VS Code's message container: extensionsViewlet.css:96-100) */
+.view-message {
+  margin: 0;
+  padding: 5px 9px 5px 20px;
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modPageOf, parseBBCode, textOf, webAddress, youtubeId, type Part } from './bbcode';
+import { markdownToBBCode, modPageOf, parseBBCode, textOf, webAddress, youtubeId, type Part } from './bbcode';
 
 /** The tree in one line: `b(text)`, with a value `size=5(text)`. */
 const flat = (parts: Part[]): string =>
@@ -60,5 +60,31 @@ describe('addresses', () => {
     expect(at('https://www.nexusmods.com/skyrim/mods/12')).toBeNull();
     expect(at('https://nexusmods.com.evil.example/crimsondesert/mods/12')).toBeNull();
     expect(at('https://www.nexusmods.com/crimsondesert/mods/12/articles/3')).toBeNull();
+  });
+});
+
+describe('markdownToBBCode', () => {
+  it('writes a collection page as BBCode', () => {
+    const md = [
+      '### [![](https://i.imgur.com/a.png)](https://nexusmods.com/x) Title',
+      'Some **bold**, *slanted* and `code` with [a link](https://e.com).',
+      '- one',
+      '- two',
+      '',
+      '---',
+      'snake_case_name and 2 * 3 * 4 stay',
+    ].join('\n');
+    expect(markdownToBBCode(md).split('\n')).toEqual([
+      '[heading][url=https://nexusmods.com/x][img]https://i.imgur.com/a.png[/img][/url] Title[/heading]',
+      'Some [b]bold[/b], [i]slanted[/i] and code with [url=https://e.com]a link[/url].',
+      '[list]',
+      '[*]one',
+      '[*]two',
+      '[/list]',
+      '',
+      '[line]',
+      'snake_case_name and 2 * 3 * 4 stay',
+    ]);
+    expect(flat(parseBBCode(markdownToBBCode('![](https://i/p.png)')))).toBe('img=https://i/p.png()');
   });
 });

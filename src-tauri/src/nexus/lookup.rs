@@ -16,8 +16,7 @@ use md5::{Digest, Md5};
 use serde::Serialize;
 
 use super::client::Client;
-use super::config;
-use crate::error::{io, Error, Result};
+use crate::error::{io, Result};
 
 /// How an archive was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -111,13 +110,9 @@ pub async fn all_by_hashes(client: &Client, md5s: &[String], game_domain: &str) 
         let query = format!("query({}) {{ {} }}", params.join(", "), asks.join(" "));
         let variables: serde_json::Map<String, serde_json::Value> =
             batch.iter().enumerate().map(|(i, md5)| (format!("m{i}"), md5.clone().into())).collect();
-        let body = serde_json::json!({ "query": query, "variables": variables });
-        let answer: serde_json::Value = client.post_json("looking up a file", config::GRAPHQL, &body).await?;
-        if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
-            return Err(Error::nexus("looking up a file", message));
-        }
+        let answer = client.graphql("looking up a file", &query, variables.into()).await?;
         for i in 0..batch.len() {
-            let hits = answer.pointer(&format!("/data/h{i}")).and_then(|f| f.as_array()).cloned().unwrap_or_default();
+            let hits = answer.pointer(&format!("/h{i}")).and_then(|f| f.as_array()).cloned().unwrap_or_default();
             all.push(hits.iter().filter_map(|hit| found_in(hit, game_domain)).collect());
         }
     }

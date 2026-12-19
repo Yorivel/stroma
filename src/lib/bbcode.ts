@@ -157,3 +157,34 @@ export function modPageOf(url: string, domain: string): { modId: number; tab: st
 /** A YouTube video's id, from what stands in its tag (the id, or an address). */
 export const youtubeId = (text: string): string | null =>
   /^(?:https?:\/\/\S*?(?:v=|youtu\.be\/|embed\/))?([\w-]{11})(?:[?&#]\S*)?$/.exec(text.trim())?.[1] ?? null;
+
+/** Markdown as Nexus Mods' collection pages take it, written as BBCode for parseBBCode (one way to draw both):
+ *  headings, **bold**, *italics*, pictures, links (a picture may be one), `-` / `*` / `1.` lists and `---`
+ *  lines. What isn't one of them stays as it was written. */
+export function markdownToBBCode(source: string): string {
+  const inline = (line: string) =>
+    line
+      .replace(/!\[[^\]]*\]\(\s*(\S+?)(?:\s+"[^"]*")?\s*\)/g, '[img]$1[/img]')
+      .replace(
+        /\[((?:\[img\][^[]*\[\/img\]|[^[\]])*)\]\(\s*(\S+?)\s*\)/g,
+        (_, text, url) => `[url=${url}]${text || url}[/url]`,
+      )
+      .replace(/`([^`]+)`/g, '$1') // (BBCode's code is a block: inline code reads as its text)
+      .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '[b]$2[/b]')
+      .replace(/(^|[^*\w])([*_])(?=\S)(.+?)(?<=\S)\2(?![*\w])/g, '$1[i]$3[/i]');
+  const out: string[] = [];
+  let list = false;
+  for (const raw of source.replace(/\r/g, '').split('\n')) {
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+    if (list && !item) out.push('[/list]');
+    if (item && !list) out.push('[list]');
+    list = !!item;
+    const heading = /^\s*#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw);
+    if (item) out.push(`[*]${inline(item[1])}`);
+    else if (heading) out.push(`[heading]${inline(heading[1])}[/heading]`);
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(raw)) out.push('[line]');
+    else out.push(inline(raw));
+  }
+  if (list) out.push('[/list]');
+  return out.join('\n');
+}

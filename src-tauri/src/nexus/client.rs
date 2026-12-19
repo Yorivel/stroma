@@ -181,6 +181,25 @@ impl Client {
             .map_err(|e| Error::nexus(action, e.to_string()))
     }
 
+    /// A query to Nexus's GraphQL API (`config::GRAPHQL`): its `data`, or its first error.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::get_json`], and the query's own error.
+    pub async fn graphql(
+        &self,
+        action: &'static str,
+        query: &str,
+        variables: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let body = serde_json::json!({ "query": query, "variables": variables });
+        let mut answer: serde_json::Value = self.post_json(action, super::config::GRAPHQL, &body).await?;
+        if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
+            return Err(Error::nexus(action, message));
+        }
+        Ok(answer["data"].take())
+    }
+
     /// POST of a form, answered with JSON (the token endpoint).
     ///
     /// # Errors

@@ -926,3 +926,61 @@ export interface DownloadUpdate {
   /** The update's file, when there is one. */
   file: ModFile | null;
 }
+
+/** What a row of an ExtensionList shows (the Downloads view's sections, the Collections view). */
+export interface ExtensionLook {
+  name: string;
+  version?: string;
+  summary?: string;
+  /** The footer's text: the author, and what else is worth a word. */
+  publisher?: string;
+  picture?: string | null;
+  /** The codicon shown without a picture (default: package). */
+  icon?: string;
+}
+
+/** A Nexus Mods collection as the Collections view lists it (core: nexus::collections::Card, #64). */
+export interface CollectionCard {
+  slug: string;
+  name: string;
+  summary: string;
+  author: string;
+  endorsements: number;
+  downloads: number;
+  picture: string | null;
+  /** Its latest published revision: its number, how many mods, their size in bytes, adult content. */
+  revision: number;
+  mods: number;
+  size: number;
+  adult: boolean;
+}
+
+/** A page of a game's collections (core: nexus::collections::Found). */
+export interface CollectionsFound {
+  total: number;
+  cards: CollectionCard[];
+}
+
+/** One mod of a collection's revision (core: nexus::collections::Member). */
+export interface CollectionMember {
+  modId: number;
+  name: string;
+  author: string;
+  summary: string;
+  picture: string | null;
+  fileId: number;
+  fileName: string;
+  version: string;
+  size: number;
+  optional: boolean;
+  /** `exact` (only this file) or `latest` (the newest), as the curator chose. */
+  updatePolicy: string;
+}
+
+/** A collection opened (core: nexus::collections::Collection). */
+export interface CollectionDetails extends CollectionCard {
+  /** Markdown, as Nexus takes it. */
+  description: string;
+  installation: string | null;
+  members: CollectionMember[];
+}

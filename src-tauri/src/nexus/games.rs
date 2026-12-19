@@ -4,8 +4,7 @@
 //! is asked for whole and cut shorter at either end, and the longest name Nexus has is the game.
 
 use super::client::Client;
-use super::config;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// A game on Nexus Mods.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,12 +24,9 @@ pub async fn find(client: &Client, name: &str) -> Result<Option<NexusGame>> {
                          domainName name } } }";
     let names = names_for(name);
     let any: Vec<_> = names.iter().map(|n| serde_json::json!({ "value": n, "op": "EQUALS" })).collect();
-    let body = serde_json::json!({ "query": QUERY, "variables": { "filter": { "op": "OR", "name": any } } });
-    let answer: serde_json::Value = client.post_json(ACTION, config::GRAPHQL, &body).await?;
-    if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
-        return Err(Error::nexus(ACTION, message));
-    }
-    let nodes = answer.pointer("/data/games/nodes").and_then(|n| n.as_array()).cloned().unwrap_or_default();
+    let variables = serde_json::json!({ "filter": { "op": "OR", "name": any } });
+    let answer = client.graphql(ACTION, QUERY, variables).await?;
+    let nodes = answer.pointer("/games/nodes").and_then(|n| n.as_array()).cloned().unwrap_or_default();
     let games = nodes.iter().filter_map(|node| {
         Some(NexusGame {
             domain: node.get("domainName")?.as_str()?.to_owned(),

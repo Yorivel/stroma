@@ -230,7 +230,7 @@
     }));
 
   function menu(target: Element): MenuEntry[] | null {
-    const key = (target.closest('[data-download]') as HTMLElement | null)?.dataset.download;
+    const key = (target.closest('[data-row]') as HTMLElement | null)?.dataset.row;
     const download = key ? rowOf(key) : undefined;
     if (download && downloadMenu) {
       selectedDownload = download.key;
@@ -380,7 +380,7 @@
     <div class="panes">{@render children?.()}</div>
   {:else}
     {#if view === 'downloads'}
-      <div class="search">
+      <div class="view-search">
         <div class="monaco-inputbox">
           <input placeholder="Search Downloads" aria-label="Search Downloads" spellcheck="false" bind:value={query} />
         </div>
@@ -394,7 +394,7 @@
       use:scrollbar={{ smooth: 125 }}
     >
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
-        <p class="message">There are no downloads in {downloads.folder}.</p>
+        <p class="view-message">There are no downloads in {downloads.folder}.</p>
       {/if}
       {#each order as id (id)}
         {#if isMovable(id)}
@@ -659,24 +659,5 @@
   }
   .spacer {
     flex: 1;
-  }
-  /* The Downloads view's search (extensionsViewlet.css:25-60 with Modern UI's padding.css:332-334): 41 px, the box
-     4 px 8 px in, 26 px high (2 px 6 px inside a 1 px border, as VS Code's suggest input). */
-  .search {
-    height: 41px;
-    flex-shrink: 0;
-    padding: 4px 8px;
-    box-sizing: border-box;
-  }
-  .search .monaco-inputbox {
-    height: 26px;
-    padding: 3px 7px;
-    box-sizing: border-box;
-  }
-  /* (VS Code's message container: extensionsViewlet.css:96-100) */
-  .message {
-    margin: 0;
-    padding: 5px 9px 5px 20px;
-    overflow-wrap: anywhere;
   }
 </style>

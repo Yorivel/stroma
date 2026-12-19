@@ -1,0 +1,192 @@
+<script lang="ts">
+  /*
+   * A Nexus Mods collection's page in the editor (#64), as VS Code's extension page (extensionEditor.ts; the mod
+   * page's header and tabs, app.css `.mod-page`): its picture, name, curator, endorsements, downloads and its page on
+   * Nexus Mods; its summary; then Mods (what its latest revision installs: optional ones marked) and Description
+   * (Markdown as Nexus takes it, drawn as a mod's description).
+   */
+  import Description from './Description.svelte';
+  import { markdownToBBCode } from '$lib/bbcode';
+  import { fadeIn } from '$lib/dom';
+  import { bytes, plural } from '$lib/format';
+  import { hover } from '$lib/hover';
+  import { scrollbar } from '$lib/scrollbar';
+  import type { CollectionCard, CollectionDetails } from '$lib/types';
+
+  let {
+    card,
+    details,
+    nexusDomain,
+    onlink,
+  }: {
+    /** What the list knew of it: shown until its details come. */
+    card: CollectionCard;
+    /** Its details; undefined while read, null when Nexus has no such collection any more. */
+    details: CollectionDetails | null | undefined;
+    nexusDomain: string | null;
+    onlink: (url: string) => void;
+  } = $props();
+
+  let tab = $state<'mods' | 'description'>('mods');
+  let pictureFailed = $state(false);
+  const shown = $derived(details ?? card);
+  const pageUrl = $derived(
+    nexusDomain ? `https://www.nexusmods.com/games/${nexusDomain}/collections/${card.slug}` : null,
+  );
+  const modUrl = (modId: number) => (nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` : null);
+  const optional = $derived(details?.members.filter((m) => m.optional).length ?? 0);
+</script>
+
+<div class="mod-page collection-page" use:scrollbar={{ smooth: 125 }}>
+  <header>
+    {#if shown.picture && !pictureFailed}
+      <img
+        class="picture"
+        src={shown.picture}
+        alt=""
+        use:fadeIn={shown.picture}
+        onerror={() => (pictureFailed = true)}
+      />
+    {/if}
+    <h1>{shown.name}</h1>
+    <div class="subtitle">
+      <span class="subtitle-entry">{shown.author}</span>
+      <span class="subtitle-entry" use:hover={{ text: 'Endorsements' }}>
+        <span class="codicon codicon-thumbsup"></span>{shown.endorsements.toLocaleString()}
+      </span>
+      <span class="subtitle-entry" use:hover={{ text: 'Downloads' }}>
+        <span class="codicon codicon-cloud-download"></span>{shown.downloads.toLocaleString()}
+      </span>
+      {#if pageUrl}
+        <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>
+          Revision {shown.revision}
+        </button>
+      {/if}
+    </div>
+    {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
+    <div class="status-line">
+      {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
+        ? ' · Adult content'
+        : ''}
+    </div>
+  </header>
+  <div class="navbar" role="tablist" aria-label="Collection page">
+    {#each [['mods', 'Mods'], ['description', 'Description']] as [id, label] (id)}
+      <button
+        class="tab"
+        class:checked={tab === id}
+        role="tab"
+        aria-selected={tab === id}
+        onclick={() => (tab = id as 'mods' | 'description')}>{label}</button
+      >
+    {/each}
+  </div>
+  <div class="content">
+    {#if details === null}
+      <p class="view-message">Nexus Mods has no such collection any more.</p>
+    {:else if details === undefined}
+      <p class="view-message">Reading the collection...</p>
+    {:else if tab === 'description'}
+      {#if details.installation}
+        <h2>Installation</h2>
+        <p class="installation">{details.installation}</p>
+      {/if}
+      <Description source={markdownToBBCode(details.description)} {onlink} />
+    {:else}
+      <div class="members" role="table" aria-label="Mods">
+        <div class="member head" role="row">
+          <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader"
+            >Version</span
+          ><span role="columnheader">Size</span>
+        </div>
+        {#each details.members as m (m.fileId)}
+          <div class="member" role="row">
+            <span role="cell" class="name">
+              {#if modUrl(m.modId)}
+                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} use:hover={{ text: m.fileName }}
+                  >{m.name}</button
+                >
+              {:else}{m.name}{/if}
+              {#if m.optional}<span class="optional">Optional</span>{/if}
+            </span>
+            <span role="cell">{m.author}</span>
+            <span role="cell">{m.version}</span>
+            <span role="cell">{bytes(m.size)}</span>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .collection-page {
+    height: 100%;
+    overflow: hidden auto;
+    user-select: text;
+  }
+  header {
+    padding: 20px 20px 12px;
+    font-size: 14px;
+  }
+  .picture {
+    display: block;
+    width: 100%;
+    max-width: 480px;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 2px;
+    margin-bottom: 12px;
+  }
+  .description {
+    margin-top: 10px;
+    line-height: 18.2px;
+  }
+  .status-line {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--fg-description);
+  }
+  .content {
+    padding: 12px 20px;
+  }
+  h2 {
+    margin: 0 0 6px;
+    font-size: 1.2em;
+    font-weight: 600;
+  }
+  .installation {
+    margin: 0 0 16px;
+    white-space: pre-wrap;
+  }
+  /* The mods: a table as the settings' and keybindings' (22 px rows, the header dimmed). */
+  .members {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+  }
+  .member {
+    display: contents;
+  }
+  .member > span {
+    padding: 0 8px;
+    line-height: 24px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .member.head > span {
+    font-weight: 600;
+    color: var(--fg-description);
+  }
+  .member > span:last-child {
+    text-align: right;
+  }
+  .optional {
+    margin-left: 6px;
+    padding: 0 4px;
+    font-size: 11px;
+    border-radius: var(--radius-s);
+    background: var(--badge-bg);
+    color: var(--badge-fg);
+  }
+</style>

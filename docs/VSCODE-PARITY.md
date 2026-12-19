@@ -1279,6 +1279,23 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
 - The Changelog tab: the page's file changelogs newest first, one entry a version, as VS Code's changelog tab shows
   the CHANGELOG; with an update, "New since <installed>" (open) and "Earlier Versions" (folded), the installed one
   marked. Tested 2026-12-12 on a hidden desktop against Nexus with a test mod one version behind.
+- Its rows are `ExtensionList.svelte`, the Extensions list shared with the Collections view (one implementation: rows,
+  virtual scrolling, keys, skeletons); a row's look and its footer buttons come from the view. The search box and
+  the message are app.css `.view-search` and `.view-message`.
+
+## Collections view (#64)
+
+- VS Code's Extensions view listing the Marketplace (`extensionsViewlet.ts`; Ctrl+Shift+X, its activity bar item
+  the `extensions` codicon): the search box ("Search Collections", read again 300 ms after typing stops, as VS Code
+  waits), then the game's Nexus Mods collections, most endorsed first, as ExtensionList rows (the tile picture, the
+  name, the mod count where VS Code puts the install count, the summary, the curator and the size). Skeleton rows
+  while the first page is read; the next page is read when the list's end comes into view, as the Marketplace's.
+  Right-click: Open, Open on Nexus Mods, Copy Link.
+- A collection opens in a preview tab (italic, as VS Code's extension editor from a single click), as the extension
+  page (the mod page's header and tabs, app.css `.mod-page`): the picture, the name, curator, endorsements,
+  downloads and the revision (its page on Nexus); the summary; "N mods (n optional) · size"; then Mods (a table:
+  mod, author, version, size, Optional marked) and Description (its Markdown written as BBCode, drawn by the mod
+  description's renderer). A mod's name opens its page in Stroma's mod window. Tested 2026-12-19 on the real setup.
 
 ## Progress
 

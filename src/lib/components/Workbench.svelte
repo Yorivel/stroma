@@ -44,6 +44,8 @@
   import ConflictsTree from '$lib/components/ConflictsTree.svelte';
   import ToolStart from '$lib/components/ToolStart.svelte';
   import ToolsView from '$lib/components/ToolsView.svelte';
+  import CollectionsView from '$lib/components/CollectionsView.svelte';
+  import CollectionPage from '$lib/components/CollectionPage.svelte';
   import ExplorerTree from '$lib/components/ExplorerTree.svelte';
   import { fileCount, packedWinners, shownPath, type ConflictRow, type FileRow, type LocationRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
@@ -103,6 +105,9 @@
     ModUpdates,
     ModListState,
     Candidate,
+    CollectionCard,
+    CollectionDetails,
+    CollectionsFound,
     ModConflicts,
     GamePlace,
     Choice,
@@ -1138,6 +1143,42 @@
       active: tool.output ?? '',
       onpick: (item) => void changeTool(index, { output: item.id || undefined }),
     };
+  }
+
+  // --- The Collections view (#64): the game's Nexus Mods collections; one opened shows in the editor.
+  let collectionsView = $state<CollectionsView>();
+  /** The opened collections' tabs (`collection:<game>|<slug>`): the list's card at once, the details once read. */
+  let collectionTabs = $state<
+    Record<string, { game: string; card: CollectionCard; details?: CollectionDetails | null }>
+  >({});
+
+  async function showCollections() {
+    sideView = 'collections';
+    sidebarVisible = true;
+    await tick();
+    collectionsView?.focus();
+  }
+
+  /** Opens `card` (a collection of `game`) in a preview tab, reading its details the first time. */
+  async function openCollection(game: string, card: CollectionCard) {
+    const id = `collection:${game}|${card.slug}`;
+    collectionTabs[id] ??= { game, card };
+    openTab({ id, label: card.name, icon: 'extensions' }, true);
+    if (collectionTabs[id].details !== undefined) return;
+    const details = await call<CollectionDetails | null>('collection', { game, slug: card.slug });
+    collectionTabs[id] = { ...collectionTabs[id], details };
+  }
+
+  /** A collection's right-click menu in the Collections view. */
+  function collectionMenu(game: string, card: CollectionCard): MenuEntry[] {
+    const domain = games.find((g) => g.id === game)?.nexusDomain;
+    const url = domain ? `https://www.nexusmods.com/games/${domain}/collections/${card.slug}` : null;
+    return [
+      { label: 'Open', run: () => void openCollection(game, card) },
+      'separator',
+      { label: 'Open on Nexus Mods', disabled: !url, run: () => url && void call('open_link', { url }) },
+      { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },
+    ];
   }
 
   async function showTools() {
@@ -3442,7 +3483,12 @@
   /** A moved view's activity bar icon (VS Code's: the view's own; Download's is Stroma's). */
   const VIEW_ICONS: Record<string, string> = { output: 'output', download: 'package' };
   /** The view's command, whose shortcut its activity bar item names ("Output (Ctrl+Shift+U)"). */
-  const VIEW_COMMANDS: Record<string, string> = { output: 'output', explorer: 'explorer', tools: 'tools' };
+  const VIEW_COMMANDS: Record<string, string> = {
+    output: 'output',
+    explorer: 'explorer',
+    tools: 'tools',
+    collections: 'collections',
+  };
   const BUILT_IN_ITEMS: Record<string, { label: string; icon: string }> = {
     explorer: { label: 'Explorer', icon: 'files' },
     mods: { label: 'Mods', icon: 'layers' },
@@ -3450,9 +3496,10 @@
     conflicts: { label: 'Conflicts', icon: 'git-compare' },
     saves: { label: 'Saves', icon: 'save' },
     tools: { label: 'Tools', icon: 'debug-alt' },
+    collections: { label: 'Collections', icon: 'extensions' },
   };
   /** The built-in containers that show a tree of their own, not sections. */
-  const TREES = ['explorer', 'conflicts', 'tools'];
+  const TREES = ['explorer', 'conflicts', 'tools', 'collections'];
   let layout = $state<Layout>(defaultLayout());
   /** The container the panel and the secondary side bar show. */
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
@@ -4398,6 +4445,15 @@
       run: () => void showTools(),
     },
     {
+      id: 'collections',
+      label: 'View: Show Collections', // (workbench.view.extensions: Nexus's collections are its Marketplace)
+      menuLabel: 'Collections',
+      icon: 'extensions',
+      keys: ['Ctrl+Shift+X'],
+      inTextFields: true,
+      run: () => void showCollections(),
+    },
+    {
       id: 'output',
       label: 'View: Toggle Output', // (workbench.action.output.toggleOutput; the View menu's "Output")
       menuLabel: 'Output',
@@ -4591,6 +4647,7 @@
       'home',
       'explorer',
       'tools',
+      'collections',
       '-',
       'filter-mods',
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
@@ -5152,6 +5209,14 @@
           launchMenu={homeLaunchMenu}
           onkey={(e, { game }) => locationKey(e, homeRow(game))}
         />
+      {:else if !loading && collectionTabs[activeTab]}
+        {@const open = collectionTabs[activeTab]}
+        <CollectionPage
+          card={open.card}
+          details={open.details}
+          nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
+          onlink={followLink}
+        />
       {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
         <ReleaseNotes version={appVersion} source={releaseNotes} />
       {/if}
@@ -5305,6 +5370,15 @@
         onkey={conflictKey}
         onopen={(row) => void showInModList(row.mod)}
       />{/if}
+    {#if c === 'collections'}
+      {#if current}{@const game = current.game.id}<CollectionsView
+          bind:this={collectionsView}
+          {game}
+          browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}
+          onopen={(card) => void openCollection(game, card)}
+          menu={(card) => collectionMenu(game, card)}
+        />{/if}
+    {/if}
     {#if c === 'tools'}
       {#if current}<ToolsView
           bind:this={toolsView}

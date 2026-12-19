@@ -16,8 +16,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use super::client::Client;
-use super::config;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// How many pages one request asks for.
 const BATCH: usize = 20;
@@ -106,13 +105,9 @@ pub async fn fetch(client: &Client, game_id: u64, ids: &[u64]) -> Result<HashMap
             // (one aliased modFiles per page: p<id>)
             let _ = write!(query, "p{id}: modFiles(modId: {id}, gameId: \"{game_id}\") {{ {FIELDS} }} ");
         }
-        let body = serde_json::json!({ "query": format!("{{ {query}}}") });
-        let answer: serde_json::Value = client.post_json("reading mod files", config::GRAPHQL, &body).await?;
-        if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
-            return Err(Error::nexus("reading mod files", message));
-        }
+        let answer = client.graphql("reading mod files", &format!("{{ {query}}}"), serde_json::Value::Null).await?;
         for &id in batch {
-            let files = answer.pointer(&format!("/data/p{id}")).cloned().unwrap_or_default();
+            let files = answer.pointer(&format!("/p{id}")).cloned().unwrap_or_default();
             let files: Vec<ModFile> = serde_json::from_value(files).unwrap_or_default();
             found.insert(id, files);
         }

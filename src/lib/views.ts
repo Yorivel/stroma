@@ -11,7 +11,7 @@
  *   (ViewPaneContainer's drop: moveViewsToContainer, then movePane).
  *
  * A container its last view leaves is gone, except the side bar's own (Explorer, Mods, Downloads, Conflicts,
- * Saves), which keep their sections and stay on the activity bar; those don't leave the side bar.
+ * Saves, Tools, Collections), which keep their sections and stay on the activity bar; those don't leave the side bar.
  */
 import { placeView } from './viewdrag.svelte';
 
@@ -26,6 +26,7 @@ const BUILT_IN: Record<string, string[]> = {
   conflicts: [],
   saves: [],
   tools: [],
+  collections: [],
 };
 
 /** The views that move, and the part each starts in (its own container, named as it). */

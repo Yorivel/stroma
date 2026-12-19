@@ -24,6 +24,7 @@
 
 pub mod account;
 pub mod client;
+pub mod collections;
 pub mod config;
 pub mod download;
 pub mod endorsements;
