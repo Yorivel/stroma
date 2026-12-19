@@ -231,6 +231,21 @@
   color-scheme: dark;
 }
 
+/* A picture fading in over its placeholder once it has loaded (dom.ts `fadeIn`; the dialogs' 0.3 s). */
+img.fade-in {
+  opacity: 0;
+  transition: opacity 0.3s ease-out;
+}
+img.fade-in.loaded {
+  opacity: 1;
+}
+.fade-placeholder {
+  transition: opacity 0.3s ease-out;
+}
+:has(> img.fade-in.loaded) > .fade-placeholder {
+  opacity: 0;
+}
+
 /* With a game set up the status bar is VS Code's with a folder open (statusBar.background). */
 :root.has-game {
   --status-bg: #007acc;

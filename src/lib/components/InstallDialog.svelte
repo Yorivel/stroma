@@ -11,6 +11,7 @@
    * a newer version when there is one.
    */
   import Dialog from '$lib/components/Dialog.svelte';
+  import { fadeIn } from '$lib/dom';
   import type { Choice, NexusFound, PartsView } from '$lib/types';
 
   let {
@@ -72,7 +73,6 @@
   const newer = $derived(
     found?.latestVersion && found.fileVersion && found.latestVersion !== found.fileVersion ? found.latestVersion : null,
   );
-  let pictureShown = $state(false);
 
   function answer(yes: boolean) {
     onanswer(yes ? (variants ? { variant: picked } : { modules: on }) : null);
@@ -82,9 +82,9 @@
 <Dialog {title} buttons={[{ label: verb, run: () => answer(true) }]} oncancel={() => answer(false)}>
   {#snippet icon()}
     <div class="picture">
-      <span class="codicon codicon-package"></span>
+      <span class="codicon codicon-package fade-placeholder"></span>
       {#if found?.thumbnailUrl}
-        <img src={found.thumbnailUrl} alt="" class:shown={pictureShown} onload={() => (pictureShown = true)} />
+        <img src={found.thumbnailUrl} alt="" use:fadeIn={found.thumbnailUrl} />
       {/if}
     </div>
   {/snippet}
@@ -170,11 +170,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.3s ease-out;
-  }
-  .picture img.shown {
-    opacity: 1;
   }
   .nexus {
     display: flex;

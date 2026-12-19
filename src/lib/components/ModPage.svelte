@@ -12,6 +12,7 @@
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
   import { scrollbar } from '$lib/scrollbar';
+  import { fadeIn } from '$lib/dom';
   import { hover } from '$lib/hover';
   import type {
     Download,
@@ -88,7 +89,13 @@
 <div class="mod-page" use:scrollbar={{ smooth: 125 }}>
   <header>
     {#if page?.pictureUrl && !pictureFailed}
-      <img class="picture" src={page.pictureUrl} alt="" onerror={() => (pictureFailed = true)} />
+      <img
+        class="picture"
+        src={page.pictureUrl}
+        alt=""
+        use:fadeIn={page.pictureUrl}
+        onerror={() => (pictureFailed = true)}
+      />
     {/if}
     <h1>{name}</h1>
     <div class="subtitle">

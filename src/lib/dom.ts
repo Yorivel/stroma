@@ -4,6 +4,25 @@
 import { tick } from 'svelte';
 import { log } from './log';
 
+/**
+ * `use:fadeIn={src}` on a picture: hidden until it has loaded, then it fades in (app.css `img.fade-in`), and a
+ * `.fade-placeholder` beside it fades out, so a placeholder never gives way to an empty box first. One from the
+ * cache shows at once, without the fade; a new address hides it again until that one has loaded.
+ */
+export function fadeIn(img: HTMLImageElement, _src?: string | null) {
+  img.classList.add('fade-in');
+  const loaded = () => img.classList.add('loaded');
+  const check = () => {
+    img.classList.toggle('loaded', img.complete && img.naturalWidth > 0);
+  };
+  img.addEventListener('load', loaded);
+  check();
+  return {
+    update: check,
+    destroy: () => img.removeEventListener('load', loaded),
+  };
+}
+
 /** Scrolls the element in `container` that matches `selector` into view (as little as needed), after the DOM updates. */
 export async function reveal(container: ParentNode | null | undefined, selector: string): Promise<void> {
   await tick();

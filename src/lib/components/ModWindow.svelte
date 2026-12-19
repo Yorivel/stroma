@@ -11,6 +11,7 @@
   import TextFiles from './TextFiles.svelte';
   import type { Snippet } from 'svelte';
   import Tree from './Tree.svelte';
+  import { fadeIn } from '$lib/dom';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
   import { isTextFile } from '$lib/textfiles';
@@ -110,7 +111,13 @@
 <div class="mod-page window">
   <header>
     {#if page?.pictureUrl && !pictureFailed}
-      <img class="picture" src={page.pictureUrl} alt="" onerror={() => (pictureFailed = true)} />
+      <img
+        class="picture"
+        src={page.pictureUrl}
+        alt=""
+        use:fadeIn={page.pictureUrl}
+        onerror={() => (pictureFailed = true)}
+      />
     {/if}
     <div class="about">
       <h1>{mod?.name ?? 'Game Output'}</h1>

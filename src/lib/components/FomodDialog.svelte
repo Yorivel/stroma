@@ -11,6 +11,7 @@
    * that is hidden again are kept here, for when it shows again.
    */
   import Dialog from '$lib/components/Dialog.svelte';
+  import { fadeIn } from '$lib/dom';
   import type { FomodAnswer, FomodQuestion, FomodState } from '$lib/types';
 
   let {
@@ -106,7 +107,6 @@
     load(question.image);
     load(shown?.image);
   });
-  let iconShown = $state(false);
 </script>
 
 <Dialog
@@ -120,9 +120,9 @@
 >
   {#snippet icon()}
     <div class="picture">
-      <span class="codicon codicon-package"></span>
+      <span class="codicon codicon-package fade-placeholder"></span>
       {#if question.image && pictures[question.image]}
-        <img src={pictures[question.image]} alt="" class:shown={iconShown} onload={() => (iconShown = true)} />
+        <img src={pictures[question.image]} alt="" use:fadeIn={pictures[question.image]} />
       {/if}
     </div>
   {/snippet}
@@ -201,11 +201,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.3s ease-out;
-  }
-  .picture img.shown {
-    opacity: 1;
   }
   .meta {
     display: flex;

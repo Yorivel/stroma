@@ -7,6 +7,7 @@
    * not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
    * move through the list, which is one Tab stop (listWidget.ts).
    */
+  import { fadeIn } from '$lib/dom';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
   import type { Download, DownloadUpdate, NexusPage } from '$lib/types';
@@ -91,10 +92,15 @@
       onkeydown={keydown}
     >
       <div class="icon-container">
+        <span class="icon codicon codicon-package fade-placeholder"></span>
         {#if picture}
-          <img class="icon" src={picture} alt="" onerror={() => (broken = { ...broken, [d.key]: true })} />
-        {:else}
-          <span class="icon codicon codicon-package"></span>
+          <img
+            class="icon"
+            src={picture}
+            alt=""
+            use:fadeIn={picture}
+            onerror={() => (broken = { ...broken, [d.key]: true })}
+          />
         {/if}
       </div>
       <div class="details">
@@ -184,10 +190,15 @@
   }
   /* The picture: 36 px, 2 px corners, 16 px before the text (extension.css:22-26, the icon's own rules). */
   .icon-container {
+    position: relative;
     flex-shrink: 0;
     width: 52px;
     display: flex;
     align-items: center;
+  }
+  img.icon {
+    position: absolute; /* (over the placeholder until it has loaded) */
+    left: 0;
   }
   .icon {
     width: 36px;
