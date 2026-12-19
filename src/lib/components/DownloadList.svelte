@@ -5,11 +5,15 @@
    * from the sides, the mod page's 36 px picture, its name in semi-bold with the version at the right, its summary
    * dimmed, and a footer with the author and the row's action: Install (the prominent text button; a mod
    * not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
-   * move through the list, which is one Tab stop (listWidget.ts).
+   * move through the list, which is one Tab stop (listWidget.ts). Virtual, as VS Code's listView: only the rows in view
+   * of the scrolling side bar (and tree.ts's overscan) are in the page, spacers stand for the rest, so a list of
+   * hundreds costs as much as one of a dozen.
    */
-  import { fadeIn } from '$lib/dom';
+  import { fadeIn, inView } from '$lib/dom';
   import { hover } from '$lib/hover';
-  import { rove } from '$lib/keys';
+  import { navigate } from '$lib/keys';
+  import { shownRange } from '$lib/tree';
+  import { tick } from 'svelte';
   import type { Download, DownloadUpdate, NexusPage } from '$lib/types';
 
   let {
@@ -53,6 +57,44 @@
   /** Pictures that couldn't be loaded (the placeholder shows instead). */
   let broken = $state<Record<string, boolean>>({});
   let list = $state<HTMLElement>();
+  /** A row's height (extension.css: 72 px). */
+  const ROW = 72;
+  /** Where the scroller's view lies over the list, in the list's own px (its top above the view: positive). */
+  let viewTop = $state(0);
+  let viewHeight = $state(0);
+  const range = $derived(shownRange(viewTop, viewHeight, rows.length, ROW));
+  const first = $derived(range.first);
+  const last = $derived(range.last);
+  const shownRows = $derived(rows.slice(first, last));
+  /** The element that scrolls the list (the side bar's panes). */
+  let scroller: HTMLElement | null = null;
+  /** Reads the view again (after scrolling it from here: the scroll event comes a frame later). */
+  let measure = () => {};
+
+  /** Follows the scroller's view over the list (its scrolling, and both's size: sections folding above it). */
+  function track(node: HTMLElement) {
+    let at: Element | null = node.parentElement;
+    while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement;
+    scroller = at as HTMLElement | null;
+    const view = scroller ?? document.documentElement;
+    const update = () => {
+      const s = view.getBoundingClientRect();
+      viewTop = s.top - node.getBoundingClientRect().top;
+      viewHeight = view.clientHeight;
+    };
+    update();
+    measure = update;
+    const sizes = new ResizeObserver(update);
+    sizes.observe(view);
+    sizes.observe(node);
+    view.addEventListener('scroll', update, { passive: true });
+    return {
+      destroy() {
+        sizes.disconnect();
+        view.removeEventListener('scroll', update);
+      },
+    };
+  }
 
   const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
   /** The row's page is on its way: its picture and text are skeleton bars until it comes (each bar a width of its
@@ -75,19 +117,37 @@
     ),
   );
 
-  function keydown(e: KeyboardEvent) {
+  /** The row that takes the focus when Tab reaches the list: the selected one if it is in the page, else the first
+   *  in the page. */
+  const tabRow = $derived(tabStop >= first && tabStop < last ? tabStop : first);
+
+  async function keydown(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return; // (keys in the row's own buttons)
     const key = (e.currentTarget as HTMLElement).dataset.download;
-    const download = rows.find((d) => d.key === key);
-    if (e.key === 'Enter' && download) {
+    const at = rows.findIndex((d) => d.key === key);
+    if (e.key === 'Enter' && at >= 0) {
       e.preventDefault();
-      onopen?.(download);
-    } else rove(e, list, '.row', { orientation: 'vertical', wrap: false, start: 'first' });
+      onopen?.(rows[at]);
+      return;
+    }
+    const to = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
+    if (to === null) return;
+    e.preventDefault();
+    // (a row out of the page: scroll it into view first, as little as needed, then focus it)
+    if (scroller && list && (to < first || to >= last)) {
+      const top = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTop = to < first ? top + to * ROW : top + (to + 1) * ROW - scroller.clientHeight;
+      measure();
+      await tick();
+    }
+    list?.querySelector<HTMLElement>(`.row[data-download="${CSS.escape(rows[to].key)}"]`)?.focus();
   }
 </script>
 
-<div class="list" role="listbox" aria-label={label} bind:this={list}>
-  {#each rows as d, i (d.key)}
+<div class="list" role="listbox" aria-label={label} bind:this={list} use:track>
+  <div class="spacer" style:height="{first * ROW}px"></div>
+  {#each shownRows as d, n (d.key)}
+    {@const i = first + n}
     {@const page = pageOf(d)}
     {@const picture = page?.thumbnailUrl && !broken[d.key] ? page.thumbnailUrl : null}
     {@const loading = waiting(d)}
@@ -98,8 +158,11 @@
       role="option"
       aria-selected={d.key === selected}
       aria-label={page?.name ?? d.name}
-      tabindex={i === tabStop ? 0 : -1}
+      aria-setsize={rows.length}
+      aria-posinset={i + 1}
+      tabindex={i === tabRow ? 0 : -1}
       data-download={d.key}
+      use:inView
       onclick={(e) => {
         selected = d.key;
         if (!(e.target as Element).closest('button')) onopen?.(d);
@@ -182,12 +245,16 @@
       </div>
     </div>
   {/each}
+  <div class="spacer" style:height="{(rows.length - last) * ROW}px"></div>
 </div>
 
 <style>
   .list {
     display: flex;
     flex-direction: column;
+  }
+  .spacer {
+    flex-shrink: 0;
   }
   /* The row (extension.css:13-20, list.css, roundedCorners.css): its colours as every list's. */
   .row {
@@ -235,6 +302,10 @@
   /* (each bar as tall as the line it stands for: the text takes its place without moving the row) */
   .skeleton.bar {
     height: 10px;
+  }
+  /* (only the rows in view shimmer: the others' bars stay still, at no cost) */
+  .row:not(:global(.in-view)) .skeleton::after {
+    animation: none;
   }
   .text-in {
     animation: text-in 0.3s ease-out; /* (the dialogs' fade) */

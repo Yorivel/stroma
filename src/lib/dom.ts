@@ -23,6 +23,22 @@ export function fadeIn(img: HTMLImageElement, _src?: string | null) {
   };
 }
 
+/** The one observer behind [`inView`] (made on first use). */
+let viewObserver: IntersectionObserver | undefined;
+
+/**
+ * `use:inView`: the element has the class `in-view` while any of it is on screen (scrolled into its list's view), so
+ * what only matters when seen, as the skeletons' shimmer, runs for those alone: a list of hundreds kept them all
+ * running before.
+ */
+export function inView(node: Element) {
+  viewObserver ??= new IntersectionObserver((entries) => {
+    for (const e of entries) e.target.classList.toggle('in-view', e.isIntersecting);
+  });
+  viewObserver.observe(node);
+  return { destroy: () => viewObserver?.unobserve(node) };
+}
+
 /** Scrolls the element in `container` that matches `selector` into view (as little as needed), after the DOM updates. */
 export async function reveal(container: ParentNode | null | undefined, selector: string): Promise<void> {
   await tick();

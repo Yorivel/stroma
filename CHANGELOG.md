@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.7] - 2026-12-19
+
+### Fixed
+
+- Stroma lagged while the Downloads view read its Nexus pages, more so the longer the list: every row was in the
+  page and every waiting row's shimmer ran, in view or not. The list now keeps only the rows in view in the page, as
+  the mod list does, only those rows shimmer, and the pages are read 50 at a time so the first ones show sooner.
+
 ## [0.25.6] - 2026-12-19
 
 ### Fixed

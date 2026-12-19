@@ -1137,12 +1137,19 @@
   let nexusPages = $state<Record<number, NexusPage>>({});
   /** How many reads of Nexus pages for the Downloads view are under way (its rows show skeletons meanwhile). */
   let pageReads = $state(0);
-  /** [`nexus_pages`] for the Downloads view, counted in `pageReads`; the pages join `nexusPages`. */
+  /** How many pages [`readPages`] asks for at a time: one request of the core's (nexus/pages.rs `BATCH`). */
+  const PAGE_STEP = 50;
+  /** [`nexus_pages`] for the Downloads view, counted in `pageReads`; the pages join `nexusPages` a step at a time,
+   *  so a long list fills in as they come instead of all its rows at once (which froze the window). */
   async function readPages(game: string, ids: number[] | undefined, fresh: boolean) {
     pageReads += 1;
     try {
-      const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
-      nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+      const all = ids ?? [];
+      for (let at = 0; at < all.length; at += PAGE_STEP) {
+        const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids: all.slice(at, at + PAGE_STEP), fresh });
+        if (game !== current?.game.id) return;
+        nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+      }
     } finally {
       pageReads -= 1;
     }

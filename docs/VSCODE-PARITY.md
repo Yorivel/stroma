@@ -1192,7 +1192,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Folder and "..." (Change Downloads Folder..., Reset Downloads Folder, Install Mod from File...); a 41 px header with the search box (26 px,
   4 px 8 px in, "Search Downloads": name, author and file names, every word); sections Not Installed and Installed
   with VS Code's count badge (a 19 px pill, 10 px text, `badge.background`, 6 px in from the header's end), hideable
-  as any side bar section. Tracked (#47) is the last, while a Nexus account is signed in: the account's tracked mods
+  as any side bar section. Each section's list is virtual, as VS Code's listView: only the rows in view (and
+  tree.ts's overscan) are in the page. Tracked (#47) is the last, while a Nexus account is signed in: the account's tracked mods
   of the game, as VS Code's Extensions view lists one extension in several sections (Installed and Recommended); the
   same rows, page and menu as a download's (one that is downloaded is that download). One not downloaded has Install
   (Premium: its main file downloaded and installed, a quick pick when the page has several) or Download (a free account:
