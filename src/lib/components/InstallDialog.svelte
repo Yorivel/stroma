@@ -11,7 +11,8 @@
    * a newer version when there is one.
    */
   import Dialog from '$lib/components/Dialog.svelte';
-  import { fadeIn } from '$lib/dom';
+  import PackageMeta from '$lib/components/PackageMeta.svelte';
+  import PackagePicture from '$lib/components/PackagePicture.svelte';
   import type { Choice, NexusFound, PartsView } from '$lib/types';
 
   let {
@@ -81,19 +82,11 @@
 
 <Dialog {title} buttons={[{ label: verb, run: () => answer(true) }]} oncancel={() => answer(false)}>
   {#snippet icon()}
-    <div class="picture">
-      <span class="codicon codicon-package fade-placeholder"></span>
-      {#if found?.thumbnailUrl}
-        <img src={found.thumbnailUrl} alt="" use:fadeIn={found.thumbnailUrl} />
-      {/if}
-    </div>
+    <PackagePicture src={found?.thumbnailUrl} />
   {/snippet}
   <div class="dialog-message-detail">
     {#if author || version}
-      <div class="meta">
-        {#if author}<span>{author}</span>{/if}
-        {#if version}<span class="version">v{version}</span>{/if}
-      </div>
+      <PackageMeta {author} {version} />
     {/if}
     {#if nexus !== undefined}
       <div class="nexus">
@@ -147,30 +140,6 @@
 </Dialog>
 
 <style>
-  /* The icon's place holds the mod's picture (16:9; a placeholder until there is one). */
-  .picture {
-    flex: 0 0 128px;
-    height: 72px;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius-s);
-    background: var(--checkbox-bg);
-    color: var(--fg-description);
-  }
-  .picture {
-    position: relative;
-    overflow: hidden;
-  }
-  .picture .codicon {
-    font-size: 24px;
-  }
-  .picture img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .nexus {
     display: flex;
     flex-wrap: wrap;
@@ -193,19 +162,6 @@
     line-height: 18px;
     color: var(--button-fg);
     background: var(--button-bg);
-    border-radius: 2px;
-  }
-  .meta {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .version {
-    padding: 0 5px;
-    line-height: 18px;
-    font-size: 11px;
-    color: var(--badge-fg);
-    background: var(--badge-bg);
     border-radius: 2px;
   }
   .description {

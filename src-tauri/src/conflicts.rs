@@ -189,25 +189,17 @@ mod tests {
     use crate::files::FolderName;
     use stroma_game_api::packed::{Contest as Packed, Holder};
 
-    fn files(root: &Path, paths: &[&str]) {
-        for path in paths {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
-        }
-    }
-
     #[test]
     fn each_mod_names_what_it_wins_and_loses_and_against_whom() {
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        files(&mods.join("A"), &["data\\shared.xml", "data\\a.xml", "bin64\\x.ini"]);
-        files(&mods.join("B"), &["Data\\Shared.xml", "bin64\\x.ini"]);
-        files(&mods.join("C"), &["data\\shared.xml"]);
-        files(&mods.join("Off"), &["data\\a.xml"]);
-        files(&setup.output_dir(), &["bin64\\x.ini"]);
+        crate::testing::touch(&mods.join("A"), &["data\\shared.xml", "data\\a.xml", "bin64\\x.ini"]);
+        crate::testing::touch(&mods.join("B"), &["Data\\Shared.xml", "bin64\\x.ini"]);
+        crate::testing::touch(&mods.join("C"), &["data\\shared.xml"]);
+        crate::testing::touch(&mods.join("Off"), &["data\\a.xml"]);
+        crate::testing::touch(&setup.output_dir(), &["bin64\\x.ini"]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         for name in ["A", "B", "C"] {
             order.set_enabled(name, true).unwrap();
@@ -265,7 +257,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
-        files(&setup.mods_dir(), &["A\\a.pak", "B\\b.pak"]);
+        crate::testing::touch(&setup.mods_dir(), &["A\\a.pak", "B\\b.pak"]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         for name in ["A", "B"] {
             order.set_enabled(name, true).unwrap();
@@ -310,7 +302,7 @@ mod tests {
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        files(&mods.join("Parts"), &["x.txt", "Blue\\x.txt"]);
+        crate::testing::touch(&mods.join("Parts"), &["x.txt", "Blue\\x.txt"]);
         std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Parts", true).unwrap();
@@ -323,8 +315,8 @@ mod tests {
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        files(&mods.join("Parts"), &["x.txt", "only.txt", "Blue\\x.txt"]);
-        files(&mods.join("Other"), &["Data\\Shared.xml"]);
+        crate::testing::touch(&mods.join("Parts"), &["x.txt", "only.txt", "Blue\\x.txt"]);
+        crate::testing::touch(&mods.join("Other"), &["Data\\Shared.xml"]);
         std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Parts", true).unwrap();

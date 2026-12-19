@@ -12,7 +12,7 @@ export function bytes(n: number): string {
 }
 
 /** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
-export const BAD_NAME = /[<>:"/\\|?*]/;
+const BAD_NAME = /[<>:"/\\|?*]/;
 
 /** A Nexus page's files still offered (not old versions, archived or removed ones: core nexus/files.rs `current`),
  *  main files first, each kind newest first. */

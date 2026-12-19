@@ -269,23 +269,15 @@ mod tests {
         (name_key(path), file)
     }
 
-    fn write(root: &Path, paths: &[&str]) {
-        for path in paths {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
-        }
-    }
-
     #[test]
     fn an_update_names_the_mods_replacing_files_it_changed_or_removed() {
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        write(&mods.join("A"), &["Data\\Changed.xml", "data\\same.xml", "Mod.toml"]);
-        write(&mods.join("B"), &["new.txt"]);
-        write(&mods.join("Parts"), &["Blue\\data\\gone.xml"]);
+        crate::testing::touch(&mods.join("A"), &["Data\\Changed.xml", "data\\same.xml", "Mod.toml"]);
+        crate::testing::touch(&mods.join("B"), &["new.txt"]);
+        crate::testing::touch(&mods.join("Parts"), &["Blue\\data\\gone.xml"]);
         std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
         let record = tmp.path().join("Builds\\1.toml");
 
@@ -313,9 +305,9 @@ mod tests {
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        write(&mods.join("A"), &["data\\x.xml"]);
-        write(&mods.join("B"), &["data\\y.xml"]);
-        write(&mods.join("C"), &["data\\z.xml"]);
+        crate::testing::touch(&mods.join("A"), &["data\\x.xml"]);
+        crate::testing::touch(&mods.join("B"), &["data\\y.xml"]);
+        crate::testing::touch(&mods.join("C"), &["data\\z.xml"]);
         let touched =
             |name: &str| ModFiles { name: name.into(), changed: vec!["data\\x.xml".into()], gone: Vec::new() };
         let update =

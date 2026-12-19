@@ -457,15 +457,6 @@ mod tests {
         std::fs::write(var("STROMA_OUT"), lines.join("\n")).unwrap();
     }
 
-    /// Puts files with `text` under `root`.
-    fn files(root: &Path, paths: &[(&str, &str)]) {
-        for (path, text) in paths {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
-    }
-
     /// Every file under `root` with its text, sorted.
     fn contents(root: &Path) -> Vec<(String, String)> {
         let mut all: Vec<_> = game_paths(root)
@@ -494,18 +485,21 @@ mod tests {
     fn a_session_leaves_the_game_folder_as_it_was_and_keeps_what_the_game_wrote() {
         let tmp = tempfile::tempdir().unwrap();
         let game = tmp.path().join("Game");
-        files(&game, &[("bin64\\game.exe", "exe"), ("bin64\\dinput8.dll", "game's own"), ("data\\a.pak", "pak")]);
+        crate::testing::files(
+            &game,
+            &[("bin64\\game.exe", "exe"), ("bin64\\dinput8.dll", "game's own"), ("data\\a.pak", "pak")],
+        );
         let vanilla = contents(&game);
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
         let mods = setup.mods_dir();
-        files(
+        crate::testing::files(
             &mods.join("Loader"),
             &[("bin64\\dinput8.dll", "loader"), ("bin64\\scripts\\x.asi", "asi"), ("Mod.toml", "")],
         );
-        files(&mods.join("Off"), &[("bin64\\off.asi", "off")]);
-        files(&mods.join("Packed"), &[("files\\gamedata\\x.xml", "xml")]);
-        files(&setup.output_dir(), &[("bin64\\x.ini", "kept from last time")]);
+        crate::testing::files(&mods.join("Off"), &[("bin64\\off.asi", "off")]);
+        crate::testing::files(&mods.join("Packed"), &[("files\\gamedata\\x.xml", "xml")]);
+        crate::testing::files(&setup.output_dir(), &[("bin64\\x.ini", "kept from last time")]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Loader", true).unwrap();
         order.set_enabled("Packed", true).unwrap();
@@ -522,7 +516,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(game.join("bin64\\dinput8.dll")).unwrap(), "loader");
         // The game runs: an ASI rewrites its ini, writes a log, and the game a crash dump.
         std::fs::write(game.join("bin64\\x.ini"), "changed by the ASI, longer").unwrap();
-        files(&game, &[("bin64\\scripts\\x.log", "log"), ("crash.dmp", "dump")]);
+        crate::testing::files(&game, &[("bin64\\scripts\\x.log", "log"), ("crash.dmp", "dump")]);
 
         let ended = end(&setup).unwrap().unwrap();
         assert_eq!(ended.removed, 2);
@@ -564,11 +558,11 @@ mod tests {
     fn what_the_plugin_makes_wins_until_the_game_changes() {
         let tmp = tempfile::tempdir().unwrap();
         let game = tmp.path().join("Game");
-        files(&game, &[("data\\a.pak", "pak")]);
+        crate::testing::files(&game, &[("data\\a.pak", "pak")]);
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
-        files(&setup.mods_dir().join("A"), &[("data\\x.txt", "a"), ("data\\y.txt", "a")]);
-        files(&setup.output_dir(), &[("data\\x.txt", "the game's")]);
+        crate::testing::files(&setup.mods_dir().join("A"), &[("data\\x.txt", "a"), ("data\\y.txt", "a")]);
+        crate::testing::files(&setup.output_dir(), &[("data\\x.txt", "the game's")]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let name = crate::folder_dll::LAUNCH_INDEX;
@@ -580,7 +574,7 @@ mod tests {
         let written = setup.generated_dir().join(name);
         assert_eq!(std::fs::read(&written).unwrap(), index.to_bytes());
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);
-        files(&game, &[("data\\a.pak", "another pak")]);
+        crate::testing::files(&game, &[("data\\a.pak", "another pak")]);
         assert_eq!(stroma_vfs::made::changed(&written, &game).as_deref(), Some("data\\a.pak"));
 
         order.set_enabled("A", false).unwrap();
@@ -594,11 +588,11 @@ mod tests {
     fn a_name_that_is_a_file_and_a_folder_stops_the_build() {
         let tmp = tempfile::tempdir().unwrap();
         let game = tmp.path().join("Game");
-        files(&game, &[("bin64\\game.exe", "exe")]);
+        crate::testing::files(&game, &[("bin64\\game.exe", "exe")]);
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
-        files(&setup.mods_dir().join("A"), &[("bin64\\scripts", "a file")]);
-        files(&setup.mods_dir().join("B"), &[("bin64\\scripts\\x.asi", "b")]);
+        crate::testing::files(&setup.mods_dir().join("A"), &[("bin64\\scripts", "a file")]);
+        crate::testing::files(&setup.mods_dir().join("B"), &[("bin64\\scripts\\x.asi", "b")]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         order.set_enabled("B", true).unwrap();
@@ -610,10 +604,10 @@ mod tests {
     fn a_session_cut_short_is_undone_from_its_record() {
         let tmp = tempfile::tempdir().unwrap();
         let game = tmp.path().join("Game");
-        files(&game, &[("bin64\\game.exe", "exe")]);
+        crate::testing::files(&game, &[("bin64\\game.exe", "exe")]);
         let setup = GameSetup::at(tmp.path().join("Library\\Game"));
         setup.create_folders().unwrap();
-        files(&setup.mods_dir().join("A"), &[("bin64\\a.asi", "a")]);
+        crate::testing::files(&setup.mods_dir().join("A"), &[("bin64\\a.asi", "a")]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let built = build(&setup, &order, &game, Some(&Bin64)).unwrap();

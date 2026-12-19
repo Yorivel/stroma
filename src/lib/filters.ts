@@ -30,14 +30,14 @@ function or(...filters: Filter[]): Filter {
 }
 
 /** Matches when the label starts with the query, ignoring case. */
-export function matchesPrefix(word: string, against: string): Match[] | null {
+function matchesPrefix(word: string, against: string): Match[] | null {
   if (!against || against.length < word.length) return null;
   if (!against.toLowerCase().startsWith(word.toLowerCase())) return null;
   return word.length > 0 ? [{ start: 0, end: word.length }] : [];
 }
 
 /** Matches the query anywhere in the label, as one piece, ignoring case. */
-export function matchesContiguousSubString(word: string, against: string): Match[] | null {
+function matchesContiguousSubString(word: string, against: string): Match[] | null {
   if (word.length > against.length) return null;
   const index = against.toLowerCase().indexOf(word.toLowerCase());
   if (index === -1) return null;
@@ -124,7 +124,7 @@ function isCamelCasePattern(word: string): boolean {
 }
 
 /** Matches the query as the initials of the label's words (`aag` in "Add a Game"). */
-export function matchesCamelCase(word: string, camelCaseWord: string): Match[] | null {
+function matchesCamelCase(word: string, camelCaseWord: string): Match[] | null {
   if (!camelCaseWord) return null;
   camelCaseWord = camelCaseWord.trim();
   if (camelCaseWord.length === 0 || !isCamelCasePattern(word)) return null;

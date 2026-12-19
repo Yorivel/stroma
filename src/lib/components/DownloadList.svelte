@@ -153,7 +153,7 @@
   }
 </script>
 
-<div class="list" role="listbox" aria-label={label} bind:this={list} use:track>
+<div class="list list-rows" role="listbox" aria-label={label} bind:this={list} use:track>
   <div class="spacer" style:height="{first * ROW}px"></div>
   {#each shownRows as d, n (d.key)}
     {@const i = first + n}
@@ -162,7 +162,7 @@
     {@const loading = waiting(d)}
     {@const bars = barWidths(i)}
     <div
-      class="row"
+      class="row list-row"
       class:selected={d.key === selected}
       role="option"
       aria-selected={d.key === selected}
@@ -265,7 +265,7 @@
   .spacer {
     flex-shrink: 0;
   }
-  /* The row (extension.css:13-20, list.css, roundedCorners.css): its colours as every list's. */
+  /* The row (extension.css:13-20, list.css, roundedCorners.css); its colours are every list's (app.css .list-row). */
   .row {
     flex-shrink: 0;
     height: 72px;
@@ -275,25 +275,7 @@
     overflow: hidden;
     border-radius: var(--radius-s);
   }
-  .row:hover:not(.selected) {
-    background: var(--list-hover);
-  }
-  .row.selected {
-    background: var(--list-selected-inactive);
-  }
-  .list:focus-within .row.selected {
-    background: var(--list-selected);
-    color: var(--list-selected-fg);
-  }
   .row:focus-visible {
-    outline-offset: -1px;
-  }
-  :global(:root[data-theme$='-hc']) .row:hover:not(.selected) {
-    outline: 1px dashed var(--contrast-active-border);
-    outline-offset: -1px;
-  }
-  :global(:root[data-theme$='-hc']) .row.selected {
-    outline: 1px dotted var(--contrast-active-border);
     outline-offset: -1px;
   }
   /* The picture: 36 px, 2 px corners, 16 px before the text (extension.css:22-26, the icon's own rules). */

@@ -11,7 +11,8 @@
    * that is hidden again are kept here, for when it shows again.
    */
   import Dialog from '$lib/components/Dialog.svelte';
-  import { fadeIn } from '$lib/dom';
+  import PackageMeta from '$lib/components/PackageMeta.svelte';
+  import PackagePicture from '$lib/components/PackagePicture.svelte';
   import type { FomodAnswer, FomodQuestion, FomodState } from '$lib/types';
 
   let {
@@ -119,19 +120,12 @@
   oncancel={() => onanswer(null)}
 >
   {#snippet icon()}
-    <div class="picture">
-      <span class="codicon codicon-package fade-placeholder"></span>
-      {#if question.image && pictures[question.image]}
-        <img src={pictures[question.image]} alt="" use:fadeIn={pictures[question.image]} />
-      {/if}
-    </div>
+    <PackagePicture src={question.image ? pictures[question.image] : null} />
   {/snippet}
   <div class="dialog-message-detail">
-    <div class="meta">
-      {#if author}<span>{author}</span>{/if}
-      {#if version}<span class="version">v{version}</span>{/if}
+    <PackageMeta {author} {version}>
       {#if question.name && question.name !== title}<span>{question.name}</span>{/if}
-    </div>
+    </PackageMeta>
   </div>
   {#if step}
     <div class="step">
@@ -180,41 +174,6 @@
 </Dialog>
 
 <style>
-  /* The icon's place holds the installer's picture (16:9; a placeholder until there is one), as the install dialog's. */
-  .picture {
-    position: relative;
-    flex: 0 0 128px;
-    height: 72px;
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    border-radius: var(--radius-s);
-    background: var(--checkbox-bg);
-    color: var(--fg-description);
-  }
-  .picture .codicon {
-    font-size: 24px;
-  }
-  .picture img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .meta {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .version {
-    padding: 0 5px;
-    line-height: 18px;
-    font-size: 11px;
-    color: var(--badge-fg);
-    background: var(--badge-bg);
-    border-radius: 2px;
-  }
   /* The step: its options (scrolling when they are many) and the picture beside them. */
   .step {
     display: grid;

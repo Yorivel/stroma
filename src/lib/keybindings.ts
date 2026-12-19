@@ -118,7 +118,7 @@ export function keyLabel(key: string): string {
 }
 
 /** A key's presses, each as its labels ([["Ctrl", "K"], ["Ctrl", "S"]]): for key caps. */
-export function keyPresses(key: string): string[][] {
+function keyPresses(key: string): string[][] {
   return key
     .split(' ')
     .filter(Boolean)

@@ -232,14 +232,6 @@ mod tests {
         (tmp, setup)
     }
 
-    fn write(root: &Path, files: &[&str]) {
-        for path in files {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
-        }
-    }
-
     fn paths(list: &[FileView]) -> Vec<&str> {
         list.iter().map(|f| f.path.as_str()).collect()
     }
@@ -248,7 +240,7 @@ mod tests {
     fn a_hidden_file_is_renamed_and_kept_from_the_game() {
         let (tmp, setup) = setup();
         let dir = setup.mods_dir().join("A");
-        write(&dir, &["data\\a.txt", "data\\b.txt", "old.ini.mohidden", "Mod.toml"]);
+        crate::testing::touch(&dir, &["data\\a.txt", "data\\b.txt", "old.ini.mohidden", "Mod.toml"]);
         setup.hide_mod_files("a", &["data\\a.txt".into()], true).unwrap();
         let list = setup.mod_files("A").unwrap();
         assert_eq!(paths(&list), ["data", "data\\a.txt.stromahidden", "data\\b.txt", "old.ini.mohidden"]);
@@ -269,8 +261,11 @@ mod tests {
     fn an_updated_mod_hides_the_same_files_and_names_those_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
-        write(&old, &["x\\a.txt.stromahidden", "gone.txt.stromahidden", "whole.mohidden\\in.txt.stromahidden"]);
-        write(&new, &["x\\a.txt", "whole\\in.txt", "whole\\more.txt"]);
+        crate::testing::touch(
+            &old,
+            &["x\\a.txt.stromahidden", "gone.txt.stromahidden", "whole.mohidden\\in.txt.stromahidden"],
+        );
+        crate::testing::touch(&new, &["x\\a.txt", "whole\\in.txt", "whole\\more.txt"]);
         assert_eq!(hide_again(&old, &new).unwrap(), ["gone.txt"]);
         let list = list(&new, &[]).unwrap();
         let hidden: Vec<_> = list.iter().filter(|f| f.hidden).map(|f| f.path.as_str()).collect();
@@ -280,8 +275,8 @@ mod tests {
     #[test]
     fn game_output_becomes_a_mod_or_goes_into_one() {
         let (_tmp, setup) = setup();
-        write(&setup.output_dir(), &["bin64\\a.ini", "bin64\\logs\\b.log", "cache\\c.bin"]);
-        write(&setup.mods_dir().join("A"), &["bin64\\a.ini"]);
+        crate::testing::touch(&setup.output_dir(), &["bin64\\a.ini", "bin64\\logs\\b.log", "cache\\c.bin"]);
+        crate::testing::touch(&setup.mods_dir().join("A"), &["bin64\\a.ini"]);
         setup.output_into_mod(&["bin64".into()], &FolderName::new("A").unwrap()).unwrap();
         let moved = setup.mod_files("A").unwrap();
         assert_eq!(paths(&moved), ["bin64", "bin64\\a.ini", "bin64\\logs", "bin64\\logs\\b.log"]);
@@ -292,7 +287,7 @@ mod tests {
         assert_eq!(paths(&setup.mod_files("Cache").unwrap()), ["cache", "cache\\c.bin"]);
         assert_eq!(setup.output_files().unwrap(), []);
 
-        write(&setup.output_dir(), &["d\\e.txt", "f.txt"]);
+        crate::testing::touch(&setup.output_dir(), &["d\\e.txt", "f.txt"]);
         setup.delete_output(&["d\\e.txt".into()]).unwrap();
         assert_eq!(paths(&setup.output_files().unwrap()), ["d", "f.txt"]);
         setup.delete_output(&[]).unwrap();
@@ -302,7 +297,7 @@ mod tests {
     #[test]
     fn notes_are_kept_in_the_mods_toml() {
         let (_tmp, setup) = setup();
-        write(&setup.mods_dir().join("A"), &["a.txt"]);
+        crate::testing::touch(&setup.mods_dir().join("A"), &["a.txt"]);
         setup.set_mod_notes("A", "F10 opens it\r\nhttps://example.com").unwrap();
         let name = FolderName::new("A").unwrap();
         assert_eq!(setup.mod_info(&name).notes.as_deref(), Some("F10 opens it\nhttps://example.com"));

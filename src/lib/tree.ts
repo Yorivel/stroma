@@ -11,11 +11,11 @@ export const ROW_HEIGHT = 22;
 /** A table's row height (the Keyboard Shortcuts editor's: keybindingsEditor.ts), the mod list's. */
 export const TABLE_ROW_HEIGHT = 24;
 /** Rows kept in the page above and below the view, so a quick scroll shows no gap. */
-export const OVERSCAN = 10;
+const OVERSCAN = 10;
 /** Each tree level's indent, after the first level's own 8 px (abstractTree.ts:349, 444: workbench.tree.indent 8). */
 export const INDENT = 8;
 /** Letters typed within this long make one prefix to jump to (TypeNavigationController: listWidget.ts:517). */
-export const TYPE_AHEAD_MS = 800;
+const TYPE_AHEAD_MS = 800;
 
 /** The rows in the page for a list of `count` rows scrolled to `scrollTop` in a view `viewHeight` high: those in view
  *  and {@link OVERSCAN} either side, `first` .. `last` (`last` not included). */
@@ -323,7 +323,7 @@ export interface Row {
 export const keyOf = (e: Entry): string => (e.isSeparator ? 's:' : 'm:') + e.name;
 
 /** A part row's key: its mod's name and its folder. */
-export const partKey = (mod: string, folder: string): string => `p:${mod}/${folder}`;
+const partKey = (mod: string, folder: string): string => `p:${mod}/${folder}`;
 
 /** The separator a mod sits under, if any. */
 export function groupOf(entries: Entry[], name: string): string | null {

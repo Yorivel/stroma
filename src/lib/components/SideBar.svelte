@@ -464,11 +464,11 @@
         <span class="codicon codicon-add"></span>
       </button>
     {/snippet}
-    <div class="list" role="list" aria-label="Profiles" bind:this={profileList}>
+    <div class="list list-rows" role="list" aria-label="Profiles" bind:this={profileList}>
       {#each profiles as p (p.name)}
         <!-- A row with inline buttons on hover, as VS Code's trees have. -->
         <div
-          class="row"
+          class="row list-row"
           class:selected={p.name === activeProfile}
           role="listitem"
           data-profile={p.name}
@@ -602,8 +602,8 @@
     flex-direction: column;
     overflow: hidden auto;
   }
-  /* List rows (list.css, roundedCorners.css:48-50, padding.css:42-47, listWidget.ts): 22 px, 4 px in from each side,
-     4 px corners; the selection is blue while the list has focus and grey otherwise. */
+  /* List rows (list.css, roundedCorners.css:48-50, padding.css:42-47): 22 px, 4 px in from each side, 4 px corners;
+     their colours are every list's (app.css .list-row). */
   .row {
     height: 22px;
     display: flex;
@@ -611,26 +611,6 @@
     margin: 0 4px;
     padding: 0 4px 0 18px;
     border-radius: var(--radius-s);
-  }
-  .row:hover:not(.selected) {
-    background: var(--list-hover);
-  }
-  .row.selected {
-    background: var(--list-selected-inactive);
-  }
-  .list:focus-within .row.selected {
-    background: var(--list-selected);
-    color: var(--list-selected-fg);
-  }
-  /* High Contrast (no fills there): VS Code's outlines in contrastActiveBorder, inset 1 px - selected dotted, active
-     solid, hovered dashed (measured live 2026-11-21, Dark High Contrast). */
-  :global(:root[data-theme$='-hc']) .row:hover:not(.selected) {
-    outline: 1px dashed var(--contrast-active-border);
-    outline-offset: -1px;
-  }
-  :global(:root[data-theme$='-hc']) .row.selected {
-    outline: 1px dotted var(--contrast-active-border);
-    outline-offset: -1px;
   }
   .name-place {
     flex: 1;

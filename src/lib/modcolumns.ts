@@ -45,7 +45,7 @@ export const DEFAULT_COLUMNS: Pick<ModListState, 'columns' | 'widths'> = {
 export const shownColumns = (saved: string[]): ColumnId[] => [...new Set(saved)].filter(isColumn);
 
 /** A column's width as a share of the list's (they always fill it). */
-export const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): number =>
+const widthOf = (id: 'name' | ColumnId, widths: Record<string, number>): number =>
   widths[id] > 0 ? widths[id] : id === 'name' ? NAME_WIDTH : COLUMNS[id].width;
 
 /** The grid the header and every row lay out on. */

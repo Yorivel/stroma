@@ -819,6 +819,27 @@ html.dragging-view.drop-here * {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
+/* A plain list's rows (not the tree's: the Profiles list, the downloads), as every list colours them
+   (listWidget.ts:919-1050): the list carries .list-rows, each row .list-row, the chosen one .selected too; the
+   selection is blue while the list has the focus, grey otherwise. */
+.list-rows .list-row:hover:not(.selected) {
+  background: var(--list-hover);
+}
+.list-rows .list-row.selected {
+  background: var(--list-selected-inactive);
+}
+.list-rows:focus-within .list-row.selected {
+  background: var(--list-selected);
+  color: var(--list-selected-fg);
+}
+:root[data-theme$='-hc'] .list-rows .list-row:hover:not(.selected) {
+  outline: 1px dashed var(--contrast-active-border);
+  outline-offset: -1px;
+}
+:root[data-theme$='-hc'] .list-rows .list-row.selected {
+  outline: 1px dotted var(--contrast-active-border);
+  outline-offset: -1px;
+}
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
 .tree-list .monaco-list-row.drop-target {
   background: var(--list-drop) !important;

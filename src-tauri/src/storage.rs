@@ -179,16 +179,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = UserData { dir: tmp.path().join("AppData") };
         data.create_folders().unwrap();
-        let folder = tmp.path().join("steamapps").join("common").join("Game");
-        std::fs::create_dir_all(&folder).unwrap();
-        let app = crate::games::steam::SteamApp {
-            app_id: 7,
-            name: "Game".into(),
-            folder,
-            build_id: None,
-            depots: Vec::new(),
-            last_played: None,
-        };
+        let app = crate::games::tests::steam_app(&tmp, 7, "Game");
         let added = crate::games::add_steam_game(&data, &[app], 7, Some(&tmp.path().join("lib"))).unwrap();
         let game = ManagedGame::open(&data, &added.id).unwrap();
         let library = libraries::find(&data, &game.id.library).unwrap();

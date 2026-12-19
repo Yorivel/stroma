@@ -19,7 +19,7 @@ import { placeView } from './viewdrag.svelte';
 export type Location = 'sidebar' | 'panel' | 'secondary';
 
 /** The side bar's own containers, in the activity bar's first order, and their sections (titles, in order). */
-export const BUILT_IN: Record<string, string[]> = {
+const BUILT_IN: Record<string, string[]> = {
   explorer: [],
   mods: ['Profiles', 'Output', 'Saves'],
   downloads: ['Updates', 'Not Installed', 'Installed', 'Tracked'],
@@ -29,7 +29,7 @@ export const BUILT_IN: Record<string, string[]> = {
 };
 
 /** The views that move, and the part each starts in (its own container, named as it). */
-export const MOVABLE: Record<string, Location> = { output: 'panel', download: 'secondary' };
+const MOVABLE: Record<string, Location> = { output: 'panel', download: 'secondary' };
 
 export const isBuiltIn = (container: string) => container in BUILT_IN;
 export const isMovable = (view: string) => view in MOVABLE;

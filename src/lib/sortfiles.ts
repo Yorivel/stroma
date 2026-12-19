@@ -29,7 +29,7 @@ export interface Sorting {
 export const TOP = '';
 /** What the folders made here are named by (no path in an archive has it). */
 const MADE = 'new:';
-export const isMade = (id: string): boolean => id.startsWith(MADE);
+const isMade = (id: string): boolean => id.startsWith(MADE);
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('\\') + 1);
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('\\')));

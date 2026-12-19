@@ -249,16 +249,8 @@ mod tests {
         let setup = GameSetup::at(tmp.path().join("Game"));
         setup.create_folders().unwrap();
         let name = FolderName::new("A").unwrap();
-        write(&setup.mods_dir().join(&name), files);
+        crate::testing::files(&setup.mods_dir().join(&name), files);
         (tmp, setup, name)
-    }
-
-    fn write(root: &Path, files: &[(&str, &[u8])]) {
-        for (path, content) in files {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, content).unwrap();
-        }
     }
 
     #[test]
@@ -299,7 +291,7 @@ mod tests {
     fn the_games_own_copy_is_the_one_edited() {
         let (_tmp, setup, name) =
             setup(&[("Part\\a.ini", b"mod"), ("Mod.toml", b"parts = \"modules\"\n[[part]]\nfolder = \"Part\"\n")]);
-        write(&setup.output_dir(), &[("a.ini", b"played")]);
+        crate::testing::files(&setup.output_dir(), &[("a.ini", b"played")]);
         let read = setup.mod_text("A", "Part\\a.ini").unwrap();
         assert_eq!((read.text.as_str(), read.output), ("played", true));
         setup.save_mod_text("A", "Part\\a.ini", "mine", read.encoding, Some(&read.stamp)).unwrap().unwrap();
@@ -317,7 +309,7 @@ mod tests {
         setup.hide_mod_files("A", &["same.ini".into()], true).unwrap();
         let version = |dir: &str| {
             let new = tmp.path().join(dir);
-            write(&new, &[("same.ini", b"1"), ("new.ini", b"2")]);
+            crate::testing::files(&new, &[("same.ini", b"1"), ("new.ini", b"2")]);
             new
         };
         let new = version("one");

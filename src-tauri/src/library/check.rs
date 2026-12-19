@@ -186,16 +186,8 @@ mod tests {
     /// What is wrong with a mod of these files.
     fn kind(files: &[(&str, &str)], judge: Judge) -> Option<Kind> {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), files);
+        crate::testing::files(dir.path(), files);
         judge.trouble(dir.path(), &ModInfo::default()).map(|t| t.kind)
-    }
-
-    fn write(root: &Path, files: &[(&str, &str)]) {
-        for (path, text) in files {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
     }
 
     #[test]
@@ -220,7 +212,10 @@ mod tests {
     #[test]
     fn what_the_game_gets_is_counted_and_named() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), &[("ui\\a.css", ""), ("ui\\b.css", ""), ("ui\\c.css", ""), ("ui\\d.css", ""), ("a.txt", "")]);
+        crate::testing::files(
+            dir.path(),
+            &[("ui\\a.css", ""), ("ui\\b.css", ""), ("ui\\c.css", ""), ("ui\\d.css", ""), ("a.txt", "")],
+        );
         let look = JUDGE.look(dir.path(), &ModInfo::default());
         assert_eq!((look.used, look.some.len(), look.trouble), (4, 3, None));
     }
@@ -230,7 +225,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Game"));
         setup.create_folders().unwrap();
-        write(&setup.mods_dir(), &[("Good\\bin64\\x.asi", ""), ("Bad\\x.txt", ""), ("Off\\x.txt", "")]);
+        crate::testing::files(&setup.mods_dir(), &[("Good\\bin64\\x.asi", ""), ("Bad\\x.txt", ""), ("Off\\x.txt", "")]);
         let mut order = setup.load_order(&FolderName::new("Default").unwrap()).unwrap().0;
         order.set_enabled("Good", true).unwrap();
         order.set_enabled("Bad", true).unwrap();
@@ -252,7 +247,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Game"));
         setup.create_folders().unwrap();
-        write(&setup.mods_dir(), &[("Beside\\Tool.exe", ""), ("Own\\Tool.exe", "")]);
+        crate::testing::files(&setup.mods_dir(), &[("Beside\\Tool.exe", ""), ("Own\\Tool.exe", "")]);
         setup.set_mod_tool("Beside", Some(mod_info::ToolFiles::Game)).unwrap();
         setup.set_mod_tool("Own", Some(mod_info::ToolFiles::Own)).unwrap();
         assert_eq!(

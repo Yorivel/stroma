@@ -40,6 +40,8 @@ mod session;
 mod setup;
 mod shell;
 mod storage;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod uninstall;
 mod update;

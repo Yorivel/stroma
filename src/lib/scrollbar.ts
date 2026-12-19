@@ -45,7 +45,7 @@ export interface ScrollbarOptions {
 }
 
 /** One wheel event as VS Code reads it (mouseEvent.ts StandardWheelEvent): notches, positive = up / left. */
-export function wheelSteps(e: WheelEvent): [x: number, y: number] {
+function wheelSteps(e: WheelEvent): [x: number, y: number] {
   const w = e as WheelEvent & { wheelDeltaX?: number; wheelDeltaY?: number };
   const line = e.deltaMode === 1; // (WheelEvent.DOM_DELTA_LINE)
   const y = w.wheelDeltaY !== undefined ? w.wheelDeltaY / 120 : line ? -e.deltaY : -e.deltaY / 40;
