@@ -72,7 +72,7 @@
         use:hover={{ text: 'Updates ignored' }}
       ></span>
     {:else if updates[d.key]?.update.kind === 'available'}
-      <button class="install" tabindex="-1" onclick={() => onupdate?.(d)}>
+      <button class="extension-action install" tabindex="-1" onclick={() => onupdate?.(d)}>
         Update to {updates[d.key]?.file?.version ?? 'the newest file'}
       </button>
     {/if}
@@ -90,9 +90,9 @@
         <span class="codicon codicon-gear"></span>
       </button>
     {:else if d.archives.length}
-      <button class="install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
+      <button class="extension-action install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
     {:else if d.modId !== null}
-      <button class="install" tabindex="-1" onclick={() => onget?.(d)}>{getLabel}</button>
+      <button class="extension-action install" tabindex="-1" onclick={() => onget?.(d)}>{getLabel}</button>
     {/if}
   {/snippet}
 </ExtensionList>
@@ -103,21 +103,9 @@
     margin: 2px 4px 0 6px;
     color: var(--fg-description);
   }
-  /* Install (extensionActions.css: .extension-action.label, prominent): 11 px on the button colours, 6 px after
-     what is before it, 2 px down. */
+  /* (Install: app.css `.extension-action`, 6 px after what is before it, 2 px down) */
   .install {
     margin: 2px 0 0 6px;
-    padding: 0 5px;
-    line-height: 16px;
-    font-size: 11px;
-    border: 1px solid var(--button-border, transparent);
-    border-radius: var(--radius-s);
-    background: var(--button-bg);
-    color: var(--button-fg);
-    white-space: nowrap;
-  }
-  .install:hover {
-    background: var(--button-hover);
   }
   .manage {
     margin: 2px 0 0 6px;

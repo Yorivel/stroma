@@ -51,6 +51,7 @@
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { bytes, currentFiles, nameProblem, plural } from '$lib/format';
+  import { collectionChanges } from '$lib/collections';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -111,6 +112,7 @@
     CollectionMember,
     CollectionMemberState,
     CollectionPlan,
+    InstalledCollection,
     ModConflicts,
     GamePlace,
     Choice,
@@ -1173,13 +1175,95 @@
     collectionTabs[id] = { ...collectionTabs[id], details };
   }
 
-  /** A collection's link: its page, read first, in the game's profile (Install works on the open game). */
+  /** Opens the collection `slug` of `game` known only by its slug: its details read first (again when `fresh`). */
+  async function openCollectionSlug(game: string, slug: string, fresh = false) {
+    const known = collectionTabs[`collection:${game}|${slug}`];
+    if (known && !fresh) return openCollection(game, known.card);
+    const details = await call<CollectionDetails | null>('collection', { game, slug });
+    if (!details) return notify('error', 'Nexus Mods has no such collection.');
+    collectionTabs[`collection:${game}|${slug}`] = { game, card: details, details };
+    await openCollection(game, details);
+  }
+
+  /** A collection's link: its page in the game's profile (Install works on the open game). */
   async function openCollectionLink(game: Game, slug: string) {
     if (current?.game.id !== game.id) openProfile(game.id, game.profile);
-    const details = await call<CollectionDetails | null>('collection', { game: game.id, slug });
-    if (!details) return notify('error', 'Nexus Mods has no such collection.');
-    collectionTabs[`collection:${game.id}|${slug}`] = { game: game.id, card: details, details };
-    await openCollection(game.id, details);
+    await openCollectionSlug(game.id, slug, true);
+  }
+
+  // --- Collections' revisions (#64): which one each profile was installed from, checked for newer ones as mods'
+  // updates are (when the view shows), and what a newer one changes, seen on its page before it is applied.
+  let installedCollections = $state<InstalledCollection[]>([]);
+  async function loadInstalledCollections() {
+    const game = current?.game.id;
+    if (!game) return;
+    if (game !== installedCollectionsGame) installedCollections = [];
+    installedCollectionsGame = game;
+    installedCollections = (await call<InstalledCollection[]>('installed_collections', { game })) ?? [];
+  }
+  /** The game the records are of (another's are dropped at once). */
+  let installedCollectionsGame = '';
+  // (each time the view shows, or shows another game)
+  $effect(() => {
+    const game = current?.game.id;
+    if (sideView === 'collections' && game) untrack(() => void loadInstalledCollections());
+  });
+
+  /** The open profile's record of the collection `slug` of `game`. */
+  function collectionRecord(game: string, slug: string): InstalledCollection | undefined {
+    if (current?.game.id !== game) return undefined;
+    return installedCollections.find((c) => c.slug === slug && c.profile === current?.game.profile);
+  }
+
+  /** Earlier revisions' mods (`game|slug|revision`), read when a page needs them; null when Nexus couldn't say. */
+  let oldRevisions = $state<Record<string, CollectionMember[] | null>>({});
+  const oldRevisionKey = (game: string, slug: string, revision: number) => `${game}|${slug}|${revision}`;
+  $effect(() => {
+    const open = collectionTabs[activeTab];
+    const record = open?.details && collectionRecord(open.game, open.details.slug);
+    if (!open?.details || !record || record.revision >= open.details.revision) return;
+    const key = oldRevisionKey(open.game, record.slug, record.revision);
+    untrack(async () => {
+      if (key in oldRevisions) return;
+      oldRevisions[key] = null;
+      const args = { game: open.game, slug: record.slug, revision: record.revision };
+      oldRevisions[key] = (await call<CollectionMember[] | null>('collection_revision', args)) ?? null;
+    });
+  });
+
+  /** An installed collection's Update in the view: its profile opened, then its latest revision's page. */
+  async function reviewCollectionUpdate(c: InstalledCollection) {
+    if (!current) return;
+    const game = current.game.id;
+    if (c.profile !== current.game.profile) openProfile(game, c.profile);
+    await openCollectionSlug(game, c.slug, true);
+  }
+
+  /** Update (#64): the latest revision applied to the open profile. Its mods gone and the files it replaces are
+   *  turned off, then the new and changed ones installed as Install does (new optional ones asked; a changed
+   *  optional one taken when its old file was in use). */
+  async function updateCollection(game: string, details: CollectionDetails) {
+    const record = collectionRecord(game, details.slug);
+    const old = record && oldRevisions[oldRevisionKey(game, details.slug, record.revision)];
+    if (!current || !record || !old) return;
+    const changes = collectionChanges(old, details.members);
+    const installedName = (m: CollectionMember) => {
+      const s = memberState(m);
+      return s.kind === 'installed' ? [s.name] : [];
+    };
+    const fresh = details.members.filter((m) => changes.added.has(m.fileId) || changes.changed.has(m.fileId));
+    const wanted = fresh.filter((m) => {
+      const was = changes.changed.get(m.fileId);
+      return !m.optional || (was !== undefined && installedName(was).length > 0);
+    });
+    const asked = await askOptional(
+      details.name,
+      fresh.filter((m) => m.optional && changes.added.has(m.fileId)),
+    );
+    if (!asked) return;
+    const off = [...changes.removed, ...changes.changed.values()].flatMap(installedName);
+    if (off.length) await edit('set_mod_enabled', { names: off, enabled: false });
+    await installMembers(game, details, [...wanted, ...asked]);
   }
 
   /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
@@ -1231,26 +1315,51 @@
       ],
     });
     if (!where) return;
-    const optional = details.members.filter((m) => m.optional);
-    const wanted = details.members.filter((m) => !m.optional);
+    const asked = await askOptional(
+      details.name,
+      details.members.filter((m) => m.optional),
+    );
+    if (!asked) return;
+    if (where.id === 'new') await profileChange('create_profile', { name });
+    await installMembers(game, details, [...details.members.filter((m) => !m.optional), ...asked], plan);
+  }
+
+  /** A collection's optional mods asked one by one (as a FOMOD installer's steps): those taken, or null when it was
+   *  cancelled. */
+  async function askOptional(collection: string, optional: CollectionMember[]): Promise<CollectionMember[] | null> {
+    const taken: CollectionMember[] = [];
     for (const [i, m] of optional.entries()) {
       const take = await pickOne({
-        title: `${details.name}: Optional Mod ${i + 1} of ${optional.length}`,
+        title: `${collection}: Optional Mod ${i + 1} of ${optional.length}`,
         placeholder: m.name,
         items: [
           { id: 'yes', label: `Install ${m.name}`, icon: 'check', description: `${m.author} · ${bytes(m.size)}` },
           { id: 'no', label: 'Skip It', icon: 'close' },
         ],
       });
-      if (!take) return;
-      if (take.id === 'yes') wanted.push(m);
+      if (!take) return null;
+      if (take.id === 'yes') taken.push(m);
     }
-    if (where.id === 'new') await profileChange('create_profile', { name });
+    return taken;
+  }
+
+  /** Install's and Update's work in the open profile: `wanted` installed (downloaded ones installed, the rest got),
+   *  each installer given the collection's choices, all of them turned on and put in its order, and the revision
+   *  recorded. `plan` is read when not given (it needs a signed-in account: without one, the list alone). */
+  async function installMembers(
+    game: string,
+    details: CollectionDetails,
+    wanted: CollectionMember[],
+    plan?: CollectionPlan | null,
+  ) {
     if (current?.game.id !== game) return;
+    const profile = current.game.profile;
+    if (plan === undefined)
+      plan = account?.account
+        ? await call<CollectionPlan | null>('collection_plan', { game, slug: details.slug })
+        : null;
     const answersOf = (m: CollectionMember) => plan?.answers[m.fileId];
     const states = wanted.map((m) => [m, memberState(m)] as const);
-    const on = states.flatMap(([, s]) => (s.kind === 'installed' ? [s.name] : []));
-    if (on.length) await edit('set_mod_enabled', { names: on, enabled: true });
     const downloaded = states.flatMap(([m, s]) => (s.kind === 'downloaded' ? [[m, s.file] as const] : []));
     if (downloaded.length) {
       const given = Object.fromEntries(
@@ -1273,8 +1382,13 @@
           'Download button for each, and Mod Manager Download installs it here.',
       );
     }
+    await loadDownloads();
+    const on = wanted.flatMap((m) => {
+      const s = memberState(m);
+      return s.kind === 'installed' ? [s.name] : [];
+    });
+    if (on.length) await edit('set_mod_enabled', { names: on, enabled: true });
     if (plan?.before.length) {
-      await loadDownloads();
       const nameOf = (fileId: number) => {
         const m = details.members.find((x) => x.fileId === fileId);
         const s = m && memberState(m);
@@ -1286,14 +1400,18 @@
       });
       if (pairs.length) await edit('put_mods_before', { pairs });
     }
+    const record = { game, profile, slug: details.slug, name: details.name, revision: details.revision };
+    await call('record_collection', record);
+    await loadInstalledCollections();
   }
 
-  /** A collection's right-click menu in the Collections view. */
-  function collectionMenu(game: string, card: CollectionCard): MenuEntry[] {
+  /** A collection's right-click menu in the Collections view: Open (`open`), what `more` adds, its page's links. */
+  function collectionMenu(game: string, slug: string, open: () => void, more: MenuEntry[] = []): MenuEntry[] {
     const domain = games.find((g) => g.id === game)?.nexusDomain;
-    const url = domain ? `https://www.nexusmods.com/games/${domain}/collections/${card.slug}` : null;
+    const url = domain ? `https://www.nexusmods.com/games/${domain}/collections/${slug}` : null;
     return [
-      { label: 'Open', run: () => void openCollection(game, card) },
+      { label: 'Open', run: open },
+      ...more,
       'separator',
       { label: 'Open on Nexus Mods', disabled: !url, run: () => url && void call('open_link', { url }) },
       { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },
@@ -5333,6 +5451,8 @@
         />
       {:else if !loading && collectionTabs[activeTab]}
         {@const open = collectionTabs[activeTab]}
+        {@const record = collectionRecord(open.game, open.card.slug)}
+        {@const old = record && oldRevisions[oldRevisionKey(open.game, record.slug, record.revision)]}
         <CollectionPage
           card={open.card}
           details={open.details}
@@ -5341,6 +5461,11 @@
           canInstall={current?.game.id === open.game}
           oninstall={() => open.details && installCollection(open.game, open.details)}
           onget={getMember}
+          installed={record?.revision ?? null}
+          changes={old && open.details && record && record.revision < open.details.revision
+            ? collectionChanges(old, open.details.members)
+            : null}
+          onupdate={() => open.details && updateCollection(open.game, open.details)}
           nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
           onlink={followLink}
         />
@@ -5503,7 +5628,18 @@
           {game}
           browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}
           onopen={(card) => void openCollection(game, card)}
-          menu={(card) => collectionMenu(game, card)}
+          menu={(card) => collectionMenu(game, card.slug, () => void openCollection(game, card))}
+          installed={installedCollections}
+          onopeninstalled={(c) => void openCollectionSlug(game, c.slug)}
+          onupdate={(c) => void reviewCollectionUpdate(c)}
+          installedMenu={(c) =>
+            collectionMenu(game, c.slug, () => void openCollectionSlug(game, c.slug), [
+              {
+                label: c.latest !== null && c.latest > c.revision ? `Update to Revision ${c.latest}` : 'Update',
+                disabled: c.latest === null || c.latest <= c.revision,
+                run: () => void reviewCollectionUpdate(c),
+              },
+            ])}
         />{/if}
     {/if}
     {#if c === 'tools'}

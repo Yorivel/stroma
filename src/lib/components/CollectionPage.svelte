@@ -3,7 +3,9 @@
    * A Nexus Mods collection's page in the editor (#64), as VS Code's extension page (extensionEditor.ts; the mod
    * page's header and tabs, app.css `.mod-page`): its picture, name, curator, endorsements, downloads and its page on
    * Nexus Mods; its summary; then Mods (what its latest revision installs: optional ones marked) and Description
-   * (Markdown as Nexus takes it, drawn as a mod's description).
+   * (Markdown as Nexus takes it, drawn as a mod's description). The open profile installed from an earlier revision:
+   * Update instead of Install, and the Mods tab marks what the latest adds, changes and removes (#64), to be seen
+   * before it is applied.
    */
   import Description from './Description.svelte';
   import { markdownToBBCode } from '$lib/bbcode';
@@ -11,6 +13,7 @@
   import { bytes, plural } from '$lib/format';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
+  import type { CollectionChanges } from '$lib/collections';
   import type { CollectionCard, CollectionDetails, CollectionMember, CollectionMemberState } from '$lib/types';
 
   let {
@@ -23,6 +26,9 @@
     canInstall,
     oninstall,
     onget,
+    installed = null,
+    changes = null,
+    onupdate,
   }: {
     /** What the list knew of it: shown until its details come. */
     card: CollectionCard;
@@ -40,6 +46,12 @@
     oninstall: () => void;
     /** A row's button: its archive installed, or its file got. */
     onget: (m: CollectionMember) => void;
+    /** The revision the open profile has of it; null when it hasn't. */
+    installed?: number | null;
+    /** What the latest changes against that revision (null while read, or when it is the latest). */
+    changes?: CollectionChanges | null;
+    /** Update: the latest applied to the open profile. */
+    onupdate?: () => void;
   } = $props();
 
   let tab = $state<'mods' | 'description'>('mods');
@@ -50,6 +62,8 @@
   );
   const modUrl = (modId: number) => (nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` : null);
   const optional = $derived(details?.members.filter((m) => m.optional).length ?? 0);
+  /** An update: the open profile has an earlier revision. */
+  const behind = $derived(installed !== null && !!details && installed < details.revision);
 </script>
 
 <div class="mod-page collection-page" use:scrollbar={{ smooth: 125 }}>
@@ -80,8 +94,14 @@
     </div>
     {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
     <div class="actions">
+      {#if behind}
+        <button class="label prominent" disabled={!changes} onclick={onupdate}>
+          Update to Revision {details?.revision}
+        </button>
+      {/if}
       <button
-        class="label prominent"
+        class="label"
+        class:prominent={!behind}
         disabled={!details || !canInstall}
         use:hover={{ text: canInstall ? '' : "Open its game's profile to install it" }}
         onclick={oninstall}>Install</button
@@ -90,7 +110,14 @@
     <div class="status-line">
       {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
         ? ' · Adult content'
-        : ''}
+        : ''}{#if installed !== null}
+        · Revision {installed} in this profile{#if behind && changes}: {[
+            changes.added.size && `${changes.added.size} added`,
+            changes.changed.size && `${changes.changed.size} changed`,
+            changes.removed.length && `${changes.removed.length} removed`,
+          ]
+            .filter(Boolean)
+            .join(', ') || 'the same mods'}{/if}{/if}
     </div>
   </header>
   <div class="navbar" role="tablist" aria-label="Collection page">
@@ -131,7 +158,12 @@
                   >{m.name}</button
                 >
               {:else}{m.name}{/if}
-              {#if m.optional}<span class="optional">Optional</span>{/if}
+              {#if m.optional}<span class="tag">Optional</span>{/if}
+              {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
+              {#if changes?.changed.has(m.fileId)}<span
+                  class="tag"
+                  use:hover={{ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` }}>Changed</span
+                >{/if}
             </span>
             <span role="cell">{m.author}</span>
             <span role="cell">{m.version}</span>
@@ -141,7 +173,7 @@
                 <span class="installed" use:hover={{ text: s.name }}>Installed</span>
               {:else}
                 <button
-                  class="get"
+                  class="extension-action"
                   use:hover={{ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' }}
                   onclick={() => onget(m)}
                   >{s.kind === 'downloaded'
@@ -152,6 +184,15 @@
                 >
               {/if}
             </span>
+          </div>
+        {/each}
+        {#each changes?.removed ?? [] as m (m.fileId)}
+          <div class="member removed" role="row">
+            <span role="cell" class="name">{m.name}<span class="tag">Removed</span></span>
+            <span role="cell">{m.author}</span>
+            <span role="cell">{m.version}</span>
+            <span role="cell">{bytes(m.size)}</span>
+            <span role="cell"></span>
           </div>
         {/each}
       </div>
@@ -224,21 +265,13 @@
   .installed {
     color: var(--fg-description);
   }
-  /* (the Downloads list's Install: the prominent 11 px text button) */
-  .get {
-    padding: 0 5px;
-    line-height: 16px;
-    font-size: 11px;
-    border: 1px solid var(--button-border, transparent);
-    border-radius: var(--radius-s);
-    background: var(--button-bg);
-    color: var(--button-fg);
-    white-space: nowrap;
+  .removed > span {
+    color: var(--fg-description);
+    text-decoration: line-through;
   }
-  .get:hover {
-    background: var(--button-hover);
-  }
-  .optional {
+  /* (inline-block: a removed row's line-through stops at it) */
+  .tag {
+    display: inline-block;
     margin-left: 6px;
     padding: 0 4px;
     font-size: 11px;

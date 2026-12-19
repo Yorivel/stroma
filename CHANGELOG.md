@@ -12,6 +12,10 @@ All notable changes to Stroma are recorded here. The format follows
   in the collection's order. A signed-in account reads these from the collection's revision.
 - Download with Mod Manager on a collection's page on Nexus Mods opens the collection in Stroma (#64), in its game's
   profile, ready to install.
+- Collection updates (#64): Stroma remembers which collection and revision each profile was installed from (the
+  profile's `Collections.toml`), and the Collections view lists them in an Installed section with Update when a newer
+  revision is out. Its page then marks what the new revision adds, changes and removes before Update to Revision N
+  applies it: removed mods and replaced files are turned off, new and changed ones installed as Install does.
 
 ## [0.32.0] - 2026-12-19
 

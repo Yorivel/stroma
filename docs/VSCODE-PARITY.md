@@ -1303,6 +1303,15 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   Install <mod> (author, size) / Skip It; Escape stops before anything changes). The revision's `collection.json`
   (signed in) gives each installer's choices (as earlier answers: the dialog only when they no longer fit) and the
   load order (`put_mods_before`).
+- While nothing is searched and a profile has a collection (`Collections.toml`), the view is two sections as the
+  Extensions view's Installed and Popular (SideSection, the Installed count as its badge): Installed (the
+  collection, "Revision N", "Profile: <name>", "Revision M is out" or "Up to date", and the Downloads list's prominent
+  Update button) above "Nexus Mods". Update opens its profile and the latest revision's page, where the open profile's
+  revision makes Update to Revision M the prominent button (Install beside it, secondary), the status line says
+  "Revision N in this profile: a added, c changed, r removed", and the Mods rows carry New / Changed (its old version
+  on hover) badges, the removed ones struck through after them (lib/collections.ts `collectionChanges`, by mod page).
+- The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
+  Collections alike.
 
 ## Progress
 

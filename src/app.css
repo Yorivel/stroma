@@ -958,6 +958,21 @@ html.dragging-view.drop-here * {
 .mod-page button.label.prominent:hover {
   background: var(--button-hover);
 }
+/* A list row's action (extensionActions.css: .extension-action.label, prominent): 11 px on the button colours.
+   The Downloads list's Install, a collection's mod rows, its update. */
+.extension-action {
+  padding: 0 5px;
+  line-height: 16px;
+  font-size: 11px;
+  border: 1px solid var(--button-border, transparent);
+  border-radius: var(--radius-s);
+  background: var(--button-bg);
+  color: var(--button-fg);
+  white-space: nowrap;
+}
+.extension-action:hover {
+  background: var(--button-hover);
+}
 /* The tabs (extensionEditor.css:358-392). */
 .mod-page .navbar {
   height: 37px;

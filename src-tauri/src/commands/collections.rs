@@ -47,3 +47,81 @@ pub async fn collection(
     let Some(domain) = answer(domain_of(&state, &game))? else { return Ok(None) };
     answer(crate::nexus::collections::open(nexus.client(), &domain, &slug).await)
 }
+
+/// A collection a profile of the game was installed from, and its latest revision (#64: an update when newer).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledCollection {
+    profile: String,
+    slug: String,
+    name: String,
+    revision: u32,
+    /// None: Nexus couldn't say (it is checked again next time).
+    latest: Option<u32>,
+}
+
+/// The collections the game's profiles were installed from, each with its latest revision.
+#[tauri::command]
+pub async fn installed_collections(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+) -> Answer<Vec<InstalledCollection>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let mut found = Vec::new();
+    for profile in answer(managed.setup.profile_names())? {
+        let dir = managed.setup.profile_dir(&profile);
+        found.extend(crate::library::collections::installed(&dir).into_iter().map(|c| (profile.to_string(), c)));
+    }
+    let mut slugs: Vec<String> = found.iter().map(|(_, c)| c.slug.clone()).collect();
+    slugs.sort();
+    slugs.dedup();
+    let latest = match (managed.nexus_domain(), slugs.is_empty()) {
+        (Some(domain), false) => {
+            crate::nexus::collections::latest(nexus.client(), domain, &slugs).await.unwrap_or_else(|e| {
+                log::warn!("{}: collections' revisions: {e}", managed.name);
+                std::collections::BTreeMap::new()
+            })
+        }
+        _ => std::collections::BTreeMap::new(),
+    };
+    Ok(found
+        .into_iter()
+        .map(|(profile, c)| InstalledCollection {
+            latest: latest.get(&c.slug).copied(),
+            profile,
+            slug: c.slug,
+            name: c.name,
+            revision: c.revision,
+        })
+        .collect())
+}
+
+/// Keeps that the game's profile `profile` has the collection `slug` at `revision` (installed or updated).
+#[tauri::command]
+pub fn record_collection(
+    state: State<'_>,
+    game: String,
+    profile: String,
+    slug: String,
+    name: String,
+    revision: u32,
+) -> Answer<()> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let profile = answer(managed.setup.existing_profile(&profile))?;
+    let this = crate::library::collections::Installed { slug, name, revision };
+    answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))
+}
+
+/// The mods of the collection `slug`'s revision `revision` (an earlier one, to see what the latest changes).
+#[tauri::command]
+pub async fn collection_revision(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    slug: String,
+    revision: u32,
+) -> Answer<Option<Vec<crate::nexus::collections::Member>>> {
+    let Some(domain) = answer(domain_of(&state, &game))? else { return Ok(None) };
+    answer(crate::nexus::collections::revision_members(nexus.client(), &domain, &slug, revision).await)
+}

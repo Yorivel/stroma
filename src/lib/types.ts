@@ -993,6 +993,16 @@ export type CollectionMemberState =
   | { kind: 'downloaded'; file: string }
   | { kind: 'missing' };
 
+/** A collection a profile was installed from (core: commands::collections::InstalledCollection, #64). */
+export interface InstalledCollection {
+  profile: string;
+  slug: string;
+  name: string;
+  revision: number;
+  /** Its latest revision; null when Nexus couldn't say. */
+  latest: number | null;
+}
+
 /** What a collection's revision asks beyond its list (core: nexus::collections::Plan, #64). */
 export interface CollectionPlan {
   /** Each mod file's installer answers, by file id. */

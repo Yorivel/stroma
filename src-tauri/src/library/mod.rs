@@ -26,6 +26,7 @@
 //! - [`tools`] reads and writes the game's tools (`Tools.toml`).
 
 pub mod check;
+pub mod collections;
 pub mod downloads;
 pub mod fomod;
 pub mod install;

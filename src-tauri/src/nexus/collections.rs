@@ -123,6 +123,36 @@ pub async fn open(client: &Client, domain: &str, slug: &str) -> Result<Option<Co
     }))
 }
 
+/// The mods of `slug`'s revision `revision` (an earlier one, to compare with the latest); none: Nexus has no such
+/// revision.
+pub async fn revision_members(client: &Client, domain: &str, slug: &str, revision: u32) -> Result<Option<Vec<Member>>> {
+    let query = "query($slug: String!, $domain: String, $revision: Int) { collectionRevision(slug: $slug, \
+                 domainName: $domain, revision: $revision) { modFiles { optional updatePolicy version fileId \
+                 file { name version size mod { modId name author summary thumbnailUrl } } } } }";
+    let vars = serde_json::json!({ "slug": slug, "domain": domain, "revision": revision });
+    let data = client.graphql("reading a collection's revision", query, vars).await?;
+    let Some(files) = data.pointer("/collectionRevision/modFiles").and_then(|f| f.as_array()) else { return Ok(None) };
+    Ok(Some(files.iter().filter_map(member).collect()))
+}
+
+/// The latest published revision of each of `slugs` on `domain` (those Nexus doesn't have are left out).
+pub async fn latest(client: &Client, domain: &str, slugs: &[String]) -> Result<BTreeMap<String, u32>> {
+    let mut found = BTreeMap::new();
+    for slug in slugs {
+        let query = "query($slug: String!, $domain: String) { collection(slug: $slug, domainName: $domain) { \
+                     latestPublishedRevision { revisionNumber } } }";
+        let data = client
+            .graphql("checking collections", query, serde_json::json!({ "slug": slug, "domain": domain }))
+            .await?;
+        let number =
+            data.pointer("/collection/latestPublishedRevision/revisionNumber").and_then(serde_json::Value::as_u64);
+        if let Some(number) = number.and_then(|n| u32::try_from(n).ok()) {
+            found.insert(slug.clone(), number);
+        }
+    }
+    Ok(found)
+}
+
 /// A card from a `Collection` node; none for one without a published revision.
 fn card(node: &serde_json::Value) -> Option<Card> {
     let revision = node.get("latestPublishedRevision").filter(|r| !r.is_null())?;

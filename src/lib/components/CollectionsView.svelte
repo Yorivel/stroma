@@ -2,19 +2,26 @@
   /*
    * The Collections view (#64): the game's Nexus Mods collections, most endorsed first, as VS Code's Extensions view
    * lists the Marketplace (extensionsViewlet.ts): the search box under the title, then the list (ExtensionList), more
-   * read as it is scrolled to its end. A row opens the collection's page in the editor.
+   * read as it is scrolled to its end. A row opens the collection's page in the editor. While nothing is searched and
+   * a profile was installed from a collection, the list is two sections as the Extensions view's Installed and
+   * Popular: the profiles' collections (each with its revision, and Update when a newer one is out) above Nexus's.
    */
   import ExtensionList from './ExtensionList.svelte';
+  import SideSection from './SideSection.svelte';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { bytes, plural } from '$lib/format';
   import { scrollbar } from '$lib/scrollbar';
-  import type { CollectionCard, CollectionsFound, MenuEntry } from '$lib/types';
+  import type { CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '$lib/types';
 
   let {
     game,
     browse,
     onopen,
     menu,
+    installed,
+    onopeninstalled,
+    onupdate,
+    installedMenu,
   }: {
     /** The game whose collections show (a new one reads them again). */
     game: string;
@@ -23,6 +30,12 @@
     onopen: (card: CollectionCard) => void;
     /** A row's right-click menu. */
     menu: (card: CollectionCard) => MenuEntry[];
+    /** The collections the game's profiles were installed from. */
+    installed: InstalledCollection[];
+    onopeninstalled: (c: InstalledCollection) => void;
+    /** Its Update: the latest revision's page, to see what it changes and apply it, in its profile. */
+    onupdate: (c: InstalledCollection) => void;
+    installedMenu: (c: InstalledCollection) => MenuEntry[];
   } = $props();
 
   let query = $state('');
@@ -82,6 +95,20 @@
           icon: 'extensions',
         };
 
+  /** An installed row's key: its profile and collection. */
+  const installedKey = (c: InstalledCollection) => `${c.profile}|${c.slug}`;
+  const newer = (c: InstalledCollection) => c.latest !== null && c.latest > c.revision;
+  const installedLook = (c: InstalledCollection) => ({
+    name: c.name,
+    version: `Revision ${c.revision}`,
+    summary: `Profile: ${c.profile}`,
+    publisher: newer(c) ? `Revision ${c.latest} is out` : c.latest === null ? '' : 'Up to date',
+    icon: 'extensions',
+  });
+  const sections = $derived(!query && installed.length > 0);
+  let installedOpen = $state(true);
+  let popularOpen = $state(true);
+
   export function focus() {
     input?.focus();
   }
@@ -103,30 +130,61 @@
     class="list-scroll"
     use:scrollbar={{ smooth: 125 }}
     use:contextmenu={(target) => {
-      const slug = target.closest<HTMLElement>('[data-row]')?.dataset.row;
-      const card = cards.find((c) => c.slug === slug);
+      const row = target.closest<HTMLElement>('[data-row]')?.dataset.row;
+      const mine = sections ? installed.find((c) => installedKey(c) === row) : undefined;
+      if (mine) {
+        selected = row ?? null;
+        return installedMenu(mine);
+      }
+      const card = cards.find((c) => c.slug === row);
       if (!card) return null;
       selected = card.slug;
       return menu(card);
     }}
   >
-    {#if message}
-      <p class="view-message">{message}</p>
-    {:else if !reading && !cards.length}
-      <p class="view-message">No collections found.</p>
+    {#if sections}
+      <SideSection title="Installed" bind:open={installedOpen} badge={installed.length}>
+        <ExtensionList
+          label="Installed"
+          rows={installed}
+          key={installedKey}
+          look={installedLook}
+          bind:selected
+          onopen={onopeninstalled}
+        >
+          {#snippet actions(c)}
+            {#if newer(c)}
+              <button class="extension-action update" tabindex="-1" onclick={() => onupdate(c)}>Update</button>
+            {/if}
+          {/snippet}
+        </ExtensionList>
+      </SideSection>
+      <SideSection title="Nexus Mods" bind:open={popularOpen}>
+        {@render list()}
+      </SideSection>
+    {:else}
+      {@render list()}
     {/if}
-    <ExtensionList
-      label="Collections"
-      {rows}
-      key={(r) => (typeof r === 'number' ? `skeleton-${r}` : r.slug)}
-      {look}
-      waiting={(r) => typeof r === 'number'}
-      bind:selected
-      onopen={(r) => typeof r !== 'number' && onopen(r)}
-      onend={() => !reading && cards.length < total && void read(cards.length)}
-    />
   </div>
 </div>
+
+{#snippet list()}
+  {#if message}
+    <p class="view-message">{message}</p>
+  {:else if !reading && !cards.length}
+    <p class="view-message">No collections found.</p>
+  {/if}
+  <ExtensionList
+    label="Collections"
+    {rows}
+    key={(r) => (typeof r === 'number' ? `skeleton-${r}` : r.slug)}
+    {look}
+    waiting={(r) => typeof r === 'number'}
+    bind:selected
+    onopen={(r) => typeof r !== 'number' && onopen(r)}
+    onend={() => !reading && cards.length < total && void read(cards.length)}
+  />
+{/snippet}
 
 <style>
   .collections {
@@ -134,6 +192,10 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+  }
+  /* (as the Downloads list's Install: 6 px after the author, 2 px down) */
+  .update {
+    margin: 2px 0 0 6px;
   }
   .list-scroll {
     flex: 1;
