@@ -7,9 +7,17 @@ Your mods stay in their own folders and are layered over the game when it starts
 
 [line]
 
+[center][size=4][color=#3794ff][b]Bugs, feedback and ideas: on GitHub, please[/b][/color][/size]
+[size=3][color=#cccccc]Posts and bug reports on this page are closed. Everything goes to Stroma's GitHub, where each report gets its own thread, a label and a link to the fix and the release that brings it, so nothing gets lost in a comment feed.[/color][/size]
+
+[size=3][url=https://github.com/Yorivel/stroma/issues/new][color=#3794ff][b]Report a bug or suggest an idea[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues][color=#3794ff][b]Open issues[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues?q=is%3Aissue+is%3Aclosed][color=#3794ff][b]Fixed and done[/b][/color][/url][/size][/center]
+
+[line]
+
 [size=5][color=#3794ff]Why Stroma[/color][/size]
 
 [list]
+[*][b]Start your game however you like.[/b] Crimson Desert gets its mods when you start it from Steam, a desktop shortcut or anything else. You don't have to go through Stroma, and Stroma doesn't even have to be open.
 [*][b]Nothing is copied into the game.[/b] Stroma's own virtual file system shows the game its mods while it runs. Close the game and the folder is exactly as Steam left it.
 [*][b]Familiar from the first click.[/b] If you have used VS Code, you already know Stroma: the activity bar, side bars, panel, tabs, command palette ([font=Consolas][color=#cccccc]Ctrl+Shift+P[/color][/font]), keyboard shortcuts, settings and colour themes all work the same way.
 [*][b]Built around Nexus Mods.[/b] Mod Manager Download links, update checks, tracked and endorsed mods, requirements, collections, and Premium downloads that install themselves.
@@ -21,11 +29,31 @@ Your mods stay in their own folders and are layered over the game when it starts
 
 [size=5][color=#3794ff]Supported games[/color][/size]
 
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/supported-games.png[/img]
+
 [list]
-[*][b]Crimson Desert[/b]: launches with mods. It reads mods made for DMM (Definitive Mod Manager) as they are: replaced files, JSON data changes, [font=Consolas].merge[/font] and [font=Consolas].patch[/font] files, and ASI plugins.
-[*][b]Cyberpunk 2077[/b]: launches with mods, nothing put into the game folder. Cyber Engine Tweaks, redscript, RED4ext, ArchiveXL, TweakXL and the rest work as usual.
-[*][b]Other Steam games[/b]: install, organise and back up their mods today. More games will learn to launch with mods.
+[*][b]Crimson Desert[/b]: launches with mods, also when started from Steam or a shortcut. It reads mods made for DMM (Definitive Mod Manager) as they are: replaced files, JSON data changes, [font=Consolas].merge[/font] and [font=Consolas].patch[/font] files, and ASI plugins.
+[*][b]Cyberpunk 2077[/b]: launches with mods from Stroma, with nothing put into the game folder. Cyber Engine Tweaks, redscript, RED4ext, ArchiveXL, TweakXL and the rest work as usual.
+[*][b]Every other Steam game[/b]: install, organise and back up its mods, with Nexus Mods downloads, updates and collections. Launching with mods comes game by game: [url=https://github.com/Yorivel/stroma/issues/new]ask for yours on GitHub[/url].
 [/list]
+
+[line]
+
+[size=5][color=#3794ff]Start it from anywhere[/color][/size]
+
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/outside-start.png[/img]
+
+Press Play in Steam, double-click a desktop shortcut, or let another launcher start it: Crimson Desert still plays the mods of the profile you picked in Stroma. Stroma doesn't have to be open. A small notice in the corner of the screen says which profile is playing and how much of it loaded, then shrinks to an icon. It never shows over the game.
+
+[list]
+[*]Stroma puts one small DLL of its own, and a note beside it, into the game folder. The DLL loads the mods into the game while it runs, and does nothing when you choose [i]Play Vanilla[/i]. Nothing else goes into the game folder, and Stroma takes both away again when you remove the game from Stroma.
+[*]Change your mods in Stroma and the next start from Steam already has them. A mod list that can't work right now isn't played half-way: the game starts without mods instead.
+[*]After a game update, the notice asks before the game starts with mods made for the old version, and gets them ready for the new one.
+[/list]
+
+[size=4][b]Locked while you play[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/11-lock.png[/img]
+While a game runs, however it was started, Stroma locks itself so nothing changes under it: removing or updating a mod the game is using can crash it. The card says which profile is playing and what loaded. [i]Unlock[/i] opens Stroma for the rest of that run, and [i]Don't Lock Again[/i] turns the lock off. Tools that see your mods (save editors and the like) lock Stroma the same way while they run.
 
 [line]
 
@@ -139,7 +167,7 @@ Stroma updates itself: it tells you when a new version is ready and installs it 
 
 [size=5][color=#3794ff]Status[/color][/size]
 
-Stroma is in early development (version 0.x) and changes quickly. Check the [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md]changelog[/url] for what's new. Please report bugs in the [b]Bugs[/b] tab of this page, with the log from [font=Consolas]%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log[/font].
+Stroma is in early development (version 0.x) and changes quickly. Check the [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md]changelog[/url] for what's new. Please report bugs on [url=https://github.com/Yorivel/stroma/issues/new]GitHub[/url], with the log from [font=Consolas]%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log[/font] attached.
 
 [line]
 
@@ -150,3 +178,10 @@ Stroma is in early development (version 0.x) and changes quickly. Check the [url
 [*]Built with [url=https://tauri.app]Tauri[/url], Rust and [url=https://svelte.dev]Svelte[/url]. 7-Zip unpacks rar archives.
 [*]Every third-party licence is listed in [url=https://github.com/Yorivel/stroma/blob/main/THIRD_PARTY_NOTICES.md]THIRD_PARTY_NOTICES.md[/url].
 [/list]
+
+[line]
+
+[center][size=4][color=#3794ff][b]Bugs, feedback and ideas: on GitHub, please[/b][/color][/size]
+[size=3][color=#cccccc]Posts and bug reports on this page are closed. Everything goes to Stroma's GitHub, where each report gets its own thread, a label and a link to the fix and the release that brings it, so nothing gets lost in a comment feed.[/color][/size]
+
+[size=3][url=https://github.com/Yorivel/stroma/issues/new][color=#3794ff][b]Report a bug or suggest an idea[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues][color=#3794ff][b]Open issues[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues?q=is%3Aissue+is%3Aclosed][color=#3794ff][b]Fixed and done[/b][/color][/url][/size][/center]

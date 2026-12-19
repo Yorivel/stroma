@@ -4,7 +4,7 @@ This branch holds Stroma's Nexus Mods page, not the app (that is on `main`):
 
 - `description.bbcode`: the page's description, in Nexus's BBCode.
 - `summary.txt`: the one-paragraph summary shown on mod tiles and at the top of the page.
-- `media/`: the banner, screenshots and GIFs the description shows. They are loaded from this branch on GitHub, so
+- `media/`: the banner, the supported games, screenshots and GIFs the description shows. They are loaded from this branch on GitHub, so
   the page changes when they do.
 - `publish.py`: sends the description and summary to the page through Nexus's v3 API.
 
