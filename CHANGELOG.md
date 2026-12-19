@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-19
+
 ### Added
 
 - Mark as Tool... in a mod's right-click menu: for a mod that is a program you run, such as a save editor, rather than
