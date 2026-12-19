@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-19
+
 ### Added
 
 - Several games backed up at once (#43): Back Up... on the Storage page takes every game picked, and Back Up All
