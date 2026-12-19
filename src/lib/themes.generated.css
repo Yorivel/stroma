@@ -127,6 +127,9 @@
   --dropdown-bg: #ffffff;
   --dropdown-fg: #616161;
   --dropdown-border: #cecece;
+  --select-bg: #ffffff;
+  --select-border: #cecece;
+  --debug-start: #388a34;
   --picker-group-fg: #0066bf;
   --pill-active-bg: #e4e6f1;
   --pill-active-fg: #616161;
@@ -304,6 +307,9 @@
   --dropdown-bg: #000000;
   --dropdown-fg: #ffffff;
   --dropdown-border: #6fc3df;
+  --select-bg: #000000;
+  --select-border: #6fc3df;
+  --debug-start: #89d185;
   --picker-group-fg: #ffffff;
   --pill-active-bg: rgba(0, 0, 0, 0);
   --pill-active-fg: #ffffff;
@@ -481,6 +487,9 @@
   --dropdown-bg: #ffffff;
   --dropdown-fg: #292929;
   --dropdown-border: #0f4a85;
+  --select-bg: #ffffff;
+  --select-border: #0f4a85;
+  --debug-start: #388a34;
   --picker-group-fg: #0f4a85;
   --pill-active-bg: rgba(15, 74, 133, 0.1);
   --pill-active-fg: #292929;

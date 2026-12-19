@@ -649,8 +649,9 @@ class CodeSandbox:
         except OSError:
             return False
 
-    def start(self, wait: float = 45) -> None:
-        """Starts it unless it runs (copying the user's settings in first), and waits until its workbench is up."""
+    def start(self, wait: float = 45, folder: str | None = None) -> None:
+        """Starts it unless it runs (copying the user's settings in first), and waits until its workbench is up. With
+        `folder`, it opens that folder (views that need a workspace: Run and Debug's start item needs a launch.json)."""
         import shutil
         import subprocess
 
@@ -675,7 +676,7 @@ class CodeSandbox:
                               '--extensions-dir', str(self.HOME / 'extensions'), f'--remote-debugging-port={SANDBOX_PORT}',
                               '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding',
                               '--disable-background-timer-throttling', '--disable-workspace-trust', '--new-window',
-                              '--skip-welcome', '--skip-release-notes'],
+                              '--skip-welcome', '--skip-release-notes', *([folder] if folder else [])],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              # (a shell inside VS Code inherits ELECTRON_RUN_AS_NODE and VSCODE_* variables, which
                              # would make Code.exe plain Node or attach it to the user's VS Code)

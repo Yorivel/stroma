@@ -161,6 +161,9 @@ TOKENS = {
     '--dropdown-bg': 'settings.dropdownBackground',
     '--dropdown-fg': 'settings.dropdownForeground',
     '--dropdown-border': 'settings.dropdownBorder',
+    '--select-bg': 'dropdown.background',  # (selectBackground: the Tools view's start item)
+    '--select-border': 'dropdown.border',
+    '--debug-start': 'debugIcon.startForeground',
     '--picker-group-fg': 'pickerGroup.foreground',
     '--pill-active-bg': 'modernTab.activeBackground',
     '--pill-active-fg': 'modernTab.activeForeground',

@@ -136,6 +136,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::save_tools,
         commands::pick_tool,
         commands::run_tool,
+        commands::reveal_tool,
         commands::find_libraries,
         commands::add_library,
         commands::dismiss_notice,

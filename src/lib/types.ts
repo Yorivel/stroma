@@ -690,6 +690,23 @@ export interface QuickRequest {
 }
 
 /** One entry of a menu: an action, or a separator line. */
+/** A game's tool (#65; core: library/tools.rs `Tool`): its program written as the tools file keeps it
+ *  (`%GAME%\\...`, a path in the game's library folder, or in full). */
+export interface Tool {
+  name: string;
+  exe: string;
+  arguments: string;
+  startIn: string;
+  /** It runs through Stroma's file system, seeing the game's folder with the mods. */
+  seesMods: boolean;
+}
+
+/** The Tools view's list (core: commands.rs `ToolsView`): the game's own program first, then its tools. */
+export interface ToolsList {
+  gameExe: string | null;
+  tools: Tool[];
+}
+
 export type MenuEntry =
   | {
       label: string;

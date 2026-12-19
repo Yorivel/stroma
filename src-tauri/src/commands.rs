@@ -1610,6 +1610,22 @@ pub async fn pick_tool(window: tauri::WebviewWindow, state: State<'_>, game: Str
     .map_err(|e| e.to_string())
 }
 
+/// Shows the program of tool `index` (None: the game's own) in Explorer.
+#[tauri::command]
+pub async fn reveal_tool(state: State<'_>, game: String, index: Option<usize>) -> Answer<()> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let folder = answer(installed(&state, &managed, false))?.folder;
+    let exe = match index {
+        None => managed.plugin().map(|p| folder.join(p.game().exe)),
+        Some(i) => answer(crate::library::tools::tools(&managed.setup))?
+            .get(i)
+            .map(|t| crate::library::tools::resolve(&managed.setup, &folder, &t.exe)),
+    };
+    let exe = answer(exe.ok_or_else(|| Error::not_found("tool", &game)))?;
+    reveal_in_windows(exe).await
+}
+
 /// Runs tool `index` of the game's tools file (the game's own program is Launch, not this). One that sees the mods
 /// gets the profile's mods prepared as for a launch and runs through Stroma's file system; the notes of preparing
 /// them are answered. Its process isn't followed: a tool runs beside the game.
@@ -1652,6 +1668,13 @@ pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, ind
             format!("{name}'s mods are put into its folder rather than served, so a tool can't see them yet; turn off Sees the Mods to run it as it is"),
         )
         .to_string());
+    }
+    // (its mods are prepared again for the tool: not under the game playing them)
+    if crate::running::is_running(&game) {
+        let reason = format!(
+            "{name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)"
+        );
+        return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
     answer(state.hold(&data, &managed))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {

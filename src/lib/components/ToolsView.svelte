@@ -1,0 +1,213 @@
+<script lang="ts">
+  /**
+   * The Tools view's list (#65): the game first, always, then the game's tools (core: library/tools.rs), on the shared
+   * tree (Tree.svelte) as VS Code's views list things. Each row runs on Enter, a double click or its ▷ (shown on hover,
+   * as an inline action); its right-click menu has the rest. A tool's name is typed in its row (F2), the rows drag to
+   * reorder, Delete removes one. Which tool the title's ▷ runs is chosen there (ToolStart) or by a click on a row.
+   */
+  import RenameBox from '$lib/components/RenameBox.svelte';
+  import Tree from '$lib/components/Tree.svelte';
+  import { nameProblem } from '$lib/format';
+  import type { TreeRow } from '$lib/tree';
+  import type { MenuEntry, Tool } from '$lib/types';
+
+  let {
+    game,
+    gameExe,
+    tools,
+    chosen = $bindable(-1),
+    canRun,
+    onrun,
+    onchange,
+    onprogram,
+    onarguments,
+    onstartin,
+    onreveal,
+  }: {
+    /** The game's name (its row's label). */
+    game: string;
+    /** The game's own program, as the tools file writes one; null: no plugin knows it. */
+    gameExe: string | null;
+    tools: Tool[];
+    /** The tool the title's ▷ runs: -1 the game, else its index. */
+    chosen?: number;
+    /** Why the row can't run now (the game runs, ...), else null. */
+    canRun: (index: number) => string | null;
+    /** Run the game (-1) or tool `index`. */
+    onrun: (index: number) => void;
+    /** The tools as they are now (renamed, reordered, toggled, removed): to be saved. */
+    onchange: (tools: Tool[]) => void;
+    /** Change tool `index`'s program, arguments, start folder (each asks). */
+    onprogram: (index: number) => void;
+    onarguments: (index: number) => void;
+    onstartin: (index: number) => void;
+    /** Show the program of the game (-1) or tool `index` in File Explorer. */
+    onreveal: (index: number) => void;
+  } = $props();
+
+  interface ToolRow extends TreeRow {
+    /** -1: the game. */
+    index: number;
+  }
+
+  let tree = $state<Tree<ToolRow>>();
+  /** The tool whose name is typed (its index), and the text so far. */
+  let renaming = $state<number | null>(null);
+  let typed = $state('');
+
+  const rows = $derived<ToolRow[]>([
+    {
+      key: 'game',
+      index: -1,
+      depth: 0,
+      foldable: false,
+      label: game,
+      icon: 'game',
+      description: gameExe ?? 'Stroma has no plugin for it yet',
+      title: `${game} (the game itself: Launch)`,
+      action: { icon: 'play', label: `Launch ${game}` },
+    },
+    ...tools.map(
+      (t, index): ToolRow => ({
+        key: `t:${index}`,
+        index,
+        depth: 0,
+        foldable: false,
+        label: t.name,
+        icon: 'tools',
+        description: t.exe,
+        aside: t.seesMods ? undefined : 'Without Mods',
+        title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? '' : ' (runs without the mods)'}`,
+        action: { icon: 'play', label: `Run ${t.name}` },
+      }),
+    ),
+  ]);
+
+  export function focus() {
+    tree?.focus();
+  }
+
+  /** Starts typing tool `index`'s name in its row (F2, Rename). */
+  export function rename(index: number) {
+    typed = tools[index]?.name ?? '';
+    renaming = index;
+  }
+
+  /** What is wrong with the name typed (none empty, none twice; not a folder's name). */
+  const problem = $derived(
+    renaming === null
+      ? null
+      : nameProblem(
+          'tool',
+          typed,
+          tools.filter((_, i) => i !== renaming).map((t) => t.name),
+          false,
+        ),
+  );
+
+  function finishRename(keep: boolean) {
+    const index = renaming;
+    renaming = null;
+    if (index === null || !keep || problem) return;
+    const name = typed.trim();
+    if (name !== tools[index].name) onchange(tools.map((t, i) => (i === index ? { ...t, name } : t)));
+  }
+
+  const without = (index: number) => tools.filter((_, i) => i !== index);
+  const moved = (index: number, to: number) => {
+    const next = without(index);
+    next.splice(to, 0, tools[index]);
+    return next;
+  };
+
+  function menu(row: ToolRow): MenuEntry[] {
+    const i = row.index;
+    const cannot = canRun(i);
+    const run: MenuEntry = {
+      label: i < 0 ? 'Launch' : 'Run',
+      keybinding: 'Enter',
+      disabled: !!cannot,
+      run: () => onrun(i),
+    };
+    if (i < 0)
+      return [run, 'separator', { label: 'Reveal in File Explorer', disabled: !gameExe, run: () => onreveal(i) }];
+    const t = tools[i];
+    return [
+      run,
+      'separator',
+      {
+        label: 'Sees the Mods',
+        checked: t.seesMods,
+        run: () => onchange(tools.map((x, n) => (n === i ? { ...x, seesMods: !x.seesMods } : x))),
+      },
+      'separator',
+      { label: 'Change Program...', run: () => onprogram(i) },
+      { label: 'Edit Arguments...', run: () => onarguments(i) },
+      { label: 'Change Start Folder...', run: () => onstartin(i) },
+      'separator',
+      { label: 'Move Up', disabled: i === 0, run: () => onchange(moved(i, i - 1)) },
+      { label: 'Move Down', disabled: i === tools.length - 1, run: () => onchange(moved(i, i + 1)) },
+      'separator',
+      { label: 'Reveal in File Explorer', run: () => onreveal(i) },
+      { label: 'Rename...', keybinding: 'F2', run: () => rename(i) },
+      { label: 'Remove', keybinding: 'Delete', run: () => onchange(without(i)) },
+    ];
+  }
+
+  function key(e: KeyboardEvent, row: ToolRow): boolean {
+    if (row.index < 0) return false;
+    if (e.key === 'F2') rename(row.index);
+    else if (e.key === 'Delete') onchange(without(row.index));
+    else return false;
+    return true;
+  }
+</script>
+
+<!-- (with no tools yet the list is only as tall as the game's row, the hint right under it) -->
+<div class="tools" class:empty={!tools.length}>
+  <Tree
+    bind:this={tree}
+    {rows}
+    folded={{}}
+    onfold={() => {}}
+    label="Tools"
+    {menu}
+    onopen={(row) => !canRun(row.index) && onrun(row.index)}
+    onpick={(row) => (chosen = row.index)}
+    onaction={(row) => !canRun(row.index) && onrun(row.index)}
+    onkey={key}
+    drop={{
+      takes: (row, to) => row.index >= 0 && to.index >= 0 && row.index !== to.index,
+      put: (row, to) => onchange(moved(row.index, to.index)),
+    }}
+    edit={renaming === null ? null : { key: `t:${renaming}`, box: nameBox }}
+  />
+  {#if !tools.length}
+    <p class="message">
+      Add the programs you run for {game} (save editors, mod tools, configurators) with the + above. Each runs from here,
+      seeing the game's folder with the mods as the game does.
+    </p>
+  {/if}
+</div>
+
+{#snippet nameBox()}
+  <RenameBox bind:value={typed} label="Type tool name." {problem} onend={finishRename} />
+{/snippet}
+
+<style>
+  .tools {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .empty > :global(.scroll) {
+    flex: none;
+  }
+  /* (as the side bar's own messages) */
+  .message {
+    margin: 0;
+    padding: 5px 9px 5px 20px;
+    overflow-wrap: anywhere;
+  }
+</style>

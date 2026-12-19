@@ -25,6 +25,7 @@ export const BUILT_IN: Record<string, string[]> = {
   downloads: ['Updates', 'Not Installed', 'Installed', 'Tracked'],
   conflicts: [],
   saves: [],
+  tools: [],
 };
 
 /** The views that move, and the part each starts in (its own container, named as it). */

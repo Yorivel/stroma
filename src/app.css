@@ -168,6 +168,9 @@
   --dropdown-bg: #3c3c3c; /* settings.dropdownBackground */
   --dropdown-fg: #f0f0f0; /* settings.dropdownForeground */
   --dropdown-border: #3c3c3c; /* settings.dropdownBorder */
+  --select-bg: #3c3c3c; /* dropdown.background (selectBackground) */
+  --select-border: #3c3c3c; /* dropdown.border (selectBorder) */
+  --debug-start: #89d185; /* debugIcon.startForeground */
   --picker-group-fg: #3794ff; /* pickerGroup.foreground: a dropdown's "default" */
   --pill-active-bg: #37373d; /* modernTab.activeBackground: the Settings editor's "User" tab */
   --pill-active-fg: #cccccc; /* modernTab.activeForeground */
@@ -375,6 +378,25 @@ input {
 .icon-button:disabled {
   color: var(--fg-disabled);
 }
+/* A button with a drop-down choosing what it runs (the editor title's Launch: VS Code's
+   DropdownWithPrimaryActionViewItem, dropdown.css, style.css): the pair hovers as one as well as each part; the
+   chevron is 12 px, pulled 3 px in. */
+.split-button {
+  display: flex;
+  border-radius: var(--radius-s);
+}
+.split-button:hover {
+  background: var(--toolbar-hover);
+}
+.split-button > .icon-button.chevron {
+  width: 15px;
+}
+.split-button > .chevron > .codicon {
+  font-size: 12px;
+  line-height: 16px;
+  margin-left: -3px;
+}
+
 /* A pressed toggle (the modal's and the panel's Maximize): actionBar.toggledBackground, also under the pointer (VS
    Code's rule is !important). */
 .icon-button.checked,

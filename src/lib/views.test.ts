@@ -14,7 +14,7 @@ describe('the view layout', () => {
   it('starts with Output in the panel and the download page in the secondary side bar', () => {
     const l = defaultLayout();
     expect(l.order).toEqual({
-      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves'],
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves', 'tools'],
       panel: ['output'],
       secondary: ['download'],
     });
@@ -42,7 +42,7 @@ describe('the view layout', () => {
 
   it('moves a container to the activity bar, next to an item', () => {
     const l = moveContainer(defaultLayout(), 'output', 'sidebar', 'downloads', false);
-    expect(l.order.sidebar).toEqual(['explorer', 'mods', 'downloads', 'output', 'conflicts', 'saves']);
+    expect(l.order.sidebar).toEqual(['explorer', 'mods', 'downloads', 'output', 'conflicts', 'saves', 'tools']);
     expect(l.order.panel).toEqual([]);
   });
 
@@ -55,6 +55,7 @@ describe('the view layout', () => {
       'conflicts',
       'saves',
       'mods',
+      'tools',
     ]);
   });
 
@@ -78,7 +79,7 @@ describe('the view layout', () => {
       views: { output: ['output', 'download', 'output'], downloads: ['Installed', 'zzz'] },
     });
     expect(l.order).toEqual({
-      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves'],
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves', 'tools'],
       panel: ['output'],
       secondary: [],
     });

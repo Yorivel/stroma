@@ -460,6 +460,28 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   row's separator, so the list's active row always exists for screen readers. Enter in the Explorer opens the file;
   a mod has nothing to open, so Enter only selects.
 
+## Tools view (#65)
+
+- VS Code's Run and Debug (`debugViewlet.css`, `debugActionViewItems.ts` StartDebugActionViewItem), its activity item
+  (`debug-alt`, Ctrl+Shift+D) after Saves. The title holds the start item, then `+` (Add Tool..., as Add
+  Configuration...) and `...`: a box in `dropdown.background`'s select colours with a 1 px `dropdown.border` border
+  (the separator between its parts too), a green ▷ (`debug-start` in `debugIcon.startForeground`, 18 x 22, padding
+  0 1 0 2, margin-left 1), then the chosen tool's name (12 px, ellipsis) and a 10 px chevron at 0.75, padding 0 4 0 6,
+  gap 4. The dropdown opens the menu of the game and its tools (the chosen one ticked), a separator, Add Tool...
+  (VS Code's select box: configurations, then Add Configuration...). Measured on Stroma 2026-12-19 against the source
+  values above; the live side-by-side waits for the sandbox (VS Code was mid-update, its installer holding the
+  `vscode-updating` lock).
+- The list is the shared tree: the game first (its program as `%GAME%\...`), then the tools (their program dim after
+  the name, "Without Mods" at the end of one that runs as it is). Enter, a double click or the row's inline ▷ runs it;
+  a click chooses it for the title's ▷. Right-click: Run | Sees the Mods | Change Program..., Edit Arguments..., Change
+  Start Folder... | Move Up, Move Down | Reveal in File Explorer, Rename... (F2, typed in the row), Remove (Delete).
+  Rows drag to reorder. With no tools, a hint under the game's row (VS Code's welcome view).
+- The editor title's Launch is VS Code's run split button (`DropdownWithPrimaryActionViewItem`, `dropdown.css`): ▷
+  then a 12 px chevron pulled 3 px in (15 px wide), hovering as one; the chevron opens the same menu.
+- Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
+  launch the game), Launch Game (Run Without Debugging, Ctrl+F5), Tools: Select and Run... (Select and Start
+  Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them.
+
 ## Conflicts view (M4, #9)
 
 - Laid out as the Search view's results tree (measured live in the sandbox, 2026-12-14): a mod row, its Winning and

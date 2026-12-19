@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Tools view (Ctrl+Shift+D, as VS Code's Run and Debug): a game's own programs next to it, such as save editors,
+  mod tools and configurators, each added with the view's +. The game is always first. A tool sees the game's
+  folder with the mods, as the game does, and what it writes goes to Game Output; turn off Sees the Mods to run it as
+  it is. The title's green ▷ runs the one chosen in its dropdown. Its right-click menu edits the arguments and the
+  start folder, reorders, renames and removes. Tools are kept per game in the library's `Tools.toml`.
+- The editor title's Launch button has a dropdown, as VS Code's Run button: it runs the game or the tool chosen there.
+- A Run menu in the menu bar: Run Chosen Tool, Launch Game, Play Vanilla, Select and Run... and Add Tool....
+
 ### Fixed
 
 - A program the game starts (a launcher, a crash reporter, a tool) saw the game's own files instead of the mods' when

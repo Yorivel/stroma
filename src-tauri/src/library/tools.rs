@@ -20,9 +20,9 @@ pub const FILE: &str = "Tools.toml";
 /// How a tool's program in the game's install folder starts.
 pub const GAME_PREFIX: &str = "%GAME%";
 
-/// One tool.
+/// One tool, as the window has it (camelCase; the file spells its keys as [`FileTool`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub struct Tool {
     /// Its name in the Tools view.
     pub name: String,
@@ -43,11 +43,37 @@ const fn yes() -> bool {
     true
 }
 
+/// A [`Tool`] as `Tools.toml` writes it (kebab-case keys, as every file of Stroma's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct FileTool {
+    name: String,
+    exe: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    arguments: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    start_in: String,
+    #[serde(default = "yes")]
+    sees_mods: bool,
+}
+
+impl From<FileTool> for Tool {
+    fn from(t: FileTool) -> Self {
+        Self { name: t.name, exe: t.exe, arguments: t.arguments, start_in: t.start_in, sees_mods: t.sees_mods }
+    }
+}
+
+impl From<Tool> for FileTool {
+    fn from(t: Tool) -> Self {
+        Self { name: t.name, exe: t.exe, arguments: t.arguments, start_in: t.start_in, sees_mods: t.sees_mods }
+    }
+}
+
 /// `Tools.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct ToolsFile {
     #[serde(default, rename = "tool")]
-    tools: Vec<Tool>,
+    tools: Vec<FileTool>,
 }
 
 impl Document for ToolsFile {
@@ -74,7 +100,7 @@ false: it runs as it is.",
 /// The game's tools, in the order they are listed (the game's own not among them). A broken file is an error: it is
 /// the user's work.
 pub fn tools(setup: &GameSetup) -> Result<Vec<Tool>> {
-    Ok(ToolsFile::read(&setup.dir.join(FILE))?.unwrap_or_default().tools)
+    Ok(ToolsFile::read(&setup.dir.join(FILE))?.unwrap_or_default().tools.into_iter().map(Tool::from).collect())
 }
 
 /// Writes the game's tools.
@@ -84,7 +110,7 @@ pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
             return Err(Error::refused("Tool", &tool.name, "it needs a name and a program"));
         }
     }
-    ToolsFile { tools: tools.to_vec() }.write(&setup.dir.join(FILE))
+    ToolsFile { tools: tools.iter().cloned().map(FileTool::from).collect() }.write(&setup.dir.join(FILE))
 }
 
 /// Where `path` (a tool's program or start-in folder) is on this PC: `game` is the game's install folder.
