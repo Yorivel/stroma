@@ -1642,8 +1642,11 @@
     return path ?? null;
   }
 
-  async function chooseDownloadsFolder() {
-    const view = await call<DownloadsView>('choose_downloads_folder', { game: current?.game.id });
+  /** "Change Downloads Folder..." (the folder picker), or with `reset` back to the game's own Downloads\. */
+  async function chooseDownloadsFolder(reset = false) {
+    const view = await call<DownloadsView>(reset ? 'reset_downloads_folder' : 'choose_downloads_folder', {
+      game: current?.game.id,
+    });
     if (view) {
       downloads = view;
       await loadDownloads();
@@ -3771,7 +3774,14 @@
       label: 'Downloads: Change Downloads Folder...',
       menuLabel: 'Change Downloads Folder...',
       enabled: () => hasGame,
-      run: chooseDownloadsFolder,
+      run: () => chooseDownloadsFolder(),
+    },
+    {
+      id: 'reset-downloads-folder',
+      label: 'Downloads: Reset Downloads Folder',
+      menuLabel: 'Reset Downloads Folder',
+      enabled: () => hasGame && !!downloads?.chosen,
+      run: () => chooseDownloadsFolder(true),
     },
     {
       id: 'find',
@@ -4490,6 +4500,7 @@
         {downloadMenu}
         downloadsMore={[
           menuEntry(command('change-downloads-folder'), bindings),
+          menuEntry(command('reset-downloads-folder'), bindings),
           'separator',
           menuEntry(command('install-mod'), bindings),
           menuEntry(command('track-installed'), bindings),

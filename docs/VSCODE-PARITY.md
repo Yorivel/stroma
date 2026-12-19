@@ -1167,7 +1167,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 
 - VS Code's Extensions view (`contrib/extensions/browser/*`, Modern UI's padding.css; measured live with the
   sandbox's Extensions view, 2026-12-12), in the side bar card: the title "Downloads" with Refresh, Open Downloads
-  Folder and "..." (Change Downloads Folder..., Install Mod from File...); a 41 px header with the search box (26 px,
+  Folder and "..." (Change Downloads Folder..., Reset Downloads Folder, Install Mod from File...); a 41 px header with the search box (26 px,
   4 px 8 px in, "Search Downloads": name, author and file names, every word); sections Not Installed and Installed
   with VS Code's count badge (a 19 px pill, 10 px text, `badge.background`, 6 px in from the header's end), hideable
   as any side bar section. Tracked (#47) is the last, while a Nexus account is signed in: the account's tracked mods
@@ -1195,7 +1195,8 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   `legacyModsByDomain` (no sign-in, 50 a request with `count`: the answer is paged by 20), kept for the run;
   Refresh asks again. Nexus out of reach: the notes' names stay.
 - The folder: the game's `Downloads\` in the library, or one chosen with Change Downloads Folder... (Windows' folder
-  picker), kept for this PC in `User\Games.toml` (`downloads`, ROADMAP). The open view is remembered
+  picker), kept for this PC in `User\Games.toml` (`downloads`, ROADMAP); Reset Downloads Folder (only while one is
+  chosen) goes back to `Downloads\`. The open view is remembered
   (`side-bar-view` in State.toml), as VS Code remembers the open viewlet.
 - Tested 2026-12-12 on a hidden desktop: five of the user's archives copied in, one installed from its row, the
   menus, search, then the user's CDDownloads (189 archives, read only) as the chosen folder: 55 rows, every page's

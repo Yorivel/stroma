@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Downloads: Reset Downloads Folder, in the Downloads view's "..." menu and the command palette, goes back to the
+  game's own `Downloads\` folder after another one was chosen.
+
+### Fixed
+
+- A mod updated from a Nexus page whose author uploaded the same file twice (same name and version) kept showing as
+  needing an update. Downloads now leave a `.meta` note beside the archive naming the exact Nexus file, so the
+  install records the file it really came from.
+
 ## [0.22.1] - 2026-12-19
 
 ### Fixed

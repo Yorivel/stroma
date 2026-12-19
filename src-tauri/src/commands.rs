@@ -2479,6 +2479,16 @@ pub async fn choose_downloads_folder(
     .map_err(|e| e.to_string())?
 }
 
+/// "Reset Downloads Folder": back to the game's own `Downloads\` folder on this PC.
+#[tauri::command]
+pub fn reset_downloads_folder(state: State<'_>, game: String) -> Answer<DownloadsView> {
+    answer(state.user_data().and_then(|data| {
+        let g = ManagedGame::open(data, &game)?;
+        g.set_downloads_dir(data, None)?;
+        downloads_view(data, &g)
+    }))
+}
+
 /// "Open Downloads Folder": the game's downloads folder in Explorer (made first when it isn't there yet).
 #[tauri::command]
 pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<()> {
