@@ -84,13 +84,17 @@
     <h2>Requirements</h2>
     {#each requirements as r (`${r.name}${r.nexusId ?? r.url ?? ''}`)}
       {@const actions = requirementActions(r)}
+      <!-- (one its author calls optional is never a warning: switched off, it looks as one not installed) -->
+      {@const look = r.optional && r.state === 'off' ? 'missing' : r.state}
       <div class="file">
-        <span class="codicon codicon-{ICONS[r.state]} requirement-{r.state}"></span>
+        <span class="codicon codicon-{ICONS[look]} requirement-{look}"></span>
         <div class="file-text">
           <div class="file-name">
             {r.name}{#if r.dlc}<span class="label-description">DLC</span>{/if}
           </div>
-          <div class="file-meta">{STATES[r.state]}{r.notes ? ` · ${r.notes}` : ''}</div>
+          <div class="file-meta">
+            {r.optional ? 'Optional · ' : ''}{STATES[r.state]}{r.notes ? ` · ${r.notes}` : ''}
+          </div>
         </div>
         {#each actions as action, i (action)}
           <button

@@ -497,7 +497,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Requirements (Stroma's own) switched off are the same yellow warning flag: an enabled mod whose Nexus page lists
   one of the game's pages whose installed mods are all switched off in the profile. Pages list alternatives (one of
   several body mods) and related mods as required too, so one that isn't installed only shows on the mod page (with
-  Get), never as a warning (0.24.0 warned about those as well: 46 of the user's mods, 43 of them for that). The hover
+  Get), never as a warning (0.24.0 warned about those as well: 46 of the user's mods, 43 of them for that). Nor does
+  one whose author's note calls it optional ("Optional", "Recommended", "not required", "only if", "if you
+  want/install/use": `Requirement::optional`); the mod page says Optional. That left 2 warnings on the user's list,
+  both real. The hover
   adds a line each ("Needs X, which is switched off in this profile"); every reason the flag stands for is in one
   hover. The mod's menu: Switch On X, and Ignore Requirements (a submenu, ticked: not warned about; `Mod.toml`
   `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma

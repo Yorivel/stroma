@@ -1827,7 +1827,7 @@
   /** A mod's menu entries for its requirements that are switched off: Switch On each, and Ignore Requirements
    *  (ticked: not warned about). None when it has none. */
   function requirementEntries(mod: Entry): MenuEntry[] {
-    const off = (mod.requirements ?? []).filter((r) => r.state === 'off' || r.state === 'ignored');
+    const off = (mod.requirements ?? []).filter((r) => (r.state === 'off' && !r.optional) || r.state === 'ignored');
     if (!off.length) return [];
     const fixes = unmet(mod).map((r) => ({
       label: `Switch On ${r.name}`,

@@ -222,6 +222,8 @@ export interface Requirement {
   url: string | null;
   notes: string | null;
   dlc: boolean;
+  /** Its author's note calls it optional ("Optional", "Recommended", "only if you want..."): it never warns. */
+  optional: boolean;
   /** met: a mod from its page is on; off: installed, all switched off (the one that warns); ignored: off, and the
    *  user said not to warn; missing: not installed (only listed: pages list alternatives and related mods as
    *  required too); unchecked: a DLC or a page elsewhere, only listed. */
@@ -238,6 +240,7 @@ export type RequirementAction = 'switch-on' | 'get' | 'ignore' | 'warn' | 'open'
 export function requirementActions(r: Requirement): RequirementAction[] {
   switch (r.state) {
     case 'off':
+      if (r.optional) return r.installed ? ['switch-on'] : [];
       return r.installed ? ['switch-on', 'ignore'] : ['ignore'];
     case 'missing':
       return ['get'];
@@ -250,9 +253,10 @@ export function requirementActions(r: Requirement): RequirementAction[] {
   }
 }
 
-/** The requirements a mod warns about, while it is on itself: those installed but switched off in the profile. */
+/** The requirements a mod warns about, while it is on itself: those installed but switched off in the profile, but
+ *  for those its author calls optional. */
 export const unmet = (e: Entry): Requirement[] =>
-  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off') : [];
+  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off' && !r.optional) : [];
 
 /** A requirement as the warning says it. */
 export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is switched off in this profile`;

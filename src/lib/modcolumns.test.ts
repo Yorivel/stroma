@@ -162,6 +162,7 @@ describe('requirements', () => {
     url: null,
     notes: null,
     dlc: false,
+    optional: false,
     state,
     installed: state === 'off' ? `${name} mod` : null,
     ...more,
@@ -172,6 +173,12 @@ describe('requirements', () => {
     expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off']);
     expect(unmet(mod('A', { requirements, enabled: false }))).toEqual([]);
     expect(unmet(mod('A'))).toEqual([]);
+  });
+
+  it('leave out those their author calls optional', () => {
+    const optional = need('Recommended', 'off', { optional: true });
+    expect(unmet(mod('A', { requirements: [optional] }))).toEqual([]);
+    expect(requirementActions(optional)).toEqual(['switch-on']);
   });
 
   it('offer what fixes them first, and ignoring', () => {

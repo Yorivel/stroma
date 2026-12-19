@@ -88,6 +88,28 @@ pub struct Requirement {
     pub dlc: bool,
 }
 
+impl Requirement {
+    /// Whether its author's note calls it optional: "Optional - for better logging", "RECOMMENDED", "Recommended not
+    /// required", "required only if you want to use the poses in AMM". Pages list such mods with the required ones.
+    pub fn optional(&self) -> bool {
+        const SAYS: [&str; 9] = [
+            "optional",
+            "recommend",
+            "not required",
+            "not needed",
+            "only if",
+            "only needed",
+            "if you want",
+            "if you install",
+            "if you use",
+        ];
+        self.notes.as_deref().is_some_and(|n| {
+            let n = n.to_lowercase();
+            SAYS.iter().any(|s| n.contains(s))
+        })
+    }
+}
+
 /// A file of the mod the user edited (`mod_texts.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -233,6 +255,24 @@ each part's files in its own folder, and the profiles say which parts are used."
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_requirement_is_optional_when_its_note_says_so() {
+        let noted = |note: &str| Requirement { notes: Some(note.into()), ..Requirement::default() };
+        for note in [
+            "Optional - for better logging.",
+            "RECOMMENDED - this mod has saved me hours",
+            "Recommended not required :)",
+            "required only if you want to use the poses in AMM",
+            "Mandatory, if you want to get my clothes mods with cet codes",
+        ] {
+            assert!(noted(note).optional(), "{note}");
+        }
+        for note in ["Version 1.5.0+ REQUIRED.", "Required for UV4", ""] {
+            assert!(!noted(note).optional(), "{note}");
+        }
+        assert!(!Requirement::default().optional());
+    }
 
     #[test]
     fn round_trip_with_comments() {

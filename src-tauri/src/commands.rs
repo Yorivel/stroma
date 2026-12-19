@@ -1574,6 +1574,8 @@ pub struct RequirementView {
     url: Option<String>,
     notes: Option<String>,
     dlc: bool,
+    /// Its author's note calls it optional ([`crate::library::mod_info::Requirement::optional`]): it never warns.
+    optional: bool,
     state: Stands,
     /// The installed mod from its page (the first, in the load order), when there is one.
     installed: Option<String>,
@@ -1618,6 +1620,7 @@ fn requirement_views(info: &ModInfo, pages: &std::collections::HashMap<u64, (boo
                 url: r.url.clone(),
                 notes: r.notes.clone(),
                 dlc: r.dlc,
+                optional: r.optional(),
                 state,
                 installed: page.map(|p| p.1.clone()),
             }
@@ -3312,6 +3315,7 @@ mod tests {
                 page(4, "Missing"),
                 page(5, "Ignored"),
                 Requirement { name: "A DLC".into(), dlc: true, ..Requirement::default() },
+                Requirement { notes: Some("RECOMMENDED - Speedometer".into()), ..page(3, "Recommended") },
             ],
             ignored_requirements: vec![5],
             ..ModInfo::default()
@@ -3321,8 +3325,9 @@ mod tests {
             (3, (false, "C".to_owned())),
             (5, (false, "E".to_owned())),
         ]);
-        let got: Vec<_> =
-            requirement_views(&info, &pages).into_iter().map(|r| (r.name, r.state, r.installed)).collect();
+        let views = requirement_views(&info, &pages);
+        assert_eq!(views.iter().map(|r| r.optional).collect::<Vec<_>>(), [false, false, false, false, false, true]);
+        let got: Vec<_> = views.into_iter().take(5).map(|r| (r.name, r.state, r.installed)).collect();
         assert_eq!(
             got,
             [

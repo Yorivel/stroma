@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A requirement its author's note calls optional ("Optional", "Recommended", "not required", "only if you want...")
+  no longer warns when it is switched off; the mod page marks it Optional.
+
 ## [0.25.0] - 2026-12-19
 
 ### Added
