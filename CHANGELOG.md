@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
 ### Added
 
 - A download from Nexus Mods that breaks off goes on from where it stopped instead of starting over, by itself while
