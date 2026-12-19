@@ -4582,17 +4582,19 @@
               >
                 <span class="codicon codicon-play"></span>
               </button>
-              {#each [['Collapse All', 'collapse-all', allFolded, true], ['Expand All', 'expand-all', noneFolded, false]] as const as [label, icon, done, fold] (label)}
-                <button
-                  class="icon-button"
-                  aria-label={label}
-                  disabled={done}
-                  use:hover={{ text: label }}
-                  onclick={() => foldAll(fold)}
-                >
-                  <span class="codicon codicon-{icon}"></span>
-                </button>
-              {/each}
+              <!-- (one place for both, as VS Code's Search view: Collapse All while a separator is open, Expand All once
+                   all are collapsed; nothing to collapse: Collapse All, disabled. searchActionsTopBar.ts) -->
+              {@const expand = allFolded && !noneFolded}
+              {@const label = expand ? 'Expand All' : 'Collapse All'}
+              <button
+                class="icon-button"
+                aria-label={label}
+                disabled={!expand && allFolded}
+                use:hover={{ text: label }}
+                onclick={() => foldAll(!expand)}
+              >
+                <span class="codicon codicon-{expand ? 'expand-all' : 'collapse-all'}"></span>
+              </button>
             {/if}
           {/snippet}
         </EditorTabs>{/if}

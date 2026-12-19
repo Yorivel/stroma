@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The mod list's Collapse All and Expand All buttons are one button, as in VS Code's Search view: Collapse All while a
+  separator is open, Expand All once all are collapsed.
+
 ## [0.23.0] - 2026-12-19
 
 ### Added
