@@ -1,10 +1,13 @@
 //! Nexus Mods collections (#64): a game's collections to browse, and one collection's mods, asked of Nexus's GraphQL
 //! API (`collectionsV2`, `collectionRevision`), which needs no sign-in. A collection is a list: it holds no mod files.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use super::client::Client;
-use crate::error::Result;
+use super::client::{Client, Credential};
+use crate::error::{Error, Result};
+use crate::library::fomod::Answer;
 
 /// How many collections one request asks for (the view asks for more as it is scrolled).
 pub const PAGE: u32 = 30;
@@ -162,6 +165,185 @@ fn member(node: &serde_json::Value) -> Option<Member> {
     })
 }
 
+/// What a collection's revision asks beyond its list (#64): `collection.json` in the revision's archive, which Nexus
+/// gives a signed-in account.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    /// Each mod file's installer answers, by file id (as Vortex's `choices` name them: step, group, options).
+    pub answers: BTreeMap<u64, Vec<Answer>>,
+    /// File ids in pairs: the first loads before the second, which wins where both have a file.
+    pub before: Vec<(u64, u64)>,
+    /// The curator's advice: install into a profile of its own.
+    pub new_profile: bool,
+}
+
+/// The largest revision archive read (a manifest and its patches: kilobytes as a rule).
+const MOST: usize = 64 << 20;
+
+/// The plan of `slug`'s latest published revision on `domain`; None when Nexus has no such collection.
+pub async fn plan(client: &Client, credential: &Credential, domain: &str, slug: &str) -> Result<Option<Plan>> {
+    const ACTION: &str = "reading a collection's choices";
+    let query = "query($slug: String!, $domain: String) { collection(slug: $slug, domainName: $domain) { \
+                 latestPublishedRevision { downloadLink } } }";
+    let data = client.graphql(ACTION, query, serde_json::json!({ "slug": slug, "domain": domain })).await?;
+    let Some(link) = data.pointer("/collection/latestPublishedRevision/downloadLink").and_then(|l| l.as_str()) else {
+        return Ok(None);
+    };
+    let links: Links = client.get_json(ACTION, &format!("{}{link}", super::config::API), Some(credential)).await?;
+    let mirror = links.download_links.first().ok_or_else(|| Error::nexus(ACTION, "no download link"))?;
+    let archive = client.get_stream(ACTION, &mirror.uri, 0).await?;
+    let bytes = archive.bytes().await.map_err(|e| Error::nexus(ACTION, e.to_string()))?;
+    if bytes.len() > MOST {
+        return Err(Error::nexus(ACTION, "the revision's archive is larger than a collection's"));
+    }
+    let taken = crate::tools::take_files(&bytes, &["collection.json"]).map_err(|e| Error::nexus(ACTION, e))?;
+    let (_, json) = taken.first().ok_or_else(|| Error::nexus(ACTION, "the revision has no collection.json"))?;
+    let manifest: Manifest = serde_json::from_slice(json).map_err(|e| Error::nexus(ACTION, e.to_string()))?;
+    Ok(Some(manifest.plan()))
+}
+
+/// A revision's download links (its archive on Nexus's servers).
+#[derive(Deserialize)]
+struct Links {
+    download_links: Vec<Mirror>,
+}
+
+#[derive(Deserialize)]
+struct Mirror {
+    #[serde(rename = "URI")]
+    uri: String,
+}
+
+/// `collection.json` as far as Stroma reads it (Vortex's format).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    #[serde(default)]
+    mods: Vec<ManifestMod>,
+    #[serde(default)]
+    mod_rules: Vec<Rule>,
+    #[serde(default)]
+    collection_config: Config,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    #[serde(default)]
+    recommend_new_profile: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestMod {
+    source: Source,
+    #[serde(default)]
+    choices: Option<Choices>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Source {
+    #[serde(default)]
+    file_id: Option<u64>,
+    #[serde(default)]
+    md5: Option<String>,
+    #[serde(default)]
+    logical_filename: Option<String>,
+}
+
+/// A FOMOD installer's answers: `options` are its steps.
+#[derive(Debug, Deserialize)]
+struct Choices {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    options: Vec<Step>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Step {
+    name: String,
+    #[serde(default)]
+    groups: Vec<Group>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Group {
+    name: String,
+    #[serde(default)]
+    choices: Vec<Chosen>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Chosen {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Rule {
+    #[serde(rename = "type")]
+    kind: String,
+    source: Reference,
+    reference: Reference,
+}
+
+/// Which mod a rule means: by its archive's MD5, else its logical file name.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Reference {
+    #[serde(default, rename = "fileMD5")]
+    file_md5: Option<String>,
+    #[serde(default)]
+    logical_file_name: Option<String>,
+}
+
+impl Manifest {
+    fn plan(&self) -> Plan {
+        let answers = self
+            .mods
+            .iter()
+            .filter_map(|m| {
+                let choices = m.choices.as_ref().filter(|c| c.kind == "fomod")?;
+                let answers = choices
+                    .options
+                    .iter()
+                    .flat_map(|step| {
+                        step.groups.iter().map(|group| Answer {
+                            step: step.name.clone(),
+                            group: group.name.clone(),
+                            chosen: group.choices.iter().map(|o| o.name.clone()).collect(),
+                        })
+                    })
+                    .collect();
+                Some((m.source.file_id?, answers))
+            })
+            .collect();
+        let file_of = |r: &Reference| {
+            let same = |a: &Option<String>, b: &Option<String>| {
+                a.as_ref().zip(b.as_ref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            };
+            let by_md5 = self.mods.iter().find(|m| same(&m.source.md5, &r.file_md5));
+            let by_name = || self.mods.iter().find(|m| same(&m.source.logical_filename, &r.logical_file_name));
+            by_md5.or_else(by_name).and_then(|m| m.source.file_id)
+        };
+        let before = self
+            .mod_rules
+            .iter()
+            .filter_map(|rule| {
+                let (source, reference) = (file_of(&rule.source)?, file_of(&rule.reference)?);
+                match rule.kind.as_str() {
+                    "before" => Some((source, reference)),
+                    "after" => Some((reference, source)),
+                    _ => None,
+                }
+            })
+            .collect();
+        Plan { answers, before, new_profile: self.collection_config.recommend_new_profile }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +371,35 @@ mod tests {
         assert_eq!((one.mod_id, one.file_id, one.size), (7780, 144_164, 1915 * 1024));
         assert!(one.optional && one.picture.is_none());
         assert!(member(&serde_json::json!({ "fileId": 1, "file": null })).is_none(), "a file gone from Nexus");
+    }
+
+    #[test]
+    fn a_manifest_gives_answers_and_an_order() {
+        // (as Visual & QoL's revision 33 has it, 2026-12-19, with a FOMOD mod's choices added in Vortex's shape)
+        let json = r#"{
+            "info": { "name": "Visual & QoL" },
+            "mods": [
+                { "name": "Clean Kills", "optional": false, "source": { "type": "nexus", "modId": 334, "fileId": 8150,
+                  "md5": "800f2b7068d32e87587b78645234408c", "logicalFilename": "Clean Kills" } },
+                { "name": "No Intro", "optional": false, "source": { "type": "nexus", "modId": 731, "fileId": 9000,
+                  "md5": "dd8d316d751794268b1f8bb7be1b673f", "logicalFilename": "No Intro (JSONMM)" } },
+                { "name": "Fancy", "source": { "type": "nexus", "fileId": 7 }, "choices": { "type": "fomod",
+                  "options": [ { "name": "Main", "groups": [ { "name": "Look", "choices": [ { "name": "Dark", "idx": 1 } ] } ] } ] } }
+            ],
+            "modRules": [
+                { "type": "before",
+                  "reference": { "fileMD5": "800F2B7068D32E87587B78645234408C", "logicalFileName": "Clean Kills" },
+                  "source": { "fileMD5": "nothing like it", "logicalFileName": "No Intro (JSONMM)" } },
+                { "type": "requires", "reference": { "logicalFileName": "Clean Kills" }, "source": { "logicalFileName": "Fancy" } }
+            ],
+            "collectionConfig": { "recommendNewProfile": true }
+        }"#;
+        let plan = serde_json::from_str::<Manifest>(json).unwrap().plan();
+        assert_eq!(plan.before, vec![(9000, 8150)], "by MD5 (any case), else the logical name; requires is no order");
+        assert!(plan.new_profile);
+        let fancy = &plan.answers[&7];
+        assert_eq!((fancy[0].step.as_str(), fancy[0].group.as_str()), ("Main", "Look"));
+        assert_eq!(fancy[0].chosen, ["Dark"]);
+        assert_eq!(plan.answers.len(), 1);
     }
 }

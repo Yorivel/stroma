@@ -22,6 +22,20 @@ pub async fn collections(
     answer(crate::nexus::collections::browse(nexus.client(), &domain, search.as_deref(), offset).await.map(Some))
 }
 
+/// What the collection `slug` asks beyond its list (its revision's `collection.json`: installer answers, load order),
+/// which Nexus gives a signed-in account. None: Nexus has no such collection.
+#[tauri::command]
+pub async fn collection_plan(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    slug: String,
+) -> Answer<Option<crate::nexus::collections::Plan>> {
+    let Some(domain) = answer(domain_of(&state, &game))? else { return Ok(None) };
+    let credential = answer(nexus.credential().await)?;
+    answer(crate::nexus::collections::plan(nexus.client(), &credential, &domain, &slug).await)
+}
+
 /// The collection `slug` of the game, its latest published revision; None: Nexus has no such collection.
 #[tauri::command]
 pub async fn collection(

@@ -564,6 +564,21 @@ pub async fn reveal_conflict(
     reveal_in_windows(file).await
 }
 
+/// Puts the first mod of each pair above the second, which then wins (a collection's rules, #64).
+#[tauri::command]
+pub fn put_mods_before(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    pairs: Vec<(String, String)>,
+) -> Answer<GameView> {
+    let what = format!("{} mod(s) ordered as a collection asks", pairs.len());
+    edit_order(&state, &game, profile.as_deref(), &what, |o| {
+        o.put_before(&pairs);
+        Ok(())
+    })
+}
+
 /// Moves an entry (positions in the list as it is).
 #[tauri::command]
 pub fn move_entry(state: State, game: String, profile: Option<String>, from: usize, to: usize) -> Answer<GameView> {

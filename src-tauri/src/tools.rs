@@ -201,7 +201,7 @@ const SIGNATURE: &[u8] = b"7z\xBC\xAF\x27\x1C";
 
 /// Takes the files `names` (at the archive's top) out of a 7z archive behind an exe, as a 7z installer is. Each
 /// place the 7z signature appears is tried until one opens.
-fn take_files(installer: &[u8], names: &[&str]) -> std::result::Result<Vec<(String, Vec<u8>)>, String> {
+pub(crate) fn take_files(installer: &[u8], names: &[&str]) -> std::result::Result<Vec<(String, Vec<u8>)>, String> {
     let mut last = "no 7z archive in it".to_owned();
     for start in installer.windows(SIGNATURE.len()).enumerate().filter(|(_, w)| *w == SIGNATURE).map(|(i, _)| i) {
         let reader =

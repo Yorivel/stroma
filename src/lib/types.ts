@@ -992,3 +992,13 @@ export type CollectionMemberState =
   | { kind: 'other'; name: string }
   | { kind: 'downloaded'; file: string }
   | { kind: 'missing' };
+
+/** What a collection's revision asks beyond its list (core: nexus::collections::Plan, #64). */
+export interface CollectionPlan {
+  /** Each mod file's installer answers, by file id. */
+  answers: Record<number, FomodAnswer[]>;
+  /** File ids in pairs: the first loads before the second, which wins. */
+  before: [number, number][];
+  /** The curator advises a profile of its own. */
+  newProfile: boolean;
+}

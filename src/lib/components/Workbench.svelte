@@ -110,6 +110,7 @@
     CollectionsFound,
     CollectionMember,
     CollectionMemberState,
+    CollectionPlan,
     ModConflicts,
     GamePlace,
     Choice,
@@ -1191,45 +1192,91 @@
     else void getFile(m.modId, m.fileId);
   }
 
-  /** Install (#64, step 2): into a new profile named after the collection or the one in use (asked), the
-   *  collection's mods that aren't optional (those come with its choices, a later step): installed ones turned on,
-   *  downloaded ones installed, the rest downloaded (Premium) or left to their row's button (a free account: Nexus
-   *  asks for each file's page). */
-  function installCollection(game: string, details: CollectionDetails) {
+  /** The quick pick as a question: the item picked, or null when it was cancelled. */
+  function pickOne(request: Omit<QuickRequest, 'onpick' | 'oncancel'>): Promise<PickItem | null> {
+    return new Promise((resolve) => {
+      quick = { ...request, onpick: resolve, oncancel: () => resolve(null) };
+    });
+  }
+
+  /** Install (#64): into a new profile named after the collection or the one in use (asked), then its optional mods
+   *  asked one by one (as a FOMOD installer's steps). The mods installed already are turned on, downloaded ones
+   *  installed and the rest downloaded (Premium) or left to their row's button (a free account: Nexus asks for each
+   *  file's page); each installer is given the collection's choices, and the list is put in the collection's order. */
+  async function installCollection(game: string, details: CollectionDetails) {
     if (current?.game.id !== game) return;
-    const used = current.game.profile;
+    // (the revision's choices and order need a signed-in account: without one, the list alone)
+    const plan = account?.account
+      ? await call<CollectionPlan | null>('collection_plan', { game, slug: details.slug })
+      : null;
     const names = new Set(current.profiles.map((p) => p.name.toLowerCase()));
     let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `${details.name} (${n})`;
-    quick = {
+    const recommended = plan?.newProfile ?? true;
+    const where = await pickOne({
       title: `Install ${details.name}`,
       placeholder: 'Where should its mods go?',
       items: [
-        { id: 'new', label: `New Profile: ${name}`, icon: 'add', description: 'Recommended' },
-        { id: 'current', label: `Current Profile: ${used}`, icon: 'layers' },
+        { id: 'new', label: `New Profile: ${name}`, icon: 'add', description: recommended ? 'Recommended' : undefined },
+        { id: 'current', label: `Current Profile: ${current.game.profile}`, icon: 'layers' },
       ],
-      onpick: async (item) => {
-        if (item.id === 'new') await profileChange('create_profile', { name });
-        if (current?.game.id !== game) return;
-        const wanted = details.members.filter((m) => !m.optional);
-        const states = wanted.map((m) => [m, memberState(m)] as const);
-        const on = states.flatMap(([, s]) => (s.kind === 'installed' ? [s.name] : []));
-        if (on.length) await edit('set_mod_enabled', { names: on, enabled: true });
-        const files = states.flatMap(([, s]) => (s.kind === 'downloaded' ? [s.file] : []));
-        if (files.length) await installMods(files);
-        const missing = states.filter(([, s]) => s.kind === 'missing' || s.kind === 'other').map(([m]) => m);
-        if (account?.account?.premium) {
-          for (const m of missing) await getFile(m.modId, m.fileId);
-        } else if (missing.length) {
-          notify(
-            'info',
-            `${plural(missing.length, 'mod')} of ${details.name} to download from Nexus Mods`,
-            "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
-              'Download button for each, and Mod Manager Download installs it here.',
-          );
-        }
-      },
-    };
+    });
+    if (!where) return;
+    const optional = details.members.filter((m) => m.optional);
+    const wanted = details.members.filter((m) => !m.optional);
+    for (const [i, m] of optional.entries()) {
+      const take = await pickOne({
+        title: `${details.name}: Optional Mod ${i + 1} of ${optional.length}`,
+        placeholder: m.name,
+        items: [
+          { id: 'yes', label: `Install ${m.name}`, icon: 'check', description: `${m.author} · ${bytes(m.size)}` },
+          { id: 'no', label: 'Skip It', icon: 'close' },
+        ],
+      });
+      if (!take) return;
+      if (take.id === 'yes') wanted.push(m);
+    }
+    if (where.id === 'new') await profileChange('create_profile', { name });
+    if (current?.game.id !== game) return;
+    const answersOf = (m: CollectionMember) => plan?.answers[m.fileId];
+    const states = wanted.map((m) => [m, memberState(m)] as const);
+    const on = states.flatMap(([, s]) => (s.kind === 'installed' ? [s.name] : []));
+    if (on.length) await edit('set_mod_enabled', { names: on, enabled: true });
+    const downloaded = states.flatMap(([m, s]) => (s.kind === 'downloaded' ? [[m, s.file] as const] : []));
+    if (downloaded.length) {
+      const given = Object.fromEntries(
+        downloaded.flatMap(([m, file]) => (answersOf(m) ? [[file, answersOf(m)!]] : [])),
+      );
+      await installMods(
+        downloaded.map(([, file]) => file),
+        undefined,
+        given,
+      );
+    }
+    const missing = states.filter(([, s]) => s.kind === 'missing' || s.kind === 'other').map(([m]) => m);
+    if (account?.account?.premium) {
+      for (const m of missing) await getFile(m.modId, m.fileId, undefined, answersOf(m));
+    } else if (missing.length) {
+      notify(
+        'info',
+        `${plural(missing.length, 'mod')} of ${details.name} to download from Nexus Mods`,
+        "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
+          'Download button for each, and Mod Manager Download installs it here.',
+      );
+    }
+    if (plan?.before.length) {
+      await loadDownloads();
+      const nameOf = (fileId: number) => {
+        const m = details.members.find((x) => x.fileId === fileId);
+        const s = m && memberState(m);
+        return s?.kind === 'installed' ? s.name : null;
+      };
+      const pairs = plan.before.flatMap(([a, b]) => {
+        const [first, second] = [nameOf(a), nameOf(b)];
+        return first && second ? [[first, second]] : [];
+      });
+      if (pairs.length) await edit('put_mods_before', { pairs });
+    }
   }
 
   /** A collection's right-click menu in the Collections view. */
@@ -1309,13 +1356,13 @@
     return id == null ? undefined : Object.values(downloadUpdates).find((u) => u.file?.fileId === id)?.modName;
   }
 
-  async function installMods(files?: string[], replace?: string) {
+  async function installMods(files?: string[], replace?: string, answers?: Record<string, FomodAnswer[]>) {
     if (!current) return;
     if (files?.length === 1) replace ??= updatedBy(files[0]);
     const game = current.game.id;
     const profile = current.game.profile;
     editorTabs?.keep(profileTab);
-    const done = await call<InstallReport>('install_mods', { game, profile, files, replace });
+    const done = await call<InstallReport>('install_mods', { game, profile, files, replace, answers });
     if (!done) return refresh();
     await showView(Promise.resolve(done.view));
     let installed = done.installed;
@@ -1733,12 +1780,12 @@
 
   /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
    *  Manager Download brings it back. Without `fileId`, all the mod's files. */
-  async function getFile(modId: number, fileId?: number, replace?: string) {
+  async function getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]) {
     const game = current?.game;
     if (!game || !nexusDomain) return;
     if (fileId !== undefined && account?.account?.premium) {
       const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
-      if (path) await installMods([path], replace);
+      if (path) await installMods([path], replace, answers && { [path]: answers });
       return;
     }
     const url = `https://www.nexusmods.com/${nexusDomain}/mods/${modId}?tab=files`;

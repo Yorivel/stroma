@@ -1299,6 +1299,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
 - Install (the header's prominent label button, as the extension page's) asks in the quick pick: "New Profile:
   <name>" (Recommended) or "Current Profile: <profile>". Each row's State: Installed (dimmed), or the Downloads list's
   prominent Install / Download button (its file by id among the downloads' archives and installed mods).
+- After the place: each optional mod in turn, as a FOMOD installer's steps ("<collection>: Optional Mod 1 of 12":
+  Install <mod> (author, size) / Skip It; Escape stops before anything changes). The revision's `collection.json`
+  (signed in) gives each installer's choices (as earlier answers: the dialog only when they no longer fit) and the
+  load order (`put_mods_before`).
 
 ## Progress
 

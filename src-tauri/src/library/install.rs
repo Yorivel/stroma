@@ -261,6 +261,14 @@ impl Staged {
         Ok(self.fomod.is_some())
     }
 
+    /// Answers its installer with `given` (a collection's choices, #64) unless the mod it replaces was given answers
+    /// of its own: before [`Staged::fomod_ready`], which installs without asking when they fit.
+    pub fn answer_with(&mut self, given: &[fomod::Answer]) {
+        if self.kept.is_empty() {
+            self.kept = given.to_vec();
+        }
+    }
+
     /// Tells its installer what the files it asks about are in the game (`state`), then lays it out without asking
     /// when it can: when the installer asks nothing, or the mod it replaces was given answers that still fit.
     pub fn fomod_ready(&mut self, state: impl Fn(&str) -> FileState, judge: Judge) -> Result<()> {

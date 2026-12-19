@@ -495,6 +495,7 @@ pub async fn install_mods(
     profile: Option<String>,
     files: Option<Vec<String>>,
     replace: Option<String>,
+    answers: Option<HashMap<String, Vec<fomod::Answer>>>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -523,7 +524,8 @@ pub async fn install_mods(
             for (n, archive) in archives.iter().enumerate() {
                 report_install(&app, archive, (n + 1, archives.len()));
                 let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
-                let mut staged = stage_one(g, &apps, archive, seven_zip.as_deref(), old.as_ref())?;
+                let given = answers.as_ref().and_then(|a| a.get(&*archive.to_string_lossy())).map(Vec::as_slice);
+                let mut staged = stage_one(g, &apps, archive, seven_zip.as_deref(), old.as_ref(), given)?;
                 let page = g.nexus_domain().zip(staged.info.nexus_id);
                 let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                 staged.page_name = known.or(staged.page_name.take());
@@ -588,7 +590,7 @@ pub async fn sort_files(
                 managed.setup.stage_again(name, judge(&apps, &managed), seven_zip.as_deref())?
             } else {
                 let archive = std::path::PathBuf::from(archive.unwrap_or_default());
-                stage_one(&managed, &apps, &archive, seven_zip.as_deref(), None)?
+                stage_one(&managed, &apps, &archive, seven_zip.as_deref(), None, None)?
             };
             waiting.add(staged, name, true)
         })())
@@ -762,7 +764,7 @@ pub async fn change_options(
     let apps = state.steam_apps(false);
     tauri::async_runtime::spawn_blocking(move || {
         answer((|| {
-            let mut staged = stage_one(&managed, &apps, &archive, seven_zip.as_deref(), Some(&name))?;
+            let mut staged = stage_one(&managed, &apps, &archive, seven_zip.as_deref(), Some(&name), None)?;
             if !staged.ask_again() {
                 return Err(Error::refused("Mod", name.as_str(), "its archive has no installer that asks anything"));
             }
@@ -823,6 +825,7 @@ fn stage_one(
     archive: &std::path::Path,
     seven_zip: Option<&std::path::Path>,
     of: Option<&FolderName>,
+    given: Option<&[fomod::Answer]>,
 ) -> Result<Staged> {
     use crate::library::install;
     let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
@@ -830,6 +833,10 @@ fn stage_one(
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
     let mut staged = game.setup.stage(archive, judge(apps, game), seven_zip, of)?;
+    // (a collection's choices for its installer, #64: unless the mod it replaces was given its own)
+    if let Some(given) = given {
+        staged.answer_with(given);
+    }
     staged.fomod_ready(file_state(game, judge(apps, game).game), judge(apps, game))?;
     Ok(staged)
 }

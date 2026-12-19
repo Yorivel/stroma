@@ -185,6 +185,28 @@ impl LoadOrder {
         self.entries.iter().position(|e| e.separator().is_some_and(|l| same_name(l, label)))
     }
 
+    /// Puts the first mod of each pair above the second (which then wins where both have a file: a collection's
+    /// rules, #64), moving it up only as far as that. Pairs naming a mod that isn't in the list are left out; pairs
+    /// that ask for a loop can't all be met (as many passes as there are pairs, then it stops).
+    pub fn put_before(&mut self, pairs: &[(String, String)]) {
+        let at =
+            |o: &Self, name: &str| o.entries.iter().position(|e| e.separator().is_none() && same_name(e.name(), name));
+        for _ in 0..=pairs.len() {
+            let mut moved = false;
+            for (first, second) in pairs {
+                let (Some(from), Some(to)) = (at(self, first), at(self, second)) else { continue };
+                if from > to {
+                    let entry = self.entries.remove(from);
+                    self.entries.insert(to, entry);
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+
     /// Turns a mod on or off.
     pub fn set_enabled(&mut self, name: &str, on: bool) -> Result<()> {
         *self.mod_entry(name)?.0 = on;
@@ -487,6 +509,17 @@ mod tests {
         order.remove_separator("base").unwrap();
         order.remove_separator("Last").unwrap();
         assert_eq!(names(&order), ["A(off)", "B", "C(off)"]);
+    }
+
+    #[test]
+    fn pairs_put_the_first_above_the_second() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "D"]));
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        order.put_before(&[pair("d", "B"), pair("C", "A"), pair("Gone", "A"), pair("A", "D")]);
+        assert_eq!(names(&order), ["C(off)", "A(off)", "D(off)", "B(off)"]);
+        order.put_before(&[pair("A", "B"), pair("B", "A")]); // (a loop: it stops)
+        assert_eq!(names(&order).len(), 4);
     }
 
     #[test]
