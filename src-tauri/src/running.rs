@@ -6,7 +6,8 @@
 //! is *starting* from Stroma's launch until Steam says it runs, then *running* until Steam says it doesn't. What a
 //! launch plays (another profile than the default, or no mods) is in the folder DLL's note (`folder_dll.rs`), put
 //! back to the default profile once the game has ended. A game whose exe Stroma starts itself (`Start::Exe`) runs until
-//! that process has ended, whatever Steam says.
+//! that process has ended, whatever Steam says. A tool that sees the mods (#56) takes the game's place the same way:
+//! the game can't start under it, the window locks, and its process is followed until it has ended.
 //!
 //! While its mods are being mounted, the session log says how far that is ([`Mounting`]): it is watched until they are in
 //! ([`follow_mounting`]), so nothing is read while the game is played.
@@ -52,6 +53,8 @@ pub struct RunningGame {
     modded: bool,
     /// How far its mods are in the game, once it says.
     mounting: Option<Mounting>,
+    /// Not the game but a tool seeing its mods runs (#56): the tool's name.
+    tool: Option<String>,
     #[serde(skip)]
     app_id: u32,
     /// Stroma started its process, and follows that.
@@ -69,6 +72,8 @@ struct GameEnded {
     error: Option<String>,
     /// What the game plugin's loader couldn't do in this run (its mods' packed files not served, say), in words.
     loader: Vec<String>,
+    /// What ended was a tool seeing the mods: its name.
+    tool: Option<String>,
 }
 
 static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
@@ -87,6 +92,16 @@ pub fn list() -> Vec<RunningGame> {
 /// Whether the game `id` runs (one being started doesn't yet).
 pub fn is_running(id: &str) -> bool {
     games().iter().any(|g| g.game == id && g.phase == Phase::Running)
+}
+
+/// What holds the game `name` (id `id`) while it, or a tool seeing its mods, is being started or runs, in words.
+pub fn busy(id: &str, name: &str) -> Option<String> {
+    busy_in(&games(), id, name)
+}
+
+fn busy_in(games: &[RunningGame], id: &str, name: &str) -> Option<String> {
+    let there = games.iter().find(|g| g.game == id)?;
+    Some(there.tool.as_ref().map_or_else(|| format!("{name} is running"), |t| format!("{t} is running with its mods")))
 }
 
 fn tell(app: &tauri::AppHandle) {
@@ -108,12 +123,12 @@ impl Launching {
     /// Takes the game's place: one run of a game at a time.
     ///
     /// # Errors
-    /// Refused while the game is being launched or runs.
+    /// Refused while the game, or a tool seeing its mods, is being started or runs.
     pub fn new(managed: &ManagedGame, app_id: u32) -> Result<Self> {
         let mut games = games();
         let game = managed.id.to_string();
-        if games.iter().any(|g| g.game == game) {
-            return Err(Error::refused("Game", managed.name.as_str(), "it is running already"));
+        if let Some(busy) = busy_in(&games, &game, managed.name.as_str()) {
+            return Err(Error::refused("Game", managed.name.as_str(), format!("{busy} already")));
         }
         games.push(RunningGame {
             game: game.clone(),
@@ -121,13 +136,15 @@ impl Launching {
             profile: None,
             modded: false,
             mounting: None,
+            tool: None,
             app_id,
             own: false,
         });
         Ok(Self { game, log: session_log(managed), app_id, started: false })
     }
 
-    /// Starts the game itself (`run`) with the mods of `profile`, and follows its process until it has ended.
+    /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile`, and follows its
+    /// process until it has ended.
     ///
     /// # Errors
     /// It can't be started.
@@ -136,21 +153,26 @@ impl Launching {
         app: &tauri::AppHandle,
         data: UserData,
         profile: &str,
+        tool: Option<&str>,
         run: impl FnOnce() -> Result<Process>,
     ) -> Result<()> {
         self.begin(app, Some(profile), true)?;
+        if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
+            g.tool = tool.map(str::to_owned);
+        }
         let process = run()?;
         self.started = true;
-        log::info!("{}: started (process {})", self.game, process.pid);
+        let what = tool.map_or_else(|| self.game.clone(), |tool| format!("{}: tool {tool}", self.game));
+        log::info!("{what}: started (process {})", process.pid);
         tell(app);
-        let (app, game) = (app.clone(), self.game.clone());
+        let (app, game, tool) = (app.clone(), self.game.clone(), tool.map(str::to_owned));
         std::thread::spawn(move || {
             match process.wait() {
-                Ok(code) => log::info!("{game}: ended (exit code {code:#x})"),
-                Err(e) => log::warn!("{game}: its process can't be followed: {e}"),
+                Ok(code) => log::info!("{what}: ended (exit code {code:#x})"),
+                Err(e) => log::warn!("{what}: its process can't be followed: {e}"),
             }
             games().retain(|g| g.game != game);
-            ended(&app, &data, &game, true);
+            ended(&app, &data, &game, true, tool);
             tell(&app);
         });
         Ok(())
@@ -257,7 +279,7 @@ pub fn stop_waiting(app: &tauri::AppHandle, data: &UserData, game: &str) -> bool
     };
     if waiting {
         log::info!("{game}: no longer waiting for Steam to start it");
-        ended(app, data, game, false);
+        ended(app, data, game, false, None);
         tell(app);
     }
     waiting
@@ -335,6 +357,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 profile: (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned()),
                 modded: plays.is_some_and(|p| p != Plays::Vanilla),
                 mounting: None,
+                tool: None,
                 app_id,
                 own: false,
             });
@@ -346,7 +369,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     }
     for game in over {
         log::info!("{game}: ended");
-        ended(app, data, &game, true);
+        ended(app, data, &game, true, None);
     }
     if changed {
         tell(app);
@@ -356,9 +379,9 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     }
 }
 
-/// A game's run is over (`ran`; or Stroma stopped waiting for it): its session (files put into its folder) ends, and
-/// its next start is the default profile's.
-fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool) {
+/// A game's run, or a `tool`'s, is over (`ran`; or Stroma stopped waiting for it): its session (files put into its
+/// folder) ends, and its next start is the default profile's.
+fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: Option<String>) {
     stop_following(game);
     let managed = match ManagedGame::open(data, game) {
         Ok(managed) => managed,
@@ -374,7 +397,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool) {
             (None, Some(e.to_string()))
         }
     };
-    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader }) {
+    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader, tool }) {
         log::warn!("game-ended: {e}");
     }
 }
@@ -483,6 +506,25 @@ mod tests {
             told.recv_timeout(Duration::from_secs(5)).expect("told");
             while told.recv_timeout(Duration::from_millis(300)).is_ok() {}
         }
+    }
+
+    #[test]
+    fn what_holds_a_game_is_said_by_name() {
+        let run = |tool: Option<&str>| super::RunningGame {
+            game: "lib/Alba".into(),
+            phase: super::Phase::Running,
+            profile: None,
+            modded: true,
+            mounting: None,
+            tool: tool.map(Into::into),
+            app_id: 1,
+            own: true,
+        };
+        assert_eq!(super::busy_in(&[], "lib/Alba", "Alba"), None);
+        assert_eq!(super::busy_in(&[run(None)], "lib/Alba", "Alba").as_deref(), Some("Alba is running"));
+        let tool = super::busy_in(&[run(Some("xEdit"))], "lib/Alba", "Alba");
+        assert_eq!(tool.as_deref(), Some("xEdit is running with its mods"));
+        assert_eq!(super::busy_in(&[run(None)], "lib/Other", "Other"), None);
     }
 
     #[test]

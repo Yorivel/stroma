@@ -1014,8 +1014,11 @@
     const game = current.game;
     if (index === -1) return launchProblem(game, running) ?? null;
     if (!game.install) return `${game.name} isn't installed on this PC`;
-    if ((index === MOD_PROGRAM || toolsList.tools[index]?.seesMods) && running.includes(game.id))
-      return `${game.name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)`;
+    const run = runs.find((r) => r.game === game.id);
+    if ((index === MOD_PROGRAM || toolsList.tools[index]?.seesMods) && run)
+      return run.tool
+        ? `${run.tool} is running with ${game.name}'s mods: another tool that sees them starts once it has ended`
+        : `${game.name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)`;
     return null;
   }
   const toolName = (index: number) => (index < 0 ? (current?.game.name ?? '') : (toolsList.tools[index]?.name ?? ''));
@@ -2636,8 +2639,9 @@
         ended: { removed: number; output: string[] } | null;
         error: string | null;
         loader: string[];
+        tool: string | null;
       }>('game-ended', ({ payload }) => {
-        const name = games.find((g) => g.id === payload.game)?.name ?? 'The game';
+        const name = payload.tool ?? games.find((g) => g.id === payload.game)?.name ?? 'The game';
         const written = payload.ended?.output.length ?? 0;
         const here = current?.game.id === payload.game;
         if (here && written) void showView(viewOf(profileTab)); // (Game Output's row)

@@ -102,6 +102,8 @@ export interface RunningGame {
   modded: boolean;
   /** How far its mods are in it, once it says. */
   mounting: Mounting | null;
+  /** Not the game but a tool seeing its mods runs (#56): the tool's name. */
+  tool: string | null;
 }
 
 /** How far the mods are in a game that is starting (core: stroma_vfs::access::Mounting). */

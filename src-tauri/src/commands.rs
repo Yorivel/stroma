@@ -1076,7 +1076,7 @@ pub async fn launch_game(
     };
     let started = match plugin.start() {
         Start::Store => launching.start(&app, Some(&profile)),
-        Start::Exe { arguments } => launching.start_exe(&app, data.clone(), &profile, || {
+        Start::Exe { arguments } => launching.start_exe(&app, data.clone(), &profile, None, || {
             crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments)
         }),
     };
@@ -1679,8 +1679,10 @@ pub fn mod_program(state: State, game: String, name: String, path: String) -> An
 }
 
 /// Runs a tool, listed or not (a mod's program). One that sees the mods gets the profile's mods prepared as for a
-/// launch and runs through Stroma's file system; the notes of preparing them are answered. Its process isn't
-/// followed: a tool runs beside the game.
+/// launch and runs through Stroma's file system; the notes of preparing them are answered. It takes the game's place
+/// while it runs (#56, `running.rs`): the window locks, the game can't start under it, and its process is followed
+/// until it has ended (`game-ended`, with the tool's name, says what it wrote to Game Output). One that doesn't see the
+/// mods just starts, beside anything.
 #[tauri::command]
 pub async fn run_program(
     app: tauri::AppHandle,
@@ -1725,19 +1727,19 @@ pub async fn run_program(
         .to_string());
     }
     // (its mods are prepared again for the tool: not under the game playing them)
-    if crate::running::is_running(&game) {
-        let reason = format!(
-            "{name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)"
-        );
+    if let Some(busy) = crate::running::busy(&game, &name) {
+        let reason = format!("{busy}: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)");
         return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
     answer(state.hold(&data, &managed))?;
+    let launching = answer(Launching::new(&managed, steam_app.app_id))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         let (order, _) = managed.load_order()?;
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &steam_app.folder, plugin)?;
-        let process =
-            crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, &exe, &arguments, &start_in)?;
-        log::info!("{name}: tool {} started with the mods (process {})", tool.name, process.pid);
+        let profile = managed.profile().to_owned();
+        launching.start_exe(&app, data.clone(), &profile, Some(&tool.name), || {
+            crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, &exe, &arguments, &start_in)
+        })?;
         Ok(ready.notes)
     })
     .await

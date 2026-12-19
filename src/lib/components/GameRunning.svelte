@@ -2,8 +2,9 @@
   /*
    * The card that locks the window while a game runs (MO2's lock): in the onboarding's card (OnboardingCard), the
    * sign-in step's layout, as the game-file check's (GameCheck.svelte), which it follows at a launch. It shows from
-   * the moment Steam is asked to start the game until Steam says it has ended, however it was started. While the game
-   * mounts its mods it shows how far that is, then what is in and what isn't. Unlock opens
+   * the moment Steam is asked to start the game until Steam says it has ended, however it was started, and while a
+   * tool that sees the game's mods runs (#56), until its process has ended. While the game mounts its mods it shows
+   * how far that is, then what is in and what isn't. Unlock opens
    * the window for the rest of that run; Don't Lock Again turns the setting (`lock-while-running`) off.
    */
   import { tick } from 'svelte';
@@ -36,6 +37,8 @@
   const plays = $derived(
     !run.modded ? 'without mods' : run.profile ? `with the mods of its ${run.profile} profile` : 'with its mods',
   );
+  /** What runs: the game, or a tool seeing its mods. */
+  const what = $derived(run.tool ?? name);
 
   // (the dialog itself takes the focus: Enter or Space pressed for the game mustn't unlock)
   $effect(() => {
@@ -43,14 +46,14 @@
   });
 </script>
 
-<OnboardingCard label="{name} is running" closable={false} bind:card onclose={onunlock}>
+<OnboardingCard label="{what} is running" closable={false} bind:card onclose={onunlock}>
   <div class="onboarding-a-signin game-running-card">
     <div class="onboarding-a-signin-brand">
       <span class="onboarding-a-signin-brand-icon">
         {#if starting || mounting}
           <span class="big codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span>
         {:else}
-          <span class="big codicon codicon-game" aria-hidden="true"></span>
+          <span class="big codicon codicon-{run.tool ? 'tools' : 'game'}" aria-hidden="true"></span>
         {/if}
       </span>
     </div>
@@ -58,7 +61,9 @@
       <div class="onboarding-a-signin-content-main">
         {#if mounting}
           <h2 class="onboarding-a-signin-title">Mounting {name}'s Mods</h2>
-          <p class="onboarding-a-signin-subtitle wrap">The game loads its mods before it starts.</p>
+          <p class="onboarding-a-signin-subtitle wrap">
+            {run.tool ? 'The tool' : 'The game'} loads its mods before it starts.
+          </p>
           <div class="onboarding-a-signin-actions column">
             <CardProgress
               label="Mods mounted"
@@ -73,10 +78,15 @@
             Steam, stop waiting.
           </p>
         {:else}
-          <h2 class="onboarding-a-signin-title">{name} Is Running</h2>
+          <h2 class="onboarding-a-signin-title">{what} Is Running</h2>
           <p class="onboarding-a-signin-subtitle wrap">
-            It runs {plays}. Stroma is locked until it ends: a running game takes changes only at its next start, and
-            can fail when a mod it is using is removed or updated.
+            {#if run.tool}
+              It sees {name}'s files {plays}. Stroma is locked until it ends: a running tool takes changes only at its
+              next start, and can fail when a mod it is using is removed or updated. {name} starts once it has ended.
+            {:else}
+              It runs {plays}. Stroma is locked until it ends: a running game takes changes only at its next start, and
+              can fail when a mod it is using is removed or updated.
+            {/if}
           </p>
           {#if mods?.mounted.length}
             <p class="onboarding-a-signin-subtitle wrap mounted">

@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A tool that sees the mods locks Stroma while it runs, as the game does (#56): the card names the tool, the game
+  can't start under it, and Stroma follows the tool until it has closed. What it wrote then shows in Game Output, as
+  after a game.
+
 ### Changed
 
 - Stroma is open source under the Mozilla Public License 2.0 (#13). THIRD_PARTY_NOTICES.md lists every package built
