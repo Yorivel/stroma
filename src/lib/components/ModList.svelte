@@ -81,9 +81,11 @@
   import {
     buildRows,
     dropTarget,
+    groupDropTarget,
     groupEnd,
     groupOf,
     keyOf,
+    movedEnd,
     movesAnything,
     revealTop,
     shownRange as shownRangeOf,
@@ -872,14 +874,11 @@
       return;
     }
     const r = over.getBoundingClientRect();
-    const target = dropTarget(
-      {
-        index: Number(over.dataset.index),
-        separator: over.dataset.separator === 'true',
-        name: over.dataset.name ?? '',
-      },
-      (e.clientY - r.top) / r.height,
-    );
+    const index = Number(over.dataset.index);
+    const fraction = (e.clientY - r.top) / r.height;
+    const target = entries[drag.from]?.isSeparator
+      ? groupDropTarget(entries, index, fraction)
+      : dropTarget({ index, separator: over.dataset.separator === 'true', name: over.dataset.name ?? '' }, fraction);
     drag.to = target.to;
     drag.into = target.into;
   }
@@ -893,7 +892,7 @@
     if (drag?.moving) {
       justDragged = true;
       setTimeout(() => (justDragged = false));
-      if (drop && movesAnything(drag.from, drag.to)) onmove(drag.from, drag.to);
+      if (drop && movesAnything(drag.from, drag.to, movedEnd(entries, drag.from))) onmove(drag.from, drag.to);
     }
     drag = null;
   }
@@ -901,11 +900,15 @@
   // A drag in progress ends with the list.
   $effect(() => () => endDrag(false));
 
-  /** The landing line: an "after" on one row is drawn as a "before" on the next (listView.ts:1478-1485). */
+  /**
+   * The landing line: an "after" on one row is drawn as a "before" on the next (listView.ts:1478-1485). A place the
+   * rows don't show (in a folded group, the end past one) is "after" the last row before it.
+   */
   function dropEdge(row: Row, i: number): 'before' | 'after' | null {
     if (!drag?.moving || drag.to < 0 || drag.into) return null;
     if (drag.to === row.index) return 'before';
-    if (drag.to === row.index + 1 && rows[i + 1]?.index !== drag.to) return 'after';
+    const next = rows[i + 1];
+    if (row.index < drag.to && (!next || next.index > drag.to)) return 'after';
     return null;
   }
 </script>

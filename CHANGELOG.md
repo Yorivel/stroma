@@ -5,6 +5,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Collapse All and Expand All for the mod list's separators: buttons beside Launch, and in the list's and a separator's
+  right-click menus.
+
+### Fixed
+
+- Dragging a separator moved only its title, so the mods under it ended up under the separator above, and the dragged
+  separator took over the mods where it landed. A separator now moves with its mods, and only lands above another
+  separator or at the end.
+- A change to the layout (such as folding a separator) in the last half second before closing Stroma was forgotten.
+
 ## [0.20.1] - 2026-12-19
 
 ### Added

@@ -383,6 +383,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   list on the header's right-click; flags, each in its own 20px place; a folded separator's sums of updates and checks.
 - Sorted by another column than Priority ascending, mods are sorted inside their groups and can only be dropped on a
   separator (the end of its group); anywhere else the pointer shows it can't (the cursors of a dragged view).
+- Stroma's own: a dragged separator takes its mods along and lands only at a group's edge (above a separator or at the
+  end), so it never takes over another separator's mods (`load_order.rs` `move_entry`, `tree.ts` `groupDropTarget`).
+- Collapse All / Expand All: the profile tab's title actions (after Launch; VS Code's tree views have `collapse-all` /
+  `expand-all` in their titles) and the list's and a separator's right-click menus. Ctrl+Left still collapses all.
 - The On column stays as wide as a checkbox needs (62px).
 - Notes: a mod's first line of notes, all of them on hover; a double-click opens them.
 - Game Output is the last row in every sorting (while it has files and nothing filters the list): VS Code's `output`

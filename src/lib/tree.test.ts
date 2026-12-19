@@ -4,9 +4,11 @@ import {
   conflictRows,
   dropTarget,
   fileRows,
+  groupDropTarget,
   groupEnd,
   groupOf,
   locationRows,
+  movedEnd,
   movesAnything,
   ownConflictRows,
   revealTop,
@@ -106,6 +108,20 @@ describe('dropping', () => {
     expect(movesAnything(2, 3)).toBe(false);
     expect(movesAnything(2, 0)).toBe(true);
     expect(movesAnything(2, -1)).toBe(false);
+  });
+
+  it("lands a separator with its mods only at a group's edge", () => {
+    // Loose [Core] A B [Extras] C
+    expect(groupDropTarget(entries, 4, 0.2)).toEqual({ to: 4, into: null }); // above Extras
+    expect(groupDropTarget(entries, 4, 0.7)).toEqual({ to: 6, into: null }); // after Extras' group: the end
+    expect(groupDropTarget(entries, 2, 0.1)).toEqual({ to: 4, into: null }); // over A: after Core's group
+    expect(groupDropTarget(entries, 0, 0.9)).toEqual({ to: 1, into: null }); // over Loose: just above Core
+    expect(movedEnd(entries, 1)).toBe(4);
+    expect(movedEnd(entries, 2)).toBe(3);
+    // (Core is 1..4: dropping it inside itself or just below moves nothing)
+    for (const to of [1, 2, 3, 4]) expect(movesAnything(1, to, 4)).toBe(false);
+    expect(movesAnything(1, 6, 4)).toBe(true);
+    expect(movesAnything(4, 1, 6)).toBe(true);
   });
 
   it('finds where a group ends', () => {

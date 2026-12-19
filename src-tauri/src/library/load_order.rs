@@ -254,14 +254,30 @@ impl LoadOrder {
     }
 
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
-    /// length, meaning the end).
+    /// length, meaning the end). A separator takes its mods along (up to the next separator), and goes only to a
+    /// group's edge (a separator's place or the end): anywhere else it would take over the mods below it there.
     pub fn move_entry(&mut self, from: usize, to: usize) -> Result<()> {
         let len = self.entries.len();
         if from >= len || to > len {
             return Err(Error::OutOfRange { from, to, len });
         }
-        let entry = self.entries.remove(from);
-        self.entries.insert(if to > from { to - 1 } else { to }, entry);
+        let separator = |e: &Entry| matches!(e, Entry::Separator { .. });
+        let end = if separator(&self.entries[from]) {
+            self.entries[from + 1..].iter().position(separator).map_or(len, |i| from + 1 + i)
+        } else {
+            from + 1
+        };
+        if (from..=end).contains(&to) {
+            return Ok(()); // (into itself: nothing moves)
+        }
+        if let Entry::Separator { label } = &self.entries[from] {
+            if to < len && !separator(&self.entries[to]) {
+                return Err(Error::SplitsGroup { label: label.clone() });
+            }
+        }
+        let moved: Vec<Entry> = self.entries.drain(from..end).collect();
+        let at = if to > from { to - moved.len() } else { to };
+        self.entries.splice(at..at, moved);
         Ok(())
     }
 
@@ -471,6 +487,27 @@ mod tests {
         order.remove_separator("base").unwrap();
         order.remove_separator("Last").unwrap();
         assert_eq!(names(&order), ["A(off)", "B", "C(off)"]);
+    }
+
+    #[test]
+    fn a_separator_moves_with_its_mods() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "D", "E"]));
+        order.add_separator("X", 1).unwrap(); // A [X] B C D E
+        order.add_separator("Y", 4).unwrap(); // A [X] B C [Y] D E
+        assert_eq!(names(&order), ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"]);
+        order.move_entry(1, 7).unwrap(); // X and its mods to the end
+        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
+        order.move_entry(4, 1).unwrap(); // and back up, above Y
+        assert_eq!(names(&order), ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"]);
+        order.move_entry(4, 1).unwrap(); // Y (the last group) up above X
+        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
+        for to in [4, 5, 6, 7] {
+            order.move_entry(4, to).unwrap(); // (into or just after itself: nothing moves)
+        }
+        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
+        assert!(matches!(order.move_entry(4, 2), Err(Error::SplitsGroup { .. })), "into Y's mods");
+        assert!(matches!(order.move_entry(1, 0), Err(Error::SplitsGroup { .. })), "above the mods before any group");
     }
 
     #[test]

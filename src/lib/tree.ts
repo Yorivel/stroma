@@ -399,5 +399,23 @@ export function dropTarget(over: { index: number; separator: boolean; name: stri
   return { to: quarter < 2 ? over.index : over.index + 1, into: null };
 }
 
-/** Whether dropping the entry at `from` at position `to` moves it at all (just above or below itself doesn't). */
-export const movesAnything = (from: number, to: number): boolean => to >= 0 && to !== from && to !== from + 1;
+/**
+ * Where a dragged separator lands: it takes its mods along, so only at a group's edge (load_order.rs move_entry), or
+ * it would take over the mods below it. Over a separator's top half it goes above that separator; anywhere else, after
+ * the group the pointer is in (the mods before any separator count as one).
+ */
+export function groupDropTarget(entries: Entry[], over: number, fraction: number): DropTarget {
+  if (entries[over]?.isSeparator && fraction < 0.5) return { to: over, into: null };
+  const start = entries.findLastIndex((e, i) => i <= over && e.isSeparator);
+  return { to: groupEnd(entries, start < 0 ? null : entries[start].name), into: null };
+}
+
+/** Where the entry at `from` ends: past its own mods for a separator (they move with it). */
+export const movedEnd = (entries: Entry[], from: number): number =>
+  entries[from]?.isSeparator ? groupEnd(entries, entries[from].name) : from + 1;
+
+/**
+ * Whether dropping what starts at `from` and ends before `end` at position `to` moves it at all (just above itself,
+ * or anywhere inside or just below it, doesn't).
+ */
+export const movesAnything = (from: number, to: number, end = from + 1): boolean => to >= 0 && (to < from || to > end);

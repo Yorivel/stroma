@@ -107,6 +107,13 @@ pub enum Error {
         len: usize,
     },
 
+    /// A separator moved in among another separator's mods (it would take them over).
+    #[error("can't move separator {label} in among another separator's mods: drop it above a separator or at the end")]
+    SplitsGroup {
+        /// The separator moved.
+        label: String,
+    },
+
     /// Something with Nexus Mods failed: the sign-in, a request, the credential store, or a link.
     #[error("Nexus Mods, {action}: {reason}")]
     Nexus {
@@ -194,7 +201,8 @@ impl Error {
             | Self::NotFound { .. }
             | Self::Refused { .. }
             | Self::NotAnArchive { .. }
-            | Self::OutOfRange { .. } => log::Level::Info,
+            | Self::OutOfRange { .. }
+            | Self::SplitsGroup { .. } => log::Level::Info,
         }
     }
 

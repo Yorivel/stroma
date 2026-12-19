@@ -492,6 +492,15 @@
     const { [profileTab]: _, ...others } = listState.folded;
     listState.folded = names.length ? { ...others, [profileTab]: names } : others;
   }
+  /** The list's separators. Collapse All / Expand All fold or open them all: the tab's title actions, the menus. */
+  const listSeparators = $derived(current?.entries.filter((e) => e.isSeparator).map((e) => e.name) ?? []);
+  const allFolded = $derived(listSeparators.every((name) => listFolded[name]));
+  const noneFolded = $derived(!listSeparators.some((name) => listFolded[name]));
+  const foldAll = (fold: boolean) => setFolded(fold ? Object.fromEntries(listSeparators.map((n) => [n, true])) : {});
+  const foldEntries = (): MenuEntry[] => [
+    { label: 'Collapse All', keybinding: 'Ctrl+LeftArrow', disabled: allFolded, run: () => foldAll(true) },
+    { label: 'Expand All', disabled: noneFolded, run: () => foldAll(false) },
+  ];
   /** The columns to tick: the header's right-click menu and View > Mod List Columns. */
   const columnsMenu = (): MenuEntry[] => [
     ...COLUMN_IDS.map((id) => ({
@@ -695,16 +704,16 @@
     if (modal === 'mod') modal = null;
     return true;
   }
-  // (closing Stroma asks too; only while there is something to lose does the page have a say in it)
+  // (closing Stroma asks too while there are texts to lose, and writes the layout a change hasn't written yet)
   const textsToLose = $derived(modal === 'mod' && unsavedTexts.length > 0);
-  $effect(() => {
-    if (!textsToLose) return;
-    return unlisten(
+  $effect(() =>
+    unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (!(await canLeaveMod())) e.preventDefault();
+        if (textsToLose && !(await canLeaveMod())) return e.preventDefault();
+        await saveUi();
       }),
-    );
-  });
+    ),
+  );
 
   /** Keeps a mod's notes. The answer shows without the rest of the view being read again: nothing else changed. */
   async function saveNotes(name: string, notes: string) {
@@ -1694,6 +1703,8 @@
         'separator',
         filterMods,
         'separator',
+        ...foldEntries(),
+        'separator',
         {
           label: 'Reveal in File Explorer',
           run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
@@ -1723,7 +1734,7 @@
       addSeparator,
       filterMods,
       ...(at.isSeparator
-        ? []
+        ? ['separator' as const, ...foldEntries()]
         : [
             { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
             ...nexusEntries(at, selected.length === 1),
@@ -3307,9 +3318,17 @@
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
     };
     if (!restored || loading) return;
-    const timer = window.setTimeout(() => call('save_ui_state', { ui }), SAVE_DELAY_MS);
+    unsavedUi = ui;
+    const timer = window.setTimeout(saveUi, SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   });
+  /** The layout changed and isn't written yet (a change within SAVE_DELAY_MS of closing would be lost). */
+  let unsavedUi: UiState | null = null;
+  async function saveUi() {
+    const ui = unsavedUi;
+    unsavedUi = null;
+    if (ui) await call('save_ui_state', { ui });
+  }
 
   // --- Editor tabs
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
@@ -4534,6 +4553,17 @@
               >
                 <span class="codicon codicon-play"></span>
               </button>
+              {#each [['Collapse All', 'collapse-all', allFolded, true], ['Expand All', 'expand-all', noneFolded, false]] as const as [label, icon, done, fold] (label)}
+                <button
+                  class="icon-button"
+                  aria-label={label}
+                  disabled={done}
+                  use:hover={{ text: label }}
+                  onclick={() => foldAll(fold)}
+                >
+                  <span class="codicon codicon-{icon}"></span>
+                </button>
+              {/each}
             {/if}
           {/snippet}
         </EditorTabs>{/if}
