@@ -984,3 +984,11 @@ export interface CollectionDetails extends CollectionCard {
   installation: string | null;
   members: CollectionMember[];
 }
+
+/** Where a collection's mod stands for the game (#64): installed (the mod's name in the list), another file of its
+ *  page installed, its archive downloaded, or neither. */
+export type CollectionMemberState =
+  | { kind: 'installed'; name: string; version: string | null }
+  | { kind: 'other'; name: string }
+  | { kind: 'downloaded'; file: string }
+  | { kind: 'missing' };

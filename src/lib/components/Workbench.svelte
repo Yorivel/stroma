@@ -108,6 +108,8 @@
     CollectionCard,
     CollectionDetails,
     CollectionsFound,
+    CollectionMember,
+    CollectionMemberState,
     ModConflicts,
     GamePlace,
     Choice,
@@ -1164,9 +1166,70 @@
     const id = `collection:${game}|${card.slug}`;
     collectionTabs[id] ??= { game, card };
     openTab({ id, label: card.name, icon: 'extensions' }, true);
+    if (downloadsGame !== game) void loadDownloads(); // (each mod's state comes from the game's downloads)
     if (collectionTabs[id].details !== undefined) return;
     const details = await call<CollectionDetails | null>('collection', { game, slug: card.slug });
     collectionTabs[id] = { ...collectionTabs[id], details };
+  }
+
+  /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
+   *  archives (another file of its page installed: `other`). */
+  function memberState(m: CollectionMember): CollectionMemberState {
+    const d = downloads?.downloads.find((x) => x.modId === m.modId);
+    const installed = d?.installed.find((i) => i.fileId === m.fileId);
+    if (installed) return { kind: 'installed', name: installed.name, version: installed.version };
+    const archive = d?.archives.find((a) => a.fileId === m.fileId);
+    if (archive && downloads) return { kind: 'downloaded', file: `${downloads.folder}\\${archive.file}` };
+    return d?.installed.length ? { kind: 'other', name: d.installed[0].name } : { kind: 'missing' };
+  }
+
+  /** A row's button on a collection's Mods tab: its archive installed, or its file got (Premium: downloaded and
+   *  installed; a free account: its file on Nexus Mods, whose Mod Manager Download brings it here). */
+  function getMember(m: CollectionMember) {
+    const state = memberState(m);
+    if (state.kind === 'downloaded') void installMods([state.file]);
+    else void getFile(m.modId, m.fileId);
+  }
+
+  /** Install (#64, step 2): into a new profile named after the collection or the one in use (asked), the
+   *  collection's mods that aren't optional (those come with its choices, a later step): installed ones turned on,
+   *  downloaded ones installed, the rest downloaded (Premium) or left to their row's button (a free account: Nexus
+   *  asks for each file's page). */
+  function installCollection(game: string, details: CollectionDetails) {
+    if (current?.game.id !== game) return;
+    const used = current.game.profile;
+    const names = new Set(current.profiles.map((p) => p.name.toLowerCase()));
+    let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${details.name} (${n})`;
+    quick = {
+      title: `Install ${details.name}`,
+      placeholder: 'Where should its mods go?',
+      items: [
+        { id: 'new', label: `New Profile: ${name}`, icon: 'add', description: 'Recommended' },
+        { id: 'current', label: `Current Profile: ${used}`, icon: 'layers' },
+      ],
+      onpick: async (item) => {
+        if (item.id === 'new') await profileChange('create_profile', { name });
+        if (current?.game.id !== game) return;
+        const wanted = details.members.filter((m) => !m.optional);
+        const states = wanted.map((m) => [m, memberState(m)] as const);
+        const on = states.flatMap(([, s]) => (s.kind === 'installed' ? [s.name] : []));
+        if (on.length) await edit('set_mod_enabled', { names: on, enabled: true });
+        const files = states.flatMap(([, s]) => (s.kind === 'downloaded' ? [s.file] : []));
+        if (files.length) await installMods(files);
+        const missing = states.filter(([, s]) => s.kind === 'missing' || s.kind === 'other').map(([m]) => m);
+        if (account?.account?.premium) {
+          for (const m of missing) await getFile(m.modId, m.fileId);
+        } else if (missing.length) {
+          notify(
+            'info',
+            `${plural(missing.length, 'mod')} of ${details.name} to download from Nexus Mods`,
+            "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
+              'Download button for each, and Mod Manager Download installs it here.',
+          );
+        }
+      },
+    };
   }
 
   /** A collection's right-click menu in the Collections view. */
@@ -5214,6 +5277,11 @@
         <CollectionPage
           card={open.card}
           details={open.details}
+          standing={memberState}
+          {getLabel}
+          canInstall={current?.game.id === open.game}
+          oninstall={() => open.details && installCollection(open.game, open.details)}
+          onget={getMember}
           nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
           onlink={followLink}
         />

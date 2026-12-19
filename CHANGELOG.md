@@ -8,8 +8,10 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - A Collections view (#64, Ctrl+Shift+X): the game's Nexus Mods collections, most endorsed first, with a search. A
-  collection opens in the editor with its mods (optional ones marked) and its description. Installing a collection
-  comes in the next steps.
+  collection opens in the editor with its mods and its description. Install puts its mods into a new profile named
+  after it, or the one in use: those installed already are turned on, downloaded ones installed, and the rest
+  downloaded (Premium) or listed with a Download button each (free accounts). Each mod's row says where it stands.
+  Optional mods and the collection's own choices and rules come next.
 
 ## [0.31.0] - 2026-12-19
 

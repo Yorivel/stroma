@@ -11,13 +11,18 @@
   import { bytes, plural } from '$lib/format';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
-  import type { CollectionCard, CollectionDetails } from '$lib/types';
+  import type { CollectionCard, CollectionDetails, CollectionMember, CollectionMemberState } from '$lib/types';
 
   let {
     card,
     details,
     nexusDomain,
     onlink,
+    standing,
+    getLabel,
+    canInstall,
+    oninstall,
+    onget,
   }: {
     /** What the list knew of it: shown until its details come. */
     card: CollectionCard;
@@ -25,6 +30,16 @@
     details: CollectionDetails | null | undefined;
     nexusDomain: string | null;
     onlink: (url: string) => void;
+    /** Where each mod stands for the game. */
+    standing: (m: CollectionMember) => CollectionMemberState;
+    /** A mod not downloaded: its button's text (Premium: Install; free: Download). */
+    getLabel: string;
+    /** Its game is the one open (Install works on the open profile's game). */
+    canInstall: boolean;
+    /** Install: the profile asked, then the mods. */
+    oninstall: () => void;
+    /** A row's button: its archive installed, or its file got. */
+    onget: (m: CollectionMember) => void;
   } = $props();
 
   let tab = $state<'mods' | 'description'>('mods');
@@ -64,6 +79,14 @@
       {/if}
     </div>
     {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
+    <div class="actions">
+      <button
+        class="label prominent"
+        disabled={!details || !canInstall}
+        use:hover={{ text: canInstall ? '' : "Open its game's profile to install it" }}
+        onclick={oninstall}>Install</button
+      >
+    </div>
     <div class="status-line">
       {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
         ? ' · Adult content'
@@ -97,9 +120,10 @@
         <div class="member head" role="row">
           <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader"
             >Version</span
-          ><span role="columnheader">Size</span>
+          ><span role="columnheader">Size</span><span role="columnheader">State</span>
         </div>
         {#each details.members as m (m.fileId)}
+          {@const s = standing(m)}
           <div class="member" role="row">
             <span role="cell" class="name">
               {#if modUrl(m.modId)}
@@ -112,6 +136,22 @@
             <span role="cell">{m.author}</span>
             <span role="cell">{m.version}</span>
             <span role="cell">{bytes(m.size)}</span>
+            <span role="cell" class="state">
+              {#if s.kind === 'installed'}
+                <span class="installed" use:hover={{ text: s.name }}>Installed</span>
+              {:else}
+                <button
+                  class="get"
+                  use:hover={{ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' }}
+                  onclick={() => onget(m)}
+                  >{s.kind === 'downloaded'
+                    ? 'Install'
+                    : s.kind === 'other'
+                      ? `${getLabel} This File`
+                      : getLabel}</button
+                >
+              {/if}
+            </span>
           </div>
         {/each}
       </div>
@@ -162,7 +202,7 @@
   /* The mods: a table as the settings' and keybindings' (22 px rows, the header dimmed). */
   .members {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr) auto auto;
   }
   .member {
     display: contents;
@@ -178,8 +218,25 @@
     font-weight: 600;
     color: var(--fg-description);
   }
-  .member > span:last-child {
+  .member > span:nth-child(4) {
     text-align: right;
+  }
+  .installed {
+    color: var(--fg-description);
+  }
+  /* (the Downloads list's Install: the prominent 11 px text button) */
+  .get {
+    padding: 0 5px;
+    line-height: 16px;
+    font-size: 11px;
+    border: 1px solid var(--button-border, transparent);
+    border-radius: var(--radius-s);
+    background: var(--button-bg);
+    color: var(--button-fg);
+    white-space: nowrap;
+  }
+  .get:hover {
+    background: var(--button-hover);
   }
   .optional {
     margin-left: 6px;
