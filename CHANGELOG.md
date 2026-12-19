@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-19
+
 ### Added
 
 - A Collections view (#64, Ctrl+Shift+X): the game's Nexus Mods collections, most endorsed first, with a search. A
