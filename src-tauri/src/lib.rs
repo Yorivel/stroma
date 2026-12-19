@@ -17,6 +17,7 @@
 //! - [`handoff`]: one Stroma's window handing over to the next (Restart to Update) without a gap.
 //! - [`update`]: VS Code's updates: checks, background downloads, Restart to Update.
 
+mod anticheat;
 mod backup;
 mod commands;
 mod conflicts;

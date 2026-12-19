@@ -66,6 +66,9 @@ pub struct GameFile {
     /// Nexus Mods' number for it, kept with the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nexus_id: Option<u64>,
+    /// The anti-cheat the player accepted the ban risk of (#59): not asked about again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anti_cheat_accepted: Option<String>,
 }
 
 impl GameFile {
@@ -94,6 +97,11 @@ PC is kept in that PC's Stroma settings instead. Edit it while Stroma is closed.
 name; set it and nexus-id here when that found the wrong game.",
         ),
         ("nexus-id", "Nexus Mods' number for that game."),
+        (
+            "anti-cheat-accepted",
+            "The anti-cheat whose ban risk was accepted for playing this game with mods: Stroma warns no more. Delete
+the line to be warned again.",
+        ),
     ];
 }
 
@@ -229,6 +237,8 @@ pub struct Candidate {
     pub supported: bool,
     /// Whether Stroma manages it already.
     pub managed: bool,
+    /// The anti-cheat that may ban its players for mods (#59): its name, or "an anti-cheat" for a listed game.
+    pub anti_cheat: Option<String>,
 }
 
 /// The folder name a Steam game gets: the exe's own name for a supported game, else Steam's (`The Witcher 3: Wild
@@ -295,6 +305,18 @@ impl ManagedGame {
     /// Nexus Mods' number for the game, when Stroma knows it.
     pub fn nexus_game_id(&self) -> Option<u64> {
         self.plugin().map(|p| p.game().nexus_game_id).or(self.file.nexus_id)
+    }
+
+    /// The anti-cheat whose ban risk the player accepted for it (#59), if any.
+    pub fn anti_cheat_accepted(&self) -> Option<&str> {
+        self.file.anti_cheat_accepted.as_deref()
+    }
+
+    /// Keeps in `Game.toml` that the player accepted the ban risk of `what` (#59).
+    pub fn accept_anti_cheat(&mut self, what: &str) -> Result<()> {
+        log::info!("{}: the risk of {what} accepted for playing with mods", self.name);
+        self.file.anti_cheat_accepted = Some(what.to_owned());
+        self.file.write(&self.setup.dir.join(GAME_FILE))
     }
 
     /// Keeps which game it is on Nexus Mods in `Game.toml`.
@@ -639,6 +661,7 @@ pub fn candidates(data: &UserData, apps: &[SteamApp]) -> Result<Vec<Candidate>> 
             app_id: app.app_id,
             supported: plugin_for(app.app_id).is_some(),
             managed: managed.contains(&app.app_id),
+            anti_cheat: crate::anticheat::risk(app.app_id, &app.folder).map(|r| r.what),
         })
         .collect();
     list.sort_by_cached_key(|c| (!c.supported, name_key(&c.name)));
@@ -661,7 +684,7 @@ pub fn add_steam_game(data: &UserData, apps: &[SteamApp], app_id: u32, own: Opti
 }
 
 /// The installed Steam game `app_id`.
-fn find_app(apps: &[SteamApp], app_id: u32) -> Result<&SteamApp> {
+pub fn find_app(apps: &[SteamApp], app_id: u32) -> Result<&SteamApp> {
     apps.iter().find(|a| a.app_id == app_id).ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string()))
 }
 
@@ -678,8 +701,15 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
     let dir = library.dir.join(&name);
     // (Game.toml first: cut short after it, the game opens next time and makes its folders then, ManagedGame::open;
     // cut short before, there is no game folder to leave out)
-    GameFile { store: Store::Steam, app_id, profile: FIRST_PROFILE.into(), nexus_name: None, nexus_id: None }
-        .write(&dir.join(GAME_FILE))?;
+    GameFile {
+        store: Store::Steam,
+        app_id,
+        profile: FIRST_PROFILE.into(),
+        nexus_name: None,
+        nexus_id: None,
+        anti_cheat_accepted: None,
+    }
+    .write(&dir.join(GAME_FILE))?;
     GameSetup::at(&dir).create_folders()?;
     let game = ManagedGame::open_in(library, name)?;
     let mut this_pc = ThisPc::load(data);

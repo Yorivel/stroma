@@ -68,14 +68,51 @@ pub fn game_candidates(state: State) -> Answer<Vec<Candidate>> {
 }
 
 /// Adds an installed Steam game: its mods in `own` (a folder of the user's own) or, without one, its drive's library.
+/// A game whose anti-cheat may ban for mods is added only once the player accepts the risk (#59): None when not.
 #[tauri::command]
-pub fn add_game(state: State, app_id: u32, own: Option<String>) -> Answer<Game> {
+pub async fn add_game(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    app_id: u32,
+    own: Option<String>,
+) -> Answer<Option<Game>> {
+    let data = answer(state.user_data())?.clone();
+    let apps = state.steam_apps(false);
+    let app = answer(games::find_app(&apps, app_id))?;
+    let risk = crate::anticheat::risk(app_id, &app.folder);
+    if let Some(risk) = &risk {
+        if !accepts_anti_cheat(&window, &app.name, risk).await? {
+            return Ok(None);
+        }
+    }
     let own = own.map(std::path::PathBuf::from);
-    answer(
-        state
-            .user_data()
-            .and_then(|data| games::add_steam_game(data, &state.steam_apps(false), app_id, own.as_deref())),
-    )
+    let game = answer(games::add_steam_game(&data, &apps, app_id, own.as_deref()))?;
+    if let Some(risk) = risk {
+        answer(ManagedGame::open(&data, &game.id).and_then(|mut m| m.accept_anti_cheat(&risk.what)))?;
+    }
+    Ok(Some(game))
+}
+
+/// Asks the player to accept that playing `game` with mods may get its account banned (#59): Windows' warning, as
+/// VS Code's native confirmations.
+pub(super) async fn accepts_anti_cheat(
+    window: &tauri::WebviewWindow,
+    game: &str,
+    risk: &crate::anticheat::Risk,
+) -> Answer<bool> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let message = format!("Playing {game} with mods may get its account banned");
+    let detail = format!(
+        "{} Stroma loads its own DLL into the game and shows it the mods' files, which {} can't tell from a cheat. \
+         Play it offline, or without its anti-cheat where the game allows that.",
+        risk.why, risk.what
+    );
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Warning, &message, &detail, &["&Accept the Risk"], 0)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(asked.is_some())
 }
 
 /// Where a game's mods go unless the user picks a folder of their own: its drive's library, for Add Game's question.

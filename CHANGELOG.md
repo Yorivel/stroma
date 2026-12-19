@@ -12,6 +12,10 @@ All notable changes to Stroma are recorded here. The format follows
   each game gets its own .zip there, and an existing backup is never replaced.
 - Make Default for This Drive, in a library's menu (#43): Add Game puts the games installed on that drive into this
   library instead of the drive's StromaLibrary. One library per drive.
+- A warning for games whose anti-cheat may ban for mods (#59): Easy Anti-Cheat, BattlEye and others found in a game's
+  folder, and multiplayer games known to ban (Counter-Strike 2, Call of Duty...). Add Game names the anti-cheat beside
+  such a game and asks before adding it; a game added earlier is asked about at its next launch with mods. Once the
+  risk is accepted, Stroma doesn't ask again for that game. The list is a readable file (data\anti-cheat.toml).
 
 ## [0.30.0] - 2026-12-19
 

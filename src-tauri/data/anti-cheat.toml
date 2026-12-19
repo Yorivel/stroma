@@ -1,0 +1,65 @@
+# Games whose anti-cheat may ban an account for playing with mods (#59). Stroma loads its own DLL into a game and shows
+# it other files than are on disk: an anti-cheat can't tell that from a cheat. Stroma warns before it adds such a game
+# and before it first launches one with mods; the player may accept the risk (once per game, kept in its Game.toml).
+#
+# The core knows no game: a game or an anti-cheat is added here, without code.
+
+# The anti-cheats Stroma looks for in a game's folder (and the folders right inside it), for the games listed nowhere.
+# `files`: names of files or folders that show it is there (any case).
+[[anti-cheat]]
+name = "Easy Anti-Cheat"
+files = ["EasyAntiCheat", "start_protected_game.exe", "EasyAntiCheat_EOS_Setup.exe", "EasyAntiCheat_Setup.exe"]
+
+[[anti-cheat]]
+name = "BattlEye"
+files = ["BattlEye", "BEService.exe", "BEService_x64.exe"]
+
+[[anti-cheat]]
+name = "nProtect GameGuard"
+files = ["GameGuard"]
+
+[[anti-cheat]]
+name = "XIGNCODE3"
+files = ["XIGNCODE"]
+
+# Games known to ban for mods, by their Steam app id, whose anti-cheat leaves nothing in their folder to find.
+# `why`: what the warning says.
+[[game]]
+name = "Counter-Strike 2"
+steam-app-id = 730
+why = "Valve Anti-Cheat bans accounts for changed game files and programs loaded into the game."
+
+[[game]]
+name = "Dota 2"
+steam-app-id = 570
+why = "Valve Anti-Cheat bans accounts for programs loaded into the game."
+
+[[game]]
+name = "Call of Duty"
+steam-app-id = 1938090
+why = "Ricochet Anti-Cheat bans accounts for programs loaded into the game."
+
+[[game]]
+name = "Overwatch 2"
+steam-app-id = 2357570
+why = "Blizzard bans accounts for programs loaded into the game."
+
+[[game]]
+name = "Apex Legends"
+steam-app-id = 1172470
+why = "Its anti-cheat bans accounts for programs loaded into the game."
+
+[[game]]
+name = "Tom Clancy's Rainbow Six Siege"
+steam-app-id = 359550
+why = "BattlEye bans accounts for programs loaded into the game."
+
+[[game]]
+name = "Destiny 2"
+steam-app-id = 1085660
+why = "BattlEye bans accounts for programs loaded into the game."
+
+[[game]]
+name = "PUBG: Battlegrounds"
+steam-app-id = 578080
+why = "BattlEye bans accounts for programs loaded into the game."

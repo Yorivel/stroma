@@ -3149,7 +3149,13 @@
       items: found.map((c) => ({
         id: String(c.appId),
         label: c.name,
-        description: c.managed ? 'Added' : c.supported ? 'Supported' : undefined,
+        description:
+          [
+            c.managed ? 'Added' : c.supported ? 'Supported' : '',
+            c.antiCheat ? `${c.antiCheat[0].toUpperCase()}${c.antiCheat.slice(1)} may ban for mods` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
         disabled: c.managed,
       })),
       onpick: (item) => askPlace(Number(item.id), item.label),
@@ -3180,7 +3186,7 @@
           own = (await call<string | null>('pick_own_folder', { game: name })) ?? null;
           if (!own) return;
         }
-        const game = await call<Game>('add_game', { appId, own });
+        const game = await call<Game | null>('add_game', { appId, own });
         if (!game) return;
         const list = await call<Game[]>('games');
         if (list) games = list;

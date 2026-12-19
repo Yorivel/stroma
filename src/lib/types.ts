@@ -44,6 +44,8 @@ export interface Candidate {
   supported: boolean;
   /** It is in the library already. */
   managed: boolean;
+  /** The anti-cheat that may ban its players for mods (#59): its name, or "an anti-cheat" for a listed game. */
+  antiCheat: string | null;
 }
 
 /** What the vanilla check found in a game's folder (core: games::vanilla::Report); paths relative to the folder. */

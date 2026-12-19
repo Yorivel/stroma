@@ -34,6 +34,7 @@ pub enum Launch {
 #[tauri::command]
 pub async fn launch_game(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_>,
     game: String,
     profile: Option<String>,
@@ -52,6 +53,15 @@ pub async fn launch_game(
             .ok_or_else(|| Error::refused("Game", &name, "Stroma has no plugin for it yet, so it can't run it")),
     )?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
+    // (#59: a game added before its anti-cheat was known, or before Stroma warned, is warned about once)
+    if managed.anti_cheat_accepted().is_none() {
+        if let Some(risk) = crate::anticheat::risk(steam_app.app_id, &steam_app.folder) {
+            if !super::game_list::accepts_anti_cheat(&window, &name, &risk).await? {
+                return Ok(Launch::Cancelled);
+            }
+            answer(managed.accept_anti_cheat(&risk.what))?;
+        }
+    }
     let profile = managed.profile().to_string();
     let prepared = tauri::async_runtime::spawn_blocking({
         let (app, name) = (app.clone(), name.clone());
