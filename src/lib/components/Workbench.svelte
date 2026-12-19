@@ -45,7 +45,7 @@
   import CollectionsView from '$lib/components/CollectionsView.svelte';
   import CollectionPage from '$lib/components/CollectionPage.svelte';
   import ExplorerTree from '$lib/components/ExplorerTree.svelte';
-  import { fileCount, packedWinners, shownPath, type ConflictRow, type LocationRow } from '$lib/tree';
+  import { fileCount, packedWinners, shownPath, type ConflictRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { bytes, currentFiles, plural } from '$lib/format';
@@ -55,6 +55,7 @@
   import { Downloads } from '$lib/workbench/downloads.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
+  import { ExplorerArea } from '$lib/workbench/explorer.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -157,7 +158,6 @@
     VersionUpdate,
     RunningGame,
     LocatedFolder,
-    Place,
   } from '$lib/types';
   import { unmet, type Requirement, type RequirementAction } from '$lib/types';
 
@@ -2534,124 +2534,33 @@
   }
 
   // --- The Explorer view (#48, core: locations.rs): every library, its games and their folders, and Stroma's own.
-  let locations = $state<LocatedFolder[]>([]);
-  /** What the user folded or unfolded there, kept while the view is away. */
-  let locationsFolded = $state<Record<string, boolean>>({});
-  let explorer = $state<ExplorerTree>();
-
-  async function loadLocations() {
-    const [found] = await Promise.all([call<LocatedFolder[]>('locations'), storage.load(true)]);
-    if (found) locations = found;
-  }
+  // (lib/workbench/explorer.svelte.ts: its folders, and what a folder's click, Enter, menu and keys do)
+  const explorer: ExplorerArea = new ExplorerArea({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    storage,
+    get games() {
+      return games;
+    },
+    openProfile,
+    showDownloads: () => (sideView = 'downloads'),
+    showOutput: () => void openView('output', true),
+  });
   // (read when the view opens and, while it shows, when the games, the profiles or the mods change)
   $effect(() => {
     void [games, current?.profiles, current?.entries.length];
-    if (sidebarVisible && sideShown === 'explorer') untrack(() => void loadLocations());
+    if (sidebarVisible && sideShown === 'explorer') untrack(() => void explorer.load());
   });
-
-  /** A breadcrumb's picker: the open game's folders, or its profiles. Folded anew each time it opens. */
-  let pickerFolded = $state<Record<string, boolean>>({});
-  function pickerLocations(of: string): LocatedFolder[] {
-    const folders = locations
-      .flatMap((l) => l.children)
-      .find(({ place }) => place.kind === 'game' && place.game === current?.game.id)?.children;
-    return (of === 'game' ? folders : folders?.find((l) => l.place.kind === 'profiles')?.children) ?? [];
-  }
 
   async function showExplorer() {
     sideView = 'explorer';
     sidebarVisible = true;
     await tick();
-    explorer?.focus();
-  }
-
-  /** A row's tooltip: where it is; a library's free space and a game's sizes with it. */
-  function locationTitle({ place, path, missing }: LocatedFolder): string {
-    const lines = [path ?? 'Not found on this PC'];
-    if (missing && path) lines.push(place.kind === 'library' ? 'Not connected' : "This folder isn't there");
-    if (place.kind === 'library') {
-      const drive = storage.libraries.find((l) => l.id === place.library)?.drive;
-      if (drive) lines.push(`${bytes(drive.free)} free of ${bytes(drive.total)}`);
-    } else if (place.kind === 'game') {
-      const s = storage.sizes[place.game];
-      lines.push(s ? `Mods ${bytes(s.mods)} · Downloads ${bytes(s.downloads)}` : 'Counting sizes...');
-      if (s) lines.push(`Profiles ${bytes(s.profiles)} · Total ${bytes(s.total)}`);
-    }
-    return lines.join('\n');
-  }
-
-  const revealLocation = (place: Place) => void call('reveal_location', { place });
-
-  /** A click on a folder that opens in Stroma as a preview: a profile, in its tab. */
-  function pickLocation({ location: { place } }: LocationRow) {
-    if (place.kind === 'profile') openProfile(place.game, place.name, true);
-  }
-
-  /** Enter or a double click: what Stroma has for the folder (a game's or a profile's mod list, its downloads, the log),
-   *  else the folder in File Explorer. One with folders under it only folds. */
-  async function openLocation({ location, foldable }: Pick<LocationRow, 'location'> & { foldable?: boolean }) {
-    const { place } = location;
-    if (place.kind === 'profile') openProfile(place.game, place.name);
-    else if (place.kind === 'game' || place.kind === 'mods' || place.kind === 'downloads') {
-      const game = games.find((g) => g.id === place.game);
-      if (!game) return;
-      openProfile(game.id, current?.game.id === game.id ? current.game.profile : game.profile);
-      if (place.kind === 'downloads') sideView = 'downloads';
-    } else if (place.kind === 'logs') await openView('output', true);
-    else if (!foldable && !location.missing) revealLocation(place);
-  }
-
-  /** A folder's right-click menu: a library's and a game's as on the Storage page, with the terminal beside Reveal in
-   *  File Explorer; a profile's launch; every folder's Reveal, terminal and Copy Path (VS Code's Explorer's order). */
-  function locationMenu(row: Pick<LocationRow, 'location'>): MenuEntry[] | null {
-    const { place, path, missing } = row.location;
-    const terminal: MenuEntry = {
-      label: 'Open in External Terminal',
-      disabled: missing,
-      run: () => void call('open_terminal', { place }),
-    };
-    const library = storage.libraries.find((l) =>
-      place.kind === 'library' ? l.id === place.library : place.kind === 'game' && place.game.startsWith(`${l.id}/`),
-    );
-    if (library) {
-      const game = place.kind === 'game' ? library.games.find((g) => g.id === place.game) : undefined;
-      if (place.kind === 'game' && !game) return null;
-      const entries = game ? storage.gameMenu(library, [game]) : storage.libraryMenu(library);
-      const reveal = entries.findIndex((e) => typeof e === 'object' && e.label === 'Reveal in File Explorer');
-      // (with the keys they have here: locationKey)
-      const keys: Record<string, string> = { 'Reveal in File Explorer': 'Shift+Alt+R', 'Copy Path': 'Shift+Alt+C' };
-      return entries
-        .toSpliced(reveal + 1, 0, terminal)
-        .map((e) => (typeof e === 'object' && keys[e.label] ? { ...e, keybinding: keys[e.label] } : e));
-    }
-    const opens = {
-      profile: 'Open Mod List',
-      mods: 'Open Mod List',
-      downloads: 'Show Downloads',
-      logs: 'Show Output',
-    } as Partial<Record<Place['kind'], string>>;
-    const open = opens[place.kind];
-    return [
-      ...(open ? [{ label: open, run: () => void openLocation(row) }, 'separator' as const] : []),
-      {
-        label: 'Reveal in File Explorer',
-        keybinding: 'Shift+Alt+R',
-        disabled: missing,
-        run: () => revealLocation(place),
-      },
-      terminal,
-      'separator',
-      { label: 'Copy Path', keybinding: 'Shift+Alt+C', disabled: !path, run: () => path && void copyText(path) },
-    ];
-  }
-
-  /** Keys on a folder, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C copies its path. */
-  function locationKey(e: KeyboardEvent, { location }: Pick<LocationRow, 'location'>): boolean {
-    const key = pressOf(e);
-    if (key === 'shift+alt+r' && !location.missing) revealLocation(location.place);
-    else if (key === 'shift+alt+c' && location.path) void copyText(location.path);
-    else return false;
-    return true;
+    explorer.view?.focus();
   }
 
   /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
@@ -4684,31 +4593,31 @@
             { label: 'Mod List', icon: 'layers' },
           ]}
           onpicker={() => {
-            pickerFolded = {};
-            return loadLocations();
+            explorer.pickerFolded = {};
+            return explorer.load();
           }}
         >
           <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
           {#snippet picker(of: string, close: () => void)}
             <ExplorerTree
-              locations={pickerLocations(of)}
-              bind:folded={pickerFolded}
+              locations={explorer.pickerLocations(of)}
+              bind:folded={explorer.pickerFolded}
               start={of === 'profiles' && current
                 ? { kind: 'profile', game: current.game.id, name: current.game.profile }
                 : 'first'}
               openGame={current?.game.id ?? ''}
-              title={locationTitle}
-              menu={locationMenu}
+              title={explorer.title}
+              menu={explorer.menu}
               onopen={(row) => {
                 if (!row.foldable) close();
-                void openLocation(row);
+                void explorer.open(row);
               }}
               onpick={(row) => {
                 close();
-                if (row.location.place.kind === 'profile') pickLocation(row);
-                else void openLocation(row);
+                if (row.location.place.kind === 'profile') explorer.pick(row);
+                else void explorer.open(row);
               }}
-              onkey={locationKey}
+              onkey={explorer.key}
             />
           {/snippet}
         </Breadcrumbs>
@@ -4769,9 +4678,9 @@
           onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
           onattention={({ game }, what) => void attend(game, what)}
           onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
-          menu={({ game }) => locationMenu(homeRow(game)) ?? []}
+          menu={({ game }) => explorer.menu(homeRow(game)) ?? []}
           launchMenu={homeLaunchMenu}
-          onkey={(e, { game }) => locationKey(e, homeRow(game))}
+          onkey={(e, { game }) => explorer.key(e, homeRow(game))}
         />
       {:else if !loading && collectionTabs[activeTab]}
         {@const open = collectionTabs[activeTab]}
@@ -4897,7 +4806,7 @@
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
-      {#each [['Add a Game...', 'add', addGame], ['Refresh Explorer', 'refresh', () => void loadLocations()], ['Collapse Folders in Explorer', 'collapse-all', () => explorer?.collapseAll()]] as const as [label, icon, run] (label)}
+      {#each [['Add a Game...', 'add', addGame], ['Refresh Explorer', 'refresh', () => void explorer.load()], ['Collapse Folders in Explorer', 'collapse-all', () => explorer.view?.collapseAll()]] as const as [label, icon, run] (label)}
         <button class="icon-button" aria-label={label} use:hover={{ text: label }} onclick={() => run()}>
           <span class="codicon codicon-{icon}"></span>
         </button>
@@ -4929,15 +4838,15 @@
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
     {#if c === 'explorer'}<ExplorerTree
-        bind:this={explorer}
-        {locations}
-        bind:folded={locationsFolded}
+        bind:this={explorer.view}
+        locations={explorer.locations}
+        bind:folded={explorer.folded}
         openGame={current?.game.id ?? ''}
-        title={locationTitle}
-        menu={locationMenu}
-        onopen={(row) => void openLocation(row)}
-        onpick={pickLocation}
-        onkey={locationKey}
+        title={explorer.title}
+        menu={explorer.menu}
+        onopen={(row) => void explorer.open(row)}
+        onpick={explorer.pick}
+        onkey={explorer.key}
       />{/if}
     {#if c === 'conflicts'}<ConflictsTree
         bind:this={conflictsTree}
