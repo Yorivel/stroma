@@ -723,7 +723,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   recent (Steam's own `LastPlayed`), alphabetical or custom. Both are in the View button, the empty area's context
   menu, the command palette and Settings.toml (`home-view`, `home-order`); Ctrl+wheel steps through the views; dragging
   a game (or Alt+Up / Alt+Down) makes the order custom (State.toml `home-order`).
-- A game picked takes the Home tab's place; one that is open already is switched to and the Home tab closes.
+- Home is a browser's new tab page (2026-12-19, the user's pick of four mockups): New Tab always opens Home in a new tab
+  beside the one shown, so several tabs can show it (ids `home`, `home:2`, ...); View > Home goes to one open already.
+  A game picked takes the place of the Home tab it was picked on; one that is open already is switched to and that
+  Home tab closes.
 - The strip's New Tab: an inactive tab in all it shows (icon, label, 31px row, hover fill, divider; label place, size and
   colour equal to one beside it, measured live 2026-12-15); short of room it shrinks to its +. VS Code has none: there
   a double-click on the strip opens a new file.

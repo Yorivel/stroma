@@ -3333,6 +3333,22 @@
   // --- Editor tabs
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
   const HOME: Tab = { id: 'home', label: 'Home', logo: true }; // (as VS Code's Welcome carries its product logo)
+  /** Home is a browser's new tab page: any number of tabs show it (the first "home", the others "home:2", ...). */
+  const isHome = (id: string) => id === HOME.id || id.startsWith(HOME.id + ':');
+  function homeTab(): Tab {
+    const idOf = (n: number) => (n === 1 ? HOME.id : `${HOME.id}:${n}`);
+    let n = 1;
+    while (tabs.some((t) => t.id === idOf(n))) n++;
+    return { ...HOME, id: idOf(n) };
+  }
+  /** New Tab (+, Ctrl+N): Home in a new tab beside the one shown. */
+  const newTab = () => openTab(homeTab());
+  /** View > Home: the Home tab shown, else the first one open, else a new one. */
+  function showHome() {
+    const open = isHome(activeTab) ? activeTab : tabs.find((t) => isHome(t.id))?.id;
+    if (open) activeTab = open;
+    else newTab();
+  }
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
 
@@ -3390,7 +3406,7 @@
   });
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
-  const knownTabs = () => [HOME, RELEASE_NOTES];
+  const knownTabs = () => [RELEASE_NOTES];
   /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's, the
    *  Welcome page (until 0.9) Home. */
   const savedTabId = (id: string) => {
@@ -3411,19 +3427,21 @@
       if (startedUp) return;
       startedUp = true;
       const fits = (id: string) =>
-        id === HOME.id ||
-        games.some((g) => g.id === profileOf(id)?.game) ||
-        (id === RELEASE_NOTES.id && !!releaseNotes);
+        isHome(id) || games.some((g) => g.id === profileOf(id)?.game) || (id === RELEASE_NOTES.id && !!releaseNotes);
       const saved = savedTabs;
       savedTabs = null;
       tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))]
         .filter(fits)
         .flatMap((id) =>
-          profileOf(id) ? [{ id, label: '', icon: 'layers' }] : knownTabs().filter((t) => t.id === id),
+          profileOf(id)
+            ? [{ id, label: '', icon: 'layers' }]
+            : isHome(id)
+              ? [{ ...HOME, id }]
+              : knownTabs().filter((t) => t.id === id),
         );
       const active = saved && savedTabId(saved.active);
       activeTab = active && tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? '');
-      if (!tabs.length && settings['startup-editor'] === 'home') openTab(HOME);
+      if (!tabs.length && settings['startup-editor'] === 'home') newTab();
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
         settings['update-show-release-notes'] &&
@@ -3483,7 +3501,7 @@
   let candidates = $state<Candidate[]>([]);
   /** The games in the user's own order, by id (ui state `home-order`). */
   let homeOrder = $state<string[]>([]);
-  const homeShown = $derived(!loading && (activeTab === HOME.id || !tabs.length));
+  const homeShown = $derived(!loading && (isHome(activeTab) || !tabs.length));
   const homeList = $derived(homeGames && ordered(homeGames, settings['home-order'], homeOrder));
 
   async function loadHome() {
@@ -3522,16 +3540,16 @@
       : {}),
   });
 
-  /** A game picked on Home: Home's tab becomes the game's; one open already (without a profile asked for, the one
-   *  shown last) is switched to, and Home's tab closes. */
+  /** A game picked on Home: the Home tab it was picked on becomes the game's, as a browser tab goes to a page; one open
+   *  already (without a profile asked for, the one shown last) is switched to, and that Home tab closes. */
   function openFromHome(game: Game, profile?: string) {
     const isOpen = (id: string) => tabs.some((t) => t.id === id);
     const last = recentProfiles.find((id) => profileOf(id)?.game === game.id && isOpen(id));
     const id = (!profile && last) || profileTabId(game.id, profile ?? game.profile);
     const tab: Tab = { id, label: game.name, icon: 'layers' };
-    if (isOpen(id)) tabs = tabs.filter((t) => t.id !== HOME.id);
-    else if (isOpen(HOME.id)) tabs = tabs.map((t) => (t.id === HOME.id ? tab : t));
-    else return openTab(tab);
+    const home = isHome(activeTab) && isOpen(activeTab) ? activeTab : null;
+    if (!home) return openTab(tab);
+    tabs = isOpen(id) ? tabs.filter((t) => t.id !== home) : tabs.map((t) => (t.id === home ? tab : t));
     activeTab = id;
   }
 
@@ -3667,7 +3685,7 @@
     // (a game is Stroma's workspace: VS Code's Open Folder key)
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
     // (a new tab is Home, where a game is picked; VS Code's New Text File key)
-    { id: 'new-tab', label: 'New Tab', icon: 'add', keys: ['Ctrl+N'], run: () => openTab(HOME) },
+    { id: 'new-tab', label: 'New Tab', icon: 'add', keys: ['Ctrl+N'], run: newTab },
     { id: 'open-profile', label: 'Open Profile...', icon: 'layers', run: () => void pickProfile() },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
@@ -3717,7 +3735,7 @@
       enabled: () => hasGame,
       run: () => current && openProfile(current.game.id, current.game.profile),
     },
-    { id: 'home', label: 'Home', icon: 'home', run: () => openTab(HOME) },
+    { id: 'home', label: 'Home', icon: 'home', run: showHome },
     ...HOME_VIEWS.map(([id, label]) => ({
       id: `home-view-${id}`,
       label: `Home: View as ${label}`,
@@ -4538,7 +4556,7 @@
           {keyOf}
           dropPart="editor"
           {tabActions}
-          onnew={tabs.some((t) => t.id === HOME.id) ? undefined : () => openTab(HOME)}
+          onnew={newTab}
         >
           {#snippet actions()}
             {#if current && activeTab === profileTab}

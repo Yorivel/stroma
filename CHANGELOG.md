@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Home works like a browser's new tab page: New Tab (Ctrl+N, the + beside the tabs) always opens Home in a new tab, so
+  several tabs can show it, and the + no longer disappears. Picking a game turns that tab into the game. View > Home
+  goes to a Home tab that is already open.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added
