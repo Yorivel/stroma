@@ -1,0 +1,246 @@
+/*
+ * The Tools view's area (#65, #56; core: library/tools.rs): the game, then the programs the user runs for it, read
+ * with its view as its conflicts are; which one the ▷ runs (the Tools view's and the editor title's), and running,
+ * adding and changing them. The first area out of Workbench.svelte (#66).
+ */
+import { tick } from 'svelte';
+import { launchProblem } from '$lib/home';
+import type { Game, MenuEntry, RunningGame, Tool, ToolsList } from '$lib/types';
+import type ToolsView from '$lib/components/ToolsView.svelte';
+import type { Workbench } from './context';
+
+/** What the Tools area needs of the workbench besides the shared context. */
+export interface ToolsHost extends Workbench {
+  /** The games starting or running now (a tool that sees the mods waits for its game). */
+  readonly runs: RunningGame[];
+  launchGame(game: Game): void;
+  /** Opens the Output view (a tool's notes say more there). */
+  showOutput(): void;
+  /** The mod open in the mod window: its programs can run or join the tools. */
+  readonly openModName: string | null;
+  /** Closes the mod window; whether it closed. */
+  closeMod(): Promise<boolean>;
+  /** Shows the Tools view. */
+  showTools(): void;
+}
+
+/** `problem`'s index for a mod's program (which sees the mods); -1 is the game. */
+export const MOD_PROGRAM = -2;
+
+export class Tools {
+  /** The open game's exe and tools. */
+  list = $state<ToolsList>({ gameExe: null, tools: [] });
+  /** What the ▷ runs: -1 the game, else a tool's index. */
+  chosen = $state(-1);
+  /** The view, once shown (focus, renaming a new tool in its row). */
+  view = $state<ToolsView>();
+  /** The editor title's chevron menu is open. */
+  choicesOpen = $state(false);
+  /** Whose tools `list` holds. */
+  #game = '';
+  #host: ToolsHost;
+
+  constructor(host: ToolsHost) {
+    this.#host = host;
+  }
+
+  /** Reads `game`'s tools, unless the view has moved on meanwhile (`wanted` false). */
+  async load(game: string, wanted: () => boolean) {
+    const found = await this.#host.call<ToolsList>('tools', { game });
+    if (!found || !wanted()) return;
+    if (game !== this.#game) this.chosen = -1;
+    this.#game = game;
+    this.list = found;
+    if (this.chosen >= found.tools.length) this.chosen = -1;
+  }
+
+  /** Saves the open game's tools as they are now (renamed, reordered, added, removed). */
+  async save(tools: Tool[]) {
+    const current = this.#host.current;
+    if (!current) return;
+    const chosen = this.list.tools[this.chosen];
+    const before = this.list;
+    this.list = { ...this.list, tools };
+    // (the chosen tool stays chosen where it moved; gone, the game is)
+    this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
+    if ((await this.#host.call('save_tools', { game: current.game.id, tools })) === null) this.list = before;
+  }
+
+  /** Why the game (-1), a tool or a mod's program ({@link MOD_PROGRAM}) can't run now, else null: a tool that sees
+   *  the mods waits for the game to end (its mods are prepared again for it). */
+  problem = (index: number): string | null => {
+    const current = this.#host.current;
+    if (!current) return null;
+    const game = current.game;
+    const runs = this.#host.runs;
+    if (index === -1)
+      return (
+        launchProblem(
+          game,
+          runs.map((r) => r.game),
+        ) ?? null
+      );
+    if (!game.install) return `${game.name} isn't installed on this PC`;
+    const run = runs.find((r) => r.game === game.id);
+    if ((index === MOD_PROGRAM || this.list.tools[index]?.seesMods) && run)
+      return run.tool
+        ? `${run.tool} is running with ${game.name}'s mods: another tool that sees them starts once it has ended`
+        : `${game.name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)`;
+    return null;
+  };
+
+  name = (index: number) => (index < 0 ? (this.#host.current?.game.name ?? '') : (this.list.tools[index]?.name ?? ''));
+  runLabel = (index: number) => `${index < 0 ? 'Launch' : 'Run'} ${this.name(index)}`;
+
+  /** Runs the game (its Launch) or tool `index`, with the mods if it sees them. */
+  async run(index: number) {
+    const current = this.#host.current;
+    if (!current) return;
+    if (index < 0) return void this.#host.launchGame(current.game);
+    this.#tell(this.name(index), await this.#host.call<string[]>('run_tool', { game: current.game.id, index }));
+  }
+
+  /** Runs a program that isn't among the tools (a mod's). */
+  async runProgram(tool: Tool) {
+    const current = this.#host.current;
+    if (!current) return;
+    this.#tell(tool.name, await this.#host.call<string[]>('run_program', { game: current.game.id, tool }));
+  }
+
+  /** What couldn't be used of the mods a tool sees. */
+  #tell(name: string, notes: string[] | null) {
+    const current = this.#host.current;
+    if (!current || !notes?.length) return;
+    this.#host.notify(
+      'warning',
+      notes.length === 1
+        ? `Not all of ${current.game.name}'s mods could be used. ${notes[0]}`
+        : `${notes.length} things of ${current.game.name}'s mods couldn't be used. ${name} starts without them.`,
+      '',
+      { label: 'Show Output', run: () => this.#host.showOutput() },
+    );
+  }
+
+  /** Add Tool...: a program picked from the disk, named after its file, then its name typed in its row. */
+  add = async () => {
+    const current = this.#host.current;
+    if (!current) return;
+    const exe = await this.#host.call<string | null>('pick_tool', { game: current.game.id });
+    if (!exe) return;
+    const name =
+      exe
+        .split(/[\\/]/)
+        .pop()
+        ?.replace(/\.[^.]*$/, '') || 'Tool';
+    await this.#append({ name, exe, arguments: '', startIn: '', seesMods: true });
+    await tick();
+    this.view?.rename(this.list.tools.length - 1);
+  };
+
+  /** Adds a tool at the end (its name numbered when taken) and chooses it. */
+  async #append(tool: Tool) {
+    const taken = (name: string) => this.list.tools.some((t) => t.name.toLowerCase() === name.toLowerCase());
+    let name = tool.name;
+    for (let n = 2; taken(name); n++) name = `${tool.name} ${n}`;
+    const tools = [...this.list.tools, { ...tool, name }];
+    await this.save(tools);
+    this.chosen = tools.length - 1;
+  }
+
+  /** A program among the open mod's files: Run (seeing the mods, as a tool) or Add to Tools. */
+  async modProgram(path: string, add: boolean) {
+    const current = this.#host.current;
+    const mod = this.#host.openModName;
+    if (!current || mod === null) return;
+    const tool = await this.#host.call<Tool>('mod_program', { game: current.game.id, name: mod, path });
+    if (!tool) return;
+    if (!add) return void this.runProgram(tool);
+    await this.#append(tool);
+    this.#host.notify('info', `${tool.name} was added to ${current.game.name}'s tools.`, '', {
+      label: 'Show Tools',
+      run: () => void this.#host.closeMod().then((closed) => void (closed && this.#host.showTools())),
+    });
+  }
+
+  change = (index: number, change: Partial<Tool>) =>
+    this.save(this.list.tools.map((t, i) => (i === index ? { ...t, ...change } : t)));
+
+  /** Its program picked again. */
+  async changeProgram(index: number) {
+    const current = this.#host.current;
+    if (!current) return;
+    const exe = await this.#host.call<string | null>('pick_tool', { game: current.game.id });
+    if (exe) await this.change(index, { exe });
+  }
+
+  /** The tool's arguments or start folder, typed (VS Code's input box). */
+  edit(index: number, field: 'arguments' | 'startIn') {
+    const tool = this.list.tools[index];
+    if (!tool) return;
+    this.#host.ask(
+      field === 'arguments'
+        ? {
+            title: `Arguments of ${tool.name}`,
+            placeholder: 'Arguments (none)',
+            value: tool.arguments,
+            prompt: 'As typed after the program in a command prompt; quotes keep spaces together.',
+            onsubmit: (value) => void this.change(index, { arguments: value }),
+          }
+        : {
+            title: `Start Folder of ${tool.name}`,
+            placeholder: "The program's own folder",
+            value: tool.startIn,
+            prompt:
+              "Where it starts. %GAME%\\... is in the game's folder, a relative path in the game's library folder; empty: the program's own folder.",
+            onsubmit: (value) => void this.change(index, { startIn: value }),
+          },
+    );
+  }
+
+  /** Choose Output Mod... (#56): where what the tool writes goes, Game Output or one of the mods. */
+  chooseOutput = (index: number) => {
+    const tool = this.list.tools[index];
+    const current = this.#host.current;
+    if (!tool || !current) return;
+    this.#host.ask({
+      title: `Output of ${tool.name}`,
+      placeholder: 'Select where what it writes goes',
+      items: [
+        { id: '', label: 'Game Output', description: 'As the game: Stroma collects it there' },
+        ...current.entries.filter((e) => !e.isSeparator).map((e) => ({ id: e.name, label: e.name })),
+      ],
+      active: tool.output ?? '',
+      onpick: (item) => void this.change(index, { output: item.id || undefined }),
+    });
+  };
+
+  /** Tools: Select and Run...: the game and its tools in the quick pick; the one picked is chosen and runs. */
+  selectAndRun() {
+    if (!this.#host.current) return;
+    this.#host.ask({
+      placeholder: 'Select what to run',
+      items: [-1, ...this.list.tools.map((_, i) => i)].map((i) => ({
+        id: String(i),
+        label: this.name(i),
+        icon: i < 0 ? 'game' : 'tools',
+        description: i < 0 ? (this.list.gameExe ?? undefined) : this.list.tools[i].exe,
+      })),
+      active: String(this.chosen),
+      onpick: (item) => {
+        this.chosen = Number(item.id);
+        const cannot = this.problem(this.chosen);
+        if (!cannot) void this.run(this.chosen);
+        else this.#host.notify('info', cannot);
+      },
+    });
+  }
+
+  /** The menu of what to run (the Tools view's dropdown, the editor title's chevron): ticked, the one chosen. */
+  choices = (): MenuEntry[] => [
+    ...[-1, ...this.list.tools.map((_, i) => i)].map(
+      (i): MenuEntry => ({ label: this.name(i), checked: i === this.chosen, run: () => (this.chosen = i) }),
+    ),
+    'separator',
+    { label: 'Add Tool...', run: () => void this.add() },
+  ];
+}

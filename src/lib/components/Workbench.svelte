@@ -52,6 +52,7 @@
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { bytes, currentFiles, nameProblem, plural } from '$lib/format';
   import { collectionChanges } from '$lib/collections';
+  import { MOD_PROGRAM, Tools } from '$lib/workbench/tools.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -404,7 +405,7 @@
     if (asked !== viewsAsked) return;
     profileTab = id;
     void loadConflicts(view.game.id, view.game.profile, asked);
-    void loadTools(view.game.id, asked);
+    void tools.load(view.game.id, () => asked === viewsAsked);
   }
 
   /** The games whose update check ran this session (Refresh runs it again: Steam may have updated one meanwhile). */
@@ -486,19 +487,6 @@
   const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
   let conflictsTree = $state<ConflictsTree>();
 
-  // --- The Tools view (#65, core: library/tools.rs): the game, then the programs the user runs for it, read with its
-  // view as its conflicts are.
-  let toolsList = $state<ToolsList>({ gameExe: null, tools: [] });
-  /** Whose tools `toolsList` holds. */
-  let toolsGame = '';
-  /** What the Tools view's ▷ and the editor title's run: -1 the game, else a tool's index. */
-  let chosenTool = $state(-1);
-  let toolsView = $state<ToolsView>();
-  /** The editor title's chevron menu is open. */
-  let runChoicesOpen = $state(false);
-  $effect(() => {
-    if (!contextMenu.open) runChoicesOpen = false;
-  });
   /** Each mod's counts, for the mod list's flags. */
   const conflictCounts = $derived(
     Object.fromEntries(
@@ -773,12 +761,12 @@
     const text = openMod.name !== null && openMod.tab !== 'text' && !dir && isTextFile(shownPath(path));
     // (a program among a mod's files: run beside the game as a tool, seeing the mods)
     const program = openMod.name !== null && !dir && !row.file.hidden && /\.(exe|bat|cmd)$/i.test(path);
-    const cannot = program ? toolProblem(MOD_PROGRAM) : null;
+    const cannot = program ? tools.problem(MOD_PROGRAM) : null;
     return [
       ...(program
         ? [
-            { label: 'Run', disabled: !!cannot, run: () => void modProgram(path, false) },
-            { label: 'Add to Tools', run: () => void modProgram(path, true) },
+            { label: 'Run', disabled: !!cannot, run: () => void tools.modProgram(path, false) },
+            { label: 'Add to Tools', run: () => void tools.modProgram(path, true) },
             'separator' as const,
           ]
         : []),
@@ -998,157 +986,28 @@
     }
   }
 
-  // --- The Tools view's actions (#65, #56): run, add, change
-  async function loadTools(game: string, asked: number) {
-    const found = await call<ToolsList>('tools', { game });
-    if (!found || asked !== viewsAsked) return;
-    if (game !== toolsGame) chosenTool = -1;
-    toolsGame = game;
-    toolsList = found;
-    if (chosenTool >= found.tools.length) chosenTool = -1;
-  }
-
-  /** Saves the open game's tools as they are now (renamed, reordered, added, removed). */
-  async function saveTools(tools: Tool[]) {
-    if (!current) return;
-    const chosen = toolsList.tools[chosenTool];
-    const before = toolsList;
-    toolsList = { ...toolsList, tools };
-    // (the chosen tool stays chosen where it moved; gone, the game is)
-    chosenTool = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
-    if ((await call('save_tools', { game: current.game.id, tools })) === null) toolsList = before;
-  }
-
-  /** Why the game (-1) or a tool can't run now, else null: a tool that sees the mods waits for the game to end (its
-   *  mods are prepared again for it). */
-  /** toolProblem's index for a mod's program (which sees the mods). */
-  const MOD_PROGRAM = -2;
-  function toolProblem(index: number): string | null {
-    if (!current) return null;
-    const game = current.game;
-    if (index === -1) return launchProblem(game, running) ?? null;
-    if (!game.install) return `${game.name} isn't installed on this PC`;
-    const run = runs.find((r) => r.game === game.id);
-    if ((index === MOD_PROGRAM || toolsList.tools[index]?.seesMods) && run)
-      return run.tool
-        ? `${run.tool} is running with ${game.name}'s mods: another tool that sees them starts once it has ended`
-        : `${game.name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)`;
-    return null;
-  }
-  const toolName = (index: number) => (index < 0 ? (current?.game.name ?? '') : (toolsList.tools[index]?.name ?? ''));
-  const toolRunLabel = (index: number) => `${index < 0 ? 'Launch' : 'Run'} ${toolName(index)}`;
-
-  /** Runs the game (its Launch) or tool `index`, with the mods if it sees them. */
-  async function runTool(index: number) {
-    if (!current) return;
-    if (index < 0) return void launchGame(current.game);
-    tellToolNotes(toolName(index), await call<string[]>('run_tool', { game: current.game.id, index }));
-  }
-
-  /** Runs a program that isn't among the tools (a mod's). */
-  async function runProgram(tool: Tool) {
-    if (!current) return;
-    tellToolNotes(tool.name, await call<string[]>('run_program', { game: current.game.id, tool }));
-  }
-
-  /** What couldn't be used of the mods a tool sees. */
-  function tellToolNotes(name: string, notes: string[] | null) {
-    if (!current || !notes?.length) return;
-    notify(
-      'warning',
-      notes.length === 1
-        ? `Not all of ${current.game.name}'s mods could be used. ${notes[0]}`
-        : `${notes.length} things of ${current.game.name}'s mods couldn't be used. ${name} starts without them.`,
-      '',
-      { label: 'Show Output', run: () => void openView('output') },
-    );
-  }
-
-  /** Add Tool...: a program picked from the disk, named after its file, then its name typed in its row. */
-  async function addTool() {
-    if (!current) return;
-    const exe = await call<string | null>('pick_tool', { game: current.game.id });
-    if (!exe) return;
-    const name =
-      exe
-        .split(/[\\/]/)
-        .pop()
-        ?.replace(/\.[^.]*$/, '') || 'Tool';
-    await appendTool({ name, exe, arguments: '', startIn: '', seesMods: true });
-    await tick();
-    toolsView?.rename(toolsList.tools.length - 1);
-  }
-
-  /** Adds a tool at the end (its name numbered when taken) and chooses it. */
-  async function appendTool(tool: Tool) {
-    const taken = (name: string) => toolsList.tools.some((t) => t.name.toLowerCase() === name.toLowerCase());
-    let name = tool.name;
-    for (let n = 2; taken(name); n++) name = `${tool.name} ${n}`;
-    const tools = [...toolsList.tools, { ...tool, name }];
-    await saveTools(tools);
-    chosenTool = tools.length - 1;
-  }
-
-  /** A program among the open mod's files: Run (seeing the mods, as a tool) or Add to Tools. */
-  async function modProgram(path: string, add: boolean) {
-    if (!current || openMod.name === null) return;
-    const tool = await call<Tool>('mod_program', { game: current.game.id, name: openMod.name, path });
-    if (!tool) return;
-    if (!add) return void runProgram(tool);
-    await appendTool(tool);
-    notify('info', `${tool.name} was added to ${current.game.name}'s tools.`, '', {
-      label: 'Show Tools',
-      run: () => void closeMod().then((closed) => void (closed && showTools())),
-    });
-  }
-
-  const changeTool = (index: number, change: Partial<Tool>) =>
-    saveTools(toolsList.tools.map((t, i) => (i === index ? { ...t, ...change } : t)));
-
-  async function changeToolProgram(index: number) {
-    if (!current) return;
-    const exe = await call<string | null>('pick_tool', { game: current.game.id });
-    if (exe) await changeTool(index, { exe });
-  }
-
-  /** The tool's arguments or start folder, typed (VS Code's input box). */
-  function editTool(index: number, field: 'arguments' | 'startIn') {
-    const tool = toolsList.tools[index];
-    if (!tool) return;
-    quick =
-      field === 'arguments'
-        ? {
-            title: `Arguments of ${tool.name}`,
-            placeholder: 'Arguments (none)',
-            value: tool.arguments,
-            prompt: 'As typed after the program in a command prompt; quotes keep spaces together.',
-            onsubmit: (value) => void changeTool(index, { arguments: value }),
-          }
-        : {
-            title: `Start Folder of ${tool.name}`,
-            placeholder: "The program's own folder",
-            value: tool.startIn,
-            prompt:
-              "Where it starts. %GAME%\\... is in the game's folder, a relative path in the game's library folder; empty: the program's own folder.",
-            onsubmit: (value) => void changeTool(index, { startIn: value }),
-          };
-  }
-
-  /** Choose Output Mod... (#56): where what the tool writes goes, Game Output or one of the mods. */
-  function chooseToolOutput(index: number) {
-    const tool = toolsList.tools[index];
-    if (!tool || !current) return;
-    quick = {
-      title: `Output of ${tool.name}`,
-      placeholder: 'Select where what it writes goes',
-      items: [
-        { id: '', label: 'Game Output', description: 'As the game: Stroma collects it there' },
-        ...current.entries.filter((e) => !e.isSeparator).map((e) => ({ id: e.name, label: e.name })),
-      ],
-      active: tool.output ?? '',
-      onpick: (item) => void changeTool(index, { output: item.id || undefined }),
-    };
-  }
+  // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
+  const tools = new Tools({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get runs() {
+      return runs;
+    },
+    launchGame: (game) => void launchGame(game),
+    showOutput: () => void openView('output'),
+    get openModName() {
+      return openMod.name;
+    },
+    closeMod,
+    showTools: () => void showTools(),
+  });
+  $effect(() => {
+    if (!contextMenu.open) tools.choicesOpen = false;
+  });
 
   // --- The Collections view (#64): the game's Nexus Mods collections; one opened shows in the editor.
   let collectionsView = $state<CollectionsView>();
@@ -1424,37 +1283,8 @@
     sideView = 'tools';
     sidebarVisible = true;
     await tick();
-    toolsView?.focus();
+    tools.view?.focus();
   }
-
-  /** Tools: Select and Run...: the game and its tools in the quick pick; the one picked is chosen and runs. */
-  function selectAndRunTool() {
-    if (!current) return;
-    quick = {
-      placeholder: 'Select what to run',
-      items: [-1, ...toolsList.tools.map((_, i) => i)].map((i) => ({
-        id: String(i),
-        label: toolName(i),
-        icon: i < 0 ? 'game' : 'tools',
-        description: i < 0 ? (toolsList.gameExe ?? undefined) : toolsList.tools[i].exe,
-      })),
-      active: String(chosenTool),
-      onpick: (item) => {
-        chosenTool = Number(item.id);
-        if (!toolProblem(chosenTool)) void runTool(chosenTool);
-        else notify('info', toolProblem(chosenTool) ?? '');
-      },
-    };
-  }
-
-  /** The menu of what to run (the Tools view's dropdown, the editor title's chevron): ticked, the one chosen. */
-  const toolChoices = (): MenuEntry[] => [
-    ...[-1, ...toolsList.tools.map((_, i) => i)].map(
-      (i): MenuEntry => ({ label: toolName(i), checked: i === chosenTool, run: () => (chosenTool = i) }),
-    ),
-    'separator',
-    { label: 'Add Tool...', run: () => void addTool() },
-  ];
 
   /** Reads the games and the shown profile's view again; the others are read when they show next. A game gone
    *  closes its tabs; with the shown one gone, the first game shows. */
@@ -4428,8 +4258,8 @@
       label: 'Tools: Run Chosen Tool',
       menuLabel: 'Run Chosen Tool',
       icon: 'debug-start',
-      enabled: () => hasGame && !toolProblem(chosenTool),
-      run: () => void runTool(chosenTool),
+      enabled: () => hasGame && !tools.problem(tools.chosen),
+      run: () => void tools.run(tools.chosen),
     },
     {
       // (Debug: Select and Start Debugging)
@@ -4437,7 +4267,7 @@
       label: 'Tools: Select and Run...',
       menuLabel: 'Select and Run...',
       enabled: () => hasGame,
-      run: selectAndRunTool,
+      run: () => tools.selectAndRun(),
     },
     {
       // (Debug: Add Configuration...)
@@ -4446,7 +4276,7 @@
       menuLabel: 'Add Tool...',
       icon: 'add',
       enabled: () => hasGame,
-      run: () => void addTool(),
+      run: () => void tools.add(),
     },
     {
       id: 'play-vanilla',
@@ -5364,28 +5194,28 @@
               <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
                    chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
                    game runs, as Run is while debugging) -->
-              {@const cannot = toolProblem(chosenTool)}
+              {@const cannot = tools.problem(tools.chosen)}
               <div class="split-button">
                 <button
                   class="icon-button"
-                  aria-label={toolRunLabel(chosenTool)}
+                  aria-label={tools.runLabel(tools.chosen)}
                   disabled={!!cannot}
-                  use:hover={{ text: cannot ?? toolRunLabel(chosenTool) }}
-                  onclick={() => void runTool(chosenTool)}
+                  use:hover={{ text: cannot ?? tools.runLabel(tools.chosen) }}
+                  onclick={() => void tools.run(tools.chosen)}
                 >
                   <span class="codicon codicon-play"></span>
                 </button>
                 <button
                   class="icon-button chevron"
-                  class:active={runChoicesOpen}
+                  class:active={tools.choicesOpen}
                   aria-label="Run or Launch..."
                   aria-haspopup="true"
-                  aria-expanded={runChoicesOpen}
+                  aria-expanded={tools.choicesOpen}
                   use:hover={{ text: 'Run or Launch...' }}
                   onclick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
-                    runChoicesOpen = true;
-                    contextMenu.show(toolChoices(), r.left, r.bottom, e.detail === 0);
+                    tools.choicesOpen = true;
+                    contextMenu.show(tools.choices(), r.left, r.bottom, e.detail === 0);
                   }}
                 >
                   <span class="codicon codicon-chevron-down"></span>
@@ -5646,13 +5476,13 @@
     {/if}
     {#if c === 'tools' && current}
       <ToolStart
-        label={toolName(chosenTool)}
-        runLabel={toolRunLabel(chosenTool)}
-        cannot={toolProblem(chosenTool)}
-        choices={toolChoices}
-        onrun={() => void runTool(chosenTool)}
+        label={tools.name(tools.chosen)}
+        runLabel={tools.runLabel(tools.chosen)}
+        cannot={tools.problem(tools.chosen)}
+        choices={tools.choices}
+        onrun={() => void tools.run(tools.chosen)}
       />
-      <button class="icon-button" aria-label="Add Tool..." use:hover={{ text: 'Add Tool...' }} onclick={addTool}>
+      <button class="icon-button" aria-label="Add Tool..." use:hover={{ text: 'Add Tool...' }} onclick={tools.add}>
         <span class="codicon codicon-add"></span>
       </button>
     {/if}
@@ -5699,18 +5529,18 @@
     {/if}
     {#if c === 'tools'}
       {#if current}<ToolsView
-          bind:this={toolsView}
+          bind:this={tools.view}
           game={current.game.name}
-          gameExe={toolsList.gameExe}
-          tools={toolsList.tools}
-          bind:chosen={chosenTool}
-          canRun={toolProblem}
-          onrun={(i) => void runTool(i)}
-          onchange={(tools) => void saveTools(tools)}
-          onprogram={(i) => void changeToolProgram(i)}
-          onarguments={(i) => editTool(i, 'arguments')}
-          onstartin={(i) => editTool(i, 'startIn')}
-          onoutput={chooseToolOutput}
+          gameExe={tools.list.gameExe}
+          tools={tools.list.tools}
+          bind:chosen={tools.chosen}
+          canRun={tools.problem}
+          onrun={(i) => void tools.run(i)}
+          onchange={(list) => void tools.save(list)}
+          onprogram={(i) => void tools.changeProgram(i)}
+          onarguments={(i) => tools.edit(i, 'arguments')}
+          onstartin={(i) => tools.edit(i, 'startIn')}
+          onoutput={tools.chooseOutput}
           onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
         />{/if}
     {/if}
