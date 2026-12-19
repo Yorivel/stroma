@@ -168,20 +168,20 @@ describe('requirements', () => {
   });
   const requirements = [need('On', 'met'), need('Off', 'off'), need('Gone', 'missing'), need('Quiet', 'ignored')];
 
-  it('warn only about those not installed or switched off, while the mod is on', () => {
-    expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off', 'Gone']);
+  it('warn only about those switched off, while the mod is on', () => {
+    expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off']);
     expect(unmet(mod('A', { requirements, enabled: false }))).toEqual([]);
     expect(unmet(mod('A'))).toEqual([]);
   });
 
   it('offer what fixes them first, and ignoring', () => {
-    expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get', 'ignore'], ['warn']]);
+    expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get'], ['warn']]);
     expect(requirementActions(need('DLC', 'unchecked', { nexusId: null, dlc: true }))).toEqual([]);
     expect(requirementActions(need('Site', 'unchecked', { nexusId: null, url: 'https://a.b' }))).toEqual(['open']);
   });
 
-  it('pass the Missing Requirements filter', () => {
-    expect(passes(mod('A'), { ...none, needs: [need('Gone', 'missing')] }, ['needs'])).toBe(true);
+  it('pass the Requirements Switched Off filter', () => {
+    expect(passes(mod('A'), { ...none, needs: [need('Off', 'off')] }, ['needs'])).toBe(true);
     expect(passes(mod('A'), none, ['needs'])).toBe(false);
   });
 });

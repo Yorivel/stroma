@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Requirements warn only when a required mod is installed but switched off in the profile. Nexus pages list
+  alternatives (one of several body mods) and related mods as required too, so one that isn't installed is only listed
+  on the mod page, with Get. The filter is now Requirements Switched Off.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added

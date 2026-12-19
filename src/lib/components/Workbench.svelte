@@ -150,7 +150,7 @@
     GameSizes,
     StorageGame,
   } from '$lib/types';
-  import { requirementActions, unmet, type Requirement, type RequirementAction } from '$lib/types';
+  import { unmet, type Requirement, type RequirementAction } from '$lib/types';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();
@@ -1822,22 +1822,16 @@
   const profileModOf = (d: Download): Entry | undefined =>
     current?.entries.find((e) => !e.isSeparator && d.installed.some((i) => i.name === e.name));
 
-  /** A mod's menu entries for its requirements: what to do about each one it warns about (Switch On or Get), and
-   *  Ignore Requirements (ticked: not warned about). None when its page lists none of the game's pages. */
+  /** A mod's menu entries for its requirements that are switched off: Switch On each, and Ignore Requirements
+   *  (ticked: not warned about). None when it has none. */
   function requirementEntries(mod: Entry): MenuEntry[] {
-    const checked = (mod.requirements ?? []).filter((r) => r.nexusId != null && r.state !== 'met');
-    if (!checked.length) return [];
-    const fixes = unmet(mod).flatMap((r): MenuEntry[] => {
-      const action = requirementActions(r)[0];
-      if (action === 'ignore') return [];
-      return [
-        {
-          label: `${action === 'switch-on' ? 'Switch On' : 'Get'} ${r.name}`,
-          run: () => runRequirement(mod.name, r, action),
-        },
-      ];
-    });
-    const ignore = checked.map((r) => ({
+    const off = (mod.requirements ?? []).filter((r) => r.state === 'off' || r.state === 'ignored');
+    if (!off.length) return [];
+    const fixes = unmet(mod).map((r) => ({
+      label: `Switch On ${r.name}`,
+      run: () => runRequirement(mod.name, r, 'switch-on'),
+    }));
+    const ignore = off.map((r) => ({
       label: r.name,
       checked: r.state === 'ignored',
       run: () => runRequirement(mod.name, r, r.state === 'ignored' ? 'warn' : 'ignore'),

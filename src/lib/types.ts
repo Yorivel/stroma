@@ -222,8 +222,9 @@ export interface Requirement {
   url: string | null;
   notes: string | null;
   dlc: boolean;
-  /** met: a mod from its page is on; off: installed, all switched off; missing: not installed; ignored: the user
-   *  said not to warn; unchecked: a DLC or a page elsewhere, only listed. */
+  /** met: a mod from its page is on; off: installed, all switched off (the one that warns); ignored: off, and the
+   *  user said not to warn; missing: not installed (only listed: pages list alternatives and related mods as
+   *  required too); unchecked: a DLC or a page elsewhere, only listed. */
   state: 'met' | 'off' | 'missing' | 'ignored' | 'unchecked';
   /** The installed mod from its page (the first in the load order), when there is one. */
   installed: string | null;
@@ -239,7 +240,7 @@ export function requirementActions(r: Requirement): RequirementAction[] {
     case 'off':
       return r.installed ? ['switch-on', 'ignore'] : ['ignore'];
     case 'missing':
-      return ['get', 'ignore'];
+      return ['get'];
     case 'ignored':
       return ['warn'];
     case 'unchecked':
@@ -249,13 +250,12 @@ export function requirementActions(r: Requirement): RequirementAction[] {
   }
 }
 
-/** The requirements a mod warns about: those not installed or switched off, while it is on itself. */
+/** The requirements a mod warns about, while it is on itself: those installed but switched off in the profile. */
 export const unmet = (e: Entry): Requirement[] =>
-  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off' || r.state === 'missing') : [];
+  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off') : [];
 
 /** A requirement as the warning says it. */
-export const unmetText = (r: Requirement): string =>
-  `Needs ${r.name}: ${r.state === 'off' ? 'switched off in this profile' : 'not installed'}`;
+export const unmetText = (r: Requirement): string => `Needs ${r.name}, which is switched off in this profile`;
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {

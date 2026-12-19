@@ -100,7 +100,7 @@ export interface Flags {
   check: boolean;
   /** The game gets nothing from it (#55). */
   broken: boolean;
-  /** What it needs that isn't installed or is switched off (types.ts `unmet`). */
+  /** What it needs that is switched off (types.ts `unmet`). */
   needs?: Requirement[];
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number };
@@ -189,7 +189,7 @@ export const FILTERS = [
   { id: 'update', label: 'Update Available' },
   { id: 'check', label: 'Check After Game Update' },
   { id: 'broken', label: 'Needs Fixing' },
-  { id: 'needs', label: 'Missing Requirements' },
+  { id: 'needs', label: 'Requirements Switched Off' },
   { id: 'conflicts', label: 'Conflicts' },
   null,
   { id: 'enabled', label: 'Enabled', not: 'disabled' },

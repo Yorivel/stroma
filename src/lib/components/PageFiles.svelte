@@ -53,7 +53,7 @@
   const ICONS: Record<Requirement['state'], string> = {
     met: 'check',
     off: 'warning',
-    missing: 'warning',
+    missing: 'circle-large-outline',
     ignored: 'circle-slash',
     unchecked: 'info',
   };
@@ -196,11 +196,11 @@
     flex: none;
   }
   /* (the mod list's warning colour for what it warns about; the rest quiet) */
-  .requirement-off,
-  .requirement-missing {
+  .requirement-off {
     color: var(--warning);
   }
   .requirement-met,
+  .requirement-missing,
   .requirement-ignored,
   .requirement-unchecked {
     color: var(--fg-description);

@@ -1589,7 +1589,7 @@ pub enum Stands {
     Off,
     /// Nothing from its page is installed.
     Missing,
-    /// The user said not to warn about it.
+    /// Switched off, and the user said not to warn about it.
     Ignored,
     /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
     Unchecked,
@@ -1603,10 +1603,12 @@ fn requirement_views(info: &ModInfo, pages: &std::collections::HashMap<u64, (boo
         .filter(|r| r.nexus_id.is_none() || r.nexus_id != info.nexus_id)
         .map(|r| {
             let page = r.nexus_id.and_then(|id| pages.get(&id));
+            // (only a switched-off one warns, so only it can be ignored: pages list alternatives and related mods
+            // as required too, so one that isn't installed is only listed)
             let state = match (r.nexus_id, page) {
                 (None, _) => Stands::Unchecked,
-                (Some(id), _) if info.ignored_requirements.contains(&id) => Stands::Ignored,
                 (Some(_), Some((true, _))) => Stands::Met,
+                (Some(id), Some((false, _))) if info.ignored_requirements.contains(&id) => Stands::Ignored,
                 (Some(_), Some((false, _))) => Stands::Off,
                 (Some(_), None) => Stands::Missing,
             };
@@ -3314,7 +3316,11 @@ mod tests {
             ignored_requirements: vec![5],
             ..ModInfo::default()
         };
-        let pages = std::collections::HashMap::from([(2, (true, "B".to_owned())), (3, (false, "C".to_owned()))]);
+        let pages = std::collections::HashMap::from([
+            (2, (true, "B".to_owned())),
+            (3, (false, "C".to_owned())),
+            (5, (false, "E".to_owned())),
+        ]);
         let got: Vec<_> =
             requirement_views(&info, &pages).into_iter().map(|r| (r.name, r.state, r.installed)).collect();
         assert_eq!(
@@ -3323,7 +3329,7 @@ mod tests {
                 ("On".to_owned(), Stands::Met, Some("B".to_owned())),
                 ("Off".to_owned(), Stands::Off, Some("C".to_owned())),
                 ("Missing".to_owned(), Stands::Missing, None),
-                ("Ignored".to_owned(), Stands::Ignored, None),
+                ("Ignored".to_owned(), Stands::Ignored, Some("E".to_owned())),
                 ("A DLC".to_owned(), Stands::Unchecked, None),
             ],
             "its own page left out"
