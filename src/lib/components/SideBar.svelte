@@ -56,6 +56,7 @@
     alone = false,
     downloads = null,
     pages = {},
+    loadingPages = false,
     selectedDownload = $bindable(null),
     oninstalldownload,
     downloadMenu,
@@ -116,6 +117,8 @@
     downloads?: DownloadsView | null;
     /** The Nexus pages read so far, by page id. */
     pages?: Record<number, NexusPage>;
+    /** Nexus pages are being read (the Downloads list's rows waiting for theirs show skeletons). */
+    loadingPages?: boolean;
     /** The selected download's key. */
     selectedDownload?: string | null;
     /** A download's Install. */
@@ -421,6 +424,7 @@
                 label={id}
                 rows={sectionRows[id] ?? []}
                 {pages}
+                {loadingPages}
                 {updates}
                 onupdate={(d) => onupdate?.(d)}
                 {getLabel}

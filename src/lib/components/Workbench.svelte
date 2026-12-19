@@ -1135,6 +1135,18 @@
   let downloads = $state<DownloadsView | null>(null);
   /** The Nexus pages of the downloads, by page id (kept by the core for the run; Refresh asks Nexus again). */
   let nexusPages = $state<Record<number, NexusPage>>({});
+  /** How many reads of Nexus pages for the Downloads view are under way (its rows show skeletons meanwhile). */
+  let pageReads = $state(0);
+  /** [`nexus_pages`] for the Downloads view, counted in `pageReads`; the pages join `nexusPages`. */
+  async function readPages(game: string, ids: number[] | undefined, fresh: boolean) {
+    pageReads += 1;
+    try {
+      const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
+      nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+    } finally {
+      pageReads -= 1;
+    }
+  }
   let selectedDownload = $state<string | null>(null);
   /** The installed downloads' updates, by download key. */
   let downloadUpdates = $state<Record<string, DownloadUpdate>>({});
@@ -1158,8 +1170,7 @@
     void loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
     if (!ids.length) return;
     try {
-      const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids, fresh });
-      nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+      await readPages(game, ids, fresh);
       const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
       downloadUpdates = Object.fromEntries(updates.map((u) => [u.key, u]));
       // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
@@ -1229,8 +1240,11 @@
       tracked = found;
       const ids = found?.map((t) => t.modId).filter((id) => !nexusPages[id]) ?? [];
       if (ids.length || fresh) {
-        const pages = await invoke<NexusPage[]>('nexus_pages', { game, ids: found?.map((t) => t.modId), fresh });
-        nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
+        await readPages(
+          game,
+          found?.map((t) => t.modId),
+          fresh,
+        );
       }
     } catch (e) {
       tracked = null;
@@ -4560,6 +4574,7 @@
         paneActions={viewActions}
         {downloads}
         pages={nexusPages}
+        loadingPages={pageReads > 0}
         bind:selectedDownload
         oninstalldownload={(d) => installMods([archivePath(d)])}
         {downloadMenu}

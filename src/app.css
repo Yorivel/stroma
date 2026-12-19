@@ -246,6 +246,34 @@ img.fade-in.loaded {
   opacity: 0;
 }
 
+/* What is still loading, drawn as grey bars a light sweeps across (the Downloads list while Nexus pages load; VS
+   Code has none: chosen by the user over a pulse and VS Code's progress bar). Still when Windows asks for less motion. */
+.skeleton {
+  display: block;
+  border-radius: 2px;
+  background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--fg) 9%, transparent) 0%,
+      color-mix(in srgb, var(--fg) 16%, transparent) 40%,
+      color-mix(in srgb, var(--fg) 9%, transparent) 80%
+    )
+    0 0 / 300% 100%;
+  animation: skeleton 1.4s linear infinite;
+}
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
 /* With a game set up the status bar is VS Code's with a folder open (statusBar.background). */
 :root.has-game {
   --status-bg: #007acc;
