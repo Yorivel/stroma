@@ -515,7 +515,7 @@ pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String
             Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
             None => setup.output_dir(),
         };
-        Ok(if path.is_empty() { dir } else { dir.join(path) })
+        Ok(if path.is_empty() { dir } else { dir.join(crate::library::mod_files::inside(&path)?) })
     }))?;
     reveal_in_windows(file).await
 }

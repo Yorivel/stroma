@@ -137,6 +137,9 @@ impl Client {
         url: &str,
         credential: Option<&Credential>,
     ) -> Result<T> {
+        if credential.is_some() && !trusted(url) {
+            return Err(Error::nexus(action, "a link to a server other than Nexus Mods' own"));
+        }
         let request = signed(self.http.get(url), credential);
         let response = self.send(action, request).await?;
         if credential.is_some() {
@@ -158,6 +161,9 @@ impl Client {
         credential: &Credential,
         form: &[(&str, &str)],
     ) -> Result<()> {
+        if !trusted(url) {
+            return Err(Error::nexus(action, "a link to a server other than Nexus Mods' own"));
+        }
         self.send(action, signed(self.http.request(method, url), Some(credential)).form(form)).await?;
         self.note_refused(false);
         Ok(())
@@ -308,6 +314,17 @@ impl Client {
     }
 }
 
+/// Whether a request signed with the account's credential may go to `url`: Nexus's API and account servers, over
+/// HTTPS. A link built from an answer that names another server (or hides one behind `user@`) never gets it.
+fn trusted(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && matches!(u.host_str(), Some("api.nexusmods.com" | "users.nexusmods.com"))
+    })
+}
+
 /// A request signed with `credential` (an access token, or the personal key in Nexus's `apikey` header).
 fn signed(request: RequestBuilder, credential: Option<&Credential>) -> RequestBuilder {
     match credential {
@@ -339,6 +356,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn signs_only_requests_to_nexus_own_servers() {
+        use super::trusted;
+        assert!(trusted("https://api.nexusmods.com/v1/users/validate.json"));
+        assert!(trusted(super::super::config::USERINFO));
+        assert!(!trusted("https://api.nexusmods.com@evil.example/v1"));
+        assert!(!trusted("https://api.nexusmods.com.evil.example/v1"));
+        assert!(!trusted("http://api.nexusmods.com/v1"));
+        assert!(!trusted("https://cf-files.nexusmods.com/file.zip"));
+    }
+
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
 

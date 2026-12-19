@@ -58,7 +58,7 @@ pub(super) fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
 }
 
 /// `path`, checked to stay inside the folder it is used in.
-pub(super) fn inside(path: &str) -> Result<&Path> {
+pub(crate) fn inside(path: &str) -> Result<&Path> {
     let path = Path::new(path);
     let plain = path.components().all(|c| matches!(c, Component::Normal(_))) && path.components().next().is_some();
     plain.then_some(path).ok_or_else(|| Error::not_found("file", path.display().to_string()))

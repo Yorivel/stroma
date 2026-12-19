@@ -243,6 +243,7 @@ pub fn extract(seven_zip: &Path, archive: &Path, into: &Path) -> Result<()> {
     let output = std::process::Command::new(seven_zip)
         .args(["x", "-y", "-bso0", "-bsp0", "-sccUTF-8"])
         .arg(format!("-o{}", into.display()))
+        .arg("--") // (the archive's name is never read as a switch)
         .arg(archive)
         .stdin(std::process::Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)

@@ -10,6 +10,12 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's name on a collection's page did nothing when the collection was for the open game. It now opens the mod's
   window on its Nexus Mods tab when the mod is installed, and its page in the browser when it isn't.
 
+### Security
+
+- Stroma sends your Nexus Mods sign-in only to Nexus Mods' own servers, whatever link a request was built from.
+- A mod's file path from the window is checked to stay inside the mod before Reveal in File Explorer, as for every
+  other file action; 7-Zip never reads an archive's name as a switch.
+
 ## [0.33.0] - 2026-12-19
 
 ### Added
