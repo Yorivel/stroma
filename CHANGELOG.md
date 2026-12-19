@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-19
+
+### Added
+
+- **FOMOD installers**: a mod whose archive asks questions when it is installed (texture sizes, patches for other mods,
+  ...) asks them in Stroma, one step at a time with Back and Next, each option's picture beside it. Steps and options
+  follow the installer's rules, such as a step that only shows after a certain choice, or a patch that is recommended
+  when the mod it patches is installed.
+- Change Options... in the right-click menu of such a mod asks again, starting from the answers you gave.
+- An update of such a mod installs with your earlier answers when it asks the same questions, and asks again otherwise.
+
 ## [0.19.1] - 2026-12-17
 
 ### Fixed
