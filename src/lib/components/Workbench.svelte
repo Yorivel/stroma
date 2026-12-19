@@ -150,6 +150,7 @@
     GameSizes,
     StorageGame,
   } from '$lib/types';
+  import { requirementActions, unmet, type Requirement, type RequirementAction } from '$lib/types';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();
@@ -526,6 +527,7 @@
         update: downloadsGame === current?.game.id ? updates.get(e.name) : undefined,
         check: !!e.updateNote || e.missing,
         broken: !!e.trouble,
+        needs: unmet(e),
         conflicts: conflictCounts[e.name],
         tracked: e.nexusId != null && trackedIds.has(e.nexusId),
         endorsed: e.nexusId != null && !!endorsed?.has(e.nexusId),
@@ -1158,6 +1160,9 @@
       nexusPages = { ...nexusPages, ...Object.fromEntries(pages.map((p) => [p.modId, p])) };
       const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
       downloadUpdates = Object.fromEntries(updates.map((u) => [u.key, u]));
+      // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
+      if ((await invoke<boolean>('note_requirements', { game })) && current?.game.id === game)
+        void showView(call<GameView>('game_view', { game, profile: current.game.profile }));
     } catch (e) {
       console.warn(`Nexus Mods: ${e}`);
     }
@@ -1740,6 +1745,7 @@
         ? ['separator' as const, ...foldEntries()]
         : [
             { label: 'Move To', run: () => {}, submenu: moveToEntries(selected.filter((e) => !e.isSeparator)) },
+            ...(selected.length === 1 ? requirementEntries(at) : []),
             ...nexusEntries(at, selected.length === 1),
             'separator' as const,
             ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
@@ -1800,6 +1806,43 @@
       ...modUpdate(mod.name),
       ...updateEntries(mod.name, mod.updates),
     ];
+  }
+
+  /** Does something about a requirement of mod `name`'s (the mod page's buttons, the mod list's menu). */
+  function runRequirement(name: string, r: Requirement, action: RequirementAction) {
+    const installed = current?.entries.find((e) => !e.isSeparator && e.name === r.installed);
+    if (action === 'switch-on' && installed) setEnabled([installed], true);
+    else if (action === 'get' && r.nexusId != null) void getMod(r.nexusId);
+    else if (action === 'open' && r.url) void call('open_link', { url: r.url });
+    else if ((action === 'ignore' || action === 'warn') && r.nexusId != null)
+      void edit('ignore_requirement', { name, nexusId: r.nexusId, ignore: action === 'ignore' });
+  }
+
+  /** A download's installed mod in the open profile (its page's requirements stand as they do for it). */
+  const profileModOf = (d: Download): Entry | undefined =>
+    current?.entries.find((e) => !e.isSeparator && d.installed.some((i) => i.name === e.name));
+
+  /** A mod's menu entries for its requirements: what to do about each one it warns about (Switch On or Get), and
+   *  Ignore Requirements (ticked: not warned about). None when its page lists none of the game's pages. */
+  function requirementEntries(mod: Entry): MenuEntry[] {
+    const checked = (mod.requirements ?? []).filter((r) => r.nexusId != null && r.state !== 'met');
+    if (!checked.length) return [];
+    const fixes = unmet(mod).flatMap((r): MenuEntry[] => {
+      const action = requirementActions(r)[0];
+      if (action === 'ignore') return [];
+      return [
+        {
+          label: `${action === 'switch-on' ? 'Switch On' : 'Get'} ${r.name}`,
+          run: () => runRequirement(mod.name, r, action),
+        },
+      ];
+    });
+    const ignore = checked.map((r) => ({
+      label: r.name,
+      checked: r.state === 'ignored',
+      run: () => runRequirement(mod.name, r, r.state === 'ignored' ? 'warn' : 'ignore'),
+    }));
+    return ['separator', ...fixes, { label: 'Ignore Requirements', run: () => {}, submenu: ignore }];
   }
 
   function setEnabled(mods: Entry[], enabled: boolean) {
@@ -4381,6 +4424,11 @@
         oninstall={(a) => installMods([`${downloads?.folder ?? ''}\\${a.file}`])}
         onget={(file) => void (file ? getFile(id, file.fileId) : getMod(id))}
         onupdate={() => updateDownload(d)}
+        requirements={profileModOf(d)?.requirements}
+        onrequirement={(r, action) => {
+          const mod = profileModOf(d);
+          if (mod) runRequirement(mod.name, r, action);
+        }}
       />
     {/if}
   {/snippet}
@@ -4914,6 +4962,11 @@
         }}
         files={openDownload.modId === null ? null : (pageFiles[openDownload.modId] ?? null)}
         bind:tab={pageTab}
+        requirements={profileModOf(openDownload)?.requirements}
+        onrequirement={(r, action) => {
+          const mod = openDownload && profileModOf(openDownload);
+          if (mod) runRequirement(mod.name, r, action);
+        }}
         onupdate={() => openDownload && updateDownload(openDownload)}
       />
     {/if}

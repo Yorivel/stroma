@@ -209,7 +209,53 @@ export interface Entry {
   options?: boolean | null;
   /** Why the game gets nothing from it, when it doesn't (#55). */
   trouble?: Trouble | null;
+  /** What its Nexus page lists as required, each as it stands in this profile. */
+  requirements?: Requirement[];
 }
+
+/** A requirement of a mod's as it stands in a profile (core: commands::RequirementView). */
+export interface Requirement {
+  name: string;
+  /** The page on Nexus Mods (the game's), when it is one: only these are checked. */
+  nexusId: number | null;
+  /** Its address, when it is outside Nexus Mods. */
+  url: string | null;
+  notes: string | null;
+  dlc: boolean;
+  /** met: a mod from its page is on; off: installed, all switched off; missing: not installed; ignored: the user
+   *  said not to warn; unchecked: a DLC or a page elsewhere, only listed. */
+  state: 'met' | 'off' | 'missing' | 'ignored' | 'unchecked';
+  /** The installed mod from its page (the first in the load order), when there is one. */
+  installed: string | null;
+}
+
+/** What can be done about a requirement: Switch On its mod, Get it from Nexus Mods, Ignore it (or Warn Again), or
+ *  open its page elsewhere. */
+export type RequirementAction = 'switch-on' | 'get' | 'ignore' | 'warn' | 'open';
+
+/** The actions a requirement offers, the first the one to do about it. */
+export function requirementActions(r: Requirement): RequirementAction[] {
+  switch (r.state) {
+    case 'off':
+      return r.installed ? ['switch-on', 'ignore'] : ['ignore'];
+    case 'missing':
+      return ['get', 'ignore'];
+    case 'ignored':
+      return ['warn'];
+    case 'unchecked':
+      return r.url ? ['open'] : [];
+    default:
+      return [];
+  }
+}
+
+/** The requirements a mod warns about: those not installed or switched off, while it is on itself. */
+export const unmet = (e: Entry): Requirement[] =>
+  e.enabled ? (e.requirements ?? []).filter((r) => r.state === 'off' || r.state === 'missing') : [];
+
+/** A requirement as the warning says it. */
+export const unmetText = (r: Requirement): string =>
+  `Needs ${r.name}: ${r.state === 'off' ? 'switched off in this profile' : 'not installed'}`;
 
 /** Why a mod is broken (core: library::check::Trouble). */
 export interface Trouble {

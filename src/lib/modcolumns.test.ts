@@ -16,7 +16,7 @@ import {
   toggleFilter,
   type Flags,
 } from './modcolumns';
-import type { Entry, ModConflicts } from './types';
+import { requirementActions, unmet, type Entry, type ModConflicts, type Requirement } from './types';
 
 const mod = (name: string, more: Partial<Entry> = {}): Entry => ({
   name,
@@ -152,5 +152,36 @@ describe('conflicts', () => {
 
   it('mark a mod both ways between two selected ones, and never a selected one', () => {
     expect(standings(conflicts, new Set(['low', 'high']))).toEqual({ mid: 'both' });
+  });
+});
+
+describe('requirements', () => {
+  const need = (name: string, state: Requirement['state'], more: Partial<Requirement> = {}): Requirement => ({
+    name,
+    nexusId: 1,
+    url: null,
+    notes: null,
+    dlc: false,
+    state,
+    installed: state === 'off' ? `${name} mod` : null,
+    ...more,
+  });
+  const requirements = [need('On', 'met'), need('Off', 'off'), need('Gone', 'missing'), need('Quiet', 'ignored')];
+
+  it('warn only about those not installed or switched off, while the mod is on', () => {
+    expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off', 'Gone']);
+    expect(unmet(mod('A', { requirements, enabled: false }))).toEqual([]);
+    expect(unmet(mod('A'))).toEqual([]);
+  });
+
+  it('offer what fixes them first, and ignoring', () => {
+    expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get', 'ignore'], ['warn']]);
+    expect(requirementActions(need('DLC', 'unchecked', { nexusId: null, dlc: true }))).toEqual([]);
+    expect(requirementActions(need('Site', 'unchecked', { nexusId: null, url: 'https://a.b' }))).toEqual(['open']);
+  });
+
+  it('pass the Missing Requirements filter', () => {
+    expect(passes(mod('A'), { ...none, needs: [need('Gone', 'missing')] }, ['needs'])).toBe(true);
+    expect(passes(mod('A'), none, ['needs'])).toBe(false);
   });
 });

@@ -10,7 +10,16 @@
   import PageFiles from './PageFiles.svelte';
   import { hover } from '$lib/hover';
   import { scrollbar } from '$lib/scrollbar';
-  import type { Download, DownloadArchive, DownloadUpdate, ModFile, NexusPage, NexusSubTab } from '$lib/types';
+  import type {
+    Download,
+    DownloadArchive,
+    DownloadUpdate,
+    ModFile,
+    NexusPage,
+    NexusSubTab,
+    Requirement,
+    RequirementAction,
+  } from '$lib/types';
 
   let {
     download,
@@ -28,6 +37,8 @@
     oninstall,
     onget,
     onupdate,
+    requirements,
+    onrequirement,
   }: {
     /** The mod whose page shows, as the Downloads view has it. */
     download: Download;
@@ -49,6 +60,9 @@
     oninstall: (archive: DownloadArchive) => void;
     onget: (file?: ModFile) => void;
     onupdate: () => void;
+    /** What its page lists as required, as it stands in the open profile (PageFiles). */
+    requirements?: Requirement[];
+    onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
 
   const SUB_TABS: [NexusSubTab, string][] = [
@@ -114,7 +128,19 @@
     {#if subTab === 'changelog'}
       <div class="inset"><PageChangelog {download} {files} {update} {pageUrl} onlink={onbrowser} /></div>
     {:else if subTab === 'files'}
-      <div class="inset"><PageFiles {download} {files} {update} {getLabel} {oninstall} {onget} {onupdate} /></div>
+      <div class="inset">
+        <PageFiles
+          {download}
+          {files}
+          {update}
+          {getLabel}
+          {oninstall}
+          {onget}
+          {onupdate}
+          {requirements}
+          {onrequirement}
+        />
+      </div>
     {:else if description === undefined}
       <p class="placeholder">Reading the description...</p>
     {:else if description.trim()}

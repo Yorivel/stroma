@@ -6,14 +6,22 @@
    * separates (author, endorsements, the Nexus page), the summary 10 px under it, the actions 10 px under that (the
    * 11 px label buttons, 22 px, and the Manage gear), then the tabs (11 px capitals on a 36 px bar with the section
    * line under it, the open one underlined). Nexus's pictures are banners, not icons: the picture runs across the
-   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: the files (PageFiles),
+   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: its requirements and files (PageFiles),
    * as the page's additional details. Changelog: PageChangelog.
    */
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
   import { scrollbar } from '$lib/scrollbar';
   import { hover } from '$lib/hover';
-  import type { Download, DownloadArchive, DownloadUpdate, ModFile, NexusPage } from '$lib/types';
+  import type {
+    Download,
+    DownloadArchive,
+    DownloadUpdate,
+    ModFile,
+    NexusPage,
+    Requirement,
+    RequirementAction,
+  } from '$lib/types';
 
   let {
     download,
@@ -28,6 +36,8 @@
     onupdate,
     getLabel,
     onget,
+    requirements,
+    onrequirement,
   }: {
     download: Download;
     page?: NexusPage;
@@ -50,6 +60,9 @@
     /** Not downloaded yet: the buttons' text, and getting one of the page's files (none: its main one). */
     getLabel: string;
     onget: (file?: ModFile) => void;
+    /** What its page lists as required, as it stands in the open profile (PageFiles). */
+    requirements?: Requirement[];
+    onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
 
   /** Versions newer than the installed file have changelogs to read. */
@@ -146,7 +159,7 @@
     {#if tab === 'changelog'}
       <PageChangelog {download} {files} {update} {pageUrl} {onlink} />
     {:else}
-      <PageFiles {download} {files} {update} {getLabel} {oninstall} {onget} {onupdate} />
+      <PageFiles {download} {files} {update} {getLabel} {oninstall} {onget} {onupdate} {requirements} {onrequirement} />
     {/if}
   </div>
 </div>

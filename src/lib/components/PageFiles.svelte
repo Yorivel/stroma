@@ -1,10 +1,12 @@
 <script lang="ts">
   /*
    * The files of a mod's page (the side bar's ModPage, the mod window's NexusTab), as VS Code's extension page lists its
-   * additional details (a 120 % title, 90 % entries): the downloaded ones, then the others Nexus Mods has.
+   * additional details (a 120 % title, 90 % entries): what the page lists as required (as it stands in the open
+   * profile), the downloaded ones, then the others Nexus Mods has.
    */
   import { bytes, currentFiles, shortDate } from '$lib/format';
-  import type { Download, DownloadArchive, DownloadUpdate, ModFile } from '$lib/types';
+  import { requirementActions } from '$lib/types';
+  import type { Download, DownloadArchive, DownloadUpdate, ModFile, Requirement, RequirementAction } from '$lib/types';
 
   let {
     download,
@@ -14,6 +16,8 @@
     oninstall,
     onget,
     onupdate,
+    requirements = [],
+    onrequirement,
   }: {
     download: Download;
     /** Its page's files, newest first (null while they are read). */
@@ -26,7 +30,33 @@
     oninstall: (archive: DownloadArchive) => void;
     onget: (file: ModFile) => void;
     onupdate: () => void;
+    /** What its page lists as required, as it stands in the open profile (its installed mod's). */
+    requirements?: Requirement[];
+    onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
+
+  const ACTION_LABELS: Record<RequirementAction, string> = {
+    'switch-on': 'Switch On',
+    get: 'Get',
+    ignore: 'Ignore',
+    warn: 'Warn Again',
+    open: 'Open',
+  };
+  /** Where a requirement stands, in words. */
+  const STATES: Record<Requirement['state'], string> = {
+    met: 'Installed',
+    off: 'Switched off in this profile',
+    missing: 'Not installed',
+    ignored: 'Ignored',
+    unchecked: 'Not checked',
+  };
+  const ICONS: Record<Requirement['state'], string> = {
+    met: 'check',
+    off: 'warning',
+    missing: 'warning',
+    ignored: 'circle-slash',
+    unchecked: 'info',
+  };
 
   /** Nexus's file categories, as its pages name them. */
   const KINDS: Record<string, string> = {
@@ -49,6 +79,30 @@
     fileId !== null && update?.update.kind === 'available' && update.update.fileId === fileId;
 </script>
 
+{#if requirements.length}
+  <section class="additional">
+    <h2>Requirements</h2>
+    {#each requirements as r (`${r.name}${r.nexusId ?? r.url ?? ''}`)}
+      {@const actions = requirementActions(r)}
+      <div class="file">
+        <span class="codicon codicon-{ICONS[r.state]} requirement-{r.state}"></span>
+        <div class="file-text">
+          <div class="file-name">
+            {r.name}{#if r.dlc}<span class="label-description">DLC</span>{/if}
+          </div>
+          <div class="file-meta">{STATES[r.state]}{r.notes ? ` · ${r.notes}` : ''}</div>
+        </div>
+        {#each actions as action, i (action)}
+          <button
+            class="label"
+            class:prominent={i === 0 && action !== 'ignore'}
+            onclick={() => onrequirement?.(r, action)}>{ACTION_LABELS[action]}</button
+          >
+        {/each}
+      </div>
+    {/each}
+  </section>
+{/if}
 {#if download.archives.length}
   <section class="additional">
     <h2>Downloaded Files</h2>
@@ -137,6 +191,19 @@
   }
   .file .label {
     margin: 0;
+  }
+  .file > .codicon {
+    flex: none;
+  }
+  /* (the mod list's warning colour for what it warns about; the rest quiet) */
+  .requirement-off,
+  .requirement-missing {
+    color: var(--warning);
+  }
+  .requirement-met,
+  .requirement-ignored,
+  .requirement-unchecked {
+    color: var(--fg-description);
   }
   .placeholder {
     margin: 4px 8px;

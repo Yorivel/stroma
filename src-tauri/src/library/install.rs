@@ -550,14 +550,22 @@ impl GameSetup {
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
     /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
-    /// its update choice, the user's notes, the files hidden from the game and those the user edited with it, but
-    /// the edits in `drop`). Answers with the hidden files the new one doesn't have.
+    /// its update choice, the user's notes and ignored requirements, the files hidden from the game and those the
+    /// user edited with it, but the edits in `drop`). Answers with the hidden files the new one doesn't have.
     pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
         let replaces = self.has_mod(name);
         let old = if replaces { self.mod_info(name) } else { ModInfo::default() };
         let root = staged.root();
         let edited = if replaces { self.carry_edits(name, &root, drop_edits)? } else { Vec::new() };
-        let kept = ModInfo { updates: old.updates, notes: old.notes, edited, ..staged.info.clone() };
+        // (its requirements too, until its page is read again: the same page lists the same, mostly)
+        let kept = ModInfo {
+            updates: old.updates,
+            notes: old.notes,
+            ignored_requirements: old.ignored_requirements,
+            requirement: old.requirement,
+            edited,
+            ..staged.info.clone()
+        };
         let info = ModInfo { installed: Some(now()), ..kept };
         info.write(&root.join(mod_info::FILE))?;
         let target = self.mods_dir().join(name);

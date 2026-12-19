@@ -490,6 +490,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A game update's note (#11, Stroma's own) is the yellow warning flag, as a missing folder's: its hover has the builds
   and up to 8 files (then "and N more"); not clickable. Dismiss Update Note is in the mod's menu, in the group with
   Show Conflicts.
+- Missing requirements (Stroma's own) are the same yellow warning flag: an enabled mod whose Nexus page lists one of
+  the game's pages that isn't installed, or whose mods are all switched off in the profile. The hover adds a line
+  each ("Needs X: not installed" / "switched off in this profile"); every reason the flag stands for is in one hover.
+  The mod's menu: Switch On X / Get X, and Ignore Requirements (a submenu, ticked: not warned about; `Mod.toml`
+  `ignored-requirements`). The filter Missing Requirements finds them. The requirements come with the pages Stroma
+  reads anyway (`nexus/pages.rs`, `modRequirements`) and are kept in each `Mod.toml` (`[[requirement]]`); DLCs and
+  pages elsewhere are listed on the mod page only, never warned about.
 
 ## Find widget
 
@@ -1212,7 +1219,9 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   `panelTitle.*Foreground`, the open one underlined in `panelTitle.activeBorder`, `panelSection.border` under the
   bar). Nexus's pictures are banners, so the picture runs across the top (the approved design) where VS Code puts a
   128 px icon beside the name. Details lists the downloaded files as the page's additional details (a 120 % title,
-  90 % entries): name, version, size, date, installed, and Install / Reinstall each. Tested 2026-12-12 on a hidden
+  90 % entries): name, version, size, date, installed, and Install / Reinstall each. Above them, Requirements: each
+  with where it stands in the open profile (the warning colour for those not installed or switched off), the
+  author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden
   desktop.
 - Updates (`nexus/files.rs`): each page's files from Nexus's GraphQL `modFiles` (no sign-in, 20 pages a request),
   kept for the run. The installed file's update is a newer current file in its file group; else the page's only

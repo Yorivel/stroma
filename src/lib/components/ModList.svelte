@@ -95,6 +95,7 @@
     type Row,
   } from '$lib/tree';
   import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '$lib/types';
+  import { unmet, unmetText } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { bytes, nameProblem } from '$lib/format';
@@ -659,12 +660,16 @@
   /** The update flag's hover. */
   const updateText = (version: string) => `Update to ${version || 'the newest file'}`;
   /** Why a mod is to be checked. */
+  /** The warning flag's hover: every reason it shows, one after the other. */
   const checkText = (entry: Entry) =>
-    entry.trouble
-      ? `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`
-      : entry.updateNote && !entry.missing
-        ? updateTip(entry.updateNote)
-        : "Its folder is gone from the game's Mods folder";
+    [
+      entry.trouble && `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`,
+      entry.missing && "Its folder is gone from the game's Mods folder",
+      entry.updateNote && !entry.missing && updateTip(entry.updateNote),
+      ...unmet(entry).map(unmetText),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   /** A column's text, for those that show one. */
   function cellText(entry: Entry, id: ColumnId): string {
     switch (id) {
@@ -984,7 +989,9 @@
         {#if n}<span class="sum">{@render flag(STANDING_ICONS[as], as, text)}{n}</span>{/if}
       {/each}
       {@const updates = row.group.filter((e) => flagsOf(e).update !== undefined).length}
-      {@const checks = row.group.filter((e) => flagsOf(e).check || flagsOf(e).broken).length}
+      {@const checks = row.group.filter(
+        (e) => flagsOf(e).check || flagsOf(e).broken || flagsOf(e).needs?.length,
+      ).length}
       {#if updates}
         <span class="sum">{@render flag('cloud-download', 'update', 'Updates available')}{updates}</span>
       {/if}
@@ -1086,7 +1093,7 @@
           {@const text = updateText(f.update)}
           {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
         {/if}
-        {#if f.check || f.broken}{@render flag('warning', 'check', checkText(entry))}{/if}
+        {#if f.check || f.broken || f.needs?.length}{@render flag('warning', 'check', checkText(entry))}{/if}
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}

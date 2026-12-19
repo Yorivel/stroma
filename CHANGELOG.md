@@ -7,6 +7,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Missing requirements: a mod whose Nexus page lists another mod as required, when that mod isn't installed or is
+  switched off in the profile, gets the mod list's yellow warning flag, saying what it needs. Its right-click menu
+  offers Switch On or Get for each, and Ignore Requirements for those the author only meant as optional. The mod page
+  lists all of its requirements, DLCs and requirements outside Nexus Mods too. The filter Missing Requirements finds
+  them. Requirements come with the Nexus pages Stroma already reads, so no extra requests.
 - Move To in the mod list's right-click menu: Top, Bottom, or right after a mod or separator picked from a list (the
   quick pick filters as you type). It replaces Move to Separator....
 

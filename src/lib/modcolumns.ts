@@ -6,7 +6,7 @@
  * a column sorts the mods inside each separator's group; separators stay where they are. Without a sort, and by
  * Priority ascending, the list is the load order.
  */
-import type { Contest, Entry, ModConflicts, ModListState } from './types';
+import type { Contest, Entry, ModConflicts, ModListState, Requirement } from './types';
 
 /** The columns the user can show, hide and reorder. */
 export const COLUMNS = {
@@ -100,6 +100,8 @@ export interface Flags {
   check: boolean;
   /** The game gets nothing from it (#55). */
   broken: boolean;
+  /** What it needs that isn't installed or is switched off (types.ts `unmet`). */
+  needs?: Requirement[];
   /** Files other mods have too. */
   conflicts?: { wins: number; loses: number };
   tracked: boolean;
@@ -130,7 +132,7 @@ export function standings(conflicts: ModConflicts[], selected: ReadonlySet<strin
 
 /** How a mod sorts by its flags: the earlier flag counts more than all after it. */
 const flagWeight = (f: Flags): number =>
-  [f.update !== undefined, f.broken || f.check, !!f.conflicts, f.tracked, f.endorsed].reduce(
+  [f.update !== undefined, f.broken || f.check || !!f.needs?.length, !!f.conflicts, f.tracked, f.endorsed].reduce(
     (sum, on) => sum * 2 + Number(on),
     0,
   );
@@ -187,6 +189,7 @@ export const FILTERS = [
   { id: 'update', label: 'Update Available' },
   { id: 'check', label: 'Check After Game Update' },
   { id: 'broken', label: 'Needs Fixing' },
+  { id: 'needs', label: 'Missing Requirements' },
   { id: 'conflicts', label: 'Conflicts' },
   null,
   { id: 'enabled', label: 'Enabled', not: 'disabled' },
@@ -224,6 +227,7 @@ export function passes(e: Entry, flags: Flags, on: FilterId[]): boolean {
     update: flags.update !== undefined,
     check: flags.check,
     broken: flags.broken,
+    needs: !!flags.needs?.length,
     conflicts: !!flags.conflicts,
     enabled: e.enabled,
     disabled: !e.enabled,

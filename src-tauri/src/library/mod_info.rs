@@ -48,6 +48,9 @@ pub struct ModInfo {
     /// The user's own notes on it (kept when it is updated).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// The Nexus pages among [`Self::requirement`] the user said not to warn about (kept when it is updated).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored_requirements: Vec<u64>,
     /// Its parts, each a folder next to `Mod.toml` (`[[part]]` tables, written last).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<Part>,
@@ -60,6 +63,29 @@ pub struct ModInfo {
     /// The answers its FOMOD installer was given (`[[fomod]]` tables), for its next version and Change Options....
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fomod: Vec<fomod::Answer>,
+    /// What its Nexus page lists as required (`[[requirement]]` tables), as Nexus last said.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requirement: Vec<Requirement>,
+}
+
+/// Something a mod's Nexus page lists as required: another page of the game's, a page elsewhere, or a DLC.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Requirement {
+    /// Its name, as the page lists it.
+    pub name: String,
+    /// The page on Nexus Mods (the same game's), when it is one: only these are checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nexus_id: Option<u64>,
+    /// Its address, when it is outside Nexus Mods.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// What the author says about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// A DLC of the game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dlc: bool,
 }
 
 /// A file of the mod the user edited (`mod_texts.rs`).
@@ -170,6 +196,11 @@ each part's files in its own folder, and the profiles say which parts are used."
         ),
         ("notes", "Your own notes on it, as the mod list and the mod's window show them; an update keeps them."),
         (
+            "ignored-requirements",
+            "The Nexus Mods pages among its requirements that you said not to warn about (their numbers); an update keeps\n\
+             them.",
+        ),
+        (
             "parts",
             "\"modules\": each part below is switched on and off by itself (in the mod list, per profile; a required one stays\n\
              on). \"variants\": the parts replace each other, and each profile uses one.",
@@ -189,6 +220,12 @@ each part's files in its own folder, and the profiles say which parts are used."
             "fomod",
             "What you chose in the mod's installer: in each step's group, the options picked. Its next version installs\n\
              with them when it asks the same; Change Options... in its menu asks again.",
+        ),
+        (
+            "requirement",
+            "What its Nexus Mods page lists as required, as Nexus last said (read again with its page): a page of the\n\
+             game's (its number), a page elsewhere (its address) or a DLC. The mod list warns when one of the game's pages\n\
+             isn't installed or is switched off.",
         ),
     ];
 }
@@ -214,6 +251,7 @@ mod tests {
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),
             notes: Some("F10 opens it\nhttps://example.com".into()),
+            ignored_requirements: vec![7],
             part: vec![
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
                 Part { folder: "Kliff".into(), description: None, required: false },
@@ -221,12 +259,17 @@ mod tests {
             layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],
             fomod: vec![fomod::Answer { step: "Look".into(), group: "Colour".into(), chosen: vec!["Gold".into()] }],
+            requirement: vec![
+                Requirement { name: "Shared Lib".into(), nexus_id: Some(7), ..Requirement::default() },
+                Requirement { name: "Expansion".into(), dlc: true, ..Requirement::default() },
+            ],
         };
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
         assert!(text.contains("updates = \"auto\""), "{text}");
         assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
+        assert!(text.contains("ignored-requirements = [7]") && text.contains("[[requirement]]"), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));
     }
 }

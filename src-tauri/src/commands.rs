@@ -1561,6 +1561,66 @@ pub struct EntryView {
     /// Whether Change Options... can ask its installer's questions again (#61): none, it has no installer; false, its
     /// archive is gone.
     options: Option<bool>,
+    /// What its Nexus page lists as required, each as it stands in this profile.
+    requirements: Vec<RequirementView>,
+}
+
+/// A requirement of a mod's ([`crate::library::mod_info::Requirement`]) as it stands in a profile.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequirementView {
+    name: String,
+    nexus_id: Option<u64>,
+    url: Option<String>,
+    notes: Option<String>,
+    dlc: bool,
+    state: Stands,
+    /// The installed mod from its page (the first, in the load order), when there is one.
+    installed: Option<String>,
+}
+
+/// Where a requirement stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stands {
+    /// A mod from its page is on.
+    Met,
+    /// Mods from its page are installed, all switched off in the profile.
+    Off,
+    /// Nothing from its page is installed.
+    Missing,
+    /// The user said not to warn about it.
+    Ignored,
+    /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
+    Unchecked,
+}
+
+/// Where each of `info`'s requirements stands, given the profile's mods from each page (`pages`: page id -> whether
+/// one is on, and the first mod).
+fn requirement_views(info: &ModInfo, pages: &std::collections::HashMap<u64, (bool, String)>) -> Vec<RequirementView> {
+    info.requirement
+        .iter()
+        .filter(|r| r.nexus_id.is_none() || r.nexus_id != info.nexus_id)
+        .map(|r| {
+            let page = r.nexus_id.and_then(|id| pages.get(&id));
+            let state = match (r.nexus_id, page) {
+                (None, _) => Stands::Unchecked,
+                (Some(id), _) if info.ignored_requirements.contains(&id) => Stands::Ignored,
+                (Some(_), Some((true, _))) => Stands::Met,
+                (Some(_), Some((false, _))) => Stands::Off,
+                (Some(_), None) => Stands::Missing,
+            };
+            RequirementView {
+                name: r.name.clone(),
+                nexus_id: r.nexus_id,
+                url: r.url.clone(),
+                notes: r.notes.clone(),
+                dlc: r.dlc,
+                state,
+                installed: page.map(|p| p.1.clone()),
+            }
+        })
+        .collect()
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -1600,11 +1660,28 @@ fn entry_views(
     trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
     notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
 ) -> Vec<EntryView> {
+    // (each mod's Mod.toml read once; the pages the profile's mods come from, for their requirements)
+    let infos: Vec<Option<ModInfo>> = order
+        .entries
+        .iter()
+        .map(|e| match e {
+            Entry::Mod { name, .. } if !report.missing.iter().any(|m| m == name.as_str()) => Some(info_of(name)),
+            _ => None,
+        })
+        .collect();
+    let mut pages: std::collections::HashMap<u64, (bool, String)> = std::collections::HashMap::new();
+    for (e, info) in order.entries.iter().zip(&infos) {
+        if let (Entry::Mod { name, enabled, .. }, Some(id)) = (e, info.as_ref().and_then(|i| i.nexus_id)) {
+            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
+            page.0 |= *enabled;
+        }
+    }
     let mut priority = 0;
     order
         .entries
         .iter()
-        .map(|e| match e {
+        .zip(infos)
+        .map(|(e, info)| match e {
             Entry::Separator { label } => EntryView {
                 name: label.clone(),
                 is_separator: true,
@@ -1622,13 +1699,15 @@ fn entry_views(
                 trouble: None,
                 wins_over: Vec::new(),
                 options: None,
+                requirements: Vec::new(),
             },
             Entry::Mod { name, enabled, choice, wins_over } => {
                 priority += 1;
-                let missing = report.missing.iter().any(|m| m == name.as_str());
-                let info = if missing { ModInfo::default() } else { info_of(name) };
+                let missing = info.is_none();
+                let info = info.unwrap_or_default();
                 EntryView {
                     trouble: if missing { None } else { trouble_of(name, &info) },
+                    requirements: requirement_views(&info, &pages),
                     name: name.to_string(),
                     is_separator: false,
                     enabled: *enabled,
@@ -2209,6 +2288,81 @@ pub async fn nexus_pages(
     let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
     let Some(domain) = managed.nexus_domain() else { return Ok(Vec::new()) };
     answer(nexus.pages(domain, &ids, fresh).await)
+}
+
+/// Copies what each installed mod's Nexus page lists as required into its `Mod.toml` (the pages read this run, else
+/// asked of Nexus), for the mod list's warnings. Answers whether any changed (the mod list is then read again); a
+/// page Nexus doesn't answer leaves what the mod had.
+#[tauri::command]
+pub async fn note_requirements(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<bool> {
+    let data = answer(state.user_data())?.clone();
+    let name = game.clone();
+    let (domain, mods) = answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+            let g = ManagedGame::open(&data, &name)?;
+            let mods: Vec<(String, u64, Vec<crate::library::mod_info::Requirement>)> = g
+                .setup
+                .mod_names()?
+                .into_iter()
+                .filter_map(|n| {
+                    let info = g.setup.mod_info(&n);
+                    Some((n.to_string(), info.nexus_id?, info.requirement))
+                })
+                .collect();
+            Ok((g.nexus_domain().map(str::to_owned), mods))
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )?;
+    let Some(domain) = domain.filter(|_| !mods.is_empty()) else { return Ok(false) };
+    let mut ids: Vec<u64> = mods.iter().map(|m| m.1).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let pages = answer(nexus.pages(&domain, &ids, false).await)?;
+    let changed: Vec<_> = mods
+        .into_iter()
+        .filter_map(|(name, id, had)| {
+            let page = pages.iter().find(|p| p.mod_id == id)?;
+            (page.requirements != had).then(|| (name, page.requirements.clone()))
+        })
+        .collect();
+    if changed.is_empty() {
+        return Ok(false);
+    }
+    log::info!("{game}: requirements changed for {} mod(s)", changed.len());
+    let data = answer(state.user_data())?.clone();
+    answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
+            let g = ManagedGame::open(&data, &game)?;
+            for (name, requirements) in changed {
+                g.setup.edit_mod_info(&name, |info| info.requirement = requirements)?;
+            }
+            Ok(true)
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )
+}
+
+/// Ignores a requirement of a mod's (or warns about it again): its Nexus page goes into, or out of, the mod's
+/// `ignored-requirements`.
+#[tauri::command]
+pub fn ignore_requirement(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    nexus_id: u64,
+    ignore: bool,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.edit_mod_info(&name, |info| {
+            info.ignored_requirements.retain(|&id| id != nexus_id);
+            if ignore {
+                info.ignored_requirements.push(nexus_id);
+            }
+        })
+    })
 }
 
 /// The whole description of a Nexus Mods page of the game (`BBCode`), for the mod window; the interface keeps it.
@@ -3141,6 +3295,40 @@ pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requirements_stand_by_the_profiles_mods() {
+        use crate::library::mod_info::Requirement;
+        let page =
+            |id: u64, name: &str| Requirement { name: name.into(), nexus_id: Some(id), ..Requirement::default() };
+        let info = ModInfo {
+            nexus_id: Some(1),
+            requirement: vec![
+                page(1, "Itself"),
+                page(2, "On"),
+                page(3, "Off"),
+                page(4, "Missing"),
+                page(5, "Ignored"),
+                Requirement { name: "A DLC".into(), dlc: true, ..Requirement::default() },
+            ],
+            ignored_requirements: vec![5],
+            ..ModInfo::default()
+        };
+        let pages = std::collections::HashMap::from([(2, (true, "B".to_owned())), (3, (false, "C".to_owned()))]);
+        let got: Vec<_> =
+            requirement_views(&info, &pages).into_iter().map(|r| (r.name, r.state, r.installed)).collect();
+        assert_eq!(
+            got,
+            [
+                ("On".to_owned(), Stands::Met, Some("B".to_owned())),
+                ("Off".to_owned(), Stands::Off, Some("C".to_owned())),
+                ("Missing".to_owned(), Stands::Missing, None),
+                ("Ignored".to_owned(), Stands::Ignored, None),
+                ("A DLC".to_owned(), Stands::Unchecked, None),
+            ],
+            "its own page left out"
+        );
+    }
 
     #[test]
     fn only_web_addresses_open_as_links() {
