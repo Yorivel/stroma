@@ -23,7 +23,6 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-log": "^2.10.2",
-    "@tauri-apps/plugin-opener": "^2",
     "@vscode/codicons": "0.0.46-51",
     "monaco-editor": "0.58.0"
   },
@@ -41,5 +40,8 @@
     "vite": "^6.0.3",
     "vitest": "^3.2.4"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "dompurify": "^3.5.1"
+  }
 }
