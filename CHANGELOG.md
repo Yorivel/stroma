@@ -5,6 +5,20 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-19
+
+### Fixed
+
+- Cyber Engine Tweaks mods with a log or settings file in Game Output failed to load ("sol: file error: cannot
+  open"): Windows named a mod's file by where it really is, so CET found its init.lua outside its own folder. Files and
+  folders the game gets from mods and Game Output are now named by their place in the game's folder.
+- A mod's picture in the Downloads list and on the mod pages no longer flickers in: the placeholder stays until the
+  picture has loaded, and the picture fades in over it.
+
+### Changed
+
+- The update check runs 3 seconds after start-up instead of 30.
+
 ## [0.25.2] - 2026-12-19
 
 ### Changed
