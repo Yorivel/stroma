@@ -8,7 +8,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - A program the game starts (a launcher, a crash reporter, a tool) saw the game's own files instead of the mods' when
-  it was started by its short 8.3 name (`C:\\Users\\RUNNER~1\\...`): the VFS took it for a program outside the game's
+  it was started by its short 8.3 name (`C:\Users\RUNNER~1\...`): the VFS took it for a program outside the game's
   folder.
 
 ## [0.25.9] - 2026-12-19
