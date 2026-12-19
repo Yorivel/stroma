@@ -24,12 +24,20 @@ const KEEP = 10_000;
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
+/** Lines already written out: each new line filters the whole log again, which wrote every date out each time. */
+const formatted = new WeakMap<LogLine, string>();
+
 /** A line as VS Code's log channels write it: "2026-12-12 04:15:05.699 [info] message", in local time. */
 export function formatLine(line: LogLine): string {
-  const d = new Date(line.time);
-  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
-  return `${date} ${time} [${line.level}] ${line.message}`;
+  let text = formatted.get(line);
+  if (text === undefined) {
+    const d = new Date(line.time);
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+    text = `${date} ${time} [${line.level}] ${line.message}`;
+    formatted.set(line, text);
+  }
+  return text;
 }
 
 /**

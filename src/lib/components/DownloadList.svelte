@@ -84,13 +84,22 @@
     };
     update();
     measure = update;
-    const sizes = new ResizeObserver(update);
+    // (sizes read at the next frame: rows changed inside the observer's own pass made "ResizeObserver loop
+    // completed with undelivered notifications")
+    let frame = 0;
+    const sizes = new ResizeObserver(() => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    });
     sizes.observe(view);
     sizes.observe(node);
     view.addEventListener('scroll', update, { passive: true });
     return {
       destroy() {
         sizes.disconnect();
+        cancelAnimationFrame(frame);
         view.removeEventListener('scroll', update);
       },
     };

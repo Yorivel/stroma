@@ -188,16 +188,21 @@
 
   /** The Downloads view's search: rows whose name, author or file names have it. */
   let query = $state('');
+  /** Names in order, letter case aside (one collator: `localeCompare` with options made one per comparison). */
+  const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
   const sectionRows = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const name = (d: Download) => (d.modId === null ? undefined : pages[d.modId])?.name ?? d.name;
-    const rows = [...(downloads?.downloads ?? []), ...(tracked ?? [])]
+    const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
+    const named = [...(downloads?.downloads ?? []), ...(tracked ?? [])]
       .filter((d) => {
-        const author = (d.modId === null ? undefined : pages[d.modId])?.author ?? '';
-        const text = [name(d), author, ...d.archives.map((a) => a.file)].join(' ').toLowerCase();
+        if (!words.length) return true;
+        const text = [pageOf(d)?.name ?? d.name, pageOf(d)?.author ?? '', ...d.archives.map((a) => a.file)]
+          .join(' ')
+          .toLowerCase();
         return words.every((w) => text.includes(w));
       })
-      .sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }));
+      .map((d) => ({ d, name: pageOf(d)?.name ?? d.name }));
+    const rows = named.sort((a, b) => byName.compare(a.name, b.name)).map((n) => n.d);
     const isTracked = (d: Download) => d.key.startsWith('tracked:');
     const own = rows.filter((d) => !isTracked(d));
     return {

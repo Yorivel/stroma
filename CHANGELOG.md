@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.8] - 2026-12-19
+
+### Fixed
+
+- The Downloads view still stuttered while it read the Nexus pages: each batch of pages that came rebuilt the
+  Tracked section by searching every download and mod for each tracked mod, about a tenth of a second each time. They
+  are looked up directly now, and the side bar sorts the rows with one shared comparison.
+- The log filled with "ResizeObserver loop completed with undelivered notifications" while the Downloads list
+  resized.
+- Each new line in the Output view wrote every earlier line's date out again; each line is written out once.
+
 ## [0.25.7] - 2026-12-19
 
 ### Fixed

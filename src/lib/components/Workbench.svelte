@@ -1132,9 +1132,9 @@
   }
 
   // --- Downloads (#10): the Downloads view's contents, read while it shows
-  let downloads = $state<DownloadsView | null>(null);
+  let downloads = $state.raw<DownloadsView | null>(null); // (raw: only ever replaced whole; read without proxies)
   /** The Nexus pages of the downloads, by page id (kept by the core for the run; Refresh asks Nexus again). */
-  let nexusPages = $state<Record<number, NexusPage>>({});
+  let nexusPages = $state.raw<Record<number, NexusPage>>({}); // (raw: only ever replaced whole; read without proxies)
   /** How many reads of Nexus pages for the Downloads view are under way (its rows show skeletons meanwhile). */
   let pageReads = $state(0);
   /** How many pages [`readPages`] asks for at a time: one request of the core's (nexus/pages.rs `BATCH`). */
@@ -1194,22 +1194,22 @@
   const trackedIds = $derived(new Set(tracked?.map((t) => t.modId) ?? []));
   /** Tracked mods as the Downloads view's rows: the same row as in the other sections where the mod is downloaded,
    *  else one without archives (DownloadList offers it from Nexus Mods). */
-  const trackedRows = $derived(
-    tracked?.map(
+  const trackedRows = $derived.by(() => {
+    if (!tracked) return null;
+    // (looked up by map: a search per tracked mod made each batch of pages cost tracked x downloads)
+    const downloadOf = new Map(downloads?.downloads.map((d) => [d.modId, d]));
+    const versionOf = new Map(current?.entries.flatMap((e) => (e.isSeparator ? [] : [[e.name, e.version]])));
+    return tracked.map(
       (t): Download => ({
         modId: t.modId,
         name: nexusPages[t.modId]?.name ?? `Mod ${t.modId}`,
         archives: [],
-        installed: t.installed.map((name) => ({
-          name,
-          version: current?.entries.find((e) => !e.isSeparator && e.name === name)?.version ?? null,
-          fileId: null,
-        })),
-        ...downloads?.downloads.find((d) => d.modId === t.modId),
+        installed: t.installed.map((name) => ({ name, version: versionOf.get(name) ?? null, fileId: null })),
+        ...downloadOf.get(t.modId),
         key: `tracked:${t.modId}`,
       }),
-    ) ?? null,
-  );
+    );
+  });
   /** The tracked mods that aren't installed, as the list's rows ("Tracked, Not Installed"). */
   const availableMods = $derived(
     trackedRows
