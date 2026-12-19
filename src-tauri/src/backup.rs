@@ -4,7 +4,8 @@
 //! stays a copy's speed. Import puts such a `.zip` back into a library as the game's folder.
 //!
 //! A backup is written as `<name>.partial` beside the file asked for and renamed when complete, so a cancelled or
-//! failed one never leaves a broken `.zip` under the real name.
+//! failed one never leaves a broken `.zip` under the real name. Several games back up at once into one folder, one
+//! `.zip` each, named as a single backup is ([`back_up_all`], #43).
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -78,8 +79,55 @@ pub fn back_up(
     progress: Progress,
 ) -> Result<bool> {
     let (list, total) = plan(data, game, include)?;
+    write_backup(game, &list, total, to, cancel, progress)
+}
+
+/// Backs each of `games` up into `folder`, one `.zip` each named `<game> <day>.zip` (with ` (2)`... when that name
+/// is taken: nothing is replaced). `progress` is told the bytes of them all. The files written, in order, and whether
+/// all were (false: cancelled; the ones complete before stay).
+pub fn back_up_all(
+    data: &UserData,
+    games: &[ManagedGame],
+    include: Include,
+    folder: &Path,
+    day: &str,
+    cancel: &AtomicBool,
+    progress: Progress,
+) -> Result<(Vec<PathBuf>, bool)> {
+    let plans = games.iter().map(|game| plan(data, game, include)).collect::<Result<Vec<_>>>()?;
+    let all: u64 = plans.iter().map(|(_, total)| total).sum();
+    let (mut written, mut before) = (Vec::new(), 0);
+    for (game, (list, total)) in games.iter().zip(&plans) {
+        let to = free_name(folder, &format!("{} {day}", game.name));
+        let mut told = |done: u64, _: u64| progress(before + done, all);
+        if !write_backup(game, list, *total, &to, cancel, &mut told)? {
+            return Ok((written, false));
+        }
+        written.push(to);
+        before += total;
+    }
+    Ok((written, true))
+}
+
+/// `<stem>.zip` in `folder`, or `<stem> (2).zip`... when that is taken.
+fn free_name(folder: &Path, stem: &str) -> PathBuf {
+    (1..=9999)
+        .map(|n| folder.join(if n == 1 { format!("{stem}.zip") } else { format!("{stem} ({n}).zip") }))
+        .find(|path| !path.exists())
+        .unwrap_or_else(|| folder.join(format!("{stem}.zip")))
+}
+
+/// Writes `list` (`total` bytes) as `game`'s backup at `to`, through `<to>.partial`. Whether it completed.
+fn write_backup(
+    game: &ManagedGame,
+    list: &[(PathBuf, String)],
+    total: u64,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: Progress,
+) -> Result<bool> {
     let partial = to.with_extension("zip.partial");
-    let written = write_zip(&list, total, &partial, cancel, progress);
+    let written = write_zip(list, total, &partial, cancel, progress);
     if let Ok(true) = written {
         std::fs::rename(&partial, to).map_err(io_error("rename", &partial))?;
         log::info!("backup: {} -> {} ({total} bytes)", game.name, to.display());
@@ -269,5 +317,38 @@ mod tests {
             3000
         );
         assert!(import(&to, &library, &AtomicBool::new(false), &mut |_, _| {}).is_err());
+    }
+
+    #[test]
+    fn games_back_up_at_once_one_zip_each_without_replacing_any() {
+        let (tmp, data, library) = crate::games::tests::setup();
+        let mut games = Vec::new();
+        for (app_id, name) in [(7, "Alba"), (8, "Brin")] {
+            let app = crate::games::tests::steam_app(&tmp, app_id, name);
+            let added = crate::games::add_steam_game_to(&data, &library, &[app], app_id).unwrap();
+            let game = ManagedGame::open(&data, &added.id).unwrap();
+            crate::testing::files(&game.setup.mods_dir(), &[("A Mod\\a.bin", [1u8; 2000])]);
+            games.push(game);
+        }
+        let folder = tmp.path().join("Backups");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Alba 2026-12-19.zip"), "the user's own").unwrap();
+        let mut seen = Vec::new();
+        let include = Include { profiles: false, downloads: false };
+        let (written, all) =
+            back_up_all(&data, &games, include, &folder, "2026-12-19", &AtomicBool::new(false), &mut |done, total| {
+                seen.push((done, total));
+            })
+            .unwrap();
+        assert!(all);
+        assert_eq!(written, [folder.join("Alba 2026-12-19 (2).zip"), folder.join("Brin 2026-12-19.zip")]);
+        assert_eq!(std::fs::read_to_string(folder.join("Alba 2026-12-19.zip")).unwrap(), "the user's own");
+        let last = *seen.last().unwrap();
+        assert!(last.0 == last.1 && last.1 > 4000, "one count across both: {last:?}");
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "it only goes up");
+
+        let (written, all) =
+            back_up_all(&data, &games, include, &folder, "2026-12-19", &AtomicBool::new(true), &mut |_, _| {}).unwrap();
+        assert!(!all && written.is_empty(), "cancelled: nothing more");
     }
 }

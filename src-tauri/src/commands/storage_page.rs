@@ -117,3 +117,10 @@ pub async fn open_library_folder(
     };
     open_in_windows(window, dir).await
 }
+
+/// Make Default for This Drive (#43), ticked: Add Game puts the games installed on the library's drive into it (`on`),
+/// or into the drive's `StromaLibrary` again.
+#[tauri::command]
+pub fn set_drive_default(state: State, library: String, on: bool) -> Answer<()> {
+    answer(state.user_data().and_then(|data| crate::libraries::set_drive_default(data, &library, on)))
+}

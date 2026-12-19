@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { plural } from '$lib/format';
   /*
    * The Home page (#52): the games Stroma manages, in a tab of its own and in the editor area while no tab is open
    * (where VS Code has its Welcome page and its watermark). One page in three views, as File Explorer's folder views:
@@ -91,7 +92,7 @@
   const modsText = (g: HomeGame) => {
     if (!g.mods) return 'No mods yet';
     const on = g.profiles.find((p) => p.name === g.game.profile)?.enabledCount;
-    return on == null ? `${g.mods} mods` : `${on} of ${g.mods} ${g.mods === 1 ? 'mod' : 'mods'} on`;
+    return on == null ? `${g.mods} mods` : `${on} of ${plural(g.mods, 'mod')} on`;
   };
   const isRunning = (g: HomeGame) => running.includes(g.game.id);
 

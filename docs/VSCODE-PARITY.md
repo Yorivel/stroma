@@ -870,7 +870,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Back Up... asks what goes in with the mods (the multi-select pick: Profiles on, Downloads off; the mods always go in,
   as VS Code's pick has no locked rows), then Windows' save dialog (`IFileSaveDialog`, as VS Code's Export), then shows
   its progress. Import Backup... (the split button's arrow, a library's menu) opens Windows' file picker, then a
-  library pick (the drive's free space), then the progress.
+  library pick (the drive's free space), then the progress. Several games picked (or Back Up All Games..., a library's
+  menu and the palette) ask the same question once, then Windows' folder picker (`pick_folder`, as VS Code's Open
+  Folder), one `<game> <date>.zip` each.
+- Make Default for This Drive (a library's menu) is a checked item, as VS Code's toggles in context menus; the drive's
+  own StromaLibrary shows it checked and disabled while no other library holds it (nothing to turn off).
 - Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled
   with "not enough room" on another drive) and Choose a Folder of Your Own...; a copy shows the same progress
   notification, byte by byte (Windows' `CopyFileExW` chunks, so a large file moves the bar too; Cancel stops mid-file).

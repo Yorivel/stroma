@@ -48,7 +48,7 @@
   import { fileCount, packedWinners, shownPath, type ConflictRow, type FileRow, type LocationRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
-  import { bytes, currentFiles, nameProblem } from '$lib/format';
+  import { bytes, currentFiles, nameProblem, plural } from '$lib/format';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -2669,7 +2669,7 @@
         else if (written)
           notify(
             'info',
-            `${name} ended. ${written} ${written === 1 ? 'file' : 'files'} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
+            `${name} ended. ${plural(written, 'file')} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
             'The log lists them.',
             here ? { label: 'Show Files', run: () => openModWindow(null) } : undefined,
           );
@@ -2881,35 +2881,60 @@
     }
   }
 
-  /** "Back Up...": what goes in with the mods (a multi-select pick), then the core's save dialog and the copy. */
-  function backUpGame(game: StorageGame) {
-    const downloads = storageSizes[game.id]?.downloads;
+  /** "Back Up..." (one game or several) and "Back Up All Games...": what goes in with the mods (a multi-select
+   *  pick), then the core's save dialog for one game, or a folder asked once for several (one zip each, #43). */
+  function backUpGames(list: StorageGame[]) {
+    if (!list.length) return;
+    const [game] = list;
+    const one = list.length === 1;
+    const sum = (of: (g: StorageGame) => number | undefined) =>
+      list.reduce<number | undefined>((total, g) => {
+        const n = of(g);
+        return total === undefined || n === undefined ? undefined : total + n;
+      }, 0);
+    const profiles = list.reduce((n, g) => n + g.profiles, 0);
+    const downloads = sum((g) => storageSizes[g.id]?.downloads);
     quick = {
-      title: `Back Up ${game.name}`,
-      placeholder: 'What goes in with its mods?',
+      title: one ? `Back Up ${game.name}` : `Back Up ${list.length} Games`,
+      placeholder: one ? 'What goes in with its mods?' : 'What goes in with their mods?',
       canPickMany: true,
       items: [
-        {
-          id: 'profiles',
-          label: 'Profiles',
-          description: `${game.profiles} ${game.profiles === 1 ? 'profile' : 'profiles'}`,
-          picked: true,
-        },
+        { id: 'profiles', label: 'Profiles', description: plural(profiles, 'profile'), picked: true },
         { id: 'downloads', label: 'Downloads', description: downloads === undefined ? undefined : bytes(downloads) },
       ],
       onaccept: async (picked) => {
-        const has = (id: string) => picked.some((p) => p.id === id);
-        const file = await withProgress(`backup:${game.id}`, `Backing up ${game.name}`, (progress) =>
-          call<string | null>('back_up_game', {
-            game: game.id,
-            profiles: has('profiles'),
-            downloads: has('downloads'),
-            progress,
-          }),
+        const include = {
+          profiles: picked.some((p) => p.id === 'profiles'),
+          downloads: picked.some((p) => p.id === 'downloads'),
+        };
+        if (one) {
+          const file = await withProgress(`backup:${game.id}`, `Backing up ${game.name}`, (progress) =>
+            call<string | null>('back_up_game', { game: game.id, ...include, progress }),
+          );
+          if (file) notify('info', `Backed up ${game.name} to ${file}.`);
+          return;
+        }
+        const files = await withProgress('backup:all', `Backing up ${list.length} games`, (progress) =>
+          call<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress }),
         );
-        if (file) notify('info', `Backed up ${game.name} to ${file}.`);
+        if (files?.length) {
+          const folder = files[0].slice(0, files[0].lastIndexOf('\\'));
+          notify('info', `Backed up ${plural(files.length, 'game')} to ${folder}.`);
+        }
       },
     };
+  }
+
+  /** "Back Up All Games...": every game of every connected library (the Storage page's list, read first if needed). */
+  async function backUpAllGames() {
+    if (!storage.length) await loadStorage();
+    backUpGames(storage.filter((l) => l.connected).flatMap((l) => l.games));
+  }
+
+  /** "Make Default for This Drive": Add Game puts this drive's new games in this library (one per drive, #43). */
+  async function toggleDriveDefault(library: LibraryView) {
+    await call('set_drive_default', { library: library.id, on: !library.driveDefault });
+    await loadStorage(true);
   }
 
   /** "Move to Library...": the libraries to move to (those without room for it on another drive disabled), or a
@@ -3016,6 +3041,19 @@
     { label: 'Reveal in File Explorer', disabled: !library.connected, run: () => revealFolder(library.id) },
     { label: 'Copy Path', run: () => void copyText(library.dir) },
     'separator',
+    {
+      label: 'Make Default for This Drive',
+      checked: library.driveDefault,
+      // (a drive's own StromaLibrary is its default whenever no other library is: nothing to turn off)
+      disabled: !library.connected || (library.driveDefault && !library.own),
+      run: () => void toggleDriveDefault(library),
+    },
+    'separator',
+    {
+      label: 'Back Up All Games...',
+      disabled: !library.connected || !library.games.length,
+      run: () => backUpGames(library.games),
+    },
     { label: 'Import Backup Here...', disabled: !library.connected, run: () => void importBackup(library) },
     'separator',
     { label: 'Forget Library...', run: () => void forgetLibrary(library) },
@@ -3066,7 +3104,7 @@
     },
     { label: 'Recount Sizes', run: () => picked.forEach((g) => void countSizes(g)) },
     'separator',
-    { label: 'Back Up...', disabled: picked.length !== 1, run: () => backUpGame(picked[0]) },
+    { label: 'Back Up...', disabled: !picked.length, run: () => backUpGames(picked) },
     { label: 'Move to Library...', disabled: picked.length !== 1, run: () => moveGame(picked[0], library) },
     { label: 'Remove from Stroma...', disabled: picked.length !== 1, run: () => void removeGame(picked[0]) },
   ];
@@ -4041,6 +4079,7 @@
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
+    { id: 'back-up-all', label: 'Back Up All Games...', icon: 'archive', run: () => void backUpAllGames() },
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
       id: 'launch-game',
@@ -4721,7 +4760,7 @@
       {libraryMenu}
       gameMenu={storageGameMenu}
       onremove={removeGame}
-      onbackup={backUpGame}
+      onbackup={(game) => backUpGames([game])}
       onmove={moveGame}
     />
   </Modal>

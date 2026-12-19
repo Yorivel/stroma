@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Several games backed up at once (#43): Back Up... on the Storage page takes every game picked, and Back Up All
+  Games... (a library's menu, the Command Palette) takes a library's games, or all of them. The folder is asked once;
+  each game gets its own .zip there, and an existing backup is never replaced.
+- Make Default for This Drive, in a library's menu (#43): Add Game puts the games installed on that drive into this
+  library instead of the drive's StromaLibrary. One library per drive.
+
 ## [0.30.0] - 2026-12-19
 
 ### Changed

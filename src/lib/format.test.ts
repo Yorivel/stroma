@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, currentFiles, nameProblem } from './format';
+import { bytes, currentFiles, nameProblem, plural } from './format';
 import type { ModFile } from './types';
 
 describe('bytes', () => {
@@ -9,6 +9,12 @@ describe('bytes', () => {
     expect(bytes(12.4 * 1024 ** 2)).toBe('12.4 MB');
     expect(bytes(412 * 1024 ** 3)).toBe('412.0 GB');
     expect(bytes(1.8 * 1024 ** 4)).toBe('1.8 TB');
+  });
+});
+
+describe('plural', () => {
+  it('adds s unless there is one', () => {
+    expect([0, 1, 2].map((n) => plural(n, 'game'))).toEqual(['0 games', '1 game', '2 games']);
   });
 });
 

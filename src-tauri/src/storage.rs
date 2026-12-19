@@ -27,6 +27,8 @@ pub struct LibraryView {
     pub own: bool,
     /// The drive it is on; None when not connected or Windows doesn't say.
     pub drive: Option<Drive>,
+    /// Add Game puts the games installed on its drive here (#43: made the default, or the drive's `StromaLibrary`).
+    pub drive_default: bool,
     /// Its games, in name order.
     pub games: Vec<GameEntry>,
 }
@@ -78,13 +80,14 @@ pub fn libraries(data: &UserData) -> Vec<LibraryView> {
     libraries::known(data)
         .into_iter()
         .map(|found| match found.library {
-            Some(library) => view(&library),
+            Some(library) => view(data, &library),
             None => LibraryView {
                 id: found.id,
                 own: is_own(&found.was_at),
                 dir: found.was_at,
                 connected: false,
                 drive: None,
+                drive_default: false,
                 games: Vec::new(),
             },
         })
@@ -93,7 +96,7 @@ pub fn libraries(data: &UserData) -> Vec<LibraryView> {
 
 /// A connected library's view: its drive asked, its games counted (a game that can't be opened is logged and left
 /// out, as the game list does).
-fn view(library: &Library) -> LibraryView {
+fn view(data: &UserData, library: &Library) -> LibraryView {
     let games = library.games().unwrap_or_else(|e| {
         log::warn!("storage: {e}");
         Vec::new()
@@ -125,6 +128,7 @@ fn view(library: &Library) -> LibraryView {
         connected: true,
         own: is_own(&library.dir),
         drive,
+        drive_default: libraries::is_drive_default(data, library),
         games,
     }
 }
@@ -190,7 +194,7 @@ mod tests {
         let sizes = sizes(&data, &game);
         assert_eq!((sizes.mods, sizes.downloads), (10, 5));
         assert!(sizes.total >= 15, "{sizes:?}");
-        let view = view(&library);
+        let view = view(&data, &library);
         assert_eq!((view.games.len(), view.games[0].mods), (1, 1));
     }
 }

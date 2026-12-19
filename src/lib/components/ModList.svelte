@@ -98,7 +98,7 @@
   import { unmet, unmetText } from '$lib/types';
   import { hover } from '$lib/hover';
   import { contextmenu } from '$lib/contextmenu.svelte';
-  import { bytes, nameProblem } from '$lib/format';
+  import { bytes, nameProblem, plural } from '$lib/format';
   import RenameBox from './RenameBox.svelte';
   import { readDoubleClickTime, slowClick } from '$lib/slowclick';
 
@@ -637,7 +637,7 @@
 
   /** The conflicts note's hover. */
   function conflictTip(shared: { wins: number; loses: number; overridden?: boolean }): string {
-    const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    const files = (n: number) => plural(n, 'file');
     if (shared.overridden)
       return 'Every file of it comes from other mods: the game gets nothing from it. Click to see them in Conflicts.';
     const parts = [

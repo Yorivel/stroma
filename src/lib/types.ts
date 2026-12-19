@@ -128,6 +128,8 @@ export interface LibraryView {
   connected: boolean;
   /** A folder of the user's own, not the drive's `StromaLibrary`. */
   own: boolean;
+  /** Add Game puts its drive's new games here ("Make Default for This Drive"). */
+  driveDefault: boolean;
   /** Its drive; null when not connected or Windows doesn't say. */
   drive: { root: string; label: string | null; total: number; free: number } | null;
   games: StorageGame[];

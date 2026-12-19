@@ -11,7 +11,7 @@
   import Dialog from '$lib/components/Dialog.svelte';
   import RenameBox from '$lib/components/RenameBox.svelte';
   import Tree from '$lib/components/Tree.svelte';
-  import { nameProblem } from '$lib/format';
+  import { nameProblem, plural } from '$lib/format';
   import * as sort from '$lib/sortfiles';
   import type { SortRow, Sorting } from '$lib/sortfiles';
   import type { FileView, Layout, Look, MenuEntry, PartsView, PendingInstall } from '$lib/types';
@@ -70,7 +70,7 @@
   }
   const good = $derived(!failed && !look.trouble);
   const found = $derived(
-    `Looks right: the game gets ${look.used} ${look.used === 1 ? 'file' : 'files'} (${look.some.join(', ')}${
+    `Looks right: the game gets ${plural(look.used, 'file')} (${look.some.join(', ')}${
       look.used > look.some.length ? ', ...' : ''
     }).`,
   );

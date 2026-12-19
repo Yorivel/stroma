@@ -127,6 +127,10 @@ struct Record {
     path: PathBuf,
     /// Where it was last found.
     last_found: PathBuf,
+    /// Add Game puts new games installed on its drive here (Make Default for This Drive, #43), rather than into the
+    /// drive's `StromaLibrary`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    default: bool,
 }
 
 impl Document for Known {
@@ -137,6 +141,7 @@ impl Document for Known {
         ("volume", "The drive it is on, as Windows names it (the name stays when the drive letter changes)."),
         ("path", "Its folder on that drive."),
         ("last-found", "Its full path when last found: used when the drive can't be asked."),
+        ("default", "true: Add Game puts the games installed on its drive here, instead of the drive's StromaLibrary."),
     ];
 }
 
@@ -146,7 +151,7 @@ impl Record {
             Some((volume, path)) => (Some(volume), path),
             None => (None, PathBuf::new()),
         };
-        Self { id: library.id.clone(), volume, path, last_found: library.dir.clone() }
+        Self { id: library.id.clone(), volume, path, last_found: library.dir.clone(), default: false }
     }
 
     /// Where the library is now: on its volume, wherever that is mounted, else where it was last found; only a folder
@@ -181,7 +186,7 @@ pub fn known(data: &UserData) -> Vec<Found> {
         .map(|record| {
             let library = record.locate();
             if let Some(library) = &library {
-                let now = Record::of(library);
+                let now = Record { default: record.default, ..Record::of(library) };
                 if *record != now {
                     if !same_dir(&record.last_found, &library.dir) {
                         log::info!("libraries: {} is at {} now", record.last_found.display(), library.dir.display());
@@ -242,7 +247,7 @@ pub fn add(data: &UserData, dir: &Path) -> Result<Library> {
                 format!("it is a copy of the library in {}, which Stroma knows already", other.dir.display()),
             ));
         }
-        list.libraries[at] = Record::of(&library);
+        list.libraries[at] = Record { default: list.libraries[at].default, ..Record::of(&library) };
     } else {
         log::info!("libraries: added {}", library.dir.display());
         list.libraries.push(Record::of(&library));
@@ -287,14 +292,60 @@ pub fn same_dir(a: &Path, b: &Path) -> bool {
     same_name(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
-/// The library a game installed at `install` goes into by default: its drive's `StromaLibrary`, made when there is
-/// none (Windows' drive too: one library per drive).
+/// The library a game installed at `install` goes into by default: the one made its drive's default (#43), else the
+/// drive's `StromaLibrary`, made when there is none (Windows' drive too: one library per drive).
 pub fn for_game(data: &UserData, install: &Path) -> Result<Library> {
+    if let Some(library) = drive_default(data, install) {
+        return Ok(library);
+    }
     let dir = crate::user_data::placement::default_library(install);
     match available(data).into_iter().find(|l| same_dir(&l.dir, &dir)) {
         Some(library) => Ok(library),
         None => add(data, &dir),
     }
+}
+
+/// The library made the default of `path`'s drive (Make Default for This Drive), when it is there now.
+fn drive_default(data: &UserData, path: &Path) -> Option<Library> {
+    let drive = crate::user_data::placement::drive_of(path);
+    let list = Known::read_or_default(&data.libraries_file());
+    list.libraries.iter().filter(|r| r.default).filter_map(Record::locate).find(|l| on_drive(&l.dir, &drive))
+}
+
+fn on_drive(dir: &Path, drive: &str) -> bool {
+    !drive.is_empty() && same_name(&crate::user_data::placement::drive_of(dir), drive)
+}
+
+/// Whether Add Game puts the games of `library`'s drive into it: it was made the default, or it is the drive's
+/// `StromaLibrary` and no other one was.
+pub fn is_drive_default(data: &UserData, library: &Library) -> bool {
+    match drive_default(data, &library.dir) {
+        Some(default) => default.id == library.id,
+        None => same_dir(&library.dir, &crate::user_data::placement::default_library(&library.dir)),
+    }
+}
+
+/// Make Default for This Drive (`on`), or not any more: Add Game puts the games installed on its drive into the
+/// library `id` (only one per drive), or into the drive's `StromaLibrary` again.
+pub fn set_drive_default(data: &UserData, id: &str, on: bool) -> Result<()> {
+    let library = find(data, id)?;
+    let drive = crate::user_data::placement::drive_of(&library.dir);
+    let path = data.libraries_file();
+    let mut list = Known::read_or_default(&path);
+    for record in &mut list.libraries {
+        if record.id == id {
+            record.default = on;
+        } else if on && record.default && record.locate().is_some_and(|l| on_drive(&l.dir, &drive)) {
+            record.default = false;
+        }
+    }
+    list.write(&path)?;
+    log::info!(
+        "libraries: {} {} the default for {drive}",
+        library.dir.display(),
+        if on { "is" } else { "is no longer" }
+    );
+    Ok(())
 }
 
 /// A folder of the user's own picked for a game's mods: the library it is, or a new one made there.
@@ -310,6 +361,30 @@ pub fn own_folder(data: &UserData, dir: &Path) -> Result<Library> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_made_its_drives_default_takes_the_drives_new_games() {
+        let (tmp, data) = data();
+        let a = add(&data, &tmp.path().join("A")).unwrap();
+        let b = add(&data, &tmp.path().join("B")).unwrap();
+        let install = tmp.path().join("steamapps").join("common").join("Game");
+        assert!(!is_drive_default(&data, &a) && !is_drive_default(&data, &b), "the drive's StromaLibrary is");
+
+        set_drive_default(&data, &a.id, true).unwrap();
+        assert_eq!(for_game(&data, &install).unwrap().id, a.id);
+        assert!(is_drive_default(&data, &a));
+        let text = std::fs::read_to_string(data.libraries_file()).unwrap();
+        assert!(text.contains("default = true") && text.contains("# true: Add Game puts"), "{text}");
+        known(&data); // (records written again keep it)
+        assert!(is_drive_default(&data, &a));
+
+        set_drive_default(&data, &b.id, true).unwrap();
+        assert!(is_drive_default(&data, &b) && !is_drive_default(&data, &a), "one per drive");
+        assert_eq!(for_game(&data, &install).unwrap().id, b.id);
+
+        set_drive_default(&data, &b.id, false).unwrap();
+        assert!(!is_drive_default(&data, &b));
+    }
 
     fn data() -> (tempfile::TempDir, UserData) {
         let tmp = tempfile::tempdir().unwrap();

@@ -76,6 +76,41 @@ pub async fn back_up_game(
     .and_then(answer)
 }
 
+/// Back Up All Games... and Back Up... with several games picked (#43): Windows' folder picker (Documents to start),
+/// then one backup each, named as a single backup (task id `backup:all`, the progress of them all on `progress`). The
+/// files written; None when no folder was chosen. A cancel keeps the ones complete before it.
+#[tauri::command]
+pub async fn back_up_games(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    games: Vec<String>,
+    profiles: bool,
+    downloads: bool,
+    progress: tauri::ipc::Channel<(u64, u64)>,
+) -> Answer<Option<Vec<String>>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(games.iter().map(|g| ManagedGame::open(&data, g)).collect::<Result<Vec<_>>>())?;
+    for game in &managed {
+        answer(state.hold(&data, game))?;
+    }
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<Vec<String>>> {
+        let start =
+            std::env::var_os("USERPROFILE").map_or_default(|home| std::path::PathBuf::from(home).join("Documents"));
+        let title = format!("Back Up {} Games To", managed.len());
+        let Some(folder) = crate::desktop::pick_folder(hwnd, &title, &start) else { return Ok(None) };
+        let task = Cancellable::start("backup:all".to_owned());
+        let include = crate::backup::Include { profiles, downloads };
+        let mut told = progress_to(progress);
+        let (written, _) = crate::backup::back_up_all(&data, &managed, include, &folder, &today, &task.1, &mut told)?;
+        Ok(Some(written.iter().map(|f| f.display().to_string()).collect()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
 /// "Move to Library...": moves the game into the library `library`, or a folder of the user's own `own` (made a
 /// library first, as Add Game's own folder), as `ManagedGame::move_to` (task id `move:<game>`, its progress on
 /// `progress`). The game's new id, or None if cancelled.

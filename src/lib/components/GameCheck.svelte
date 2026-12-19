@@ -10,7 +10,7 @@
    * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
-  import { bytes } from '$lib/format';
+  import { bytes, plural } from '$lib/format';
   import type { GameCheckState } from '$lib/types';
   import CardProgress from './CardProgress.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
@@ -51,7 +51,7 @@
   /** How far the mods are (a launch, after the check). */
   const prepared = $derived(check.launch && read ? (check.prepared ?? null) : null);
   const preparing = $derived(prepared !== null && prepared < 1000);
-  const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+  const files = (n: number) => plural(n, 'file');
   /** What the check found, by kind (the empty ones left out). */
   const found = $derived(
     check.report

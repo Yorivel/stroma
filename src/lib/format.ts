@@ -11,6 +11,9 @@ export function bytes(n: number): string {
   return `${Math.max(1, Math.round(n / 1024))} KB`;
 }
 
+/** A count with its noun: "1 file", "3 files" (regular plurals only). */
+export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 /** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
 const BAD_NAME = /[<>:"/\\|?*]/;
 
