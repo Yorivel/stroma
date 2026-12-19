@@ -1,0 +1,221 @@
+//! A game's tools (#65): programs the user runs for it from Stroma, as VS Code's Run and Debug runs launch
+//! configurations. They are kept in `<Game>\Tools.toml`, which travels with the library; the game's own exe is always
+//! the first tool and isn't written there.
+//!
+//! A tool's program is written one of three ways, so the file works on another PC: `%GAME%\...` (in the game's
+//! install folder, wherever Steam put it on this PC), a path relative to the game's library folder (`Mods\<Mod>\...`,
+//! a tool mod's), or a full path (a program installed on its own). A tool that "sees the mods" runs through Stroma's
+//! file system as the game does, and what it writes lands in Game Output; one that doesn't runs as it is.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::GameSetup;
+use crate::error::{Error, Result};
+use crate::files::Document;
+
+/// The tools file's name, in the game's library folder.
+pub const FILE: &str = "Tools.toml";
+/// How a tool's program in the game's install folder starts.
+pub const GAME_PREFIX: &str = "%GAME%";
+
+/// One tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Tool {
+    /// Its name in the Tools view.
+    pub name: String,
+    /// The program (see the module comment for the three ways).
+    pub exe: String,
+    /// What it is given, as a command line writes it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arguments: String,
+    /// The folder it starts in (the same three ways); empty: its own folder.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start_in: String,
+    /// It runs through Stroma's file system, seeing the game's folder with the mods.
+    #[serde(default = "yes")]
+    pub sees_mods: bool,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// `Tools.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct ToolsFile {
+    #[serde(default, rename = "tool")]
+    tools: Vec<Tool>,
+}
+
+impl Document for ToolsFile {
+    const HEADER: &'static str =
+        "This game's tools: programs Stroma runs for it from the Tools view (the game itself is always
+the first one and isn't listed here). Edit it while Stroma is closed.";
+    const NOTES: &'static [(&'static str, &'static str)] = &[
+        ("name", "Its name in the Tools view."),
+        (
+            "exe",
+            "The program: %GAME%\\... in the game's own folder (wherever it is installed on this PC), a path in this
+game's library folder (Mods\\<Mod>\\...), or a full path.",
+        ),
+        ("arguments", "What it is given, as on a command line."),
+        ("start-in", "The folder it starts in, written the same ways; left out: the program's own folder."),
+        (
+            "sees-mods",
+            "true: it sees the game's folder with the mods, and what it writes goes to Game Output (as the game).
+false: it runs as it is.",
+        ),
+    ];
+}
+
+/// The game's tools, in the order they are listed (the game's own not among them). A broken file is an error: it is
+/// the user's work.
+pub fn tools(setup: &GameSetup) -> Result<Vec<Tool>> {
+    Ok(ToolsFile::read(&setup.dir.join(FILE))?.unwrap_or_default().tools)
+}
+
+/// Writes the game's tools.
+pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
+    for tool in tools {
+        if tool.name.trim().is_empty() || tool.exe.trim().is_empty() {
+            return Err(Error::refused("Tool", &tool.name, "it needs a name and a program"));
+        }
+    }
+    ToolsFile { tools: tools.to_vec() }.write(&setup.dir.join(FILE))
+}
+
+/// Where `path` (a tool's program or start-in folder) is on this PC: `game` is the game's install folder.
+pub fn resolve(setup: &GameSetup, game: &Path, path: &str) -> PathBuf {
+    let path = path.trim();
+    let after_prefix = path
+        .get(..GAME_PREFIX.len())
+        .filter(|head| head.eq_ignore_ascii_case(GAME_PREFIX))
+        .map(|_| path[GAME_PREFIX.len()..].trim_start_matches(['\\', '/']));
+    match after_prefix {
+        Some(inside) => game.join(inside),
+        None if Path::new(path).is_absolute() => PathBuf::from(path),
+        None => setup.dir.join(path),
+    }
+}
+
+/// How `path` (a program picked on this PC) is written in the tools file: in the game's install folder as
+/// `%GAME%\...`, in the game's library folder relative to it, else in full.
+pub fn written(setup: &GameSetup, game: &Path, path: &Path) -> String {
+    let inside = |base: &Path| {
+        let (path, base) = (path.to_string_lossy(), base.to_string_lossy());
+        let base = base.trim_end_matches('\\');
+        (path.len() > base.len()
+            && path.as_bytes()[base.len()] == b'\\'
+            && path[..base.len()].eq_ignore_ascii_case(base))
+        .then(|| path[base.len() + 1..].to_owned())
+    };
+    if let Some(rest) = inside(game) {
+        format!("{GAME_PREFIX}\\{rest}")
+    } else if let Some(rest) = inside(&setup.dir) {
+        rest
+    } else {
+        path.to_string_lossy().into_owned()
+    }
+}
+
+/// A command line's arguments split as Windows programs split theirs (`CommandLineToArgvW`'s rules, simplified):
+/// spaces separate, double quotes group, `\"` is a quote.
+pub fn split_arguments(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let (mut quoted, mut any) = (false, false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'"') => {
+                current.push('"');
+                chars.next();
+                any = true;
+            }
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut current));
+                    any = false;
+                }
+            }
+            c => {
+                current.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(current);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(name: &str, exe: &str) -> Tool {
+        Tool { name: name.into(), exe: exe.into(), arguments: String::new(), start_in: String::new(), sees_mods: true }
+    }
+
+    #[test]
+    fn tools_are_kept_readable_in_the_games_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path());
+        assert!(tools(&setup).unwrap().is_empty(), "no file: no tools");
+        let mut editor = tool("Save Editor", "Mods\\CyberCAT\\CyberCAT.exe");
+        editor.arguments = "--profile \"My Saves\"".into();
+        editor.sees_mods = false;
+        let list = vec![tool("WolvenKit", "C:\\Tools\\WolvenKit\\WolvenKit.exe"), editor];
+        save(&setup, &list).unwrap();
+        assert_eq!(tools(&setup).unwrap(), list);
+        let text = std::fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.starts_with("# This game's tools"), "a commented header");
+        assert!(text.contains("# Its name in the Tools view."), "notes above the settings");
+        assert!(!text.contains("start-in"), "an empty start folder is left out");
+        let one = "[[tool]]\nname = \"x\"\nexe = \"x.exe\"\n";
+        std::fs::write(tmp.path().join(FILE), one).unwrap();
+        assert!(tools(&setup).unwrap()[0].sees_mods, "seeing the mods is the default");
+        assert!(save(&setup, &[tool(" ", "x.exe")]).is_err(), "a tool needs a name");
+    }
+
+    #[test]
+    fn a_tools_program_is_found_on_this_pc_and_written_to_travel() {
+        let setup = GameSetup::at("D:\\StromaLibrary\\Cyberpunk 2077");
+        let game = Path::new("C:\\Steam\\steamapps\\common\\Cyberpunk 2077");
+        let resolved = |p: &str| resolve(&setup, game, p).to_string_lossy().into_owned();
+        assert_eq!(
+            resolved("%GAME%\\bin\\x64\\x.exe"),
+            "C:\\Steam\\steamapps\\common\\Cyberpunk 2077\\bin\\x64\\x.exe"
+        );
+        assert_eq!(resolved("%game%/tools/y.exe"), "C:\\Steam\\steamapps\\common\\Cyberpunk 2077\\tools/y.exe");
+        assert_eq!(resolved("Mods\\Tool\\t.exe"), "D:\\StromaLibrary\\Cyberpunk 2077\\Mods\\Tool\\t.exe");
+        assert_eq!(resolved("E:\\Apps\\z.exe"), "E:\\Apps\\z.exe");
+
+        let write = |p: &str| written(&setup, game, Path::new(p));
+        assert_eq!(write("C:\\steam\\steamapps\\common\\Cyberpunk 2077\\bin\\x.exe"), "%GAME%\\bin\\x.exe");
+        assert_eq!(write("D:\\StromaLibrary\\Cyberpunk 2077\\Mods\\T\\t.exe"), "Mods\\T\\t.exe");
+        assert_eq!(
+            write("C:\\Steam\\steamapps\\common\\Cyberpunk 2077 Extra\\a.exe"),
+            "C:\\Steam\\steamapps\\common\\Cyberpunk 2077 Extra\\a.exe",
+            "(a neighbour's name)"
+        );
+        assert_eq!(write("E:\\Apps\\z.exe"), "E:\\Apps\\z.exe");
+    }
+
+    #[test]
+    fn arguments_are_split_as_a_command_line() {
+        assert_eq!(split_arguments(""), Vec::<String>::new());
+        assert_eq!(split_arguments("-a  -b"), ["-a", "-b"]);
+        assert_eq!(split_arguments("--dir \"C:\\My Games\" -x"), ["--dir", "C:\\My Games", "-x"]);
+        assert_eq!(split_arguments("\"\" end"), ["", "end"], "an empty quoted argument stays");
+        assert_eq!(split_arguments("say \\\"hi\\\""), ["say", "\"hi\""]);
+    }
+}

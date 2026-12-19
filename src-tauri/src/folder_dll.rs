@@ -159,6 +159,29 @@ pub fn start_exe(
     stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
 }
 
+/// Starts a tool (#65) the way [`start_exe`] starts the game: through the virtual file system with the mods of
+/// [`LAUNCH_INDEX`], what it writes going to Game Output; it loads no ASI mods and isn't counted as the game by Steam.
+pub fn start_tool(
+    data: &UserData,
+    setup: &GameSetup,
+    folder: &Path,
+    exe: &Path,
+    arguments: &[String],
+    start_in: &Path,
+) -> Result<Process> {
+    let dll = carried(data, DLL, VFS_DLL)?;
+    let vfs = Vfs {
+        dll_dir: dll.parent().unwrap_or(&data.dir),
+        index: &setup.generated_dir().join(LAUNCH_INDEX),
+        game: folder,
+        log: &setup.generated_dir().join(LOG),
+        output: &setup.output_dir(),
+        asi_exe: None,
+    };
+    let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
+    stroma_vfs::launch::launch(exe, &arguments, start_in, &[], &vfs).map_err(io("start", exe))
+}
+
 /// What a start of the game outside Stroma plays now; None when it has no folder DLL in place.
 pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays> {
     let dll = plugin?.folder_dll()?;

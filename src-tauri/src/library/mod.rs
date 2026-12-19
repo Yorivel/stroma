@@ -9,6 +9,7 @@
 //!   Game Output\          what the game or its ASIs write while running
 //!   Generated\            merges and the serve list; rebuilt any time
 //!   Update notes.toml     the game updates' notes on mods (games::update)
+//!   Tools.toml            the game's tools, for the Tools view (tools)
 //! ```
 //!
 //! Names from the interface are checked ([`FolderName`]) and matched to the folders on disk without regard to case,
@@ -22,6 +23,7 @@
 //! - [`check`] tells whether the game gets anything from a mod.
 //! - [`layout`] is which of an archive's files make up the mod, and where they go.
 //! - [`load_order`] reads and writes `Load order.toml`, and edits it.
+//! - [`tools`] reads and writes the game's tools (`Tools.toml`).
 
 pub mod check;
 pub mod downloads;
@@ -32,6 +34,7 @@ pub mod load_order;
 pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
+pub mod tools;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -994,7 +994,6 @@ pub async fn launch_game(
     updated: bool,
 ) -> Answer<Launch> {
     use crate::session;
-    use tauri::Emitter;
     let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
     if let Some(profile) = &profile {
         answer(managed.show_profile(profile))?;
@@ -1043,22 +1042,7 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(Vec::new()));
             }
-            let mut shown = None;
-            let told = crate::progress::Told::new(|mille, doing| {
-                let _ = app.emit("prepare-progress", (mille, doing));
-                if shown.replace(mille / 10) != Some(mille / 10) {
-                    let how_far = format!("{name} ({}%)", mille / 10);
-                    crate::progress::report(&app, PREPARE_TASK, "Preparing Mods", Some(how_far));
-                }
-            });
-            let progress = |done: f32, doing: &str| told.tell(done, doing);
-            let launched = crate::folder_dll::LAUNCH_INDEX;
-            let ready = session::prepare(&setup, &order, &folder, Some(plugin), launched, &progress);
-            crate::progress::done(&app, PREPARE_TASK);
-            let ready = ready?;
-            for note in &ready.notes {
-                log::warn!("{name}: {note}");
-            }
+            let ready = prepare_mods(&app, &name, &setup, &order, &folder, plugin)?;
             if let Some(dll) = dll {
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
@@ -1082,6 +1066,36 @@ pub async fn launch_game(
     };
     answer(started)?;
     Ok(Launch::Started { notes })
+}
+
+/// Builds the index of the mods the game (or a tool, #65) runs with ([`crate::folder_dll::LAUNCH_INDEX`]), telling
+/// its progress as "Preparing Mods" (`prepare-progress` and the status bar); its notes are logged.
+fn prepare_mods(
+    app: &tauri::AppHandle,
+    name: &str,
+    setup: &crate::library::GameSetup,
+    order: &LoadOrder,
+    folder: &std::path::Path,
+    plugin: &dyn stroma_game_api::GamePlugin,
+) -> Result<crate::session::Prepared> {
+    use tauri::Emitter;
+    let mut shown = None;
+    let told = crate::progress::Told::new(|mille, doing| {
+        let _ = app.emit("prepare-progress", (mille, doing));
+        if shown.replace(mille / 10) != Some(mille / 10) {
+            let how_far = format!("{name} ({}%)", mille / 10);
+            crate::progress::report(app, PREPARE_TASK, "Preparing Mods", Some(how_far));
+        }
+    });
+    let progress = |done: f32, doing: &str| told.tell(done, doing);
+    let launched = crate::folder_dll::LAUNCH_INDEX;
+    let ready = crate::session::prepare(setup, order, folder, Some(plugin), launched, &progress);
+    crate::progress::done(app, PREPARE_TASK);
+    let ready = ready?;
+    for note in &ready.notes {
+        log::warn!("{name}: {note}");
+    }
+    Ok(ready)
 }
 
 /// Refused while `count` of the mods' files have no way into the game yet (`first` named).
@@ -1535,6 +1549,122 @@ pub async fn pick_own_folder(window: tauri::WebviewWindow, game: String) -> Answ
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+// --- Tools (#65, core: library::tools)
+
+/// A game's tools for the Tools view: its own program first (the plugin's; None without one), then `Tools.toml`'s.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolsView {
+    /// The game's own program, as the tools file writes one (`%GAME%\\...`).
+    game_exe: Option<String>,
+    tools: Vec<crate::library::tools::Tool>,
+}
+
+/// The game's tools.
+#[tauri::command]
+pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<ToolsView> {
+        let managed = ManagedGame::open(&data, &game)?;
+        let game_exe = managed
+            .plugin()
+            .map(|p| format!("{}\\{}", crate::library::tools::GAME_PREFIX, p.game().exe.replace('/', "\\")));
+        Ok(ToolsView { game_exe, tools: crate::library::tools::tools(&managed.setup)? })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Writes the game's tools (the Tools view's edits, in their order).
+#[tauri::command]
+pub async fn save_tools(state: State<'_>, game: String, tools: Vec<crate::library::tools::Tool>) -> Answer<()> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+        let managed = ManagedGame::open(&data, &game)?;
+        crate::library::tools::save(&managed.setup, &tools)?;
+        log::info!("{game}: {} tool(s) saved", tools.len());
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
+}
+
+/// Windows' file picker for a tool's program; the program as the tools file writes it (`%GAME%\\...`, a path in the
+/// game's library folder, or in full), None if cancelled.
+#[tauri::command]
+pub async fn pick_tool(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let folder = installed(&state, &managed, false).map_or_else(|_| std::path::PathBuf::new(), |app| app.folder);
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let title = format!("Add a Tool for {}", managed.name.as_str());
+        let picked = crate::desktop::pick_files(hwnd, &title, ("Programs", &["exe", "bat", "cmd"]), "&Add");
+        picked.first().map(|exe| crate::library::tools::written(&managed.setup, &folder, exe))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Runs tool `index` of the game's tools file (the game's own program is Launch, not this). One that sees the mods
+/// gets the profile's mods prepared as for a launch and runs through Stroma's file system; the notes of preparing
+/// them are answered. Its process isn't followed: a tool runs beside the game.
+#[tauri::command]
+pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, index: usize) -> Answer<Vec<String>> {
+    use stroma_game_api::Start;
+    let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
+    let tools = answer(crate::library::tools::tools(&managed.setup))?;
+    let tool = answer(tools.get(index).cloned().ok_or_else(|| Error::not_found("tool", index.to_string())))?;
+    let resolve = |path: &str| crate::library::tools::resolve(&managed.setup, &steam_app.folder, path);
+    let exe = resolve(&tool.exe);
+    if !exe.is_file() {
+        return Err(
+            Error::refused("Tool", &tool.name, format!("its program isn't there ({})", exe.display())).to_string()
+        );
+    }
+    let start_in =
+        if tool.start_in.trim().is_empty() { exe.parent().map(Into::into) } else { Some(resolve(&tool.start_in)) };
+    let start_in = start_in.unwrap_or_else(|| steam_app.folder.clone());
+    let arguments = crate::library::tools::split_arguments(&tool.arguments);
+    let name = managed.name.to_string();
+    if !tool.sees_mods {
+        answer(
+            std::process::Command::new(&exe)
+                .args(&arguments)
+                .current_dir(&start_in)
+                .spawn()
+                .map_err(crate::error::io("start", &exe)),
+        )?;
+        log::info!("{name}: tool {} started without the mods ({})", tool.name, exe.display());
+        return Ok(Vec::new());
+    }
+    let plugin = answer(managed.plugin().ok_or_else(|| {
+        Error::refused("Tool", &tool.name, format!("Stroma has no plugin for {name} yet, so its mods can't be served"))
+    }))?;
+    if plugin.folder_dll().is_none() && !matches!(plugin.start(), Start::Exe { .. }) {
+        return Err(Error::refused(
+            "Tool",
+            &tool.name,
+            format!("{name}'s mods are put into its folder rather than served, so a tool can't see them yet; turn off Sees the Mods to run it as it is"),
+        )
+        .to_string());
+    }
+    answer(state.hold(&data, &managed))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
+        let (order, _) = managed.load_order()?;
+        let ready = prepare_mods(&app, &name, &managed.setup, &order, &steam_app.folder, plugin)?;
+        let process =
+            crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, &exe, &arguments, &start_in)?;
+        log::info!("{name}: tool {} started with the mods (process {})", tool.name, process.pid);
+        Ok(ready.notes)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(answer)
 }
 
 // --- A game's mod list
