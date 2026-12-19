@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.4] - 2026-12-19
+
+### Changed
+
+- While the Downloads view reads the Nexus pages, a row still waiting for its page shows shimmering bars where its
+  picture, name, summary and author go; the text fades in over them when the page arrives, and the picture once it
+  has loaded. When Windows asks for less motion the bars stay still.
+
 ## [0.25.3] - 2026-12-19
 
 ### Fixed
