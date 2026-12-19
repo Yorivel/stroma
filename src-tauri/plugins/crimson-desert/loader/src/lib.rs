@@ -140,7 +140,10 @@ fn hook(base: usize, hooks: [(usize, *mut c_void, &'static OnceLock<usize>); 4])
 /// `base` is where a 64-bit exe is mapped, for good.
 unsafe fn mapped(base: usize) -> Option<Image<'static>> {
     // (SizeOfImage: 56 bytes into the optional header, which follows the signature and the file header)
+    // SAFETY: the DOS header's e_lfanew and the optional header's SizeOfImage, both inside the headers of the mapped
+    // exe (the caller's promise), which are always readable; aligned as the PE format lays them out.
     let nt = unsafe { ((base + 0x3C) as *const u32).read() } as usize;
+    // SAFETY: as above.
     let size = unsafe { ((base + nt + 24 + 56) as *const u32).read() } as usize;
     // SAFETY: the image's address range; `Image` reads only the parts given as readable.
     let bytes = unsafe { std::slice::from_raw_parts(base as *const u8, size) };
@@ -172,6 +175,7 @@ unsafe fn mapped(base: usize) -> Option<Image<'static>> {
 /// `key` is null or a key of the game's.
 unsafe fn served(key: *const *const *const c_char) -> Option<(&'static State, &'static Served, &'static CStr)> {
     let state = STATE.get()?;
+    // SAFETY: `key` is null or the game's key (the caller's promise), whose first pointer is null or to its text.
     let text = unsafe { key.as_ref()?.as_ref()? };
     if text.is_null() {
         return None;
@@ -212,7 +216,9 @@ unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
 }
 
 unsafe extern "system" fn find(map: *mut c_void, key: Key, pack: *mut *const Text, out: *mut Record) -> bool {
+    // SAFETY: the game calls this with a key of its own (or null), as `served` takes.
     let Some((state, file, path)) = (unsafe { served(key) }) else {
+        // SAFETY: this detour runs, so its hook is in; `Find` is the function's signature; the game's arguments.
         return unsafe { original::<Find>(&FIND)(map, key, pack, out) };
     };
     // SAFETY: what the game passes its own function: a string of its own to set (the empty one, which isn't
@@ -258,6 +264,8 @@ unsafe extern "system" fn index_for_direct_read(
     extra: *mut u64,
     entry: *mut u32,
 ) -> bool {
+    // SAFETY: the game's key, as `served` takes; the hook is in (`index_lookup` runs), `Index` its signature, and the
+    // game's arguments go on as they came.
     unsafe { served(key).is_none() && original::<Index>(&INDEX)(map, key, group, extra, entry) }
 }
 
@@ -270,7 +278,9 @@ unsafe extern "system" fn index_for_the_rest(
     extra: *mut u64,
     entry: *mut u32,
 ) -> bool {
+    // SAFETY: as in `index_for_direct_read`.
     if unsafe { served(key) }.is_none() {
+        // SAFETY: as in `index_for_direct_read`.
         return unsafe { original::<Index>(&INDEX)(map, key, group, extra, entry) };
     }
     // SAFETY: each is null or the game's own to write.
@@ -289,7 +299,9 @@ unsafe extern "system" fn index_for_the_rest(
 }
 
 unsafe extern "system" fn size<const I: usize>(map: *mut c_void, key: Key, out: *mut u64) -> bool {
+    // SAFETY: the game's key, as `served` takes.
     let Some((_, file, _)) = (unsafe { served(key) }) else {
+        // SAFETY: this detour runs, so hook `I` is in; `Size` is its signature; the game's arguments.
         return unsafe { original::<Size>(&SIZES[I])(map, key, out) };
     };
     // SAFETY: the game's own to write.
@@ -309,6 +321,7 @@ mod tests {
     #[inline(never)]
     unsafe extern "system" fn direct_read(key: Key) -> bool {
         let mut entry = 7;
+        // SAFETY: the hook as the game calls it: a key of the test's, the outputs null or a local.
         let there = unsafe {
             index_lookup(std::ptr::null_mut(), key, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut entry)
         };
@@ -399,12 +412,12 @@ mod tests {
         let found = locate::locate(&unsafe { mapped(base) }.expect("an exe"));
         assert!(found.expect_err("hooked").contains("another tool"), "the game's own functions have the hooks");
         // (as the game calls them: where they are in build 27311695)
-        // SAFETY: the hooked functions, called for the mod's file, which the hooks answer by themselves.
         let key = c"ui/hud.css".as_ptr();
         let key = &raw const key;
         let (mut pack, mut length, mut entry) = (std::ptr::null(), 0, 9);
         let mut record = Record { offset: 9, stored: 9, size: 9, flags: 9, hash: 9 };
         let map = std::ptr::null_mut();
+        // SAFETY: the hooked functions, called for the mod's file, which the hooks answer by themselves.
         unsafe {
             let at = |rva: usize| (base + rva) as *const ();
             let find: Find = std::mem::transmute(at(0x0167_DEB0));

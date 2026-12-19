@@ -417,9 +417,9 @@ pub fn close_window(hwnd: isize) {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
         // SAFETY: posting only queues the message; a handle that names no window makes it fail, harmlessly.
-        if let Err(e) =
-            unsafe { PostMessageW(Some(HWND(hwnd as *mut core::ffi::c_void)), WM_CLOSE, WPARAM(0), LPARAM(0)) }
-        {
+        let posted =
+            unsafe { PostMessageW(Some(HWND(hwnd as *mut core::ffi::c_void)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        if let Err(e) = posted {
             log::warn!("couldn't close the window handed over from: {e}");
         }
     }

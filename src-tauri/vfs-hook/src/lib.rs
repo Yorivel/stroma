@@ -276,11 +276,14 @@ pub(crate) const NT_PREFIX: [u16; 4] = [b'\\' as u16, b'?' as u16, b'?' as u16, 
 /// # Safety
 /// `attributes` is null or points at a valid `OBJECT_ATTRIBUTES` (as ntdll's callers pass it).
 unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Option<String> {
+    // SAFETY: null or a valid OBJECT_ATTRIBUTES (the caller's promise).
     let attributes = unsafe { attributes.as_ref()? };
+    // SAFETY: a valid OBJECT_ATTRIBUTES' name is null or a UNICODE_STRING.
     let name = unsafe { attributes.object_name.as_ref()? };
     if name.buffer.is_null() {
         return None;
     }
+    // SAFETY: a UNICODE_STRING's `length` bytes at its `buffer`, checked not null.
     let units = unsafe { std::slice::from_raw_parts(name.buffer, usize::from(name.length) / 2) };
     if !attributes.root_directory.is_null() {
         // (relative to an open folder: one of the game's that a hook saw opened, else one in the game's real folder)
@@ -448,7 +451,9 @@ pub(crate) unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
 /// As [`inside_game`].
 unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Option<Box<Redirected>>) {
     let Some(state) = STATE.get() else { return (None, None) };
+    // SAFETY: as `inside_game` asks: this function's own promise.
     let Some(inside) = (unsafe { inside_game(state, attributes) }) else { return (None, None) };
+    // SAFETY: as above: null or valid.
     let redirected = unsafe { attributes.as_ref() }.and_then(|a| redirect(state, &inside, a));
     (Some(inside), redirected)
 }
@@ -474,6 +479,7 @@ unsafe fn opened(
         return;
     }
     if redirected.is_some() {
+        // SAFETY: the open succeeded, so it wrote the handle `handle` points at (the caller's promise).
         names::name(unsafe { handle.cast::<usize>().read() }, inside.clone());
     }
     if let Some(layer) = redirected.and_then(|r| r.layer) {
@@ -486,6 +492,7 @@ unsafe fn opened(
         || options & FILE_NON_DIRECTORY_FILE == 0
         || Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some());
     if folder {
+        // SAFETY: as above: the handle the successful open wrote.
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
     }
 }
@@ -512,10 +519,10 @@ unsafe extern "system" fn nt_create_file(
     ea: *mut c_void,
     ea_length: u32,
 ) -> NTSTATUS {
-    // SAFETY (every hook): the trampoline was set before the hook was enabled, with this function's signature; the
-    // arguments are the caller's, passed on as they came (the attributes perhaps replaced by an equal-shaped copy).
+    // SAFETY: `attributes` are the caller's to ntdll: null or a valid OBJECT_ATTRIBUTES, as `resolve` asks.
     let (inside, mut redirected) = unsafe { resolve(attributes) };
     let mut disposition = disposition;
+    // SAFETY: as above.
     let made = match (STATE.get(), inside.as_deref(), unsafe { attributes.as_ref() }) {
         (Some(state), Some(path), Some(caller)) => make(state, path, caller, disposition),
         _ => None,
@@ -529,6 +536,8 @@ unsafe extern "system" fn nt_create_file(
     let plan = plan_open(inside.as_deref(), access, share, options, disposition, making);
     let (access, share, options) = (plan.access, plan.share, plan.options);
     let attributes = chosen(redirected.as_deref(), attributes);
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments,
+    // the attributes perhaps an equal-shaped copy that lives until the call returns.
     let result = unsafe {
         original::<NtCreateFile>(&NT_CREATE_FILE)(
             handle,
@@ -551,7 +560,9 @@ unsafe extern "system" fn nt_create_file(
             }
         }
     }
+    // SAFETY: `handle` is the caller's pointer the open writes its handle to (both read it only after a success).
     unsafe { plan.track(result, handle) };
+    // SAFETY: as above.
     unsafe { opened(result, inside, redirected.as_deref(), options, handle) };
     result
 }
@@ -615,6 +626,7 @@ impl OpenPlan {
         if !result.is_ok() || (self.cow.is_none() && self.doomed.is_none()) {
             return;
         }
+        // SAFETY: the open succeeded, so it wrote the handle `handle` points at (this function's promise).
         let handle = unsafe { handle.cast::<usize>().read() };
         if let Some(cow) = self.cow {
             cow::track(handle, cow);
@@ -677,6 +689,7 @@ unsafe extern "system" fn nt_open_file(
     share: u32,
     options: u32,
 ) -> NTSTATUS {
+    // SAFETY: the caller's attributes to ntdll, as `resolve` asks.
     let (inside, redirected) = unsafe { resolve(attributes) };
     if let Some(gone) = gone(inside.as_deref()) {
         return gone;
@@ -684,17 +697,22 @@ unsafe extern "system" fn nt_open_file(
     let attributes = chosen(redirected.as_deref(), attributes);
     let plan = plan_open(inside.as_deref(), access, share, options, output::FILE_OPEN, false);
     let (access, share, options) = (plan.access, plan.share, plan.options);
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     let result = unsafe { original::<NtOpenFile>(&NT_OPEN_FILE)(handle, access, attributes, status, share, options) };
+    // SAFETY: as in `nt_create_file`: the caller's pointer for the handle, read only after a success.
     unsafe { plan.track(result, handle) };
+    // SAFETY: as above.
     unsafe { opened(result, inside, redirected.as_deref(), options, handle) };
     result
 }
 
 unsafe extern "system" fn nt_query_attributes_file(attributes: *const ObjectAttributes, info: *mut c_void) -> NTSTATUS {
+    // SAFETY: the caller's attributes to ntdll, as `resolve` asks.
     let (inside, redirected) = unsafe { resolve(attributes) };
     if let Some(gone) = gone(inside.as_deref()) {
         return gone;
     }
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     unsafe { original::<NtQueryAttributes>(&NT_QUERY_ATTRIBUTES_FILE)(chosen(redirected.as_deref(), attributes), info) }
 }
 
@@ -702,11 +720,13 @@ unsafe extern "system" fn nt_query_full_attributes_file(
     attributes: *const ObjectAttributes,
     info: *mut c_void,
 ) -> NTSTATUS {
+    // SAFETY: the caller's attributes to ntdll, as `resolve` asks.
     let (inside, redirected) = unsafe { resolve(attributes) };
     if let Some(gone) = gone(inside.as_deref()) {
         return gone;
     }
     let attributes = chosen(redirected.as_deref(), attributes);
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     unsafe { original::<NtQueryAttributes>(&NT_QUERY_FULL_ATTRIBUTES_FILE)(attributes, info) }
 }
 
@@ -747,6 +767,7 @@ unsafe extern "system" fn nt_query_directory_file(
     if let Some(answer) = listed(apc, &query) {
         return answer;
     }
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     unsafe {
         original::<NtQueryDirectoryFile>(&NT_QUERY_DIRECTORY_FILE)(
             handle,
@@ -792,6 +813,7 @@ unsafe extern "system" fn nt_query_directory_file_ex(
     if let Some(answer) = listed(apc, &query) {
         return answer;
     }
+    // SAFETY: the detour runs, so its trampoline is set, of this signature; the caller's arguments.
     unsafe {
         original::<NtQueryDirectoryFileEx>(&NT_QUERY_DIRECTORY_FILE_EX)(
             handle,
@@ -811,8 +833,10 @@ unsafe extern "system" fn nt_query_directory_file_ex(
 unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
     listing::forget(handle.0 as usize);
     names::forget(handle.0 as usize);
+    // SAFETY: this detour runs, so its hook is enabled and the trampoline set; NtClose's signature.
     let close = unsafe { original::<NtClose>(&NT_CLOSE) };
     if let Some(copy) = cow::forget(handle.0 as usize) {
+        // SAFETY: the copy's handle, ours (made for the caller's handle), closed once: `forget` gave it up.
         let _ = unsafe { close(HANDLE(copy as *mut c_void)) };
     }
     if let (Some(doomed), Some(state)) = (deletes::take(handle.0 as usize), STATE.get()) {
@@ -827,6 +851,7 @@ unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
             state.log(&stroma_vfs::access::deleted(&doomed.path));
         }
     }
+    // SAFETY: the caller's handle, closed as asked.
     unsafe { close(handle) }
 }
 
@@ -841,6 +866,8 @@ macro_rules! forwarded {
         #[allow(clippy::too_many_arguments)] // (ntdll's own)
         unsafe extern "system" fn $detour(handle: HANDLE, $($arg: $ty),*) -> NTSTATUS {
             match cow::handle_for(handle, $write) {
+                // SAFETY: the detour runs, so its hook is enabled and the trampoline set, of `$type`; the caller's
+                // arguments, the handle perhaps the copy's (an open handle of ours to the same kind of file).
                 Ok(handle) => unsafe { original::<$type>(&$original)(handle, $($arg),*) },
                 Err(status) => status,
             }
@@ -886,11 +913,14 @@ unsafe extern "system" fn nt_set_information_file(
     class: u32,
 ) -> NTSTATUS {
     if class == cow::FILE_COMPLETION_INFORMATION {
+        // SAFETY: `info` is the caller's, `length` readable bytes (NtSetInformationFile's contract).
         unsafe { cow::note_completion(handle.0 as usize, info, length) };
     }
     if let (Some(doomed), Some(state)) = (deletes::get(handle.0 as usize), STATE.get()) {
         let answer = match class {
+            // SAFETY: as above: `info` holds `length` readable bytes; `status` is the caller's IO_STATUS_BLOCK.
             13 | 64 => unsafe { set_delete(state, handle, &doomed, status, info, length, class) },
+            // SAFETY: as above.
             10 | 65 => unsafe { rename(state, handle, &doomed, status, info, length, class) },
             _ => None,
         };
@@ -898,6 +928,7 @@ unsafe extern "system" fn nt_set_information_file(
             return answer;
         }
     }
+    // SAFETY: the caller's arguments as they came.
     unsafe { nt_set_information_file_on(handle, status, info, length, class) }
 }
 
@@ -907,6 +938,7 @@ unsafe extern "system" fn nt_set_information_file(
 /// `status` is null or points at an `IO_STATUS_BLOCK`.
 unsafe fn succeeded(status: Ptr) -> NTSTATUS {
     if !status.is_null() {
+        // SAFETY: not null, so an IO_STATUS_BLOCK (this function's promise): a status and a count, two words.
         unsafe { status.cast::<[usize; 2]>().write_unaligned([0, 0]) };
     }
     NTSTATUS(0)
@@ -931,8 +963,10 @@ unsafe fn set_delete(
     }
     // (FileDispositionInformation: a BOOLEAN; FileDispositionInformationEx: flags, FILE_DISPOSITION_DELETE = 1)
     let delete = if class == 13 {
+        // SAFETY: `length` (not 0) readable bytes at `info`: the first.
         unsafe { info.cast::<u8>().read() != 0 }
     } else {
+        // SAFETY: four readable bytes, `length` checked.
         length >= 4 && unsafe { info.cast::<u32>().read_unaligned() } & 1 != 0
     };
     if delete && doomed.dir && !folder_is_empty(state, &doomed.path) {
@@ -940,9 +974,12 @@ unsafe fn set_delete(
     }
     let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
     let answer = match real {
+        // SAFETY: the hook on NtSetInformationFile runs (this is called from it), so its trampoline is set; the
+        // caller's arguments, on the real file's handle.
         Some(real) => unsafe {
             original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(real, status, info, length, class)
         },
+        // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
         None => unsafe { succeeded(status) },
     };
     if answer.is_ok() {
@@ -975,6 +1012,7 @@ unsafe fn rename(
     length: u32,
     class: u32,
 ) -> Option<NTSTATUS> {
+    // SAFETY: `length` readable bytes at `info` (this function's promise), only read while the call lasts.
     let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
     let (replace, target) = rename_target(state, &doomed.path, bytes, class)?;
     let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
@@ -997,10 +1035,12 @@ unsafe fn rename(
             let destination = in_output(state, &to)?;
             std::fs::create_dir_all(String::from_utf16_lossy(&in_output(state, parent)?)).ok()?;
             let answer = if let Some(real) = real {
+                // SAFETY: `real` is the open handle `handle_for` gave; `status` the caller's IO_STATUS_BLOCK.
                 unsafe { rename_real(real, bytes, &destination, status, class)? }
             } else {
                 let source = source_of(state, &doomed.path);
                 match std::fs::copy(String::from_utf16_lossy(&source), String::from_utf16_lossy(&destination)) {
+                    // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
                     Ok(_) => unsafe { succeeded(status) },
                     Err(_) => STATUS_ACCESS_DENIED,
                 }
@@ -1018,12 +1058,14 @@ unsafe fn rename(
         }
         Target::Outside(to) => {
             let answer = match real {
+                // SAFETY: as in `set_delete`: the trampoline is set; the caller's arguments, on the real handle.
                 Some(real) => unsafe {
                     original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(real, status, info, length, class)
                 },
                 None if doomed.dir => STATUS_ACCESS_DENIED,
                 None if !replace && std::path::Path::new(&to).exists() => STATUS_OBJECT_NAME_COLLISION,
                 None => match std::fs::copy(String::from_utf16_lossy(&source_of(state, &doomed.path)), &to) {
+                    // SAFETY: the caller's `status`: null or an IO_STATUS_BLOCK.
                     Ok(_) => unsafe { succeeded(status) },
                     Err(_) => STATUS_ACCESS_DENIED,
                 },
@@ -1073,6 +1115,8 @@ unsafe fn rename_real(real: HANDLE, bytes: &[u8], destination: &[u16], status: P
     moved[16..20].copy_from_slice(&u32::try_from(name.len() * 2).ok()?.to_le_bytes());
     moved.extend(name.iter().flat_map(|u| u.to_le_bytes()));
     let length = u32::try_from(moved.len()).ok()?;
+    // SAFETY: the trampoline is set (a hook on NtSetInformationFile runs); `real` an open handle and `status` an
+    // IO_STATUS_BLOCK (this function's promise); `moved` is ours, `length` bytes, alive for the call.
     Some(unsafe {
         original::<NtSetInformationFile>(&NT_SET_INFORMATION_FILE)(
             real,
@@ -1120,6 +1164,8 @@ unsafe extern "system" fn nt_create_section(
 ) -> NTSTATUS {
     let write = matches!(protection, 0x04 | 0x40);
     match cow::handle_for(file, write) {
+        // SAFETY: this detour runs, so its hook is enabled and the trampoline set, of this signature; the caller's
+        // arguments, the file perhaps the copy's handle.
         Ok(file) => unsafe {
             original::<NtCreateSection>(&NT_CREATE_SECTION)(
                 section, access, attributes, size, protection, allocation, file,

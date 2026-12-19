@@ -57,9 +57,12 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
     let original: CreateProcessInternalW = unsafe { crate::original(&CREATE_PROCESS_INTERNAL_W) };
     // (a custom environment block gets the VFS's variables; an ANSI one, rare, is passed on as it came)
     let mut merged = (!environment.is_null() && flags & CREATE_UNICODE_ENVIRONMENT != 0)
+        // SAFETY: a Unicode environment block the caller gave (not null), double-NUL-terminated as Windows takes it.
         .then(|| unsafe { merged_environment(environment.cast()) })
         .flatten();
     let environment = merged.as_mut().map_or(environment, |block| block.as_mut_ptr().cast());
+    // SAFETY: the caller's arguments as they came (the environment ours only when merged, alive until we return),
+    // the child created paused.
     let created = unsafe {
         original(
             token,
@@ -78,12 +81,14 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
     };
     if created.as_bool() && !information.is_null() {
         // (PROCESS_INFORMATION: the process handle, then the thread's)
+        // SAFETY: a created process filled the caller's PROCESS_INFORMATION, which starts with these two handles.
         let [process, thread] = unsafe { information.cast::<[HANDLE; 2]>().read_unaligned() };
-        // SAFETY: the child is paused and ours to change; a program the DLL can't go into runs without it.
         if in_game_folder(process) {
+            // SAFETY: the child is paused and ours to change; a program the DLL can't go into runs without it.
             let _ = unsafe { stroma_vfs::launch::add_import(process) };
         }
         if flags & CREATE_SUSPENDED == 0 {
+            // SAFETY: the child's first thread, paused by us above; the caller didn't ask for it paused.
             unsafe { ResumeThread(thread) };
         }
     }
@@ -118,17 +123,20 @@ unsafe fn merged_environment(block: *const u16) -> Option<Vec<u16>> {
     let mut at = block;
     loop {
         let mut length = 0;
+        // SAFETY: inside the block (the caller's promise): each entry ends with a NUL before the block's last one.
         while unsafe { *at.add(length) } != 0 {
             length += 1;
         }
         if length == 0 {
             break;
         }
+        // SAFETY: the `length` units just read, before the entry's NUL.
         let entry = unsafe { std::slice::from_raw_parts(at, length) };
         // (the first '=' after the first unit: hidden variables such as "=C:" start with one)
         if let Some(split) = entry.iter().skip(1).position(|&u| u == u16::from(b'=')).map(|p| p + 1) {
             vars.push((OsString::from_wide(&entry[..split]), OsString::from_wide(&entry[split + 1..])));
         }
+        // SAFETY: past this entry's NUL: the next entry, or the block's closing NUL, both in the block.
         at = unsafe { at.add(length + 1) };
     }
     let asi_exe = std::env::var_os(stroma_vfs::launch::ASI_EXE_VAR);

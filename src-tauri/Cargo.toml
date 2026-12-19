@@ -86,6 +86,7 @@ unsafe_code = "deny"     # Windows APIs (the virtual file system) will need it: 
 unused_must_use = "deny"
 
 [lints.clippy]
+undocumented_unsafe_blocks = "warn" # every unsafe block says what makes it sound (#67)
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"     # return errors instead; expect() with a reason is fine where failure is a bug

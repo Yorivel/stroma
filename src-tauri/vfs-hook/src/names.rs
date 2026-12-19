@@ -81,6 +81,8 @@ pub(crate) fn set_own_path(path: &str) {
 /// `GetModuleFileNameW` names it: cut to the buffer (its NUL included) and `ERROR_INSUFFICIENT_BUFFER` when it doesn't
 /// fit. A tool looks for its files beside its own exe.
 pub(crate) unsafe extern "system" fn get_module_file_name_w(module: HMODULE, buffer: *mut u16, size: u32) -> u32 {
+    // SAFETY: this detour runs, so its hook is enabled and the trampoline set; the type is GetModuleFileNameW's
+    // signature. The caller's arguments go on as they came.
     let real = || unsafe { original::<GetModuleFileNameW>(&GET_MODULE_FILE_NAME_W)(module, buffer, size) };
     let Some(own) = OWN_PATH.get() else { return real() };
     // SAFETY: no name: the program's own module, which stays loaded.
@@ -119,6 +121,8 @@ pub(crate) unsafe extern "system" fn get_final_path_name_by_handle_w(
     length: u32,
     flags: u32,
 ) -> u32 {
+    // SAFETY: as in get_module_file_name_w: the detour runs, so the trampoline is set; GetFinalPathNameByHandleW's
+    // signature; the caller's arguments.
     let real = || unsafe {
         original::<GetFinalPathNameByHandleW>(&GET_FINAL_PATH_NAME_BY_HANDLE_W)(file, buffer, length, flags)
     };

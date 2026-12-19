@@ -242,9 +242,11 @@ const DESCRIPTOR: usize = 20;
 /// # Safety
 /// `process` is a paused process this one may read, write and allocate in.
 pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
+    // SAFETY: `process` is the caller's paused process, readable (this function's contract).
     let base = unsafe { image_base(process)? };
     let read_u32 = |at: usize| -> io::Result<u32> {
         let mut b = [0u8; 4];
+        // SAFETY: into a local of the length read; only the other process's memory is read.
         unsafe { read(process, at, &mut b)? };
         Ok(u32::from_le_bytes(b))
     };
@@ -253,6 +255,7 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
         return Err(io::Error::other("not a Windows program"));
     }
     let mut machine = [0u8; 2];
+    // SAFETY: as `read_u32`: a local buffer, the other process's memory only read.
     unsafe { read(process, nt + 4, &mut machine)? };
     if u16::from_le_bytes(machine) != 0x8664 {
         return Err(io::Error::other("not a 64-bit program"));
@@ -266,6 +269,7 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     let mut old = Vec::new();
     if import_rva != 0 {
         let mut table = vec![0u8; import_size.max(DESCRIPTOR)];
+        // SAFETY: into `table`, the length read; only the other process's memory is read.
         unsafe { read(process, base + import_rva, &mut table)? };
         for d in table.as_chunks::<DESCRIPTOR>().0 {
             if d.iter().all(|&b| b == 0) {
@@ -283,6 +287,7 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     let hint_name = address + 16;
     let dll_name = hint_name + (2 + EXPORT.len() + 1).next_multiple_of(2);
     let size = dll_name + DLL.len() + 1;
+    // SAFETY: allocates in the caller's paused process, which this one may allocate in; ours is untouched.
     let block_at = unsafe { allocate_near(process, base, size_of_image, size)? };
     let rva = |offset: usize| u32::try_from(block_at - base + offset).map_err(|_| io::Error::other("too far"));
     let mut block = vec![0u8; size];
@@ -298,6 +303,7 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     block[address..address + 8].copy_from_slice(&thunk);
     block[hint_name + 2..hint_name + 2 + EXPORT.len()].copy_from_slice(EXPORT.as_bytes());
     block[dll_name..dll_name + DLL.len()].copy_from_slice(DLL.as_bytes());
+    // SAFETY: the block goes into the memory just allocated for it, `size` bytes, in the paused process.
     unsafe { write(process, block_at, &block)? };
 
     // The header's import directory points at the new table; bound imports (dated promises about the old one) go.
@@ -306,6 +312,8 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     entry[4..].copy_from_slice(&u32::try_from(descriptors).unwrap_or(0).to_le_bytes());
     let header = directories as *const c_void;
     let mut was = PAGE_PROTECTION_FLAGS::default();
+    // SAFETY: the header's page is made writable for the two entries (inside the optional header's directories) and
+    // put back as it was; the process is paused, so nothing reads the header meanwhile. `was` is a local.
     unsafe {
         VirtualProtectEx(process, header, 128, PAGE_READWRITE, &raw mut was).map_err(io::Error::other)?;
         write(process, directories + 8, &entry)?;
@@ -319,6 +327,7 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
 unsafe fn image_base(process: HANDLE) -> io::Result<usize> {
     let mut info = PROCESS_BASIC_INFORMATION::default();
     let mut len = 0u32;
+    // SAFETY: `info` and `len` are locals, `info` of the size given; `process` is the caller's.
     let status = unsafe {
         NtQueryInformationProcess(
             process,
@@ -332,6 +341,7 @@ unsafe fn image_base(process: HANDLE) -> io::Result<usize> {
         return Err(io::Error::other(format!("can't read the process: {status:?}")));
     }
     let mut base = [0u8; 8];
+    // SAFETY: into a local of the length read: the image base, 0x10 into the PEB the call above found.
     unsafe { read(process, info.PebBaseAddress as usize + 0x10, &mut base)? };
     usize::try_from(u64::from_le_bytes(base)).map_err(io::Error::other)
 }
@@ -354,6 +364,7 @@ unsafe fn allocate_near(process: HANDLE, base: usize, size_of_image: usize, size
 }
 
 unsafe fn read(process: HANDLE, at: usize, into: &mut [u8]) -> io::Result<()> {
+    // SAFETY: writes only into `into`, ours and `into.len()` bytes long; an address the other process hasn't fails.
     unsafe {
         ReadProcessMemory(process, at as *const c_void, into.as_mut_ptr().cast(), into.len(), None)
             .map_err(io::Error::other)
@@ -361,6 +372,7 @@ unsafe fn read(process: HANDLE, at: usize, into: &mut [u8]) -> io::Result<()> {
 }
 
 unsafe fn write(process: HANDLE, at: usize, bytes: &[u8]) -> io::Result<()> {
+    // SAFETY: reads only `bytes`, ours; what changes is the other process's memory, as the caller (add_import) means.
     unsafe {
         WriteProcessMemory(process, at as *const c_void, bytes.as_ptr().cast(), bytes.len(), None)
             .map_err(io::Error::other)

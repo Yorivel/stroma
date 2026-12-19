@@ -112,6 +112,7 @@ pub(crate) unsafe fn note_completion(handle: usize, info: *const c_void, length:
     if let Ok(mut cows) = COWS.lock() {
         if let Some(cow) = cows.get_mut(&handle) {
             let words = info.cast::<usize>();
+            // SAFETY: `info` holds `length` readable bytes (the caller's promise), at least the two words read here.
             cow.completion = Some(unsafe { [words.read_unaligned(), words.add(1).read_unaligned()] });
         }
     }

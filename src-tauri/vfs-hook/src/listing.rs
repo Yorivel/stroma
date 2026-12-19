@@ -140,12 +140,16 @@ pub(crate) unsafe fn query(state: &State, query: &Query) -> Option<NTSTATUS> {
         listing.next = 0;
     }
     if first || query.restart {
+        // SAFETY: `pattern` is null or the caller's `UNICODE_STRING`, alive for the call; its `buffer` holds `length`
+        // bytes, as a UNICODE_STRING's does.
         if let Some(pattern) = unsafe { query.pattern.as_ref() }.filter(|p| p.length > 0 && !p.buffer.is_null()) {
+            // SAFETY: as above: `length` bytes at `buffer`, checked not null.
             let units = unsafe { std::slice::from_raw_parts(pattern.buffer, usize::from(pattern.length) / 2) };
             listing.pattern = Some(name::key(&String::from_utf16_lossy(units)));
         }
     }
     let entries = listing.entries.get_or_insert_with(|| read_entries(state, &listing.path));
+    // SAFETY: the caller's `buffer` is `length` writable bytes, its own for the call (nothing else reads it meanwhile).
     let buffer = unsafe { std::slice::from_raw_parts_mut(query.buffer, query.length as usize) };
     let (status, written) = fill(&layout, buffer, entries, &mut listing.next, listing.pattern.as_deref(), query.single);
     let status = match status {
@@ -155,6 +159,8 @@ pub(crate) unsafe fn query(state: &State, query: &Query) -> Option<NTSTATUS> {
     if let Ok(mut listings) = LISTINGS.lock() {
         listings.insert(query.handle, listing);
     }
+    // SAFETY: `status` is the caller's IO_STATUS_BLOCK (a status, then the count), written as ntdll would; `event` is
+    // the caller's, or none.
     unsafe {
         query.status.cast::<i32>().write_unaligned(status.0);
         query.status.cast::<usize>().add(1).write_unaligned(written);

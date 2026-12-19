@@ -29,6 +29,7 @@ missing_docs = "warn"
 unused_must_use = "deny"
 
 [lints.clippy]
+undocumented_unsafe_blocks = "warn" # every unsafe block says what makes it sound (#67)
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
