@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-19
+
+### Added
+
+- Dragging mods near the top or bottom of the mod list scrolls it, as in VS Code.
+
+### Fixed
+
+- Separators flickered while a mod was dragged over them.
+
 ## [0.20.0] - 2026-12-19
 
 ### Added
