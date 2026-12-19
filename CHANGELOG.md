@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-19
+
 ### Added
 
 - Missing requirements: a mod whose Nexus page lists another mod as required, when that mod isn't installed or is
