@@ -74,9 +74,13 @@ fn probe_as(
         let ran = std::process::Command::new(exe).args(&args).env("PATH", system).status();
         assert!(ran.expect("(it runs)").success());
     }
-    std::fs::read_to_string(out.path())
-        .expect("(the probe wrote its lines)")
-        .lines()
+    let text = std::fs::read_to_string(out.path()).expect("(the probe wrote its lines)");
+    // (shown when a test fails: what the probe saw, and the DLL's log; CI's Windows differs from ours, #49)
+    eprintln!("probe {}:\n{text}", exe.display());
+    if let Some(log) = index.and_then(|index| std::fs::read_to_string(index.with_file_name("Access.log")).ok()) {
+        eprintln!("Access.log:\n{log}");
+    }
+    text.lines()
         .filter_map(|l| {
             let mut parts = l.splitn(3, '\t');
             Some(((parts.next()?.to_owned(), parts.next()?.to_owned()), parts.next()?.to_owned()))

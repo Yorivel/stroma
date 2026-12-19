@@ -50,7 +50,7 @@ extern "system" {
 }
 
 /// Whether [`GetFileVersionInfoSizeW`] is, as this exe's import table has it, the DLL's at `dll`.
-fn imports_from(dll: &Path) -> bool {
+fn imports_from(dll: &Path) -> Result<(), String> {
     use windows::Win32::System::LibraryLoader::{
         GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -69,12 +69,18 @@ fn imports_from(dll: &Path) -> bool {
         let mut module = windows::Win32::Foundation::HMODULE::default();
         let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
         if GetModuleHandleExW(flags, PCWSTR(function.cast()), &raw mut module).is_err() {
-            return false;
+            return Err(format!("no module holds {function:?}"));
         }
         let mut path = [0u16; 1024];
         let length = GetModuleFileNameW(Some(module), &mut path) as usize;
-        String::from_utf16_lossy(&path[..length]).eq_ignore_ascii_case(&dll.to_string_lossy())
-            && GetFileVersionInfoSizeW(windows::core::w!("C:\\Windows\\System32\\ntdll.dll"), std::ptr::null_mut()) > 0
+        let from = String::from_utf16_lossy(&path[..length]);
+        if !from.eq_ignore_ascii_case(&dll.to_string_lossy()) {
+            return Err(format!("the function is {from}'s"));
+        }
+        if GetFileVersionInfoSizeW(windows::core::w!("C:\\Windows\\System32\\ntdll.dll"), std::ptr::null_mut()) == 0 {
+            return Err("the function doesn't work".into());
+        }
+        Ok(())
     }
 }
 
@@ -96,6 +102,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, folder, paths @ ..] = args.as_slice() else { return };
     let mut lines = String::new();
+    // (whether the VFS is in this process: what a failing test prints says so)
+    // SAFETY: a NUL-terminated name.
+    let vfs = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("StromaVFS.dll")) };
+    let _ = writeln!(lines, "vfs\t\t{}", if vfs.is_ok() { "loaded" } else { "not loaded" });
     for path in paths {
         if let Some(target) = path.strip_prefix("canon:") {
             let _ = writeln!(lines, "canon\t{target}\t{}", named(folder, target));
@@ -139,9 +149,7 @@ fn main() {
                         .map(drop)
                         .map_err(std::io::Error::other)
                 }
-                "import" => {
-                    imports_from(&full).then_some(()).ok_or_else(|| std::io::Error::other("another DLL's function"))
-                }
+                "import" => imports_from(&full).map_err(std::io::Error::other),
                 "entry" => entry_unchanged()
                     .then_some(())
                     .ok_or_else(|| std::io::Error::other("the entry point's code changed")),
@@ -152,6 +160,9 @@ fn main() {
                 _ => std::fs::OpenOptions::new().write(true).open(&full).map(drop),
             };
             let _ = writeln!(lines, "{way}\t{target}\t{}", if done.is_ok() { "ok" } else { "failed" });
+            if let Err(why) = &done {
+                let _ = writeln!(lines, "{way}.why\t{target}\t{why}"); // (printed when a test fails)
+            }
             continue;
         }
         let full = Path::new(folder).join(path);

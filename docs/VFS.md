@@ -383,7 +383,7 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
    it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A 32-bit child runs without the VFS.
    Names (`names.rs`, 2026-12-19): a handle opened elsewhere (a mod's file, a folder a mod has, one in `Game
-   Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW` (what `std::filesystem::canonical`
+Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW` (what `std::filesystem::canonical`
    and `relative` ask) answers the game's path with a drive letter or none; a volume GUID or device name stays the
    real one's. Cyber Engine Tweaks loads a mod's `init.lua` only when `relative` finds it inside the mod's folder: a
    folder from `Game Output\` and its file from a mod were two unrelated places, and every CET mod with a log or
