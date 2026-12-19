@@ -2352,6 +2352,9 @@ pub async fn download_updates(
 ) -> Answer<Vec<DownloadUpdate>> {
     use crate::library::mod_info::Updates;
     use crate::nexus::files::{update_for, Update};
+    if let Err(e) = identify_files(&state, &nexus, &game).await {
+        log::warn!("{game}: mods' Nexus files not looked up: {e}");
+    }
     let data = answer(state.user_data())?.clone();
     let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
         answer(ManagedGame::open(&data, &game).and_then(|g| {
@@ -2391,6 +2394,66 @@ pub async fn download_updates(
             Some(DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file })
         })
         .collect())
+}
+
+/// The archives looked up by [`identify_files`] that Nexus didn't know, this run of Stroma: (path, size, changed).
+static ASKED: Mutex<std::collections::BTreeSet<(std::path::PathBuf, u64, u64)>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// A mod installed with its Nexus page but not its file (from an imported list, or an archive without notes) can't be
+/// checked for updates, which follow files ([`crate::nexus::files`]): its archive, still in the downloads, is looked
+/// up on Nexus by its MD5, and the file found (on the mod's own page) goes into its `Mod.toml`. Once: an archive
+/// Nexus doesn't know is asked again only after Stroma restarts.
+async fn identify_files(state: &State<'_>, nexus: &NexusState<'_>, game: &str) -> Result<()> {
+    use crate::nexus::lookup;
+    type Unknown = (String, u64, (std::path::PathBuf, u64, u64), String);
+    let data = state.user_data()?.clone();
+    let name = game.to_owned();
+    let (domain, unknown) = tauri::async_runtime::spawn_blocking(move || -> Result<(Option<String>, Vec<Unknown>)> {
+        let g = ManagedGame::open(&data, &name)?;
+        let Some(domain) = g.nexus_domain().map(str::to_owned) else { return Ok((None, Vec::new())) };
+        let mut unknown = Vec::new();
+        for mod_name in g.setup.mod_names()? {
+            let info = g.setup.mod_info(&mod_name);
+            let (Some(page), None, Some(source)) = (info.nexus_id, info.nexus_file_id, info.source) else { continue };
+            let path = std::path::PathBuf::from(source);
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let changed = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            let key = (path, meta.len(), changed.map_or(0, |d| d.as_secs()));
+            if lock(&ASKED).contains(&key) {
+                continue;
+            }
+            match lookup::md5_of(&key.0) {
+                Ok(md5) => unknown.push((mod_name.to_string(), page, key, md5)),
+                Err(e) => log::warn!("{e}"),
+            }
+        }
+        Ok((Some(domain), unknown))
+    })
+    .await
+    .map_err(|e| Error::nexus("looking up a file", e.to_string()))??;
+    let Some(domain) = domain.filter(|_| !unknown.is_empty()) else { return Ok(()) };
+    let md5s: Vec<String> = unknown.iter().map(|u| u.3.clone()).collect();
+    let hits = lookup::all_by_hashes(nexus.client(), &md5s, &domain).await?;
+    let mut found = Vec::new();
+    for ((mod_name, page, key, _), hits) in unknown.into_iter().zip(hits) {
+        match hits.iter().find(|f| f.mod_id == page).and_then(|f| f.file_id) {
+            Some(file) => found.push((mod_name, file)),
+            None => drop(lock(&ASKED).insert(key)),
+        }
+    }
+    log::info!("{game}: {} mod(s) without their Nexus file; found by MD5: {}", md5s.len(), found.len());
+    let data = state.user_data()?.clone();
+    let name = game.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let g = ManagedGame::open(&data, &name)?;
+        for (mod_name, file) in found {
+            g.setup.edit_mod_info(&mod_name, |info| info.nexus_file_id = Some(file))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| Error::nexus("looking up a file", e.to_string()))?
 }
 
 /// "Change Downloads Folder...": Windows' folder picker, starting in the folder in use; the one picked becomes the

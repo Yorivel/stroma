@@ -121,11 +121,17 @@ impl GameSetup {
         ModInfo::read_or_default(&self.mods_dir().join(name).join(mod_info::FILE))
     }
 
+    /// Changes a mod's `Mod.toml`.
+    pub fn edit_mod_info(&self, name: &str, edit: impl FnOnce(&mut ModInfo)) -> Result<()> {
+        let name = self.existing_mod(name)?;
+        let mut info = self.mod_info(&name);
+        edit(&mut info);
+        info.write(&self.mods_dir().join(&name).join(mod_info::FILE))
+    }
+
     /// Sets what Stroma does with a mod's updates (`Mod.toml`'s `updates`; none: shows them).
     pub fn set_mod_updates(&self, name: &str, updates: Option<mod_info::Updates>) -> Result<()> {
-        let name = self.existing_mod(name)?;
-        let info = ModInfo { updates, ..self.mod_info(&name) };
-        info.write(&self.mods_dir().join(&name).join(mod_info::FILE))
+        self.edit_mod_info(name, |info| info.updates = updates)
     }
 
     /// The mod `name` refers to, as its folder is named on disk.

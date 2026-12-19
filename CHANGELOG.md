@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Mods installed without their exact Nexus file known (from an imported mod list, or an archive without notes) were
+  never checked for updates, without a word. Their archive is now looked up on Nexus by its MD5 when updates are
+  checked, once, and the file found is kept in the mod's `Mod.toml`. A mod whose archive is gone still can't be checked.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added
