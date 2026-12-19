@@ -5,6 +5,16 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mark as Tool... in a mod's right-click menu: for a mod that is a program you run, such as a save editor, rather than
+  files for the game. It asks where its files go: into the game's folder as any mod's (for a tool that must sit beside
+  the game), or nowhere, so it runs from its own folder and the game gets none of its files. A tool is never marked as
+  a mod the game gets nothing from, and launches don't leave it out for that. The mod list says "Tool" after its name;
+  Change Tool Files... and Unmark as Tool are in the same menu, and an update keeps the choice.
+- A program among a mod's files has Run and Add to Tools in its right-click menu in the mod's window. It runs seeing the
+  mods, as a tool does; a tool whose files go into the game starts in its place in the game's folder.
+
 ## [0.26.0] - 2026-12-19
 
 ### Added

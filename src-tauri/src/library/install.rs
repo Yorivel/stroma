@@ -550,7 +550,7 @@ impl GameSetup {
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
     /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
-    /// its update choice, the user's notes and ignored requirements, the files hidden from the game and those the
+    /// its update choice, the user's notes, whether it is a tool and ignored requirements, the files hidden from the game and those the
     /// user edited with it, but the edits in `drop`). Answers with the hidden files the new one doesn't have.
     pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
         let replaces = self.has_mod(name);
@@ -561,6 +561,7 @@ impl GameSetup {
         let kept = ModInfo {
             updates: old.updates,
             notes: old.notes,
+            tool: old.tool,
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
             edited,

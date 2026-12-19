@@ -478,6 +478,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Rows drag to reorder. With no tools, a hint under the game's row (VS Code's welcome view).
 - The editor title's Launch is VS Code's run split button (`DropdownWithPrimaryActionViewItem`, `dropdown.css`): ▷
   then a 12 px chevron pulled 3 px in (15 px wide), hovering as one; the chevron opens the same menu.
+- Stroma's own (VS Code has no tool mods): a mod's menu has Mark as Tool... after Fix Files..., asking in the quick
+  pick where its files go (Into the Game / Nowhere); a tool's menu has Change Tool Files... and Unmark as Tool there,
+  and its row says "Tool" as a dim label description after its name (its hover says where the files go). In a mod's
+  window, a program (`.exe`, `.bat`, `.cmd`, not hidden) has Run and Add to Tools first in its menu, as text files have
+  Edit; Add to Tools says so in a notification with Show Tools.
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
   launch the game), Launch Game (Run Without Debugging, Ctrl+F5), Tools: Select and Run... (Select and Start
   Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them.

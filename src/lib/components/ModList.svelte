@@ -1056,6 +1056,17 @@
       {@render renameBox(entry)}
     {:else}
       {@render label(entry, hits.get(entry.name))}
+      {#if entry.tool}
+        <span
+          class="label-description"
+          use:hover={{
+            text:
+              entry.tool === 'own'
+                ? 'A tool: it runs from its own folder, and the game gets none of its files.'
+                : "A tool: its files go into the game's folder, as any mod's.",
+          }}>Tool</span
+        >
+      {/if}
       {#if entry.parts}
         <span class="label-description">{partsLabel(entry)}</span>
         <span class="spacer"></span>

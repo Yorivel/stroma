@@ -67,8 +67,12 @@ impl Judge<'_> {
         self.judge(dir, info, usize::MAX)
     }
 
-    /// Why the mod in `dir` is broken, if it is. (Reads no further than the first file of use.)
+    /// Why the mod in `dir` is broken, if it is. (Reads no further than the first file of use.) A tool mod never is:
+    /// the game needn't get anything from it.
     pub fn trouble(&self, dir: &Path, info: &ModInfo) -> Option<Trouble> {
+        if info.tool.is_some() {
+            return None;
+        }
         self.judge(dir, info, 1).trouble
     }
 
@@ -151,6 +155,7 @@ fn walk(
 
 impl GameSetup {
     /// `order` with its broken mods off, as a launch takes it, and those left out with the reason, in words for the user.
+    /// Tool mods whose files stay in their own folder are off too, without a word: the game is to get none of them.
     pub fn without_broken(&self, order: &LoadOrder, judge: Judge) -> (LoadOrder, Vec<String>) {
         let (mut order, mut left) = (order.clone(), Vec::new());
         for entry in &mut order.entries {
@@ -159,7 +164,10 @@ impl GameSetup {
             if !dir.is_dir() {
                 continue; // (the mod list says it is gone)
             }
-            if let Some(trouble) = judge.trouble(&dir, &self.mod_info(name)) {
+            let info = self.mod_info(name);
+            if info.tool == Some(mod_info::ToolFiles::Own) {
+                *enabled = false;
+            } else if let Some(trouble) = judge.trouble(&dir, &info) {
                 *enabled = false;
                 left.push(format!("{name} was left out. {}", trouble.why));
             }
@@ -237,6 +245,33 @@ mod tests {
         assert_eq!(on(&kept), ["Good"]);
         assert_eq!(left.len(), 1);
         assert!(left[0].starts_with("Bad was left out. It only has files"), "{left:?}");
+    }
+
+    #[test]
+    fn a_tool_mod_is_never_broken_and_one_in_its_own_folder_stays_out_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        write(&setup.mods_dir(), &[("Beside\\Tool.exe", ""), ("Own\\Tool.exe", "")]);
+        setup.set_mod_tool("Beside", Some(mod_info::ToolFiles::Game)).unwrap();
+        setup.set_mod_tool("Own", Some(mod_info::ToolFiles::Own)).unwrap();
+        assert_eq!(
+            JUDGE.trouble(&setup.mods_dir().join("Own"), &setup.mod_info(&FolderName::new("Own").unwrap())),
+            None
+        );
+        let mut order = setup.load_order(&FolderName::new("Default").unwrap()).unwrap().0;
+        order.set_enabled("Beside", true).unwrap();
+        order.set_enabled("Own", true).unwrap();
+        let (kept, left) = setup.without_broken(&order, JUDGE);
+        let on: Vec<_> = kept
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Mod { name, enabled: true, .. } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!((on, left), (vec!["Beside".to_owned()], Vec::<String>::new()));
     }
 
     /// What a real library's mods come to: `STROMA_LIBRARY` names the game's folder in it, `STROMA_GAME` the game's. Only

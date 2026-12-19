@@ -209,6 +209,8 @@ export interface Entry {
   options?: boolean | null;
   /** Why the game gets nothing from it, when it doesn't (#55). */
   trouble?: Trouble | null;
+  /** A tool mod (#65): its files go into the game ('game') or stay in its own folder ('own'). */
+  tool?: ToolFiles | null;
   /** What its Nexus page lists as required, each as it stands in this profile. */
   requirements?: Requirement[];
 }
@@ -692,6 +694,9 @@ export interface QuickRequest {
 /** One entry of a menu: an action, or a separator line. */
 /** A game's tool (#65; core: library/tools.rs `Tool`): its program written as the tools file keeps it
  *  (`%GAME%\\...`, a path in the game's library folder, or in full). */
+/** Where a tool mod's files go (Mod.toml's `tool`). */
+export type ToolFiles = 'game' | 'own';
+
 export interface Tool {
   name: string;
   exe: string;

@@ -1626,15 +1626,54 @@ pub async fn reveal_tool(state: State<'_>, game: String, index: Option<usize>) -
     reveal_in_windows(exe).await
 }
 
-/// Runs tool `index` of the game's tools file (the game's own program is Launch, not this). One that sees the mods
-/// gets the profile's mods prepared as for a launch and runs through Stroma's file system; the notes of preparing
-/// them are answered. Its process isn't followed: a tool runs beside the game.
+/// Runs tool `index` of the game's tools file (the game's own program is Launch, not this).
 #[tauri::command]
 pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, index: usize) -> Answer<Vec<String>> {
-    use stroma_game_api::Start;
-    let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
     let tools = answer(crate::library::tools::tools(&managed.setup))?;
     let tool = answer(tools.get(index).cloned().ok_or_else(|| Error::not_found("tool", index.to_string())))?;
+    run_program(app, state, game, tool).await
+}
+
+/// A program among a mod's files as a tool (named after it, seeing the mods): what its Run and Add to Tools use. It runs
+/// from the mod's folder: a tool mod whose files go into the game exists there only through the VFS, which Stroma itself
+/// doesn't see, so it starts where its file is in the game's folder (a mod's files sit as the game sees them).
+#[tauri::command]
+pub fn mod_program(state: State, game: String, name: String, path: String) -> Answer<crate::library::tools::Tool> {
+    answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        let folder = setup.existing_mod(&name)?;
+        let exe = setup.mods_dir().join(&folder).join(&path);
+        let stem = exe.file_stem().map_or_else(|| path.clone(), |s| s.to_string_lossy().into_owned());
+        let game = crate::library::tools::GAME_PREFIX;
+        let start_in = if setup.mod_info(&folder).tool == Some(crate::library::mod_info::ToolFiles::Game) {
+            path.rsplit_once('\\').map_or_else(|| game.to_owned(), |(place, _)| format!("{game}\\{place}"))
+        } else {
+            String::new()
+        };
+        Ok(crate::library::tools::Tool {
+            name: stem,
+            // (in the library, never in the game's folder: no game folder needed)
+            exe: crate::library::tools::written(&setup, std::path::Path::new(""), &exe),
+            arguments: String::new(),
+            start_in,
+            sees_mods: true,
+        })
+    }))
+}
+
+/// Runs a tool, listed or not (a mod's program). One that sees the mods gets the profile's mods prepared as for a
+/// launch and runs through Stroma's file system; the notes of preparing them are answered. Its process isn't
+/// followed: a tool runs beside the game.
+#[tauri::command]
+pub async fn run_program(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    tool: crate::library::tools::Tool,
+) -> Answer<Vec<String>> {
+    use stroma_game_api::Start;
+    let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
     let resolve = |path: &str| crate::library::tools::resolve(&managed.setup, &steam_app.folder, path);
     let exe = resolve(&tool.exe);
     if !exe.is_file() {
@@ -1730,6 +1769,8 @@ pub struct EntryView {
     notes: Option<String>,
     /// Why the game gets nothing from it, when it doesn't (#55).
     trouble: Option<Trouble>,
+    /// A tool mod: where its files go (#65).
+    tool: Option<crate::library::mod_info::ToolFiles>,
     /// The mods the user lets it win over inside packed files (#58).
     wins_over: Vec<String>,
     /// Whether Change Options... can ask its installer's questions again (#61): none, it has no installer; false, its
@@ -1885,6 +1926,7 @@ fn entry_views(
                 installed: None,
                 notes: None,
                 trouble: None,
+                tool: None,
                 wins_over: Vec::new(),
                 options: None,
                 requirements: Vec::new(),
@@ -1909,6 +1951,7 @@ fn entry_views(
                     author: info.author,
                     installed: info.installed.map(|d| d.to_string()),
                     notes: info.notes,
+                    tool: info.tool,
                     options: (!info.fomod.is_empty())
                         .then(|| info.source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file())),
                     wins_over: wins_over.clone(),
@@ -2063,6 +2106,18 @@ pub fn set_mod_updates(
     updates: Option<crate::library::mod_info::Updates>,
 ) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
+}
+
+/// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
+#[tauri::command]
+pub fn set_mod_tool(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    tool: Option<crate::library::mod_info::ToolFiles>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_tool(&name, tool))
 }
 
 /// A mod's files and folders, for the mod window (none: `Game Output`'s).

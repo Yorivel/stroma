@@ -137,6 +137,11 @@ impl GameSetup {
         self.edit_mod_info(name, |info| info.updates = updates)
     }
 
+    /// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
+    pub fn set_mod_tool(&self, name: &str, tool: Option<mod_info::ToolFiles>) -> Result<()> {
+        self.edit_mod_info(name, |info| info.tool = tool)
+    }
+
     /// The mod `name` refers to, as its folder is named on disk.
     pub fn existing_mod(&self, name: &str) -> Result<FolderName> {
         let wanted = FolderName::new(name)?;

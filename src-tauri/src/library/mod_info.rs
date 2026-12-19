@@ -48,6 +48,10 @@ pub struct ModInfo {
     /// The user's own notes on it (kept when it is updated).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// A tool (#65): a program the user runs rather than files for the game, and where its files go (kept when it is
+    /// updated). None: an ordinary mod.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolFiles>,
     /// The Nexus pages among [`Self::requirement`] the user said not to warn about (kept when it is updated).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ignored_requirements: Vec<u64>,
@@ -128,6 +132,16 @@ pub enum Updates {
     Auto,
     /// Not shown until turned off again.
     Ignore,
+}
+
+/// Where a tool mod's files go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolFiles {
+    /// Into the game's folder as its layout says, as any mod's (a tool that must sit beside the game).
+    Game,
+    /// Nowhere: it runs from its own folder, and the game gets none of them.
+    Own,
 }
 
 // (a mod's parts come from its game's plugin, which lays the archive out: the types are the plugin interface's)
@@ -218,6 +232,12 @@ each part's files in its own folder, and the profiles say which parts are used."
         ),
         ("notes", "Your own notes on it, as the mod list and the mod's window show them; an update keeps them."),
         (
+            "tool",
+            "It is a tool, a program you run rather than files for the game: \"game\" puts its files into the game's folder\n\
+             as its layout says (a tool that must sit beside the game), \"own\" leaves them in this folder, where it runs\n\
+             from. Left out: an ordinary mod. An update keeps it.",
+        ),
+        (
             "ignored-requirements",
             "The Nexus Mods pages among its requirements that you said not to warn about (their numbers); an update keeps\n\
              them.",
@@ -291,6 +311,7 @@ mod tests {
             parts: Some(PartsKind::Modules),
             updates: Some(Updates::Auto),
             notes: Some("F10 opens it\nhttps://example.com".into()),
+            tool: Some(ToolFiles::Own),
             ignored_requirements: vec![7],
             part: vec![
                 Part { folder: "Main (required)".into(), description: Some("Shared".into()), required: true },
@@ -307,7 +328,7 @@ mod tests {
         info.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# The mod's version") && text.contains("nexus-id = 4029"), "{text}");
-        assert!(text.contains("updates = \"auto\""), "{text}");
+        assert!(text.contains("updates = \"auto\"") && text.contains("tool = \"own\""), "{text}");
         assert!(text.contains("# A part: its folder") && text.contains("[[part]]\nfolder = \"Kliff\""), "{text}");
         assert!(text.contains("ignored-requirements = [7]") && text.contains("[[requirement]]"), "{text}");
         assert_eq!(ModInfo::read(&path).unwrap(), Some(info));

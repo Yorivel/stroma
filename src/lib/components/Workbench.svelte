@@ -759,7 +759,17 @@
     const hidden = files.every((f) => f.hidden);
     const { path, dir } = row.file;
     const text = openMod.name !== null && openMod.tab !== 'text' && !dir && isTextFile(shownPath(path));
+    // (a program among a mod's files: run beside the game as a tool, seeing the mods)
+    const program = openMod.name !== null && !dir && !row.file.hidden && /\.(exe|bat|cmd)$/i.test(path);
+    const cannot = program ? toolProblem(MOD_PROGRAM) : null;
     return [
+      ...(program
+        ? [
+            { label: 'Run', disabled: !!cannot, run: () => void modProgram(path, false) },
+            { label: 'Add to Tools', run: () => void modProgram(path, true) },
+            'separator' as const,
+          ]
+        : []),
       ...(text
         ? [
             { label: 'Edit', keybinding: 'Enter', run: () => (openMod = { ...openMod, tab: 'text', file: path }) },
@@ -988,12 +998,14 @@
 
   /** Why the game (-1) or a tool can't run now, else null: a tool that sees the mods waits for the game to end (its
    *  mods are prepared again for it). */
+  /** toolProblem's index for a mod's program (which sees the mods). */
+  const MOD_PROGRAM = -2;
   function toolProblem(index: number): string | null {
     if (!current) return null;
     const game = current.game;
-    if (index < 0) return launchProblem(game, running) ?? null;
+    if (index === -1) return launchProblem(game, running) ?? null;
     if (!game.install) return `${game.name} isn't installed on this PC`;
-    if (toolsList.tools[index]?.seesMods && running.includes(game.id))
+    if ((index === MOD_PROGRAM || toolsList.tools[index]?.seesMods) && running.includes(game.id))
       return `${game.name} is running: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)`;
     return null;
   }
@@ -1004,17 +1016,26 @@
   async function runTool(index: number) {
     if (!current) return;
     if (index < 0) return void launchGame(current.game);
-    const name = toolName(index);
-    const notes = await call<string[]>('run_tool', { game: current.game.id, index });
-    if (notes?.length)
-      notify(
-        'warning',
-        notes.length === 1
-          ? `Not all of ${current.game.name}'s mods could be used. ${notes[0]}`
-          : `${notes.length} things of ${current.game.name}'s mods couldn't be used. ${name} starts without them.`,
-        '',
-        { label: 'Show Output', run: () => void openView('output') },
-      );
+    tellToolNotes(toolName(index), await call<string[]>('run_tool', { game: current.game.id, index }));
+  }
+
+  /** Runs a program that isn't among the tools (a mod's). */
+  async function runProgram(tool: Tool) {
+    if (!current) return;
+    tellToolNotes(tool.name, await call<string[]>('run_program', { game: current.game.id, tool }));
+  }
+
+  /** What couldn't be used of the mods a tool sees. */
+  function tellToolNotes(name: string, notes: string[] | null) {
+    if (!current || !notes?.length) return;
+    notify(
+      'warning',
+      notes.length === 1
+        ? `Not all of ${current.game.name}'s mods could be used. ${notes[0]}`
+        : `${notes.length} things of ${current.game.name}'s mods couldn't be used. ${name} starts without them.`,
+      '',
+      { label: 'Show Output', run: () => void openView('output') },
+    );
   }
 
   /** Add Tool...: a program picked from the disk, named after its file, then its name typed in its row. */
@@ -1022,19 +1043,37 @@
     if (!current) return;
     const exe = await call<string | null>('pick_tool', { game: current.game.id });
     if (!exe) return;
-    const stem =
+    const name =
       exe
         .split(/[\\/]/)
         .pop()
         ?.replace(/\.[^.]*$/, '') || 'Tool';
+    await appendTool({ name, exe, arguments: '', startIn: '', seesMods: true });
+    await tick();
+    toolsView?.rename(toolsList.tools.length - 1);
+  }
+
+  /** Adds a tool at the end (its name numbered when taken) and chooses it. */
+  async function appendTool(tool: Tool) {
     const taken = (name: string) => toolsList.tools.some((t) => t.name.toLowerCase() === name.toLowerCase());
-    let name = stem;
-    for (let n = 2; taken(name); n++) name = `${stem} ${n}`;
-    const tools = [...toolsList.tools, { name, exe, arguments: '', startIn: '', seesMods: true }];
+    let name = tool.name;
+    for (let n = 2; taken(name); n++) name = `${tool.name} ${n}`;
+    const tools = [...toolsList.tools, { ...tool, name }];
     await saveTools(tools);
     chosenTool = tools.length - 1;
-    await tick();
-    toolsView?.rename(tools.length - 1);
+  }
+
+  /** A program among the open mod's files: Run (seeing the mods, as a tool) or Add to Tools. */
+  async function modProgram(path: string, add: boolean) {
+    if (!current || openMod.name === null) return;
+    const tool = await call<Tool>('mod_program', { game: current.game.id, name: openMod.name, path });
+    if (!tool) return;
+    if (!add) return void runProgram(tool);
+    await appendTool(tool);
+    notify('info', `${tool.name} was added to ${current.game.name}'s tools.`, '', {
+      label: 'Show Tools',
+      run: () => void closeMod().then((closed) => void (closed && showTools())),
+    });
   }
 
   const changeTool = (index: number, change: Partial<Tool>) =>
@@ -1918,7 +1957,7 @@
         run: () => setEnabled(mods, !allOn),
       },
       ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
-      ...(several || at.missing ? [] : [...optionsEntries(at), fixFiles(at)]),
+      ...(several || at.missing ? [] : [...optionsEntries(at), fixFiles(at), ...toolEntries(at)]),
       'separator',
       addSeparator,
       filterMods,
@@ -1950,6 +1989,36 @@
     disabled: isRunning,
     run: () => void sortFiles({ name: mod.name }),
   });
+
+  /** A mod's tool entries (#65): Mark as Tool... asks where its files go; a tool's menu changes that or unmarks it. */
+  function toolEntries(mod: Entry): MenuEntry[] {
+    const ask = () => {
+      quick = {
+        title: mod.tool ? 'Change Tool Files' : 'Mark as Tool',
+        placeholder: `Where do ${mod.name}'s files go?`,
+        items: [
+          {
+            id: 'game',
+            label: 'Into the Game',
+            description: 'As its layout says: a tool that must sit beside the game',
+          },
+          { id: 'own', label: 'Nowhere', description: 'It runs from its own folder; the game gets none of its files' },
+        ],
+        active: mod.tool ?? 'own',
+        onpick: (item) => void edit('set_mod_tool', { name: mod.name, tool: item.id }),
+      };
+    };
+    return mod.tool
+      ? [
+          { label: 'Change Tool Files...', disabled: isRunning, run: ask },
+          {
+            label: 'Unmark as Tool',
+            disabled: isRunning,
+            run: () => void edit('set_mod_tool', { name: mod.name, tool: null }),
+          },
+        ]
+      : [{ label: 'Mark as Tool...', disabled: isRunning, run: ask }];
+  }
 
   /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in. */
   // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a
