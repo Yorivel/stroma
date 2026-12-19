@@ -26,11 +26,14 @@ const ACTION: &str = "downloading a file";
 /// How many tries in a row may bring nothing new before the download gives up (its part stays, for the next time).
 const TRIES: u32 = 5;
 
-/// A file's details (`/v1/games/<game>/mods/<mod>/files/<file>.json`): its name, and its size to check the download.
+/// A file's details (`/v1/games/<game>/mods/<mod>/files/<file>.json`): its download's name, its size to check the
+/// download, and its own name and version for the download's notes.
 #[derive(Debug, Deserialize)]
 struct FileDetails {
     file_name: String,
     size_in_bytes: Option<u64>,
+    name: Option<String>,
+    version: Option<String>,
 }
 
 /// One of a file's download links.
@@ -161,7 +164,29 @@ pub async fn file(
         }
     }
     std::fs::rename(&part, &to).map_err(io("save", &to))?;
+    write_notes(&to, link, &details)?;
     Ok(Done::Saved(to))
+}
+
+/// The download's notes, `<archive>.meta` (the keys `lookup::offline` reads, as MO2 writes them): which Nexus file it
+/// is, so installing it, now or offline later, knows the exact file; its name alone may be another file's (an author
+/// uploading the same file again under the same name). Notes from before, about a download of the same name, go.
+fn write_notes(archive: &Path, link: &FileLink, details: &FileDetails) -> Result<()> {
+    let mut path = archive.as_os_str().to_owned();
+    path.push(".meta");
+    let path = PathBuf::from(path);
+    let entry = |key: &str, value: &str| format!("{key}={}\n", value.replace(['\r', '\n'], " "));
+    let notes = [
+        "; Written by Stroma when it downloaded the archive beside it: the Nexus Mods file it is.\n[General]\n"
+            .to_owned(),
+        entry("gameName", &link.game),
+        entry("modID", &link.mod_id.to_string()),
+        entry("fileID", &link.file_id.to_string()),
+        entry("name", details.name.as_deref().unwrap_or_default()),
+        entry("version", details.version.as_deref().unwrap_or_default()),
+    ]
+    .concat();
+    std::fs::write(&path, notes).map_err(io("write", &path))
 }
 
 /// The file's first download link.
@@ -278,6 +303,27 @@ mod tests {
             }
         });
         (url, heard)
+    }
+
+    #[test]
+    fn a_download_notes_its_exact_file() {
+        let dir = std::env::temp_dir().join(format!("stroma-notes-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("Gomorrah Standalone 3.0.7z");
+        std::fs::write(&archive, b"x").unwrap();
+        std::fs::write(dir.join("Gomorrah Standalone 3.0.7z.meta"), "modID=1\nfileID=176777\n").unwrap(); // (the earlier one)
+        let link = FileLink { game: "cyberpunk2077".into(), mod_id: 23_350, file_id: 176_781, key: None };
+        let details = FileDetails {
+            file_name: "Gomorrah Standalone 3.0.7z".into(),
+            size_in_bytes: Some(1),
+            name: Some("Gomorrah Standalone 3.0".into()),
+            version: Some("3.0".into()),
+        };
+        write_notes(&archive, &link, &details).unwrap();
+        let found = lookup::offline(&archive).unwrap();
+        assert_eq!((found.mod_id, found.file_id), (23_350, Some(176_781)));
+        assert_eq!(found.file_version.as_deref(), Some("3.0"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
