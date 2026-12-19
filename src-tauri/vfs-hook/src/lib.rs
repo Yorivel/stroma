@@ -21,7 +21,8 @@
 //! The game's exe loads the ASI mods ([`asi`]), as its entry point is called.
 //!
 //! A name relative to an open folder of the game's (`OBJECT_ATTRIBUTES.RootDirectory`, as Rust's `remove_dir_all`
-//! uses) is resolved through that folder's path ([`listing::path_of`]).
+//! uses) is resolved through that folder's path ([`listing::path_of`]); one relative to a folder no hook saw opened
+//! (the process's current folder, opened with it) through the path the file system gives it ([`names::real_path`]).
 //!
 //! Still to come (VFS.md's milestones): renaming a folder the game or a mod has, renames relative to a handle, the
 //! review (5).
@@ -255,8 +256,9 @@ unsafe fn inside_game(state: &State, attributes: *const ObjectAttributes) -> Opt
     }
     let units = unsafe { std::slice::from_raw_parts(name.buffer, usize::from(name.length) / 2) };
     if !attributes.root_directory.is_null() {
-        // (relative to an open folder: one of the game's that a hook saw opened)
-        let folder = listing::path_of(attributes.root_directory as usize)?;
+        // (relative to an open folder: one of the game's that a hook saw opened, else one in the game's real folder)
+        let root = attributes.root_directory as usize;
+        let folder = listing::path_of(root).or_else(|| in_game(state, &names::real_path(root)?))?;
         let relative = String::from_utf16(units).ok()?;
         let relative = relative.trim_matches('\\');
         return Some(if relative.is_empty() { folder } else { stroma_vfs::name::join(&folder, relative) });

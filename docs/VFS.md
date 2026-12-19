@@ -374,7 +374,9 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    made is deleted for real. A rename copies a mod's or the game's file to `Game Output\` under the new name and
    deletes the old name; what this session made moves for real. Deletes and makes-again are journalled in the session
    log (`deleted`, `restored`) for the review. Opens relative to an open folder of the game's (`RootDirectory`, as
-   `remove_dir_all` uses) resolve through that folder's path. Still open: renaming a folder a mod or the game has
+   `remove_dir_all` uses) resolve through that folder's path; relative to a folder no hook saw opened (the process's
+   current folder, opened with it before the hooks were in: a command prompt's `echo x> file`), through the path the
+   file system gives that folder (2026-12-19: such a write went into the real game folder). Still open: renaming a folder a mod or the game has
    (refused), rename targets relative to another handle (refused), the review.
 6. Child processes. **Done 2026-12-14** (`vfs-hook`'s `child.rs`): `CreateProcessInternalW` (every Win32 way of
    starting a program ends there) is hooked; the child is created paused, gets `StromaVFS.dll` first in its import

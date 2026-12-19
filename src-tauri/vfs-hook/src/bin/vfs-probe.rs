@@ -6,7 +6,9 @@
 //! with `GetFileAttributesW` and its size with `GetFileAttributesExW`. A path with a wildcard is listed instead
 //! (milestone 3): with `FindFirstFileW` (`find`: each entry `name/` or `name:size`, `|` between) and, when it ends in
 //! `\*`, with `std::fs::read_dir` on its folder (`readdir`: names only). `write:<path>` writes `written!` to the path
-//! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole) and `mkdir:<path>` makes a folder (milestone 5). Writes to a
+//! with `CreateFileW` (`CREATE_ALWAYS`: replaced whole), `relwrite:<path>` writes it by its name relative to the
+//! current folder, which the probe starts in (a command prompt's `echo x> file`), and `mkdir:<path>` makes a folder
+//! (milestone 5). Writes to a
 //! file that exists: `stdwrite:` (`std::fs::write`: opened, truncated, written), `append:` (appends `+more`), `rw:`
 //! (reads it all through a read-write handle, then writes `!`: the position carries over), `map:` (a writable mapping
 //! puts `V` first) and `touch:` (opened for writing, closed without a write). Deletes and renames: `del:` (a file),
@@ -117,6 +119,8 @@ fn main() {
             let full = Path::new(folder).join(target);
             let done = match way {
                 "write" => write(&full),
+                // (CreateFileW itself: std::fs makes a relative path full first)
+                "relwrite" => write(Path::new(target)),
                 "mkdir" => std::fs::create_dir(&full),
                 "stdwrite" => std::fs::write(&full, "written!"),
                 "append" => {

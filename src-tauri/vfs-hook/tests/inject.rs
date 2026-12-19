@@ -325,6 +325,8 @@ fn what_a_program_makes_goes_to_game_output() {
         "mkdir:Made",
         "write:Made\\inside.txt",
         "write:nowhere\\x.txt",
+        "relwrite:relative.txt",
+        "relwrite:data\\relative.txt",
         "data\\vanilla.txt",
         "data\\replaced.txt",
         "data\\created.txt",
@@ -340,13 +342,19 @@ fn what_a_program_makes_goes_to_game_output() {
     }
     assert_eq!(seen[&("mkdir".into(), "Made".into())], "ok");
     assert_eq!(seen[&("write".into(), "nowhere\\x.txt".into())], "failed", "(no such folder, as without the VFS)");
+    for path in ["relative.txt", "data\\relative.txt"] {
+        // (relative to the current folder: a handle opened with the process, before the hooks were in)
+        assert_eq!(seen[&("relwrite".into(), path.into())], "ok", "{path}");
+        assert!(!game.join(path).exists(), "{path} stays out of the game's folder");
+        assert_eq!(std::fs::read_to_string(root.join("Game Output").join(path)).ok().as_deref(), Some("written!"));
+    }
     for path in ["data\\vanilla.txt", "data\\replaced.txt", "data\\created.txt", "made\\inside.txt"] {
         assert_eq!(seen[&("std".into(), path.into())], "written!", "{path}");
     }
     let find = |path: &str| seen[&("find".into(), path.into())].clone();
-    assert_eq!(find("data\\*"), "./|../|created.txt:8|replaced.txt:8|vanilla.txt:8");
+    assert_eq!(find("data\\*"), "./|../|created.txt:8|relative.txt:8|replaced.txt:8|vanilla.txt:8");
     assert_eq!(find("Made\\*"), "./|../|inside.txt:8");
-    assert_eq!(find("*"), "./|../|data/|Made/");
+    assert_eq!(find("*"), "./|../|data/|Made/|relative.txt:8");
 
     let read = |path: &Path| std::fs::read_to_string(path).expect("(it is there)");
     assert_eq!(read(&game.join("data\\vanilla.txt")), "vanilla", "the game's file is untouched");

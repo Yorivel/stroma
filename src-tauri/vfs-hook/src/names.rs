@@ -24,6 +24,8 @@ type GetFinalPathNameByHandleW = unsafe extern "system" fn(HANDLE, *mut u16, u32
 const VOLUME_NAME_DOS: u32 = 0;
 const VOLUME_NAME_NONE: u32 = 4;
 const VOLUME_NAME_MASK: u32 = 7;
+/// How a full path with a drive letter starts in `GetFinalPathNameByHandleW`'s answers.
+const DOS_PREFIX: &str = r"\\?\";
 
 /// Remembers that `handle`, opened elsewhere, is `path` in the game's folder.
 pub(crate) fn name(handle: usize, path: String) {
@@ -44,6 +46,24 @@ pub(crate) fn forget(handle: usize) {
             NAMED.fetch_sub(1, Ordering::Relaxed);
         }
     }
+}
+
+/// The real full path (`C:\...`) of `handle`, as the file system names it (through the detour below: a named handle
+/// answers the game's path). For a folder no hook saw opened: the process's current folder, opened with the process
+/// before the hooks were in, which every relative name (`echo hi> x.txt` in a command prompt) is opened against.
+pub(crate) fn real_path(handle: usize) -> Option<Vec<u16>> {
+    let mut buffer = [0u16; 1024];
+    // SAFETY: a handle the caller was given to open against; the buffer is ours, its length passed.
+    let size = unsafe {
+        windows::Win32::Storage::FileSystem::GetFinalPathNameByHandleW(
+            HANDLE(handle as *mut _),
+            &mut buffer,
+            windows::Win32::Storage::FileSystem::GETFINALPATHNAMEBYHANDLE_FLAGS(VOLUME_NAME_DOS),
+        )
+    } as usize;
+    let name = buffer.get(..size).filter(|_| size > 0 && size < buffer.len())?;
+    let dos: Vec<u16> = DOS_PREFIX.encode_utf16().collect();
+    name.strip_prefix(&dos[..]).map(<[u16]>::to_vec)
 }
 
 fn name_of(handle: usize) -> Option<String> {
@@ -68,7 +88,7 @@ pub(crate) unsafe extern "system" fn get_final_path_name_by_handle_w(
     let (Some(state), Some(path)) = (STATE.get(), name_of(file.0 as usize)) else { return real() };
     let full = listing::in_game(state, &path);
     let name: Vec<u16> = match volume {
-        VOLUME_NAME_DOS => r"\\?\".encode_utf16().chain(full).collect(),
+        VOLUME_NAME_DOS => DOS_PREFIX.encode_utf16().chain(full).collect(),
         // (the drive letter and its colon left out)
         VOLUME_NAME_NONE if full.get(1) == Some(&u16::from(b':')) => full[2..].to_vec(),
         _ => return real(),
