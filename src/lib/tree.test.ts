@@ -143,6 +143,11 @@ describe('virtual rows', () => {
     expect(shownRange(6380, 220, 300)).toEqual({ first: 280, last: 300 });
     expect(shownRange(0, 220, 0)).toEqual({ first: 0, last: 0 });
   });
+  it('shows none of a list scrolled past, without growing its spacer', () => {
+    // (one of several lists in a scroller: the Downloads view's sections; the first row is never past the last)
+    expect(shownRange(1000, 220, 5)).toEqual({ first: 5, last: 5 });
+    expect(shownRange(-500, 220, 5)).toEqual({ first: 0, last: 0 });
+  });
   it('scrolls as little as needed to show a row', () => {
     expect(revealTop(5, 0, 220)).toBe(0);
     expect(revealTop(10, 0, 220)).toBe(22);

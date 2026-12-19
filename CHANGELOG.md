@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.9] - 2026-12-19
+
+### Fixed
+
+- Scrolling the Downloads view stopped showing new mods: the rows stood still however far it scrolled. A section
+  scrolled past grew by as much as the view scrolled, pushing the rest down with it.
+
 ## [0.25.8] - 2026-12-19
 
 ### Fixed

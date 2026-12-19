@@ -25,7 +25,8 @@ export function shownRange(
   count: number,
   rowHeight = ROW_HEIGHT,
 ): { first: number; last: number } {
-  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
+  // (at most `count`: a list scrolled past, one of several in a scroller, would otherwise grow its spacer as it goes)
+  const first = Math.min(count, Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN));
   const last = Math.min(count, Math.ceil((scrollTop + viewHeight) / rowHeight) + OVERSCAN);
   return { first, last: Math.max(first, last) };
 }
