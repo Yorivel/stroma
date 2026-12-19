@@ -7,7 +7,6 @@
    * not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's). Up / Down / Home / End
    * move through the list, which is one Tab stop (listWidget.ts).
    */
-  import { fade } from 'svelte/transition';
   import { fadeIn } from '$lib/dom';
   import { hover } from '$lib/hover';
   import { rove } from '$lib/keys';
@@ -60,8 +59,13 @@
    *  own, so the rows don't look stamped). */
   const waiting = (d: Download) => loadingPages && d.modId !== null && !pages[d.modId];
   const barWidths = (i: number) => [55 + ((i * 17) % 30), 70 + ((i * 13) % 25), 30 + ((i * 7) % 15)];
-  /** The text that replaces the bars fades in (the dialogs' 0.3 s); rows that never waited show it at once. */
-  const TEXT_IN = { duration: 300 };
+  /** The rows that waited for their page: their text fades in when it comes (`.text-in`, a CSS animation: Svelte's
+   *  `fade` read each element's style first, 430 of them at once froze the window for half a second); rows that never
+   *  waited show it at once. Not reactive: read as the text is made. */
+  const waited = new Set<string>();
+  $effect.pre(() => {
+    for (const d of rows) if (waiting(d)) waited.add(d.key);
+  });
   const version = (d: Download) => d.installed[0]?.version ?? d.archives[0]?.version ?? '';
   /** The row that takes the focus when Tab reaches the list: the selected one, else the first. */
   const tabStop = $derived(
@@ -124,20 +128,20 @@
           {#if loading}
             <span class="skeleton bar" style:width="{bars[0]}%"></span>
           {:else}
-            <span class="name" in:fade={TEXT_IN}>{page?.name ?? d.name}</span>
-            {#if version(d)}<span class="version" in:fade={TEXT_IN}>{version(d)}</span>{/if}
+            <span class="name" class:text-in={waited.has(d.key)}>{page?.name ?? d.name}</span>
+            {#if version(d)}<span class="version" class:text-in={waited.has(d.key)}>{version(d)}</span>{/if}
           {/if}
         </div>
         {#if loading}
           <div class="description"><span class="skeleton bar" style:width="{bars[1]}%"></span></div>
         {:else}
-          <div class="description" in:fade={TEXT_IN}>{page?.summary ?? d.archives[0]?.title ?? ''}</div>
+          <div class="description" class:text-in={waited.has(d.key)}>{page?.summary ?? d.archives[0]?.title ?? ''}</div>
         {/if}
         <div class="footer">
           {#if loading}
             <span class="publisher"><span class="skeleton bar" style:width="{bars[2]}%"></span></span>
           {:else}
-            <span class="publisher" in:fade={TEXT_IN}>
+            <span class="publisher" class:text-in={waited.has(d.key)}>
               {page?.author ?? (d.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}{d.archives.length > 1
                 ? ` · ${d.archives.length} files`
                 : ''}
@@ -231,6 +235,14 @@
   /* (each bar as tall as the line it stands for: the text takes its place without moving the row) */
   .skeleton.bar {
     height: 10px;
+  }
+  .text-in {
+    animation: text-in 0.3s ease-out; /* (the dialogs' fade) */
+  }
+  @keyframes text-in {
+    from {
+      opacity: 0;
+    }
   }
   .description .skeleton.bar {
     margin: 4px 0 3px; /* (the summary's line: 17 px) */

@@ -247,30 +247,32 @@ img.fade-in.loaded {
 }
 
 /* What is still loading, drawn as grey bars a light sweeps across (the Downloads list while Nexus pages load; VS
-   Code has none: chosen by the user over a pulse and VS Code's progress bar). Still when Windows asks for less motion. */
+   Code has none: chosen by the user over a pulse and VS Code's progress bar). The light is a layer that moves
+   (a transform: the compositor's work, nothing repainted). Still when Windows asks for less motion. */
 .skeleton {
   display: block;
+  position: relative;
+  overflow: hidden;
   border-radius: 2px;
-  background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--fg) 9%, transparent) 0%,
-      color-mix(in srgb, var(--fg) 16%, transparent) 40%,
-      color-mix(in srgb, var(--fg) 9%, transparent) 80%
-    )
-    0 0 / 300% 100%;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 8%, transparent), transparent);
+  transform: translateX(-100%);
   animation: skeleton 1.4s linear infinite;
 }
 @keyframes skeleton {
-  from {
-    background-position: 100% 0;
-  }
   to {
-    background-position: -50% 0;
+    transform: translateX(100%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton {
+  .skeleton::after {
     animation: none;
+    opacity: 0;
   }
 }
 
