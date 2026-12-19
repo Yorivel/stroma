@@ -499,8 +499,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   several body mods) and related mods as required too, so one that isn't installed only shows on the mod page (with
   Get), never as a warning (0.24.0 warned about those as well: 46 of the user's mods, 43 of them for that). Nor does
   one whose author's note calls it optional ("Optional", "Recommended", "not required", "only if", "if you
-  want/install/use": `Requirement::optional`); the mod page says Optional. That left 2 warnings on the user's list,
-  both real. The hover
+  want/install/use": `Requirement::optional`); the mod page says Optional. Nor one the mod ships whole itself: every
+  file of the installed one is in the mod at the same place (case ignored, hidden files left out: `mod_includes`; a
+  mod built on another one that copies it, like Crowd Scanner Expansion with all 25 scripts of Crowd Scanner); the
+  mod page says Included in this mod. Checked only for those switched off, so a list costs no extra reads otherwise.
+  That left 1 warning on the user's list, a real one. The hover
   adds a line each ("Needs X, which is switched off in this profile"); every reason the flag stands for is in one
   hover. The mod's menu: Switch On X, and Ignore Requirements (a submenu, ticked: not warned about; `Mod.toml`
   `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma

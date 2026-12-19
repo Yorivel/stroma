@@ -1593,13 +1593,19 @@ pub enum Stands {
     Missing,
     /// Switched off, and the user said not to warn about it.
     Ignored,
+    /// Switched off, but this mod has every file of it itself (a mod built on another one that ships it whole).
+    Included,
     /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
     Unchecked,
 }
 
 /// Where each of `info`'s requirements stands, given the profile's mods from each page (`pages`: page id -> whether
-/// one is on, and the first mod).
-fn requirement_views(info: &ModInfo, pages: &std::collections::HashMap<u64, (bool, String)>) -> Vec<RequirementView> {
+/// one is on, and the first mod); `includes` says whether this mod has every file of the named one itself.
+fn requirement_views(
+    info: &ModInfo,
+    pages: &std::collections::HashMap<u64, (bool, String)>,
+    includes: impl Fn(&str) -> bool,
+) -> Vec<RequirementView> {
     info.requirement
         .iter()
         .filter(|r| r.nexus_id.is_none() || r.nexus_id != info.nexus_id)
@@ -1610,6 +1616,7 @@ fn requirement_views(info: &ModInfo, pages: &std::collections::HashMap<u64, (boo
             let state = match (r.nexus_id, page) {
                 (None, _) => Stands::Unchecked,
                 (Some(_), Some((true, _))) => Stands::Met,
+                (Some(_), Some((false, name))) if includes(name) => Stands::Included,
                 (Some(id), Some((false, _))) if info.ignored_requirements.contains(&id) => Stands::Ignored,
                 (Some(_), Some((false, _))) => Stands::Off,
                 (Some(_), None) => Stands::Missing,
@@ -1657,12 +1664,14 @@ pub struct GameView {
 }
 
 /// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
-/// `trouble_of` says why it is broken, and `notes` are the game updates' notes by mod.
+/// `trouble_of` says why it is broken, `includes(a, b)` whether mod `a` has every file of mod `b` itself, and `notes`
+/// are the game updates' notes by mod.
 fn entry_views(
     order: &LoadOrder,
     report: &SyncReport,
     info_of: impl Fn(&FolderName) -> ModInfo,
     trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
+    includes: impl Fn(&str, &str) -> bool,
     notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
 ) -> Vec<EntryView> {
     // (each mod's Mod.toml read once; the pages the profile's mods come from, for their requirements)
@@ -1712,7 +1721,7 @@ fn entry_views(
                 let info = info.unwrap_or_default();
                 EntryView {
                     trouble: if missing { None } else { trouble_of(name, &info) },
-                    requirements: requirement_views(&info, &pages),
+                    requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
                     name: name.to_string(),
                     is_separator: false,
                     enabled: *enabled,
@@ -1735,6 +1744,18 @@ fn entry_views(
         .collect()
 }
 
+/// Whether mod `outer` has every file the game gets from mod `inner` at the same place (`inner` has some).
+fn mod_includes(setup: &crate::library::GameSetup, outer: &str, inner: &str) -> bool {
+    let files = |name: &str| -> std::collections::HashSet<String> {
+        setup.mod_files(name).map_or_else(
+            |_| std::collections::HashSet::new(),
+            |list| list.into_iter().filter(|f| !f.dir && !f.hidden).map(|f| f.path.to_lowercase()).collect(),
+        )
+    };
+    let inner = files(inner);
+    !inner.is_empty() && inner.is_subset(&files(outer))
+}
+
 /// Who says what the game does with its mods' files.
 fn judge<'a>(apps: &'a [SteamApp], game: &ManagedGame) -> Judge<'a> {
     let app = apps.iter().find(|a| Some(a.app_id) == game.steam_app_id());
@@ -1751,7 +1772,8 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
     });
     let judge = judge(apps, game);
     let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
-    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), trouble_of, &notes);
+    let includes = |outer: &str, inner: &str| mod_includes(&game.setup, outer, inner);
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), trouble_of, includes, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
 }
@@ -3314,6 +3336,7 @@ mod tests {
                 page(3, "Off"),
                 page(4, "Missing"),
                 page(5, "Ignored"),
+                page(6, "Included"),
                 Requirement { name: "A DLC".into(), dlc: true, ..Requirement::default() },
                 Requirement { notes: Some("RECOMMENDED - Speedometer".into()), ..page(3, "Recommended") },
             ],
@@ -3324,10 +3347,14 @@ mod tests {
             (2, (true, "B".to_owned())),
             (3, (false, "C".to_owned())),
             (5, (false, "E".to_owned())),
+            (6, (false, "F".to_owned())),
         ]);
-        let views = requirement_views(&info, &pages);
-        assert_eq!(views.iter().map(|r| r.optional).collect::<Vec<_>>(), [false, false, false, false, false, true]);
-        let got: Vec<_> = views.into_iter().take(5).map(|r| (r.name, r.state, r.installed)).collect();
+        let views = requirement_views(&info, &pages, |name| name == "F");
+        assert_eq!(
+            views.iter().map(|r| r.optional).collect::<Vec<_>>(),
+            [false; 6].into_iter().chain([true]).collect::<Vec<_>>()
+        );
+        let got: Vec<_> = views.into_iter().take(6).map(|r| (r.name, r.state, r.installed)).collect();
         assert_eq!(
             got,
             [
@@ -3335,10 +3362,35 @@ mod tests {
                 ("Off".to_owned(), Stands::Off, Some("C".to_owned())),
                 ("Missing".to_owned(), Stands::Missing, None),
                 ("Ignored".to_owned(), Stands::Ignored, Some("E".to_owned())),
+                ("Included".to_owned(), Stands::Included, Some("F".to_owned())),
                 ("A DLC".to_owned(), Stands::Unchecked, None),
             ],
             "its own page left out"
         );
+    }
+
+    #[test]
+    fn a_mod_includes_another_when_it_has_every_file_of_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = crate::library::GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        for (name, files) in [
+            ("Base", &["r6\\a.reds", "R6\\b.reds"][..]),
+            ("Expansion", &["r6\\A.reds", "r6\\b.reds", "r6\\c.reds"]),
+            ("Part", &["r6\\a.reds"]),
+            ("Empty", &[]),
+        ] {
+            let dir = setup.mods_dir().join(name);
+            std::fs::create_dir_all(dir.join("r6")).unwrap();
+            for f in files {
+                std::fs::write(dir.join(f), "x").unwrap();
+            }
+            std::fs::write(dir.join("Mod.toml"), "").unwrap();
+        }
+        assert!(mod_includes(&setup, "Expansion", "Base"), "case ignored, Mod.toml left out");
+        assert!(!mod_includes(&setup, "Part", "Base"));
+        assert!(!mod_includes(&setup, "Expansion", "Empty"), "nothing to include");
+        assert!(!mod_includes(&setup, "Expansion", "Gone"));
     }
 
     #[test]
@@ -3369,6 +3421,7 @@ mod tests {
             &report,
             |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() },
             |_, _| None,
+            |_, _| false,
             &notes,
         );
         let summary: Vec<_> =

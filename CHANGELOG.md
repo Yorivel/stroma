@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-19
+
+### Changed
+
+- A requirement the mod ships whole itself (it has every file of the installed one at the same place) no longer warns
+  when that one is switched off; the mod page says Included in this mod.
+
 ## [0.25.1] - 2026-12-19
 
 ### Changed

@@ -48,6 +48,7 @@
     off: 'Switched off in this profile',
     missing: 'Not installed',
     ignored: 'Ignored',
+    included: 'Included in this mod',
     unchecked: 'Not checked',
   };
   const ICONS: Record<Requirement['state'], string> = {
@@ -55,6 +56,7 @@
     off: 'warning',
     missing: 'circle-large-outline',
     ignored: 'circle-slash',
+    included: 'check',
     unchecked: 'info',
   };
 
@@ -206,6 +208,7 @@
   .requirement-met,
   .requirement-missing,
   .requirement-ignored,
+  .requirement-included,
   .requirement-unchecked {
     color: var(--fg-description);
   }

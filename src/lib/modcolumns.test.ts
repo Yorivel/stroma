@@ -167,7 +167,13 @@ describe('requirements', () => {
     installed: state === 'off' ? `${name} mod` : null,
     ...more,
   });
-  const requirements = [need('On', 'met'), need('Off', 'off'), need('Gone', 'missing'), need('Quiet', 'ignored')];
+  const requirements = [
+    need('On', 'met'),
+    need('Off', 'off'),
+    need('Gone', 'missing'),
+    need('Quiet', 'ignored'),
+    need('Shipped', 'included'),
+  ];
 
   it('warn only about those switched off, while the mod is on', () => {
     expect(unmet(mod('A', { requirements })).map((r) => r.name)).toEqual(['Off']);
@@ -182,7 +188,7 @@ describe('requirements', () => {
   });
 
   it('offer what fixes them first, and ignoring', () => {
-    expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get'], ['warn']]);
+    expect(requirements.map(requirementActions)).toEqual([[], ['switch-on', 'ignore'], ['get'], ['warn'], []]);
     expect(requirementActions(need('DLC', 'unchecked', { nexusId: null, dlc: true }))).toEqual([]);
     expect(requirementActions(need('Site', 'unchecked', { nexusId: null, url: 'https://a.b' }))).toEqual(['open']);
   });
