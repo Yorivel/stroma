@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-19
+
 ### Added
 
 - The Conflicts view names the files inside Cyberpunk 2077's archives that it could only count before ("102 files"),
