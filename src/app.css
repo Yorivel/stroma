@@ -245,6 +245,10 @@ img.fade-in.loaded {
 :has(> img.fade-in.loaded) > .fade-placeholder {
   opacity: 0;
 }
+/* (a skeleton under a picture that has loaded stops: hundreds of hidden ones kept the GPU busy every frame) */
+:has(> img.fade-in.loaded) > .fade-placeholder.skeleton::after {
+  animation: none;
+}
 
 /* What is still loading, drawn as grey bars a light sweeps across (the Downloads list while Nexus pages load; VS
    Code has none: chosen by the user over a pulse and VS Code's progress bar). The light is a layer that moves
