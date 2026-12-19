@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in Stroma doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! One problem per report, please. Search the [open issues](https://github.com/Yorivel/stroma/issues) first: if yours is there, a 👍 or a comment with what's different helps more than a new report.
+  - type: input
+    id: version
+    attributes:
+      label: Stroma version
+      description: Help > About, or the title of the latest Release Notes tab.
+      placeholder: "0.33.0"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: The game it happens with, if any.
+      placeholder: Crimson Desert
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Stroma did instead. Screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drag `stroma.log` here from `%LOCALAPPDATA%\com.yorivel.stroma\logs\` (or Output > Stroma in the app). It lists your games, mod names and folders, but never your Nexus Mods sign-in.
+  - type: textarea
+    id: mods
+    attributes:
+      label: Mods involved
+      description: If a particular mod is involved, its name and Nexus Mods link.

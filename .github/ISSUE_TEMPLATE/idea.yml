@@ -1,0 +1,25 @@
+name: Idea
+description: Something Stroma could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome! Search the [open issues](https://github.com/Yorivel/stroma/issues) first: a 👍 on an existing idea is how the most wanted ones are found.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like Stroma to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What are you trying to do that's hard today? Knowing the problem helps find the best fix.
+  - type: textarea
+    id: elsewhere
+    attributes:
+      label: Seen it elsewhere?
+      description: If VS Code or another tool does this well, say how; a screenshot helps.

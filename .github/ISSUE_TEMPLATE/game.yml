@@ -1,0 +1,31 @@
+name: Game support request
+description: Ask for a game to launch with its mods from Stroma.
+labels: [enhancement, game support]
+title: "Game support: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every Steam game can have its mods installed and organised in Stroma today. Launching a game with its mods needs Stroma to learn how that game loads them, one game at a time. Search the [open requests](https://github.com/Yorivel/stroma/issues?q=is%3Aissue+label%3A%22game+support%22) first: a 👍 on an existing one counts.
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      placeholder: The game's name
+    validations:
+      required: true
+  - type: input
+    id: links
+    attributes:
+      label: Steam and Nexus Mods pages
+      placeholder: https://store.steampowered.com/app/... , https://www.nexusmods.com/games/...
+  - type: textarea
+    id: mods
+    attributes:
+      label: How its mods work
+      description: Loaders, script extenders, mod formats, the mod manager the community uses today. Anything you know helps.
+  - type: textarea
+    id: wanted
+    attributes:
+      label: Mods you want to use
+      description: A few popular mods you'd play with, with links.
