@@ -30,6 +30,9 @@ folder = 'archive\pc\mod'
 files = "*.archive"
 format = "redengine"
 order = "modlist.txt"
+# The game's own paths with their hashes, fetched once: an archive made without a list of its paths has only the
+# hashes, and the Conflicts view names its files from here (red4lib's list, made for the game's 2.1).
+names = { url = "https://raw.githubusercontent.com/rfuzzo/red4lib/eb9817f5635cb8a1445ef06a5bdfeb7a23f588b8/src/metadata-resources.zip", sha256 = "2af3110e899211239f87c652cf9ffed73b874d288f5de53ff103f6111e429203", file = "metadata-resources.csv", source = "red4lib by rfuzzo (MIT licence)" }
 
 # What the game and its mods make anew when it is missing: copies in Game Output are dropped after a game update, as they
 # would take the place of the update's own files.

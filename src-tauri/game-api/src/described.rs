@@ -22,6 +22,8 @@
 //! files = "*.archive"
 //! format = "redengine"                    # how they are read ([`Format`](crate::packed::Format))
 //! order = "modlist.txt"                   # the file there that says in which order they load: the first wins
+//! names = { url = "https://...", sha256 = "...", file = "paths.csv", source = "..." }
+//!                                         # the game's own paths, for files no list names ([`NameList`](crate::packed::NameList))
 //!
 //! [rebuilt]
 //! folders = ['r6\cache']                  # in Game Output, dropped after a game update
@@ -81,6 +83,7 @@ struct PackedTable {
     files: String,
     format: Format,
     order: String,
+    names: Option<crate::packed::NameList>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -131,7 +134,16 @@ impl Described {
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
         let archives = |p: PackedTable| {
             let ending = ending(&p.files)?;
-            Ok::<_, String>(Archives { folder: keep(p.folder), ending, order_file: p.order, format: p.format })
+            if let Some(names) = &p.names {
+                names.check()?;
+            }
+            Ok::<_, String>(Archives {
+                folder: keep(p.folder),
+                ending,
+                order_file: p.order,
+                format: p.format,
+                names: p.names,
+            })
         };
         Ok(Self {
             name: file.game.name,
@@ -183,6 +195,10 @@ impl GamePlugin for Described {
 
     fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
         self.packed.as_ref().map_or_default(|a| a.contests(game, files))
+    }
+
+    fn packed_names(&self) -> Option<&crate::packed::NameList> {
+        self.packed.as_ref()?.names.as_ref()
     }
 
     /// The order of the mods' archives, where the user chose another than the game's.

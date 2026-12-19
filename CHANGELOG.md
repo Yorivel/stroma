@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Conflicts view names the files inside Cyberpunk 2077's archives that it could only count before ("102 files"),
+  for archives made without a list of their paths. Stroma fetches the game's own list of paths once, the first time
+  the view needs it (30 MB, from red4lib; the status bar shows it), and keeps it in its Tools folder. Files added to
+  the game after its 2.1 update aren't in that list and are still counted.
+
 ## [0.27.0] - 2026-12-19
 
 ### Added

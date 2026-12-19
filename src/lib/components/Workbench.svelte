@@ -966,6 +966,15 @@
     return true;
   }
 
+  // (the game's list of its own paths arrived (#62): the Conflicts view names the packed files it only counted)
+  $effect(() =>
+    unlisten(
+      listen('packed-names', () => {
+        if (current) void loadConflicts(current.game.id, current.game.profile, viewsAsked);
+      }),
+    ),
+  );
+
   async function loadConflicts(game: string, profile: string, asked: number) {
     try {
       const found = await invoke<ModConflicts[]>('conflicts', { game, profile });

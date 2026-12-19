@@ -735,10 +735,12 @@ fn installed(state: &AppState, managed: &ManagedGame, fresh: bool) -> Result<Ste
 /// and loses and against whom.
 #[tauri::command]
 pub async fn conflicts(
+    app: tauri::AppHandle,
     state: State<'_>,
     game: String,
     profile: Option<String>,
 ) -> Answer<Vec<crate::conflicts::ModConflicts>> {
+    use tauri::{Emitter, Manager};
     let found = (|| {
         let data = state.user_data()?.clone();
         let mut managed = ManagedGame::open(&data, &game)?;
@@ -749,9 +751,23 @@ pub async fn conflicts(
         Ok::<_, Error>((managed, folder))
     })();
     let (managed, folder) = answer(found)?;
+    // (the game's list of its own paths, when its plugin names one: fetched the first time, the view read again after)
+    let list = managed.plugin().and_then(|p| p.packed_names()).cloned();
+    let names = list.as_ref().map(|list| (app.state::<crate::tools::Tools>().names_file(list), list.file.clone()));
+    if let Some(list) = list.filter(|_| names.as_ref().is_some_and(|(file, _)| !file.is_file())) {
+        let (app, name) = (app.clone(), managed.name.to_string());
+        tauri::async_runtime::spawn(async move {
+            match app.state::<crate::tools::Tools>().fetch_names(&app, &name, &list).await {
+                Ok(()) => drop(app.emit("packed-names", ())),
+                Err(e) => log::warn!("{} (tried again when the Conflicts view is read)", e.log_line()),
+            }
+        });
+    }
     let found = tauri::async_runtime::spawn_blocking(move || {
         let (order, _) = managed.load_order()?;
-        crate::conflicts::find(&managed.setup, &order, &folder, managed.plugin())
+        let names =
+            names.as_ref().filter(|(file, _)| file.is_file()).map(|(file, list)| (file.as_path(), list.as_str()));
+        crate::conflicts::find(&managed.setup, &order, &folder, managed.plugin(), names)
     })
     .await
     .map_err(|e| e.to_string())?;

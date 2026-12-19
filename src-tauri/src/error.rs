@@ -132,9 +132,11 @@ pub enum Error {
         reason: String,
     },
 
-    /// Setting up or using 7-Zip (which unpacks rar archives, `tools.rs`) failed.
-    #[error("7-Zip, {action}: {reason}")]
-    SevenZip {
+    /// Setting up or using a tool Stroma fetches (`tools.rs`: 7-Zip, a game's list of paths) failed.
+    #[error("{tool}, {action}: {reason}")]
+    Tool {
+        /// Which ("7-Zip").
+        tool: String,
         /// What was being done ("downloading", "unpacking \"Mod.rar\"", ...).
         action: String,
         /// Why it failed.
@@ -175,9 +177,14 @@ impl Error {
         Self::Update { action, reason: reason.into() }
     }
 
-    /// [`Error::SevenZip`].
+    /// [`Error::Tool`], for 7-Zip.
     pub fn seven_zip(action: impl Into<String>, reason: impl Into<String>) -> Self {
-        Self::SevenZip { action: action.into(), reason: reason.into() }
+        Self::tool("7-Zip", action, reason)
+    }
+
+    /// [`Error::Tool`].
+    pub fn tool(tool: impl Into<String>, action: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::Tool { tool: tool.into(), action: action.into(), reason: reason.into() }
     }
 
     /// [`Error::Refused`].
@@ -195,7 +202,7 @@ impl Error {
             | Self::Broken { .. }
             | Self::Serialize { .. }
             | Self::NoUserData { .. } => log::Level::Error,
-            Self::Nexus { .. } | Self::Update { .. } | Self::SevenZip { .. } => log::Level::Warn,
+            Self::Nexus { .. } | Self::Update { .. } | Self::Tool { .. } => log::Level::Warn,
             Self::InvalidName { .. }
             | Self::Exists { .. }
             | Self::NotFound { .. }

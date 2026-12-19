@@ -102,6 +102,8 @@ impl Format {
 /// The packed files several mods have, in different versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contest {
+    /// Its path's hash, as the archives index it.
+    pub hash: u64,
     /// Its path inside the archives, when one of them says it.
     pub name: Option<String>,
     /// The archive the game takes it from, then the others that have another version, in the order the game loads them.
@@ -119,6 +121,35 @@ pub struct Holder {
     pub files: usize,
 }
 
+/// A list of the game's own paths inside its archives, with their hashes, for the files whose archive keeps no list:
+/// fetched once (`url`, checked against `sha256`), a zip whose `file` has a line `path,hash` for each (the hash in
+/// decimal, as the archives index it). Without it, such files have no names.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct NameList {
+    /// Where it is (`https://`).
+    pub url: String,
+    /// Its SHA-256 (lowercase hex): a new list is a new pin.
+    pub sha256: String,
+    /// The list's name inside the zip.
+    pub file: String,
+    /// Where it comes from, for people ("red4lib (MIT)").
+    pub source: String,
+}
+
+impl NameList {
+    /// What is wrong with it.
+    pub(crate) fn check(&self) -> std::result::Result<(), String> {
+        if !self.url.starts_with("https://") {
+            return Err(format!("\"{}\" isn't an https:// address", self.url));
+        }
+        if self.sha256.len() != 64 || !self.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(format!("\"{}\" isn't a SHA-256 in lowercase hex", self.sha256));
+        }
+        Ok(())
+    }
+}
+
 /// Where a game has its mods' archives, and how it orders them.
 #[derive(Debug)]
 pub struct Archives {
@@ -128,6 +159,8 @@ pub struct Archives {
     /// The file in `folder` that lists them in the order they load.
     pub(crate) order_file: String,
     pub(crate) format: Format,
+    /// The game's own paths, to name what the archives don't.
+    pub(crate) names: Option<NameList>,
 }
 
 /// An archive of the mods'.
@@ -298,7 +331,7 @@ impl Archives {
                         files: archives[a].contents.files.len(),
                     })
                     .collect();
-                Contest { name: names.get(&hash).map(|&name| name.clone()), archives }
+                Contest { hash, name: names.get(&hash).map(|&name| name.clone()), archives }
             })
             .collect();
         contests.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
@@ -359,6 +392,7 @@ mod tests {
             ending: ".archive".into(),
             order_file: "modlist.txt".into(),
             format: Format::Redengine,
+            names: None,
         };
         test(&archives, tmp.path(), &files)
     }

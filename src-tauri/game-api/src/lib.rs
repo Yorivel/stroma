@@ -88,6 +88,12 @@ pub trait GamePlugin: Sync {
         Vec::new()
     }
 
+    /// The list of the game's own paths that names the packed files whose archive keeps no list of them
+    /// ([`packed::NameList`]): Stroma fetches it once. None by default.
+    fn packed_names(&self) -> Option<&packed::NameList> {
+        None
+    }
+
     /// What the game does with a mod's file at `path`: `file` is the file (look into it only when its name says too
     /// little), `game` the game's folder when it is known. A mod none of whose files is [`Used`](Use::Used) is broken:
     /// installing it asks the user to sort its files, the mod list marks it and a launch leaves it out. So when in

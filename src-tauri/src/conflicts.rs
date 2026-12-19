@@ -58,12 +58,14 @@ pub struct ModConflicts {
 
 /// The conflicts among the enabled mods of `order` over the game in `folder`: every mod in one, in load order, with
 /// its files in the game's folder's order. Files the game's `plugin` merges are none
-/// ([`shares`](GamePlugin::shares)).
+/// ([`shares`](GamePlugin::shares)). `names`: the game's list of its own paths (its file, and the list in it) for the
+/// packed files no archive names ([`packed_names`](GamePlugin::packed_names)).
 pub fn find(
     setup: &GameSetup,
     order: &LoadOrder,
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
+    names: Option<(&Path, &str)>,
 ) -> Result<Vec<ModConflicts>> {
     // (a broken mod isn't in a launch)
     let (order, _) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
@@ -111,7 +113,15 @@ pub fn find(
     }
     let over = session::wins_over(&order, &layers);
     let files = session::mod_files(&index, &layers, &over);
-    let packed = plugin.map_or_default(|p| p.packed(folder, &files));
+    let mut packed = plugin.map_or_default(|p| p.packed(folder, &files));
+    let unnamed: Vec<u64> = packed.iter().filter(|c| c.name.is_none()).map(|c| c.hash).collect();
+    if let Some((file, list)) = names.filter(|_| !unnamed.is_empty()) {
+        let found = crate::tools::names(file, list, &unnamed);
+        for contest in packed.iter_mut().filter(|c| c.name.is_none()) {
+            contest.name = found.get(&contest.hash).cloned();
+        }
+        packed.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
+    }
     for contest in packed.clone() {
         let inside = Some(Inside { name: contest.name, files: 1 });
         let Some((first, others)) = contest.archives.split_first() else { continue };
@@ -203,7 +213,7 @@ mod tests {
             order.set_enabled(name, true).unwrap();
         }
 
-        let found = find(&setup, &order, &tmp.path().join("Game"), None).unwrap();
+        let found = find(&setup, &order, &tmp.path().join("Game"), None, None).unwrap();
         let names: Vec<_> = found.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C", "Game Output"], "load order, an unused mod left out");
         let contest = |path: &str, mods: &[&str]| Contest {
@@ -223,7 +233,8 @@ mod tests {
             "B loses all it has, A keeps a.xml"
         );
 
-        let merging = find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN)).unwrap();
+        let merging =
+            find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
         assert!(merging.iter().all(|m| m.name != "C"), "the XML is merged: {merging:?}");
     }
 
@@ -246,8 +257,8 @@ mod tests {
                 if files[1].copies[0].over == [0] {
                     archives.reverse();
                 }
-                [Some("cat.mesh"), None, None]
-                    .map(|name| Packed { name: name.map(Into::into), archives: archives.clone() })
+                [(1, Some("cat.mesh")), (2, None), (3, None)]
+                    .map(|(hash, name)| Packed { hash, name: name.map(Into::into), archives: archives.clone() })
                     .into()
             }
         }
@@ -260,7 +271,7 @@ mod tests {
             order.set_enabled(name, true).unwrap();
         }
         let game = tmp.path().join("Game");
-        let found = find(&setup, &order, &game, Some(&Packs(3))).unwrap();
+        let found = find(&setup, &order, &game, Some(&Packs(3)), None).unwrap();
         let contest = |path: &str, name: Option<&str>, files, other: &str| Contest {
             path: path.into(),
             inside: Some(Inside { name: name.map(Into::into), files }),
@@ -269,12 +280,28 @@ mod tests {
         assert_eq!(found[0].wins, [contest("a.pak", Some("cat.mesh"), 1, "B"), contest("a.pak", None, 2, "B")]);
         assert_eq!(found[1].loses, [contest("b.pak", Some("cat.mesh"), 1, "A"), contest("b.pak", None, 2, "A")]);
         assert_eq!((found[0].overridden, found[1].overridden), (false, true), "every file of B's archive loses");
-        let more = find(&setup, &order, &game, Some(&Packs(4))).unwrap();
+        let more = find(&setup, &order, &game, Some(&Packs(4)), None).unwrap();
         assert!(!more[1].overridden, "B's archive keeps a file of its own");
         order.set_wins_over("B", &["A".into()], true).unwrap();
-        let turned = find(&setup, &order, &game, Some(&Packs(3))).unwrap();
+        let turned = find(&setup, &order, &game, Some(&Packs(3)), None).unwrap();
         assert_eq!(turned[1].wins.len(), 2, "B was let win");
         assert_eq!((turned[0].overridden, turned[1].overridden), (true, false));
+        // (the game's list of its paths names one of the two the archives don't)
+        let list = tmp.path().join("names.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&list).unwrap());
+        zip.start_file("paths.csv", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, b"base\\dog.mesh,3\r\n").unwrap();
+        zip.finish().unwrap();
+        order.set_wins_over("B", &["A".into()], false).unwrap();
+        let named = find(&setup, &order, &game, Some(&Packs(3)), Some((&list, "paths.csv"))).unwrap();
+        assert_eq!(
+            named[0].wins,
+            [
+                contest("a.pak", Some("base\\dog.mesh"), 1, "B"),
+                contest("a.pak", Some("cat.mesh"), 1, "B"),
+                contest("a.pak", None, 1, "B")
+            ]
+        );
     }
 
     #[test]
@@ -287,7 +314,7 @@ mod tests {
         std::fs::write(mods.join("Parts\\Mod.toml"), "parts = \"variants\"\n\n[[part]]\nfolder = \"Blue\"\n").unwrap();
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("Parts", true).unwrap();
-        assert_eq!(find(&setup, &order, &tmp.path().join("Game"), None).unwrap(), []);
+        assert_eq!(find(&setup, &order, &tmp.path().join("Game"), None, None).unwrap(), []);
     }
 
     #[test]

@@ -1,5 +1,7 @@
-//! Tools Stroma fetches instead of shipping, into `%APPDATA%\Stroma\Tools\` (#5). For now one: 7-Zip, which unpacks rar
-//! archives (zip and 7z are built in). Stroma takes `7z.exe`, `7z.dll` and 7-Zip's licence out of 7-Zip's own x64
+//! Tools Stroma fetches instead of shipping, into `%APPDATA%\Stroma\Tools\` (#5): 7-Zip, which unpacks rar archives
+//! (zip and 7z are built in), and the lists of games' own paths their plugins name ([`NameList`], #62).
+//!
+//! 7-Zip: Stroma takes `7z.exe`, `7z.dll` and 7-Zip's licence out of 7-Zip's own x64
 //! installer, downloaded from 7-Zip's releases and checked against a pinned SHA-256; nothing of the installer is run
 //! (it is a 7z archive behind a small exe, which Stroma reads itself). As MO2, which ships the same `7z.dll` for its
 //! archives.
@@ -12,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
+
+use stroma_game_api::packed::NameList;
 
 use crate::error::{io, Error, Result};
 use crate::progress;
@@ -89,6 +93,87 @@ impl Tools {
         log::info!("7-Zip set up in {}", crate::error::shown(&self.seven_zip_dir()));
         Ok(())
     }
+}
+
+// --- A game's list of its own paths (#62): fetched when the Conflicts view first needs it, kept as the zip it comes in
+// (`Names\<its SHA-256's start>.zip`, 30 MB for Cyberpunk 2077 against 170 MB unpacked), and read through for the
+// hashes asked, which are kept for the rest of the run.
+impl Tools {
+    /// Where `list` is kept.
+    pub fn names_file(&self, list: &NameList) -> PathBuf {
+        self.folder.join("Names").join(format!("{}.zip", &list.sha256[..16]))
+    }
+
+    /// Fetches `list` (for `game`, as the status bar names it) unless it is there.
+    pub async fn fetch_names(&self, app: &AppHandle, game: &str, list: &NameList) -> Result<()> {
+        let _busy = self.busy.lock().await;
+        let file = self.names_file(list);
+        if file.is_file() {
+            return Ok(());
+        }
+        let tool = format!("{game}'s file names");
+        let title = format!("Setting up {tool}");
+        let task = "names";
+        progress::report(app, task, &title, Some("Downloading".into()));
+        let fetched = crate::net::download(&self.http, &list.url, |p| {
+            progress::report(app, task, &title, Some(format!("Downloading ({p}%)")));
+        })
+        .await;
+        progress::done(app, task);
+        let bytes = fetched.map_err(|e| Error::tool(&tool, "downloading", e.without_url().to_string()))?;
+        if format!("{:x}", Sha256::digest(&bytes)) != list.sha256 {
+            return Err(Error::tool(
+                &tool,
+                "checking the download",
+                "it isn't the list Stroma expects: it was dropped",
+            ));
+        }
+        std::fs::create_dir_all(file.parent().unwrap_or(&self.folder)).map_err(io("create", &self.folder))?;
+        crate::files::write_atomic(&file, &bytes)?;
+        log::info!("{tool} set up in {} (from {})", crate::error::shown(&file), list.source);
+        Ok(())
+    }
+}
+
+/// The names in the list at `file` (a zip with the list `member`: `path,hash` lines) of `hashes`; those it hasn't are
+/// left out. A list that can't be read names nothing (logged).
+pub fn names(file: &Path, member: &str, hashes: &[u64]) -> std::collections::HashMap<u64, String> {
+    use std::collections::{HashMap, HashSet};
+    use std::io::BufRead;
+    use std::sync::{Mutex, PoisonError};
+
+    /// Per list: the names found, and every hash looked for (the list was read for them).
+    type Known = (HashMap<u64, String>, HashSet<u64>);
+    static KNOWN: Mutex<Option<HashMap<PathBuf, Known>>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (named, looked) = known.get_or_insert_with(HashMap::new).entry(file.to_owned()).or_default();
+    let wanted: HashSet<u64> = hashes.iter().copied().filter(|h| !looked.contains(h)).collect();
+    if !wanted.is_empty() {
+        let mut read = || -> std::result::Result<(), String> {
+            let zip = std::fs::File::open(file).map_err(|e| e.to_string())?;
+            let mut zip = zip::ZipArchive::new(std::io::BufReader::new(zip)).map_err(|e| e.to_string())?;
+            let mut list = std::io::BufReader::with_capacity(1 << 20, zip.by_name(member).map_err(|e| e.to_string())?);
+            let mut line = Vec::new();
+            let mut left = wanted.len();
+            while left > 0 && list.read_until(b'\n', &mut line).map_err(|e| e.to_string())? > 0 {
+                let text = line.trim_ascii_end();
+                if let Some(at) = text.iter().rposition(|&b| b == b',') {
+                    let hash = std::str::from_utf8(&text[at + 1..]).ok().and_then(|h| h.parse::<u64>().ok());
+                    if let Some(hash) = hash.filter(|h| wanted.contains(h) && !named.contains_key(h)) {
+                        named.insert(hash, String::from_utf8_lossy(&text[..at]).into_owned());
+                        left -= 1;
+                    }
+                }
+                line.clear();
+            }
+            Ok(())
+        };
+        match read() {
+            Ok(()) => looked.extend(wanted),
+            Err(e) => log::warn!("the list of file names {} can't be read: {e}", crate::error::shown(file)),
+        }
+    }
+    hashes.iter().filter_map(|h| named.get(h).map(|n| (*h, n.clone()))).collect()
 }
 
 /// Starts the tools for this run: managed for the commands, and 7-Zip fetched in the background if it is missing (a
@@ -207,6 +292,20 @@ mod tests {
         taken.sort();
         let names: Vec<_> = taken.iter().map(|(n, b)| (n.as_str(), String::from_utf8_lossy(b).into_owned())).collect();
         assert_eq!(names, [("7z.dll", "dll".into()), ("7z.exe", "exe".into()), ("License.txt", "lgpl".into())]);
+    }
+
+    #[test]
+    fn names_come_from_the_list_and_a_name_it_lacks_stays_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("names.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        zip.start_file("paths.csv", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, b"base\\a.mesh,11\r\nbase\\b.xbm,22\r\nbroken line\r\n").unwrap();
+        zip.finish().unwrap();
+        let found = names(&file, "paths.csv", &[22, 33]);
+        assert_eq!(found.into_iter().collect::<Vec<_>>(), [(22, "base\\b.xbm".to_owned())]);
+        // (asked again: from what was kept, the list read only for the new hash)
+        assert_eq!(names(&file, "paths.csv", &[11, 22]).len(), 2);
     }
 
     #[test]
