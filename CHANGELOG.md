@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-19
+
 ### Fixed
 
 - A mod's name on a collection's page did nothing when the collection was for the open game. It now opens the mod's
