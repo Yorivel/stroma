@@ -15,7 +15,8 @@
 //! `SystemRoot`); the child's lines follow, their way prefixed `child.` or `childenv.`. `module:<name>` says whether a
 //! DLL of that name is loaded (an ASI mod); `import:<path>` whether the function the probe imports from version.dll is
 //! the one of the DLL at the path; `entry:` whether the code at the exe's entry point is as in its file (a protected
-//! exe checks it). Each `ok` or `failed`; paths are taken in order.
+//! exe checks it). Each `ok` or `failed`; paths are taken in order. `canon:<path>` prints the path Windows names the
+//! opened file by (`std::fs::canonicalize`: `GetFinalPathNameByHandleW`), relative to the folder when inside it.
 
 use std::path::Path;
 
@@ -77,6 +78,18 @@ fn imports_from(dll: &Path) -> bool {
     }
 }
 
+/// The path Windows names `target` (in `folder`) by when opened: relative to the folder when inside it, else where it
+/// really is.
+fn named(folder: &str, target: &str) -> String {
+    std::fs::canonicalize(Path::new(folder).join(target)).map_or_else(
+        |_| "failed".to_owned(),
+        |named| {
+            let base = std::fs::canonicalize(folder).unwrap_or_default();
+            named.strip_prefix(&base).unwrap_or(&named).display().to_string()
+        },
+    )
+}
+
 fn main() {
     // SAFETY: no query to close: it answers an error.
     let _ = unsafe { PdhCloseQuery(std::ptr::null_mut()) };
@@ -84,6 +97,10 @@ fn main() {
     let [out, folder, paths @ ..] = args.as_slice() else { return };
     let mut lines = String::new();
     for path in paths {
+        if let Some(target) = path.strip_prefix("canon:") {
+            let _ = writeln!(lines, "canon\t{target}\t{}", named(folder, target));
+            continue;
+        }
         if let Some((way, target)) = path.split_once(':') {
             let full = Path::new(folder).join(target);
             let done = match way {

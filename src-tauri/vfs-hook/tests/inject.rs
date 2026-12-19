@@ -278,6 +278,32 @@ fn a_program_started_through_the_vfs_lists_the_merged_folders() {
 }
 
 #[test]
+fn a_mods_file_is_named_by_its_place_in_the_games_folder() {
+    // (Cyber Engine Tweaks loads a mod's init.lua only when std::filesystem::relative finds it inside the mod's
+    // folder: a folder from Game Output and a file from a mod were two unrelated places)
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\vanilla.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("mods\\shift\\init.lua", "-- lua")]);
+    files(&root.join("Game Output"), &[("mods\\shift\\shift.log", "log")]);
+    let layers = [
+        Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() },
+        Layer { name: "Game Output".into(), dir: root.join("Game Output"), target: String::new(), skip: Vec::new() },
+    ];
+    let index = Index::compile(&game, &layers).expect("(it compiles)");
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, index.to_bytes()).expect("(a temp folder)");
+    let paths =
+        ["canon:mods\\shift\\init.lua", "canon:mods\\shift", "canon:mods\\shift\\shift.log", "canon:data\\vanilla.txt"];
+
+    let seen = probe(&game, &paths, Some(&index_path));
+    for path in ["mods\\shift\\init.lua", "mods\\shift", "mods\\shift\\shift.log", "data\\vanilla.txt"] {
+        assert_eq!(seen[&("canon".into(), path.into())], path, "{path}");
+    }
+}
+
+#[test]
 fn what_a_program_makes_goes_to_game_output() {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();

@@ -32,6 +32,7 @@ mod child;
 mod cow;
 mod deletes;
 mod listing;
+mod names;
 mod output;
 mod short;
 
@@ -81,7 +82,7 @@ impl State {
     }
 }
 
-static STATE: OnceLock<State> = OnceLock::new();
+pub(crate) static STATE: OnceLock<State> = OnceLock::new();
 
 /// The function the game's import table asks for: the DLL's work starts when it loads, so it does nothing.
 #[unsafe(no_mangle)]
@@ -171,6 +172,8 @@ fn start() {
         if let Ok(kernelbase) = GetModuleHandleW(w!("kernelbase.dll")) {
             let detour = child::create_process_internal_w as *mut c_void;
             hook_in(kernelbase, s!("CreateProcessInternalW"), detour, &child::CREATE_PROCESS_INTERNAL_W);
+            let detour = names::get_final_path_name_by_handle_w as *mut c_void;
+            hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
         }
         hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
         hook(s!("NtOpenFile"), nt_open_file as *mut c_void, &NT_OPEN_FILE);
@@ -405,7 +408,7 @@ type NtClose = unsafe extern "system" fn(HANDLE) -> NTSTATUS;
 ///
 /// # Safety
 /// `F` is the hooked function's signature, and the hook is enabled (so `original` is set).
-unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
+pub(crate) unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
     // SAFETY: the caller's; a function pointer is a usize wide.
     unsafe { std::mem::transmute_copy(original.get().unwrap_unchecked()) }
 }
@@ -440,6 +443,9 @@ unsafe fn opened(
     let (Some(state), Some(inside)) = (STATE.get(), inside) else { return };
     if !status.is_ok() {
         return;
+    }
+    if redirected.is_some() {
+        names::name(unsafe { handle.cast::<usize>().read() }, inside.clone());
     }
     if let Some(layer) = redirected.and_then(|r| r.layer) {
         state.log_opened(layer, &inside);
@@ -775,6 +781,7 @@ unsafe extern "system" fn nt_query_directory_file_ex(
 
 unsafe extern "system" fn nt_close(handle: HANDLE) -> NTSTATUS {
     listing::forget(handle.0 as usize);
+    names::forget(handle.0 as usize);
     let close = unsafe { original::<NtClose>(&NT_CLOSE) };
     if let Some(copy) = cow::forget(handle.0 as usize) {
         let _ = unsafe { close(HANDLE(copy as *mut c_void)) };
