@@ -10,6 +10,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Collections install as their curators set them up (#64): each optional mod is asked about in turn, mods with an
   installer get the collection's choices (the installer only asks when they no longer fit), and the mod list is put
   in the collection's order. A signed-in account reads these from the collection's revision.
+- Download with Mod Manager on a collection's page on Nexus Mods opens the collection in Stroma (#64), in its game's
+  profile, ready to install.
 
 ## [0.32.0] - 2026-12-19
 

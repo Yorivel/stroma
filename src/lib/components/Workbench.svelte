@@ -1173,6 +1173,15 @@
     collectionTabs[id] = { ...collectionTabs[id], details };
   }
 
+  /** A collection's link: its page, read first, in the game's profile (Install works on the open game). */
+  async function openCollectionLink(game: Game, slug: string) {
+    if (current?.game.id !== game.id) openProfile(game.id, game.profile);
+    const details = await call<CollectionDetails | null>('collection', { game: game.id, slug });
+    if (!details) return notify('error', 'Nexus Mods has no such collection.');
+    collectionTabs[`collection:${game.id}|${slug}`] = { game: game.id, card: details, details };
+    await openCollection(game.id, details);
+  }
+
   /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
    *  archives (another file of its page installed: `other`). */
   function memberState(m: CollectionMember): CollectionMemberState {
@@ -2006,7 +2015,8 @@
   }
 
   /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
-   *  the progress in a notification, then offers to install it. */
+   *  the progress in a notification, then offers to install it. A collection's link (Nexus's "Download with Mod
+   *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
   async function downloadLink(link: string) {
     const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
     const found = games.filter((g) => g.nexusDomain === domain);
@@ -2028,6 +2038,8 @@
             };
           });
     if (!game) return;
+    const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
+    if (collection) return void openCollectionLink(game, collection);
     const path = await downloadFile(game, link);
     if (!path) return;
     const name = path.split('\\').pop() ?? path;
