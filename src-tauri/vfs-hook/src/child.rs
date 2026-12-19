@@ -101,9 +101,8 @@ fn in_game_folder(process: HANDLE) -> bool {
     {
         return false;
     }
-    let image = String::from_utf16_lossy(&path[..length as usize]);
-    let image = stroma_vfs::name::key(&image);
-    image.len() > state.game.len() && image.starts_with(&state.game) && image[state.game.len()] == u16::from(b'\\')
+    // (through in_game, which also reads short names: a program started by its short path keeps it as its name, #49)
+    crate::in_game(state, &path[..length as usize]).is_some_and(|inside| !inside.is_empty())
 }
 
 /// `block` (a caller's UTF-16 environment block) with the VFS's variables and the DLL's folder in `PATH`; None when

@@ -74,7 +74,9 @@ fn imports_from(dll: &Path) -> Result<(), String> {
         let mut path = [0u16; 1024];
         let length = GetModuleFileNameW(Some(module), &mut path) as usize;
         let from = String::from_utf16_lossy(&path[..length]);
-        if !from.eq_ignore_ascii_case(&dll.to_string_lossy()) {
+        // (compared resolved: a folder given by its short name, as GitHub's runner's temp folder, is the same one)
+        let resolved = |p: &Path| std::fs::canonicalize(p).map(|p| p.to_string_lossy().to_lowercase()).ok();
+        if resolved(Path::new(&from)).is_none() || resolved(Path::new(&from)) != resolved(dll) {
             return Err(format!("the function is {from}'s"));
         }
         if GetFileVersionInfoSizeW(windows::core::w!("C:\\Windows\\System32\\ntdll.dll"), std::ptr::null_mut()) == 0 {
