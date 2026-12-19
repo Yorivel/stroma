@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('$lib/dom', () => ({ copyText: async () => {} }));
+
+import { Storage, type StorageHost } from './storage.svelte';
+import { bytes } from '$lib/format';
+import type { GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '$lib/types';
+
+const game = (id: string, profiles = 1) => ({ id, name: id.split('/')[1], profiles }) as StorageGame;
+const library = (id: string, games: StorageGame[], free = 100, root = 'C:\\'): LibraryView =>
+  ({
+    id,
+    dir: `${root}${id}`,
+    connected: true,
+    own: false,
+    driveDefault: false,
+    drive: { root, free, total: 1000 },
+    games,
+  }) as unknown as LibraryView;
+
+function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
+  return {
+    call: async <T>() => null as T,
+    notify: () => {},
+    current: null,
+    ask: (request) => void asked.push(request),
+    games: [],
+    running,
+    shown: true,
+    refresh: async () => {},
+    launchGame: () => {},
+    playVanilla: () => {},
+    checkGameFiles: () => {},
+    withProgress: (_id, _title, run) => run({} as never),
+  };
+}
+
+const labels = (entries: MenuEntry[]) =>
+  entries.flatMap((e) => (typeof e === 'object' ? [[e.label, !!e.disabled] as const] : []));
+
+describe('Storage', () => {
+  it('offers to move a game only where it fits, a library on the same drive always', () => {
+    const asked: QuickRequest[] = [];
+    const storage = new Storage(host(asked));
+    const alba = game('home/Alba');
+    const home = library('home', [alba]);
+    storage.libraries = [
+      home,
+      library('small', [], 10, 'D:\\'),
+      library('same', [], 10),
+      library('big', [], 900, 'E:\\'),
+    ];
+    storage.sizes = { 'home/Alba': { total: 50, downloads: 5 } as GameSizes };
+    storage.move(alba, home);
+    const items = asked[0].items ?? [];
+    expect(items.map((i) => [i.id, !!i.disabled])).toEqual([
+      ['small', true],
+      ['same', false],
+      ['big', false],
+      ['own', false],
+    ]);
+    expect(items[0].description).toContain('not enough room');
+  });
+
+  it("sums the backup's downloads only once every game is counted", () => {
+    const asked: QuickRequest[] = [];
+    const storage = new Storage(host(asked));
+    const [a, b] = [game('l/A', 2), game('l/B', 1)];
+    storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': undefined };
+    storage.backUp([a, b]);
+    expect(asked[0].items?.map((i) => i.description)).toEqual(['3 profiles', undefined]);
+    storage.sizes = { 'l/A': { downloads: 3 } as GameSizes, 'l/B': { downloads: 4 } as GameSizes };
+    storage.backUp([a, b]);
+    expect(asked[1].items?.[1].description).toBe(bytes(7));
+  });
+
+  it("keeps a running game's launch off, and one-game actions off for several", () => {
+    const storage = new Storage(host([], ['l/A']));
+    const lib = library('l', []);
+    expect(labels(storage.gameMenu(lib, [game('l/A')])).slice(0, 2)).toEqual([
+      ['Launch', true],
+      ['Play Vanilla', true],
+    ]);
+    const two = labels(storage.gameMenu(lib, [game('l/B'), game('l/C')]));
+    expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual(['Recount Sizes', 'Back Up...']);
+  });
+});

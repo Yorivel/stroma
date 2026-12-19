@@ -1,0 +1,239 @@
+/*
+ * The libraries' area (#39, #43; core: storage.rs, backup.rs): the Storage page's libraries and each game's sizes,
+ * and what is done with them: backups, moving a game to another library, importing a backup, a drive's default
+ * library, forgetting a library; the menus of a library and of the page's games (the Explorer view's too). Moved out
+ * of Workbench.svelte in #66.
+ */
+import type { Channel } from '@tauri-apps/api/core';
+import { copyText } from '$lib/dom';
+import { bytes, plural } from '$lib/format';
+import type { Game, GameSizes, LibraryView, MenuEntry, StorageGame } from '$lib/types';
+import type { Workbench } from './context';
+
+/** What the libraries need of the workbench besides the shared context. */
+export interface StorageHost extends Workbench {
+  /** The games Stroma has, as the core read them last. */
+  readonly games: Game[];
+  /** The ids of the games running now. */
+  readonly running: string[];
+  /** The Storage page is the open modal. */
+  readonly shown: boolean;
+  /** Reads the games again (after one moved, came in or went). */
+  refresh(): Promise<void>;
+  launchGame(game: Game): void;
+  playVanilla(game: Game): void;
+  checkGameFiles(game: Game): void;
+  /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
+  withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>): Promise<T>;
+}
+
+/** A library as the move and import picks list it: its folder, and what is known of its drive. */
+const libraryItem = (l: LibraryView, extra: string[] = []) => ({
+  id: l.id,
+  label: l.dir,
+  icon: 'library',
+  description: [l.own ? 'own folder' : '', l.drive ? `${bytes(l.drive.free)} free` : '', ...extra]
+    .filter(Boolean)
+    .join(' · '),
+});
+
+export class Storage {
+  libraries = $state<LibraryView[]>([]);
+  /** Each game's sizes, by id (undefined: being counted). */
+  sizes = $state<Record<string, GameSizes | undefined>>({});
+  #host: StorageHost;
+
+  constructor(host: StorageHost) {
+    this.#host = host;
+  }
+
+  /** Reads the libraries; each game's sizes after, one by one (with `known`, only those not counted yet this run). */
+  async load(known = false) {
+    const libraries = await this.#host.call<LibraryView[]>('storage');
+    if (!libraries) return;
+    this.libraries = libraries;
+    for (const game of libraries.flatMap((l) => l.games))
+      if (!known || !(game.id in this.sizes)) void this.countSizes(game);
+  }
+
+  async countSizes(game: StorageGame) {
+    this.sizes = { ...this.sizes, [game.id]: undefined };
+    const sizes = await this.#host.call<GameSizes>('storage_sizes', { game: game.id });
+    if (sizes) this.sizes = { ...this.sizes, [game.id]: sizes };
+  }
+
+  /** The page and the games, read again after a change to them. */
+  async #reread() {
+    await Promise.all([this.load(), this.#host.refresh()]);
+  }
+
+  /** "Back Up..." (one game or several) and "Back Up All Games...": what goes in with the mods (a multi-select
+   *  pick), then the core's save dialog for one game, or a folder asked once for several (one zip each, #43). */
+  backUp = (list: StorageGame[]) => {
+    const host = this.#host;
+    if (!list.length) return;
+    const [game] = list;
+    const one = list.length === 1;
+    const counted = list.map((g) => this.sizes[g.id]?.downloads);
+    const downloads = counted.includes(undefined) ? undefined : counted.reduce<number>((a, n) => a + (n ?? 0), 0);
+    const profiles = list.reduce((n, g) => n + g.profiles, 0);
+    host.ask({
+      title: one ? `Back Up ${game.name}` : `Back Up ${list.length} Games`,
+      placeholder: one ? 'What goes in with its mods?' : 'What goes in with their mods?',
+      canPickMany: true,
+      items: [
+        { id: 'profiles', label: 'Profiles', description: plural(profiles, 'profile'), picked: true },
+        { id: 'downloads', label: 'Downloads', description: downloads === undefined ? undefined : bytes(downloads) },
+      ],
+      onaccept: async (picked) => {
+        const include = {
+          profiles: picked.some((p) => p.id === 'profiles'),
+          downloads: picked.some((p) => p.id === 'downloads'),
+        };
+        if (one) {
+          const file = await host.withProgress(`backup:${game.id}`, `Backing up ${game.name}`, (progress) =>
+            host.call<string | null>('back_up_game', { game: game.id, ...include, progress }),
+          );
+          if (file) host.notify('info', `Backed up ${game.name} to ${file}.`);
+          return;
+        }
+        const files = await host.withProgress('backup:all', `Backing up ${list.length} games`, (progress) =>
+          host.call<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress }),
+        );
+        if (files?.length) {
+          const folder = files[0].slice(0, files[0].lastIndexOf('\\'));
+          host.notify('info', `Backed up ${plural(files.length, 'game')} to ${folder}.`);
+        }
+      },
+    });
+  };
+
+  /** "Back Up All Games...": every game of every connected library (the page's list, read first if needed). */
+  async backUpAll() {
+    if (!this.libraries.length) await this.load();
+    this.backUp(this.libraries.filter((l) => l.connected).flatMap((l) => l.games));
+  }
+
+  /** "Make Default for This Drive": Add Game puts this drive's new games in this library (one per drive, #43). */
+  async #toggleDriveDefault(library: LibraryView) {
+    await this.#host.call('set_drive_default', { library: library.id, on: !library.driveDefault });
+    await this.load(true);
+  }
+
+  /** "Move to Library...": the libraries to move to (those without room for it on another drive disabled), or a
+   *  folder of the user's own; then the move, with its progress when it copies. */
+  move = (game: StorageGame, from: LibraryView) => {
+    const host = this.#host;
+    const size = this.sizes[game.id]?.total;
+    const room = (l: LibraryView) =>
+      size === undefined || !l.drive || l.drive.root === from.drive?.root || l.drive.free > size;
+    const others = this.libraries.filter((l) => l.connected && l.id !== from.id);
+    const run = async (target: { library?: string; own?: string }, dir: string) => {
+      const id = await host.withProgress(`move:${game.id}`, `Moving ${game.name}`, (progress) =>
+        host.call<string | null>('move_game', { game: game.id, library: target.library, own: target.own, progress }),
+      );
+      if (!id) return;
+      await this.#reread();
+      host.notify('info', `Moved ${game.name} to ${host.games.find((g) => g.id === id)?.library ?? dir}.`);
+    };
+    host.ask({
+      title: `Move ${game.name}${size === undefined ? '' : ` (${bytes(size)})`} to`,
+      placeholder: 'Pick a library',
+      items: [
+        ...others.map((l) => ({ ...libraryItem(l, room(l) ? [] : ['not enough room']), disabled: !room(l) })),
+        { id: 'own', label: 'Choose a Folder of Your Own...', icon: 'folder-opened' },
+      ],
+      onpick: async (item) => {
+        if (item.id !== 'own') return void run({ library: item.id }, item.label);
+        const dir = await host.call<string | null>('pick_own_folder', { game: game.name });
+        if (dir) void run({ own: dir }, dir);
+      },
+    });
+  };
+
+  /** "Import Backup...": the backup picked, then the library (asked unless `into` is given), then the copy. */
+  async importBackup(into?: LibraryView) {
+    const host = this.#host;
+    const picked = await host.call<[string, string] | null>('pick_backup');
+    if (!picked) return;
+    const [file, name] = picked;
+    const run = async (library: LibraryView) => {
+      const id = await host.withProgress(`import:${file}`, `Importing ${name}`, (progress) =>
+        host.call<string | null>('import_backup', { file, library: library.id, progress }),
+      );
+      if (!id) return;
+      await this.#reread();
+      host.notify('info', `Imported ${name} into ${library.dir}.`);
+    };
+    if (into) return void run(into);
+    const libraries = this.libraries.filter((l) => l.connected);
+    host.ask({
+      title: `Import "${file.split('\\').pop()}" into`,
+      placeholder: 'Pick a library',
+      items: libraries.map((l) => libraryItem(l)),
+      onpick: (item) => {
+        const library = libraries.find((l) => l.id === item.id);
+        if (library) void run(library);
+      },
+    });
+  }
+
+  /** A library's or a game's folder in Explorer. */
+  revealFolder = (library: string, game?: string) => void this.#host.call('open_library_folder', { library, game });
+
+  libraryMenu = (library: LibraryView): MenuEntry[] => [
+    { label: 'Reveal in File Explorer', disabled: !library.connected, run: () => this.revealFolder(library.id) },
+    { label: 'Copy Path', run: () => void copyText(library.dir) },
+    'separator',
+    {
+      label: 'Make Default for This Drive',
+      checked: library.driveDefault,
+      // (a drive's own StromaLibrary is its default whenever no other library is: nothing to turn off)
+      disabled: !library.connected || (library.driveDefault && !library.own),
+      run: () => void this.#toggleDriveDefault(library),
+    },
+    'separator',
+    {
+      label: 'Back Up All Games...',
+      disabled: !library.connected || !library.games.length,
+      run: () => this.backUp(library.games),
+    },
+    { label: 'Import Backup Here...', disabled: !library.connected, run: () => void this.importBackup(library) },
+    'separator',
+    { label: 'Forget Library...', run: () => void this.#forget(library) },
+  ];
+
+  /** "Forget Library...": the core asks first; then the page and the games are read again. */
+  async #forget(library: LibraryView) {
+    if (await this.#host.call<boolean>('forget_library', { library: library.id })) await this.#reread();
+  }
+
+  /** The menu of games picked on the page (or a game's folder in the Explorer view). */
+  gameMenu = (library: LibraryView, picked: StorageGame[]): MenuEntry[] => {
+    const host = this.#host;
+    const one = picked.length === 1;
+    const game = () => host.games.find((g) => g.id === picked[0]?.id);
+    const off = !one || host.running.includes(picked[0].id);
+    return [
+      { label: 'Launch', disabled: off, run: () => void (game() && host.launchGame(game()!)) },
+      { label: 'Play Vanilla', disabled: off, run: () => void (game() && host.playVanilla(game()!)) },
+      'separator',
+      { label: 'Reveal in File Explorer', disabled: !one, run: () => this.revealFolder(library.id, picked[0].name) },
+      { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
+      'separator',
+      { label: 'Check Game Files', disabled: !one, run: () => void (game() && host.checkGameFiles(game()!)) },
+      { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
+      'separator',
+      { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
+      { label: 'Move to Library...', disabled: !one, run: () => this.move(picked[0], library) },
+      { label: 'Remove from Stroma...', disabled: !one, run: () => void this.remove(picked[0]) },
+    ];
+  };
+
+  /** "Remove from Stroma...": the core asks first; then the games are read again, and the page while it shows. */
+  remove = async (game: { id: string }) => {
+    const host = this.#host;
+    if (!(await host.call<boolean>('remove_game', { game: game.id }))) return;
+    await Promise.all([host.shown ? this.load() : undefined, host.refresh()]);
+  };
+}
