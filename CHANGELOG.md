@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-19
+
 ### Added
 
 - Collections install as their curators set them up (#64): each optional mod is asked about in turn, mods with an
