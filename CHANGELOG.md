@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
 ### Added
 
 - Collapse All and Expand All for the mod list's separators: buttons beside Launch, and in the list's and a separator's
