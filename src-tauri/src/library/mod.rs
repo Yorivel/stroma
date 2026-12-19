@@ -36,6 +36,9 @@ pub mod mod_info;
 pub mod mod_texts;
 pub mod tools;
 
+/// The mods' folder's name, in a game's library folder.
+pub const MODS_DIR: &str = "Mods";
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -67,7 +70,7 @@ impl GameSetup {
 
     /// `Mods\`.
     pub fn mods_dir(&self) -> PathBuf {
-        self.dir.join("Mods")
+        self.dir.join(MODS_DIR)
     }
 
     /// `Profiles\`.
@@ -162,6 +165,7 @@ impl GameSetup {
         let src = self.mods_dir().join(&old);
         fs::rename(&src, self.mods_dir().join(&new)).map_err(io("rename", src))?;
         self.each_load_order(|o| o.rename_mod(&old, &new))?;
+        tools::rename_mod(self, &old, &new)?;
         log::info!("mod renamed: {old} -> {new}");
         Ok(new)
     }

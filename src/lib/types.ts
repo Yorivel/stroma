@@ -706,6 +706,8 @@ export interface Tool {
   startIn: string;
   /** It runs through Stroma's file system, seeing the game's folder with the mods. */
   seesMods: boolean;
+  /** The mod that what it writes goes into, seeing the mods (#56); none: Game Output. */
+  output?: string;
 }
 
 /** The Tools view's list (core: commands.rs `ToolsView`): the game's own program first, then its tools. */

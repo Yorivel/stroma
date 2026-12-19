@@ -10,6 +10,14 @@ All notable changes to Stroma are recorded here. The format follows
 - A tool that sees the mods locks Stroma while it runs, as the game does (#56): the card names the tool, the game
   can't start under it, and Stroma follows the tool until it has closed. What it wrote then shows in Game Output, as
   after a game.
+- A tool's menu has Choose Output Mod... (#56): what a tool that sees the mods writes can go into one of the mods
+  instead of Game Output.
+
+### Fixed
+
+- A file a program made by a name relative to its start folder in the game's folder (as a command prompt's
+  `echo x> file` does) was written into the real game folder instead of Game Output.
+- Renaming a mod keeps the tools in it, or writing into it, working: their programs and folders follow the new name.
 
 ### Changed
 

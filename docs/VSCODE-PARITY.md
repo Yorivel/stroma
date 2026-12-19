@@ -474,7 +474,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The list is the shared tree: the game first (its program as `%GAME%\...`), then the tools (their program dim after
   the name, "Without Mods" at the end of one that runs as it is). Enter, a double click or the row's inline ▷ runs it;
   a click chooses it for the title's ▷. Right-click: Run | Sees the Mods | Change Program..., Edit Arguments..., Change
-  Start Folder... | Move Up, Move Down | Reveal in File Explorer, Rename... (F2, typed in the row), Remove (Delete).
+  Start Folder..., Choose Output Mod... (a quick pick: Game Output, then the mods) | Move Up, Move Down | Reveal in File Explorer, Rename... (F2, typed in the row), Remove (Delete).
   Rows drag to reorder. With no tools, a hint under the game's row (VS Code's welcome view).
 - The editor title's Launch is VS Code's run split button (`DropdownWithPrimaryActionViewItem`, `dropdown.css`): ▷
   then a 12 px chevron pulled 3 px in (15 px wide), hovering as one; the chevron opens the same menu.

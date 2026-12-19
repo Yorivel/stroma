@@ -160,7 +160,8 @@ pub fn start_exe(
 }
 
 /// Starts a tool (#65) the way [`start_exe`] starts the game: through the virtual file system with the mods of
-/// [`LAUNCH_INDEX`], what it writes going to Game Output; it loads no ASI mods and isn't counted as the game by Steam.
+/// [`LAUNCH_INDEX`], what it writes going to `output` (Game Output, or a mod's folder); it loads no ASI mods and isn't
+/// counted as the game by Steam.
 pub fn start_tool(
     data: &UserData,
     setup: &GameSetup,
@@ -168,6 +169,7 @@ pub fn start_tool(
     exe: &Path,
     arguments: &[String],
     start_in: &Path,
+    output: &Path,
 ) -> Result<Process> {
     let dll = carried(data, DLL, VFS_DLL)?;
     let vfs = Vfs {
@@ -175,7 +177,7 @@ pub fn start_tool(
         index: &setup.generated_dir().join(LAUNCH_INDEX),
         game: folder,
         log: &setup.generated_dir().join(LOG),
-        output: &setup.output_dir(),
+        output,
         asi_exe: None,
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();

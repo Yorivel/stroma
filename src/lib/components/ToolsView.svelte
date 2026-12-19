@@ -22,6 +22,7 @@
     onprogram,
     onarguments,
     onstartin,
+    onoutput,
     onreveal,
   }: {
     /** The game's name (its row's label). */
@@ -41,6 +42,8 @@
     onprogram: (index: number) => void;
     onarguments: (index: number) => void;
     onstartin: (index: number) => void;
+    /** Choose the mod tool `index` writes into (asks). */
+    onoutput: (index: number) => void;
     /** Show the program of the game (-1) or tool `index` in File Explorer. */
     onreveal: (index: number) => void;
   } = $props();
@@ -77,7 +80,7 @@
         icon: 'tools',
         description: t.exe,
         aside: t.seesMods ? undefined : 'Without Mods',
-        title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? '' : ' (runs without the mods)'}`,
+        title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
         action: { icon: 'play', label: `Run ${t.name}` },
       }),
     ),
@@ -144,6 +147,7 @@
       { label: 'Change Program...', run: () => onprogram(i) },
       { label: 'Edit Arguments...', run: () => onarguments(i) },
       { label: 'Change Start Folder...', run: () => onstartin(i) },
+      { label: 'Choose Output Mod...', disabled: !t.seesMods, run: () => onoutput(i) },
       'separator',
       { label: 'Move Up', disabled: i === 0, run: () => onchange(moved(i, i - 1)) },
       { label: 'Move Down', disabled: i === tools.length - 1, run: () => onchange(moved(i, i + 1)) },

@@ -1674,6 +1674,7 @@ pub fn mod_program(state: State, game: String, name: String, path: String) -> An
             arguments: String::new(),
             start_in,
             sees_mods: true,
+            output: String::new(),
         })
     }))
 }
@@ -1731,6 +1732,14 @@ pub async fn run_program(
         let reason = format!("{busy}: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)");
         return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
+    let output = if tool.output.is_empty() {
+        managed.setup.output_dir()
+    } else {
+        let folder = answer(managed.setup.existing_mod(&tool.output).map_err(|_| {
+            Error::refused("Tool", &tool.name, format!("its output mod {} isn't there any more", tool.output))
+        }))?;
+        managed.setup.mods_dir().join(folder)
+    };
     answer(state.hold(&data, &managed))?;
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
@@ -1738,7 +1747,15 @@ pub async fn run_program(
         let ready = prepare_mods(&app, &name, &managed.setup, &order, &steam_app.folder, plugin)?;
         let profile = managed.profile().to_owned();
         launching.start_exe(&app, data.clone(), &profile, Some(&tool.name), || {
-            crate::folder_dll::start_tool(&data, &managed.setup, &steam_app.folder, &exe, &arguments, &start_in)
+            crate::folder_dll::start_tool(
+                &data,
+                &managed.setup,
+                &steam_app.folder,
+                &exe,
+                &arguments,
+                &start_in,
+                &output,
+            )
         })?;
         Ok(ready.notes)
     })

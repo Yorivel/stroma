@@ -1120,6 +1120,22 @@
           };
   }
 
+  /** Choose Output Mod... (#56): where what the tool writes goes, Game Output or one of the mods. */
+  function chooseToolOutput(index: number) {
+    const tool = toolsList.tools[index];
+    if (!tool || !current) return;
+    quick = {
+      title: `Output of ${tool.name}`,
+      placeholder: 'Select where what it writes goes',
+      items: [
+        { id: '', label: 'Game Output', description: 'As the game: Stroma collects it there' },
+        ...current.entries.filter((e) => !e.isSeparator).map((e) => ({ id: e.name, label: e.name })),
+      ],
+      active: tool.output ?? '',
+      onpick: (item) => void changeTool(index, { output: item.id || undefined }),
+    };
+  }
+
   async function showTools() {
     sideView = 'tools';
     sidebarVisible = true;
@@ -5253,6 +5269,7 @@
           onprogram={(i) => void changeToolProgram(i)}
           onarguments={(i) => editTool(i, 'arguments')}
           onstartin={(i) => editTool(i, 'startIn')}
+          onoutput={chooseToolOutput}
           onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
         />{/if}
     {/if}

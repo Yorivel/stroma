@@ -5,7 +5,8 @@
 //! A tool's program is written one of three ways, so the file works on another PC: `%GAME%\...` (in the game's
 //! install folder, wherever Steam put it on this PC), a path relative to the game's library folder (`Mods\<Mod>\...`,
 //! a tool mod's), or a full path (a program installed on its own). A tool that "sees the mods" runs through Stroma's
-//! file system as the game does, and what it writes lands in Game Output; one that doesn't runs as it is.
+//! file system as the game does, and what it writes lands in Game Output, or in the mod it was given as its output
+//! (#56); one that doesn't runs as it is.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +38,9 @@ pub struct Tool {
     /// It runs through Stroma's file system, seeing the game's folder with the mods.
     #[serde(default = "yes")]
     pub sees_mods: bool,
+    /// The mod (its folder name) that what it writes goes into, seeing the mods; empty: Game Output.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
 }
 
 const fn yes() -> bool {
@@ -55,17 +59,21 @@ struct FileTool {
     start_in: String,
     #[serde(default = "yes")]
     sees_mods: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    output: String,
 }
 
 impl From<FileTool> for Tool {
     fn from(t: FileTool) -> Self {
-        Self { name: t.name, exe: t.exe, arguments: t.arguments, start_in: t.start_in, sees_mods: t.sees_mods }
+        let FileTool { name, exe, arguments, start_in, sees_mods, output } = t;
+        Self { name, exe, arguments, start_in, sees_mods, output }
     }
 }
 
 impl From<Tool> for FileTool {
     fn from(t: Tool) -> Self {
-        Self { name: t.name, exe: t.exe, arguments: t.arguments, start_in: t.start_in, sees_mods: t.sees_mods }
+        let Tool { name, exe, arguments, start_in, sees_mods, output } = t;
+        Self { name, exe, arguments, start_in, sees_mods, output }
     }
 }
 
@@ -94,6 +102,10 @@ game's library folder (Mods\\<Mod>\\...), or a full path.",
             "true: it sees the game's folder with the mods, and what it writes goes to Game Output (as the game).
 false: it runs as it is.",
         ),
+        (
+            "output",
+            "The mod (its folder name) that what it writes goes into, when it sees the mods; left out: Game Output.",
+        ),
     ];
 }
 
@@ -111,6 +123,35 @@ pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
         }
     }
     ToolsFile { tools: tools.iter().cloned().map(FileTool::from).collect() }.write(&setup.dir.join(FILE))
+}
+
+/// A mod renamed `old` -> `new`: the tools that name it (a program or start folder in it, or it as their output) name
+/// the new one. The file is written only when something changed.
+pub fn rename_mod(setup: &GameSetup, old: &str, new: &str) -> Result<()> {
+    let mut list = tools(setup)?;
+    let (from, to) = (format!("{}\\{old}", super::MODS_DIR), format!("{}\\{new}", super::MODS_DIR));
+    let moved = |path: &mut String| {
+        let inside = path.len() >= from.len()
+            && path[..from.len()].eq_ignore_ascii_case(&from)
+            && matches!(path.as_bytes().get(from.len()), None | Some(b'\\' | b'/'));
+        if inside {
+            *path = format!("{to}{}", &path[from.len()..]);
+        }
+        inside
+    };
+    let mut changed = false;
+    for tool in &mut list {
+        changed |= moved(&mut tool.exe);
+        changed |= moved(&mut tool.start_in);
+        if tool.output.eq_ignore_ascii_case(old) {
+            new.clone_into(&mut tool.output);
+            changed = true;
+        }
+    }
+    if changed {
+        save(setup, &list)?;
+    }
+    Ok(())
 }
 
 /// Where `path` (a tool's program or start-in folder) is on this PC: `game` is the game's install folder.
@@ -188,7 +229,31 @@ mod tests {
     use super::*;
 
     fn tool(name: &str, exe: &str) -> Tool {
-        Tool { name: name.into(), exe: exe.into(), arguments: String::new(), start_in: String::new(), sees_mods: true }
+        Tool {
+            name: name.into(),
+            exe: exe.into(),
+            arguments: String::new(),
+            start_in: String::new(),
+            sees_mods: true,
+            output: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_renamed_mod_is_followed_by_the_tools_naming_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path());
+        let mut editor = tool("Editor", "Mods\\CyberCAT\\CyberCAT.exe");
+        editor.start_in = "mods\\cybercat".into();
+        editor.output = "CyberCAT".into();
+        let list = vec![editor, tool("Other", "Mods\\CyberCAT Extra\\x.exe")];
+        save(&setup, &list).unwrap();
+        rename_mod(&setup, "CyberCAT", "Save Editor").unwrap();
+        let now = tools(&setup).unwrap();
+        assert_eq!(now[0].exe, "Mods\\Save Editor\\CyberCAT.exe");
+        assert_eq!(now[0].start_in, "Mods\\Save Editor");
+        assert_eq!(now[0].output, "Save Editor");
+        assert_eq!(now[1], list[1], "another mod whose name starts the same stays");
     }
 
     #[test]
