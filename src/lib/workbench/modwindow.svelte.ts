@@ -1,0 +1,250 @@
+/*
+ * The mod window's area (#54, ModWindow.svelte) and Game Output's files (#53): which mod is open and on which tab, its
+ * files, its text files (saved, or asked about before the window goes), and what a file's menu does. Its Nexus Mods
+ * tab, its buttons and its Manage menu stay in Workbench.svelte for now: they are the downloads' and the mod list's.
+ * Moved out of Workbench.svelte in #66.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { choose, confirm } from '$lib/tauri';
+import { copyText } from '$lib/dom';
+import { nameProblem } from '$lib/format';
+import { isTextFile } from '$lib/textfiles';
+import { shownPath, type FileRow } from '$lib/tree';
+import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '$lib/types';
+import { MOD_PROGRAM, type Tools } from './tools.svelte';
+import type { Workbench } from './context';
+
+/** What the mod window needs of the workbench besides the shared context. */
+export interface ModWindowHost extends Workbench {
+  /** The window is the open modal. */
+  readonly shown: boolean;
+  show(): void;
+  hide(): void;
+  /** The open game is running: its files stay as they are. */
+  readonly running: boolean;
+  /** A change to the open game (the core answers with the new view). */
+  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  /** A mod's programs run as tools, or join them. */
+  readonly tools: Tools;
+  /** The window opened at a mod (null: Game Output): its Nexus Mods tab starts over. */
+  opened(mod: Entry | null): void;
+}
+
+const fileName = (path: string) => shownPath(path).split('\\').pop();
+
+export class ModWindowArea {
+  /** The mod whose window is open (null: Game Output's), the open tab, and the text file in it. */
+  open = $state<{ name: string | null; tab: ModWindowTab; file: string | null }>({
+    name: null,
+    tab: 'files',
+    file: null,
+  });
+  /** Its files (null: being read). */
+  files = $state.raw<FileView[] | null>(null);
+  /** Its text files with changes that aren't saved. */
+  unsaved = $state<string[]>([]);
+  /** How often a text file was saved: its size in the list is read again. */
+  saved = $state(0);
+  /** The window itself (saving all its texts). */
+  view = $state<{ saveAll: () => Promise<boolean> }>();
+  #host: ModWindowHost;
+
+  constructor(host: ModWindowHost) {
+    this.#host = host;
+  }
+
+  /** The open mod as the list has it (null: Game Output's window, or the window is shut). */
+  get mod(): Entry | null {
+    const { name } = this.open;
+    if (!this.#host.shown) return null;
+    return this.#host.current?.entries.find((e) => !e.isSeparator && e.name === name) ?? null;
+  }
+
+  /** There are texts to lose if the window goes now. */
+  get textsToLose(): boolean {
+    return this.#host.shown && this.unsaved.length > 0;
+  }
+
+  show(mod: Entry | null, tab: ModWindowTab = 'files') {
+    this.open = { name: mod?.name ?? null, tab, file: null };
+    this.files = null;
+    this.unsaved = [];
+    this.#host.opened(mod);
+    this.#host.show();
+  }
+
+  /** Reads the window's files (as it opens, and after every change); a mod gone closes it. A cleanup, which drops
+   *  the answer once the window has moved on. */
+  read(): (() => void) | undefined {
+    const host = this.#host;
+    if (!host.shown || !host.current) return;
+    void this.saved;
+    const { name } = this.open;
+    if (name !== null && !this.mod) return void host.hide();
+    if (this.open.tab === 'notes') return;
+    let gone = false;
+    void host.call<FileView[]>('mod_files', { game: host.current.game.id, name }).then((files) => {
+      if (!gone) this.files = files ?? [];
+    });
+    return () => (gone = true);
+  }
+
+  readText = (path: string) =>
+    invoke<TextView>('mod_text', { game: this.#host.current?.game.id, name: this.open.name, path });
+
+  /** Saves a text file of the window's mod; changed by something else since it was read: only if the user says so.
+   *  Its new stamp; null: not saved. */
+  writeText = async (path: string, text: string, view: TextView): Promise<string | null> => {
+    const host = this.#host;
+    // (not `call`: its null is an error, the core's is a file changed meanwhile)
+    const file = { game: host.current?.game.id, name: this.open.name, path };
+    const save = (stamp: string | null) =>
+      invoke<string | null>('save_mod_text', { ...file, text, encoding: view.encoding, stamp });
+    try {
+      let stamp = await save(view.stamp);
+      if (stamp === null) {
+        const sure = await confirm(
+          `'${fileName(path)}' has changed since you opened it. Do you want to overwrite it?`,
+          'What changed in it meanwhile is lost then.',
+          '&Overwrite',
+          'warning',
+        );
+        if (sure) stamp = await save(null);
+      }
+      if (stamp !== null) this.saved += 1;
+      return stamp;
+    } catch (e) {
+      host.notify('error', String(e));
+      return null;
+    }
+  };
+
+  /** Before the window goes: text files with changes are saved or given up, as the user says (VS Code's question).
+   *  Whether it can go. */
+  async canLeave(): Promise<boolean> {
+    if (!this.#host.shown || !this.unsaved.length) return true;
+    const names = this.unsaved.map(fileName);
+    const one = names.length === 1;
+    const choice = await choose(
+      one
+        ? `Do you want to save the changes you made to ${names[0]}?`
+        : `Do you want to save the changes to the following ${names.length} files?`,
+      `${one ? '' : `${names.join('\n')}\n\n`}Your changes will be lost if you don't save them.`,
+      [one ? '&Save' : '&Save All', "Do&n't Save"],
+      'warning',
+    );
+    if (choice === null || (choice === 0 && !(await this.view?.saveAll()))) return false;
+    this.unsaved = [];
+    return true;
+  }
+
+  /** Closes the window, if it can go; whether it did. */
+  close = async (): Promise<boolean> => {
+    if (!(await this.canLeave())) return false;
+    if (this.#host.shown) this.#host.hide();
+    return true;
+  };
+
+  hideFiles = (files: FileView[], hidden: boolean) =>
+    void this.#host.edit('hide_mod_files', { name: this.open.name, paths: files.map((f) => f.path), hidden });
+
+  revealFile = (path: string) =>
+    void this.#host.call('reveal_mod_file', { game: this.#host.current?.game.id, name: this.open.name, path });
+
+  /** The right-click menu of a file in the window: what its eye does, or where Game Output's file can go. */
+  fileMenu = (row: FileRow, selected: FileRow[]): MenuEntry[] => {
+    const { open } = this;
+    const { tools, running } = this.#host;
+    const files = selected.map((r) => r.file);
+    const hidden = files.every((f) => f.hidden);
+    const { path, dir } = row.file;
+    const text = open.name !== null && open.tab !== 'text' && !dir && isTextFile(shownPath(path));
+    // (a program among a mod's files: run beside the game as a tool, seeing the mods)
+    const program = open.name !== null && !dir && !row.file.hidden && /\.(exe|bat|cmd)$/i.test(path);
+    const cannot = program ? tools.problem(MOD_PROGRAM) : null;
+    return [
+      ...(program
+        ? [
+            { label: 'Run', disabled: !!cannot, run: () => void tools.modProgram(path, false) },
+            { label: 'Add to Tools', run: () => void tools.modProgram(path, true) },
+            'separator' as const,
+          ]
+        : []),
+      ...(text
+        ? [
+            { label: 'Edit', keybinding: 'Enter', run: () => (this.open = { ...open, tab: 'text', file: path }) },
+            'separator' as const,
+          ]
+        : []),
+      ...(open.name === null
+        ? this.outputEntries(files.map((f) => f.path))
+        : [
+            {
+              label: hidden ? 'Show to the Game' : 'Hide from the Game',
+              disabled: running,
+              run: () => this.hideFiles(files, !hidden),
+            },
+          ]),
+      'separator',
+      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.revealFile(path) },
+      { label: 'Copy Relative Path', run: () => void copyText(shownPath(path)) },
+    ];
+  };
+
+  /** What can be done with files of Game Output (none: all of them). */
+  outputEntries(paths: string[]): MenuEntry[] {
+    const { running } = this.#host;
+    return [
+      { label: 'Create Mod from Files...', disabled: running, run: () => this.#modFromOutput(paths) },
+      { label: 'Move Files to Mod...', disabled: running, run: () => this.#outputToMod(paths) },
+      'separator',
+      {
+        label: paths.length ? 'Delete' : 'Delete All Files...',
+        keybinding: paths.length ? undefined : 'Del',
+        disabled: running,
+        run: () => void this.deleteOutput(paths),
+      },
+    ];
+  }
+
+  #modFromOutput(paths: string[]) {
+    const host = this.#host;
+    const names = host.current?.entries.filter((e) => !e.isSeparator).map((e) => e.name) ?? [];
+    host.ask({
+      title: 'Create Mod from Files',
+      placeholder: 'Name of the mod',
+      prompt: 'The files move out of Game Output into a new mod, which goes to the end of the list and is on.',
+      validate: (value) => nameProblem('mod', value, names)?.join('') ?? null,
+      onsubmit: (name) => void host.edit('output_to_mod', { paths, name: name.trim(), new: true }),
+    });
+  }
+
+  #outputToMod(paths: string[]) {
+    const host = this.#host;
+    const list = host.current?.entries.filter((e) => !e.isSeparator && !e.missing) ?? [];
+    host.ask({
+      placeholder: 'Move the files to which mod? Files it already has are replaced.',
+      items: list.map((e) => ({
+        id: e.name,
+        label: e.name,
+        icon: 'package',
+        description: e.enabled ? undefined : 'off in this profile',
+      })),
+      onpick: (item) => void host.edit('output_to_mod', { paths, name: item.id, new: false }),
+    });
+  }
+
+  async deleteOutput(paths: string[]) {
+    const sure = await confirm(
+      paths.length === 1
+        ? `Are you sure you want to delete '${fileName(paths[0])}'?`
+        : paths.length
+          ? `Are you sure you want to delete the ${paths.length} selected files and folders?`
+          : 'Are you sure you want to delete all files in Game Output?',
+      "The files the game and its mods wrote can include mods' settings. They go to the Recycle Bin; where it is off, " +
+        'they are gone for good.',
+      '&Delete',
+    );
+    if (sure) await this.#host.edit('delete_output', { paths });
+  }
+}

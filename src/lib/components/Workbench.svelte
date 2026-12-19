@@ -52,7 +52,8 @@
   import { NotificationsModel } from '$lib/notifications.svelte';
   import { bytes, currentFiles, nameProblem, plural } from '$lib/format';
   import { collectionChanges } from '$lib/collections';
-  import { MOD_PROGRAM, Tools } from '$lib/workbench/tools.svelte';
+  import { Tools } from '$lib/workbench/tools.svelte';
+  import { ModWindowArea } from '$lib/workbench/modwindow.svelte';
   import OutputActions from '$lib/components/OutputActions.svelte';
   import OutputView from '$lib/components/OutputView.svelte';
   import ModPage from '$lib/components/ModPage.svelte';
@@ -577,30 +578,34 @@
   // --- The modal (VS Code 1.147's): the Settings editor (#21) or the Keyboard Shortcuts page (#22)
   let modal = $state<'settings' | 'keybindings' | 'storage' | 'mod' | null>(null);
   // --- The mod window (#54, ModWindow.svelte), and Game Output's files (#53)
-  /** The mod whose window is open (null: Game Output's), and the open tab. */
-  let openMod = $state<{ name: string | null; tab: ModWindowTab; file: string | null }>({
-    name: null,
-    tab: 'files',
-    file: null,
+  // (lib/workbench/modwindow.svelte.ts: which mod, its tab, files and texts; Game Output's files)
+  const modWindow: ModWindowArea = new ModWindowArea({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get shown() {
+      return modal === 'mod';
+    },
+    show: () => (modal = 'mod'),
+    hide: () => (modal = null),
+    get running() {
+      return isRunning;
+    },
+    edit,
+    get tools(): Tools {
+      return tools;
+    },
+    opened: (mod) => {
+      pageTrail = [];
+      nexusSubTab = 'description';
+      if (mod?.nexusId != null) readPage(mod.nexusId);
+    },
   });
-  let modWindow = $state<{ saveAll: () => Promise<boolean> }>();
-  /** Its text files with changes that aren't saved. */
-  let unsavedTexts = $state<string[]>([]);
-  const windowMod = $derived(
-    modal === 'mod' ? (current?.entries.find((e) => !e.isSeparator && e.name === openMod.name) ?? null) : null,
-  );
-  /** Its files (null: being read). */
-  let modFiles = $state.raw<FileView[] | null>(null);
-
-  function openModWindow(mod: Entry | null, tab: ModWindowTab = 'files') {
-    openMod = { name: mod?.name ?? null, tab, file: null };
-    modFiles = null;
-    unsavedTexts = [];
-    pageTrail = [];
-    nexusSubTab = 'description';
-    modal = 'mod';
-    if (mod?.nexusId != null) readPage(mod.nexusId);
-  }
+  const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => modWindow.show(mod, tab);
+  const closeMod: () => Promise<boolean> = modWindow.close;
   /** Reads what a mod page on Nexus Mods says of itself, unless it was read. */
   function readPage(id: number) {
     const game = current?.game.id;
@@ -615,7 +620,7 @@
   let pageTrail = $state<number[]>([]);
   let nexusSubTab = $state<NexusSubTab>('description');
   /** The page that shows: the last followed, else the mod's own. */
-  const tabPageId = $derived(pageTrail.at(-1) ?? windowMod?.nexusId ?? null);
+  const tabPageId = $derived(pageTrail.at(-1) ?? modWindow.mod?.nexusId ?? null);
   /** Pages' descriptions (BBCode), by page id. */
   let descriptions = $state<Record<number, string>>({});
   /** The page's mod as the Downloads view has it, or made up from the installed mods when it isn't there. */
@@ -635,7 +640,7 @@
   $effect(() => {
     const id = tabPageId;
     const game = current?.game.id;
-    if (modal !== 'mod' || openMod.tab !== 'nexus' || id === null || !game) return;
+    if (modal !== 'mod' || modWindow.open.tab !== 'nexus' || id === null || !game) return;
     untrack(() => {
       readPage(id);
       void readPageFiles(id);
@@ -661,78 +666,13 @@
     nexusSubTab = sub;
   }
 
-  // --- The mod window's files, notes and texts (#54), and Game Output's files (#53)
-  // (read as the window opens, and after every change; a mod gone closes it)
-  $effect(() => {
-    if (modal !== 'mod' || !current) return;
-    void textsSaved;
-    const { name } = openMod;
-    if (name !== null && !windowMod) return void (modal = null);
-    if (openMod.tab === 'notes') return;
-    let gone = false;
-    void call<FileView[]>('mod_files', { game: current.game.id, name }).then((files) => {
-      if (!gone) modFiles = files ?? [];
-    });
-    return () => (gone = true);
-  });
-
-  /** How often a text file was saved: its size in the list is read again. */
-  let textsSaved = $state(0);
-  /** Saves a text file of the window's mod; changed by something else since it was read: only if the user says so.
-   *  Its new stamp; null: not saved. */
-  async function writeText(path: string, text: string, view: TextView): Promise<string | null> {
-    const file = { game: current?.game.id, name: openMod.name, path };
-    const save = (stamp: string | null) =>
-      invoke<string | null>('save_mod_text', { ...file, text, encoding: view.encoding, stamp });
-    try {
-      let stamp = await save(view.stamp);
-      if (stamp === null) {
-        const sure = await confirm(
-          `'${shownPath(path).split('\\').pop()}' has changed since you opened it. Do you want to overwrite it?`,
-          'What changed in it meanwhile is lost then.',
-          '&Overwrite',
-          'warning',
-        );
-        if (sure) stamp = await save(null);
-      }
-      if (stamp !== null) textsSaved += 1;
-      return stamp;
-    } catch (e) {
-      notify('error', String(e));
-      return null;
-    }
-  }
-
-  /** Before the mod window goes: text files with changes are saved or given up, as the user says (VS Code's question).
-   *  Whether it can go. */
-  async function canLeaveMod(): Promise<boolean> {
-    if (modal !== 'mod' || !unsavedTexts.length) return true;
-    const names = unsavedTexts.map((path) => shownPath(path).split('\\').pop());
-    const one = names.length === 1;
-    const choice = await choose(
-      one
-        ? `Do you want to save the changes you made to ${names[0]}?`
-        : `Do you want to save the changes to the following ${names.length} files?`,
-      `${one ? '' : `${names.join('\n')}\n\n`}Your changes will be lost if you don't save them.`,
-      [one ? '&Save' : '&Save All', "Do&n't Save"],
-      'warning',
-    );
-    if (choice === null || (choice === 0 && !(await modWindow?.saveAll()))) return false;
-    unsavedTexts = [];
-    return true;
-  }
-  /** Closes the mod window, if it can go; whether it did. */
-  async function closeMod(): Promise<boolean> {
-    if (!(await canLeaveMod())) return false;
-    if (modal === 'mod') modal = null;
-    return true;
-  }
+  // --- The mod window's files, read as it opens and after every change (#54, #53)
+  $effect(() => modWindow.read());
   // (closing Stroma asks too while there are texts to lose, and writes the layout a change hasn't written yet)
-  const textsToLose = $derived(modal === 'mod' && unsavedTexts.length > 0);
   $effect(() =>
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (textsToLose && !(await canLeaveMod())) return e.preventDefault();
+        if (modWindow.textsToLose && !(await modWindow.canLeave())) return e.preventDefault();
         await saveUi();
       }),
     ),
@@ -747,64 +687,6 @@
     if (view && views[tab]) views[tab] = view;
   }
 
-  const hideFiles = (files: FileView[], hidden: boolean) =>
-    void edit('hide_mod_files', { name: openMod.name, paths: files.map((f) => f.path), hidden });
-
-  const revealFile = (path: string) =>
-    void call('reveal_mod_file', { game: current?.game.id, name: openMod.name, path });
-
-  /** The right-click menu of a file in the window: what its eye does, or where Game Output's file can go. */
-  function fileMenu(row: FileRow, selected: FileRow[]): MenuEntry[] {
-    const files = selected.map((r) => r.file);
-    const hidden = files.every((f) => f.hidden);
-    const { path, dir } = row.file;
-    const text = openMod.name !== null && openMod.tab !== 'text' && !dir && isTextFile(shownPath(path));
-    // (a program among a mod's files: run beside the game as a tool, seeing the mods)
-    const program = openMod.name !== null && !dir && !row.file.hidden && /\.(exe|bat|cmd)$/i.test(path);
-    const cannot = program ? tools.problem(MOD_PROGRAM) : null;
-    return [
-      ...(program
-        ? [
-            { label: 'Run', disabled: !!cannot, run: () => void tools.modProgram(path, false) },
-            { label: 'Add to Tools', run: () => void tools.modProgram(path, true) },
-            'separator' as const,
-          ]
-        : []),
-      ...(text
-        ? [
-            { label: 'Edit', keybinding: 'Enter', run: () => (openMod = { ...openMod, tab: 'text', file: path }) },
-            'separator' as const,
-          ]
-        : []),
-      ...(openMod.name === null
-        ? outputEntries(files.map((f) => f.path))
-        : [
-            {
-              label: hidden ? 'Show to the Game' : 'Hide from the Game',
-              disabled: isRunning,
-              run: () => hideFiles(files, !hidden),
-            },
-          ]),
-      'separator',
-      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealFile(row.file.path) },
-      { label: 'Copy Relative Path', run: () => void copyText(shownPath(row.file.path)) },
-    ];
-  }
-
-  /** What can be done with files of Game Output (none: all of them). */
-  function outputEntries(paths: string[]): MenuEntry[] {
-    return [
-      { label: 'Create Mod from Files...', disabled: isRunning, run: () => modFromOutput(paths) },
-      { label: 'Move Files to Mod...', disabled: isRunning, run: () => outputToMod(paths) },
-      'separator',
-      {
-        label: paths.length ? 'Delete' : 'Delete All Files...',
-        keybinding: paths.length ? undefined : 'Del',
-        disabled: isRunning,
-        run: () => void deleteOutput(paths),
-      },
-    ];
-  }
   const outputMenu = (): MenuEntry[] => [
     { label: 'Show Files', keybinding: 'Enter', run: () => openModWindow(null) },
     ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
@@ -813,47 +695,8 @@
       run: () => void call('reveal_mod_file', { game: current?.game.id, name: null, path: '' }),
     },
     'separator',
-    ...outputEntries([]),
+    ...modWindow.outputEntries([]),
   ];
-
-  function modFromOutput(paths: string[]) {
-    const names = current?.entries.filter((e) => !e.isSeparator).map((e) => e.name) ?? [];
-    quick = {
-      title: 'Create Mod from Files',
-      placeholder: 'Name of the mod',
-      prompt: 'The files move out of Game Output into a new mod, which goes to the end of the list and is on.',
-      validate: (value) => nameProblem('mod', value, names)?.join('') ?? null,
-      onsubmit: (name) => void edit('output_to_mod', { paths, name: name.trim(), new: true }),
-    };
-  }
-
-  function outputToMod(paths: string[]) {
-    const list = current?.entries.filter((e) => !e.isSeparator && !e.missing) ?? [];
-    quick = {
-      placeholder: 'Move the files to which mod? Files it already has are replaced.',
-      items: list.map((e) => ({
-        id: e.name,
-        label: e.name,
-        icon: 'package',
-        description: e.enabled ? undefined : 'off in this profile',
-      })),
-      onpick: (item) => void edit('output_to_mod', { paths, name: item.id, new: false }),
-    };
-  }
-
-  async function deleteOutput(paths: string[]) {
-    const sure = await confirm(
-      paths.length === 1
-        ? `Are you sure you want to delete '${shownPath(paths[0]).split('\\').pop()}'?`
-        : paths.length
-          ? `Are you sure you want to delete the ${paths.length} selected files and folders?`
-          : 'Are you sure you want to delete all files in Game Output?',
-      "The files the game and its mods wrote can include mods' settings. They go to the Recycle Bin; where it is off, " +
-        'they are gone for good.',
-      '&Delete',
-    );
-    if (sure) await edit('delete_output', { paths });
-  }
 
   /** "Update to ..." of a mod with an update (its window, its menu, its flag in the list); empty without one. */
   function modUpdate(name: string) {
@@ -865,11 +708,11 @@
 
   /** The window's buttons: what VS Code's extension page has for an installed extension. */
   const windowActions = $derived.by(() => {
-    if (openMod.name === null)
-      return outputEntries([]).flatMap((e) =>
-        typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : [],
-      );
-    const mod = windowMod;
+    if (modWindow.open.name === null)
+      return modWindow
+        .outputEntries([])
+        .flatMap((e) => (typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : []));
+    const mod = modWindow.mod;
     if (!mod) return [];
     const download = downloads?.downloads.find((d) => d.installed.some((i) => i.name === mod.name));
     const archive = download?.archives.find((a) => a.installed.includes(mod.name));
@@ -987,7 +830,7 @@
   }
 
   // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
-  const tools = new Tools({
+  const tools: Tools = new Tools({
     call,
     notify,
     get current() {
@@ -999,8 +842,8 @@
     },
     launchGame: (game) => void launchGame(game),
     showOutput: () => void openView('output'),
-    get openModName() {
-      return openMod.name;
+    get openModName(): string | null {
+      return modWindow.open.name;
     },
     closeMod,
     showTools: () => void showTools(),
@@ -4952,8 +4795,8 @@
       onmove={moveGame}
     />
   </Modal>
-{:else if modal === 'mod' && (windowMod || openMod.name === null)}
-  {@const mod = windowMod}
+{:else if modal === 'mod' && (modWindow.mod || modWindow.open.name === null)}
+  {@const mod = modWindow.mod}
   {#snippet nexusTab()}
     {#if tabDownload && tabPageId !== null}
       {@const d = tabDownload}
@@ -4989,28 +4832,28 @@
     onclose={() => void closeMod()}
   >
     <ModWindow
-      bind:this={modWindow}
+      bind:this={modWindow.view}
       {mod}
       page={mod?.nexusId == null ? undefined : nexusPages[mod.nexusId]}
       pageUrl={mod?.nexusId != null && nexusDomain
         ? `https://www.nexusmods.com/${nexusDomain}/mods/${mod.nexusId}`
         : null}
-      files={modFiles}
+      files={modWindow.files}
       conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
       running={isRunning}
-      bind:tab={openMod.tab}
-      bind:textFile={openMod.file}
-      bind:unsaved={unsavedTexts}
-      readText={(path) => invoke<TextView>('mod_text', { game: current?.game.id, name: openMod.name, path })}
-      {writeText}
+      bind:tab={modWindow.open.tab}
+      bind:textFile={modWindow.open.file}
+      bind:unsaved={modWindow.unsaved}
+      readText={modWindow.readText}
+      writeText={modWindow.writeText}
       actions={windowActions}
       manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
       onlink={(url) => void call('open_link', { url })}
-      onhide={(file) => hideFiles([file], !file.hidden)}
+      onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
       onnotes={(notes) => mod && void saveNotes(mod.name, notes)}
-      {fileMenu}
+      fileMenu={modWindow.fileMenu}
       {conflictMenu}
-      onreveal={(row) => ('file' in row ? revealFile(row.file.path) : revealConflict(row))}
+      onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
       nexus={tabDownload && nexusDomain ? nexusTab : undefined}
     />
     {#if windowGear && mod}
@@ -5290,7 +5133,7 @@
           onopen={openModWindow}
           output={current.output}
           {outputMenu}
-          ondeleteoutput={() => !isRunning && void deleteOutput([])}
+          ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
           flags={modFlags}
           {conflicts}
           columns={listColumns}
