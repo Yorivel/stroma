@@ -942,7 +942,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     selected row the selection stays and the row takes the focus; the empty area clears both. Shift+F10 opens the
     menu at the focused row's bottom-left (a list that keeps the focus itself: its `aria-activedescendant` row).
   - Mod row: Enable / Disable (Space; "Enable All" for several) | Choose Parts... (a mod with parts) | New
-    Separator... (above it), Move to Separator... | a mod from a Nexus page, signed in: Open on Nexus Mods, Track /
+    Separator... (above it), Move To > Top / Bottom / Mod or Separator... | a mod from a Nexus page, signed in: Open on Nexus Mods, Track /
     Untrack, Endorse / Abstain from Endorsing (one mod) | Auto Update (Premium), Ignore Updates (checkboxes, one at
     a time) | Reveal in File Explorer (Shift+Alt+R) | Rename... (F2),
     Delete (Del). A mod row also marks, before its priority number, a page the account tracks (`eye`) and endorsed
@@ -977,7 +977,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
     installs a found update without asking, in place of the mod (Mod.toml `updates`, kept by the update); a game with
     such a mod reads its updates when it shows (Nexus's files: no API requests).
   - Profile row: New Profile..., Duplicate... | Rename... (F2), Delete.
-  - Differs: Move to Separator... is Stroma's own (the Explorer moves by drag or cut and paste).
+  - Differs: Move To is Stroma's own (the Explorer moves by drag or cut and paste): Top (first in the first
+    separator's group), Bottom, or right after a mod or separator picked in a quick pick (first in its group).
 
 ## Scrollbars
 

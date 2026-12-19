@@ -1739,7 +1739,7 @@
       ...(at.isSeparator
         ? ['separator' as const, ...foldEntries()]
         : [
-            { label: 'Move to Separator...', run: () => moveToSeparator(selected.filter((e) => !e.isSeparator)) },
+            { label: 'Move To', run: () => {}, submenu: moveToEntries(selected.filter((e) => !e.isSeparator)) },
             ...nexusEntries(at, selected.length === 1),
             'separator' as const,
             ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
@@ -1821,28 +1821,49 @@
     void modList?.newSeparator(above ? list.indexOf(above) : list.length);
   }
 
-  /** Moves mods to the end of a separator's group (or to the top, above every separator), in their order. */
-  function moveToSeparator(mods: Entry[]) {
+  /** Moves mods, in their order, to where `place` says in the list as it is (the index they go before). */
+  async function moveMods(mods: Entry[], place: (list: Entry[]) => number) {
+    const at = (list: Entry[], name: string) => list.findIndex((e) => !e.isSeparator && e.name === name);
+    let after: string | null = null;
+    for (const mod of mods) {
+      const now = current?.entries ?? [];
+      const from = at(now, mod.name);
+      const to = after === null ? place(now) : at(now, after) + 1;
+      if (from >= 0 && from !== to && from !== to - 1) await edit('move_entry', { from, to });
+      after = mod.name;
+    }
+  }
+
+  /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. */
+  const moveToEntries = (mods: Entry[]): MenuEntry[] => [
+    { label: 'Top', run: () => void moveMods(mods, (list) => (list[0]?.isSeparator ? 1 : 0)) },
+    { label: 'Bottom', run: () => void moveMods(mods, (list) => list.length) },
+    'separator',
+    { label: 'Mod or Separator...', run: () => moveAfter(mods) },
+  ];
+
+  /** Move To > Mod or Separator...: the mods go right after the one picked (first in a separator's group). */
+  function moveAfter(mods: Entry[]) {
     const list = current?.entries ?? [];
-    const separators = list.filter((e) => e.isSeparator);
+    const moving = new Set(mods.map((m) => m.name));
+    let group = '';
+    const items = list.flatMap((e) => {
+      if (e.isSeparator) group = e.name;
+      if (!e.isSeparator && moving.has(e.name)) return [];
+      return [
+        e.isSeparator
+          ? { id: `s:${e.name}`, label: e.name, icon: 'symbol-namespace' }
+          : { id: `m:${e.name}`, label: e.name, description: group },
+      ];
+    });
     quick = {
-      placeholder: `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} to which separator?`,
-      items: [
-        { id: '', label: 'Top of the List', description: 'above every separator' },
-        ...separators.map((e) => ({ id: e.name, label: e.name, icon: 'symbol-namespace' })),
-      ],
-      onpick: async (item) => {
-        for (const mod of mods) {
-          const now = current?.entries ?? [];
-          const from = now.findIndex((e) => !e.isSeparator && e.name === mod.name);
-          const sep = item.id ? now.findIndex((e) => e.isSeparator && e.name === item.id) : -1;
-          const next = item.id
-            ? now.findIndex((e, i) => i > sep && e.isSeparator)
-            : now.findIndex((e) => e.isSeparator);
-          const to = next < 0 ? now.length : next;
-          if (from >= 0 && from !== to - 1) await edit('move_entry', { from, to });
-        }
-      },
+      placeholder: `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} after which mod or separator?`,
+      items,
+      onpick: (item) =>
+        moveMods(mods, (now) => {
+          const separator = item.id.startsWith('s:');
+          return now.findIndex((e) => e.isSeparator === separator && e.name === item.id.slice(2)) + 1;
+        }),
     };
   }
 

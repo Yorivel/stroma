@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Move To in the mod list's right-click menu: Top, Bottom, or right after a mod or separator picked from a list (the
+  quick pick filters as you type). It replaces Move to Separator....
+
 ### Changed
 
 - The mod list's Collapse All and Expand All buttons are one button, as in VS Code's Search view: Collapse All while a
