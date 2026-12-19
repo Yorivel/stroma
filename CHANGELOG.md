@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-19
+
+### Fixed
+
+- Stroma got slower the more downloads the Downloads view listed: the loading shimmer under every mod picture kept
+  running after the picture had loaded, hidden but drawn every frame. It stops once the picture is there.
+
 ## [0.25.5] - 2026-12-19
 
 ### Fixed
