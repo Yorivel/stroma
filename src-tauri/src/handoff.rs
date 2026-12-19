@@ -79,7 +79,20 @@ fn take_over(
     if takes_over {
         command.arg(format!("{ARG}={from}"));
     }
-    let mut child = command.spawn().map_err(io("start", exe))?;
+    // (the games' locks go first: the next Stroma opens them while this window still shows)
+    let state = app.try_state::<crate::commands::AppState>();
+    if let Some(state) = state.as_deref().filter(|_| takes_over) {
+        state.hand_over(true);
+    }
+    let mut child = match command.spawn().map_err(io("start", exe)) {
+        Ok(child) => child,
+        Err(e) => {
+            if let Some(state) = state.as_deref() {
+                state.hand_over(false);
+            }
+            return Err(e);
+        }
+    };
     desktop::allow_foreground(child.id());
     if !takes_over {
         app.exit(0);
@@ -93,6 +106,9 @@ fn take_over(
             // (taken over: this process closes, and this thread with it)
             if let Ok(Some(status)) = child.try_wait() {
                 log::warn!("the next Stroma quit before taking over ({status})");
+                if let Some(state) = app.try_state::<crate::commands::AppState>() {
+                    state.hand_over(false);
+                }
                 let _ = app.emit("handoff-failed", "The new Stroma closed before its window opened.".to_owned());
                 return;
             }
@@ -135,8 +151,17 @@ pub fn finish(window: &WebviewWindow, incoming: &Incoming) {
         log::warn!("the window didn't show: {e}");
     }
     if let Some(from) = incoming.take() {
+        // (once it has quit, its games' locks are free: a Stroma from before 0.25.5 held them until then, so the
+        // games opened before this window showed were refused; the page reads them again)
+        let previous = desktop::window_process(from);
         desktop::close_window(from);
         log::info!("took over from the previous Stroma");
+        let window = window.clone();
+        std::thread::spawn(move || {
+            if previous.is_some_and(|p| p.wait(GIVE_UP + Duration::from_secs(5))) {
+                let _ = window.emit("handed-over", ());
+            }
+        });
     }
 }
 

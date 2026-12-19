@@ -1989,6 +1989,12 @@
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
     Promise.all([restoreUiState(), refresh()]).finally(windowReady);
+    // (Restart to Update: the Stroma taken over from has quit, its games are free: read them again, the active tab's
+    // too when it was refused meanwhile)
+    void listen('handed-over', async () => {
+      await refresh();
+      if (profileOf(activeTab) && !views[activeTab]) void showView(viewOf(activeTab), activeTab);
+    });
   });
 
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).

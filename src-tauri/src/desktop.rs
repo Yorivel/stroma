@@ -353,6 +353,63 @@ pub fn window_centre(hwnd: isize) -> Option<(i32, i32)> {
     }
 }
 
+/// The process that owns the window `hwnd` (another Stroma's), opened to wait for its end; None when it is gone.
+pub fn window_process(hwnd: isize) -> Option<WindowProcess> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let mut pid = 0;
+        // SAFETY: `pid` outlives the call, which only writes it; a handle that names no window gives no thread.
+        if unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut core::ffi::c_void), Some(&raw mut pid)) } == 0 {
+            return None;
+        }
+        // SAFETY: a plain open by id; the handle is closed when the WindowProcess drops.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(WindowProcess)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        None
+    }
+}
+
+/// Another process, held open to wait for its end ([`window_process`]).
+pub struct WindowProcess(#[cfg(windows)] windows::Win32::Foundation::HANDLE);
+
+// SAFETY: a process handle may be waited on and closed from any thread.
+unsafe impl Send for WindowProcess {}
+
+impl WindowProcess {
+    /// Waits up to `limit` for the process to end: whether it did.
+    pub fn wait(&self, limit: std::time::Duration) -> bool {
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::WAIT_OBJECT_0;
+            use windows::Win32::System::Threading::WaitForSingleObject;
+            let ms = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+            // SAFETY: the handle is open (closed only on drop).
+            unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = limit;
+            true
+        }
+    }
+}
+
+impl Drop for WindowProcess {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        // SAFETY: the handle is ours, closed once.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
 /// Asks the window `hwnd` (another Stroma's) to close, as its close button would.
 pub fn close_window(hwnd: isize) {
     #[cfg(windows)]

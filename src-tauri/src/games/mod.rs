@@ -690,11 +690,11 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// User data and one library, in a temporary folder.
-    fn setup() -> (tempfile::TempDir, UserData, Library) {
+    pub(crate) fn setup() -> (tempfile::TempDir, UserData, Library) {
         let tmp = tempfile::tempdir().unwrap();
         let data = UserData { dir: tmp.path().join("AppData") };
         data.create_folders().unwrap();
@@ -702,7 +702,7 @@ mod tests {
         (tmp, data, library)
     }
 
-    fn steam_app(tmp: &tempfile::TempDir, app_id: u32, name: &str) -> SteamApp {
+    pub(crate) fn steam_app(tmp: &tempfile::TempDir, app_id: u32, name: &str) -> SteamApp {
         let folder = tmp.path().join("steamapps").join("common").join(files::to_folder_name(name, "app"));
         std::fs::create_dir_all(&folder).unwrap();
         SteamApp {
@@ -719,7 +719,7 @@ mod tests {
         GameFile::read(&library.dir.join(game).join(GAME_FILE)).unwrap().unwrap()
     }
 
-    fn id(library: &Library, game: &str) -> String {
+    pub(crate) fn id(library: &Library, game: &str) -> String {
         format!("{}/{game}", library.id)
     }
 

@@ -50,6 +50,9 @@ pub struct AppState {
     steam: Mutex<Option<Arc<[SteamApp]>>>,
     /// The games this Stroma has changed or shown this run, by id: their locks, held until it quits (games/lock.rs).
     locks: Mutex<HashMap<String, crate::games::lock::GameLock>>,
+    /// Handing over to the next Stroma (Restart to Update): the locks are let go and none is taken, so the next one
+    /// can open the games at once (it found them held by this one before, 0.25.3 -> 0.25.4).
+    leaving: std::sync::atomic::AtomicBool,
     /// What Stroma was started with for the interface (links, archives), until it takes them (`take_given`).
     given: Mutex<Given>,
 }
@@ -60,6 +63,27 @@ impl AppState {
         lock(&self.locks).clear();
     }
 
+    /// Handing over to the next Stroma (`leaving`), or staying after all (it quit before taking over): leaving lets
+    /// go of every lock and takes none; staying takes them again as the games are used.
+    pub fn hand_over(&self, leaving: bool) {
+        self.leaving.store(leaving, std::sync::atomic::Ordering::SeqCst);
+        if leaving {
+            self.let_go();
+        }
+    }
+
+    /// Takes `game`'s lock for this Stroma, unless it is handing over to the next one.
+    fn take_lock(&self, data: &UserData, game: &ManagedGame) -> Result<crate::games::lock::GameLock> {
+        if self.leaving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::refused("game", game.name.as_str(), "Stroma is restarting to update"));
+        }
+        crate::games::lock::GameLock::take(
+            &game.setup.dir,
+            game.name.as_str(),
+            &crate::games::lock::Holder::this(&data.dir),
+        )
+    }
+
     /// Holds `game`'s lock for the rest of the run (taken on first use), so no other Stroma changes it meanwhile.
     ///
     /// # Errors
@@ -67,8 +91,7 @@ impl AppState {
     /// Refused, naming the holder, while another Stroma has the game.
     fn hold(&self, data: &UserData, game: &ManagedGame) -> Result<()> {
         if let std::collections::hash_map::Entry::Vacant(free) = lock(&self.locks).entry(game.id.to_string()) {
-            let me = crate::games::lock::Holder::this(&data.dir);
-            free.insert(crate::games::lock::GameLock::take(&game.setup.dir, game.name.as_str(), &me)?);
+            free.insert(self.take_lock(data, game)?);
         }
         Ok(())
     }
@@ -78,10 +101,7 @@ impl AppState {
     fn held_for(&self, data: &UserData, id: &str, change: impl FnOnce(&mut ManagedGame) -> Result<()>) -> Result<()> {
         let locks = lock(&self.locks); // (kept: a command wanting the lock meanwhile waits)
         let mut game = ManagedGame::open(data, id)?;
-        let me = crate::games::lock::Holder::this(&data.dir);
-        let _held = (!locks.contains_key(id))
-            .then(|| crate::games::lock::GameLock::take(&game.setup.dir, game.name.as_str(), &me))
-            .transpose()?;
+        let _held = (!locks.contains_key(id)).then(|| self.take_lock(data, &game)).transpose()?;
         change(&mut game)
     }
 
@@ -105,6 +125,7 @@ impl AppState {
             reload_problems: Mutex::default(),
             steam: Mutex::default(),
             locks: Mutex::default(),
+            leaving: std::sync::atomic::AtomicBool::new(false),
             given: Mutex::default(),
         }
     }
@@ -3391,6 +3412,27 @@ mod tests {
         assert!(!mod_includes(&setup, "Part", "Base"));
         assert!(!mod_includes(&setup, "Expansion", "Empty"), "nothing to include");
         assert!(!mod_includes(&setup, "Expansion", "Gone"));
+    }
+
+    #[test]
+    fn a_stroma_handing_over_lets_go_of_its_games_and_takes_none() {
+        use crate::games::tests::{id, setup, steam_app};
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 1, "Test Game")];
+        crate::games::add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        let game = ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
+        let (old, next) = (AppState::new(Ok(data.clone())), AppState::new(Ok(data.clone())));
+        old.hold(&data, &game).unwrap();
+        assert!(next.hold(&data, &game).is_err(), "held by the old one");
+
+        old.hand_over(true);
+        let e = old.hold(&data, &game).unwrap_err().to_string();
+        assert!(e.contains("restarting to update"), "{e}");
+        next.hold(&data, &game).expect("the next one opens it at once");
+
+        next.let_go();
+        old.hand_over(false); // (the next one quit before taking over)
+        old.hold(&data, &game).expect("the old one takes it again");
     }
 
     #[test]
