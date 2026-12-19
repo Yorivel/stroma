@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-19
+
 ### Added
 
 - A tool that sees the mods locks Stroma while it runs, as the game does (#56): the card names the tool, the game
