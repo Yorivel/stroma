@@ -1,4 +1,4 @@
-// The shapes the core sends (src-tauri/src/commands.rs and games/mod.rs, camelCase), and the interface's own types.
+// The shapes the core sends (src-tauri/src/commands/ and games/mod.rs, camelCase), and the interface's own types.
 
 // --- From the core
 
@@ -710,7 +710,7 @@ export interface Tool {
   output?: string;
 }
 
-/** The Tools view's list (core: commands.rs `ToolsView`): the game's own program first, then its tools. */
+/** The Tools view's list (core: commands/tools.rs `ToolsView`): the game's own program first, then its tools. */
 export interface ToolsList {
   gameExe: string | null;
   tools: Tool[];

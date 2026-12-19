@@ -1,0 +1,1007 @@
+//! Downloads (#10).
+
+use super::*;
+
+/// The Downloads view's contents: the game's downloads folder and the downloads in it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsView {
+    /// The folder.
+    pub folder: String,
+    /// Whether the user chose it (else the game's own `Downloads\`).
+    pub chosen: bool,
+    pub downloads: Vec<crate::library::downloads::Download>,
+}
+
+fn downloads_view(data: &UserData, game: &ManagedGame) -> Result<DownloadsView> {
+    let (dir, chosen) = game.downloads_dir(data);
+    let downloads = crate::library::downloads::list(&dir, &game.setup)?;
+    Ok(DownloadsView { folder: dir.display().to_string(), chosen, downloads })
+}
+
+/// The game's downloads.
+#[tauri::command]
+pub async fn downloads(state: State<'_>, game: String) -> Answer<DownloadsView> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&data, &game).and_then(|g| downloads_view(&data, &g)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Finds a game without a plugin on Nexus Mods by its store's name and keeps the answer in its `Game.toml`; answers its
+/// name there (none: Nexus has no such game). A game that has one already isn't asked about.
+#[tauri::command]
+pub async fn nexus_find_game(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?;
+    let managed = answer(ManagedGame::open(data, &game))?;
+    if let Some(domain) = managed.nexus_domain() {
+        return Ok(Some(domain.to_owned()));
+    }
+    let apps = state.steam_apps(false);
+    let app = apps.iter().find(|a| Some(a.app_id) == managed.steam_app_id());
+    let name = app.map_or(managed.name.as_str(), |a| a.name.as_str());
+    let Some(found) = answer(crate::nexus::games::find(nexus.client(), name).await)? else {
+        log::info!("{}: Nexus Mods has no game named like {name}", managed.name);
+        return Ok(None);
+    };
+    let domain = found.domain.clone();
+    answer(state.held_for(data, &game, |g| g.set_nexus_game(found)))?;
+    Ok(Some(domain))
+}
+
+/// The Nexus Mods pages of the game's downloads (`ids`): kept from earlier this run, or all asked again (`fresh`).
+#[tauri::command]
+pub async fn nexus_pages(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    ids: Vec<u64>,
+    fresh: bool,
+) -> Answer<Vec<crate::nexus::pages::Page>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(Vec::new()) };
+    answer(nexus.pages(domain, &ids, fresh).await)
+}
+
+/// Copies what each installed mod's Nexus page lists as required into its `Mod.toml` (the pages read this run, else
+/// asked of Nexus), for the mod list's warnings. Answers whether any changed (the mod list is then read again); a
+/// page Nexus doesn't answer leaves what the mod had.
+#[tauri::command]
+pub async fn note_requirements(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<bool> {
+    let data = answer(state.user_data())?.clone();
+    let name = game.clone();
+    let (domain, mods) = answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+            let g = ManagedGame::open(&data, &name)?;
+            let mods: Vec<(String, u64, Vec<crate::library::mod_info::Requirement>)> = g
+                .setup
+                .mod_names()?
+                .into_iter()
+                .filter_map(|n| {
+                    let info = g.setup.mod_info(&n);
+                    Some((n.to_string(), info.nexus_id?, info.requirement))
+                })
+                .collect();
+            Ok((g.nexus_domain().map(str::to_owned), mods))
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )?;
+    let Some(domain) = domain.filter(|_| !mods.is_empty()) else { return Ok(false) };
+    let mut ids: Vec<u64> = mods.iter().map(|m| m.1).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let pages = answer(nexus.pages(&domain, &ids, false).await)?;
+    let changed: Vec<_> = mods
+        .into_iter()
+        .filter_map(|(name, id, had)| {
+            let page = pages.iter().find(|p| p.mod_id == id)?;
+            (page.requirements != had).then(|| (name, page.requirements.clone()))
+        })
+        .collect();
+    if changed.is_empty() {
+        return Ok(false);
+    }
+    log::info!("{game}: requirements changed for {} mod(s)", changed.len());
+    let data = answer(state.user_data())?.clone();
+    answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
+            let g = ManagedGame::open(&data, &game)?;
+            for (name, requirements) in changed {
+                g.setup.edit_mod_info(&name, |info| info.requirement = requirements)?;
+            }
+            Ok(true)
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )
+}
+
+/// Ignores a requirement of a mod's (or warns about it again): its Nexus page goes into, or out of, the mod's
+/// `ignored-requirements`.
+#[tauri::command]
+pub fn ignore_requirement(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    nexus_id: u64,
+    ignore: bool,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.edit_mod_info(&name, |info| {
+            info.ignored_requirements.retain(|&id| id != nexus_id);
+            if ignore {
+                info.ignored_requirements.push(nexus_id);
+            }
+        })
+    })
+}
+
+/// The whole description of a Nexus Mods page of the game (`BBCode`), for the mod window; the interface keeps it.
+#[tauri::command]
+pub async fn nexus_description(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+) -> Answer<Option<String>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(None) };
+    answer(crate::nexus::pages::description(nexus.client(), domain, mod_id).await)
+}
+
+/// A mod the signed-in account tracks on Nexus Mods (#47), and the installed mods from its page.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedMod {
+    mod_id: u64,
+    /// The installed mods whose `Mod.toml` names this page (their folder names).
+    installed: Vec<String>,
+}
+
+/// The game's mods the account tracks on Nexus Mods (the Downloads view's Tracked section, #47): read once a run, or
+/// again when `fresh`. None: no one is signed in, or the game isn't on Nexus Mods.
+#[tauri::command]
+pub async fn nexus_tracked(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    fresh: bool,
+) -> Answer<Option<Vec<TrackedMod>>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let (Some(domain), setup) = (managed.nexus_domain(), &managed.setup) else { return Ok(None) };
+    if nexus.view().account.is_none() {
+        return Ok(None);
+    }
+    let tracked = answer(nexus.tracked(fresh).await)?;
+    let pages: Vec<(String, Option<u64>)> =
+        answer(setup.mod_names())?.into_iter().map(|n| (n.to_string(), setup.mod_info(&n).nexus_id)).collect();
+    Ok(Some(
+        tracked
+            .into_iter()
+            .filter(|t| t.domain_name == domain)
+            .map(|t| TrackedMod {
+                mod_id: t.mod_id,
+                installed: pages.iter().filter(|(_, id)| *id == Some(t.mod_id)).map(|(n, _)| n.clone()).collect(),
+            })
+            .collect(),
+    ))
+}
+
+/// The game's mods the account endorsed on Nexus Mods (their page ids; the mod list's marks, #47). None: no one is
+/// signed in, or the game isn't on Nexus Mods.
+#[tauri::command]
+pub async fn nexus_endorsed(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    fresh: bool,
+) -> Answer<Option<Vec<u64>>> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let Some(domain) = managed.nexus_domain() else { return Ok(None) };
+    if nexus.view().account.is_none() {
+        return Ok(None);
+    }
+    let found = answer(nexus.endorsements(fresh).await)?;
+    Ok(Some(found.into_iter().filter(|e| e.domain_name == domain && e.endorsed()).map(|e| e.mod_id).collect()))
+}
+
+/// Endorses (`endorse`) a mod page of the game on Nexus Mods, or abstains; `version`: the installed mod's.
+#[tauri::command]
+pub async fn nexus_endorse(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+    version: Option<String>,
+    endorse: bool,
+) -> Answer<()> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let domain = answer(managed.nexus_domain().ok_or(Error::NotFound { what: "Nexus Mods game", name: game }))?;
+    answer(nexus.endorse(domain, mod_id, version.as_deref(), endorse).await)
+}
+
+/// Tracks (`track`) or untracks a mod page of the game on Nexus Mods (#47).
+#[tauri::command]
+pub async fn nexus_track(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+    track: bool,
+) -> Answer<()> {
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let domain = answer(managed.nexus_domain().ok_or(Error::NotFound { what: "Nexus Mods game", name: game }))?;
+    answer(nexus.track(domain, mod_id, track).await)
+}
+
+/// A Nexus Mods page's files, newest first (the mod page's Changelog).
+#[tauri::command]
+pub async fn nexus_files(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    mod_id: u64,
+) -> Answer<Vec<crate::nexus::files::ModFile>> {
+    let Some(game_id) = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_game_id()
+    else {
+        return Ok(Vec::new());
+    };
+    let mut files = answer(nexus.files(game_id, &[mod_id], false).await)?.remove(&mod_id).unwrap_or_default();
+    files.sort_by_key(|f| std::cmp::Reverse(f.date));
+    Ok(files)
+}
+
+/// An installed download's update, by Nexus's files (`nexus/files.rs`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadUpdate {
+    /// The download's key.
+    pub key: String,
+    /// The installed mod it was checked for, and what it does with its updates.
+    pub mod_name: String,
+    pub updates: Option<crate::library::mod_info::Updates>,
+    /// The installed file it was checked for.
+    pub installed_file: u64,
+    pub update: crate::nexus::files::Update,
+    /// The update's file, when there is one.
+    pub file: Option<crate::nexus::files::ModFile>,
+}
+
+/// The updates of the installed downloads whose Nexus file is known (all asked of Nexus again when `fresh`).
+#[tauri::command]
+pub async fn download_updates(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    game: String,
+    fresh: bool,
+) -> Answer<Vec<DownloadUpdate>> {
+    use crate::library::mod_info::Updates;
+    use crate::nexus::files::{update_for, Update};
+    if let Err(e) = identify_files(&state, &nexus, &game).await {
+        log::warn!("{game}: mods' Nexus files not looked up: {e}");
+    }
+    let data = answer(state.user_data())?.clone();
+    let (game_id, list, choices) = tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&data, &game).and_then(|g| {
+            // (each mod's update choice, from its Mod.toml)
+            let choices: std::collections::HashMap<String, _> =
+                g.setup.mod_names()?.into_iter().map(|n| (n.to_string(), g.setup.mod_info(&n).updates)).collect();
+            Ok((g.nexus_game_id(), downloads_view(&data, &g)?.downloads, choices))
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let updates_of = |name: &str| choices.get(name).copied().flatten();
+    let Some(game_id) = game_id else { return Ok(Vec::new()) };
+    // (the installed downloads with a page, and their mods with a known file)
+    let checked: Vec<_> = list
+        .into_iter()
+        .filter_map(|d| {
+            let mods: Vec<_> = d.installed.into_iter().filter_map(|m| Some((m.file_id?, m.name))).collect();
+            Some((d.key, d.mod_id?, mods)).filter(|(_, _, mods)| !mods.is_empty())
+        })
+        .collect();
+    let ids: Vec<u64> = checked.iter().map(|c| c.1).collect();
+    let files = answer(nexus.files(game_id, &ids, fresh).await)?;
+    Ok(checked
+        .into_iter()
+        .filter_map(|(key, mod_id, mods)| {
+            let page = files.get(&mod_id).map_or(&[][..], Vec::as_slice);
+            // (one per page: a mod of it that has an update, before one that hasn't or whose updates are ignored)
+            let (update, (installed_file, mod_name)) =
+                mods.into_iter().map(|m| (update_for(page, m.0), m)).min_by_key(|(update, (_, name))| {
+                    !matches!(update, Update::Available { .. }) || updates_of(name) == Some(Updates::Ignore)
+                })?;
+            let file = match &update {
+                Update::Available { file_id } => page.iter().find(|f| f.file_id == *file_id).cloned(),
+                _ => None,
+            };
+            Some(DownloadUpdate { key, updates: updates_of(&mod_name), mod_name, installed_file, update, file })
+        })
+        .collect())
+}
+
+/// The archives looked up by [`identify_files`] that Nexus didn't know, this run of Stroma: (path, size, changed).
+static ASKED: Mutex<std::collections::BTreeSet<(std::path::PathBuf, u64, u64)>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// A mod installed with its Nexus page but not its file (from an imported list, or an archive without notes) can't be
+/// checked for updates, which follow files ([`crate::nexus::files`]): its archive, still in the downloads, is looked
+/// up on Nexus by its MD5, and the file found (on the mod's own page) goes into its `Mod.toml`. Once: an archive
+/// Nexus doesn't know is asked again only after Stroma restarts.
+async fn identify_files(state: &State<'_>, nexus: &NexusState<'_>, game: &str) -> Result<()> {
+    use crate::nexus::lookup;
+    type Unknown = (String, u64, (std::path::PathBuf, u64, u64), String);
+    let data = state.user_data()?.clone();
+    let name = game.to_owned();
+    let (domain, unknown) = tauri::async_runtime::spawn_blocking(move || -> Result<(Option<String>, Vec<Unknown>)> {
+        let g = ManagedGame::open(&data, &name)?;
+        let Some(domain) = g.nexus_domain().map(str::to_owned) else { return Ok((None, Vec::new())) };
+        let mut unknown = Vec::new();
+        for mod_name in g.setup.mod_names()? {
+            let info = g.setup.mod_info(&mod_name);
+            let (Some(page), None, Some(source)) = (info.nexus_id, info.nexus_file_id, info.source) else { continue };
+            let path = std::path::PathBuf::from(source);
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let changed = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            let key = (path, meta.len(), changed.map_or(0, |d| d.as_secs()));
+            if lock(&ASKED).contains(&key) {
+                continue;
+            }
+            match lookup::md5_of(&key.0) {
+                Ok(md5) => unknown.push((mod_name.to_string(), page, key, md5)),
+                Err(e) => log::warn!("{e}"),
+            }
+        }
+        Ok((Some(domain), unknown))
+    })
+    .await
+    .map_err(|e| Error::nexus("looking up a file", e.to_string()))??;
+    let Some(domain) = domain.filter(|_| !unknown.is_empty()) else { return Ok(()) };
+    let md5s: Vec<String> = unknown.iter().map(|u| u.3.clone()).collect();
+    let hits = lookup::all_by_hashes(nexus.client(), &md5s, &domain).await?;
+    let mut found = Vec::new();
+    for ((mod_name, page, key, _), hits) in unknown.into_iter().zip(hits) {
+        match hits.iter().find(|f| f.mod_id == page).and_then(|f| f.file_id) {
+            Some(file) => found.push((mod_name, file)),
+            None => drop(lock(&ASKED).insert(key)),
+        }
+    }
+    log::info!("{game}: {} mod(s) without their Nexus file; found by MD5: {}", md5s.len(), found.len());
+    let data = state.user_data()?.clone();
+    let name = game.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let g = ManagedGame::open(&data, &name)?;
+        for (mod_name, file) in found {
+            g.setup.edit_mod_info(&mod_name, |info| info.nexus_file_id = Some(file))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| Error::nexus("looking up a file", e.to_string()))?
+}
+
+/// "Change Downloads Folder...": Windows' folder picker, starting in the folder in use; the one picked becomes the
+/// game's downloads folder on this PC (its own `Downloads\` picked: back to that). Cancelled: nothing changes.
+#[tauri::command]
+pub async fn choose_downloads_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_>,
+    game: String,
+) -> Answer<DownloadsView> {
+    let data = answer(state.user_data())?.clone();
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(ManagedGame::open(&data, &game).and_then(|g| {
+            let (start, _) = g.downloads_dir(&data);
+            if let Some(dir) = crate::desktop::pick_folder(hwnd, "Change Downloads Folder", &start) {
+                g.set_downloads_dir(&data, Some(dir))?;
+            }
+            downloads_view(&data, &g)
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Reset Downloads Folder": back to the game's own `Downloads\` folder on this PC.
+#[tauri::command]
+pub fn reset_downloads_folder(state: State<'_>, game: String) -> Answer<DownloadsView> {
+    answer(state.user_data().and_then(|data| {
+        let g = ManagedGame::open(data, &game)?;
+        g.set_downloads_dir(data, None)?;
+        downloads_view(data, &g)
+    }))
+}
+
+/// "Open Downloads Folder": the game's downloads folder in Explorer (made first when it isn't there yet).
+#[tauri::command]
+pub async fn open_downloads_folder(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<()> {
+    let dir = answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
+        crate::files::create_dirs([&dir])?;
+        Ok(dir)
+    }))?;
+    open_in_windows(window, dir).await
+}
+
+/// Shows one of a game's downloads (`file`, in its downloads folder) in Explorer, selected.
+#[tauri::command]
+pub async fn reveal_download(state: State<'_>, game: String, file: String) -> Answer<()> {
+    let path = answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
+        Ok(dir.join(FolderName::new(&file)?))
+    }))?;
+    reveal_in_windows(path).await
+}
+
+/// Deletes one download's archives (to the Recycle Bin, with their notes). The interface asks first.
+#[tauri::command]
+pub fn delete_download(state: State, game: String, files: Vec<String>) -> Answer<()> {
+    answer(state.user_data().and_then(|data| {
+        let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
+        crate::library::downloads::delete(&dir, &files)
+    }))
+}
+
+/// Which Nexus Mods file a waiting archive is (the install dialog asks as it opens): by its MD5 when Nexus can be
+/// reached and knows it, else what the download's notes or file name say (`nexus/lookup.rs`). None: nothing says.
+#[tauri::command]
+pub async fn nexus_lookup(
+    state: State<'_>,
+    nexus: NexusState<'_>,
+    pending: tauri::State<'_, PendingInstalls>,
+    game: String,
+    id: u64,
+) -> Answer<Option<Found>> {
+    use crate::nexus::lookup;
+    let archive = pending.archive(id).ok_or_else(|| Error::not_found("install", id.to_string()).to_string())?;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let domain = managed.nexus_domain();
+    let mut found = None;
+    if let Some(domain) = domain {
+        let path = archive.clone();
+        let md5 =
+            tauri::async_runtime::spawn_blocking(move || lookup::md5_of(&path)).await.map_err(|e| e.to_string())?;
+        match md5 {
+            Ok(md5) => match lookup::by_hash(nexus.client(), &md5, domain).await {
+                Ok(hit) => found = hit,
+                Err(e) => log::warn!("{e}"),
+            },
+            Err(e) => log::warn!("{e}"),
+        }
+    }
+    let found = found.or_else(|| lookup::offline(&archive));
+    if let Some(f) = &found {
+        lock(&pending.found).insert(id, f.clone());
+    }
+    Ok(found)
+}
+
+/// Installs mods (#5): archives dropped on the window (`files`), or, without `files`, those picked in Windows' file
+/// picker (VS Code's Install from VSIX...: "Install Mod from File", several at once, "&Install"). An archive named as
+/// an installed mod asks Replace or Keep Both; Cancel skips it. Answers none installed when the picker was closed.
+/// rar archives take 7-Zip: fetched first when it isn't there yet (`tools.rs`).
+/// `replace`: an update of that installed mod, which the archive replaces without asking (its parts as chosen).
+#[tauri::command]
+pub async fn install_mods(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    game: String,
+    profile: Option<String>,
+    files: Option<Vec<String>>,
+    replace: Option<String>,
+) -> Answer<InstallReport> {
+    use tauri::Manager;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let archives: Vec<std::path::PathBuf> = match files {
+        Some(files) => files.into_iter().map(Into::into).collect(),
+        None => tauri::async_runtime::spawn_blocking(move || {
+            crate::desktop::pick_files(
+                hwnd,
+                "Install Mod from File",
+                ("Mod Archives", crate::library::install::ARCHIVES),
+                "&Install",
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    };
+    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mut installed, mut pending) = (0, Vec::new());
+        let mut unhidden = std::collections::BTreeMap::new();
+        let waiting = app.state::<PendingInstalls>();
+        let apps = app.state::<AppState>().steam_apps(false);
+        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
+            // (ended once all are in, or one failed: the progress shows for the whole run)
+            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
+            for (n, archive) in archives.iter().enumerate() {
+                report_install(&app, archive, (n + 1, archives.len()));
+                let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
+                let mut staged = stage_one(g, &apps, archive, seven_zip.as_deref(), old.as_ref())?;
+                let page = g.nexus_domain().zip(staged.info.nexus_id);
+                let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
+                staged.page_name = known.or(staged.page_name.take());
+                crate::games::index_is_current();
+                if staged.question().is_some() {
+                    pending.push(waiting.add(staged, old, false)?);
+                } else if staged.look().trouble.is_some() {
+                    pending.push(waiting.add(staged, old, true)?);
+                } else if let Some(name) = old {
+                    // (an update: it takes the mod's place, its parts as each profile chose them)
+                    let Some(drop) = edits_to_drop(hwnd, g, &staged, &name) else { continue };
+                    let gone = g.setup.finish(staged, &name, &drop)?;
+                    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
+                    log::info!("{}: updated {name} from {}", g.name, archive.display());
+                    installed += 1;
+                } else if staged.info.parts().is_some() {
+                    pending.push(waiting.add(staged, None, false)?);
+                } else if place(hwnd, g, staged, None, &mut unhidden)? {
+                    installed += 1;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(InstallReport { view, installed, pending, unhidden })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it.
+async fn seven_zip_for(
+    app: &tauri::AppHandle,
+    mut archives: impl Iterator<Item = &std::path::Path>,
+) -> Answer<Option<std::path::PathBuf>> {
+    use tauri::Manager;
+    if !archives.any(crate::library::install::needs_seven_zip) {
+        return Ok(None);
+    }
+    Ok(Some(answer(app.state::<crate::tools::Tools>().seven_zip(app).await)?))
+}
+
+/// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
+/// installed mod `name` ("Fix Files...": its archive's, or its own when that is gone), which it then replaces.
+#[tauri::command]
+pub async fn sort_files(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    archive: Option<String>,
+    name: Option<String>,
+) -> Answer<PendingView> {
+    use tauri::Manager;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
+    let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
+    let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new)).await?;
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let waiting = app.state::<PendingInstalls>();
+        answer((|| {
+            let staged = if let (None, Some(name)) = (&archive, &name) {
+                managed.setup.stage_again(name, judge(&apps, &managed), seven_zip.as_deref())?
+            } else {
+                let archive = std::path::PathBuf::from(archive.unwrap_or_default());
+                stage_one(&managed, &apps, &archive, seven_zip.as_deref(), None)?
+            };
+            waiting.add(staged, name, true)
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lays a waiting archive out as the user sorted it, and answers what the game gets from it so.
+#[tauri::command]
+pub async fn lay_out_install(app: tauri::AppHandle, game: String, id: u64, layout: Layout) -> Answer<Laid> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let apps = state.steam_apps(false);
+        answer((|| {
+            let managed = ManagedGame::open(state.user_data()?, &game)?;
+            app.state::<PendingInstalls>().with(id, |staged| {
+                staged.lay_out(&layout, judge(&apps, &managed))?;
+                Ok(Laid { look: staged.look().clone(), parts: parts_of(staged) })
+            })
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Unpacks an archive among a waiting archive's files (a folder of its name takes its place), and answers the files.
+#[tauri::command]
+pub async fn unpack_in_install(
+    app: tauri::AppHandle,
+    id: u64,
+    path: String,
+) -> Answer<Vec<crate::library::mod_files::FileView>> {
+    use tauri::Manager;
+    let seven_zip = seven_zip_for(&app, [std::path::Path::new(&path)].into_iter()).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(app.state::<PendingInstalls>().with(id, |staged| {
+            staged.unpack_inside(&path, seven_zip.as_deref())?;
+            staged.files()
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Installs an archive that waited for an answer, laid out as it is now (or by its installer's `answers`), with the
+/// parts chosen (every profile starts with them; none: its profiles' own choice, or all). An installed mod of its name
+/// asks Replace or Keep Both, as `install_mods`, unless it is known to replace one.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
+pub async fn finish_install(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    game: String,
+    profile: Option<String>,
+    id: u64,
+    choice: Option<Choice>,
+    answers: Option<Vec<fomod::Answer>>,
+) -> Answer<InstallReport> {
+    use tauri::Manager;
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    // (the mod page's picture, when Nexus named one: a failed download leaves the mod without it, logged)
+    let picture = match app.state::<PendingInstalls>().picture_url(id) {
+        Some(url) => match fetch_picture(&url).await {
+            Ok(picture) => Some(picture),
+            Err(e) => {
+                log::warn!("the mod's picture couldn't be downloaded: {e}");
+                None
+            }
+        },
+        None => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
+        let mut installed = 0;
+        let mut unhidden = std::collections::BTreeMap::new();
+        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
+            let ((mut staged, replaces), found) = taken?;
+            if let Some(answers) = &answers {
+                staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
+            }
+            report_install(&app, staged.archive(), (1, 1));
+            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
+            if let Some(found) = found {
+                staged.info.nexus_id = Some(found.mod_id);
+                staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
+                staged.info.version = staged.info.version.take().or(found.file_version);
+                staged.page_name = found.mod_name.or(staged.page_name.take());
+            }
+            if let Some((name, bytes)) = picture {
+                staged.add_file(&name, &bytes)?;
+                staged.info.picture = Some(name);
+            }
+            let placed = match replaces {
+                Some(name) if g.setup.has_mod(&name) => {
+                    if crate::running::is_running(&game) {
+                        return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
+                    }
+                    crate::games::index_is_current();
+                    put(hwnd, g, staged, &name, choice, &mut unhidden)?
+                }
+                _ => place(hwnd, g, staged, choice, &mut unhidden)?,
+            };
+            installed = usize::from(placed);
+            Ok(())
+        })?;
+        Ok(InstallReport { view, installed, pending: Vec::new(), unhidden })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Downloads a mod page's picture: its file name in the mod (`Mod picture.<ext>`, the extension the address has) and
+/// its bytes.
+async fn fetch_picture(url: &str) -> std::result::Result<(String, Vec<u8>), String> {
+    let ext = url
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .filter(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.as_str()))
+        .unwrap_or_else(|| "png".into());
+    let client = crate::net::client().map_err(|e| e.to_string())?;
+    let bytes = crate::net::download(&client, url, |_| {}).await.map_err(|e| e.without_url().to_string())?;
+    Ok((format!("Mod picture.{ext}"), bytes))
+}
+
+/// What a waiting archive's installer shows for `answers`, as the user answers (#61).
+#[tauri::command]
+pub fn fomod_state(
+    pending: tauri::State<PendingInstalls>,
+    id: u64,
+    answers: Vec<fomod::Answer>,
+) -> Answer<fomod::State> {
+    answer(pending.with(id, |staged| staged.fomod_state(&answers)))
+}
+
+/// A picture of a waiting archive's installer (its path in the archive), as a `data:` address for the dialog; none
+/// when it can't be read.
+#[tauri::command]
+pub fn fomod_image(pending: tauri::State<PendingInstalls>, id: u64, path: String) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = pending.with(id, |staged| staged.fomod_image(&path)).ok()?;
+    let ext = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let kind = match ext.as_str() {
+        "jpg" | "jpeg" => "jpeg",
+        "gif" | "webp" | "bmp" => ext.as_str(),
+        _ => "png",
+    };
+    Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Change Options... (#61): unpacks the archive the installed mod `name` came from again, for its installer to ask its
+/// questions anew, starting from the answers it was given; the mod is replaced once they are answered.
+#[tauri::command]
+pub async fn change_options(
+    app: tauri::AppHandle,
+    state: State<'_>,
+    game: String,
+    name: String,
+) -> Answer<PendingView> {
+    use tauri::Manager;
+    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let name = answer(managed.setup.existing_mod(&name))?;
+    let source = managed.setup.mod_info(&name).source.map(std::path::PathBuf::from).filter(|s| s.is_file());
+    let Some(archive) = source else {
+        let reason = "the archive it was installed from is gone: download it again to change its options";
+        return Err(Error::refused("Mod", name.as_str(), reason).to_string());
+    };
+    let seven_zip = seven_zip_for(&app, [archive.as_path()].into_iter()).await?;
+    let apps = state.steam_apps(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        answer((|| {
+            let mut staged = stage_one(&managed, &apps, &archive, seven_zip.as_deref(), Some(&name))?;
+            if !staged.ask_again() {
+                return Err(Error::refused("Mod", name.as_str(), "its archive has no installer that asks anything"));
+            }
+            app.state::<PendingInstalls>().add(staged, Some(name), false)
+        })())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Drops an archive that waited for the install dialog (Cancel): its unpacked files are removed.
+#[tauri::command]
+pub fn cancel_install(pending: tauri::State<PendingInstalls>, id: u64) {
+    drop(pending.take(id));
+}
+
+/// Sets which parts of a mod the active profile uses (the mod list's checkboxes and radios, the dialog's Save).
+#[tauri::command]
+pub fn choose_parts(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    choice: Choice,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let name = FolderName::new(&name)?;
+        g.setup.choose_parts(&name, Some(g.profile()), choice)?;
+        log::info!("{}, {}: parts of {name} chosen", g.name, g.profile());
+        Ok(())
+    })
+}
+
+/// Runs its closure when dropped: a progress ended however its work ends.
+struct Finally<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for Finally<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// Installing, in the status bar's progress (VS Code's window progress, as an extension installs).
+const INSTALL_TASK: &str = "install";
+
+/// Shows which archive is being installed: "Installing Mods: Cool Mod.zip (2 of 5)".
+fn report_install(app: &tauri::AppHandle, archive: &std::path::Path, (at, of): (usize, usize)) {
+    let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    let message = if of > 1 { format!("{file} ({at} of {of})") } else { file };
+    crate::progress::report(app, INSTALL_TASK, "Installing Mods", Some(message));
+}
+
+/// Unpacks and prepares one archive for `game` (refused unless it is an archive Stroma installs).
+/// `of`: the installed mod it is a version of, when that is known.
+fn stage_one(
+    game: &ManagedGame,
+    apps: &[SteamApp],
+    archive: &std::path::Path,
+    seven_zip: Option<&std::path::Path>,
+    of: Option<&FolderName>,
+) -> Result<Staged> {
+    use crate::library::install;
+    let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    if !install::is_archive(archive) {
+        return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
+    }
+    let mut staged = game.setup.stage(archive, judge(apps, game), seven_zip, of)?;
+    staged.fomod_ready(file_state(game, judge(apps, game).game), judge(apps, game))?;
+    Ok(staged)
+}
+
+/// What a file a mod's installer asks about is in `game` (a game path): in the game's folder or a mod that is on in
+/// the active profile, in a mod that is off, or nowhere.
+fn file_state<'a>(game: &ManagedGame, folder: Option<&'a std::path::Path>) -> impl Fn(&str) -> FileState + 'a {
+    let order = game.load_order().map_or_else(|_| LoadOrder::default(), |(order, _)| order);
+    let mods: Vec<(std::path::PathBuf, bool)> = order
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Mod { name, enabled, .. } => Some((game.setup.mods_dir().join(name), *enabled)),
+            Entry::Separator { .. } => None,
+        })
+        .collect();
+    move |path| {
+        let there = |dir: &std::path::Path| dir.join(path).is_file();
+        if folder.is_some_and(there) || mods.iter().any(|(dir, on)| *on && there(dir)) {
+            FileState::Active
+        } else if mods.iter().any(|(dir, _)| there(dir)) {
+            FileState::Inactive
+        } else {
+            FileState::Missing
+        }
+    }
+}
+
+/// Before `staged` replaces the installed mod `name`: the files the user edited that the new version is to have as its
+/// author made them, asked when they are in question (none: cancelled).
+fn edits_to_drop(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<Vec<String>> {
+    const SHOWN: usize = 10;
+    if !game.setup.has_mod(name) {
+        return Some(Vec::new());
+    }
+    let same = staged.same_as(&game.setup.mod_info(name));
+    let files = game.setup.edits_in_question(name, &staged.root(), same);
+    if files.is_empty() {
+        return Some(files);
+    }
+    let list = files.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n");
+    let more = if files.len() > SHOWN { format!("\nand {} more", files.len() - SHOWN) } else { String::new() };
+    let why = if same { "" } else { "\n\nThe new version has other ones, so yours may not fit it." };
+    let chosen = crate::desktop::ask(
+        hwnd,
+        crate::desktop::DialogKind::Warning,
+        &format!("Do you want to keep the files you edited in '{name}'?"),
+        &format!("{list}{more}{why}"),
+        &["&Keep Mine", "&Use the Mod's"],
+        0,
+    )?;
+    Some(if chosen == 0 { Vec::new() } else { files })
+}
+
+/// Puts a staged mod into `game`, asking first when its name is taken, or an installed mod came from the same download
+/// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
+/// Cancel).
+fn place(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: Staged,
+    choice: Option<Choice>,
+    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
+) -> Result<bool> {
+    let mut name = staged.name()?;
+    let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
+    if let Some(old) = taken {
+        let other = game.setup.free_mod_name(&name)?;
+        let chosen = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Warning,
+            &format!("The mod '{old}' is already installed. Do you want to replace it?"),
+            &format!(
+                "Replace keeps its place in the load order and whether it is on; its files go to the Recycle Bin. \
+                 Keep Both installs this one as '{other}'."
+            ),
+            &["&Replace", "&Keep Both"],
+            0,
+        );
+        match chosen {
+            Some(0) => name = old,
+            Some(_) => name = other,
+            None => return Ok(false),
+        }
+    }
+    crate::games::index_is_current();
+    put(hwnd, game, staged, &name, choice, unhidden)
+}
+
+/// Puts a staged mod into `game` as `name`, in place of the one there. Whether it was (false: Cancel when asked about
+/// the files edited in that one).
+fn put(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: Staged,
+    name: &FolderName,
+    choice: Option<Choice>,
+    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
+) -> Result<bool> {
+    let archive = staged.archive().to_owned();
+    let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(false) };
+    let gone = game.setup.finish(staged, name, &drop)?;
+    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
+    if let Some(choice) = choice {
+        game.setup.choose_parts(name, None, choice)?;
+    }
+    log::info!("{}: installed {name} from {}", game.name, archive.display());
+    Ok(true)
+}
+
+/// The work going on in the background now, for the status bar (later changes come as `progress` events).
+#[tauri::command]
+pub fn progress_tasks(tasks: tauri::State<crate::progress::Tasks>) -> Vec<crate::progress::Task> {
+    tasks.list()
+}
+
+/// The Nexus Mods state as Tauri hands it to a command.
+pub(super) type NexusState<'a> = tauri::State<'a, Nexus>;
+
+/// The Nexus Mods account: whether this build can sign in, who is signed in, a sign-in waiting.
+#[tauri::command]
+pub fn nexus_account(nexus: NexusState) -> AccountView {
+    nexus.view()
+}
+
+/// "Sign in with Nexus Mods": opens Nexus's sign-in in the browser and answers once it sends the user back (or the
+/// sign-in is cancelled, declined or times out).
+#[tauri::command]
+pub async fn nexus_sign_in(app: tauri::AppHandle, nexus: NexusState<'_>) -> Answer<AccountView> {
+    use tauri_plugin_opener::OpenerExt as _;
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| Error::nexus("signing in", format!("the browser couldn't be opened: {e}")))
+    };
+    answer(nexus.sign_in(open).await)
+}
+
+/// "Use a Nexus Mods API Key...": checks the key with Nexus and keeps it (the fallback until Nexus registers Stroma).
+#[tauri::command]
+pub async fn nexus_use_api_key(key: String, nexus: NexusState<'_>) -> Answer<AccountView> {
+    answer(nexus.use_api_key(&key).await)
+}
+
+/// Checks the kept sign-in with Nexus at start (the interface asks once, while signed in): the account as Nexus has it
+/// now, and the API's limits with the answer. Nexus out of reach is only logged (starting offline says nothing).
+#[tauri::command]
+pub async fn nexus_refresh(nexus: NexusState<'_>) -> Answer<crate::nexus::AccountView> {
+    match nexus.refresh().await {
+        Ok(view) => return Ok(view),
+        Err(Error::Nexus { reason, .. }) if reason == crate::nexus::client::REFUSED => {
+            log::warn!("Nexus Mods refused the kept sign-in");
+        }
+        Err(e) => log::warn!("Nexus Mods: the sign-in wasn't checked: {e}"),
+    }
+    Ok(nexus.view()) // (a refused sign-in: `refused` in it)
+}
+
+/// The Nexus Mods API's limits as the last answer gave them (`nexus-limits` events follow each change).
+#[tauri::command]
+pub fn nexus_limits(nexus: NexusState) -> crate::nexus::client::Limits {
+    nexus.limits()
+}
+
+/// Cancel on a waiting sign-in.
+#[tauri::command]
+pub fn nexus_cancel_sign_in(nexus: NexusState) {
+    nexus.cancel_sign_in();
+}
+
+/// "Sign Out".
+#[tauri::command]
+pub async fn nexus_sign_out(nexus: NexusState<'_>) -> Answer<AccountView> {
+    answer(nexus.sign_out().await)
+}

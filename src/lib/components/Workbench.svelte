@@ -1,6 +1,6 @@
 <script lang="ts">
   /*
-   * The workbench: puts the window's parts together and holds the app's state. The game's data comes from the core (commands.rs);
+   * The workbench: puts the window's parts together and holds the app's state. The game's data comes from the core (commands/);
    * every change goes to the core, which saves it and answers with the new view, so what shows is what is saved.
    * Every action is a command (lib/commands.ts), defined once below: the menus, the command palette and the keyboard
    * all take it from there.

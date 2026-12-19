@@ -1,0 +1,232 @@
+//! User data and libraries.
+
+use super::*;
+
+/// Opens what Stroma was started with (Explorer's double-click, or a second start handing over its arguments): a
+/// library's marker (`Library.stromalibrary`) adds that library; a "Mod Manager Download" link (`nxm://`, #10) waits
+/// for the interface to download it. Tells the interface (`library-added` with the folder, `open-failed` with why
+/// not, `nxm-links`); other arguments (`--handoff`) are left alone.
+pub fn open_paths(app: &tauri::AppHandle, args: &[String]) {
+    use tauri::{Emitter, Manager};
+    let links: Vec<String> =
+        args.iter().filter(|a| a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("nxm://"))).cloned().collect();
+    // (the archive menu's `--install "<archive>"`, shell.rs)
+    let archives: Vec<String> =
+        args.windows(2).filter(|w| w[0] == crate::shell::INSTALL_ARG).map(|w| w[1].clone()).collect();
+    if !links.is_empty() || !archives.is_empty() {
+        let state = app.state::<AppState>();
+        {
+            let mut given = lock(&state.given);
+            given.links.extend(links);
+            given.archives.extend(archives);
+        }
+        let _ = app.emit("given", ());
+    }
+    let markers = args.iter().map(std::path::Path::new).filter(|p| {
+        p.file_name().is_some_and(|n| crate::files::same_name(&n.to_string_lossy(), crate::libraries::MARKER))
+    });
+    for marker in markers {
+        let Some(dir) = marker.parent() else { continue };
+        let state = app.state::<AppState>();
+        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+        let added = state.user_data().and_then(|data| add_library_asking(data, hwnd, dir));
+        let _ = match answer(added) {
+            Ok(Some(library)) => app.emit("library-added", library.dir.display().to_string()),
+            Ok(None) => Ok(()),
+            Err(message) => app.emit("open-failed", message),
+        };
+    }
+}
+
+/// Adds the library at `dir`; a copy of a known library (the same id) is asked about first: kept as a separate
+/// library (a new id), or not added. None when not added.
+fn add_library_asking(
+    data: &UserData,
+    hwnd: isize,
+    dir: &std::path::Path,
+) -> Result<Option<crate::libraries::Library>> {
+    if let Some(original) = crate::libraries::copy_of(data, dir) {
+        let separate = crate::desktop::ask(
+            hwnd,
+            crate::desktop::DialogKind::Info,
+            &format!("'{}' is a copy of the library {}.", dir.display(), original.dir.display()),
+            &format!(
+                "Stroma can keep the copy as a library of its own, its games as separate games. To use it instead of \
+                 {} (it moved), remove or rename that one first.",
+                original.dir.display()
+            ),
+            &["Keep It as a &Separate Library"],
+            0,
+        );
+        if separate != Some(0) {
+            return Ok(None);
+        }
+        crate::libraries::Library::open(dir)?.make_separate()?;
+    }
+    crate::libraries::add(data, dir).map(Some)
+}
+
+/// "Find Libraries": adds the libraries where Stroma makes them on this PC's drives that it doesn't know yet (a new
+/// PC, a reinstall); their folders.
+#[tauri::command]
+pub async fn find_libraries(state: State<'_>) -> Answer<Vec<String>> {
+    let data = answer(state.user_data())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = crate::libraries::find_likely(&data);
+        found.into_iter().map(|l| l.dir.display().to_string()).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// "Add Library...": a folder picked in Windows' folder picker is added: the library it is or holds (a drive picked:
+/// its `StromaLibrary`). A folder that isn't one is refused: libraries are made where a game's mods go (Add Game).
+/// The library's folder; None when cancelled.
+#[tauri::command]
+pub async fn add_library(window: tauri::WebviewWindow, state: State<'_>) -> Answer<Option<String>> {
+    let data = answer(state.user_data())?.clone();
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(dir) = crate::desktop::pick_folder(hwnd, "Add Library", std::path::Path::new("")) else {
+            return Ok(None);
+        };
+        let Some(target) = crate::libraries::picked(&dir) else {
+            return Err(format!(
+                "'{}' isn't a Stroma library: there's no {} in it.",
+                dir.display(),
+                crate::libraries::MARKER
+            ));
+        };
+        answer(add_library_asking(&data, hwnd, &target).map(|l| l.map(|l| l.dir.display().to_string())))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The notices about where the libraries were put that the user hasn't dismissed.
+#[tauri::command]
+pub fn library_notices(state: State) -> Answer<Vec<Notice>> {
+    answer(state.user_data().map(|data| {
+        let dismissed = state.settings().dismissed_notices.clone();
+        let notices: Vec<Notice> = crate::libraries::available(data)
+            .iter()
+            .flat_map(|library| placement::notices(&library.dir, &dismissed))
+            .collect();
+        for n in &notices {
+            log::info!("placement notice: {}", n.id);
+        }
+        notices
+    }))
+}
+
+/// How the app was left (State.toml), to open the same way; the defaults when there is none.
+#[tauri::command]
+pub fn ui_state(state: State) -> Answer<UiState> {
+    answer(state.user_data().map(|data| UiState::read_or_default(&data.state_file())))
+}
+
+/// Remembers how the app is now (State.toml). The interface calls this shortly after something changes.
+#[tauri::command]
+pub fn save_ui_state(state: State, ui: UiState) -> Answer<()> {
+    answer(state.user_data().and_then(|data| ui.tidied().write(&data.state_file())))
+}
+
+/// What didn't fit in Settings.toml at start-up (one line each; its default is used for each).
+#[tauri::command]
+pub fn settings_problems(state: State) -> Vec<String> {
+    state.settings_problems.clone()
+}
+
+/// The settings, which ones are set, their defaults and the list describing them: what the Settings page shows, and
+/// the values the rest of the interface follows (the colour theme, what opens at start-up).
+#[tauri::command]
+pub fn settings(state: State) -> SettingsView {
+    SettingsView::of(&state.settings())
+}
+
+/// What [`settings`] and [`set_setting`] answer, and `settings-changed` carries.
+#[derive(Debug, Clone, Serialize)]
+pub struct SettingsView {
+    /// The settings as they are.
+    values: SettingValues,
+    /// The ones Settings.toml sets: shown as modified (VS Code's "modified" is "set in the file").
+    set: Vec<String>,
+    /// Each setting's default.
+    defaults: SettingValues,
+    /// Every setting, in the page's order: Settings.toml's, then the ones kept in Windows (shell.rs).
+    list: Vec<settings::SettingInfo>,
+}
+
+/// Settings.toml's settings and the ones kept in Windows, as one set of values for the page.
+#[derive(Debug, Clone, Serialize)]
+struct SettingValues {
+    #[serde(flatten)]
+    file: Settings,
+    #[serde(flatten)]
+    windows: crate::shell::State,
+}
+
+impl SettingsView {
+    pub(super) fn of(settings: &Settings) -> Self {
+        let set = settings.set.iter().cloned().collect();
+        let off = crate::shell::State { links: false, archive_menu: false };
+        Self {
+            values: SettingValues { file: settings.clone(), windows: crate::shell::state() },
+            set,
+            defaults: SettingValues { file: Settings::default(), windows: off },
+            list: settings::LIST.iter().chain(crate::shell::SETTINGS).copied().collect(),
+        }
+    }
+}
+
+/// One setting changed (the Settings page, "Preferences: Color Theme", the Home page's View menu): remembered in
+/// Settings.toml, only its own line (its default takes the line out). Answers with the settings as they are now.
+#[tauri::command]
+pub fn set_setting(state: State, key: String, value: toml::Value) -> Answer<SettingsView> {
+    answer(set_one(&state, &key, value))
+}
+
+fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsView> {
+    // (the ones kept in Windows: shell.rs; the interface asked before taking another program's links)
+    let on = value.as_bool() == Some(true);
+    match key {
+        "windows-nexus-links" if on => crate::shell::take_links()?,
+        "windows-nexus-links" => crate::shell::give_back_links()?,
+        "windows-archive-menu" => crate::shell::set_archive_menu(on)?,
+        _ => {
+            let changed = state.settings().with(key, value)?;
+            change_settings(state, |s| *s = changed)?;
+        }
+    }
+    log::info!("setting changed: {key}");
+    Ok(SettingsView::of(&state.settings()))
+}
+
+/// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::ask`]); which of
+/// `buttons` was chosen, none for Cancel. The interface's `choose` and `confirm` (`$lib/tauri`) call it.
+#[tauri::command]
+pub async fn ask(
+    window: tauri::WebviewWindow,
+    kind: crate::desktop::DialogKind,
+    message: String,
+    detail: String,
+    buttons: Vec<String>,
+) -> Option<usize> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let shown = move || {
+        let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+        crate::desktop::ask(hwnd, kind, &message, &detail, &buttons, 0)
+    };
+    tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
+}
+
+/// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
+/// Windows' "How do you want to open this file?" when there is none (as Explorer does). Written first when it doesn't
+/// exist yet, so it opens with its notes.
+#[tauri::command]
+pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
+    match settings_file_written(&state) {
+        Ok(path) => open_in_windows(window, path).await,
+        Err(e) => answer(Err(e)),
+    }
+}

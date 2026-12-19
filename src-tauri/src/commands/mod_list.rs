@@ -1,0 +1,753 @@
+//! A game's mod list.
+
+use super::*;
+
+/// A profile, for the side bar.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileView {
+    name: String,
+    /// How many mods it has on; `None` when its load order can't be read (that is logged).
+    enabled_count: Option<usize>,
+}
+
+/// One line of the mod list.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryView {
+    /// The mod's folder name, or the separator's label.
+    pub(super) name: String,
+    pub(super) is_separator: bool,
+    pub(super) enabled: bool,
+    /// 1 = loaded first; separators have none.
+    pub(super) priority: Option<usize>,
+    pub(super) version: Option<String>,
+    /// The mod's folder is gone.
+    pub(super) missing: bool,
+    /// A mod's modules or variants, and which of them this profile uses.
+    parts: Option<PartsView>,
+    /// The game update that touched files it replaces, until its files change or the note is dismissed (#11).
+    update_note: Option<crate::games::update::Note>,
+    /// Its Nexus Mods page (from its `Mod.toml`).
+    nexus_id: Option<u64>,
+    /// What Stroma does with its updates (`Mod.toml`; none: shows them).
+    updates: Option<crate::library::mod_info::Updates>,
+    /// Who made it.
+    author: Option<String>,
+    /// When it was installed, as `Mod.toml` has it (it sorts as text).
+    installed: Option<String>,
+    /// The user's notes on it.
+    notes: Option<String>,
+    /// Why the game gets nothing from it, when it doesn't (#55).
+    trouble: Option<Trouble>,
+    /// A tool mod: where its files go (#65).
+    tool: Option<crate::library::mod_info::ToolFiles>,
+    /// The mods the user lets it win over inside packed files (#58).
+    wins_over: Vec<String>,
+    /// Whether Change Options... can ask its installer's questions again (#61): none, it has no installer; false, its
+    /// archive is gone.
+    options: Option<bool>,
+    /// What its Nexus page lists as required, each as it stands in this profile.
+    requirements: Vec<RequirementView>,
+}
+
+/// A requirement of a mod's ([`crate::library::mod_info::Requirement`]) as it stands in a profile.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequirementView {
+    pub(super) name: String,
+    nexus_id: Option<u64>,
+    url: Option<String>,
+    notes: Option<String>,
+    dlc: bool,
+    /// Its author's note calls it optional ([`crate::library::mod_info::Requirement::optional`]): it never warns.
+    pub(super) optional: bool,
+    pub(super) state: Stands,
+    /// The installed mod from its page (the first, in the load order), when there is one.
+    pub(super) installed: Option<String>,
+}
+
+/// Where a requirement stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stands {
+    /// A mod from its page is on.
+    Met,
+    /// Mods from its page are installed, all switched off in the profile.
+    Off,
+    /// Nothing from its page is installed.
+    Missing,
+    /// Switched off, and the user said not to warn about it.
+    Ignored,
+    /// Switched off, but this mod has every file of it itself (a mod built on another one that ships it whole).
+    Included,
+    /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
+    Unchecked,
+}
+
+/// Where each of `info`'s requirements stands, given the profile's mods from each page (`pages`: page id -> whether
+/// one is on, and the first mod); `includes` says whether this mod has every file of the named one itself.
+pub(super) fn requirement_views(
+    info: &ModInfo,
+    pages: &std::collections::HashMap<u64, (bool, String)>,
+    includes: impl Fn(&str) -> bool,
+) -> Vec<RequirementView> {
+    info.requirement
+        .iter()
+        .filter(|r| r.nexus_id.is_none() || r.nexus_id != info.nexus_id)
+        .map(|r| {
+            let page = r.nexus_id.and_then(|id| pages.get(&id));
+            // (only a switched-off one warns, so only it can be ignored: pages list alternatives and related mods
+            // as required too, so one that isn't installed is only listed)
+            let state = match (r.nexus_id, page) {
+                (None, _) => Stands::Unchecked,
+                (Some(_), Some((true, _))) => Stands::Met,
+                (Some(_), Some((false, name))) if includes(name) => Stands::Included,
+                (Some(id), Some((false, _))) if info.ignored_requirements.contains(&id) => Stands::Ignored,
+                (Some(_), Some((false, _))) => Stands::Off,
+                (Some(_), None) => Stands::Missing,
+            };
+            RequirementView {
+                name: r.name.clone(),
+                nexus_id: r.nexus_id,
+                url: r.url.clone(),
+                notes: r.notes.clone(),
+                dlc: r.dlc,
+                optional: r.optional(),
+                state,
+                installed: page.map(|p| p.1.clone()),
+            }
+        })
+        .collect()
+}
+
+/// A mod's parts for the mod list and the install dialog.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartsView {
+    kind: PartsKind,
+    list: Vec<Part>,
+    /// What is used (in this profile; installing, the starting choice).
+    choice: Choice,
+}
+
+impl PartsView {
+    pub(super) fn of(parts: Parts, choice: Option<&Choice>) -> Self {
+        let choice = parts.resolve(choice);
+        Self { kind: parts.kind, list: parts.list, choice }
+    }
+}
+
+/// Everything the mod list shows for a game.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameView {
+    game: Game,
+    profiles: Vec<ProfileView>,
+    entries: Vec<EntryView>,
+    /// How many files `Game Output` holds.
+    output: usize,
+}
+
+/// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
+/// `trouble_of` says why it is broken, `includes(a, b)` whether mod `a` has every file of mod `b` itself, and `notes`
+/// are the game updates' notes by mod.
+pub(super) fn entry_views(
+    order: &LoadOrder,
+    report: &SyncReport,
+    info_of: impl Fn(&FolderName) -> ModInfo,
+    trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
+    includes: impl Fn(&str, &str) -> bool,
+    notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
+) -> Vec<EntryView> {
+    // (each mod's Mod.toml read once; the pages the profile's mods come from, for their requirements)
+    let infos: Vec<Option<ModInfo>> = order
+        .entries
+        .iter()
+        .map(|e| match e {
+            Entry::Mod { name, .. } if !report.missing.iter().any(|m| m == name.as_str()) => Some(info_of(name)),
+            _ => None,
+        })
+        .collect();
+    let mut pages: std::collections::HashMap<u64, (bool, String)> = std::collections::HashMap::new();
+    for (e, info) in order.entries.iter().zip(&infos) {
+        if let (Entry::Mod { name, enabled, .. }, Some(id)) = (e, info.as_ref().and_then(|i| i.nexus_id)) {
+            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
+            page.0 |= *enabled;
+        }
+    }
+    let mut priority = 0;
+    order
+        .entries
+        .iter()
+        .zip(infos)
+        .map(|(e, info)| match e {
+            Entry::Separator { label } => EntryView {
+                name: label.clone(),
+                is_separator: true,
+                enabled: true,
+                priority: None,
+                version: None,
+                missing: false,
+                parts: None,
+                update_note: None,
+                nexus_id: None,
+                updates: None,
+                author: None,
+                installed: None,
+                notes: None,
+                trouble: None,
+                tool: None,
+                wins_over: Vec::new(),
+                options: None,
+                requirements: Vec::new(),
+            },
+            Entry::Mod { name, enabled, choice, wins_over } => {
+                priority += 1;
+                let missing = info.is_none();
+                let info = info.unwrap_or_default();
+                EntryView {
+                    trouble: if missing { None } else { trouble_of(name, &info) },
+                    requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
+                    name: name.to_string(),
+                    is_separator: false,
+                    enabled: *enabled,
+                    priority: Some(priority),
+                    parts: info.parts().map(|p| PartsView::of(p, choice.as_ref())),
+                    version: info.version,
+                    missing,
+                    update_note: notes.get(name.as_str()).cloned(),
+                    nexus_id: info.nexus_id,
+                    updates: info.updates,
+                    author: info.author,
+                    installed: info.installed.map(|d| d.to_string()),
+                    notes: info.notes,
+                    tool: info.tool,
+                    options: (!info.fomod.is_empty())
+                        .then(|| info.source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file())),
+                    wins_over: wins_over.clone(),
+                }
+            }
+        })
+        .collect()
+}
+
+/// Whether mod `outer` has every file the game gets from mod `inner` at the same place (`inner` has some).
+pub(super) fn mod_includes(setup: &crate::library::GameSetup, outer: &str, inner: &str) -> bool {
+    let files = |name: &str| -> std::collections::HashSet<String> {
+        setup.mod_files(name).map_or_else(
+            |_| std::collections::HashSet::new(),
+            |list| list.into_iter().filter(|f| !f.dir && !f.hidden).map(|f| f.path.to_lowercase()).collect(),
+        )
+    };
+    let inner = files(inner);
+    !inner.is_empty() && inner.is_subset(&files(outer))
+}
+
+/// Who says what the game does with its mods' files.
+pub(super) fn judge<'a>(apps: &'a [SteamApp], game: &ManagedGame) -> Judge<'a> {
+    let app = apps.iter().find(|a| Some(a.app_id) == game.steam_app_id());
+    Judge { plugin: game.plugin(), game: app.map(|a| a.folder.as_path()) }
+}
+
+/// The view of an opened game.
+fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
+    // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
+    let (order, report) = game.load_order()?;
+    let notes = crate::games::update::notes(&game.setup).unwrap_or_else(|e| {
+        log::warn!("{e}");
+        std::collections::BTreeMap::new()
+    });
+    let judge = judge(apps, game);
+    let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
+    let includes = |outer: &str, inner: &str| mod_includes(&game.setup, outer, inner);
+    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), trouble_of, includes, &notes);
+    let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
+    Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
+}
+
+/// A game's profiles, each with how many mods it has on.
+pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
+    let view = |p: FolderName| {
+        let enabled_count = match game.setup.saved_load_order(&p) {
+            Ok(order) => Some(order.enabled_count()),
+            Err(e) => {
+                log::warn!("{e}");
+                None
+            }
+        };
+        ProfileView { name: p.into(), enabled_count }
+    };
+    Ok(game.setup.profile_names()?.into_iter().map(view).collect())
+}
+
+/// Opens a game on `profile` (a tab's, #29; none: the one in use), lets `change` work on it, and answers with its view
+/// afterwards. Every command answering with a game's view takes that `profile`.
+pub(super) fn change_game(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
+    answer(state.user_data().and_then(|data| {
+        let mut game = ManagedGame::open(data, name)?;
+        if let Some(profile) = profile {
+            game.show_profile(profile)?;
+        }
+        state.hold(data, &game)?;
+        change(&mut game)?;
+        game.keep_index_current();
+        view(data, &state.steam_apps(false), &game)
+    }))
+}
+
+/// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view.
+fn edit_order(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    what: &str,
+    edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
+) -> Answer<GameView> {
+    change_game(state, name, profile, |game| {
+        let (mut order, _) = game.load_order()?;
+        edit(&mut order)?;
+        game.save_load_order(&order)?;
+        log::info!("{}, {}: {what}", game.name, game.profile());
+        Ok(())
+    })
+}
+
+/// The mod list of a game's profile: `profile` (a tab's, #29), else the one in use.
+#[tauri::command]
+pub fn game_view(state: State, game: String, profile: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |_| Ok(()))
+}
+
+/// Turns mods on or off (one, the ones selected, or a separator's), saved once.
+#[tauri::command]
+pub fn set_mod_enabled(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    names: Vec<String>,
+    enabled: bool,
+) -> Answer<GameView> {
+    let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
+    edit_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+}
+
+/// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
+#[tauri::command]
+pub fn let_mod_win(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    over: Vec<String>,
+    win: bool,
+) -> Answer<GameView> {
+    let what = format!("{name} {} {}", if win { "wins over" } else { "no longer wins over" }, over.join(", "));
+    edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
+}
+
+/// Renames a mod: its folder and its entry in every profile.
+#[tauri::command]
+pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        crate::games::index_is_current();
+        let renamed = g.setup.rename_mod(&old, &new)?;
+        crate::games::update::rename(&g.setup, &old, renamed.as_str())
+    })
+}
+
+/// Dismisses the game update's note on a mod (#11; its menu's Dismiss Update Note).
+#[tauri::command]
+pub fn dismiss_update_note(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| crate::games::update::dismiss(&g.setup, &name))
+}
+
+/// Sets what Stroma does with a mod's updates (its menu's Auto Update and Ignore Updates; none: shows them).
+#[tauri::command]
+pub fn set_mod_updates(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    updates: Option<crate::library::mod_info::Updates>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_updates(&name, updates))
+}
+
+/// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
+#[tauri::command]
+pub fn set_mod_tool(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    tool: Option<crate::library::mod_info::ToolFiles>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_tool(&name, tool))
+}
+
+/// A mod's files and folders, for the mod window (none: `Game Output`'s).
+#[tauri::command]
+pub async fn mod_files(
+    state: State<'_>,
+    game: String,
+    name: Option<String>,
+) -> Answer<Vec<crate::library::mod_files::FileView>> {
+    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let list = move || name.map_or_else(|| setup.output_files(), |name| setup.mod_files(&name));
+    answer(tauri::async_runtime::spawn_blocking(list).await.map_err(|e| e.to_string())?)
+}
+
+/// [`change_game`] for a change to files the game reads: refused while it runs.
+fn change_files(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
+    change_game(state, game, profile, |g| {
+        if crate::running::is_running(game) {
+            let reason = "it is running: close it first".to_owned();
+            return Err(Error::Refused { what: "Game", name: g.name.to_string(), reason });
+        }
+        crate::games::index_is_current();
+        change(g)
+    })
+}
+
+/// Hides files or folders of a mod from the game, or shows them again (the mod window's eyes).
+#[tauri::command]
+pub fn hide_mod_files(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    paths: Vec<String>,
+    hidden: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.hide_mod_files(&name, &paths, hidden))
+}
+
+/// Keeps the user's notes on a mod.
+#[tauri::command]
+pub fn set_mod_notes(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    notes: String,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.setup.set_mod_notes(&name, &notes))
+}
+
+/// Moves files of `Game Output` (none: all) into a mod: an installed one, or a new one called `name` (`new`).
+#[tauri::command]
+pub fn output_to_mod(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    paths: Vec<String>,
+    name: String,
+    new: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| {
+        if new {
+            // (on, after every other mod: the game gets the files as it did from `Game Output`)
+            let made = g.setup.output_as_mod(&paths, &name)?;
+            let (mut order, _) = g.load_order()?;
+            order.set_enabled(made.as_str(), true)?;
+            g.save_load_order(&order)
+        } else {
+            g.setup.output_into_mod(&paths, &g.setup.existing_mod(&name)?)
+        }
+    })
+}
+
+/// Reads a mod's text file for the editor (the copy the game uses: `library/mod_texts.rs`).
+#[tauri::command]
+pub async fn mod_text(
+    state: State<'_>,
+    game: String,
+    name: String,
+    path: String,
+) -> Answer<crate::library::mod_texts::TextView> {
+    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let read = move || setup.mod_text(&name, &path);
+    answer(tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?)
+}
+
+/// Saves a mod's text file. Answers with its new stamp; none: it changed on the disk since `stamp`, and wasn't saved.
+#[tauri::command]
+pub fn save_mod_text(
+    state: State,
+    game: String,
+    name: String,
+    path: String,
+    text: String,
+    encoding: crate::library::mod_texts::Encoding,
+    stamp: Option<String>,
+) -> Answer<Option<String>> {
+    let mut saved = None;
+    change_files(&state, &game, None, |g| {
+        saved = g.setup.save_mod_text(&name, &path, &text, encoding, stamp.as_deref())?;
+        Ok(())
+    })?;
+    Ok(saved)
+}
+
+/// Deletes files of `Game Output` (none: all), to the Recycle Bin. The interface asks first.
+#[tauri::command]
+pub fn delete_output(state: State, game: String, profile: Option<String>, paths: Vec<String>) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_output(&paths))
+}
+
+/// Shows a file of a mod (none: of `Game Output`) in Explorer, selected; no path: the folder itself.
+#[tauri::command]
+pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String>, path: String) -> Answer<()> {
+    let file = answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        let dir = match name {
+            Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
+            None => setup.output_dir(),
+        };
+        Ok(if path.is_empty() { dir } else { dir.join(path) })
+    }))?;
+    reveal_in_windows(file).await
+}
+
+/// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
+#[tauri::command]
+pub fn delete_mod(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        crate::games::index_is_current();
+        g.setup.delete_mod(&name)
+    })
+}
+
+/// Shows a mod's folder in Explorer, selected (no mod: the `Mods` folder itself).
+#[tauri::command]
+pub async fn reveal_mod(state: State<'_>, game: String, name: Option<String>) -> Answer<()> {
+    let dir = answer(state.user_data().and_then(|data| {
+        let setup = ManagedGame::open(data, &game)?.setup;
+        Ok(match name {
+            Some(name) => setup.mods_dir().join(setup.existing_mod(&name)?),
+            None => setup.mods_dir(),
+        })
+    }))?;
+    reveal_in_windows(dir).await
+}
+
+/// Shows a conflict's file in Explorer: mod `name`'s copy of the game's file `path` (the Conflicts view's Reveal in
+/// File Explorer).
+#[tauri::command]
+pub async fn reveal_conflict(
+    state: State<'_>,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    path: String,
+) -> Answer<()> {
+    let file = answer((|| {
+        let mut managed = ManagedGame::open(state.user_data()?, &game)?;
+        if let Some(profile) = &profile {
+            managed.show_profile(profile)?;
+        }
+        let (order, _) = managed.load_order()?;
+        crate::conflicts::source(&managed.setup, &order, &name, &path)
+            .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
+    })())?;
+    reveal_in_windows(file).await
+}
+
+/// Moves an entry (positions in the list as it is).
+#[tauri::command]
+pub fn move_entry(state: State, game: String, profile: Option<String>, from: usize, to: usize) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("entry {from} moved to {to}"), |o| o.move_entry(from, to))
+}
+
+/// Adds a separator at a position.
+#[tauri::command]
+pub fn add_separator(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    label: String,
+    at: usize,
+) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added at {at}"), |o| {
+        o.add_separator(&label, at)
+    })
+}
+
+/// Renames a separator.
+#[tauri::command]
+pub fn rename_separator(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    old: String,
+    new: String,
+) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |o| {
+        o.rename_separator(&old, &new)
+    })
+}
+
+/// Removes a separator (its mods stay where they are).
+#[tauri::command]
+pub fn remove_separator(state: State, game: String, profile: Option<String>, label: String) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} removed"), |o| o.remove_separator(&label))
+}
+
+/// Switches the active profile.
+#[tauri::command]
+pub fn switch_profile(state: State, game: String, profile: String) -> Answer<GameView> {
+    change_game(&state, &game, None, |g| g.switch_profile(&profile))
+}
+
+/// Creates a profile (empty, or a copy of another) and switches to it.
+#[tauri::command]
+pub fn create_profile(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    copy_of: Option<String>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.create_profile(&name, copy_of.as_deref()))
+}
+
+/// Renames a profile (and keeps it active if it was).
+#[tauri::command]
+pub fn rename_profile(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    old: String,
+    new: String,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| g.rename_profile(&old, &new))
+}
+
+/// Deletes a profile; when it was active, another one becomes active first.
+#[tauri::command]
+pub fn delete_profile(state: State, game: String, profile: String) -> Answer<GameView> {
+    change_game(&state, &game, None, |g| g.delete_profile(&profile))
+}
+
+/// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for an
+/// answer (mods with parts: which to use; mods the game would get nothing from: where their files go).
+#[derive(Debug, Serialize)]
+pub struct InstallReport {
+    pub(super) view: GameView,
+    pub(super) installed: usize,
+    pub(super) pending: Vec<PendingView>,
+    /// Files hidden from the game in the mods replaced that the new ones don't have, by mod.
+    pub(super) unhidden: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    id: u64,
+    title: String,
+    version: Option<String>,
+    author: Option<String>,
+    description: Option<String>,
+    /// The archive's full path.
+    archive: String,
+    /// What the install dialog asks: which of its parts to use.
+    parts: Option<PartsView>,
+    /// What the window that sorts its files starts with (#55); none: they don't need it.
+    sort: Option<SortView>,
+    /// What its FOMOD installer asks (#61); none: it has none, or it was answered.
+    fomod: Option<fomod::Question>,
+    /// The installed mod it replaces, when that is known.
+    replaces: Option<String>,
+}
+
+/// An archive's files and how they are laid out, for the user to sort.
+#[derive(Debug, Serialize)]
+pub struct SortView {
+    files: Vec<crate::library::mod_files::FileView>,
+    layout: Layout,
+    look: Look,
+}
+
+/// What a layout comes to (`lay_out_install`).
+#[derive(Debug, Serialize)]
+pub struct Laid {
+    pub(super) look: Look,
+    pub(super) parts: Option<PartsView>,
+}
+
+/// An archive waiting, and the installed mod it replaces when that is known.
+type Waiting = (Staged, Option<FolderName>);
+
+/// The archives waiting for an answer, by id; a dropped one removes its staging folder.
+#[derive(Default)]
+pub struct PendingInstalls {
+    staged: Mutex<HashMap<u64, Waiting>>,
+    /// What Nexus Mods said of each (`nexus_lookup`), for `Mod.toml` and the picture.
+    pub(super) found: Mutex<HashMap<u64, Found>>,
+    next: AtomicU64,
+}
+
+impl PendingInstalls {
+    /// Keeps an archive until it is answered; `sort`: its files are to be sorted first.
+    pub(super) fn add(&self, staged: Staged, replaces: Option<FolderName>, sort: bool) -> Result<PendingView> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let sort = sort
+            .then(|| {
+                let (layout, look) = (staged.layout().clone(), staged.look().clone());
+                Ok::<_, Error>(SortView { files: staged.files()?, layout, look })
+            })
+            .transpose()?;
+        let view = PendingView {
+            id,
+            title: replaces.as_ref().map_or_else(|| staged.title(), ToString::to_string),
+            version: staged.info.version.clone(),
+            author: staged.info.author.clone(),
+            description: staged.info.description.clone(),
+            archive: staged.archive().display().to_string(),
+            parts: parts_of(&staged),
+            fomod: staged.question(),
+            sort,
+            replaces: replaces.as_ref().map(ToString::to_string),
+        };
+        lock(&self.staged).insert(id, (staged, replaces));
+        Ok(view)
+    }
+
+    /// A waiting archive and what Nexus Mods said of it, taken out.
+    pub(super) fn take(&self, id: u64) -> Option<(Waiting, Option<Found>)> {
+        let found = lock(&self.found).remove(&id);
+        lock(&self.staged).remove(&id).map(|staged| (staged, found))
+    }
+
+    /// A waiting archive's path.
+    pub(super) fn archive(&self, id: u64) -> Option<std::path::PathBuf> {
+        lock(&self.staged).get(&id).map(|(s, _)| s.archive().to_owned())
+    }
+
+    /// Works on a waiting archive.
+    pub(super) fn with<T>(&self, id: u64, work: impl FnOnce(&mut Staged) -> Result<T>) -> Result<T> {
+        let mut staged = lock(&self.staged);
+        work(&mut staged.get_mut(&id).ok_or_else(|| Error::not_found("install", id.to_string()))?.0)
+    }
+
+    pub(super) fn picture_url(&self, id: u64) -> Option<String> {
+        lock(&self.found).get(&id).and_then(|f| f.picture_url.clone())
+    }
+}
+
+/// The parts of a staged mod, as every profile starts with them.
+pub(super) fn parts_of(staged: &Staged) -> Option<PartsView> {
+    staged.info.parts().map(|parts| PartsView::of(parts, None))
+}
