@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-19
+
 ### Fixed
 
 - Mods installed without their exact Nexus file known (from an imported mod list, or an archive without notes) were
