@@ -1092,7 +1092,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   the library picked, or the `Stroma` folder in it, or, asked first, a new library there) and Find Libraries (the
   first start's search on demand). Opening a `Library.stromalibrary` in Explorer adds its library too.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
-  first check 30 s after start, then hourly (default); Windows downloads at once in the background. States Idle,
+  first check 30 s after start (Stroma: 3 s, the check takes under a second), then hourly (default); Windows
+  downloads at once in the background. States Idle,
   CheckingForUpdates, AvailableForDownload, Downloading, Ready, Updating map to `update.rs` `UpdateState`. A manual
   check with nothing found: "There are currently no updates available." The update is a signed Stroma.exe
   (`latest.json` + minisign signature, Tauri's signer key); the running exe is renamed to `Stroma.old.exe`, the new

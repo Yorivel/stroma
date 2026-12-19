@@ -2,8 +2,9 @@
 //! `contrib/update/browser/update.ts`), for Stroma installed by StromaSetup.exe (VS Code's User Setup) in a folder of
 //! the user's:
 //!
-//! - **When:** `update-mode` in Settings.toml (VS Code's `update.mode`): `default` checks 30 s after start-up and then
-//!   every hour, `start` once 30 s after start-up, `manual` only on "Check for Updates...", `none` never.
+//! - **When:** `update-mode` in Settings.toml (VS Code's `update.mode`): `default` checks 3 s after start-up and then
+//!   every hour, `start` once 3 s after start-up, `manual` only on "Check for Updates...", `none` never. (VS Code
+//!   waits 30 s; the check itself takes under a second, so Stroma doesn't make an update wait half a minute.)
 //! - **What:** the release's `latest.json` (written by `tools/release/release.py`): its version, the exe's
 //!   address and the exe's signature. A newer version is downloaded in the background into `%APPDATA%\Stroma\Updates\`
 //!   (as VS Code's Windows background updates), and its signature checked against [`PUBLIC_KEY`] (the minisign key
@@ -42,8 +43,9 @@ pub const ENDPOINT_VAR: &str = "STROMA_UPDATE_URL";
 /// The public half of the key updates are signed with (Tauri's signer: base64 of a minisign public key file).
 const PUBLIC_KEY: &str = include_str!("../update-key.pub");
 
-/// How long after start-up the first check waits, and between checks in `default` mode (VS Code's 30 s and 1 h).
-const FIRST_CHECK: Duration = Duration::from_secs(30);
+/// How long after start-up the first check waits (past the window and the library's first load; VS Code's 30 s
+/// made each update wait half a minute), and between checks in `default` mode (VS Code's 1 h).
+const FIRST_CHECK: Duration = Duration::from_secs(3);
 const EVERY: Duration = Duration::from_hours(1);
 
 /// Where updates stand, as the interface shows them (VS Code's `StateType`, the ones Stroma has).
