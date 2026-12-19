@@ -5,11 +5,24 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A download from Nexus Mods that breaks off goes on from where it stopped instead of starting over, by itself while
+  the connection keeps bringing more, and the next time you download the file if it gave up (or Stroma was closed).
+- A finished download is checked against Nexus's record of the file: its size, and its MD5. One that doesn't match
+  downloads once more from the start.
+
 ### Changed
 
 - Home works like a browser's new tab page: New Tab (Ctrl+N, the + beside the tabs) always opens Home in a new tab, so
   several tabs can show it, and the + no longer disappears. Picking a game turns that tab into the game. View > Home
   goes to a Home tab that is already open.
+
+### Fixed
+
+- Downloads from Nexus Mods that took longer than 30 seconds failed with "error decoding response body", whatever the
+  connection: the time limit meant for Nexus's quick answers covered the whole download. A download now only stops
+  when the server goes silent for 30 seconds.
 
 ## [0.21.0] - 2026-12-19
 

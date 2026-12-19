@@ -18,7 +18,7 @@ pub const REFUSED: &str = "Nexus Mods didn't accept the sign-in or the API key";
 
 /// The name Nexus sees.
 const APP_NAME: &str = "Stroma";
-/// How long a request may take before it is given up.
+/// How long an API request may take before it is given up (a file's download has no such limit: [`Client::get_stream`]).
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What a request is signed with.
@@ -57,6 +57,8 @@ type RefusedWatch = Box<dyn Fn(bool) + Send + Sync>;
 /// The client.
 pub struct Client {
     http: reqwest::Client,
+    /// The one for files from download servers: no time limit on the whole, only on silence.
+    files: reqwest::Client,
     limits: Mutex<Limits>,
     on_limits: std::sync::OnceLock<LimitsWatch>,
     /// The last signed request was refused (401), until one is accepted.
@@ -83,8 +85,10 @@ impl Client {
             .timeout(TIMEOUT)
             .build()
             .map_err(|e| Error::nexus("starting", e.to_string()))?;
+        let files = crate::net::client().map_err(|e| Error::nexus("starting", e.to_string()))?;
         Ok(Self {
             http,
+            files,
             limits: Mutex::new(Limits::default()),
             on_limits: std::sync::OnceLock::new(),
             refused: std::sync::atomic::AtomicBool::new(false),
@@ -204,13 +208,25 @@ impl Client {
         self.send(action, self.http.post(url).form(form)).await.map(drop)
     }
 
-    /// A streamed GET (a file download; the caller reads the body in chunks).
+    /// A streamed GET of a file from a download server, from byte `from` on (an HTTP range: the rest of a download cut
+    /// short; a server that can't do ranges answers 200 with the whole file). It takes as long as the connection needs
+    /// and is given up only when the server goes silent (`net::client`); it is no API request, so it doesn't touch the
+    /// rate limits.
     ///
     /// # Errors
     ///
-    /// As [`Client::get_json`].
-    pub async fn get_stream(&self, action: &'static str, url: &str) -> Result<Response> {
-        self.send(action, self.http.get(url)).await
+    /// When the server can't be reached or doesn't answer with the file.
+    pub async fn get_stream(&self, action: &'static str, url: &str, from: u64) -> Result<Response> {
+        let mut request = self.files.get(url);
+        if from > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        let response = request.send().await.map_err(|e| Error::nexus(action, without_url(&e)))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(Error::nexus(action, format!("the download server answered {status}")));
+        }
+        Ok(response)
     }
 
     async fn send(&self, action: &'static str, request: RequestBuilder) -> Result<Response> {

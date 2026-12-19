@@ -91,6 +91,11 @@ pub fn md5_of(path: &Path) -> Result<String> {
 
 /// Asks Nexus which file has this MD5, keeping only answers for `game_domain`'s game. None: Nexus doesn't know it.
 pub async fn by_hash(client: &Client, md5: &str, game_domain: &str) -> Result<Option<Found>> {
+    Ok(all_by_hash(client, md5, game_domain).await?.into_iter().next())
+}
+
+/// Every file of `game_domain`'s game Nexus has with this MD5 (one archive uploaded twice is two).
+pub async fn all_by_hash(client: &Client, md5: &str, game_domain: &str) -> Result<Vec<Found>> {
     const QUERY: &str = "query($md5: String!) { fileHash(md5: $md5) { modFile { fileId version mod { modId name \
                          version endorsements pictureUrl thumbnailUrl game { domainName } } } } }";
     let body = serde_json::json!({ "query": QUERY, "variables": { "md5": md5 } });
@@ -99,28 +104,31 @@ pub async fn by_hash(client: &Client, md5: &str, game_domain: &str) -> Result<Op
         return Err(Error::nexus("looking up a file", message));
     }
     let files = answer.pointer("/data/fileHash").and_then(|f| f.as_array()).cloned().unwrap_or_default();
-    Ok(files.iter().find_map(|hit| {
-        let file = hit.get("modFile")?;
-        let page = file.get("mod")?;
-        let domain = page.pointer("/game/domainName").and_then(|d| d.as_str())?;
-        if !domain.eq_ignore_ascii_case(game_domain) {
-            return None;
-        }
-        let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).map(str::to_owned);
-        Some(Found {
-            by: By::Hash,
-            mod_id: page.get("modId")?.as_u64()?,
-            file_id: file.get("fileId").and_then(serde_json::Value::as_u64),
-            mod_name: text(page.get("name")),
-            file_name: None,
-            file_version: text(file.get("version")),
-            latest_version: text(page.get("version")),
-            endorsements: page.get("endorsements").and_then(serde_json::Value::as_u64),
-            picture_url: text(page.get("pictureUrl")),
-            thumbnail_url: text(page.get("thumbnailUrl")),
-            game_domain: Some(domain.to_owned()),
+    Ok(files
+        .iter()
+        .filter_map(|hit| {
+            let file = hit.get("modFile")?;
+            let page = file.get("mod")?;
+            let domain = page.pointer("/game/domainName").and_then(|d| d.as_str())?;
+            if !domain.eq_ignore_ascii_case(game_domain) {
+                return None;
+            }
+            let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).map(str::to_owned);
+            Some(Found {
+                by: By::Hash,
+                mod_id: page.get("modId")?.as_u64()?,
+                file_id: file.get("fileId").and_then(serde_json::Value::as_u64),
+                mod_name: text(page.get("name")),
+                file_name: None,
+                file_version: text(file.get("version")),
+                latest_version: text(page.get("version")),
+                endorsements: page.get("endorsements").and_then(serde_json::Value::as_u64),
+                picture_url: text(page.get("pictureUrl")),
+                thumbnail_url: text(page.get("thumbnailUrl")),
+                game_domain: Some(domain.to_owned()),
+            })
         })
-    }))
+        .collect())
 }
 
 /// What the archive's `.meta` notes or its file name say, without asking Nexus. The notes win, but for the file's

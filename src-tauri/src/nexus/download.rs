@@ -4,21 +4,33 @@
 //! never looks like a download. The name is the file's own (`file_name` in the file's details: the links end in an
 //! id now), which carries the mod's id and version as Nexus names files: the Downloads view and the install read
 //! them from it, offline.
+//!
+//! A slow or unsteady connection doesn't lose what came: a download cut short goes on from where it stopped (an HTTP
+//! range), by itself while each try brings more, and from the `.part` left behind when the file is downloaded again
+//! (after an error, or with Stroma closed in between). Once whole, the file's size is held against the one Nexus
+//! lists and its MD5 against Nexus's record of the file (the lookup `lookup::all_by_hash` makes); a file that doesn't
+//! match is downloaded once more from the start.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::Deserialize;
 
 use super::client::{Client, Credential};
-use super::config;
 use super::nxm::FileLink;
+use super::{config, lookup};
 use crate::error::{io, Error, Result};
 
-/// A file's details (`/v1/games/<game>/mods/<mod>/files/<file>.json`): its name is what matters here.
+const ACTION: &str = "downloading a file";
+/// How many tries in a row may bring nothing new before the download gives up (its part stays, for the next time).
+const TRIES: u32 = 5;
+
+/// A file's details (`/v1/games/<game>/mods/<mod>/files/<file>.json`): its name, and its size to check the download.
 #[derive(Debug, Deserialize)]
 struct FileDetails {
     file_name: String,
+    size_in_bytes: Option<u64>,
 }
 
 /// One of a file's download links.
@@ -37,12 +49,33 @@ pub enum Done {
     Cancelled,
 }
 
+/// How one try ended.
+enum Step {
+    /// The file is all there.
+    Whole,
+    Cancelled,
+    /// The connection failed or stopped early (why): another try goes on from what came.
+    CutShort(String),
+}
+
+/// What Nexus's records say of a whole download.
+enum Check {
+    /// Its size and MD5 are the file's.
+    Confirmed,
+    /// Nothing says it's wrong, nothing confirmed it (Nexus has no MD5 for it, or couldn't be asked): why.
+    Unconfirmed(String),
+    /// Its size or MD5 isn't the file's: why.
+    Wrong(String),
+}
+
 /// Downloads the file of `link` into `dir`, telling `progress` the bytes so far and in all; `cancel` stops it (the
-/// part written is removed).
+/// part written is removed). A part an earlier download left goes on.
 ///
 /// # Errors
 ///
-/// When Nexus refuses (an expired key, a free account without one), can't be reached, or the folder can't be written.
+/// When Nexus refuses (an expired key, a free account without one), the download server can't be reached or keeps
+/// breaking off ([`TRIES`] times in a row with nothing new: what came stays for the next try), the file doesn't match
+/// Nexus's twice, or the folder can't be written.
 pub async fn file(
     client: &Client,
     credential: &Credential,
@@ -51,53 +84,239 @@ pub async fn file(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<Done> {
-    use futures_util::StreamExt as _;
-    use std::io::Write as _;
-
-    const ACTION: &str = "downloading a file";
     let details = format!("{}/v1/games/{}/mods/{}/files/{}.json", config::API, link.game, link.mod_id, link.file_id);
     let details: FileDetails = client.get_json(ACTION, &details, Some(credential)).await?;
     let name = crate::files::FolderName::new(&details.file_name)
         .map_err(|_| Error::nexus(ACTION, format!("a file name Windows can't take: {}", details.file_name)))?
         .to_string();
-    let url = format!("{}{}", config::API, link.download_link_path());
-    let mirrors: Vec<Mirror> = client.get_json(ACTION, &url, Some(credential)).await?;
-    let mirror = mirrors.first().ok_or_else(|| Error::nexus(ACTION, "no download link for the file"))?;
+    let expected = details.size_in_bytes;
     let to = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
     std::fs::create_dir_all(dir).map_err(io("create", dir))?;
-    let response = client.get_stream(ACTION, &mirror.uri).await?;
-    let total = response.content_length().unwrap_or(0);
-    let mut out = std::fs::File::create(&part).map_err(io("create", &part))?;
-    let mut stream = response.bytes_stream();
-    let mut done = 0;
-    let written = async {
-        while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
-            let chunk = chunk.map_err(|e| Error::nexus(ACTION, e.to_string()))?;
-            out.write_all(&chunk).map_err(io("write", &part))?;
-            done += chunk.len() as u64;
-            progress(done, total);
-        }
-        out.flush().map_err(io("write", &part))?;
-        Ok(true)
+
+    // (a part bigger than the file can't be the start of it)
+    let mut have = std::fs::metadata(&part).map_or(0, |m| m.len());
+    if expected.is_some_and(|size| have > size) {
+        have = 0;
     }
-    .await;
-    drop(out);
-    match written {
-        Ok(true) => {
-            std::fs::rename(&part, &to).map_err(io("save", &to))?;
-            Ok(Done::Saved(to))
+    if have > 0 {
+        log::info!("{name}: going on from the {have} bytes downloaded before");
+    }
+    let mut url: Option<String> = None;
+    let mut fruitless = 0;
+    let mut started_over = false;
+    loop {
+        if url.is_none() {
+            url = Some(mirror(client, credential, link).await?);
         }
-        Ok(false) => {
+        let before = have;
+        let step = if expected.is_some_and(|size| size > 0 && have == size) {
+            Step::Whole // (all of it came last time)
+        } else {
+            fetch(client, url.as_deref().unwrap_or_default(), &part, &mut have, expected, cancel, &mut progress).await?
+        };
+        match step {
+            Step::Cancelled => {
+                let _ = std::fs::remove_file(&part);
+                return Ok(Done::Cancelled);
+            }
+            Step::CutShort(why) => {
+                fruitless = if have > before { 0 } else { fruitless + 1 };
+                if fruitless >= TRIES {
+                    return Err(Error::nexus(
+                        ACTION,
+                        format!("{why} ({TRIES} tries in a row; downloading it again goes on from where it stopped)"),
+                    ));
+                }
+                log::warn!("{name}: {why}; trying again from byte {have}");
+                if have == before {
+                    url = None; // (a fresh link: the one used may have run out)
+                }
+                tokio::time::sleep(Duration::from_secs(fruitless.into())).await;
+            }
+            Step::Whole => match check(client, link, &part, expected).await? {
+                Check::Confirmed => {
+                    log::info!("{name}: size and MD5 match Nexus's record of the file");
+                    break;
+                }
+                Check::Unconfirmed(why) => {
+                    log::info!("{name}: whole ({have} bytes); not checked against Nexus: {why}");
+                    break;
+                }
+                Check::Wrong(why) if !started_over => {
+                    log::warn!("{name}: {why}; downloading it again from the start");
+                    started_over = true;
+                    have = 0;
+                    std::fs::remove_file(&part).map_err(io("delete", &part))?;
+                }
+                Check::Wrong(why) => {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(Error::nexus(ACTION, format!("{why}, downloaded twice")));
+                }
+            },
+        }
+        if cancel.load(Ordering::Relaxed) {
             let _ = std::fs::remove_file(&part);
-            Ok(Done::Cancelled)
+            return Ok(Done::Cancelled);
         }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
+    }
+    std::fs::rename(&part, &to).map_err(io("save", &to))?;
+    Ok(Done::Saved(to))
+}
+
+/// The file's first download link.
+async fn mirror(client: &Client, credential: &Credential, link: &FileLink) -> Result<String> {
+    let url = format!("{}{}", config::API, link.download_link_path());
+    let mirrors: Vec<Mirror> = client.get_json(ACTION, &url, Some(credential)).await?;
+    mirrors.into_iter().next().map(|m| m.uri).ok_or_else(|| Error::nexus(ACTION, "no download link for the file"))
+}
+
+/// One try: the file from byte `have` on (all of it when the server doesn't do ranges), appended to `part`.
+///
+/// # Errors
+///
+/// Only when `part` can't be written: a failing connection is [`Step::CutShort`].
+async fn fetch(
+    client: &Client,
+    url: &str,
+    part: &Path,
+    have: &mut u64,
+    expected: Option<u64>,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<Step> {
+    use futures_util::StreamExt as _;
+    use std::io::Write as _;
+
+    let response = match client.get_stream(ACTION, url, *have).await {
+        Ok(response) => response,
+        Err(e) => return Ok(Step::CutShort(e.to_string())),
+    };
+    let resumed = *have > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+    if !resumed {
+        *have = 0;
+    }
+    let total = response.content_length().map(|rest| rest + *have).or(expected).unwrap_or(0);
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(resumed)
+        .truncate(!resumed)
+        .open(part)
+        .map_err(io("create", part))?;
+    let mut stream = response.bytes_stream();
+    progress(*have, total);
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(Step::Cancelled);
         }
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(e) => {
+                out.flush().map_err(io("write", part))?;
+                return Ok(Step::CutShort(e.to_string()));
+            }
+        };
+        out.write_all(&chunk).map_err(io("write", part))?;
+        *have += chunk.len() as u64;
+        progress(*have, total);
+    }
+    out.flush().map_err(io("write", part))?;
+    Ok(if total > 0 && *have < total {
+        Step::CutShort(format!("the server stopped at {} of {total} bytes", *have))
+    } else {
+        Step::Whole
+    })
+}
+
+/// Holds a whole download against Nexus's record of the file: the size its details list, then its MD5.
+async fn check(client: &Client, link: &FileLink, part: &Path, expected: Option<u64>) -> Result<Check> {
+    let size = std::fs::metadata(part).map_err(io("read", part))?.len();
+    if let Some(expected) = expected.filter(|&e| e != size) {
+        return Ok(Check::Wrong(format!("it has {size} bytes where Nexus lists {expected}")));
+    }
+    let path = part.to_owned();
+    let md5 = tauri::async_runtime::spawn_blocking(move || lookup::md5_of(&path))
+        .await
+        .map_err(|e| Error::nexus(ACTION, e.to_string()))??;
+    Ok(match lookup::all_by_hash(client, &md5, &link.game).await {
+        Ok(files) if files.iter().any(|f| f.file_id == Some(link.file_id)) => Check::Confirmed,
+        Ok(files) if files.is_empty() => Check::Unconfirmed("Nexus has no MD5 like it".into()),
+        Ok(_) => Check::Wrong("its MD5 is another file's on Nexus".into()),
+        Err(e) => Check::Unconfirmed(e.to_string()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read as _, Write as _};
+
+    /// A server for three requests: the file cut short, then the rest as a range, then (a server that can't do
+    /// ranges) the whole file whatever is asked. Each request's text is sent back to the test.
+    fn server(file: &'static [u8]) -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let (tell, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (i, stream) in listener.incoming().take(3).enumerate() {
+                let mut stream = stream.unwrap();
+                let mut request = [0; 2048];
+                let n = stream.read(&mut request).unwrap();
+                tell.send(String::from_utf8_lossy(&request[..n]).to_lowercase()).unwrap();
+                let len = file.len();
+                let answer = match i {
+                    0 => [format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n").as_bytes(), &file[..40]].concat(),
+                    1 => [
+                        format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n", len - 40).as_bytes(),
+                        &file[40..],
+                    ]
+                    .concat(),
+                    _ => [format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n").as_bytes(), file].concat(),
+                };
+                stream.write_all(&answer).unwrap();
+            }
+        });
+        (url, heard)
+    }
+
+    #[test]
+    fn a_download_cut_short_goes_on_where_it_stopped() {
+        static FILE: [u8; 100] = {
+            let mut bytes = [0; 100];
+            let mut i: u8 = 0;
+            while i < 100 {
+                bytes[i as usize] = i;
+                i += 1;
+            }
+            bytes
+        };
+        let (url, heard) = server(&FILE);
+        let dir = std::env::temp_dir().join(format!("stroma-download-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("file.zip.part");
+        let client = Client::new().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut have = 0;
+        let mut seen = Vec::new();
+        let mut fetch_once = |have: &mut u64| {
+            tauri::async_runtime::block_on(fetch(&client, &url, &part, have, Some(100), &cancel, &mut |d, t| {
+                seen.push((d, t));
+            }))
+            .unwrap()
+        };
+        assert!(matches!(fetch_once(&mut have), Step::CutShort(_)));
+        assert_eq!(have, 40);
+        assert!(!heard.recv().unwrap().contains("range:"));
+        assert!(matches!(fetch_once(&mut have), Step::Whole));
+        assert_eq!(have, 100);
+        assert!(heard.recv().unwrap().contains("range: bytes=40-"));
+        assert_eq!(std::fs::read(&part).unwrap(), FILE);
+        // (a server that sends the whole file again: written over, not added to)
+        have = 40;
+        assert!(matches!(fetch_once(&mut have), Step::Whole));
+        assert_eq!(std::fs::read(&part).unwrap(), FILE);
+        assert_eq!(seen.last(), Some(&(100, 100)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
