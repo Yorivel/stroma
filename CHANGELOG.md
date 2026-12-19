@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-19
+
 ### Changed
 
 - A requirement its author's note calls optional ("Optional", "Recommended", "not required", "only if you want...")
