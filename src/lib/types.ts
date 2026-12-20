@@ -648,6 +648,8 @@ export interface Tab {
   description?: string;
   /** A preview (VS Code's italic tab): the next preview opened takes its place; a double-click or an edit keeps it. */
   preview?: boolean;
+  /** It has changes that aren't saved (VS Code's dirty editor): a dot where its close button is. */
+  dirty?: boolean;
 }
 
 /** A game update Steam made since Stroma last saw the game (core: games::update::Update). */

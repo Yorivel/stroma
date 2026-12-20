@@ -12,7 +12,6 @@ use stroma_game_api::GamePlugin;
 use stroma_vfs::Index;
 
 use crate::error::{io, Result};
-use crate::library::check::Judge;
 use crate::library::load_order::LoadOrder;
 use crate::library::GameSetup;
 use crate::session::{self, owner};
@@ -60,9 +59,7 @@ impl Compiled {
         folder: &Path,
         plugin: Option<&'static dyn GamePlugin>,
     ) -> Result<Self> {
-        let (order, _) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
-        let layers = session::layers(setup, &order);
-        let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+        let (index, layers) = session::compile(setup, order, folder, plugin)?;
         let owners = layers.iter().map(|l| owner(l).to_owned()).collect();
         Ok(Self {
             game: game.to_owned(),

@@ -1,4 +1,6 @@
-//! The Explorer view (locations.rs).
+//! Where things are (`locations.rs`: the breadcrumb's pickers, the games' Open Folder), the Explorer view's game
+//! folder (#78, `virtual_folder.rs`), and the files Stroma's editor opens besides mods' texts: its own TOML files and the
+//! game's own files.
 
 use super::*;
 
@@ -22,4 +24,130 @@ pub async fn reveal_location(state: State<'_>, place: crate::locations::Place) -
 pub fn open_terminal(state: State, place: crate::locations::Place) -> Answer<()> {
     let path = answer(state.user_data().and_then(|data| place.path(data, &state.steam_apps(false))))?;
     answer(crate::desktop::open_terminal(&path).map_err(crate::error::io("open a terminal in", path)))
+}
+
+/// The entries of folder `path` ('' for the game's folder) of a game's profile (`profile`, else the one in use) as the
+/// game sees it, the mods merged in (#78, `virtual_folder.rs`). `fresh`: the profile or its mods changed since the
+/// last listing, so its index is compiled again.
+#[tauri::command]
+pub async fn game_folder(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    profile: Option<String>,
+    path: String,
+    fresh: bool,
+) -> Answer<Vec<crate::virtual_folder::Entry>> {
+    let (managed, folder) = answer(super::game_check::open_at(&state, &game, profile.as_deref()))?;
+    let folders = folders.inner().clone();
+    let listed = tauri::async_runtime::spawn_blocking(move || {
+        let profile = managed.profile().to_owned();
+        let plugin = managed.plugin();
+        let compiled = folders.get(&game, &profile, fresh, || {
+            let (order, _) = managed.load_order()?;
+            crate::virtual_folder::Compiled::new(&game, &profile, &managed.setup, &order, &folder, plugin)
+        })?;
+        compiled.list(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    answer(listed)
+}
+
+/// Shows the real file behind `path` of the game's folder (one [`game_folder`] listed for the profile last listed)
+/// in File Explorer: the winning mod's copy, or the game's own.
+#[tauri::command]
+pub async fn reveal_game_file(
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    path: String,
+) -> Answer<()> {
+    let real = answer(folders.listed(&game, &path))?.real;
+    let real = answer(real.ok_or_else(|| Error::not_found("file", path.as_str())))?;
+    super::launch::reveal_in_windows(real).await
+}
+
+/// A file Stroma's editor opens that isn't a mod's text: Settings.toml, Keybindings.toml, a game's Game.toml (as VS
+/// Code's user, keybindings and workspace settings files), or one of the game's own files (read only).
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum EditorFile {
+    Settings,
+    Keybindings,
+    Game {
+        game: String,
+    },
+    /// A file of the game's folder the Explorer listed (`path` in it).
+    InGame {
+        game: String,
+        path: String,
+    },
+}
+
+impl EditorFile {
+    /// Where it is; Settings.toml and Keybindings.toml written first when missing, as their Open (TOML) commands do.
+    fn path(&self, state: &AppState, folders: &crate::virtual_folder::Folders) -> Result<std::path::PathBuf> {
+        match self {
+            Self::Settings => super::shortcuts::settings_file_written(state),
+            Self::Keybindings => super::shortcuts::keybindings_file_written(state),
+            Self::Game { game } => {
+                Ok(ManagedGame::open(state.user_data()?, game)?.setup.dir.join(crate::games::GAME_FILE))
+            }
+            Self::InGame { game, path } => {
+                folders.listed(game, path)?.real.ok_or_else(|| Error::not_found("file", path.as_str()))
+            }
+        }
+    }
+}
+
+/// Reads a file for Stroma's editor.
+#[tauri::command]
+pub async fn editor_file(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    file: EditorFile,
+) -> Answer<crate::library::mod_texts::TextView> {
+    let path = answer(file.path(&state, &folders))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let read = move || crate::library::mod_texts::read_text(&path, &name);
+    answer(tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?)
+}
+
+/// Saves a file of Stroma's editor, read with `stamp`: its new stamp; none: it changed on the disk since, and wasn't
+/// saved. Settings.toml and Keybindings.toml apply as they are watched; a Game.toml that wouldn't read is refused (the
+/// game would be lost to Stroma), and one the game can't open with is put back. The game's own files are only read.
+#[tauri::command]
+pub fn save_editor_file(
+    state: State,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    file: EditorFile,
+    text: String,
+    encoding: crate::library::mod_texts::Encoding,
+    stamp: Option<String>,
+) -> Answer<Option<String>> {
+    answer((|| {
+        let path = file.path(&state, &folders)?;
+        match &file {
+            EditorFile::InGame { path: shown, .. } => {
+                Err(Error::refused("File", shown.as_str(), "the game's own files are only read"))
+            }
+            EditorFile::Game { game } => {
+                toml::from_str::<crate::games::GameFile>(&text)
+                    .map_err(|e| Error::Parse { path: path.clone(), message: e.message().to_owned() })?;
+                let data = state.user_data()?;
+                state.hold(data, &ManagedGame::open(data, game)?)?;
+                let before = std::fs::read(&path).map_err(crate::error::io("read", &path))?;
+                let saved = crate::library::mod_texts::save_text(&path, &text, encoding, stamp.as_deref())?;
+                if let Err(e) = ManagedGame::open(data, game) {
+                    crate::files::write_atomic(&path, &before)?;
+                    return Err(e);
+                }
+                Ok(saved.map(|(_, after)| after))
+            }
+            EditorFile::Settings | EditorFile::Keybindings => {
+                let saved = crate::library::mod_texts::save_text(&path, &text, encoding, stamp.as_deref())?;
+                Ok(saved.map(|(_, after)| after))
+            }
+        }
+    })())
 }

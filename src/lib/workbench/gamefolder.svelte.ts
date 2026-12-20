@@ -5,6 +5,7 @@
  */
 import { copyText } from '#lib/dom.ts';
 import { pressOf } from '#lib/keybindings.ts';
+import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { FolderEntry, MenuEntry } from '#lib/types.ts';
 import type { Workbench } from './context';
@@ -12,6 +13,10 @@ import type { Workbench } from './context';
 /** What the Explorer needs of the workbench besides the shared context. */
 export interface GameFolderHost extends Workbench {
   showInModList(name: string): void;
+  /** Opens a mod's text file (`path`, in the mod's folder; `mod` null: Game Output's) in its mod window's editor. */
+  editText(mod: string | null, path: string): void;
+  /** Shows one of the game's own text files (`path` in the game's folder), read only. */
+  viewText(path: string, name: string): void;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
   edit(command: string, args: Record<string, unknown>): Promise<void>;
 }
@@ -103,6 +108,22 @@ export class GameFolder {
     if (game && entry.real) void this.#host.call('reveal_game_file', { game, path: entry.path });
   };
 
+  /** Whether the entry opens in the editor: a text file (a mod's to edit, the game's own to read). */
+  #editable = (entry: FolderEntry) => !entry.dir && !!entry.real && isTextFile(entry.path);
+
+  /** Enter or a double click on a file: a text file in the editor, else the file in File Explorer. */
+  open = ({ entry }: FolderRow) => {
+    if (entry.dir) return;
+    if (this.#editable(entry)) this.#edit(entry);
+    else this.#reveal(entry);
+  };
+
+  #edit(entry: FolderEntry) {
+    if (!entry.mod) return this.#host.viewText(entry.path, entry.name);
+    const output = entry.mod === OUTPUT;
+    this.#host.editText(output ? null : entry.mod, (output ? entry.path : entry.inMod) ?? entry.path);
+  }
+
   /** A row's right-click menu: VS Code's Explorer's Reveal and Copy Path entries, with the file's mod's. */
   menu = ({ entry }: FolderRow): MenuEntry[] => {
     const mod = entry.mod;
@@ -116,6 +137,7 @@ export class GameFolder {
         ]
       : [];
     return [
+      ...(this.#editable(entry) ? [{ label: 'Open', run: () => this.#edit(entry) }, 'separator' as const] : []),
       ...modEntries,
       {
         label: 'Reveal in File Explorer',

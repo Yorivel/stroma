@@ -219,14 +219,3 @@ pub async fn ask(
     };
     tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
 }
-
-/// The Settings editor's "Open Settings (TOML)": Settings.toml in the app Windows opens `.toml` files with, or
-/// Windows' "How do you want to open this file?" when there is none (as Explorer does). Written first when it doesn't
-/// exist yet, so it opens with its notes.
-#[tauri::command]
-pub async fn open_settings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    match settings_file_written(&state) {
-        Ok(path) => open_in_windows(window, path).await,
-        Err(e) => answer(Err(e)),
-    }
-}

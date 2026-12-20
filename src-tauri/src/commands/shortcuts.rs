@@ -33,20 +33,13 @@ fn edit_keybindings_file(state: &AppState, remove: &[Keybinding], add: &[Keybind
     Ok(view.clone())
 }
 
-/// The Keyboard Shortcuts page's "Open Keyboard Shortcuts (TOML)": Keybindings.toml as `open_settings_file` opens
-/// Settings.toml; written first (its header and no entries) when it doesn't exist yet.
-#[tauri::command]
-pub async fn open_keybindings_file(window: tauri::WebviewWindow, state: State<'_>) -> Answer<()> {
-    let path = match state.user_data() {
-        Ok(data) => data.keybindings_file(),
-        Err(e) => return answer(Err(e)),
-    };
+/// Keybindings.toml's path, the file written first (its header and no entries) when missing.
+pub(super) fn keybindings_file_written(state: &AppState) -> Result<std::path::PathBuf> {
+    let path = state.user_data()?.keybindings_file();
     if !path.exists() {
-        if let Err(e) = keybindings::edit(&path, &[], &[]) {
-            return answer(Err(e));
-        }
+        keybindings::edit(&path, &[], &[])?;
     }
-    open_in_windows(window, path).await
+    Ok(path)
 }
 
 /// Keybindings.toml changed on disk: read again; if that changed anything, the interface gets it

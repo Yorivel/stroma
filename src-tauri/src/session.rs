@@ -210,6 +210,20 @@ pub fn mods_with_code(setup: &GameSetup, order: &LoadOrder) -> Result<Vec<String
 /// Between a layer's mod and its part in [`layers`]' names (`Mod > Part`); `>` can't be in a folder name.
 const PART: &str = " > ";
 
+/// The index a launch builds of the enabled mods of `order` over the game in `folder` (a broken mod left out, as a
+/// launch leaves it out), with its layers: what the Conflicts view and the Explorer show.
+pub fn compile(
+    setup: &GameSetup,
+    order: &LoadOrder,
+    folder: &Path,
+    plugin: Option<&dyn stroma_game_api::GamePlugin>,
+) -> Result<(stroma_vfs::Index, Vec<Layer>)> {
+    let (order, _) = setup.without_broken(order, crate::library::check::Judge { plugin, game: Some(folder) });
+    let layers = layers(setup, &order);
+    let index = stroma_vfs::Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+    Ok((index, layers))
+}
+
 /// The mod a layer is of.
 pub fn owner(layer: &Layer) -> &str {
     layer.name.split(PART).next().unwrap_or_default()

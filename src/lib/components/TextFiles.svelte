@@ -98,36 +98,13 @@
       return;
     }
     if (gone) return;
-    const made = lib.monaco.editor.create(editorBox, {
-      model: null,
-      automaticLayout: true,
-      contextmenu: false, // (Stroma's own menu)
-      fixedOverflowWidgets: true,
-      fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-editor'),
-      fontSize: 14,
-      minimap: { enabled: false },
-      readOnlyMessage: { value: 'The file can be changed again once the game is closed.' },
-      unicodeHighlight: { ambiguousCharacters: false }, // (mods in other scripts)
-      unusualLineTerminators: 'off',
-    });
-    const opener = lib.monaco.editor.registerLinkOpener({
-      open: (uri) => {
-        onlink(uri.toString(true));
-        return true;
-      },
-    });
-    cleanup.push(
-      lib.followTheme(),
-      () => opener.dispose(),
-      () => made.dispose(),
+    const { editor: made, dispose } = lib.createEditor(
+      editorBox,
+      onlink,
+      'The file can be changed again once the game is closed.',
     );
+    cleanup.push(dispose);
     lib.onFind(made, (next) => (query = next));
-    // (a right-click puts the cursor there, but on selected text: contextmenu.ts)
-    made.onContextMenu(({ target }) => {
-      made.focus();
-      const { position } = target;
-      if (position && !made.getSelections()?.some((s) => s.containsPosition(position))) made.setPosition(position);
-    });
     ed = made;
   });
   onDestroy(() => {
@@ -310,30 +287,8 @@
   );
 
   // --- The right-click menu and the shortcuts
-  /** One of the editor's own commands. */
-  const command = (label: string, keybinding: string, id: string, changes = false): MenuEntry => ({
-    label,
-    keybinding,
-    disabled: changes && running,
-    run: () => {
-      ed?.focus();
-      ed?.trigger('menu', id, null);
-    },
-  });
   const editorMenu = (): MenuEntry[] | null =>
-    file === null || !open
-      ? null
-      : [
-          command('Cut', 'Ctrl+X', 'editor.action.clipboardCutAction', true),
-          command('Copy', 'Ctrl+C', 'editor.action.clipboardCopyAction'),
-          command('Paste', 'Ctrl+V', 'editor.action.clipboardPasteAction', true),
-          'separator',
-          command('Find', 'Ctrl+F', 'actions.find'),
-          command('Replace', 'Ctrl+H', 'editor.action.startFindReplaceAction', true),
-          command('Change All Occurrences', 'Ctrl+F2', 'editor.action.changeAll', true),
-          'separator',
-          ...saveEntries(file),
-        ];
+    file === null || !open || !ed || !lib ? null : lib.editorMenu(ed, running, saveEntries(file));
 
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.shiftKey) return;

@@ -22,6 +22,7 @@ function host() {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const edits: [string, Record<string, unknown>][] = [];
   const shown: string[] = [];
+  const texts: [string | null, string][] = [];
   const folder = new GameFolder({
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
@@ -31,9 +32,11 @@ function host() {
     current: { game: { id: 'l/G', profile: 'P' } } as GameView,
     ask: () => {},
     showInModList: (name) => void shown.push(name),
+    editText: (mod, path) => void texts.push([mod, path]),
+    viewText: (path) => void texts.push(['(game)', path]),
     edit: async (command, args) => void edits.push([command, args]),
   });
-  return { folder, calls, edits, shown };
+  return { folder, calls, edits, shown, texts };
 }
 const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label);
@@ -62,7 +65,7 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
   });
 
   it('offers the file’s mod, and hides it there', async () => {
-    const { folder, edits, shown } = host();
+    const { folder, edits, shown, texts } = host();
     await folder.load();
     folder.fold({ data: false });
     await Promise.resolve();
@@ -74,6 +77,13 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(shown).toEqual(['B']);
     expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
     expect(item(folder.menu(out), 'Hide in Mod')).toBeUndefined();
+    folder.open(ini);
+    folder.open(out);
+    expect(texts).toEqual([
+      ['B', 'data\\a.ini'],
+      [null, 'data\\out.log'],
+    ]);
+    expect(item(folder.menu(ini), 'Open')).toBeDefined();
     expect(item(folder.menu(folder.rows.at(-1)!), 'Show in Mod List')).toBeUndefined();
   });
 });

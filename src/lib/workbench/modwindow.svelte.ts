@@ -5,13 +5,14 @@
  * Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { choose, confirm } from '#lib/tauri.ts';
+import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
 import { nameProblem } from '#lib/format.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, type Tools } from './tools.svelte';
+import { leaveTexts, saveText } from './texts';
 import type { Workbench } from './context';
 
 /** What the mod window needs of the workbench besides the shared context. */
@@ -106,16 +107,7 @@ export class ModWindowArea {
     const save = (stamp: string | null) =>
       invoke<string | null>('save_mod_text', { ...file, text, encoding: view.encoding, stamp });
     try {
-      let stamp = await save(view.stamp);
-      if (stamp === null) {
-        const sure = await confirm(
-          `'${fileName(path)}' has changed since you opened it. Do you want to overwrite it?`,
-          'What changed in it meanwhile is lost then.',
-          '&Overwrite',
-          'warning',
-        );
-        if (sure) stamp = await save(null);
-      }
+      const stamp = await saveText(fileName(path), view.stamp, save);
       if (stamp !== null) this.saved += 1;
       return stamp;
     } catch (e) {
@@ -127,18 +119,8 @@ export class ModWindowArea {
   /** Before the window goes: text files with changes are saved or given up, as the user says (VS Code's question).
    *  Whether it can go. */
   async canLeave(): Promise<boolean> {
-    if (!this.#host.shown || !this.unsaved.length) return true;
-    const names = this.unsaved.map(fileName);
-    const one = names.length === 1;
-    const choice = await choose(
-      one
-        ? `Do you want to save the changes you made to ${names[0]}?`
-        : `Do you want to save the changes to the following ${names.length} files?`,
-      `${one ? '' : `${names.join('\n')}\n\n`}Your changes will be lost if you don't save them.`,
-      [one ? '&Save' : '&Save All', "Do&n't Save"],
-      'warning',
-    );
-    if (choice === null || (choice === 0 && !(await this.view?.saveAll()))) return false;
+    if (!this.#host.shown) return true;
+    if (!(await leaveTexts(this.unsaved.map(fileName), async () => !!(await this.view?.saveAll())))) return false;
     this.unsaved = [];
     return true;
   }

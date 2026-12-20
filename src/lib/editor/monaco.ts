@@ -1,6 +1,7 @@
 /**
  * The text editor: Monaco, the editor inside VS Code (MIT), with the parts a mod's text files need and the colours of
- * Stroma's themes. Large, so only ever loaded with `import()` as an editor opens (TextFiles.svelte).
+ * Stroma's themes. Large, so only ever loaded with `import()` as an editor opens (TextFiles.svelte, FileEditor.svelte).
+ * Both make theirs here, with its right-click menu, so they work alike.
  */
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import 'monaco-editor/features/bracketMatching/register.js';
@@ -37,6 +38,7 @@ import { jsonDefaults } from 'monaco-editor/languages/features/json/register.js'
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import { matcher, type Matcher } from '#lib/find.ts';
+import type { MenuEntry } from '#lib/types.ts';
 import { EDITOR_THEMES } from './themes.generated';
 
 export { monaco };
@@ -82,4 +84,71 @@ export function onFind(editor: monaco.editor.ICodeEditor, listener: (query: Matc
     last = now;
     listener(matcher(text, { regex, wholeWord, matchCase }));
   });
+}
+
+/** Stroma's editor in `box`: Monaco as VS Code sets it up for a file (Stroma's own right-click menu, [`editorMenu`]),
+ *  links handed to `onlink`, the page's theme; a right-click puts the cursor where it is unless on selected text
+ *  (contextmenu.ts). `readOnlyMessage`: what typing into it while it can only be read says. Returns the editor and
+ *  what disposes it. */
+export function createEditor(
+  box: HTMLElement,
+  onlink: (url: string) => void,
+  readOnlyMessage: string,
+): { editor: monaco.editor.IStandaloneCodeEditor; dispose: () => void } {
+  const editor = monaco.editor.create(box, {
+    model: null,
+    automaticLayout: true,
+    contextmenu: false, // (Stroma's own menu)
+    fixedOverflowWidgets: true,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-editor'),
+    fontSize: 14,
+    minimap: { enabled: false },
+    readOnlyMessage: { value: readOnlyMessage },
+    unicodeHighlight: { ambiguousCharacters: false }, // (mods in other scripts)
+    unusualLineTerminators: 'off',
+  });
+  const opener = monaco.editor.registerLinkOpener({
+    open: (uri) => {
+      onlink(uri.toString(true));
+      return true;
+    },
+  });
+  const theme = followTheme();
+  editor.onContextMenu(({ target }) => {
+    editor.focus();
+    const { position } = target;
+    if (position && !editor.getSelections()?.some((s) => s.containsPosition(position))) editor.setPosition(position);
+  });
+  return {
+    editor,
+    dispose: () => {
+      theme();
+      opener.dispose();
+      editor.dispose();
+    },
+  };
+}
+
+/** The editor's right-click menu: VS Code's Cut, Copy, Paste, Find, Replace and Change All Occurrences (those that
+ *  change the text off while it can only be read: `readOnly`), then `more` (Save, Revert File). */
+export function editorMenu(editor: monaco.editor.ICodeEditor, readOnly: boolean, more: MenuEntry[]): MenuEntry[] {
+  const command = (label: string, keybinding: string, id: string, changes = false): MenuEntry => ({
+    label,
+    keybinding,
+    disabled: changes && readOnly,
+    run: () => {
+      editor.focus();
+      editor.trigger('menu', id, null);
+    },
+  });
+  return [
+    command('Cut', 'Ctrl+X', 'editor.action.clipboardCutAction', true),
+    command('Copy', 'Ctrl+C', 'editor.action.clipboardCopyAction'),
+    command('Paste', 'Ctrl+V', 'editor.action.clipboardPasteAction', true),
+    'separator',
+    command('Find', 'Ctrl+F', 'actions.find'),
+    command('Replace', 'Ctrl+H', 'editor.action.startFindReplaceAction', true),
+    command('Change All Occurrences', 'Ctrl+F2', 'editor.action.changeAll', true),
+    ...(more.length ? ['separator' as const, ...more] : []),
+  ];
 }

@@ -105,6 +105,29 @@ fn hash(bytes: &[u8]) -> String {
     files::hex(&Sha256::digest(bytes))
 }
 
+/// Reads the text file at `file` for the editor (`shown`: its name in the refusals): too large or not text, refused.
+pub fn read_text(file: &Path, shown: &str) -> Result<TextView> {
+    let refused = |reason: &str| Error::refused("File", shown, reason);
+    if std::fs::metadata(file).map_err(io("read", file))?.len() > LARGEST {
+        return Err(refused("it is too large for the editor"));
+    }
+    let bytes = std::fs::read(file).map_err(io("read", file))?;
+    let (text, encoding) = decode(&bytes).ok_or_else(|| refused("it isn't a text file"))?;
+    Ok(TextView { text, encoding, output: false, stamp: hash(&bytes) })
+}
+
+/// Saves `text` over the file at `file` that was read with `stamp` (none: whatever is there is written over). Answers
+/// with its stamps before and after; none: it changed on the disk since, and nothing was saved.
+pub fn save_text(file: &Path, text: &str, encoding: Encoding, stamp: Option<&str>) -> Result<Option<(String, String)>> {
+    let before = std::fs::read(file).map_err(io("read", file))?;
+    if stamp.is_some_and(|stamp| stamp != hash(&before)) {
+        return Ok(None);
+    }
+    let bytes = encode(text, encoding);
+    files::write_atomic(file, &bytes)?;
+    Ok(Some((hash(&before), hash(&bytes))))
+}
+
 /// The file of the mod folder `dir` that is `shown` to the game, as it is named on the disk (it may be hidden).
 fn on_disk(dir: &Path, shown: &str) -> Option<PathBuf> {
     let plain = dir.join(shown);
@@ -132,13 +155,7 @@ impl GameSetup {
     /// Reads a mod's text file.
     pub fn mod_text(&self, name: &str, path: &str) -> Result<TextView> {
         let (file, output) = self.text_file(&self.existing_mod(name)?, path)?;
-        let refused = |reason: &str| Error::refused("File", shown_path(path), reason);
-        if std::fs::metadata(&file).map_err(io("read", &file))?.len() > LARGEST {
-            return Err(refused("it is too large for the editor"));
-        }
-        let bytes = std::fs::read(&file).map_err(io("read", &file))?;
-        let (text, encoding) = decode(&bytes).ok_or_else(|| refused("it isn't a text file"))?;
-        Ok(TextView { text, encoding, output, stamp: hash(&bytes) })
+        Ok(TextView { output, ..read_text(&file, &shown_path(path))? })
     }
 
     /// Saves a mod's text file, the copy that was read, whose `stamp` it had (none: whatever is on the disk is written
@@ -153,17 +170,12 @@ impl GameSetup {
     ) -> Result<Option<String>> {
         let name = self.existing_mod(name)?;
         let (file, output) = self.text_file(&name, path)?;
-        let before = std::fs::read(&file).map_err(io("read", &file))?;
-        if stamp.is_some_and(|stamp| stamp != hash(&before)) {
-            return Ok(None);
-        }
-        let bytes = encode(text, encoding);
-        files::write_atomic(&file, &bytes)?;
+        let Some((before, after)) = save_text(&file, text, encoding, stamp)? else { return Ok(None) };
         if !output {
-            self.record_edit(&name, &shown_path(path), &hash(&before), &hash(&bytes))?;
+            self.record_edit(&name, &shown_path(path), &before, &after)?;
         }
         log::info!("{name}: saved {}{path}", if output { "Game Output's " } else { "" });
-        Ok(Some(hash(&bytes)))
+        Ok(Some(after))
     }
 
     /// Records in `Mod.toml` that the user changed a file from `before` to `after` (back to the mod's own version: no

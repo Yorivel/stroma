@@ -26,6 +26,21 @@ pub(super) fn vanilla_target(
 }
 
 /// Where Steam installed `managed` (`fresh`: Steam's list read again first).
+/// The game `game` with its profile `profile` shown (none: the one in use), and the folder it is installed in.
+pub(super) fn open_at(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+) -> Result<(ManagedGame, std::path::PathBuf)> {
+    let data = state.user_data()?;
+    let mut managed = ManagedGame::open(data, game)?;
+    if let Some(profile) = profile {
+        managed.show_profile(profile)?;
+    }
+    let folder = installed(state, &managed, false)?.folder;
+    Ok((managed, folder))
+}
+
 pub(super) fn installed(state: &AppState, managed: &ManagedGame, fresh: bool) -> Result<SteamApp> {
     let app_id = managed.steam_app_id().ok_or_else(|| Error::not_found("Steam game", managed.name.as_str()))?;
     state
@@ -46,16 +61,7 @@ pub async fn conflicts(
     profile: Option<String>,
 ) -> Answer<Vec<crate::conflicts::ModConflicts>> {
     use tauri::{Emitter, Manager};
-    let found = (|| {
-        let data = state.user_data()?.clone();
-        let mut managed = ManagedGame::open(&data, &game)?;
-        if let Some(profile) = &profile {
-            managed.show_profile(profile)?;
-        }
-        let folder = installed(&state, &managed, false)?.folder;
-        Ok::<_, Error>((managed, folder))
-    })();
-    let (managed, folder) = answer(found)?;
+    let (managed, folder) = answer(open_at(&state, &game, profile.as_deref()))?;
     // (the game's list of its own paths, when its plugin names one: fetched the first time, the view read again after)
     let list = managed.plugin().and_then(|p| p.packed_names()).cloned();
     let names = list.as_ref().map(|list| (app.state::<crate::tools::Tools>().names_file(list), list.file.clone()));
@@ -77,56 +83,6 @@ pub async fn conflicts(
     .await
     .map_err(|e| e.to_string())?;
     answer(found)
-}
-
-/// The entries of folder `path` ('' for the game's folder) of a game's profile (`profile`, else the one in use) as the
-/// game sees it, the mods merged in (#78, `virtual_folder.rs`). `fresh`: the profile or its mods changed since the
-/// last listing, so its index is compiled again.
-#[tauri::command]
-pub async fn game_folder(
-    state: State<'_>,
-    folders: tauri::State<'_, crate::virtual_folder::Folders>,
-    game: String,
-    profile: Option<String>,
-    path: String,
-    fresh: bool,
-) -> Answer<Vec<crate::virtual_folder::Entry>> {
-    let found = (|| {
-        let data = state.user_data()?.clone();
-        let mut managed = ManagedGame::open(&data, &game)?;
-        if let Some(profile) = &profile {
-            managed.show_profile(profile)?;
-        }
-        let folder = installed(&state, &managed, false)?.folder;
-        Ok::<_, Error>((managed, folder))
-    })();
-    let (managed, folder) = answer(found)?;
-    let folders = folders.inner().clone();
-    let listed = tauri::async_runtime::spawn_blocking(move || {
-        let profile = managed.profile().to_owned();
-        let plugin = managed.plugin();
-        let compiled = folders.get(&game, &profile, fresh, || {
-            let (order, _) = managed.load_order()?;
-            crate::virtual_folder::Compiled::new(&game, &profile, &managed.setup, &order, &folder, plugin)
-        })?;
-        compiled.list(&path)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    answer(listed)
-}
-
-/// Shows the real file behind `path` of the game's folder (one [`game_folder`] listed for the profile last listed)
-/// in File Explorer: the winning mod's copy, or the game's own.
-#[tauri::command]
-pub async fn reveal_game_file(
-    folders: tauri::State<'_, crate::virtual_folder::Folders>,
-    game: String,
-    path: String,
-) -> Answer<()> {
-    let real = answer(folders.listed(&game, &path))?.real;
-    let real = answer(real.ok_or_else(|| Error::not_found("file", path.as_str())))?;
-    super::launch::reveal_in_windows(real).await
 }
 
 /// Checks the game's folder against Steam's record of the installed build, quickly or every file (`full`); the

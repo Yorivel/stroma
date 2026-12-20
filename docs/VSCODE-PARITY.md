@@ -367,6 +367,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Keys: Shift+Alt+R reveals the real file, Shift+Alt+C copies its path, Ctrl+Shift+Alt+C the path in the game's folder
   (VS Code's Copy Relative Path). Right-click: Show in Mod List and Hide in Mod for a mod's file, then Reveal and the
   two Copy Paths, VS Code's order.
+- Enter or a double click on a text file opens it, as VS Code's Explorer opens a file: a mod's in its mod window's
+  Text Files tab, the game's own in a read-only editor tab (a lock icon, as VS Code's read-only editors).
+- Stroma's own files open in editor tabs (`FileEditor.svelte`), as VS Code opens settings.json, keybindings.json and
+  the workspace's settings (Game.toml): a dot on the tab while there are changes (the close button on hover,
+  `multieditortabscontrol.css`), VS Code's "Do you want to save the changes you made to ...?" before it closes.
 - The libraries and Stroma's folders it showed before: the breadcrumb's game picker still lists them; each game's
   menus (its tab, its Home card, the Storage page) have Open Folder (Game Folder, Mods, Downloads, Profiles, Game
   Output, Logs).

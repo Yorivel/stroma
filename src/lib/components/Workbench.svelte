@@ -81,6 +81,8 @@
   import StatusBar from '#lib/components/StatusBar.svelte';
   import TitleBar from '#lib/components/TitleBar.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
+  import FileEditor from '#lib/components/FileEditor.svelte';
+  import { leaveTexts, saveText } from '#lib/workbench/texts.ts';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '#lib/components/Menu.svelte';
@@ -112,6 +114,7 @@
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
     SavesView,
+    TextView,
     Tool,
     ToolsList,
     NexusLimits,
@@ -275,7 +278,7 @@
 
   /** Something in Settings.toml that doesn't fit, with the button that opens the file to fix it. */
   function showSettingsProblem(problem: string) {
-    notify('warning', problem, '', { label: 'Open Settings (TOML)', run: () => call('open_settings_file') });
+    notify('warning', problem, '', { label: 'Open Settings (TOML)', run: () => openSettingsFile() });
   }
 
   // Settings.toml edited outside Stroma: the core reads it again and sends the settings when they changed, and what
@@ -535,6 +538,7 @@
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
         if (modWindow.textsToLose && !(await modWindow.canLeave())) return e.preventDefault();
+        if (!(await canCloseFiles(Object.keys(fileTabs)))) return e.preventDefault();
         await saveUi();
       }),
     ),
@@ -1453,6 +1457,13 @@
     },
     ask: (request) => (quick = request),
     showInModList: (name) => void showInModList(name),
+    viewText: (path, name) => current && viewGameFile(current.game.id, path, name),
+    editText(name, path) {
+      const mod = name === null ? null : current?.entries.find((e) => !e.isSeparator && e.name === name);
+      if (mod === undefined) return;
+      modWindow.show(mod, 'text');
+      modWindow.open = { ...modWindow.open, file: path };
+    },
     edit,
   });
   let gameFolderTree = $state<GameFolderTree>();
@@ -1510,6 +1521,7 @@
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       storage.openFolderEntry(game.id),
+      { label: 'Open Game Settings (TOML)', run: () => openGameSettings(game) },
       'separator',
       { label: 'Remove from Stroma...', disabled: running.includes(game.id), run: () => void storage.remove(game) },
     ];
@@ -2319,6 +2331,111 @@
     if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
   }
 
+  // --- Files in editor tabs (#78): Stroma's own TOML files and a game's Game.toml (as VS Code opens its settings and
+  // keybindings JSON in its own editor), and the game's own text files, read only (FileEditor.svelte; core:
+  // commands/explorer.rs `editor_file`)
+  type EditorFile =
+    | { kind: 'settings' | 'keybindings' }
+    | { kind: 'game'; game: string }
+    | { kind: 'in-game'; game: string; path: string };
+  interface FileTab {
+    file: EditorFile;
+    name: string;
+    note: string;
+    readOnly: boolean;
+  }
+  let fileTabs = $state<Record<string, FileTab>>({});
+  let fileDirty = $state<Record<string, boolean>>({});
+  const fileEditors = $state<Record<string, FileEditor>>({});
+
+  function openFile(id: string, tab: FileTab, description?: string) {
+    // (bound to its editor: never undefined, which a prop with a fallback refuses)
+    fileDirty[id] ??= false;
+    fileTabs = { ...fileTabs, [id]: tab };
+    modal = null;
+    openTab({ id, label: tab.name, icon: tab.readOnly ? 'lock' : 'file', description });
+  }
+  const openSettingsFile = () =>
+    openFile('file:settings', {
+      file: { kind: 'settings' },
+      name: 'Settings.toml',
+      note: "Stroma's settings, as the Settings page writes them: they apply as you save.",
+      readOnly: false,
+    });
+  const openKeybindingsFile = () =>
+    openFile('file:keybindings', {
+      file: { kind: 'keybindings' },
+      name: 'Keybindings.toml',
+      note: 'Your keyboard shortcuts, as the Keyboard Shortcuts page writes them: they apply as you save.',
+      readOnly: false,
+    });
+  /** A game's Game.toml (VS Code's workspace settings). */
+  const openGameSettings = (game: Game) =>
+    openFile(
+      `file:game:${game.id}`,
+      {
+        file: { kind: 'game', game: game.id },
+        name: 'Game.toml',
+        note: `${game.name} in Stroma: its profile, its folders, how it starts. A file that wouldn't read isn't saved.`,
+        readOnly: false,
+      },
+      game.name,
+    );
+  /** A file of the game's folder that is the game's own: read only (mods never change those). */
+  const viewGameFile = (game: string, path: string, name: string) =>
+    openFile(
+      `file:in-game:${game}:${path}`,
+      {
+        file: { kind: 'in-game', game, path },
+        name,
+        note: "The game's own file: it can only be read here, as mods never change the game's files.",
+        readOnly: true,
+      },
+      path.includes('\\') ? path.slice(0, path.lastIndexOf('\\')) : undefined,
+    );
+
+  async function writeFile(tab: FileTab, text: string, view: TextView): Promise<string | null> {
+    // (not `call`: its null is an error, the core's is a file changed meanwhile)
+    const save = (stamp: string | null) =>
+      invoke<string | null>('save_editor_file', { file: tab.file, text, encoding: view.encoding, stamp });
+    try {
+      const stamp = await saveText(tab.name, view.stamp, save);
+      if (stamp !== null && tab.file.kind === 'game') await refresh();
+      return stamp;
+    } catch (e) {
+      notify('error', String(e));
+      return null;
+    }
+  }
+  /** Before file tabs close (or the window): their changes saved or given up, as the user says. */
+  async function canCloseFiles(ids: string[]): Promise<boolean> {
+    const dirty = ids.filter((id) => fileTabs[id] && fileDirty[id]);
+    return leaveTexts(
+      dirty.map((id) => fileTabs[id].name),
+      async () => {
+        for (const id of dirty) if (!(await fileEditors[id]?.save())) return false;
+        return true;
+      },
+    );
+  }
+  // (a closed tab's file goes; a tab's dot follows its changes)
+  $effect(() => {
+    const open = new Set(tabs.map((t) => t.id));
+    untrack(() => {
+      const gone = Object.keys(fileTabs).filter((id) => !open.has(id));
+      if (!gone.length) return;
+      fileTabs = Object.fromEntries(Object.entries(fileTabs).filter(([id]) => open.has(id)));
+      for (const id of gone) delete fileDirty[id];
+    });
+  });
+  $effect(() => {
+    const dirty = { ...fileDirty };
+    untrack(() => {
+      if (tabs.some((t) => fileTabs[t.id] && !!t.dirty !== !!dirty[t.id]))
+        tabs = tabs.map((t) => (fileTabs[t.id] ? { ...t, dirty: !!dirty[t.id] } : t));
+    });
+  });
+
   /** The profiles opened, by tab id, most recent first (ui state `recent`): a profile tab shown goes first. */
   let recentProfiles = $state<string[]>([]);
   $effect(() => {
@@ -2477,7 +2594,7 @@
       toldProblems.add(problem);
       notify('warning', problem, '', {
         label: 'Open Keyboard Shortcuts (TOML)',
-        run: () => call('open_keybindings_file'),
+        run: () => openKeybindingsFile(),
       });
     }
   });
@@ -2886,7 +3003,7 @@
     {
       id: 'keybindings-file',
       label: 'Preferences: Open Keyboard Shortcuts (TOML)', // (VS Code's "... (JSON)")
-      run: () => call('open_keybindings_file'),
+      run: () => openKeybindingsFile(),
     },
     {
       // (the Keyboard Shortcuts page's, while its table has the focus: keybindings.editor.addKeybinding)
@@ -2899,8 +3016,14 @@
     },
     {
       id: 'settings-file',
-      label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)"; Settings.toml in its own app)
-      run: () => call('open_settings_file'),
+      label: 'Preferences: Open User Settings (TOML)', // (VS Code's "... (JSON)", in its own editor)
+      run: () => openSettingsFile(),
+    },
+    {
+      id: 'game-settings-file',
+      label: 'Preferences: Open Game Settings (TOML)', // (VS Code's "Open Workspace Settings (JSON)")
+      enabled: () => !!current,
+      run: () => current && openGameSettings(current.game),
     },
     {
       id: 'color-theme',
@@ -3228,7 +3351,7 @@
   <Modal
     title="Settings"
     icon="settings"
-    actions={[{ icon: 'go-to-file', label: 'Open Settings (TOML)', run: () => call('open_settings_file') }]}
+    actions={[{ icon: 'go-to-file', label: 'Open Settings (TOML)', run: () => openSettingsFile() }]}
     bind:place={modalPlace}
     onclose={() => (modal = null)}
   >
@@ -3335,9 +3458,7 @@
   <Modal
     title="Keyboard Shortcuts"
     icon="keyboard"
-    actions={[
-      { icon: 'go-to-file', label: 'Open Keyboard Shortcuts (TOML)', run: () => call('open_keybindings_file') },
-    ]}
+    actions={[{ icon: 'go-to-file', label: 'Open Keyboard Shortcuts (TOML)', run: () => openKeybindingsFile() }]}
     bind:place={modalPlace}
     onclose={() => (modal = null)}
   >
@@ -3508,6 +3629,7 @@
           dropPart="editor"
           {tabActions}
           onnew={newTab}
+          canClose={canCloseFiles}
         >
           {#snippet actions()}
             {#if current && activeTab === profileTab}
@@ -3677,6 +3799,20 @@
       {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
         <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
       {/if}
+      <!-- (open while their tabs are, shown while active: what was typed stays) -->
+      {#each Object.entries(fileTabs) as [id, tab] (id)}
+        <FileEditor
+          bind:this={fileEditors[id]}
+          bind:dirty={fileDirty[id]}
+          name={tab.name}
+          active={activeTab === id}
+          readOnly={tab.readOnly}
+          note={tab.note}
+          read={() => invoke<TextView>('editor_file', { file: tab.file })}
+          write={(text, view) => writeFile(tab, text, view)}
+          onlink={openLink}
+        />
+      {/each}
     </main>
     {#if panelVisible}
       {#if !panelMaximized && panelAcross}
@@ -3819,10 +3955,7 @@
     {#if c === 'explorer'}<GameFolderTree
         bind:this={gameFolderTree}
         folder={gameFolder}
-        onopen={(row) =>
-          row.entry.real &&
-          !row.entry.dir &&
-          void call('reveal_game_file', { game: current?.game.id, path: row.entry.path })}
+        onopen={gameFolder.open}
       />{/if}
     {#if c === 'conflicts'}<ConflictsTree
         bind:this={conflictsTree}

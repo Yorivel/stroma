@@ -12,6 +12,12 @@ All notable changes to Stroma are recorded here. The format follows
   show its mod in the list or hide the file in that mod; Reveal and Copy Path take the real file. The libraries and
   each game's folders it listed before are in each game's menus as Open Folder (its tab, its Home card, the Storage
   page) and in the breadcrumb's game picker.
+- Open User Settings (TOML), Open Keyboard Shortcuts (TOML) and the new Open Game Settings (TOML) (the palette, a
+  game's tab menu) open the file in Stroma's own editor tab instead of another app, as VS Code opens its settings
+  files: saving applies it at once, a tab with unsaved changes shows a dot and asks before it closes, and a Game.toml
+  that wouldn't read isn't saved (the game would be lost to Stroma).
+- A text file in the Explorer opens on Enter or a double click: a mod's in that mod's Text Files tab, at the file; the
+  game's own in a tab where it can only be read.
 
 ## [0.38.0] - 2026-12-20
 

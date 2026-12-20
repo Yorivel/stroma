@@ -12,10 +12,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use stroma_game_api::GamePlugin;
-use stroma_vfs::Index;
 
-use crate::error::{io, Result};
-use crate::library::check::Judge;
+use crate::error::Result;
 use crate::library::load_order::LoadOrder;
 use crate::library::GameSetup;
 use crate::session::{self, owner};
@@ -67,10 +65,7 @@ pub fn find(
     plugin: Option<&dyn GamePlugin>,
     names: Option<(&Path, &str)>,
 ) -> Result<Vec<ModConflicts>> {
-    // (a broken mod isn't in a launch)
-    let (order, _) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
-    let layers = session::layers(setup, &order);
-    let index = Index::compile(folder, &layers).map_err(io("read the mods for", folder))?;
+    let (index, layers) = session::compile(setup, order, folder, plugin)?;
     let owner = |layer: usize| owner(&layers[layer]).to_owned();
     // (keyed by the first layer of each mod: load order)
     let mut found: BTreeMap<usize, ModConflicts> = BTreeMap::new();
@@ -111,7 +106,7 @@ pub fn find(
         }
         entry(&winner, |m| &mut m.wins, Contest { path: provided.path.clone(), inside: None, mods: losers });
     }
-    let over = session::wins_over(&order, &layers);
+    let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
     let mut packed = plugin.map_or_default(|p| p.packed(folder, &files));
     let unnamed: Vec<u64> = packed.iter().filter(|c| c.name.is_none()).map(|c| c.hash).collect();

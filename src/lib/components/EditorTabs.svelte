@@ -36,6 +36,7 @@
     dropping = false,
     tabActions,
     onnew,
+    canClose,
   }: {
     tabs: Tab[];
     active: string;
@@ -53,6 +54,8 @@
     /** What a tab's content offers in its menu, after the Close group (where VS Code puts a file's Copy Path and
      *  Reveal in File Explorer): a profile tab's game. */
     tabActions?: (id: string) => MenuEntry[];
+    /** Before tabs close: whether they may (a tab with unsaved changes asks first, as VS Code's editors do). */
+    canClose?: (ids: string[]) => Promise<boolean>;
     /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while there
      *  is one. */
     onnew?: () => void;
@@ -81,12 +84,13 @@
   }
 
   /** Closes these tabs; if the open one goes, `next` opens (else the one used before it). */
-  function closeTabs(ids: string[], next?: string) {
+  async function closeTabs(ids: string[], next?: string) {
+    if (canClose && !(await canClose(ids))) return;
     tabs = tabs.filter((t) => !ids.includes(t.id));
     used = used.filter((u) => !ids.includes(u));
     if (ids.includes(active)) active = next ?? used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
   }
-  const close = (id: string) => closeTabs([id]);
+  const close = (id: string) => void closeTabs([id]);
 
   /** Keeps a preview tab open: it is no longer replaced by the next preview (workbench.action.keepEditor). */
   export function keep(id = active) {
@@ -96,7 +100,7 @@
 
   /** Close Editor (Ctrl+F4) and Close All Editors (Ctrl+K Ctrl+W), the window's commands. */
   export const closeActive = () => active && close(active);
-  export const closeAll = () => closeTabs(tabs.map((t) => t.id));
+  export const closeAll = () => void closeTabs(tabs.map((t) => t.id));
 
   /** A tab's context menu (VS Code's: the group's tab menu, editorCommands.ts). */
   function tabMenu(target: Element): MenuEntry[] | null {
@@ -107,8 +111,8 @@
     const right = tabs.slice(at + 1).map((t) => t.id);
     const entries: MenuEntry[] = [
       { label: 'Close', keybinding: keyOf('close-editor'), run: () => close(id) },
-      { label: 'Close Others', disabled: !others.length, run: () => closeTabs(others, id) },
-      { label: 'Close to the Right', disabled: !right.length, run: () => closeTabs(right, id) },
+      { label: 'Close Others', disabled: !others.length, run: () => void closeTabs(others, id) },
+      { label: 'Close to the Right', disabled: !right.length, run: () => void closeTabs(right, id) },
       { label: 'Close All', keybinding: keyOf('close-all-editors'), run: closeAll },
     ];
     const own = tabActions?.(id) ?? [];
@@ -208,7 +212,7 @@
     >
       {#each shown as t, i (t.id)}
         <div
-          class={['tab', { active: t.id === active, 'has-icon': !!t.icon || t.logo, pane }]}
+          class={['tab', { active: t.id === active, 'has-icon': !!t.icon || t.logo, pane, dirty: t.dirty }]}
           role="tab"
           data-id={t.id}
           data-view-id={dropPart ? t.id : undefined}
@@ -233,6 +237,7 @@
             <span class="tab-actions">
               <button class="icon-button small" aria-label="Close {t.label}" onclick={() => close(t.id)}>
                 <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
+                {#if t.dirty}<span class="codicon codicon-circle-filled"></span>{/if}
               </button>
             </span>
           {/if}
@@ -564,9 +569,15 @@
     align-items: center;
     justify-content: center;
   }
-  .tab:not(.active):not(:hover):not(:focus-within) .tab-actions {
+  .tab:not(.active):not(:hover):not(:focus-within):not(.dirty) .tab-actions {
     opacity: 0;
     pointer-events: none;
+  }
+  /* A tab with unsaved changes: a dot where its close button is, the button while the pointer is on it
+     (multieditortabscontrol.css, `.dirty > .tab-actions .action-label:not(:hover)::before`). */
+  .tab.dirty .icon-button:not(:hover) .codicon-close-small,
+  .tab.dirty .icon-button:hover .codicon-circle-filled {
+    display: none;
   }
   /* Editor actions (padding.css:86-94, multieditortabscontrol.css:563-565). */
   /* A pane's strip short of room (measured live with Output in the secondary side bar): the actions give way first

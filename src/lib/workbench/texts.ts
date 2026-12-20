@@ -1,0 +1,40 @@
+/*
+ * Saving a text from Stroma's editors (the mod window's Text Files, the file tabs) and leaving one with changes: VS
+ * Code's questions, asked alike by both.
+ */
+import { choose, confirm } from '#lib/tauri.ts';
+
+/** Saves with `save(stamp)` (the core's answer: the new stamp; null: the file changed on the disk since `stamp`, and
+ *  wasn't saved); changed meanwhile, only if the user says to overwrite it. The new stamp; null: not saved. A failure
+ *  is thrown. */
+export async function saveText(
+  name: string,
+  stamp: string,
+  save: (stamp: string | null) => Promise<string | null>,
+): Promise<string | null> {
+  const saved = await save(stamp);
+  if (saved !== null) return saved;
+  const sure = await confirm(
+    `'${name}' has changed since you opened it. Do you want to overwrite it?`,
+    'What changed in it meanwhile is lost then.',
+    '&Overwrite',
+    'warning',
+  );
+  return sure ? save(null) : null;
+}
+
+/** Files with changes about to go (`names`): saved (`saveAll`, whether they all were) or given up, as the user says.
+ *  Whether they can go. */
+export async function leaveTexts(names: string[], saveAll: () => Promise<boolean>): Promise<boolean> {
+  if (!names.length) return true;
+  const one = names.length === 1;
+  const choice = await choose(
+    one
+      ? `Do you want to save the changes you made to ${names[0]}?`
+      : `Do you want to save the changes to the following ${names.length} files?`,
+    `${one ? '' : `${names.join('\n')}\n\n`}Your changes will be lost if you don't save them.`,
+    [one ? '&Save' : '&Save All', "Do&n't Save"],
+    'warning',
+  );
+  return choice !== null && (choice !== 0 || (await saveAll()));
+}
