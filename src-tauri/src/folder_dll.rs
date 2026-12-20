@@ -237,11 +237,14 @@ pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays
 
 /// Brings what an earlier version of Stroma left up to date: the folder DLL under another name (`winmm.dll` until 0.3.6)
 /// goes where the plugin says now, and the note names this version's DLLs. What can't be yet (the game runs, a file is
-/// in the way) stays as it is.
+/// in the way) stays as it is, and so does a note another Stroma still there wrote (see [`kept_by_another`]).
 pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     if record.dll.eq_ignore_ascii_case(dll.path) {
         let note = record.game.join(dll.path).parent().and_then(Note::read);
+        if note.as_ref().is_some_and(kept_by_another) {
+            return;
+        }
         let current = |path: &Path, bytes| path.parent().and_then(Path::file_name) == Some(folder_of(bytes).as_ref());
         let current = built_as(dll).is_some_and(|bytes| record.sha256 == sha256(bytes))
             && note.as_ref().is_none_or(|n| {
@@ -258,6 +261,18 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     if let Err(e) = install(data, setup, &record.game, dll, Plays::Default) {
         log::warn!("folder DLL: {} stays for now: {e}", record.dll);
     }
+}
+
+/// Whether the note names another Stroma's exe that is still there (the installed one, while a build from elsewhere
+/// runs on the same data): a start-up leaves that one's note alone. A launch or the player's switch still takes it
+/// over; a Stroma gone from its place (moved, uninstalled) loses it to the next one that starts.
+fn kept_by_another(note: &Note) -> bool {
+    let (Some(named), Ok(me)) = (note.notice.as_deref(), std::env::current_exe()) else { return false };
+    let same = |a: &Path, b: &Path| match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+    };
+    named.is_file() && !same(named, &me)
 }
 
 /// Whether the file at `path` is a folder DLL of Stroma's: its note is beside it (any version of Stroma).
@@ -425,6 +440,24 @@ mod tests {
         assert!(remove(&setup).expect("removes"));
         assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn a_note_another_stroma_still_there_wrote_is_left_alone_at_start_up() {
+        let (dir, data, setup, game) = setup();
+        let mut note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        let other = dir.path().join("Other Stroma.exe");
+        std::fs::write(&other, b"an exe").expect("(written)");
+        note.notice = Some(other.clone());
+        note.write(&game.join("bin64").join(NOTE)).expect("(written)");
+        let newer = FolderDll { loader: Some(Loader { dll: b"newer", ..LOADER }), ..DLL_AT };
+        bring_up_to_date(&data, &setup, newer);
+        assert_eq!(Note::read(&game.join("bin64")).expect("(there)").notice, Some(other.clone()), "the other's");
+        std::fs::remove_file(&other).expect("(gone)");
+        bring_up_to_date(&data, &setup, newer);
+        let now = Note::read(&game.join("bin64")).expect("(there)");
+        assert_eq!(now.notice, std::env::current_exe().ok(), "taken over once the other is gone");
+        assert_eq!(std::fs::read(now.loader.expect("(named)")).expect("(written)"), b"newer");
     }
 
     #[test]
