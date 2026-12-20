@@ -19,9 +19,6 @@
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
 
-// (the API requests, nxm links and downloads are used by the next part of #10; this goes once they are)
-#![allow(dead_code, reason = "the framework's request, link and download parts are wired up next (#10)")]
-
 pub mod account;
 pub mod client;
 pub mod collections;
