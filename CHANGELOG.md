@@ -11,6 +11,7 @@ All notable changes to Stroma are recorded here. The format follows
   Mod Page and Copy Link.
 - A mod page's files and requirements (in the side bar and the mod window's Nexus Mods tab) have their buttons in a
   right-click menu too.
+- A tool that writes into a mod has "Show Output Mod in Mod List" in its menu.
 
 ## [0.41.0] - 2026-12-20
 

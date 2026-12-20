@@ -23,6 +23,7 @@
     onarguments,
     onstartin,
     onoutput,
+    onshowmod,
     onreveal,
   }: {
     /** The game's name (its row's label). */
@@ -44,6 +45,8 @@
     onstartin: (index: number) => void;
     /** Choose the mod tool `index` writes into (asks). */
     onoutput: (index: number) => void;
+    /** A mod's row in the mod list (a tool's output mod). */
+    onshowmod: (name: string) => void;
     /** Show the program of the game (-1) or tool `index` in File Explorer. */
     onreveal: (index: number) => void;
   } = $props();
@@ -146,6 +149,7 @@
       { label: 'Edit Arguments...', run: () => onarguments(i) },
       { label: 'Change Start Folder...', run: () => onstartin(i) },
       { label: 'Choose Output Mod...', disabled: !t.seesMods, run: () => onoutput(i) },
+      ...(t.output ? [{ label: 'Show Output Mod in Mod List', run: () => onshowmod(t.output!) }] : []),
       'separator',
       { label: 'Move Up', disabled: i === 0, run: () => onchange(moved(i, i - 1)) },
       { label: 'Move Down', disabled: i === tools.length - 1, run: () => onchange(moved(i, i + 1)) },

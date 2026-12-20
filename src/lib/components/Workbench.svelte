@@ -4019,6 +4019,7 @@
           onarguments={(i) => tools.edit(i, 'arguments')}
           onstartin={(i) => tools.edit(i, 'startIn')}
           onoutput={tools.chooseOutput}
+          onshowmod={(name) => void showInModList(name)}
           onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
         />{/if}
     {/if}
