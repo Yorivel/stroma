@@ -258,8 +258,7 @@
           }}
         ></button>
         <button
-          class="icon-button codicon codicon-filter"
-          class:active={!!filterMenu}
+          class={['icon-button codicon codicon-filter', { active: !!filterMenu }]}
           aria-label="Filter Settings"
           use:hover={{ text: 'Filter Settings' }}
           use:menuButton={(b) => (filterMenu ? (filterMenu = null) : openFilterMenu(b))}
@@ -285,8 +284,7 @@
       {#each rows as setting (setting.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class="setting-item"
-          class:focused={focusedKey === setting.key}
+          class={['setting-item', { focused: focusedKey === setting.key }]}
           data-key={setting.key}
           role="treeitem"
           aria-selected={focusedKey === setting.key}
@@ -305,14 +303,14 @@
           }}
         >
           <div
-            class="setting-item-contents"
-            class:is-configured={isModified(setting.key)}
-            class:bool={setting.kind.type === 'bool'}
+            class={[
+              'setting-item-contents',
+              { 'is-configured': isModified(setting.key), bool: setting.kind.type === 'bool' },
+            ]}
           >
             <div class="setting-item-modified-indicator"></div>
             <button
-              class="setting-toolbar icon-button codicon codicon-gear"
-              class:active={menu?.key === setting.key}
+              class={['setting-toolbar icon-button codicon codicon-gear', { active: menu?.key === setting.key }]}
               tabindex="-1"
               aria-label="More Actions... (Shift+F9)"
               use:hover={{ text: 'More Actions... (Shift+F9)' }}
@@ -333,7 +331,7 @@
                   tabindex="-1"
                   aria-checked={values[setting.key] === true}
                   aria-label={setting.key}
-                  ><span class="codicon codicon-check" class:unchecked={values[setting.key] !== true}></span></span
+                  ><span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span></span
                 >
                 <div class="setting-item-description">{setting.description}</div>
               </div>
@@ -357,8 +355,7 @@
                   {#each values['dismissed-notices'] as id (id)}
                     <!-- svelte-ignore a11y_click_events_have_key_events -->
                     <div
-                      class="setting-list-row"
-                      class:selected={selectedNotice === id}
+                      class={['setting-list-row', { selected: selectedNotice === id }]}
                       role="listitem"
                       tabindex="-1"
                       onpointerdown={(e) => {

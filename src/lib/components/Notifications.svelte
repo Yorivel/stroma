@@ -223,7 +223,7 @@
 <svelte:window onkeydown={windowKeydown} />
 
 {#snippet item(n: Notice, clear: () => void)}
-  <div class="notification-list-item" class:expanded={hasButtons(n) || !!n.mods?.length}>
+  <div class={['notification-list-item', { expanded: hasButtons(n) || !!n.mods?.length }]}>
     <div class="main-row">
       <span class="icon codicon {ICONS[severityOf(n)]}"></span>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -305,8 +305,7 @@
   {#each shown as n (n.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="notification-toast"
-      class:glass={faded[n.id]}
+      class={['notification-toast', { glass: faded[n.id] }]}
       transition:toastIn
       onintroend={() => (faded[n.id] = true)}
       onpointerenter={() => (held[n.id] = true)}
@@ -341,8 +340,7 @@
           <span class="codicon codicon-clear-all"></span>
         </button>
         <button
-          class="icon-button"
-          class:active={menu?.entries.length === 1}
+          class={['icon-button', { active: menu?.entries.length === 1 }]}
           aria-label="Configure Do Not Disturb..."
           aria-haspopup="menu"
           use:hover={{ text: 'Configure Do Not Disturb...' }}
@@ -351,8 +349,7 @@
           <span class="codicon codicon-bell-slash"></span>
         </button>
         <button
-          class="icon-button"
-          class:active={menu?.entries.length === POSITIONS.length}
+          class={['icon-button', { active: menu?.entries.length === POSITIONS.length }]}
           aria-label="Configure Notifications Position..."
           aria-haspopup="menu"
           use:hover={{ text: 'Configure Notifications Position...' }}

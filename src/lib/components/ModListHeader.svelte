@@ -112,11 +112,15 @@
   {#each titles as { id, label }, n (id)}
     {@const edge = n > 1 ? edgeOf(n - 2) : null}
     <div
-      class="monaco-table-th"
-      class:on={id === 'on'}
-      class:dragged={dragged?.id === id}
-      class:drop-before={edge === 'before'}
-      class:drop-after={edge === 'after'}
+      class={[
+        'monaco-table-th',
+        {
+          on: id === 'on',
+          dragged: dragged?.id === id,
+          'drop-before': edge === 'before',
+          'drop-after': edge === 'after',
+        },
+      ]}
       role="columnheader"
       tabindex="-1"
       aria-sort={sort.by === id ? (sort.descending ? 'descending' : 'ascending') : 'none'}
@@ -130,7 +134,7 @@
 <!-- The column lines, over the header and the rows (not over separators, which lie above them), and their sashes. -->
 <div class="lines" aria-hidden="true">
   {#each titles as { id }, n (id)}
-    <div class:last={n === titles.length - 1}>
+    <div class={{ last: n === titles.length - 1 }}>
       {#if id !== 'on' && n < titles.length - 1}
         <div
           class="sash"

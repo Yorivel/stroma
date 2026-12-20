@@ -25,7 +25,7 @@
   aria-valuemax="100"
   aria-valuenow={percent ?? undefined}
 >
-  <div class="bit" class:busy={percent === null} style:width="{percent ?? 100}%"></div>
+  <div class={['bit', { busy: percent === null }]} style:width="{percent ?? 100}%"></div>
 </div>
 <div class="detail" title={doing}>{doing || `${percent ?? 0}%`}</div>
 

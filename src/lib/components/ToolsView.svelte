@@ -166,7 +166,7 @@
 </script>
 
 <!-- (with no tools yet the list is only as tall as the game's row, the hint right under it) -->
-<div class="tools" class:empty={!tools.length}>
+<div class={['tools', { empty: !tools.length }]}>
   <Tree
     bind:this={tree}
     {rows}

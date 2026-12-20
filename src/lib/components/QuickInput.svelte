@@ -253,8 +253,7 @@
   {#if !request.ignoreFocusOut}<div class="backdrop" role="presentation" onpointerdown={() => close()}></div>{/if}
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
   <div
-    class="quick-input-widget glass"
-    class:docked={!place}
+    class={['quick-input-widget glass', { docked: !place }]}
     role="dialog"
     tabindex="-1"
     aria-label={title || placeholder}
@@ -285,7 +284,7 @@
         </div>
       </div>
     {/if}
-    <div class="quick-input-header" class:no-input={request.hideInput} class:show-checkboxes={request.canPickMany}>
+    <div class={['quick-input-header', { 'no-input': request.hideInput, 'show-checkboxes': request.canPickMany }]}>
       {#if request.canPickMany}
         <button
           class="monaco-checkbox quick-input-check-all"
@@ -296,7 +295,7 @@
           >{#if allChecked}<span class="codicon codicon-check"></span>{/if}</button
         >
       {/if}
-      {#if !request.hideInput}<div class="quick-input-box monaco-inputbox" class:invalid={problem}>
+      {#if !request.hideInput}<div class={['quick-input-box monaco-inputbox', { invalid: problem }]}>
           <input
             bind:this={input}
             bind:value
@@ -317,15 +316,14 @@
       {#if request.canPickMany}<div class="quick-input-action">
           <button class="monaco-button primary" onclick={accept}>OK</button>
         </div>{/if}
-      {#if !items}<div class="quick-input-message" class:invalid={problem}>{message}</div>{/if}
+      {#if !items}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
     <div class="quick-input-progress"></div>
     {#if items && matches.length}
       <!-- (Without a field the list takes the focus and the keys, as VS Code's: hideInput.) -->
       <div
-        class="quick-input-list"
-        class:no-input={request.hideInput}
+        class={['quick-input-list', { 'no-input': request.hideInput }]}
         id="quick-input-list"
         role="listbox"
         aria-label={request.hideInput ? title : undefined}
@@ -341,10 +339,14 @@
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
             id={rowId(i)}
-            class="row"
-            class:focused={i === active}
-            class:disabled={item.disabled}
-            class:separated={item.separator !== undefined && !value.trim()}
+            class={[
+              'row',
+              {
+                focused: i === active,
+                disabled: item.disabled,
+                separated: item.separator !== undefined && !value.trim(),
+              },
+            ]}
             role="option"
             tabindex="-1"
             aria-selected={i === active}

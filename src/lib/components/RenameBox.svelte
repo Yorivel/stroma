@@ -40,7 +40,7 @@
   });
 </script>
 
-<div class="monaco-inputbox rename" class:invalid={shown}>
+<div class={['monaco-inputbox rename', { invalid: shown }]}>
   <input
     bind:this={input}
     bind:value

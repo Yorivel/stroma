@@ -119,14 +119,13 @@
     {#each parts.list as part (part.folder)}
       {@const checked = isOn(part.folder)}
       <button
-        class="choice"
-        class:locked={part.required}
+        class={['choice', { locked: part.required }]}
         role={variants ? 'radio' : 'checkbox'}
         aria-checked={checked}
         aria-disabled={part.required}
         onclick={() => toggle(part.folder, part.required)}
       >
-        <span class="monaco-checkbox" class:radio={variants} class:checked class:locked={part.required}>
+        <span class={['monaco-checkbox', { radio: variants, checked, locked: part.required }]}>
           {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
         </span>
         <span class="choice-title"

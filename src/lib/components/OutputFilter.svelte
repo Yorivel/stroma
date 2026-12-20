@@ -52,7 +52,7 @@
     }));
 </script>
 
-<div class="viewpane-filter-container" class:in-body={inBody}>
+<div class={['viewpane-filter-container', { 'in-body': inBody }]}>
   <div class="viewpane-filter monaco-inputbox">
     <input
       placeholder="Filter (e.g. text, !excludeText, text1,text2)"
@@ -63,9 +63,7 @@
     />
     <div class="viewpane-filter-controls" use:toolbar>
       <button
-        class="icon-button small codicon codicon-filter"
-        class:checked={filtered}
-        class:active={!!menu}
+        class={['icon-button small codicon codicon-filter', { checked: filtered, active: !!menu }]}
         aria-label="More Filters..."
         use:hover={{ text: 'More Filters...' }}
         onpointerdown={(e) => e.preventDefault()}

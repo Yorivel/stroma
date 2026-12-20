@@ -77,9 +77,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the dialog takes the keys of everything inside) -->
 <div
-  class="onboarding-a-overlay"
-  class:visible
-  class:exiting
+  class={['onboarding-a-overlay', { visible, exiting }]}
   role="dialog"
   aria-modal="true"
   aria-label={label}

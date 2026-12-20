@@ -215,9 +215,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="monaco-menu-container glass"
-  class:menubar
-  class:submenu={!!beside}
+  class={['monaco-menu-container glass', { menubar, submenu: !!beside }]}
   style:transform-origin={origin}
   style:left="{left}px"
   style:top="{top}px"
@@ -234,8 +232,7 @@
         <div class="separator" role="separator"></div>
       {:else}
         <button
-          class="action-menu-item"
-          class:checked={entry.checked}
+          class={['action-menu-item', { checked: entry.checked }]}
           role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={entry.checked}
           aria-haspopup={entry.submenu ? 'true' : undefined}

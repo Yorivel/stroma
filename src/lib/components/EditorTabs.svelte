@@ -192,7 +192,7 @@
   }
 </script>
 
-<div class="title" class:pane class:dropping bind:this={strip}>
+<div class={['title', { pane, dropping }]} bind:this={strip}>
   <div
     data-view-part={dropPart}
     class="tabs-scroller"
@@ -208,10 +208,7 @@
     >
       {#each shown as t, i (t.id)}
         <div
-          class="tab"
-          class:active={t.id === active}
-          class:has-icon={!!t.icon || t.logo}
-          class:pane
+          class={['tab', { active: t.id === active, 'has-icon': !!t.icon || t.logo, pane }]}
           role="tab"
           data-id={t.id}
           data-view-id={dropPart ? t.id : undefined}
@@ -223,14 +220,14 @@
           ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
           onkeydown={(e) => keydown(e, i)}
         >
-          {#if dropEdge(t.id, i)}<span class="drop-line {dropEdge(t.id, i)}" class:first={i === 0} data-drop-line
+          {#if dropEdge(t.id, i)}<span class={[`drop-line ${dropEdge(t.id, i)}`, { first: i === 0 }]} data-drop-line
             ></span>{/if}
           <span class="tab-fill"></span>
           <span class="tab-connected-edge"></span>
           <span class="tab-divider"></span>
           {#if t.logo}<span class="icon logo"><Logo /></span>
           {:else if t.icon}<span class="icon codicon codicon-{t.icon}"></span>{/if}
-          <span class="label" class:preview={t.preview}>{t.label}</span>
+          <span class={['label', { preview: t.preview }]}>{t.label}</span>
           {#if t.description}<span class="label-description">{t.description}</span>{/if}
           {#if !pane}
             <span class="tab-actions">

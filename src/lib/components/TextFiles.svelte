@@ -369,7 +369,7 @@
   {:else}
     <p class="message">This mod has no text files.</p>
   {/if}
-  <div class="editor-side" class:empty={!rows.length}>
+  <div class={['editor-side', { empty: !rows.length }]}>
     <div class="path">
       <Breadcrumbs items={crumbs} />
       {#if open?.dirty}<span class="note">● not saved, Ctrl+S saves</span>{/if}

@@ -288,7 +288,7 @@
       bind:this={part}
     >
       <!-- svelte-ignore a11y_no_static_element_interactions (dragging the card: a pointer gesture, as VS Code's) -->
-      <div class="modal-header" class:dragging onpointerdown={drag} ondblclick={headerDoubleClick}>
+      <div class={['modal-header', { dragging }]} onpointerdown={drag} ondblclick={headerDoubleClick}>
         <div class="modal-title" id="modal-title">
           <span class="codicon codicon-{icon}"></span>{title}
         </div>
@@ -301,8 +301,7 @@
           {#if actions.length}<div class="separator"></div>{/if}
           <!-- (VS Code's "Maximize Modal Editor" / "Restore Modal Editor", a toggle: pressed while maximised) -->
           <button
-            class="icon-button"
-            class:checked={maximized}
+            class={['icon-button', { checked: maximized }]}
             aria-label={maximized ? 'Restore' : 'Maximize'}
             aria-pressed={maximized}
             use:hover={{ text: maximized ? 'Restore' : 'Maximize' }}
@@ -321,8 +320,7 @@
     </div>
     {#each maximized ? [] : [...EDGES, ...CORNERS] as h (h.name)}
       <div
-        class="modal-sash {h.name}"
-        class:corner={h.name.length === 2}
+        class={[`modal-sash ${h.name}`, { corner: h.name.length === 2 }]}
         aria-hidden="true"
         use:sash={{
           onstart: () => {

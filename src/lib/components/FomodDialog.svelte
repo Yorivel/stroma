@@ -138,9 +138,7 @@
             {@const checked = chosenIn(step.name, group.name).includes(option.name)}
             {@const locked = option.kind === 'required' || option.kind === 'notUsable' || group.kind === 'all'}
             <button
-              class="choice"
-              class:locked
-              class:unusable={option.kind === 'notUsable'}
+              class={['choice', { locked, unusable: option.kind === 'notUsable' }]}
               role={radio ? 'radio' : 'checkbox'}
               aria-checked={checked}
               aria-disabled={locked}
@@ -148,7 +146,7 @@
               onpointerenter={() => (pointed = option.name)}
               onpointerleave={() => (pointed = null)}
             >
-              <span class="monaco-checkbox" class:radio class:checked class:locked>
+              <span class={['monaco-checkbox', { radio, checked, locked }]}>
                 {#if checked && !radio}<span class="codicon codicon-check"></span>{/if}
               </span>
               <span class="choice-title"

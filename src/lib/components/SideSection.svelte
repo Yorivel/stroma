@@ -85,10 +85,7 @@
 </script>
 
 <section
-  class="pane"
-  class:expanded={open}
-  class:fill
-  class:horizontal
+  class={['pane', { expanded: open, fill, horizontal }]}
   data-section={title}
   data-drop-pane={pane}
   style:flex-grow={fill && open ? grow : null}

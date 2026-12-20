@@ -232,8 +232,7 @@
 />
 
 <div
-  class="scroll"
-  class:scrolled
+  class={['scroll', { scrolled }]}
   bind:this={scroller}
   bind:clientHeight={viewHeight}
   onscroll={(e) => {
@@ -244,8 +243,7 @@
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    class="monaco-list tree-list twisties"
-    class:dragging={drag}
+    class={['monaco-list tree-list twisties', { dragging: drag }]}
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
@@ -265,12 +263,16 @@
       {@const i = shownRange.first + n}
       <div
         id="{id}-{row.key}"
-        class="monaco-list-row"
-        class:selected={selection.has(row.key)}
-        class:focused={focused === row.key}
-        class:missing={row.missing}
-        class:dim={row.dim}
-        class:drop-target={drag?.to === row.key}
+        class={[
+          'monaco-list-row',
+          {
+            selected: selection.has(row.key),
+            focused: focused === row.key,
+            missing: row.missing,
+            dim: row.dim,
+            'drop-target': drag?.to === row.key,
+          },
+        ]}
         role="treeitem"
         tabindex="-1"
         aria-selected={selection.has(row.key)}
@@ -284,16 +286,14 @@
         ondblclick={() => onopen(row)}
         use:hover={{ text: row.title ?? row.label }}
       >
-        <span class="indent" class:guide={row.depth > 0} style:width="{row.depth * INDENT}px"></span>
+        <span class={['indent', { guide: row.depth > 0 }]} style:width="{row.depth * INDENT}px"></span>
         {#if row.check && row.icon}
           <!-- (the icon in the arrow's place: the checkboxes of a folder's files and folders line up) -->
           <span class="icon codicon codicon-{row.icon}" style:padding-left="{INDENT + row.depth * INDENT}px"></span>
         {:else}
           <span
             style:padding-left="{INDENT + row.depth * INDENT}px"
-            class="twistie"
-            class:collapsible={row.foldable}
-            class:collapsed={row.foldable && folded[row.key]}
+            class={['twistie', { collapsible: row.foldable, collapsed: row.foldable && folded[row.key] }]}
           >
             {#if row.foldable}<span class="codicon codicon-chevron-down"></span>{/if}
           </span>
@@ -301,9 +301,7 @@
         {/if}
         {#if row.check}
           <button
-            class="monaco-checkbox"
-            class:checked={row.check === 'on'}
-            class:absent={row.check === 'none'}
+            class={['monaco-checkbox', { checked: row.check === 'on', absent: row.check === 'none' }]}
             role="checkbox"
             tabindex="-1"
             aria-label={row.label}
@@ -327,9 +325,10 @@
         {#if row.aside}<span class="label-description aside">{row.aside}</span>{/if}
         {#if row.action}
           <button
-            class="action {row.action.text ? 'monaco-button secondary' : 'icon-button'}"
-            class:always={row.action.always}
-            class:last={!row.aside}
+            class={[
+              `action ${row.action.text ? 'monaco-button secondary' : 'icon-button'}`,
+              { always: row.action.always, last: !row.aside },
+            ]}
             tabindex="-1"
             aria-label={row.action.label}
             use:hover={{ text: row.action.text ? '' : row.action.label }}

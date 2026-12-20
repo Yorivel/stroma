@@ -49,7 +49,7 @@
             >{:else}{piece.text}{/if}{/each}{'\n'}
       </div>
       <textarea
-        class:over-link={overLink}
+        class={{ 'over-link': overLink }}
         aria-label="Notes"
         placeholder="Write down what you want to remember about this mod."
         spellcheck="false"

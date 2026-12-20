@@ -138,8 +138,7 @@
 <svelte:window onpointerdowncapture={pressOutside} onblur={() => close(false)} onresize={() => close(false)} />
 
 <button
-  class="monaco-select-box"
-  class:compact
+  class={['monaco-select-box', { compact }]}
   style:width={width === 'fill' ? '100%' : `${width}px`}
   bind:this={box}
   role="combobox"
@@ -157,8 +156,7 @@
 
 {#if open}
   <div
-    class="monaco-select-box-dropdown-container"
-    class:above={place.above}
+    class={['monaco-select-box-dropdown-container', { above: place.above }]}
     style:left="{place.left}px"
     style:top="{place.top}px"
     style:width="{place.width}px"
@@ -175,8 +173,7 @@
       {#each options as option, i (option.value)}
         <div
           id="{id}-{i}"
-          class="row"
-          class:focused={i === focused}
+          class={['row', { focused: i === focused }]}
           role="option"
           tabindex="-1"
           aria-selected={i === focused}

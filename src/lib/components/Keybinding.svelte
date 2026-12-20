@@ -11,7 +11,7 @@
 <span class="monaco-keybinding">
   {#each keys.split(' ') as press, p}{#if p}<span class="monaco-keybinding-key-chord-separator"
       ></span>{/if}{#each press.split('+') as key, k}{#if k}<span class="monaco-keybinding-key-separator">+</span
-        >{/if}<span class="monaco-keybinding-key" class:highlight>{key}</span>{/each}{/each}
+        >{/if}<span class={['monaco-keybinding-key', { highlight }]}>{key}</span>{/each}{/each}
 </span>
 
 <style>

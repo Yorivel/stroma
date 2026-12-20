@@ -100,8 +100,7 @@
         </button>
       {/if}
       <button
-        class="label"
-        class:prominent={!behind}
+        class={['label', { prominent: !behind }]}
         disabled={!details || !canInstall}
         use:hover={{ text: canInstall ? '' : "Open its game's profile to install it" }}
         onclick={oninstall}>Install</button
@@ -123,8 +122,7 @@
   <div class="navbar" role="tablist" aria-label="Collection page">
     {#each [['mods', 'Mods'], ['description', 'Description']] as [id, label] (id)}
       <button
-        class="tab"
-        class:checked={tab === id}
+        class={['tab', { checked: tab === id }]}
         role="tab"
         aria-selected={tab === id}
         onclick={() => (tab = id as 'mods' | 'description')}>{label}</button

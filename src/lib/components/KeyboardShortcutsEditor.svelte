@@ -247,8 +247,7 @@
       <div class="keybindings-search-actions-container">
         {#if recording}<span class="recording-badge">Recording Keys</span>{/if}
         <button
-          class="icon-button codicon codicon-record-keys"
-          class:checked={recording}
+          class={['icon-button codicon codicon-record-keys', { checked: recording }]}
           aria-label="Record Keys (Alt+K)"
           aria-pressed={recording}
           use:hover={{ text: 'Record Keys (Alt+K)' }}
@@ -256,8 +255,7 @@
           onclick={toggleRecording}
         ></button>
         <button
-          class="icon-button codicon codicon-sort-precedence"
-          class:checked={byPrecedence}
+          class={['icon-button codicon codicon-sort-precedence', { checked: byPrecedence }]}
           aria-label="Sort by Precedence (Highest first) (Alt+P)"
           aria-pressed={byPrecedence}
           use:hover={{ text: 'Sort by Precedence (Highest first) (Alt+P)' }}
@@ -288,8 +286,7 @@
       <div class="monaco-table-th" role="columnheader">Source</div>
     </div>
     <div
-      class="rows"
-      class:focused={tableFocused}
+      class={['rows', { focused: tableFocused }]}
       role="grid"
       tabindex="0"
       aria-label="Keybindings"
@@ -307,9 +304,7 @@
         {#each found as f, i (rowId(f.row))}
           <div
             id="keybinding-row-{i}"
-            class="monaco-list-row"
-            class:odd={i % 2 === 1}
-            class:selected={i === selected}
+            class={['monaco-list-row', { odd: i % 2 === 1, selected: i === selected }]}
             role="row"
             tabindex="-1"
             aria-selected={i === selected}
@@ -337,10 +332,11 @@
             </div>
             <div class="monaco-table-td command" role="gridcell">
               <span class="label"
-                >{#each pieces(f.row.label, f.label) as p, k (k)}<span class:highlight={p.match}>{p.text}</span
+                >{#each pieces(f.row.label, f.label) as p, k (k)}<span class={{ highlight: p.match }}>{p.text}</span
                   >{/each}</span
               >{#if f.command.length && !f.label.length}<span class="command-id code"
-                  >{#each pieces(f.row.command, f.command) as p, k (k)}<span class:highlight={p.match}>{p.text}</span
+                  >{#each pieces(f.row.command, f.command) as p, k (k)}<span class={{ highlight: p.match }}
+                      >{p.text}</span
                     >{/each}</span
                 >{/if}
             </div>

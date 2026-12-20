@@ -108,18 +108,16 @@
     <span class="codicon codicon-{output.autoScroll ? 'lock' : 'unlock'}"></span>
   </button>
   <button
-    class="icon-button"
+    class={['icon-button', { active: menu?.of === 'gear' }]}
     aria-label="Set Log Level..."
     aria-haspopup="menu"
     use:hover={{ text: 'Set Log Level...' }}
-    class:active={menu?.of === 'gear'}
     use:menuButton={(b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries())}
   >
     <span class="codicon codicon-gear"></span>
   </button>
   <button
-    class="icon-button"
-    class:active={menu?.of === 'more'}
+    class={['icon-button', { active: menu?.of === 'more' }]}
     aria-label="Views and More Actions..."
     aria-haspopup="menu"
     use:hover={{ text: 'Views and More Actions...' }}

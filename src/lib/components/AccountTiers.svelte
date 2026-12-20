@@ -31,11 +31,11 @@
   <div class="signed">
     <span class="codicon codicon-check" aria-hidden="true"></span>
     <span>Signed in as <b>{account.name}</b></span>
-    <span class="badge" class:premium>{premium ? 'Premium' : 'Free'}</span>
+    <span class={['badge', { premium }]}>{premium ? 'Premium' : 'Free'}</span>
   </div>
   <ul>
     {#each rows as row (row.text + row.locked)}
-      <li class:locked={row.locked}>
+      <li class={{ locked: row.locked }}>
         <span class="codicon {row.locked ? 'codicon-lock' : 'codicon-check'}" aria-hidden="true"></span>
         <span
           >{row.text}{#if row.locked}<span class="tag">Premium</span>{/if}</span

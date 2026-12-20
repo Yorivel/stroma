@@ -247,8 +247,7 @@
 
 {#snippet profile(g: HomeGame)}
   <button
-    class="chip"
-    class:active={open?.of === `profile:${g.game.id}`}
+    class={['chip', { active: open?.of === `profile:${g.game.id}` }]}
     aria-haspopup="menu"
     aria-label="Profile: {g.game.profile}"
     use:hover={{ text: 'Switch Profile' }}
@@ -303,7 +302,7 @@
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
 
-<div class="home" class:grabbing={drag} use:scrollbar use:contextmenu={pageMenu} use:wheel>
+<div class={['home', { grabbing: drag }]} use:scrollbar use:contextmenu={pageMenu} use:wheel>
   <div class="page">
     {#if games?.length}
       <header>
@@ -320,16 +319,20 @@
           ><span class="codicon codicon-add"></span>Add a Game...</button
         >
       </header>
-      <div class="games {view}" class:dragging={drag} role="list" aria-label="Games" bind:this={list}>
+      <div class={[`games ${view}`, { dragging: drag }]} role="list" aria-label="Games" bind:this={list}>
         {#each games as g, i (g.game.id)}
           <!-- (the title is the button the keyboard uses; the rest of the game answers the pointer as it does) -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <div
-            class="card"
-            class:large={view === 'banners' && i === 0}
-            class:drop-before={landing === i}
-            class:drop-after={landing === games.length && i === games.length - 1}
-            class:dragged={drag?.from === i}
+            class={[
+              'card',
+              {
+                large: view === 'banners' && i === 0,
+                'drop-before': landing === i,
+                'drop-after': landing === games.length && i === games.length - 1,
+                dragged: drag?.from === i,
+              },
+            ]}
             role="listitem"
             data-game={g.game.id}
             onpointerdown={(e) => press(e, i)}
@@ -395,8 +398,7 @@
 {#if drag && games?.[drag.from]}
   <!-- (outside the page, which would hold a fixed place to itself) -->
   <div
-    class="drag-image"
-    class:tall={view === 'covers'}
+    class={['drag-image', { tall: view === 'covers' }]}
     style:left="{drag.x + 12}px"
     style:top="{drag.y + 8}px"
     aria-hidden="true"

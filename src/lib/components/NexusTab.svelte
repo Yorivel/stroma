@@ -109,8 +109,7 @@
   <div class="bar" role="tablist" aria-label="Page on Nexus Mods">
     {#each SUB_TABS as [id, label] (id)}
       <button
-        class="label"
-        class:prominent={subTab === id}
+        class={['label', { prominent: subTab === id }]}
         role="tab"
         aria-selected={subTab === id}
         onclick={() => (subTab = id)}>{label}</button

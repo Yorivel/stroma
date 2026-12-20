@@ -107,8 +107,7 @@
         </div>
         {#each actions as action, i (action)}
           <button
-            class="label"
-            class:prominent={i === 0 && action !== 'ignore'}
+            class={['label', { prominent: i === 0 && action !== 'ignore' }]}
             onclick={() => onrequirement?.(r, action)}>{ACTION_LABELS[action]}</button
           >
         {/each}
@@ -169,7 +168,7 @@
       </div>
       <div class="file-meta">{meta}</div>
     </div>
-    <button class="label" class:prominent onclick={run}>{action}</button>
+    <button class={['label', { prominent }]} onclick={run}>{action}</button>
   </div>
 {/snippet}
 

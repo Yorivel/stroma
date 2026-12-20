@@ -3349,8 +3349,8 @@
       start={crossing('s1', 'start')}
       end={crossing('s1', 'end')}
     />
-    <main class="editor" class:hidden={(panelVisible && panelMaximized) || secondaryMaximized}>
-      <div class="drop-overlay" class:dropping></div>
+    <main class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
+      <div class={['drop-overlay', { dropping }]}></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
       {#if tabs.length}<EditorTabs
           bind:this={editorTabs}
@@ -3378,8 +3378,7 @@
                   <span class="codicon codicon-play"></span>
                 </button>
                 <button
-                  class="icon-button chevron"
-                  class:active={tools.choicesOpen}
+                  class={['icon-button chevron', { active: tools.choicesOpen }]}
                   aria-label="Run or Launch..."
                   aria-haspopup="true"
                   aria-expanded={tools.choicesOpen}
@@ -3786,8 +3785,7 @@
     <!-- VS Code's drop overlay over a container's content (viewPaneContainer.ts ViewPaneDropOverlay): where the
          dragged views would go; after its first place it glides from pane to pane (paneview.css:147-160). -->
     <div
-      class="view-drop-overlay"
-      class:panel={viewDrag.overlay.panel}
+      class={['view-drop-overlay', { panel: viewDrag.overlay.panel }]}
       style:left="{viewDrag.overlay.x}px"
       style:top="{viewDrag.overlay.y}px"
       style:width="{viewDrag.overlay.w}px"

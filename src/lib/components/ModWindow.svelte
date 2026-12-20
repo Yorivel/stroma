@@ -141,7 +141,7 @@
       <div class="actions">
         <!-- (by place, not by label: Disable turning into Enable keeps the focus) -->
         {#each actions as a}
-          <button class="label" class:prominent={a.prominent} disabled={a.disabled} onclick={a.run}>{a.label}</button>
+          <button class={['label', { prominent: a.prominent }]} disabled={a.disabled} onclick={a.run}>{a.label}</button>
         {/each}
         {#if manage}
           <button
@@ -161,7 +161,7 @@
   </header>
   <div class="navbar" role="tablist" aria-label={mod ? 'Mod' : 'Game Output'}>
     {#each tabs as [id, label] (id)}
-      <button class="tab" class:checked={tab === id} role="tab" aria-selected={tab === id} onclick={() => (tab = id)}
+      <button class={['tab', { checked: tab === id }]} role="tab" aria-selected={tab === id} onclick={() => (tab = id)}
         >{label}</button
       >
     {/each}
@@ -181,7 +181,7 @@
     />
   {/if}
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
-  <div class="content" class:notes={tab === 'notes'} hidden={tab === 'text' || tab === 'nexus'} use:scrollbar>
+  <div class={['content', { notes: tab === 'notes' }]} hidden={tab === 'text' || tab === 'nexus'} use:scrollbar>
     {#if tab === 'notes' && mod}
       <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
     {:else if tab === 'conflicts'}

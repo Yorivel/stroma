@@ -147,8 +147,7 @@
     {@const bars = barWidths(i)}
     {@const fade = waited.has(k)}
     <div
-      class="row list-row"
-      class:selected={k === selected}
+      class={['row list-row', { selected: k === selected }]}
       role="option"
       aria-selected={k === selected}
       aria-label={l.name}
@@ -185,20 +184,20 @@
           {#if loading}
             <span class="skeleton bar" style:width="{bars[0]}%"></span>
           {:else}
-            <span class="name" class:text-in={fade}>{l.name}</span>
-            {#if l.version}<span class="version" class:text-in={fade}>{l.version}</span>{/if}
+            <span class={['name', { 'text-in': fade }]}>{l.name}</span>
+            {#if l.version}<span class={['version', { 'text-in': fade }]}>{l.version}</span>{/if}
           {/if}
         </div>
         {#if loading}
           <div class="description"><span class="skeleton bar" style:width="{bars[1]}%"></span></div>
         {:else}
-          <div class="description" class:text-in={fade}>{l.summary ?? ''}</div>
+          <div class={['description', { 'text-in': fade }]}>{l.summary ?? ''}</div>
         {/if}
         <div class="footer">
           {#if loading}
             <span class="publisher"><span class="skeleton bar" style:width="{bars[2]}%"></span></span>
           {:else}
-            <span class="publisher" class:text-in={fade}>{l.publisher ?? ''}</span>
+            <span class={['publisher', { 'text-in': fade }]}>{l.publisher ?? ''}</span>
           {/if}
           <span class="actions">{@render actions?.(r)}</span>
         </div>

@@ -40,7 +40,7 @@
     <li>On the API Access page, opened in your browser, copy your Personal API Key.</li>
     <li>Paste it here:</li>
   </ol>
-  <div class="monaco-inputbox" class:invalid={!!error}>
+  <div class={['monaco-inputbox', { invalid: !!error }]}>
     <input
       type="password"
       placeholder="Personal API Key"

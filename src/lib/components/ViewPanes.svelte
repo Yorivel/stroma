@@ -81,9 +81,7 @@
 </script>
 
 <div
-  class="view-panes panes"
-  class:horizontal
-  class:panel={location === 'panel'}
+  class={['view-panes panes', { horizontal, panel: location === 'panel' }]}
   data-drop-container={container}
   data-orientation={horizontal ? 'horizontal' : 'vertical'}
   data-location={location}

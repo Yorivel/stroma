@@ -135,14 +135,16 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="activity" class:alone={!sidebarVisible} class:right aria-label="Views" bind:this={bar} onkeydown={keydown}>
+<nav class={['activity', { alone: !sidebarVisible, right }]} aria-label="Views" bind:this={bar} onkeydown={keydown}>
   <div class="items views" role="tablist" aria-label="Active View Switcher" data-view-part="activity">
     {#each items as it, i (it.id)}
       <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->
       <button
-        class:checked={sidebarVisible && active === it.id}
-        class:drop-top={line(i) === 'top'}
-        class:drop-bottom={line(i) === 'bottom'}
+        class={{
+          checked: sidebarVisible && active === it.id,
+          'drop-top': line(i) === 'top',
+          'drop-bottom': line(i) === 'bottom',
+        }}
         role="tab"
         aria-label={it.label}
         aria-selected={sidebarVisible && active === it.id}
@@ -200,7 +202,7 @@
 
 {#snippet badgeOf(b: ActivityBadge | null)}
   {#if b}
-    <span class="badge" class:progress-badge={b.kind === 'progress'} aria-hidden="true"
+    <span class={['badge', { 'progress-badge': b.kind === 'progress' }]} aria-hidden="true"
       ><span class="badge-content">{b.kind === 'number' ? '1' : ''}</span></span
     >
   {/if}

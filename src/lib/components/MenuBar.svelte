@@ -127,12 +127,11 @@
 <svelte:window onkeydowncapture={windowKeydown} onkeyupcapture={windowKeyup} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="menubar" class:hidden aria-label="Menu" bind:this={bar} onkeydown={titleKey} onfocusout={focusOut}>
+<nav class={['menubar', { hidden }]} aria-label="Menu" bind:this={bar} onkeydown={titleKey} onfocusout={focusOut}>
   {#each menus as m, i}
     {@const k = mnemonicOf(m)}
     <button
-      class="menu"
-      class:open={openMenu === i}
+      class={['menu', { open: openMenu === i }]}
       tabindex="-1"
       aria-haspopup="menu"
       aria-expanded={openMenu === i}

@@ -86,8 +86,7 @@
 >
   {#each items as item, i}
     <button
-      class="item"
-      class:selected={open?.index === i}
+      class={['item', { selected: open?.index === i }]}
       tabindex={i === Math.min(stop, items.length - 1) ? 0 : -1}
       aria-haspopup={item.picker ? 'tree' : undefined}
       aria-expanded={item.picker ? open?.index === i : undefined}

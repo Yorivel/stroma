@@ -72,8 +72,7 @@
       <span class="contents" use:toolbar>
         {#if onmaximize}
           <button
-            class="icon-button"
-            class:checked={maximized}
+            class={['icon-button', { checked: maximized }]}
             aria-label={maximized ? `Restore ${name}` : `Maximize ${name}`}
             aria-pressed={maximized}
             use:hover={{ text: maximized ? `Restore ${name}` : `Maximize ${name}` }}
@@ -90,8 +89,7 @@
   </EditorTabs>
   <div class="content">
     {#if children && views.length}{@render children()}{:else}<div
-        class="empty-pane-message"
-        class:dropping
+        class={['empty-pane-message', { dropping }]}
         data-view-part={part}
       >
         Drag a view here to display.

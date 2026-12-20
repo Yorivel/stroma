@@ -337,7 +337,7 @@
   }
 </script>
 
-<aside class="sidebar" class:right class:alone aria-label={title} style:width="{width}px" use:contextmenu={menu}>
+<aside class={['sidebar', { right, alone }]} aria-label={title} style:width="{width}px" use:contextmenu={menu}>
   <div class="title">
     <h2>{title}</h2>
     <div class="title-actions" use:toolbar={{ label: `${title} actions` }}>
@@ -364,8 +364,7 @@
         {/if}
       {/if}
       <button
-        class="icon-button"
-        class:active={openMenu?.of === 'more'}
+        class={['icon-button', { active: openMenu?.of === 'more' }]}
         aria-label="Views and More Actions..."
         aria-haspopup="menu"
         use:hover={{ text: 'Views and More Actions...' }}
@@ -468,8 +467,7 @@
       {#each profiles as p (p.name)}
         <!-- A row with inline buttons on hover, as VS Code's trees have. -->
         <div
-          class="row list-row"
-          class:selected={p.name === activeProfile}
+          class={['row list-row', { selected: p.name === activeProfile }]}
           role="listitem"
           data-profile={p.name}
           aria-current={p.name === activeProfile ? 'true' : undefined}

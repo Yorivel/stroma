@@ -116,7 +116,7 @@
     {#if page?.summary}<div class="description">{page.summary}</div>{/if}
     <div class="actions">
       {#if newest}
-        <button class="label" class:prominent={!download.installed.length} onclick={() => oninstall(newest)}>
+        <button class={['label', { prominent: !download.installed.length }]} onclick={() => oninstall(newest)}>
           {download.installed.length ? 'Reinstall' : 'Install'}
         </button>
       {:else if !download.installed.length && download.modId !== null}
@@ -154,8 +154,7 @@
   <div class="navbar" role="tablist" aria-label="Mod page">
     {#each [['details', 'Details'], ['changelog', 'Changelog']] as [id, label] (id)}
       <button
-        class="tab"
-        class:checked={tab === id}
+        class={['tab', { checked: tab === id }]}
         role="tab"
         aria-selected={tab === id}
         onclick={() => (tab = id as 'details' | 'changelog')}>{label}</button

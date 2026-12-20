@@ -129,11 +129,10 @@
   </div>
 
   <div class="center">
-    <div class="command-center" class:hidden={!shown['command-center']}>
+    <div class={['command-center', { hidden: !shown['command-center'] }]}>
       <span class="contents" use:toolbar>
         <button
-          class="icon-button action"
-          class:hidden={!shown.navigation}
+          class={['icon-button action', { hidden: !shown.navigation }]}
           aria-label="Go back"
           use:hover={{ text: 'Go Back' }}
           disabled={!canGoBack}
@@ -142,8 +141,7 @@
           <span class="codicon codicon-arrow-left"></span>
         </button>
         <button
-          class="icon-button action"
-          class:hidden={!shown.navigation}
+          class={['icon-button action', { hidden: !shown.navigation }]}
           aria-label="Go forward"
           use:hover={{ text: 'Go Forward' }}
           disabled={!canGoForward}
@@ -163,10 +161,14 @@
       <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
       <div class="update" use:toolbar>
         <button
-          class="update-indicator"
-          class:prominent={update.state === 'available' || update.state === 'ready'}
-          class:progress-percent={update.state === 'downloading'}
-          class:progress-indefinite={update.state === 'restarting'}
+          class={[
+            'update-indicator',
+            {
+              prominent: update.state === 'available' || update.state === 'ready',
+              'progress-percent': update.state === 'downloading',
+              'progress-indefinite': update.state === 'restarting',
+            },
+          ]}
           style:--update-progress={update.state === 'downloading' ? `${update.progress}%` : undefined}
           aria-label={updateLabel}
           onclick={onupdate}
@@ -175,7 +177,7 @@
         </button>
       </div>
     {/if}
-    <div class="layout" class:hidden={!shown['layout-controls']} use:toolbar={{ label: 'Title actions' }}>
+    <div class={['layout', { hidden: !shown['layout-controls'] }]} use:toolbar={{ label: 'Title actions' }}>
       {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
         {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
         <button

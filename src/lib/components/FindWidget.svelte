@@ -163,12 +163,16 @@
 <!-- The box handles the keys of the field and buttons inside it (they bubble up), not keys of its own. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="find-widget"
-  class:visible={open}
-  class:no-results={noResults}
-  class:reduced-find-widget={reduced}
-  class:narrow-find-widget={narrow}
-  class:collapsed-find-widget={collapsed}
+  class={[
+    'find-widget',
+    {
+      visible: open,
+      'no-results': noResults,
+      'reduced-find-widget': reduced,
+      'narrow-find-widget': narrow,
+      'collapsed-find-widget': collapsed,
+    },
+  ]}
   style:width="{width}px"
   inert={!open}
   data-shortcuts
@@ -178,7 +182,7 @@
   onkeydown={keydown}
 >
   <div class="find-part">
-    <div class="monaco-findInput monaco-inputbox" class:invalid>
+    <div class={['monaco-findInput monaco-inputbox', { invalid }]}>
       <input
         bind:this={input}
         bind:value={query}
@@ -191,8 +195,7 @@
       <div class="controls">
         {#each TOGGLES as t (t.option)}
           <button
-            class="monaco-custom-toggle"
-            class:checked={options[t.option]}
+            class={['monaco-custom-toggle', { checked: options[t.option] }]}
             aria-pressed={options[t.option]}
             aria-label={t.label}
             use:hover={{ text: `${t.label} (Alt+${t.key.toUpperCase()})` }}
@@ -225,8 +228,7 @@
       <span class="codicon codicon-arrow-down"></span>
     </button>
     <button
-      class="button toggle"
-      class:checked={filter}
+      class={['button toggle', { checked: filter }]}
       aria-pressed={filter}
       aria-label="Show Only Matches"
       use:hover={{ text: 'Show Only Matches' }}
@@ -236,8 +238,7 @@
     </button>
     <button
       bind:this={funnelButton}
-      class="button toggle"
-      class:checked={filtering}
+      class={['button toggle', { checked: filtering }]}
       aria-haspopup="menu"
       aria-expanded={filters.open}
       aria-label={filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...'}

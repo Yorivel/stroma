@@ -114,7 +114,7 @@
   {#snippet header()}
     <div class="onboarding-a-progress">
       {#each STEP_INDEXES as i (i)}
-        <span class="onboarding-a-progress-dot" class:active={i === step} class:completed={i < step}></span>
+        <span class={['onboarding-a-progress-dot', { active: i === step, completed: i < step }]}></span>
       {/each}
       <span class="onboarding-a-step-label">{step + 1} of {STEPS}</span>
     </div>
@@ -187,8 +187,7 @@
         <div class="onboarding-a-theme-grid" role="radiogroup" aria-label="Choose a color theme">
           {#each THEMES as t (t.id)}
             <div
-              class="onboarding-a-theme-card"
-              class:selected={t.id === theme}
+              class={['onboarding-a-theme-card', { selected: t.id === theme }]}
               role="radio"
               aria-checked={t.id === theme}
               aria-label={t.label}

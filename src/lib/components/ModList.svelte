@@ -927,7 +927,7 @@
     {#if found}
       {@const isCurrent = hitNames[current] === entry.name}
       {#each pieces(entry.name, found) as piece}
-        {#if piece.match}<mark class:current={isCurrent}>{piece.text}</mark>{:else}{piece.text}{/if}
+        {#if piece.match}<mark class={{ current: isCurrent }}>{piece.text}</mark>{:else}{piece.text}{/if}
       {/each}
     {:else}
       {entry.name}
@@ -971,7 +971,7 @@
 {/snippet}
 
 {#snippet twistie(row: Row)}
-  <span class="twistie" class:collapsible={foldable(row)} class:collapsed={foldable(row) && folded(row)}>
+  <span class={['twistie', { collapsible: foldable(row), collapsed: foldable(row) && folded(row) }]}>
     {#if foldable(row)}<span class="codicon codicon-chevron-down"></span>{/if}
   </span>
 {/snippet}
@@ -1009,10 +1009,7 @@
   <div class="cell on"><span class="indent guide"></span></div>
   <div class="cell">
     <button
-      class="checkbox monaco-checkbox"
-      class:radio
-      class:checked={chosen}
-      class:locked={part.required}
+      class={['checkbox monaco-checkbox', { radio, checked: chosen, locked: part.required }]}
       tabindex="-1"
       role={radio ? 'radio' : 'checkbox'}
       aria-checked={chosen}
@@ -1128,7 +1125,7 @@
     <span class="label-description">{output} {output === 1 ? 'file' : 'files'}</span>
   </div>
   {#each columns as id (id)}
-    <div class="cell" class:flags={id === 'flags'}>
+    <div class={['cell', { flags: id === 'flags' }]}>
       {#if id === 'flags' && conflicts}{@render conflictsFlag(OUTPUT, conflicts)}{/if}
     </div>
   {/each}
@@ -1142,23 +1139,27 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={pinned ? undefined : `row-${row.key}`}
-    class="monaco-list-row"
-    class:separator={entry.isSeparator}
-    class:output={entry === OUTPUT}
-    class:selected={selection.has(row.key)}
-    class:focused={focused === row.key}
-    class:wins-over={!part && marks[entry.name] === 'wins'}
-    class:loses-to={!part && marks[entry.name] === 'loses'}
-    class:wins-and-loses={!part && marks[entry.name] === 'both'}
-    class:off={part
-      ? !isChosen(entry, part)
-      : !entry.isSeparator &&
-        entry !== OUTPUT &&
-        !showsAvailable &&
-        (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden)}
-    class:drop-target={drag?.into === entry.name && entry.isSeparator}
-    class:drop-target-before={edge === 'before'}
-    class:drop-target-after={edge === 'after'}
+    class={[
+      'monaco-list-row',
+      {
+        separator: entry.isSeparator,
+        output: entry === OUTPUT,
+        selected: selection.has(row.key),
+        focused: focused === row.key,
+        'wins-over': !part && marks[entry.name] === 'wins',
+        'loses-to': !part && marks[entry.name] === 'loses',
+        'wins-and-loses': !part && marks[entry.name] === 'both',
+        off: part
+          ? !isChosen(entry, part)
+          : !entry.isSeparator &&
+            entry !== OUTPUT &&
+            !showsAvailable &&
+            (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
+        'drop-target': drag?.into === entry.name && entry.isSeparator,
+        'drop-target-before': edge === 'before',
+        'drop-target-after': edge === 'after',
+      },
+    ]}
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
@@ -1234,8 +1235,7 @@
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class="monaco-list tree-list"
-          class:dragging={drag?.moving}
+          class={['monaco-list tree-list', { dragging: drag?.moving }]}
           role="tree"
           aria-label="Mod list"
           aria-multiselectable="true"
