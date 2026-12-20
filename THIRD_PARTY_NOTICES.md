@@ -396,6 +396,6 @@ Every package built into Stroma.exe, with its licence (SPDX). Their licence text
 | dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | marked | 14.0.0 | MIT |
 | monaco-editor | 0.58.0 | MIT |
-| svelte | 5.57.3 | MIT |
+| svelte | 5.62.0 | MIT |
 
 <!-- end of generated list -->
