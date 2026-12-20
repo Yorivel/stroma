@@ -11,8 +11,8 @@ import type { Game, LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Storage } from './storage.svelte';
 
-/** What the Explorer needs of the workbench besides the shared context. */
-export interface ExplorerHost extends Workbench {
+/** What the places need of the workbench besides the shared context. */
+export interface PlacesHost extends Workbench {
   readonly storage: Storage;
   readonly games: Game[];
   /** Opens a profile's mod list in its tab (`preview`: as a preview tab). */
@@ -32,13 +32,13 @@ const OPENS: Partial<Record<Place['kind'], string>> = {
 /** The keys a library's or a game's menu (the Storage page's) has here: the Explorer's own. */
 const KEYS: Record<string, string> = { 'Reveal in File Explorer': 'Shift+Alt+R', 'Copy Path': 'Shift+Alt+C' };
 
-export class ExplorerArea {
+export class Places {
   locations = $state<LocatedFolder[]>([]);
   /** A breadcrumb picker's folds, anew each time it opens. */
   pickerFolded = $state<Record<string, boolean>>({});
-  #host: ExplorerHost;
+  #host: PlacesHost;
 
-  constructor(host: ExplorerHost) {
+  constructor(host: PlacesHost) {
     this.#host = host;
   }
 

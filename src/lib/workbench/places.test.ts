@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
-import { ExplorerArea, type ExplorerHost } from './explorer.svelte';
+import { Places, type PlacesHost } from './places.svelte';
 import type { Storage } from './storage.svelte';
 import type { Game, GameView, LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
 
@@ -13,7 +13,7 @@ const labels = (entries: MenuEntry[] | null) =>
   (entries ?? []).map((e) => (typeof e === 'object' ? `${e.label}${e.keybinding ? ` (${e.keybinding})` : ''}` : '-'));
 
 /** Alba (in library `lib`, profile Default open), with the Storage area's menus stubbed. */
-function host(opened: string[] = [], shown: string[] = []): ExplorerHost {
+function host(opened: string[] = [], shown: string[] = []): PlacesHost {
   const alba = { id: 'lib/Alba', name: 'Alba', profile: 'Main' } as Game;
   const storage = {
     libraries: [{ id: 'lib', games: [{ id: 'lib/Alba' }] }],
@@ -34,26 +34,26 @@ function host(opened: string[] = [], shown: string[] = []): ExplorerHost {
   };
 }
 
-describe('ExplorerArea', () => {
+describe('Places', () => {
   it("gives a game's folder the Storage page's menu, with the terminal and the Explorer's keys", () => {
-    const explorer = new ExplorerArea(host());
-    expect(labels(explorer.menu(folder({ kind: 'game', game: 'lib/Alba' } as Place)))).toEqual([
+    const places = new Places(host());
+    expect(labels(places.menu(folder({ kind: 'game', game: 'lib/Alba' } as Place)))).toEqual([
       'Launch',
       '-',
       'Reveal in File Explorer (Shift+Alt+R)',
       'Open in External Terminal',
       'Copy Path (Shift+Alt+C)',
     ]);
-    expect(explorer.menu(folder({ kind: 'game', game: 'lib/Gone' } as Place))).toBeNull();
-    expect(labels(explorer.menu(folder({ kind: 'logs' } as Place)))[0]).toBe('Show Output');
+    expect(places.menu(folder({ kind: 'game', game: 'lib/Gone' } as Place))).toBeNull();
+    expect(labels(places.menu(folder({ kind: 'logs' } as Place)))[0]).toBe('Show Output');
   });
 
   it("opens the open profile for its game's folders, a profile as a preview on a click, and the views", async () => {
     const [opened, shown] = [[] as string[], [] as string[]];
-    const explorer = new ExplorerArea(host(opened, shown));
-    await explorer.open(folder({ kind: 'downloads', game: 'lib/Alba' } as Place));
-    explorer.pick(folder({ kind: 'profile', game: 'lib/Alba', name: 'Main' } as Place) as never);
-    await explorer.open(folder({ kind: 'logs' } as Place));
+    const places = new Places(host(opened, shown));
+    await places.open(folder({ kind: 'downloads', game: 'lib/Alba' } as Place));
+    places.pick(folder({ kind: 'profile', game: 'lib/Alba', name: 'Main' } as Place) as never);
+    await places.open(folder({ kind: 'logs' } as Place));
     expect(opened).toEqual(['lib/Alba:Default', 'lib/Alba:Main (preview)']);
     expect(shown).toEqual(['downloads', 'output']);
   });

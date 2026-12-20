@@ -61,7 +61,7 @@
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
-  import { ExplorerArea } from '#lib/workbench/explorer.svelte.ts';
+  import { Places } from '#lib/workbench/places.svelte.ts';
   import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
   import { FileTabs } from '#lib/workbench/filetabs.svelte.ts';
   import GameFolderTree from '#lib/components/GameFolderTree.svelte';
@@ -1450,9 +1450,10 @@
     await storage.load();
   }
 
-  // --- The Explorer view (#48, core: locations.rs): every library, its games and their folders, and Stroma's own.
-  // (lib/workbench/explorer.svelte.ts: its folders, and what a folder's click, Enter, menu and keys do)
-  const explorer: ExplorerArea = new ExplorerArea({
+  // --- Where everything is (#48, core: locations.rs): every library, its games and their folders, and Stroma's own,
+  // for the breadcrumbs' pickers and Home's game menus (lib/workbench/places.svelte.ts: what a folder's click, Enter,
+  // menu and keys do)
+  const places: Places = new Places({
     call,
     notify,
     get current() {
@@ -3696,31 +3697,31 @@
             { label: 'Mod List', icon: 'layers' },
           ]}
           onpicker={() => {
-            explorer.pickerFolded = {};
-            return explorer.load();
+            places.pickerFolded = {};
+            return places.load();
           }}
         >
           <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
           {#snippet picker(of: string, close: () => void)}
             <LocationTree
-              locations={explorer.pickerLocations(of)}
-              bind:folded={explorer.pickerFolded}
+              locations={places.pickerLocations(of)}
+              bind:folded={places.pickerFolded}
               start={of === 'profiles' && current
                 ? { kind: 'profile', game: current.game.id, name: current.game.profile }
                 : 'first'}
               openGame={current?.game.id ?? ''}
-              title={explorer.title}
-              menu={explorer.menu}
+              title={places.title}
+              menu={places.menu}
               onopen={(row) => {
                 if (!row.foldable) close();
-                void explorer.open(row);
+                void places.open(row);
               }}
               onpick={(row) => {
                 close();
-                if (row.location.place.kind === 'profile') explorer.pick(row);
-                else void explorer.open(row);
+                if (row.location.place.kind === 'profile') places.pick(row);
+                else void places.open(row);
               }}
-              onkey={explorer.key}
+              onkey={places.key}
             />
           {/snippet}
         </Breadcrumbs>
@@ -3782,9 +3783,9 @@
           onattention={({ game }, what) => void attend(game, what)}
           onoutside={({ game }) => void storage.toggleOutside(game)}
           onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
-          menu={({ game }) => explorer.menu(homeRow(game)) ?? []}
+          menu={({ game }) => places.menu(homeRow(game)) ?? []}
           launchMenu={homeLaunchMenu}
-          onkey={(e, { game }) => explorer.key(e, homeRow(game))}
+          onkey={(e, { game }) => places.key(e, homeRow(game))}
         />
       {:else if !loading && collections.tabs[activeTab]}
         {const open = $derived(collections.tabs[activeTab])}
