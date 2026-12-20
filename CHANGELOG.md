@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-20
+
 ### Added
 
 - Signing in with Nexus Mods in the browser shows "Signing in to Nexus Mods..." in a notification with a Cancel that
