@@ -2232,10 +2232,12 @@
   const HOME: Tab = { id: 'home', label: 'Home', logo: true }; // (as VS Code's Welcome carries its product logo)
   /** Home is a browser's new tab page: any number of tabs show it (the first "home", the others "home:2", ...). */
   const isHome = (id: string) => id === HOME.id || id.startsWith(HOME.id + ':');
+  /** Whether tab `id` is open. */
+  const isOpen = (id: string) => tabs.some((t) => t.id === id);
   function homeTab(): Tab {
     const idOf = (n: number) => (n === 1 ? HOME.id : `${HOME.id}:${n}`);
     let n = 1;
-    while (tabs.some((t) => t.id === idOf(n))) n++;
+    while (isOpen(idOf(n))) n++;
     return { ...HOME, id: idOf(n) };
   }
   /** New Tab (+, Ctrl+N): Home in a new tab beside the one shown. */
@@ -2307,7 +2309,7 @@
               : knownTabs().filter((t) => t.id === id),
         );
       const active = saved && savedTabId(saved.active);
-      activeTab = active && tabs.some((t) => t.id === active) ? active : (tabs[0]?.id ?? '');
+      activeTab = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'home') newTab();
       // (after an update to a new major or minor version: its notes, as VS Code's ProductContribution)
       if (
@@ -2338,7 +2340,7 @@
    *  "right"). A `preview` takes the place of the preview tab there is (closing it); opened as no preview, an open
    *  preview is kept. */
   function openTab(tab: Tab, preview = false) {
-    if (tabs.some((t) => t.id === tab.id)) {
+    if (isOpen(tab.id)) {
       if (!preview) editorTabs?.keep(tab.id);
     } else {
       const at = tabs.findIndex((t) => t.id === activeTab) + 1 || tabs.length;
@@ -2349,7 +2351,7 @@
   }
 
   function closeTab(id: string) {
-    if (!tabs.some((t) => t.id === id)) return;
+    if (!isOpen(id)) return;
     tabs = tabs.filter((t) => t.id !== id);
     delete sorts[id];
     if (activeTab === id) activeTab = tabs.at(-1)?.id ?? '';
@@ -2437,7 +2439,6 @@
   /** A game picked on Home: the Home tab it was picked on becomes the game's, as a browser tab goes to a page; one open
    *  already (without a profile asked for, the one shown last) is switched to, and that Home tab closes. */
   function openFromHome(game: Game, profile?: string) {
-    const isOpen = (id: string) => tabs.some((t) => t.id === id);
     const last = recentProfiles.find((id) => profileOf(id)?.game === game.id && isOpen(id));
     const id = (!profile && last) || profileTabId(game.id, profile ?? game.profile);
     const tab: Tab = { id, label: game.name, icon: 'layers' };
@@ -2513,7 +2514,6 @@
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
   $effect(() => history.visit(activeTab));
-  const isOpen = (id: string) => tabs.some((t) => t.id === id);
   const canGoBack = $derived(history.can(-1, isOpen));
   const canGoForward = $derived(history.can(1, isOpen));
   function step(direction: -1 | 1) {
