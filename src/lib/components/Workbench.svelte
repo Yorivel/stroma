@@ -56,6 +56,7 @@
   import { Collections } from '$lib/workbench/collections.svelte';
   import { Installing } from '$lib/workbench/installing.svelte';
   import { API_ACCESS_PAGE, NexusAccount } from '$lib/workbench/nexusaccount.svelte';
+  import { ModListActions } from '$lib/workbench/modlist.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
   import { ExplorerArea } from '$lib/workbench/explorer.svelte';
@@ -109,7 +110,6 @@
     NexusLimits,
     NexusLinks,
     ActivityBadge,
-    ModUpdates,
     ModListState,
     Candidate,
     CollectionsFound,
@@ -147,7 +147,7 @@
     RunningGame,
     LocatedFolder,
   } from '$lib/types';
-  import { unmet, type Requirement, type RequirementAction } from '$lib/types';
+  import { unmet } from '$lib/types';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();
@@ -657,7 +657,7 @@
     const archive = download?.archives.find((a) => a.installed.includes(mod.name));
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
-      { label: mod.enabled ? 'Disable' : 'Enable', run: () => setEnabled([mod], !mod.enabled) },
+      { label: mod.enabled ? 'Disable' : 'Enable', run: () => modActions.setEnabled([mod], !mod.enabled) },
       ...(archive
         ? [
             {
@@ -667,14 +667,14 @@
             },
           ]
         : []),
-      { label: 'Uninstall', disabled: isRunning, run: () => void deleteEntries([mod]) },
+      { label: 'Uninstall', disabled: isRunning, run: () => void modActions.delete([mod]) },
     ];
   });
   /** The window's Manage menu, while open. */
   let windowGear = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   /** The window's Manage menu: the mod list's for this mod, but what is in the window itself or is about the list. */
   function windowMenu(mod: Entry): MenuEntry[] {
-    const nexus = nexusEntries(mod, true).slice(1);
+    const nexus = modActions.nexusEntries(mod, true).slice(1);
     return [
       ...(mod.parts ? [{ label: 'Choose Parts...', run: () => installing.configureParts(mod) }] : []),
       ...installing
@@ -685,14 +685,14 @@
             : { ...e, run: () => void closeMod().then((closed) => void (closed && installing.changeOptions(mod))) },
         ),
       {
-        ...fixFiles(mod),
+        ...modActions.fixFiles(mod),
         run: () => void closeMod().then((closed) => void (closed && installing.sortFiles({ name: mod.name }))),
       },
       'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
       { label: 'Show in Mod List', run: () => void showInModList(mod.name) },
-      { label: 'Reveal in File Explorer', run: () => revealMod(mod) },
+      { label: 'Reveal in File Explorer', run: () => modActions.reveal(mod) },
       'separator',
       { label: 'Rename...', run: () => void showInModList(mod.name).then(() => modList?.rename(mod)) },
     ];
@@ -819,7 +819,7 @@
     createProfile: (name) => profileChange('create_profile', { name }),
     installMods: (files, replace, answers) => installing.install(files, replace, answers),
     getFile: (modId, fileId, replace, answers) => downloads.getFile(modId, fileId, replace, answers),
-    cleanUpUnusedMods: (outdated) => cleanUpUnusedMods(outdated),
+    cleanUpUnusedMods: (outdated) => modActions.cleanUpUnused(outdated),
   });
 
   async function showCollections() {
@@ -909,7 +909,7 @@
       return installing;
     },
     downloadFile: (game, link) => downloadFile(game, link),
-    updateEntries: (name, updates) => updateEntries(name, updates),
+    updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
   });
 
@@ -1103,313 +1103,42 @@
     }
   }
 
-  // --- The mod list's menu and its actions (#42: the Explorer's menu, groups and keys, checked live)
-  /** The mods under a separator, up to the next one. */
-  function groupMods(label: string): Entry[] {
-    const list = current?.entries ?? [];
-    const at = list.findIndex((e) => e.isSeparator && e.name === label);
-    const next = list.findIndex((e, i) => i > at && e.isSeparator);
-    return at < 0 ? [] : list.slice(at + 1, next < 0 ? undefined : next);
-  }
-
-  function modMenu(at: Entry | null, selected: Entry[]): MenuEntry[] {
-    const addSeparator = { label: 'New Separator...', run: () => newSeparator(at) };
-    const filterMods = menuEntry(command('filter-mods'), bindings);
-    if (!at)
-      return [
-        menuEntry(command('install-mod'), bindings),
-        menuEntry(command('clean-up-unused'), bindings),
-        addSeparator,
-        'separator',
-        filterMods,
-        'separator',
-        ...foldEntries(),
-        'separator',
-        {
-          label: 'Reveal in File Explorer',
-          run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
-        },
-      ];
-    // (the mods acted on: the selection's, a separator's own mods counted in)
-    const mods = selected.flatMap((e) => (e.isSeparator ? groupMods(e.name) : [e])).filter((e) => !e.isSeparator);
-    const allOn = mods.length > 0 && mods.every((m) => m.enabled);
-    const several = selected.length > 1 || at.isSeparator;
-    return [
-      ...(several
-        ? []
-        : [
-            { label: 'Open', keybinding: 'Enter', run: () => openModWindow(at) },
-            { label: 'Edit Notes', run: () => openModWindow(at, 'notes') },
-            'separator' as const,
-          ]),
-      {
-        label: `${allOn ? 'Disable' : 'Enable'}${several ? ' All' : ''}`,
-        keybinding: several ? undefined : 'Space',
-        disabled: !mods.length,
-        run: () => setEnabled(mods, !allOn),
-      },
-      ...(at.parts && selected.length === 1
-        ? [{ label: 'Choose Parts...', run: () => installing.configureParts(at) }]
-        : []),
-      ...(several || at.missing ? [] : [...installing.optionsEntries(at), fixFiles(at), ...toolEntries(at)]),
-      'separator',
-      addSeparator,
-      filterMods,
-      ...(at.isSeparator
-        ? ['separator' as const, ...foldEntries()]
-        : [
-            { label: 'Move To', run: () => {}, submenu: moveToEntries(selected.filter((e) => !e.isSeparator)) },
-            ...(selected.length === 1 ? requirementEntries(at) : []),
-            ...nexusEntries(at, selected.length === 1),
-            'separator' as const,
-            ...(conflictCounts[at.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(at.name) }] : []),
-            ...(selected.length === 1
-              ? winEntries(at.name, packedWinners(conflicts.find((c) => c.name === at.name)?.loses ?? []))
-              : []),
-            ...(at.updateNote && selected.length === 1
-              ? [{ label: 'Dismiss Update Note', run: () => void edit('dismiss_update_note', { name: at.name }) }]
-              : []),
-            { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealMod(at) },
-          ]),
-      'separator',
-      { label: 'Rename...', keybinding: 'F2', run: () => void modList?.rename(at) },
-      { label: 'Delete', keybinding: 'Del', run: () => deleteEntries(selected) },
-    ];
-  }
-
-  /** A mod's "Fix Files..." (#55). */
-  const fixFiles = (mod: Entry) => ({
-    label: 'Fix Files...',
-    disabled: isRunning,
-    run: () => void installing.sortFiles({ name: mod.name }),
+  // --- The mod list's menu and its actions (#42): lib/workbench/modlist.svelte.ts
+  const modActions: ModListActions = new ModListActions({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get installing(): Installing {
+      return installing;
+    },
+    get running() {
+      return isRunning;
+    },
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    get modList() {
+      return modList;
+    },
+    edit: (command, args) => edit(command, args),
+    command: (id) => menuEntry(command(id), bindings),
+    foldEntries: () => foldEntries(),
+    openModWindow: (mod, tab) => openModWindow(mod, tab),
+    conflictEntries: (mod, one) => [
+      ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
+      ...(one ? winEntries(mod.name, packedWinners(conflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
+    ],
+    modUpdate: (name) => modUpdate(name),
   });
-
-  /** A mod's tool entries (#65): Mark as Tool... asks where its files go; a tool's menu changes that or unmarks it. */
-  function toolEntries(mod: Entry): MenuEntry[] {
-    const ask = () => {
-      quick = {
-        title: mod.tool ? 'Change Tool Files' : 'Mark as Tool',
-        placeholder: `Where do ${mod.name}'s files go?`,
-        items: [
-          {
-            id: 'game',
-            label: 'Into the Game',
-            description: 'As its layout says: a tool that must sit beside the game',
-          },
-          { id: 'own', label: 'Nowhere', description: 'It runs from its own folder; the game gets none of its files' },
-        ],
-        active: mod.tool ?? 'own',
-        onpick: (item) => void edit('set_mod_tool', { name: mod.name, tool: item.id }),
-      };
-    };
-    return mod.tool
-      ? [
-          { label: 'Change Tool Files...', disabled: isRunning, run: ask },
-          {
-            label: 'Unmark as Tool',
-            disabled: isRunning,
-            run: () => void edit('set_mod_tool', { name: mod.name, tool: null }),
-          },
-        ]
-      : [{ label: 'Mark as Tool...', disabled: isRunning, run: ask }];
-  }
-
-  /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in. */
-  // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a
-  // free account's update needs the file's page) and Ignore Updates (the update isn't shown; the row says so).
-  // Mod.toml keeps the choice, and an update keeps it.
-  function updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[] {
-    const set = (to: ModUpdates) => async () => {
-      await edit('set_mod_updates', { name, updates: updates === to ? null : to });
-      if (downloads) await downloads.load();
-    };
-    return [
-      ...(nexus.account?.account?.premium
-        ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }]
-        : []),
-      { label: 'Ignore Updates', checked: updates === 'ignore', run: set('ignore') },
-    ];
-  }
-
-  function nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
-    const id = mod.nexusId;
-    if (!one || id === null || id === undefined || !nexusDomain) return [];
-    const isTracked = downloads.trackedIds.has(id);
-    const isEndorsed = !!downloads.endorsed?.has(id);
-    return [
-      'separator',
-      { label: 'Open on Nexus Mods', run: () => downloads.openPage(id) },
-      ...(downloads.tracked
-        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void downloads.setTracked(id, !isTracked) }]
-        : []),
-      ...(downloads.endorsed
-        ? [
-            {
-              label: isEndorsed ? 'Abstain from Endorsing' : 'Endorse',
-              run: () => void downloads.setEndorsed(id, mod.version, !isEndorsed),
-            },
-          ]
-        : []),
-      'separator',
-      ...modUpdate(mod.name),
-      ...updateEntries(mod.name, mod.updates),
-    ];
-  }
-
-  /** Does something about a requirement of mod `name`'s (the mod page's buttons, the mod list's menu). */
-  function runRequirement(name: string, r: Requirement, action: RequirementAction) {
-    const installed = current?.entries.find((e) => !e.isSeparator && e.name === r.installed);
-    if (action === 'switch-on' && installed) setEnabled([installed], true);
-    else if (action === 'get' && r.nexusId != null) void downloads.getMod(r.nexusId);
-    else if (action === 'open' && r.url) void call('open_link', { url: r.url });
-    else if ((action === 'ignore' || action === 'warn') && r.nexusId != null)
-      void edit('ignore_requirement', { name, nexusId: r.nexusId, ignore: action === 'ignore' });
-  }
-
-  /** A download's installed mod in the open profile (its page's requirements stand as they do for it). */
-  const profileModOf = (d: Download): Entry | undefined =>
-    current?.entries.find((e) => !e.isSeparator && d.installed.some((i) => i.name === e.name));
-
-  /** A mod's menu entries for its requirements that are switched off: Switch On each, and Ignore Requirements
-   *  (ticked: not warned about). None when it has none. */
-  function requirementEntries(mod: Entry): MenuEntry[] {
-    const off = (mod.requirements ?? []).filter((r) => (r.state === 'off' && !r.optional) || r.state === 'ignored');
-    if (!off.length) return [];
-    const fixes = unmet(mod).map((r) => ({
-      label: `Switch On ${r.name}`,
-      run: () => runRequirement(mod.name, r, 'switch-on'),
-    }));
-    const ignore = off.map((r) => ({
-      label: r.name,
-      checked: r.state === 'ignored',
-      run: () => runRequirement(mod.name, r, r.state === 'ignored' ? 'warn' : 'ignore'),
-    }));
-    return ['separator', ...fixes, { label: 'Ignore Requirements', run: () => {}, submenu: ignore }];
-  }
-
-  function setEnabled(mods: Entry[], enabled: boolean) {
-    const names = mods.filter((m) => m.enabled !== enabled).map((m) => m.name);
-    if (names.length) void edit('set_mod_enabled', { names, enabled });
-  }
-
-  const revealMod = (entry: Entry) => void call('reveal_mod', { game: current?.game.id, name: entry.name });
-
-  function renameEntry(entry: Entry, name: string) {
-    void edit(entry.isSeparator ? 'rename_separator' : 'rename_mod', { old: entry.name, new: name });
-  }
-
-  /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in
-   *  place (#42). */
-  function newSeparator(above: Entry | null) {
-    if (!current) return;
-    const list = current.entries;
-    void modList?.newSeparator(above ? list.indexOf(above) : list.length);
-  }
-
-  /** Moves mods, in their order, to where `place` says in the list as it is (the index they go before). */
-  async function moveMods(mods: Entry[], place: (list: Entry[]) => number) {
-    const at = (list: Entry[], name: string) => list.findIndex((e) => !e.isSeparator && e.name === name);
-    let after: string | null = null;
-    for (const mod of mods) {
-      const now = current?.entries ?? [];
-      const from = at(now, mod.name);
-      const to = after === null ? place(now) : at(now, after) + 1;
-      if (from >= 0 && from !== to && from !== to - 1) await edit('move_entry', { from, to });
-      after = mod.name;
-    }
-  }
-
-  /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. */
-  const moveToEntries = (mods: Entry[]): MenuEntry[] => [
-    { label: 'Top', run: () => void moveMods(mods, (list) => (list[0]?.isSeparator ? 1 : 0)) },
-    { label: 'Bottom', run: () => void moveMods(mods, (list) => list.length) },
-    'separator',
-    { label: 'Mod or Separator...', run: () => moveAfter(mods) },
-  ];
-
-  /** Move To > Mod or Separator...: the mods go right after the one picked (first in a separator's group). */
-  function moveAfter(mods: Entry[]) {
-    const list = current?.entries ?? [];
-    const moving = new Set(mods.map((m) => m.name));
-    let group = '';
-    const items = list.flatMap((e) => {
-      if (e.isSeparator) group = e.name;
-      if (!e.isSeparator && moving.has(e.name)) return [];
-      return [
-        e.isSeparator
-          ? { id: `s:${e.name}`, label: e.name, icon: 'symbol-namespace' }
-          : { id: `m:${e.name}`, label: e.name, description: group },
-      ];
-    });
-    quick = {
-      placeholder: `Move ${mods.length === 1 ? mods[0].name : `${mods.length} mods`} after which mod or separator?`,
-      items,
-      onpick: (item) =>
-        moveMods(mods, (now) => {
-          const separator = item.id.startsWith('s:');
-          return now.findIndex((e) => e.isSeparator === separator && e.name === item.id.slice(2)) + 1;
-        }),
-    };
-  }
-
-  /** Delete: separators go at once (their mods stay); mods are asked about first, as the Explorer asks
-   *  (fileActions.ts getMoveToTrashMessage), and go to the Recycle Bin. */
-  async function deleteEntries(list: Entry[]) {
-    const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
-    if (mods.length && !(await sureToDelete(mods))) return;
-    for (const e of list)
-      await edit(
-        e.isSeparator ? 'remove_separator' : 'delete_mod',
-        e.isSeparator ? { label: e.name } : { name: e.name },
-      );
-  }
-
-  /** The question before mods go to the Recycle Bin (`why`: a line on why these, first). */
-  function sureToDelete(mods: string[], why = '') {
-    return confirm(
-      mods.length === 1
-        ? `Are you sure you want to delete '${mods[0]}'?`
-        : `Are you sure you want to delete the following ${mods.length} mods?`,
-      `${why ? why + '\n\n' : ''}${mods.length > 1 ? mods.join('\n') + '\n\n' : ''}${
-        mods.length === 1 ? 'It leaves' : 'They leave'
-      } every profile. You can restore from the Recycle Bin.`,
-      '&Move to Recycle Bin',
-    );
-  }
-
-  /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick, each with its Keep box
-   *  unticked; those an update left behind (`outdated`: name, why) first and said so. What isn't kept goes to the
-   *  Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
-   *  is unused. */
-  async function cleanUpUnusedMods(outdated?: Record<string, string>) {
-    if (!current) return;
-    const names = await call<string[]>('unused_mods', { game: current.game.id });
-    if (!names) return;
-    const old = (n: string) => outdated?.[n];
-    if (outdated && !names.some(old)) return;
-    if (!names.length) return notify('info', 'Every mod is on in a profile: none to clean up.');
-    const sorted = [...names.filter(old), ...names.filter((n) => !old(n))];
-    const kept = await new Promise<PickItem[] | null>((resolve) => {
-      quick = {
-        title: `Clean Up Unused Mods: ${plural(names.length, 'mod')} not used in any profile`,
-        placeholder: 'Tick the mods to keep. The rest go to the Recycle Bin.',
-        items: sorted.map((n) => ({
-          id: n,
-          label: n,
-          icon: old(n) ? 'history' : 'package',
-          description: old(n) ?? 'Not on in any profile',
-        })),
-        canPickMany: true,
-        matchOnDescription: true,
-        onaccept: resolve,
-        oncancel: () => resolve(null),
-      };
-    });
-    if (!kept) return;
-    const gone = sorted.filter((n) => !kept.some((k) => k.id === n));
-    if (!gone.length || !(await sureToDelete(gone, 'No profile has these mods on.'))) return;
-    for (const name of gone) await edit('delete_mod', { name });
-  }
 
   /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
    *  drop overlay, editorDropTarget.ts). */
@@ -2982,7 +2711,7 @@
       label: 'Mods: Clean Up Unused Mods...',
       menuLabel: 'Clean Up Unused Mods...',
       enabled: () => hasGame,
-      run: () => void cleanUpUnusedMods(),
+      run: () => void modActions.cleanUpUnused(),
     },
     {
       id: 'track-installed',
@@ -3621,10 +3350,10 @@
         oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
         onupdate={() => downloads.update(d)}
-        requirements={profileModOf(d)?.requirements}
+        requirements={modActions.profileModOf(d)?.requirements}
         onrequirement={(r, action) => {
-          const mod = profileModOf(d);
-          if (mod) runRequirement(mod.name, r, action);
+          const mod = modActions.profileModOf(d);
+          if (mod) modActions.runRequirement(mod.name, r, action);
         }}
       />
     {/if}
@@ -3927,11 +3656,11 @@
           onmove={(from, to) => edit('move_entry', { from, to })}
           onparts={(name, choice) => edit('choose_parts', { name, choice })}
           onconfigure={(e) => installing.configureParts(e)}
-          menu={modMenu}
-          onrename={renameEntry}
+          menu={(at, selected) => modActions.menu(at, selected)}
+          onrename={(entry, name) => modActions.rename(entry, name)}
           onnewseparator={(label, at) => void edit('add_separator', { label, at })}
-          ondelete={deleteEntries}
-          onreveal={revealMod}
+          ondelete={(list) => void modActions.delete(list)}
+          onreveal={(entry) => modActions.reveal(entry)}
           onconflicts={(e) => void showConflicts(e.name)}
           onupdate={(e) => modUpdate(e.name)[0]?.run()}
           onopen={openModWindow}
@@ -4248,10 +3977,10 @@
         }}
         files={openDownload.modId === null ? null : (downloads.files[openDownload.modId] ?? null)}
         bind:tab={pageTab}
-        requirements={profileModOf(openDownload)?.requirements}
+        requirements={modActions.profileModOf(openDownload)?.requirements}
         onrequirement={(r, action) => {
-          const mod = openDownload && profileModOf(openDownload);
-          if (mod) runRequirement(mod.name, r, action);
+          const mod = openDownload && modActions.profileModOf(openDownload);
+          if (mod) modActions.runRequirement(mod.name, r, action);
         }}
         onupdate={() => openDownload && downloads.update(openDownload)}
       />
