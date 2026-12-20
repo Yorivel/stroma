@@ -32,6 +32,7 @@ function host() {
     current: { game: { id: 'l/G', profile: 'P' } } as GameView,
     ask: () => {},
     showInModList: (name) => void shown.push(name),
+    showConflicts: (name) => void shown.push(`conflicts ${name}`),
     editText: (mod, path) => void texts.push([mod, path]),
     viewText: (path) => void texts.push(['(game)', path]),
     edit: async (command, args) => void edits.push([command, args]),
@@ -64,6 +65,14 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(folder.rows).toHaveLength(2);
   });
 
+  it('unfolds down to a file to reveal it, reading what it hasn’t yet', async () => {
+    const { folder } = host();
+    expect(await folder.unfoldTo('DATA\\A.ini')).toBe('data\\a.ini');
+    expect(folder.rows.map((r) => r.key)).toEqual(['data', 'data\\a.ini', 'data\\out.log', 'game.exe']);
+    expect(await folder.unfoldTo('data\\missing.ini')).toBeNull();
+    expect(await folder.unfoldTo('game.exe\\x')).toBeNull();
+  });
+
   it('offers the file’s mod, and hides it there', async () => {
     const { folder, edits, shown, texts } = host();
     await folder.load();
@@ -72,9 +81,11 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     await Promise.resolve();
     const [ini, out] = folder.rows.slice(1, 3);
     item(folder.menu(ini), 'Show in Mod List')!.run();
+    item(folder.menu(ini), 'Show Conflicts')!.run();
     item(folder.menu(ini), 'Hide in Mod')!.run();
     await Promise.resolve();
-    expect(shown).toEqual(['B']);
+    expect(shown).toEqual(['B', 'conflicts B']);
+    expect(item(folder.menu(out), 'Show Conflicts')).toBeUndefined(); // (it beats no one)
     expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
     expect(item(folder.menu(out), 'Hide in Mod')).toBeUndefined();
     folder.open(ini);

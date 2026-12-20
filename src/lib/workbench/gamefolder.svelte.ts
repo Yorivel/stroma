@@ -13,6 +13,8 @@ import type { Workbench } from './context';
 /** What the Explorer needs of the workbench besides the shared context. */
 export interface GameFolderHost extends Workbench {
   showInModList(name: string): void;
+  /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
+  showConflicts(name: string): void;
   /** Opens a mod's text file (`path`, in the mod's folder; `mod` null: Game Output's) in its mod window's editor. */
   editText(mod: string | null, path: string): void;
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
@@ -98,6 +100,29 @@ export class GameFolder {
       });
   };
 
+  /** Unfolds the folders down to `path` (a path in the game's folder; those not read yet are read) and gives its row's
+   *  key, null when the folder doesn't have it (VS Code's Reveal in Explorer View). */
+  async unfoldTo(path: string): Promise<string | null> {
+    if (!this.listed['']) await this.load(false);
+    const names = path.split('\\').filter(Boolean);
+    const unfolded = { ...this.unfolded };
+    let at = '';
+    for (const [i, name] of names.entries()) {
+      const entries = this.listed[at] ?? (await this.#list(at, false));
+      if (!entries) return null;
+      if (!this.listed[at]) this.listed = { ...this.listed, [at]: entries };
+      const found = entries.find((e) => e.name.toLowerCase() === name.toLowerCase());
+      if (!found || (i < names.length - 1 && !found.dir)) return null;
+      if (i === names.length - 1) {
+        this.unfolded = unfolded;
+        return found.path;
+      }
+      unfolded[found.path] = true;
+      at = found.path;
+    }
+    return null;
+  }
+
   /** Folds every folder (Collapse Folders in Explorer). */
   collapseAll() {
     this.unfolded = {};
@@ -130,6 +155,7 @@ export class GameFolder {
     const modEntries: MenuEntry[] = mod
       ? [
           { label: 'Show in Mod List', run: () => this.#host.showInModList(mod) },
+          ...(entry.beats.length ? [{ label: 'Show Conflicts', run: () => this.#host.showConflicts(mod) }] : []),
           ...(entry.inMod !== null && mod !== OUTPUT
             ? [{ label: 'Hide in Mod', run: () => void this.#hide(entry) }]
             : []),

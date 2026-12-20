@@ -9,6 +9,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Signing in with Nexus Mods in the browser shows "Signing in to Nexus Mods..." in a notification with a Cancel that
   ends the wait, as VS Code's sign-ins do (it could only time out after 10 minutes). Cancelling says nothing more.
+- The Explorer and the Conflicts view lead to each other: a file that wins over other mods has Show Conflicts in its
+  menu, and a Conflicts file has Reveal in Explorer View (VS Code's), which unfolds the Explorer down to it.
 
 ### Fixed
 

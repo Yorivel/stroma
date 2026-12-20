@@ -635,7 +635,8 @@
 
   // --- The Conflicts view's rows (M4, core: conflicts.rs)
   /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
-   *  mod's folder) in Explorer; a file's path in the game's folder to copy (VS Code's Copy Relative Path). */
+   *  mod's folder) in Explorer, and a file in the Explorer view; a file's path in the game's folder to copy (VS Code's
+   *  Copy Relative Path). */
   function conflictMenu(row: ConflictRow): MenuEntry[] | null {
     const output = row.mod === OUTPUT;
     const path = row.path;
@@ -645,6 +646,7 @@
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
         : []),
+      ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(path) }] : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
     ];
     return entries.length ? entries : null;
@@ -1458,6 +1460,7 @@
     },
     ask: (request) => (quick = request),
     showInModList: (name) => void showInModList(name),
+    showConflicts: (name) => void showConflicts(name),
     viewText: (path, name) => current && viewGameFile(current.game.id, path, name),
     editText(name, path) {
       const mod = name === null ? null : current?.entries.find((e) => !e.isSeparator && e.name === name);
@@ -1474,6 +1477,14 @@
   });
 
   const showExplorer = () => showSide('explorer', () => gameFolderTree?.focus());
+
+  /** VS Code's Reveal in Explorer View: the Explorer, unfolded down to file `path` of the game's folder, at it. */
+  async function revealInExplorer(path: string) {
+    await showSide('explorer');
+    const key = await gameFolder.unfoldTo(path);
+    await tick();
+    gameFolderTree?.focus(key ?? undefined);
+  }
 
   /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
    *  shows once the core reports (after its own dialogs), says "<title>: <done> of <total>" with the bar, and goes

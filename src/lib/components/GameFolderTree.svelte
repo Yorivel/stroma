@@ -10,8 +10,9 @@
 
   let tree = $state<Tree<FolderRow>>();
 
-  export function focus() {
-    tree?.focus();
+  /** Focuses the tree, at row `key` (a path in the game's folder, showing) or where it was. */
+  export function focus(key?: string) {
+    tree?.focus(key);
   }
 </script>
 
