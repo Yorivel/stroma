@@ -10,6 +10,7 @@
   import PageFiles from './PageFiles.svelte';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
+  import { toolbar } from '#lib/keys.ts';
   import type {
     Download,
     DownloadArchive,
@@ -107,12 +108,12 @@
       {/if}
     </div>
   {/if}
-  <div class="bar" role="tablist" aria-label="Page on Nexus Mods">
+  <!-- (as the page's tabs: one Tab stop, the arrows between its buttons; PageTabs.svelte) -->
+  <div class="bar" {@attach toolbar({ label: 'Page on Nexus Mods', start: '.prominent' })}>
     {#each SUB_TABS as [id, label] (id)}
       <button
         class={['label', { prominent: subTab === id }]}
-        role="tab"
-        aria-selected={subTab === id}
+        aria-pressed={subTab === id}
         onclick={() => (subTab = id)}
       >
         {label}

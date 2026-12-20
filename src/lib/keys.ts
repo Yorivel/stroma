@@ -69,6 +69,8 @@ export interface ToolbarOptions {
   orientation?: 'horizontal' | 'vertical';
   /** Whether Tab stops in it; default true. Off for pane headers' actions, which VS Code leaves to the pointer. */
   tabStop?: boolean;
+  /** The button with the Tab stop until one is focused (a selector; default the first): a page's open tab. */
+  start?: string;
 }
 
 /** A toolbar's buttons: not those of a toolbar, list or menu inside it. */
@@ -94,7 +96,8 @@ function toolbarAction(node: HTMLElement, options: ToolbarOptions = {}) {
   /** One button gets the Tab stop (the last one focused, else the first); the rest -1. */
   function settle() {
     const items = toolbarItems(node);
-    if (!stop || !items.includes(stop)) stop = items[0];
+    if (!stop || !items.includes(stop))
+      stop = (current.start ? items.find((item) => item.matches(current.start!)) : undefined) ?? items[0];
     // (hidden ones too: a button shown on hover must not be a Tab stop of its own once it shows)
     for (const item of toolbarButtons(node)) item.tabIndex = current.tabStop !== false && item === stop ? 0 : -1;
   }

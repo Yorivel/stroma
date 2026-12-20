@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A page's tabs (the mod window's, a mod page's, a collection's) and the Nexus Mods tab's buttons are one Tab stop,
+  as VS Code's extension editor tabs: Left and Right move between them (Home and End to the ends), Enter or Space
+  opens one (#72).
+
 ## [0.40.0] - 2026-12-20
 
 ### Added
