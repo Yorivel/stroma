@@ -4,7 +4,7 @@
  * {@link Layout} that comes of it (library/layout.rs) and says what the game gets from it.
  */
 import { bytes } from './format';
-import type { TreeRow } from './tree';
+import { baseName, folderOf, type TreeRow } from './tree';
 import type { FileView, Layout } from './types';
 
 /** A file or folder of the archive. */
@@ -31,8 +31,6 @@ export const TOP = '';
 const MADE = 'new:';
 const isMade = (id: string): boolean => id.startsWith(MADE);
 
-const baseName = (path: string) => path.slice(path.lastIndexOf('\\') + 1);
-const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('\\')));
 const join = (folder: string, name: string) => [folder, name].filter(Boolean).join('\\');
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const within = (path: string, folder: string) =>

@@ -7,6 +7,7 @@
 import type { Channel } from '@tauri-apps/api/core';
 import { copyText } from '$lib/dom';
 import { bytes, plural } from '$lib/format';
+import { baseName, folderOf } from '$lib/tree';
 import type { Game, GameSizes, LibraryView, MenuEntry, StorageGame } from '$lib/types';
 import type { Workbench } from './context';
 
@@ -101,7 +102,7 @@ export class Storage {
           host.call<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress }),
         );
         if (files?.length) {
-          const folder = files[0].slice(0, files[0].lastIndexOf('\\'));
+          const folder = folderOf(files[0]);
           host.notify('info', `Backed up ${plural(files.length, 'game')} to ${folder}.`);
         }
       },
@@ -168,7 +169,7 @@ export class Storage {
     if (into) return void run(into);
     const libraries = this.libraries.filter((l) => l.connected);
     host.ask({
-      title: `Import "${file.split('\\').pop()}" into`,
+      title: `Import "${baseName(file)}" into`,
       placeholder: 'Pick a library',
       items: libraries.map((l) => libraryItem(l)),
       onpick: (item) => {

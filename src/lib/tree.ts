@@ -139,7 +139,7 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
       out.push({ key: group, depth: 1, label, badge: fileCount(files), mod: m.name, foldable: true });
       if (folded[group]) continue;
       for (const f of files) {
-        const archive = f.path.slice(f.path.lastIndexOf('\\') + 1);
+        const archive = baseName(f.path);
         const unnamed = f.inside && f.inside.name === null;
         const path = f.inside?.name ?? f.path;
         const cut = path.lastIndexOf('\\');
@@ -176,6 +176,11 @@ export interface FileRow extends TreeRow {
   file: FileView;
 }
 
+/** A path's last name (`a\b\c`: `c`). */
+export const baseName = (path: string): string => path.slice(path.lastIndexOf('\\') + 1);
+/** The folder a path is in (`a\b\c`: `a\b`; none: ''). */
+export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('\\')));
+
 /** What a hidden file's name ends in (vfs: name.rs; the other is what mods hidden elsewhere come with). */
 const HIDDEN = /\.(stromahidden|mohidden)$/i;
 /** A path as the game would see it. */
@@ -196,7 +201,7 @@ export function fileRows(
 ): FileRow[] {
   const inside = new Map<string, FileView[]>();
   for (const f of files) {
-    const parent = f.path.slice(0, Math.max(0, f.path.lastIndexOf('\\')));
+    const parent = folderOf(f.path);
     const list = inside.get(parent);
     if (list) list.push(f);
     else inside.set(parent, [f]);
@@ -214,7 +219,7 @@ export function fileRows(
       out.push({
         key,
         depth,
-        label: path.slice(path.lastIndexOf('\\') + 1),
+        label: baseName(path),
         icon: f.dir ? undefined : 'file',
         description: beats && `over ${beats.join(', ')}`,
         aside: f.hidden ? 'hidden from the game' : f.dir ? undefined : bytes(f.size),

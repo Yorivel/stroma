@@ -3,6 +3,7 @@
  * sorted (#55), a FOMOD installer's steps (#61) and which parts to use; Change Options..., Fix Files... and Choose
  * Parts... on an installed mod. Moved out of Workbench.svelte in #66.
  */
+import { baseName } from '$lib/tree';
 import type {
   Choice,
   Entry,
@@ -163,7 +164,7 @@ export class Installing {
   /** The installed mod that the archive at `path` is the update of. */
   #updatedBy(path: string): string | undefined {
     const downloads = this.#host.downloads;
-    const file = path.slice(path.lastIndexOf('\\') + 1);
+    const file = baseName(path);
     const id = downloads.view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
     return id == null ? undefined : Object.values(downloads.updates).find((u) => u.file?.fileId === id)?.modName;
   }

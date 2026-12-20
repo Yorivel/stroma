@@ -13,7 +13,7 @@
   import { contextmenu } from '$lib/contextmenu.svelte';
   import { ranges, type Matcher } from '$lib/find';
   import { isTextFile } from '$lib/textfiles';
-  import { shownPath, type FileRow } from '$lib/tree';
+  import { baseName, folderOf, shownPath, type FileRow } from '$lib/tree';
   import type { FileView, MenuEntry, TextView } from '$lib/types';
 
   let {
@@ -293,12 +293,11 @@
   const rows: FileRow[] = $derived(
     texts.map((f) => {
       const path = shownPath(f.path);
-      const name = path.lastIndexOf('\\') + 1;
       return {
         key: f.path,
         depth: 0,
-        label: path.slice(name),
-        description: path.slice(0, Math.max(0, name - 1)),
+        label: baseName(path),
+        description: folderOf(path),
         icon: 'file',
         badge: counts.get(f.path) || undefined,
         aside: docs.get(f.path)?.dirty ? '●' : undefined,

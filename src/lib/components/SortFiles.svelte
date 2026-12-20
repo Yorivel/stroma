@@ -14,6 +14,7 @@
   import { nameProblem, plural } from '$lib/format';
   import * as sort from '$lib/sortfiles';
   import type { SortRow, Sorting } from '$lib/sortfiles';
+  import { baseName } from '$lib/tree';
   import type { FileView, Layout, Look, MenuEntry, PartsView, PendingInstall } from '$lib/types';
 
   let {
@@ -36,7 +37,7 @@
   // svelte-ignore state_referenced_locally
   const start = pending.sort!;
   const full = (l: Partial<Layout>): Layout => ({ root: '', without: [], moved: [], ...l });
-  const name = archive.slice(archive.lastIndexOf('\\') + 1);
+  const name = baseName(archive);
   let sorting = $state.raw<Sorting>(sort.sortingOf(name, start.files, full(start.layout)));
   let folded = $state<Record<string, boolean>>({});
   const rows = $derived(sort.sortRows(sorting, folded));

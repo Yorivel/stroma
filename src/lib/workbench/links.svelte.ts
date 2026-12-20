@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '$lib/tauri';
+import { baseName } from '$lib/tree';
 import type { Game, NexusLinks } from '$lib/types';
 import type { Collections } from './collections.svelte';
 import type { Workbench } from './context';
@@ -97,7 +98,7 @@ export class Links {
     if (collection) return void host.collections.openLink(game, collection);
     const path = await host.downloads.downloadFile(game, link);
     if (!path) return;
-    const name = path.split('\\').pop() ?? path;
+    const name = baseName(path);
     const here = host.current?.game.id === game.id;
     host.notify(
       'info',

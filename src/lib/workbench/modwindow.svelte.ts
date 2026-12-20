@@ -9,7 +9,7 @@ import { choose, confirm } from '$lib/tauri';
 import { copyText } from '$lib/dom';
 import { nameProblem } from '$lib/format';
 import { isTextFile } from '$lib/textfiles';
-import { shownPath, type FileRow } from '$lib/tree';
+import { baseName, shownPath, type FileRow } from '$lib/tree';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '$lib/types';
 import { MOD_PROGRAM, type Tools } from './tools.svelte';
 import type { Workbench } from './context';
@@ -30,7 +30,7 @@ export interface ModWindowHost extends Workbench {
   opened(mod: Entry | null): void;
 }
 
-const fileName = (path: string) => shownPath(path).split('\\').pop();
+const fileName = (path: string) => baseName(shownPath(path));
 
 export class ModWindowArea {
   /** The mod whose window is open (null: Game Output's), the open tab, and the text file in it. */
