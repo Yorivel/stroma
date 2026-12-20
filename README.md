@@ -13,7 +13,7 @@ install and organise them.
 
 ## Develop
 
-Needs Rust (stable), Node.js LTS and the WebView2 runtime (part of Windows 11).
+Needs Rust (stable), Node.js 22.17 or newer and the WebView2 runtime (part of Windows 11).
 
 ```
 npm install
