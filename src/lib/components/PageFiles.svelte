@@ -4,6 +4,7 @@
    * additional details (a 120 % title, 90 % entries): what the page lists as required (as it stands in the open
    * profile), the downloaded ones, then the others Nexus Mods has.
    */
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, currentFiles, shortDate } from '#lib/format.ts';
   import { requirementActions } from '#lib/types.ts';
   import type {
@@ -95,7 +96,10 @@
       {const actions = $derived(requirementActions(r))}
       <!-- (one its author calls optional is never a warning: switched off, it looks as one not installed) -->
       {const look = $derived(r.optional && r.state === 'off' ? 'missing' : r.state)}
-      <div class="file">
+      <div
+        class="file"
+        {@attach contextmenu(() => actions.map((a) => ({ label: ACTION_LABELS[a], run: () => onrequirement?.(r, a) })))}
+      >
         <span class="codicon codicon-{ICONS[look]} requirement-{look}"></span>
         <div class="file-text">
           <div class="file-name">
@@ -163,7 +167,8 @@
   prominent: boolean,
   run: () => void,
 )}
-  <div class="file">
+  <!-- (its button also in its right-click menu) -->
+  <div class="file" {@attach contextmenu(() => [{ label: action, run }])}>
     <div class="file-text">
       <div class="file-name">
         {title}{#if version && !title.includes(version)}<span class="label-description">{version}</span>{/if}

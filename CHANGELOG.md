@@ -9,6 +9,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 - A collection page's mods have a right-click menu: Show in Mod List once installed (else what its button does), Open
   Mod Page and Copy Link.
+- A mod page's files and requirements (in the side bar and the mod window's Nexus Mods tab) have their buttons in a
+  right-click menu too.
 
 ## [0.41.0] - 2026-12-20
 
