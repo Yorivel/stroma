@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.35.2] - 2026-12-20
+
 ### Security
 
 - Every link opens through Stroma's own check, which opens web addresses only: the interface no longer has the
