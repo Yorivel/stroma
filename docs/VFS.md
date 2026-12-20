@@ -294,8 +294,10 @@ decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
   account folders). A path whose last part has an ending is a file.
 - **The switch (`src-tauri/src/profile_folders.rs`):** a profile has its own when its folder holds `Saves\` or
   `Settings\`: one copy of each real folder or file, by its name. On: empty, a copy of the shared ones, or the ones kept
-  when it was last turned off (`Saves (off)\`). Off: kept aside, or copied over the shared ones. Copy Saves To copies a
-  profile's saves (its own, or the shared ones) into another's (or the shared ones). Backups and profile copies carry
+  when it was last turned off (`Saves (off)\`). Off: kept aside, copied over the shared ones, or to the Recycle Bin.
+  Copy Saves To copies a profile's saves (its own, or the shared ones) into another's (or the shared ones). The Saves &
+  Settings view lists them file by file (`items`); its actions take only a file it listed (`listed`), so a path from
+  the interface never reaches anything else. Backups and profile copies carry
   them, as they are in the profile's folder.
 - **The map:** `STROMA_VFS_FOLDERS` (`stroma_vfs::launch::folders_value` / `folders`): pairs of full paths, `from>to`
   (a file's `from*>to`), `|` between them (none can be in a path). Programs started through the VFS inherit it.

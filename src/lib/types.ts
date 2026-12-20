@@ -189,6 +189,23 @@ export interface Profile {
 /** A kind of a profile's own folders (core: profile_folders::Kind). */
 export type OwnKind = 'saves' | 'settings';
 
+/** A save or settings file, as the Saves view lists it (core: profile_folders::Item). */
+export interface SaveItem {
+  name: string;
+  path: string;
+  /** A folder (a save of several files). */
+  folder: boolean;
+  /** When it was last written, in seconds since 1970. */
+  modified: number | null;
+  size: number;
+}
+
+/** The Saves view's content: a profile's saves and settings, its own or the shared ones (core: commands::SavesView). */
+export interface SavesView {
+  profile: string;
+  kinds: { kind: OwnKind; own: boolean; items: SaveItem[] }[];
+}
+
 /** One line of a profile's load order (core: commands::EntryView). */
 export interface Entry {
   /** The mod's folder name, or the separator's label. */

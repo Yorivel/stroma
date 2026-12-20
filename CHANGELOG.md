@@ -5,6 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Saves & Settings view (the save icon on the activity bar): the open profile's saves and settings files, its own
+  or the shared ones, newest first with their dates and sizes (Steam Cloud's own file left out). Right-click a file to
+  show it in File Explorer, copy a save to another profile or into the shared saves, or delete it (to the Recycle
+  Bin); right-click a group for the profile's Own Saves / Own Settings switches. Delete and Shift+Alt+R work on the
+  focused file.
+- Turning Own Saves or Own Settings off can also delete the profile's own ones (to the Recycle Bin, once confirmed),
+  besides keeping them aside or moving them into the shared ones.
+
+### Changed
+
+- The Mods view has only its Profiles section: the empty Output and Saves placeholders are gone (Game Output is the
+  mod list's row, saves have their own view).
+
 ### Fixed
 
 - A game moved to another library plays its mods when started outside Stroma right after the move: the default
@@ -12,6 +27,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Copy Saves To offers only profiles where the copy changes something: between two profiles that both play the shared
   saves it would have copied them onto themselves (the core refuses that too).
 - Deleting a profile with its own saves or settings says they go with it.
+- Turning Own Saves or Own Settings off again with a set already kept aside sends the older set to the Recycle Bin
+  instead of deleting it outright.
 
 ## [0.37.0] - 2026-12-20
 

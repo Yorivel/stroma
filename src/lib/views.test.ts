@@ -33,10 +33,10 @@ describe('the view layout', () => {
 
   it('merges into a built-in container among its sections, which stays when the view leaves', () => {
     let l = moveViews(defaultLayout(), ['output'], 'mods', 'Profiles', false);
-    expect(l.views.mods).toEqual(['Profiles', 'output', 'Output', 'Saves']);
+    expect(l.views.mods).toEqual(['Profiles', 'output']);
     expect(l.order.panel).toEqual([]);
     l = newContainer(l, 'output', 'panel', undefined, false);
-    expect(l.views.mods).toEqual(['Profiles', 'Output', 'Saves']);
+    expect(l.views.mods).toEqual(['Profiles']);
     expect(l.order.panel).toEqual(['output']);
   });
 

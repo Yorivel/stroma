@@ -106,8 +106,10 @@
   import { OutputState } from '#lib/output.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
-  import { ownEntries, ownText, type OwnHost } from '#lib/workbench/own.ts';
+  import { deleteSave, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
+  import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    SavesView,
     Tool,
     ToolsList,
     NexusLimits,
@@ -1595,8 +1597,7 @@
   const newProfile = () => showSide('mods', () => sideBar?.newProfile());
   let sideBar = $state<ReturnType<typeof SideBar>>();
 
-  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
-  // --- A profile's own saves and settings (#74): lib/workbench/own.ts
+  // --- A profile's own saves and settings (#74), and the Saves view: lib/workbench/own.ts
   const ownHost: OwnHost = {
     get profiles() {
       return current?.profiles ?? [];
@@ -1608,7 +1609,39 @@
     confirm,
     edit,
     reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
+    async act(kind, path, action, to = null) {
+      const game = current?.game;
+      if (!game) return;
+      await call('save_action', { game: game.id, profile: game.profile, kind, path, action, to });
+      if (action !== 'reveal') void loadSaves();
+    },
   };
+  /** The Saves view's content (null: the game names no such folders). */
+  let saves = $state<SavesView | null>(null);
+  let savesTree = $state<SavesTree>();
+  /** Read while the view shows: again after each change to the game's view (a profile's own turned on, a game run). */
+  $effect(() => {
+    if (sidebarVisible && sideShown === 'saves' && current) void loadSaves();
+  });
+  async function loadSaves() {
+    const game = current?.game;
+    if (!game) return void (saves = null);
+    const found = await call<SavesView | null>('saves_view', { game: game.id, profile: game.profile });
+    if (current?.game.id === game.id && current.game.profile === game.profile) saves = found;
+  }
+  const savesProfile = () => current?.profiles.find((p) => p.name === current?.game.profile);
+  function savesMenu(row: SaveRow): MenuEntry[] | null {
+    const profile = savesProfile();
+    return profile ? saveMenu(ownHost, profile, row, () => void loadSaves()) : null;
+  }
+  function savesKey(e: KeyboardEvent, row: SaveRow): boolean {
+    const press = pressOf(e);
+    if (!row.item || (press !== 'delete' && press !== 'shift+alt+r')) return false;
+    if (press === 'delete') void deleteSave(ownHost, row.kind, row.item);
+    else void ownHost.act(row.kind, row.item.path, 'reveal');
+    return true;
+  }
+  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
   /** The profile `name`'s own-folder entries, after a separator (`separated`) where they follow others. */
   function profileOwnEntries(name: string, separated = false): MenuEntry[] {
     const profile = current?.profiles.find((p) => p.name === name);
@@ -1858,12 +1891,12 @@
     mods: { label: 'Mods', icon: 'layers' },
     downloads: { label: 'Downloads', icon: 'cloud-download' },
     conflicts: { label: 'Conflicts', icon: 'git-compare' },
-    saves: { label: 'Saves', icon: 'save' },
+    saves: { label: 'Saves & Settings', icon: 'save' },
     tools: { label: 'Tools', icon: 'debug-alt' },
     collections: { label: 'Collections', icon: 'extensions' },
   };
   /** The built-in containers that show a tree of their own, not sections. */
-  const TREES = ['explorer', 'conflicts', 'tools', 'collections'];
+  const TREES = ['explorer', 'conflicts', 'saves', 'tools', 'collections'];
   let layout = $state<Layout>(defaultLayout());
   /** The container the panel and the secondary side bar show. */
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
@@ -3372,7 +3405,7 @@
         panes={sideShown === 'mods' || sideShown === 'downloads'
           ? shownViews(sideShown)
           : isBuiltIn(sideShown) && !TREES.includes(sideShown)
-            ? ['Profiles', 'Output', 'Saves', ...shownViews(sideShown)]
+            ? ['Profiles', ...shownViews(sideShown)]
             : undefined}
         label={containerLabel(sideShown)}
         paneLabel={(v) => VIEW_LABELS[v] ?? v}
@@ -3735,6 +3768,13 @@
         </button>
       {/each}
     {/if}
+    {#if c === 'saves' && current}
+      {#each [['Refresh', 'refresh', () => void loadSaves()], ['Collapse All', 'collapse-all', () => savesTree?.collapseAll()]] as const as [label, icon, run] (label)}
+        <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
+          <span class="codicon codicon-{icon}"></span>
+        </button>
+      {/each}
+    {/if}
     {#if c === 'conflicts' && conflicts.length}
       <button
         class="icon-button"
@@ -3778,6 +3818,15 @@
         onkey={conflictKey}
         onopen={(row) => void showInModList(row.mod)}
       />{/if}
+    {#if c === 'saves'}
+      {#if current}<SavesTree
+          bind:this={savesTree}
+          view={saves}
+          menu={savesMenu}
+          onkey={savesKey}
+          onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
+        />{/if}
+    {/if}
     {#if c === 'collections'}
       {#if current}{const game = $derived(current.game.id)}<CollectionsView
           bind:this={collections.view}

@@ -681,7 +681,8 @@ pub fn rename_profile(
 }
 
 /// Gives the profile `name` its own saves or settings (#74), started as `start` says, or has it share the game's again:
-/// its own kept aside, or with `merge` copied over the shared ones. Refused while the game runs. The view of `profile`.
+/// its own kept aside, copied over the shared ones or to the Recycle Bin (`off`). Refused while the game runs. The view
+/// of `profile`.
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "a command's arguments are what the interface sends")]
 pub fn set_own_folders(
@@ -692,16 +693,16 @@ pub fn set_own_folders(
     kind: crate::profile_folders::Kind,
     on: bool,
     start: Option<crate::profile_folders::Start>,
-    merge: Option<bool>,
+    off: Option<crate::profile_folders::Off>,
 ) -> Answer<GameView> {
-    use crate::profile_folders::{turn_off, turn_on, Start};
+    use crate::profile_folders::{turn_off, turn_on, Off, Start};
     change_game(&state, &game, profile.as_deref(), |g| {
         let plugin = own_folders_plugin(g)?;
         let dir = g.setup.profile_dir(&g.setup.existing_profile(&name)?);
         if on {
             turn_on(plugin, &dir, kind, start.unwrap_or(Start::Empty))
         } else {
-            turn_off(plugin, &dir, kind, merge.unwrap_or(false))
+            turn_off(plugin, &dir, kind, off.unwrap_or(Off::Keep))
         }
     })
 }
@@ -742,6 +743,96 @@ pub async fn reveal_own_folder(
         Ok(if crate::profile_folders::has(&dir, kind) { first.own } else { first.real })
     }))?;
     super::launch::reveal_in_windows(path).await
+}
+
+/// The Saves view (#74): what a profile (`profile`; none: the one in use) plays of each kind its game names, its own or
+/// the shared ones.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavesView {
+    profile: String,
+    kinds: Vec<KindItems>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindItems {
+    kind: crate::profile_folders::Kind,
+    /// The profile's own (else the shared ones).
+    own: bool,
+    items: Vec<crate::profile_folders::Item>,
+}
+
+#[tauri::command]
+pub async fn saves_view(state: State<'_>, game: String, profile: Option<String>) -> Answer<Option<SavesView>> {
+    let data = answer(state.user_data())?.clone();
+    let read = tauri::async_runtime::spawn_blocking(move || -> Result<Option<SavesView>> {
+        let g = ManagedGame::open(&data, &game)?;
+        let Ok(plugin) = own_folders_plugin(&g) else { return Ok(None) };
+        let name = g.setup.existing_profile(profile.as_deref().unwrap_or(g.profile()))?;
+        let dir = g.setup.profile_dir(&name);
+        let kinds =
+            crate::profile_folders::Kind::ALL.into_iter().filter(|&k| crate::profile_folders::offered(plugin, k));
+        let kinds = kinds
+            .map(|kind| KindItems {
+                kind,
+                own: crate::profile_folders::has(&dir, kind),
+                items: crate::profile_folders::items(plugin, &dir, kind),
+            })
+            .collect();
+        Ok(Some(SavesView { profile: name.to_string(), kinds }))
+    });
+    answer(read.await.map_err(|e| e.to_string())?)
+}
+
+/// What the Saves view does with one save or settings file (`path`, one it listed for `profile`): Explorer shows it,
+/// it goes to the Recycle Bin (a settings file: the game writes its defaults anew), or a save is copied to another
+/// profile's saves (`to`; none: the shared ones). Refused while the game runs, but showing it.
+#[tauri::command]
+pub async fn save_action(
+    state: State<'_>,
+    game: String,
+    profile: String,
+    kind: crate::profile_folders::Kind,
+    path: std::path::PathBuf,
+    action: SaveAction,
+    to: Option<String>,
+) -> Answer<()> {
+    let data = answer(state.user_data())?.clone();
+    let g = answer(ManagedGame::open(&data, &game))?;
+    let item = answer((|| {
+        let plugin = own_folders_plugin(&g)?;
+        let dir = g.setup.profile_dir(&g.setup.existing_profile(&profile)?);
+        crate::profile_folders::listed(plugin, &dir, kind, &path)
+    })())?;
+    if action == SaveAction::Reveal {
+        return super::launch::reveal_in_windows(item.path).await;
+    }
+    answer(state.hold(&data, &g))?;
+    answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+            match action {
+                SaveAction::Delete => crate::files::recycle(&item.path),
+                SaveAction::CopyTo => {
+                    let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
+                    let to = to.as_deref().map(dir).transpose()?;
+                    crate::profile_folders::copy_save(own_folders_plugin(&g)?, &dir(&profile)?, &item, to.as_deref())
+                }
+                SaveAction::Reveal => Ok(()),
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )
+}
+
+/// An action of [`save_action`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SaveAction {
+    Reveal,
+    Delete,
+    CopyTo,
 }
 
 /// The game's plugin, when it names folders for a profile's own saves or settings.

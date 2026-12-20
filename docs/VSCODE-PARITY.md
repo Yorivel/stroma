@@ -266,7 +266,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   One view: no pane header, its actions in the part's title. Several: 28px pane headers, actions on hover or focus,
   a header drags its view out; in the bottom panel they sit side by side (1px `panelSection.border` left of all but
   the first, a line over every header, a folded pane a 28px column), equal shares, a 4px sash between open panes
-  (min body 200px across, 120px stacked). The side bar's own containers (Mods, Downloads, Conflicts, Saves) take
+  (min body 200px across, 120px stacked). The side bar's own containers (Mods, Downloads, Conflicts, Saves & Settings) take
   views among their sections and only move along the activity bar.
 - Activity bar drops (`activityaction.css` 11-42, `compositeBarActions.ts`): a container dropped there moves to the
   side bar, a view gets a container of its own (its icon, "Output (Ctrl+Shift+U)" on hover). The line is 2px, the

@@ -161,11 +161,7 @@
   } = $props();
 
   const SECTIONS = $derived(
-    view === 'downloads'
-      ? ['Updates', 'Not Installed', 'Installed', 'Tracked']
-      : view === 'mods'
-        ? ['Profiles', 'Output', 'Saves']
-        : [],
+    view === 'downloads' ? ['Updates', 'Not Installed', 'Installed', 'Tracked'] : view === 'mods' ? ['Profiles'] : [],
   );
   const order = $derived(panes ?? SECTIONS);
   /** The built-in view's name. */
@@ -449,12 +445,8 @@
               />
             </SideSection>
           {/if}
-        {:else if id === 'Profiles'}
-          {#if shown('Profiles')}{@render profilesSection()}{/if}
-        {:else}
-          <!-- (the placeholders sit at the bottom while no view shares the room) -->
-          {#if id === 'Output' && !order.some(isMovable)}<div class="spacer"></div>{/if}
-          {#if shown(id)}<SideSection {...section(id, false)} pane={id} />{/if}
+        {:else if id === 'Profiles' && shown('Profiles')}
+          {@render profilesSection()}
         {/if}
       {/each}
     </div>
@@ -680,8 +672,5 @@
   }
   .count {
     color: var(--fg-deemphasized);
-  }
-  .spacer {
-    flex: 1;
   }
 </style>

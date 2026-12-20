@@ -2,9 +2,12 @@
  * A profile's own saves and settings (#74; core: profile_folders.rs): the entries every menu of a profile has (its
  * row's right-click, the Profiles view's "..."), and the questions they ask: how its own start (empty, a copy of the
  * shared ones, the ones it kept), what happens to them when it shares the game's again (kept aside, or moved into the
- * shared ones), and a confirm before Copy Saves To replaces saves.
+ * shared ones, or deleted), and a confirm before Copy Saves To replaces saves. Also the Saves view's rows and menus
+ * (the profile's saves and settings files, its own or the shared ones).
  */
-import type { MenuEntry, OwnKind, Profile, QuickRequest } from '#lib/types.ts';
+import { bytes, shortDate } from '#lib/format.ts';
+import type { TreeRow } from '#lib/tree.ts';
+import type { MenuEntry, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
 export interface OwnHost {
@@ -19,6 +22,9 @@ export interface OwnHost {
   edit(command: string, args: Record<string, unknown>): Promise<void>;
   /** Shows a folder in Explorer. */
   reveal(name: string, kind: OwnKind): void;
+  /** A Saves view action on one of its files (core: commands::save_action): shown in Explorer, to the Recycle Bin, or
+   *  copied to another profile (`to`; null: the shared saves). */
+  act(kind: OwnKind, path: string, action: 'reveal' | 'delete' | 'copy-to', to?: string | null): Promise<void>;
 }
 
 const WORDS: Record<OwnKind, { title: string; word: string }> = {
@@ -39,30 +45,31 @@ export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
     label: `Open ${WORDS[own.kind].title} Folder`,
     run: () => host.reveal(profile.name, own.kind),
   }));
-  const saves = profile.own.find((o) => o.kind === 'saves');
-  // (shared saves to a profile sharing them too would copy them onto themselves)
-  const ownSaves = (p: Profile) => !!p.own.find((o) => o.kind === 'saves')?.on;
-  const targets = host.profiles.filter((p) => p.name !== profile.name && (ownSaves(profile) || ownSaves(p)));
-  const copy: MenuEntry[] = saves
-    ? [
-        {
-          label: 'Copy Saves To',
-          // (nowhere to copy to: the only profile, sharing the game's saves)
-          disabled: host.running || (!targets.length && !saves.on),
-          run: () => {},
-          submenu: [
-            ...targets.map((p) => ({ label: p.name, run: () => void copySaves(host, profile.name, p.name) })),
-            ...(saves.on
-              ? [
-                  ...(targets.length ? ['separator' as const] : []),
-                  { label: 'Shared Saves', run: () => void copySaves(host, profile.name, null) },
-                ]
-              : []),
-          ],
-        },
-      ]
+  const copy: MenuEntry[] = profile.own.some((o) => o.kind === 'saves')
+    ? [copyTo(host, profile, 'Copy Saves To', (to) => void copySaves(host, profile.name, to))]
     : [];
   return [...toggles, 'separator', ...opens, ...copy];
+}
+
+const ownSaves = (p: Profile) => !!p.own.find((o) => o.kind === 'saves')?.on;
+
+/** A Copy ... To submenu of profile's saves: the other profiles, and the shared saves when it has its own. */
+function copyTo(host: OwnHost, profile: Profile, label: string, run: (to: string | null) => void): MenuEntry {
+  // (shared saves to a profile sharing them too would copy them onto themselves)
+  const targets = host.profiles.filter((p) => p.name !== profile.name && (ownSaves(profile) || ownSaves(p)));
+  const shared = ownSaves(profile);
+  return {
+    label,
+    // (nowhere to copy to: the only profile, sharing the game's saves)
+    disabled: host.running || (!targets.length && !shared),
+    run: () => {},
+    submenu: [
+      ...targets.map((p) => ({ label: p.name, run: () => run(p.name) })),
+      ...(shared
+        ? [...(targets.length ? ['separator' as const] : []), { label: 'Shared Saves', run: () => run(null) }]
+        : []),
+    ],
+  };
 }
 
 /** Own Saves / Own Settings turned on: how they start (the kept ones offered when there are some). */
@@ -81,7 +88,7 @@ function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   });
 }
 
-/** Own Saves / Own Settings turned off: kept aside, or moved into the shared ones. */
+/** Own Saves / Own Settings turned off: kept aside, moved into the shared ones, or deleted. */
 function turnOff(host: OwnHost, name: string, kind: OwnKind) {
   const { title, word } = WORDS[kind];
   host.ask({
@@ -89,9 +96,21 @@ function turnOff(host: OwnHost, name: string, kind: OwnKind) {
     items: [
       { id: 'keep', label: 'Keep Them Aside', description: `to use when Own ${title} is turned on again` },
       { id: 'merge', label: `Move Them into the Shared ${title}`, description: 'the same names there are replaced' },
+      { id: 'delete', label: 'Delete Them', description: 'to the Recycle Bin' },
     ],
-    onpick: (item) => void host.edit('set_own_folders', { name, kind, on: false, merge: item.id === 'merge' }),
+    onpick: (item) => void off(host, name, kind, item.id),
   });
+}
+
+/** Turns them off as picked (a delete once confirmed). */
+async function off(host: OwnHost, name: string, kind: OwnKind, how: string) {
+  const { word } = WORDS[kind];
+  if (
+    how === 'delete' &&
+    !(await host.confirm(`Delete ${name}'s own ${word}?`, 'They go to the Recycle Bin.', '&Delete'))
+  )
+    return;
+  await host.edit('set_own_folders', { name, kind, on: false, off: how });
 }
 
 /** Copy Saves To another profile (`to`), or into the shared saves (null), once confirmed. */
@@ -110,4 +129,77 @@ export function ownText(profile: Profile): string {
     .filter((o) => o.on)
     .map((o) => `own ${WORDS[o.kind].word}`)
     .join(' · ');
+}
+
+/** A row of the Saves view: a kind's group, or one of its files. */
+export interface SaveRow extends TreeRow {
+  kind: OwnKind;
+  item?: SaveItem;
+}
+
+/** The Saves view's rows: each kind the game names, with its files (newest first, as the core lists them). */
+export function saveRows(view: SavesView, folded: Record<string, boolean>): SaveRow[] {
+  return view.kinds.flatMap(({ kind, own, items }) => {
+    const key = `k:${kind}`;
+    const group: SaveRow = {
+      key,
+      depth: 0,
+      label: WORDS[kind].title,
+      description: own ? `${view.profile}'s own` : 'shared',
+      badge: items.length,
+      kind,
+      foldable: items.length > 0,
+    };
+    if (folded[key]) return [group];
+    return [
+      group,
+      ...items.map((item) => ({
+        key: `${key}/${item.name}`,
+        depth: 1,
+        label: item.name,
+        icon: item.folder ? 'folder' : 'file',
+        aside: [item.modified === null ? '' : shortDate(item.modified), bytes(item.size)].filter(Boolean).join(' · '),
+        title: item.path,
+        kind,
+        item,
+        foldable: false,
+      })),
+    ];
+  });
+}
+
+/** A Saves view row's right-click menu: a group's own-folder entries, a file's Reveal, Copy To (a save) and Delete. */
+export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh: () => void): MenuEntry[] {
+  const { item, kind } = row;
+  if (!item) return [...ownEntries(host, profile), 'separator', { label: 'Refresh', run: refresh }];
+  return [
+    {
+      label: 'Reveal in File Explorer',
+      keybinding: 'Shift+Alt+R',
+      run: () => void host.act(kind, item.path, 'reveal'),
+    },
+    ...(kind === 'saves' ? [copyTo(host, profile, 'Copy To', (to) => void copySave(host, item, to))] : []),
+    'separator',
+    { label: 'Delete', keybinding: 'Delete', disabled: host.running, run: () => void deleteSave(host, kind, item) },
+  ];
+}
+
+/** One save copied to another profile (`to`), or into the shared saves (null), once confirmed. */
+async function copySave(host: OwnHost, item: SaveItem, to: string | null) {
+  const where = to === null ? 'the shared saves' : `${to}'s saves`;
+  if (
+    !(await host.confirm(`Copy '${item.name}' to ${where}?`, 'A save with the same name there is replaced.', '&Copy'))
+  )
+    return;
+  await host.act('saves', item.path, 'copy-to', to);
+}
+
+/** A save or settings file to the Recycle Bin, once confirmed (the game writes a settings file's defaults anew). */
+export async function deleteSave(host: OwnHost, kind: OwnKind, item: SaveItem) {
+  const detail =
+    kind === 'settings'
+      ? 'It goes to the Recycle Bin; the game writes its defaults anew.'
+      : 'It goes to the Recycle Bin.';
+  if (!(await host.confirm(`Delete '${item.name}'?`, detail, '&Delete'))) return;
+  await host.act(kind, item.path, 'delete');
 }

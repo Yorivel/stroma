@@ -202,6 +202,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_own_folders,
         commands::copy_saves,
         commands::reveal_own_folder,
+        commands::saves_view,
+        commands::save_action,
         commands::install_mods,
         commands::finish_install,
         commands::sort_files,

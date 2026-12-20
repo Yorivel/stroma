@@ -21,7 +21,7 @@ export type Location = 'sidebar' | 'panel' | 'secondary';
 /** The side bar's own containers, in the activity bar's first order, and their sections (titles, in order). */
 const BUILT_IN: Record<string, string[]> = {
   explorer: [],
-  mods: ['Profiles', 'Output', 'Saves'],
+  mods: ['Profiles'],
   downloads: ['Updates', 'Not Installed', 'Installed', 'Tracked'],
   conflicts: [],
   saves: [],
