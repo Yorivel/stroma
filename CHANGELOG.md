@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-20
+
 ### Added
 
 - Own Saves and Own Settings, per profile, for Cyberpunk 2077 and Crimson Desert: right-click a profile (or the Profiles
