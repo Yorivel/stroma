@@ -1,5 +1,5 @@
 /**
- * VS Code's sash behaviour as a Svelte action: `<div class="sash" use:sash={{ onmove: (dx) => ... }}>`
+ * VS Code's sash behaviour as a Svelte attachment: `<div class="sash" {@attach sash({ onmove: (dx) => ... })}>`
  * (base/browser/ui/sash/sash.ts). The element gets the class `hover` after the pointer rests on it for
  * {@link SASH_HOVER_DELAY} ms and at once while it is dragged (its highlight); a drag reports how far the pointer
  * moved since the press (across and down: a sash on a top or bottom edge uses the second), and while it lasts its cursor holds over the whole window (app.css, `html.resizing`).
@@ -14,6 +14,7 @@
  * 2026-11-20, VS Code 1.147: set 2 s after the last pointer move, cleared at the next; typing doesn't clear it).
  */
 import type { Action } from 'svelte/action';
+import { attachment } from './attach';
 import { trackPointer } from './pointer';
 
 /** How long the pointer rests on a sash before it lights up (sash.ts, workbench.sash.hoverDelay's default). */
@@ -69,7 +70,7 @@ interface Linked {
 }
 const linked = new WeakMap<Element, Linked>();
 
-export const sash: Action<HTMLElement, SashOptions> = (node, initial) => {
+const sashAction: Action<HTMLElement, SashOptions> = (node, initial) => {
   let options = initial;
   let hoverTimer = 0;
   let resting = false;
@@ -179,3 +180,6 @@ export const sash: Action<HTMLElement, SashOptions> = (node, initial) => {
     },
   };
 };
+
+/** The attachment: `{@attach sash({ ... })}` (lib/attach.ts). */
+export const sash = attachment(sashAction);

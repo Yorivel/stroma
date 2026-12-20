@@ -121,7 +121,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="titlebar" oncontextmenu={windowMenu} use:contextmenu={menu}>
+<header class="titlebar" oncontextmenu={windowMenu} {@attach contextmenu(menu)}>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>

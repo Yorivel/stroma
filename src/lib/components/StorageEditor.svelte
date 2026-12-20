@@ -162,13 +162,13 @@
       aria-label="Libraries"
       tabindex="0"
       onkeydown={listKeydown}
-      use:contextmenu={(target) => {
+      {@attach contextmenu((target) => {
         const id = target.closest<HTMLElement>('[data-library]')?.dataset.library;
         const l = libraries.find((x) => x.id === id);
         if (!l) return null;
         selectedId = l.id;
         return libraryMenu(l);
-      }}
+      })}
     >
       {#each libraries as l (l.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events (the list's own keys move the selection) -->
@@ -242,7 +242,7 @@
             <div class="profile-label-element">Games</div>
             <div class="profile-description-element">Each game's mods, profiles and downloads in this library.</div>
             {#if library.games.length}
-              <div class="storage-table" role="grid" aria-label="Games" use:contextmenu={gameTarget}>
+              <div class="storage-table" role="grid" aria-label="Games" {@attach contextmenu(gameTarget)}>
                 <div class="th-row" role="row">
                   <span role="columnheader">Game</span><span role="columnheader">Mods</span><span role="columnheader"
                     >Downloads</span

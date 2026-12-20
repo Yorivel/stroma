@@ -1190,7 +1190,7 @@
 
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
   {#if shownEntries.length === 0 && !output}
-    <div class="empty" use:contextmenu={() => menu(null, [])}>
+    <div class="empty" {@attach contextmenu(() => menu(null, []))}>
       <p>No mods in this profile yet.</p>
       <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
     </div>
@@ -1243,7 +1243,7 @@
           tabindex="0"
           bind:this={tree}
           onkeydown={treeKeydown}
-          use:contextmenu={rowMenu}
+          {@attach contextmenu(rowMenu)}
           onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
         >
           {#if sticky}

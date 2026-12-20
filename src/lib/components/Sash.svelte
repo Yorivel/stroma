@@ -115,14 +115,14 @@
   aria-valuenow={collapsed ? 0 : size}
   aria-valuemin={min}
   aria-valuemax={max}
-  use:sash={{
+  {@attach sash({
     onstart: begin,
     onmove: move,
     onend: done,
     onreset: reset,
     cursor: () => cursor,
     orthogonal: (at) => (at === 'start' ? start : end),
-  }}
+  })}
 >
   {#if start}<div class="corner start"></div>{/if}
   {#if end}<div class="corner end"></div>{/if}

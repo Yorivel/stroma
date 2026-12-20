@@ -258,7 +258,7 @@
     role="separator"
     aria-orientation="vertical"
     aria-label="Resize the find box"
-    use:sash={{ onstart: () => (dragWidth = width), onmove: resizeMove, onreset: resizeReset }}
+    {@attach sash({ onstart: () => (dragWidth = width), onmove: resizeMove, onreset: resizeReset })}
   ></div>
 </div>
 

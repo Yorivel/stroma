@@ -383,7 +383,7 @@
       </p>
     {/if}
     {#if failed}<p class="message">{failed}</p>{/if}
-    <div class="monaco-box" hidden={!!failed} bind:this={editorBox} use:contextmenu={editorMenu}></div>
+    <div class="monaco-box" hidden={!!failed} bind:this={editorBox} {@attach contextmenu(editorMenu)}></div>
   </div>
 </div>
 

@@ -63,7 +63,7 @@
 <section
   class="panel"
   aria-label={name}
-  use:contextmenu={(target) => (target.closest('.title') ? (menu ?? null) : null)}
+  {@attach contextmenu((target) => (target.closest('.title') ? (menu ?? null) : null))}
 >
   <EditorTabs pane tabs={views} bind:active dropPart={part} {dropping}>
     {#snippet actions()}

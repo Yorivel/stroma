@@ -129,7 +129,7 @@
   <div
     class="list-scroll"
     {@attach scrollbar({ smooth: 125 })}
-    use:contextmenu={(target) => {
+    {@attach contextmenu((target) => {
       const row = target.closest<HTMLElement>('[data-row]')?.dataset.row;
       const mine = sections ? installed.find((c) => installedKey(c) === row) : undefined;
       if (mine) {
@@ -140,7 +140,7 @@
       if (!card) return null;
       selected = card.slug;
       return menu(card);
-    }}
+    })}
   >
     {#if sections}
       <SideSection title="Installed" bind:open={installedOpen} badge={installed.length}>

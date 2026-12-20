@@ -251,7 +251,7 @@
     tabindex="0"
     bind:this={tree}
     onkeydown={treeKeydown}
-    use:contextmenu={rowMenu}
+    {@attach contextmenu(rowMenu)}
     onclick={(e) => {
       if (e.target !== tree) return;
       focused = null;

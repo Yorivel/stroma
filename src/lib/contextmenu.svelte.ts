@@ -1,9 +1,10 @@
 /**
- * Context menus, as VS Code opens them (contextMenuHandler.ts, contextview.ts): `use:contextmenu={(target) => entries}`
+ * Context menus, as VS Code opens them (contextMenuHandler.ts, contextview.ts): `{@attach contextmenu((target) => entries)}`
  * on a part opens its menu at the pointer on a right-click, or under the focused element (a list's focused row) on
  * Shift+F10 or the Menu key (with its first item highlighted); entries `null` or empty: no menu. One menu at a time, drawn by the page
  * (`Workbench.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
  */
+import { attachment } from './attach';
 import type { MenuEntry } from './types';
 
 /** An open context menu: where, and whether the keyboard opened it. */
@@ -37,7 +38,7 @@ export const contextMenu = new ContextMenuState();
 export const isMenuKey = (e: KeyboardEvent) => (e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu';
 
 /** The action: `entries` gets the element right-clicked (or focused) and answers the menu for it. */
-export function contextmenu(node: HTMLElement, entries: (target: Element) => MenuEntry[] | null) {
+function contextmenuAction(node: HTMLElement, entries: (target: Element) => MenuEntry[] | null) {
   let current = entries;
 
   function pointer(e: MouseEvent) {
@@ -73,3 +74,6 @@ export function contextmenu(node: HTMLElement, entries: (target: Element) => Men
     },
   };
 }
+
+/** The attachment: `{@attach contextmenu((target) => entries)}` (lib/attach.ts). */
+export const contextmenu = attachment(contextmenuAction);

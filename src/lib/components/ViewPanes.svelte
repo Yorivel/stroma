@@ -106,7 +106,7 @@
         {@render body(view)}
       </SideSection>
       {#if i < views.length - 1 && open(view) && views.slice(i + 1).some(open)}
-        <div class="pane-sash" use:sash={between(i)}></div>
+        <div class="pane-sash" {@attach sash(between(i))}></div>
       {/if}
     {/each}
   {/if}

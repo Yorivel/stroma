@@ -302,7 +302,7 @@
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
 
-<div class={['home', { grabbing: drag }]} {@attach scrollbar()} use:contextmenu={pageMenu} {@attach wheel}>
+<div class={['home', { grabbing: drag }]} {@attach scrollbar()} {@attach contextmenu(pageMenu)} {@attach wheel}>
   <div class="page">
     {#if games?.length}
       <header>

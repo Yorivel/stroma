@@ -204,7 +204,7 @@
       class="tabs-container"
       role="tablist"
       aria-label={pane ? 'Active View Switcher' : 'Open editors'}
-      use:contextmenu={tabMenu}
+      {@attach contextmenu(tabMenu)}
     >
       {#each shown as t, i (t.id)}
         <div

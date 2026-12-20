@@ -337,7 +337,7 @@
   }
 </script>
 
-<aside class={['sidebar', { right, alone }]} aria-label={title} style:width="{width}px" use:contextmenu={menu}>
+<aside class={['sidebar', { right, alone }]} aria-label={title} style:width="{width}px" {@attach contextmenu(menu)}>
   <div class="title">
     <h2>{title}</h2>
     <div class="title-actions" {@attach toolbar({ label: `${title} actions` })}>

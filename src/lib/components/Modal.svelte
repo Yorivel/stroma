@@ -322,7 +322,7 @@
       <div
         class={[`modal-sash ${h.name}`, { corner: h.name.length === 2 }]}
         aria-hidden="true"
-        use:sash={{
+        {@attach sash({
           onstart: () => {
             resizeFrom = { left: box.left, top: box.top, width: box.width, height: box.height };
             resizeNow = { ...resizeFrom };
@@ -334,7 +334,7 @@
           },
           onreset: () => resetSize(h.edges),
           cursor: () => h.cursor,
-        }}
+        })}
       ></div>
     {/each}
   </div>
