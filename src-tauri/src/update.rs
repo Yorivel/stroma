@@ -228,7 +228,7 @@ impl Updater {
         let UpdateState::Ready { version } = self.state() else {
             return Err(Error::update("restarting", "no update is ready"));
         };
-        let new = self.folder.join(format!("Stroma-{version}.exe"));
+        let new = self.checked(&version)?;
         let exe = std::env::current_exe().map_err(crate::error::io("find", "Stroma.exe"))?;
         self.set(app, UpdateState::Restarting);
         if let Err(e) = swap(&exe, &new) {
@@ -242,6 +242,17 @@ impl Updater {
 }
 
 impl Updater {
+    /// The downloaded exe of `version`, its signature checked again just before it takes this one's place (it waited
+    /// in the user's folder since it was downloaded, maybe for hours).
+    fn checked(&self, version: &str) -> Result<PathBuf> {
+        let new = self.folder.join(format!("Stroma-{version}.exe"));
+        let signature = lock(&self.found).as_ref().map(|m| m.signature.clone());
+        let signature = signature.ok_or_else(|| Error::update("restarting", "no update is ready"))?;
+        let bytes = std::fs::read(&new).map_err(crate::error::io("read", &new))?;
+        verify(&bytes, &signature)?;
+        Ok(new)
+    }
+
     /// Stroma is quitting: an update that is ready takes this exe's place for the next start (VS Code on Windows
     /// installs a downloaded update when it quits). Not after Restart to Update (done already), and not when another
     /// exe took this one's place while it ran (that one is newer).
@@ -252,7 +263,11 @@ impl Updater {
             log::info!("update {version} left for later: Stroma.exe was replaced while it ran");
             return;
         }
-        match swap(&exe, &self.folder.join(format!("Stroma-{version}.exe"))) {
+        let new = match self.checked(&version) {
+            Ok(new) => new,
+            Err(e) => return log::warn!("update {version} not put in place on quit: {}", e.log_line()),
+        };
+        match swap(&exe, &new) {
             Ok(()) => {
                 crate::desktop::record_installed_version(&exe, &version);
                 log::info!("update {version} in place for the next start");
@@ -441,5 +456,16 @@ mod tests {
         let key = base64::engine::general_purpose::STANDARD.decode(PUBLIC_KEY.trim()).unwrap();
         assert!(minisign_verify::PublicKey::decode(&String::from_utf8(key).unwrap()).is_ok());
         assert!(verify(b"anything", "not a signature").is_err());
+    }
+
+    #[test]
+    fn a_download_changed_since_it_was_checked_is_refused_at_the_swap() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = Updater::new(dir.path().to_path_buf()).unwrap();
+        std::fs::write(dir.path().join("Stroma-9.9.9.exe"), "replaced").unwrap();
+        assert!(updater.checked("9.9.9").is_err(), "nothing found: nothing to put in place");
+        let manifest = Manifest { version: "9.9.9".into(), url: String::new(), signature: "not a signature".into() };
+        *lock(&updater.found) = Some(manifest);
+        assert!(updater.checked("9.9.9").is_err());
     }
 }

@@ -12,6 +12,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Security
 
+- A downloaded update's signature is checked again right before it takes Stroma's place, not only when it was
+  downloaded (it can wait in your folder for hours).
 - Add to Tools on a mod's program checks that the program is inside the mod, as every other action on a mod's files
   does.
 
