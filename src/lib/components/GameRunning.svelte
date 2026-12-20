@@ -104,16 +104,16 @@
   </div>
   {#snippet footerLeft()}
     {#if !starting}
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onnever}
-        >Don't Lock Again</button
-      >
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onnever}>
+        Don't Lock Again
+      </button>
     {/if}
   {/snippet}
   {#snippet footerRight(dismiss: () => void)}
     {#if starting}
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onstopwaiting}
-        >Stop Waiting</button
-      >
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onstopwaiting}>
+        Stop Waiting
+      </button>
     {:else}
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Unlock</button>
     {/if}

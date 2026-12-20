@@ -152,8 +152,10 @@
           onclick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             contextMenu.show(addMenu(), r.left, r.bottom, false);
-          }}><span class="codicon codicon-chevron-down"></span></button
+          }}
         >
+          <span class="codicon codicon-chevron-down"></span>
+        </button>
       </div>
     </div>
     <div
@@ -205,7 +207,7 @@
           </div>
         {/if}
         {#if library.drive}
-          {@const d = library.drive}
+          {const d = $derived(library.drive)}
           <div class="profile-row-container">
             <div class="profile-label-element">Drive</div>
             <div class="profile-description-element">
@@ -225,11 +227,9 @@
               {#if totals}
                 <span><i class="mods"></i>Mods {bytes(totals.mods)}</span>
                 <span><i class="downloads"></i>Downloads {bytes(totals.downloads)}</span>
-                <span
-                  ><i class="other"></i>Other {bytes(
-                    Math.max(0, d.total - d.free - totals.mods - totals.downloads),
-                  )}</span
-                >
+                <span>
+                  <i class="other"></i>Other {bytes(Math.max(0, d.total - d.free - totals.mods - totals.downloads))}
+                </span>
               {:else}
                 <span><i class="other"></i>Used {bytes(d.total - d.free)}</span>
               {/if}
@@ -244,12 +244,12 @@
             {#if library.games.length}
               <div class="storage-table" role="grid" aria-label="Games" {@attach contextmenu(gameTarget)}>
                 <div class="th-row" role="row">
-                  <span role="columnheader">Game</span><span role="columnheader">Mods</span><span role="columnheader"
-                    >Downloads</span
-                  ><span role="columnheader">Profiles</span><span role="columnheader">Total</span>
+                  <span role="columnheader">Game</span><span role="columnheader">Mods</span><span role="columnheader">
+                    Downloads
+                  </span><span role="columnheader">Profiles</span><span role="columnheader">Total</span>
                 </div>
                 {#each library.games as g (g.id)}
-                  {@const s = sizes[g.id]}
+                  {const s = $derived(sizes[g.id])}
                   <!-- svelte-ignore a11y_click_events_have_key_events (rows are picked with the mouse; keys come with #42) -->
                   <div
                     class={['td-row', { selected: picked.includes(g.id) }]}
@@ -259,9 +259,9 @@
                     data-game={g.id}
                     onclick={(e) => pick(e, g)}
                   >
-                    <span role="gridcell"
-                      >{g.name}<span class="row-description">{g.mods} {g.mods === 1 ? 'mod' : 'mods'}</span></span
-                    >
+                    <span role="gridcell">
+                      {g.name}<span class="row-description">{g.mods} {g.mods === 1 ? 'mod' : 'mods'}</span>
+                    </span>
                     <span role="gridcell">{s ? bytes(s.mods) : '…'}</span>
                     <span role="gridcell">{s ? bytes(s.downloads) : '…'}</span>
                     <span role="gridcell">{g.profiles}</span>
@@ -274,18 +274,24 @@
                 <button
                   class="monaco-button primary"
                   disabled={pickedGames.length !== 1}
-                  onclick={() => onbackup(pickedGames[0])}>Back Up...</button
+                  onclick={() => onbackup(pickedGames[0])}
                 >
+                  Back Up...
+                </button>
                 <button
                   class="monaco-button secondary"
                   disabled={pickedGames.length !== 1}
-                  onclick={() => onmove(pickedGames[0], library)}>Move to Library...</button
+                  onclick={() => onmove(pickedGames[0], library)}
                 >
+                  Move to Library...
+                </button>
                 <button
                   class="monaco-button secondary"
                   disabled={pickedGames.length !== 1}
-                  onclick={() => onremove(pickedGames[0])}>Remove from Stroma...</button
+                  onclick={() => onremove(pickedGames[0])}
                 >
+                  Remove from Stroma...
+                </button>
               </div>
             {:else}
               <div class="profile-description-element empty">No games in this library yet.</div>

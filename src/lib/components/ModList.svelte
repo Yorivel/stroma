@@ -925,7 +925,7 @@
 {#snippet label(entry: Entry, found: Match[] | undefined)}
   <span class="name">
     {#if found}
-      {@const isCurrent = hitNames[current] === entry.name}
+      {const isCurrent = $derived(hitNames[current] === entry.name)}
       {#each pieces(entry.name, found) as piece}
         {#if piece.match}<mark class={{ current: isCurrent }}>{piece.text}</mark>{:else}{piece.text}{/if}
       {/each}
@@ -966,7 +966,7 @@
 {/snippet}
 
 {#snippet conflictsFlag(entry: Entry, conflicts: { wins: number; loses: number })}
-  {@const as = standing(conflicts)}
+  {const as = $derived(standing(conflicts))}
   {@render flagButton(STANDING_ICONS[as], as, 'Conflicts', conflictTip(conflicts), () => onconflicts(entry))}
 {/snippet}
 
@@ -987,13 +987,13 @@
     <span class="spacer"></span>
     {#if folded(row)}
       {#each STANDINGS as [as, text] (as)}
-        {@const n = markedIn(row.group, as)}
+        {const n = $derived(markedIn(row.group, as))}
         {#if n}<span class="sum">{@render flag(STANDING_ICONS[as], as, text)}{n}</span>{/if}
       {/each}
-      {@const updates = row.group.filter((e) => flagsOf(e).update !== undefined).length}
-      {@const checks = row.group.filter(
-        (e) => flagsOf(e).check || flagsOf(e).broken || flagsOf(e).needs?.length,
-      ).length}
+      {const updates = $derived(row.group.filter((e) => flagsOf(e).update !== undefined).length)}
+      {const checks = $derived(
+        row.group.filter((e) => flagsOf(e).check || flagsOf(e).broken || flagsOf(e).needs?.length).length,
+      )}
       {#if updates}
         <span class="sum">{@render flag('cloud-download', 'update', 'Updates available')}{updates}</span>
       {/if}
@@ -1004,8 +1004,8 @@
 
 <!-- A mod's module or variant: its tick and name in the Name column. -->
 {#snippet partRow(entry: Entry, part: Part)}
-  {@const chosen = isChosen(entry, part)}
-  {@const radio = entry.parts?.kind === 'variants'}
+  {const chosen = $derived(isChosen(entry, part))}
+  {const radio = $derived(entry.parts?.kind === 'variants')}
   <div class="cell on"><span class="indent guide"></span></div>
   <div class="cell">
     <button
@@ -1028,7 +1028,7 @@
 {/snippet}
 
 {#snippet modRow(row: Row)}
-  {@const entry = row.entry}
+  {const entry = $derived(row.entry)}
   <div class="cell on">
     {#if !showsAvailable}
       {#if row.depth > 0}<span class="indent guide"></span>{/if}
@@ -1061,8 +1061,10 @@
               entry.tool === 'own'
                 ? 'A tool: it runs from its own folder, and the game gets none of its files.'
                 : "A tool: its files go into the game's folder, as any mod's.",
-          })}>Tool</span
+          })}
         >
+          Tool
+        </span>
       {/if}
       {#if entry.parts}
         <span class="label-description">{partsLabel(entry)}</span>
@@ -1089,18 +1091,20 @@
           onclick={(e) => {
             e.stopPropagation();
             onget(entry);
-          }}>{getLabel}</button
+          }}
         >
+          {getLabel}
+        </button>
       {/if}
     {/if}
   </div>
   {#each columns as id (id)}
     {#if id === 'flags'}
-      {@const f = flagsOf(entry)}
+      {const f = $derived(flagsOf(entry))}
       <!-- (each flag keeps its own place, so they line up down the list) -->
       <div class="cell flags">
         {#if f.update !== undefined}
-          {@const text = updateText(f.update)}
+          {const text = $derived(updateText(f.update))}
           {@render flagButton('cloud-download', 'update', text, text, () => onupdate(entry))}
         {/if}
         {#if f.check || f.broken || f.needs?.length}{@render flag('warning', 'check', checkText(entry))}{/if}
@@ -1118,7 +1122,7 @@
 
 <!-- Game Output: its own icon where a mod has its checkbox. -->
 {#snippet outputRow()}
-  {@const conflicts = flagsOf(OUTPUT).conflicts}
+  {const conflicts = $derived(flagsOf(OUTPUT).conflicts)}
   <div class="cell on"><span class="codicon codicon-output output-icon"></span></div>
   <div class="cell">
     {@render label(OUTPUT, undefined)}
@@ -1133,9 +1137,9 @@
 
 <!-- `pinned`: the sticky separator (its own row may be in the page too). -->
 {#snippet rowAt(row: Row, i: number, pinned: boolean)}
-  {@const entry = row.entry}
-  {@const edge = pinned ? null : dropEdge(row, i)}
-  {@const part = row.part}
+  {const entry = $derived(row.entry)}
+  {const edge = $derived(pinned ? null : dropEdge(row, i))}
+  {const part = $derived(row.part)}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={pinned ? undefined : `row-${row.key}`}
@@ -1260,7 +1264,7 @@
         </div>
       </div>
       {#if ruler.length}
-        {@const length = room + rows.length * ROW_HEIGHT}
+        {const length = $derived(room + rows.length * ROW_HEIGHT)}
         <div class="ruler" aria-hidden="true" style:height="{Math.min(viewHeight, length)}px">
           {#each ruler as { i, as } (i)}
             <span class={as} style:top="{((room + (i + 0.5) * ROW_HEIGHT) / length) * 100}%"></span>

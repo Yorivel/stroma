@@ -92,9 +92,9 @@
   <section class="additional">
     <h2>Requirements</h2>
     {#each requirements as r (`${r.name}${r.nexusId ?? r.url ?? ''}`)}
-      {@const actions = requirementActions(r)}
+      {const actions = $derived(requirementActions(r))}
       <!-- (one its author calls optional is never a warning: switched off, it looks as one not installed) -->
-      {@const look = r.optional && r.state === 'off' ? 'missing' : r.state}
+      {const look = $derived(r.optional && r.state === 'off' ? 'missing' : r.state)}
       <div class="file">
         <span class="codicon codicon-{ICONS[look]} requirement-{look}"></span>
         <div class="file-text">
@@ -108,8 +108,10 @@
         {#each actions as action, i (action)}
           <button
             class={['label', { prominent: i === 0 && action !== 'ignore' }]}
-            onclick={() => onrequirement?.(r, action)}>{ACTION_LABELS[action]}</button
+            onclick={() => onrequirement?.(r, action)}
           >
+            {ACTION_LABELS[action]}
+          </button>
         {/each}
       </div>
     {/each}
@@ -119,7 +121,7 @@
   <section class="additional">
     <h2>Downloaded Files</h2>
     {#each download.archives as archive (archive.file)}
-      {@const newer = updates(archive.fileId)}
+      {const newer = $derived(updates(archive.fileId))}
       {@render file(
         archive.title,
         archive.version,
@@ -135,8 +137,8 @@
   <section class="additional">
     <h2>{download.archives.length ? 'More Files' : 'Files'} on Nexus Mods</h2>
     {#each offered as f (f.fileId)}
-      {@const newer = updates(f.fileId)}
-      {@const mine = download.installed.some((i) => i.fileId === f.fileId)}
+      {const newer = $derived(updates(f.fileId))}
+      {const mine = $derived(download.installed.some((i) => i.fileId === f.fileId))}
       {@render file(
         f.name,
         f.version,

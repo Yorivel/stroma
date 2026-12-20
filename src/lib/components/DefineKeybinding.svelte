@@ -78,8 +78,10 @@
           e.preventDefault();
           done = true;
           onshowsame(key);
-        }}>{others === 1 ? '1 existing command has' : `${others} existing commands have`} this keybinding</button
+        }}
       >
+        {others === 1 ? '1 existing command has' : `${others} existing commands have`} this keybinding
+      </button>
     {/if}
   </div>
 </div>

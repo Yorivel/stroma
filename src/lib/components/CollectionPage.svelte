@@ -104,8 +104,10 @@
         class={['label', { prominent: !behind }]}
         disabled={!details || !canInstall}
         {@attach hover({ text: canInstall ? '' : "Open its game's profile to install it" })}
-        onclick={oninstall}>Install</button
+        onclick={oninstall}
       >
+        Install
+      </button>
     </div>
     <div class="status-line">
       {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
@@ -142,26 +144,27 @@
     {:else}
       <div class="members" role="table" aria-label="Mods">
         <div class="member head" role="row">
-          <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader"
-            >Version</span
-          ><span role="columnheader">Size</span><span role="columnheader">State</span>
+          <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader">
+            Version
+          </span><span role="columnheader">Size</span><span role="columnheader">State</span>
         </div>
         {#each details.members as m (m.fileId)}
-          {@const s = standing(m)}
+          {const s = $derived(standing(m))}
           <div class="member" role="row">
             <span role="cell" class="name">
               {#if modUrl(m.modId)}
-                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}
-                  >{m.name}</button
-                >
+                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}>
+                  {m.name}
+                </button>
               {:else}{m.name}{/if}
               {#if m.optional}<span class="tag">Optional</span>{/if}
               {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
               {#if changes?.changed.has(m.fileId)}<span
                   class="tag"
                   {@attach hover({ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` })}
-                  >Changed</span
-                >{/if}
+                >
+                  Changed
+                </span>{/if}
             </span>
             <span role="cell">{m.author}</span>
             <span role="cell">{m.version}</span>
@@ -174,12 +177,9 @@
                   class="extension-action"
                   {@attach hover({ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' })}
                   onclick={() => onget(m)}
-                  >{s.kind === 'downloaded'
-                    ? 'Install'
-                    : s.kind === 'other'
-                      ? `${getLabel} This File`
-                      : getLabel}</button
                 >
+                  {s.kind === 'downloaded' ? 'Install' : s.kind === 'other' ? `${getLabel} This File` : getLabel}
+                </button>
               {/if}
             </span>
           </div>

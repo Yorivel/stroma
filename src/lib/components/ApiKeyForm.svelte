@@ -62,8 +62,10 @@
   <a
     class="again"
     href="https://www.nexusmods.com/users/myaccount?tab=api"
-    onclick={(e) => (e.preventDefault(), onopenpage())}>Open the API Access page again</a
+    onclick={(e) => (e.preventDefault(), onopenpage())}
   >
+    Open the API Access page again
+  </a>
 </div>
 
 <style>

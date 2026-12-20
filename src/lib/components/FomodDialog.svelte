@@ -134,9 +134,9 @@
         {#each step.groups as group (group.name)}
           <h2>{group.name} <span class="kind">({HINTS[group.kind]})</span></h2>
           {#each group.options as option (option.name)}
-            {@const radio = group.kind === 'exactlyOne' || group.kind === 'atMostOne'}
-            {@const checked = chosenIn(step.name, group.name).includes(option.name)}
-            {@const locked = option.kind === 'required' || option.kind === 'notUsable' || group.kind === 'all'}
+            {const radio = $derived(group.kind === 'exactlyOne' || group.kind === 'atMostOne')}
+            {const checked = $derived(chosenIn(step.name, group.name).includes(option.name))}
+            {const locked = $derived(option.kind === 'required' || option.kind === 'notUsable' || group.kind === 'all')}
             <button
               class={['choice', { locked, unusable: option.kind === 'notUsable' }]}
               role={radio ? 'radio' : 'checkbox'}
@@ -149,12 +149,15 @@
               <span class={['monaco-checkbox', { radio, checked, locked }]}>
                 {#if checked && !radio}<span class="codicon codicon-check"></span>{/if}
               </span>
-              <span class="choice-title"
-                >{option.name}{#if option.kind === 'required'}<span class="required">always on</span
-                  >{:else if option.kind === 'recommended'}<span class="tag">Recommended</span
-                  >{:else if option.kind === 'notUsable'}<span class="required">not usable here</span
-                  >{:else if option.kind === 'couldBeUsable'}<span class="required">may not work here</span>{/if}</span
-              >
+              <span class="choice-title">
+                {option.name}{#if option.kind === 'required'}<span class="required">
+                    always on
+                  </span>{:else if option.kind === 'recommended'}<span class="tag">
+                    Recommended
+                  </span>{:else if option.kind === 'notUsable'}<span class="required">
+                    not usable here
+                  </span>{:else if option.kind === 'couldBeUsable'}<span class="required">may not work here</span>{/if}
+              </span>
               {#if option.description}<span class="choice-description">{option.description}</span>{/if}
             </button>
           {/each}

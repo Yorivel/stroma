@@ -137,13 +137,13 @@
 <div class="list list-rows" role="listbox" aria-label={label} bind:this={list} {@attach track}>
   <div class="spacer" style:height="{first * ROW}px"></div>
   {#each shownRows as r, n (key(r))}
-    {@const i = first + n}
-    {@const k = key(r)}
-    {@const l = look(r)}
-    {@const picture = l.picture && !broken[k] ? l.picture : null}
-    {@const loading = waiting(r)}
-    {@const bars = barWidths(i)}
-    {@const fade = waited.has(k)}
+    {const i = $derived(first + n)}
+    {const k = $derived(key(r))}
+    {const l = $derived(look(r))}
+    {const picture = $derived(l.picture && !broken[k] ? l.picture : null)}
+    {const loading = $derived(waiting(r))}
+    {const bars = $derived(barWidths(i))}
+    {const fade = $derived(waited.has(k))}
     <div
       class={['row list-row', { selected: k === selected }]}
       role="option"

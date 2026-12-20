@@ -110,7 +110,7 @@
 
 <div class="monaco-table-tr" role="row" tabindex="-1" bind:this={header} {@attach contextmenu(menu)}>
   {#each titles as { id, label }, n (id)}
-    {@const edge = n > 1 ? edgeOf(n - 2) : null}
+    {const edge = $derived(n > 1 ? edgeOf(n - 2) : null)}
     <div
       class={[
         'monaco-table-th',

@@ -331,14 +331,15 @@
               ></button>
             </div>
             <div class="monaco-table-td command" role="gridcell">
-              <span class="label"
-                >{#each pieces(f.row.label, f.label) as p, k (k)}<span class={{ highlight: p.match }}>{p.text}</span
-                  >{/each}</span
-              >{#if f.command.length && !f.label.length}<span class="command-id code"
-                  >{#each pieces(f.row.command, f.command) as p, k (k)}<span class={{ highlight: p.match }}
-                      >{p.text}</span
-                    >{/each}</span
-                >{/if}
+              <span class="label">
+                {#each pieces(f.row.label, f.label) as p, k (k)}<span class={{ highlight: p.match }}>
+                    {p.text}
+                  </span>{/each}
+              </span>{#if f.command.length && !f.label.length}<span class="command-id code">
+                  {#each pieces(f.row.command, f.command) as p, k (k)}<span class={{ highlight: p.match }}>
+                      {p.text}
+                    </span>{/each}
+                </span>{/if}
             </div>
             <div class="monaco-table-td keybinding" role="gridcell">
               {#if f.row.key}<Keybinding keys={keyLabel(f.row.key)} highlight={f.key} />{/if}

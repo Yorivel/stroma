@@ -31,8 +31,10 @@
         onclick={(e) => {
           e.preventDefault();
           action.run();
-        }}>{action.label}</a
+        }}
       >
+        {action.label}
+      </a>
     {/each}
   </div>
   <div class="action-container">

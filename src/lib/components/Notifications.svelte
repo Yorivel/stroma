@@ -231,7 +231,7 @@
       <p class="message" onclick={() => toggle(n)}>{n.message}{n.suggestion ? ` ${n.suggestion}` : ''}</p>
       <div class="toolbar">
         {#if n.mods?.length}
-          {@const label = expanded[n.id] ? 'Collapse Notification' : 'Expand Notification'}
+          {const label = $derived(expanded[n.id] ? 'Collapse Notification' : 'Expand Notification')}
           <button
             class="icon-button"
             tabindex="-1"
@@ -266,14 +266,16 @@
         <span class="source">Source: Stroma</span>
         <div class="buttons">
           {#if n.action}
-            {@const action = n.action}
+            {const action = $derived(n.action)}
             <button
               class="monaco-button primary"
               onclick={() => {
                 model.clear(n.id);
                 action.run();
-              }}>{action.label}</button
+              }}
             >
+              {action.label}
+            </button>
           {:else}
             <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
           {/if}

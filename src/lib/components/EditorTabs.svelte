@@ -255,16 +255,17 @@
         </div>
       {/if}
       {#if onnew}
-        {@const keys = keyOf('new-tab')}
+        {const keys = $derived(keyOf('new-tab'))}
         <button
           class="tab new has-icon"
           aria-label="New Tab"
           {@attach hover({ text: `New Tab${keys ? ` (${keys})` : ''}` })}
           onmousedown={(e) => e.preventDefault()}
           onclick={onnew}
-          ><span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
-          ></span><span class="label">New Tab</span></button
         >
+          <span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
+          ></span><span class="label">New Tab</span>
+        </button>
       {/if}
     </div>
   </div>

@@ -40,8 +40,10 @@
     aria-label={moreLabel}
     aria-haspopup="menu"
     {@attach hover({ text: moreLabel })}
-    {@attach menuButton(onmore)}><span class="codicon codicon-chevron-down"></span></button
+    {@attach menuButton(onmore)}
   >
+    <span class="codicon codicon-chevron-down"></span>
+  </button>
 </div>
 
 <style>

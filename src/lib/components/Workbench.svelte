@@ -2981,7 +2981,7 @@
   />
 {/if}
 {#if lockedBy && !gameCheck}
-  {@const id = lockedBy.game}
+  {const id = $derived(lockedBy.game)}
   <!-- (before the check's card: following it at a launch, it finds the window covered and comes without a fade) -->
   <GameRunning
     name={games.find((g) => g.id === id)?.name ?? 'The game'}
@@ -3057,11 +3057,11 @@
   </Dialog>
 {/if}
 {#if installing.sorting}
-  {@const { game, pending, asked, answer } = installing.sorting}
+  {const { game, pending, asked, answer } = $derived(installing.sorting)}
   <SortFiles {game} {pending} {asked} onanswer={answer} />
 {/if}
 {#if installing.fomod}
-  {@const { pending, question, answer } = installing.fomod}
+  {const { pending, question, answer } = $derived(installing.fomod)}
   <FomodDialog
     title={pending.title}
     author={pending.author}
@@ -3121,11 +3121,11 @@
     />
   </Modal>
 {:else if modal === 'mod' && (modWindow.mod || modWindow.open.name === null)}
-  {@const mod = modWindow.mod}
+  {const mod = $derived(modWindow.mod)}
   {#snippet nexusTabSnippet()}
     {#if nexusTab.download && nexusTab.pageId !== null}
-      {@const d = nexusTab.download}
-      {@const id = nexusTab.pageId}
+      {const d = $derived(nexusTab.download)}
+      {const id = $derived(nexusTab.pageId)}
       <NexusTab
         download={d}
         page={downloads.pages[id]}
@@ -3368,7 +3368,7 @@
               <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
                    chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
                    game runs, as Run is while debugging) -->
-              {@const cannot = tools.problem(tools.chosen)}
+              {const cannot = $derived(tools.problem(tools.chosen))}
               <div class="split-button">
                 <button
                   class="icon-button"
@@ -3396,8 +3396,8 @@
               </div>
               <!-- (one place for both, as VS Code's Search view: Collapse All while a separator is open, Expand All once
                    all are collapsed; nothing to collapse: Collapse All, disabled. searchActionsTopBar.ts) -->
-              {@const expand = allFolded && !noneFolded}
-              {@const label = expand ? 'Expand All' : 'Collapse All'}
+              {const expand = $derived(allFolded && !noneFolded)}
+              {const label = $derived(expand ? 'Expand All' : 'Collapse All')}
               <button
                 class="icon-button"
                 aria-label={label}
@@ -3508,9 +3508,9 @@
           onkey={(e, { game }) => explorer.key(e, homeRow(game))}
         />
       {:else if !loading && collections.tabs[activeTab]}
-        {@const open = collections.tabs[activeTab]}
-        {@const record = collections.record(open.game, open.card.slug)}
-        {@const old = collections.old(open)}
+        {const open = $derived(collections.tabs[activeTab])}
+        {const record = $derived(collections.record(open.game, open.card.slug))}
+        {const old = $derived(collections.old(open))}
         <CollectionPage
           card={open.card}
           details={open.details}
@@ -3681,7 +3681,7 @@
         onopen={(row) => void showInModList(row.mod)}
       />{/if}
     {#if c === 'collections'}
-      {#if current}{@const game = current.game.id}<CollectionsView
+      {#if current}{const game = $derived(current.game.id)}<CollectionsView
           bind:this={collections.view}
           {game}
           browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}

@@ -252,34 +252,36 @@
     aria-label="Profile: {g.game.profile}"
     {@attach hover({ text: 'Switch Profile' })}
     {@attach menuButton((b, keyboard) => drop(`profile:${g.game.id}`, b, keyboard, profileEntries(g)))}
-    ><span class="codicon codicon-layers"></span><span class="chip-label">{g.game.profile}</span><span
-      class="codicon codicon-chevron-down"
-    ></span></button
   >
+    <span class="codicon codicon-layers"></span><span class="chip-label">{g.game.profile}</span><span
+      class="codicon codicon-chevron-down"
+    ></span>
+  </button>
 {/snippet}
 
 {#snippet status(g: HomeGame)}
   {#if !g.game.install}
     <span class="state"><span class="codicon codicon-warning"></span>Not installed</span>
   {:else if !g.game.supported}
-    <span class="state" {@attach hover({ text: launchProblem(g.game, []) ?? '' })}
-      ><span class="codicon codicon-info"></span>Can't be launched yet</span
-    >
+    <span class="state" {@attach hover({ text: launchProblem(g.game, []) ?? '' })}>
+      <span class="codicon codicon-info"></span>Can't be launched yet
+    </span>
   {/if}
   {#if g.notes}
     <button
       class="chip"
       {@attach hover({ text: 'The game was updated: these mods replace files the update changed' })}
       onclick={() => onattention(g, 'notes')}
-      ><span class="codicon codicon-warning"></span>{g.notes}
-      {g.notes === 1 ? 'mod' : 'mods'} to check</button
     >
+      <span class="codicon codicon-warning"></span>{g.notes}
+      {g.notes === 1 ? 'mod' : 'mods'} to check
+    </button>
   {/if}
   {#if updates[g.game.id]}
-    <button class="chip" {@attach hover({ text: 'Show Updates' })} onclick={() => onattention(g, 'updates')}
-      ><span class="codicon codicon-arrow-circle-up"></span>{updates[g.game.id]}
-      {updates[g.game.id] === 1 ? 'update' : 'updates'}</button
-    >
+    <button class="chip" {@attach hover({ text: 'Show Updates' })} onclick={() => onattention(g, 'updates')}>
+      <span class="codicon codicon-arrow-circle-up"></span>{updates[g.game.id]}
+      {updates[g.game.id] === 1 ? 'update' : 'updates'}
+    </button>
   {/if}
 {/snippet}
 
@@ -311,13 +313,14 @@
           class="monaco-button secondary tool"
           aria-haspopup="menu"
           {@attach menuButton((b, keyboard) => drop('view', b, keyboard, viewEntries()))}
-          ><span class="codicon codicon-{HOME_VIEWS.find(([id]) => id === view)?.[2]}"></span>View<span
+        >
+          <span class="codicon codicon-{HOME_VIEWS.find(([id]) => id === view)?.[2]}"></span>View<span
             class="codicon codicon-chevron-down"
-          ></span></button
-        >
-        <button class="monaco-button secondary tool" onclick={() => onadd()}
-          ><span class="codicon codicon-add"></span>Add a Game...</button
-        >
+          ></span>
+        </button>
+        <button class="monaco-button secondary tool" onclick={() => onadd()}>
+          <span class="codicon codicon-add"></span>Add a Game...
+        </button>
       </header>
       <div class={[`games ${view}`, { dragging: drag }]} role="list" aria-label="Games" bind:this={list}>
         {#each games as g, i (g.game.id)}
@@ -364,15 +367,13 @@
         <h1>Add your first game</h1>
         <p class="detail">Stroma finds the games you have installed through Steam.</p>
         {#each candidates as c (c.appId)}
-          <button class="monaco-button primary tool" onclick={() => onadd(c)}
-            ><span class="codicon codicon-add"></span>Add {c.name}</button
-          >
+          <button class="monaco-button primary tool" onclick={() => onadd(c)}>
+            <span class="codicon codicon-add"></span>Add {c.name}
+          </button>
         {/each}
-        <button class="monaco-button {candidates.length ? 'secondary' : 'primary'} tool" onclick={() => onadd()}
-          ><span class="codicon codicon-add"></span>{candidates.length
-            ? 'Add Another Game...'
-            : 'Add a Game...'}</button
-        >
+        <button class="monaco-button {candidates.length ? 'secondary' : 'primary'} tool" onclick={() => onadd()}>
+          <span class="codicon codicon-add"></span>{candidates.length ? 'Add Another Game...' : 'Add a Game...'}
+        </button>
         <h2>How it works</h2>
         <p>
           Each game you add gets its own folder in a Stroma library (a Stroma folder on the game's drive), with its mods
@@ -385,11 +386,9 @@
     {/if}
     <footer>
       {#each shortcuts.filter((c) => keyOf(c.id)) as c (c.id)}
-        <button class="shortcut" onclick={c.run}
-          ><span class="codicon codicon-{c.icon ?? 'blank'}"></span>{c.label}<Keybinding
-            keys={keyOf(c.id) ?? ''}
-          /></button
-        >
+        <button class="shortcut" onclick={c.run}>
+          <span class="codicon codicon-{c.icon ?? 'blank'}"></span>{c.label}<Keybinding keys={keyOf(c.id) ?? ''} />
+        </button>
       {/each}
     </footer>
   </div>

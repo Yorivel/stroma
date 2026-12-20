@@ -489,9 +489,9 @@
             >
               <span class="name">{p.name}</span>
               <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
-              {#if p.name === activeProfile}<span class="active-mark"
-                  ><span class="codicon codicon-check"></span>Active</span
-                >{/if}
+              {#if p.name === activeProfile}<span class="active-mark">
+                  <span class="codicon codicon-check"></span>Active
+                </span>{/if}
             </button>
             <span class="inline">
               <button
@@ -518,8 +518,10 @@
               <span
                 class="count"
                 {@attach hover({ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` })}
-                aria-label="{p.enabledCount} of {modCount} mods on">{p.enabledCount}</span
+                aria-label="{p.enabledCount} of {modCount} mods on"
               >
+                {p.enabledCount}
+              </span>
             {/if}
           {/if}
         </div>

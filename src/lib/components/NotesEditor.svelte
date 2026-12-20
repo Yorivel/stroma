@@ -45,8 +45,9 @@
   <div class="scroll" {@attach scrollbar()}>
     <div class="sheet">
       <div class="drawn" aria-hidden="true">
-        {#each pieces(text, ranges(text, LINKS)) as piece}{#if piece.match}<span class="note-link">{piece.text}</span
-            >{:else}{piece.text}{/if}{/each}{'\n'}
+        {#each pieces(text, ranges(text, LINKS)) as piece}{#if piece.match}<span class="note-link">
+              {piece.text}
+            </span>{:else}{piece.text}{/if}{/each}{'\n'}
       </div>
       <textarea
         class={{ 'over-link': overLink }}
@@ -64,8 +65,7 @@
         onclick={(e) => {
           const url = e.ctrlKey ? linkAt(e) : null;
           if (url) onlink(url);
-        }}
-      ></textarea>
+        }}></textarea>
     </div>
   </div>
 </div>

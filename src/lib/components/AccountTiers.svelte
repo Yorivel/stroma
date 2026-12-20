@@ -37,9 +37,9 @@
     {#each rows as row (row.text + row.locked)}
       <li class={{ locked: row.locked }}>
         <span class="codicon {row.locked ? 'codicon-lock' : 'codicon-check'}" aria-hidden="true"></span>
-        <span
-          >{row.text}{#if row.locked}<span class="tag">Premium</span>{/if}</span
-        >
+        <span>
+          {row.text}{#if row.locked}<span class="tag">Premium</span>{/if}
+        </span>
       </li>
     {/each}
   </ul>

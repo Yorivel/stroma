@@ -187,16 +187,17 @@
   </div>
   {#snippet footerLeft()}
     {#if clean && !check.full}
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onfull}>Read Every File</button
-      >
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onfull}>
+        Read Every File
+      </button>
     {/if}
   {/snippet}
   {#snippet footerRight(dismiss: () => void)}
     {#if check.phase === 'updated'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
-      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}
-        >Play Without Mods</button
-      >
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}>
+        Play Without Mods
+      </button>
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>Play</button>
     {:else if check.phase === 'checking'}
       {#if !(check.launch && read)}
@@ -204,8 +205,9 @@
       {/if}
     {:else if check.phase === 'cleaned'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Close</button>
-      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncheckagain}>Check Again</button
-      >
+      <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncheckagain}>
+        Check Again
+      </button>
     {:else if check.phase === 'result'}
       {#if clean}
         <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Continue</button>

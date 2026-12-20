@@ -260,7 +260,7 @@
   >
     <div class="spacer-rows" style:height="{shownRange.first * ROW_HEIGHT}px"></div>
     {#each shownRows as row, n (row.key)}
-      {@const i = shownRange.first + n}
+      {const i = $derived(shownRange.first + n)}
       <div
         id="{id}-{row.key}"
         class={[

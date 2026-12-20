@@ -275,8 +275,9 @@
   <div class="settings-body" {@attach scrollbar()}>
     {#if searching && !rows.length}
       <div class="no-results-message">
-        No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>Clear Filters</button
-          >{/if}
+        No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>
+            Clear Filters
+          </button>{/if}
       </div>
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -317,9 +318,9 @@
               {@attach menuButton(() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key)))}
             ></button>
             <div class="setting-item-title">
-              <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label"
-                >{setting.title}</span
-              >
+              <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label">
+                {setting.title}
+              </span>
             </div>
             {#if setting.kind.type === 'bool'}
               <!-- (VS Code's boolean row: the checkbox before the description, which toggles it too) -->
@@ -331,8 +332,9 @@
                   tabindex="-1"
                   aria-checked={values[setting.key] === true}
                   aria-label={setting.key}
-                  ><span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span></span
                 >
+                  <span class={['codicon codicon-check', { unchecked: values[setting.key] !== true }]}></span>
+                </span>
                 <div class="setting-item-description">{setting.description}</div>
               </div>
             {:else}

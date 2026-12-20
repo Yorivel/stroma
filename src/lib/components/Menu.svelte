@@ -247,8 +247,9 @@
         >
           <span class="menu-item-check codicon codicon-check"></span>
           <span class="action-label">{entry.label}</span>
-          <span class="keybinding">{entry.keybinding ?? ''}</span
-          ><!-- (empty too: its 2 em padding is in every row's width, as in VS Code's, measured live 1.150) -->
+          <span class="keybinding">
+            {entry.keybinding ?? ''}
+          </span><!-- (empty too: its 2 em padding is in every row's width, as in VS Code's, measured live 1.150) -->
           {#if entry.submenu}<span class="submenu-indicator codicon codicon-chevron-right" aria-hidden="true"
             ></span>{/if}
         </button>
@@ -258,7 +259,7 @@
 </div>
 
 {#if sub}
-  {@const box = sub.item.getBoundingClientRect()}
+  {const box = $derived(sub.item.getBoundingClientRect())}
   <Self
     entries={sub.entries}
     x={0}

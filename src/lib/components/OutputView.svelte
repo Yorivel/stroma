@@ -115,8 +115,10 @@
           {#each formatLine(line).split('\n') as row, r (r)}
             <div class="row">
               {#each pieces(row, terms) as piece, p (p)}<span
-                  class={[`log-${piece.token ?? 'text'}`, { match: piece.match }]}>{piece.text}</span
-                >{/each}
+                  class={[`log-${piece.token ?? 'text'}`, { match: piece.match }]}
+                >
+                  {piece.text}
+                </span>{/each}
             </div>
           {/each}
         </div>

@@ -100,9 +100,9 @@
     {/if}
     <h1>{name}</h1>
     <div class="subtitle">
-      <span class="subtitle-entry"
-        >{page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}</span
-      >
+      <span class="subtitle-entry">
+        {page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}
+      </span>
       {#if page?.endorsements != null}
         <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
           <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}

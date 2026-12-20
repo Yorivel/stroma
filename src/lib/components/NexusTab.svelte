@@ -101,8 +101,9 @@
         <button
           class="label prominent"
           onclick={() => (download.archives[0] ? oninstall(download.archives[0]) : onget())}
-          >{download.archives[0] ? 'Install' : getLabel}</button
         >
+          {download.archives[0] ? 'Install' : getLabel}
+        </button>
       {/if}
     </div>
   {/if}
@@ -112,8 +113,10 @@
         class={['label', { prominent: subTab === id }]}
         role="tab"
         aria-selected={subTab === id}
-        onclick={() => (subTab = id)}>{label}</button
+        onclick={() => (subTab = id)}
       >
+        {label}
+      </button>
     {/each}
     <button class="link" onclick={() => onbrowser(pageUrl)}>Open on Nexus Mods</button>
   </div>

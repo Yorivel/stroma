@@ -66,9 +66,9 @@
 {:else if !changelog.entries.length}
   <p class="placeholder">
     The author hasn't written changelogs for this mod's files.
-    {#if pageUrl}<button class="link" onclick={() => pageUrl && onlink(`${pageUrl}?tab=logs`)}
-        >Open the mod's Logs on Nexus Mods</button
-      >{/if}
+    {#if pageUrl}<button class="link" onclick={() => pageUrl && onlink(`${pageUrl}?tab=logs`)}>
+        Open the mod's Logs on Nexus Mods
+      </button>{/if}
   </p>
 {:else}
   {#each [{ id: 'newer', title: changelog.newer.length ? `New since ${installedVersion ?? 'yours'} (${changelog.newer.length})` : '', list: changelog.newer }, { id: 'earlier', title: changelog.newer.length ? 'Earlier Versions' : '', list: changelog.earlier }] as group (group.id)}

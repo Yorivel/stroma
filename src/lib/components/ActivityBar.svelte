@@ -202,14 +202,14 @@
 
 {#snippet badgeOf(b: ActivityBadge | null)}
   {#if b}
-    <span class={['badge', { 'progress-badge': b.kind === 'progress' }]} aria-hidden="true"
-      ><span class="badge-content">{b.kind === 'number' ? '1' : ''}</span></span
-    >
+    <span class={['badge', { 'progress-badge': b.kind === 'progress' }]} aria-hidden="true">
+      <span class="badge-content">{b.kind === 'number' ? '1' : ''}</span>
+    </span>
   {/if}
 {/snippet}
 
 {#if globalMenu}
-  {@const item = globalMenu.of === 'manage' ? gear : person}
+  {const item = $derived(globalMenu.of === 'manage' ? gear : person)}
   <Menu
     entries={globalMenu.of === 'manage' ? manage : accounts}
     x={globalMenu.x}

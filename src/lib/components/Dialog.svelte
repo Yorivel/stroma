@@ -98,8 +98,10 @@
               ? 'primary'
               : 'secondary'}"
             disabled={button.disabled}
-            onclick={button.run}>{button.label}</button
+            onclick={button.run}
           >
+            {button.label}
+          </button>
         {/each}
         {#if cancel}<button class="monaco-button secondary" onclick={oncancel}>{cancel}</button>{/if}
       </div>

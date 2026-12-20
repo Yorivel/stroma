@@ -123,8 +123,10 @@
     <h2 class="onboarding-a-step-title">Make It Yours</h2>
     <p class="onboarding-a-step-subtitle">
       Tip: Press <kbd class="onboarding-a-kbd">Ctrl</kbd>+<kbd class="onboarding-a-kbd">Shift</kbd>+<kbd
-        class="onboarding-a-kbd">P</kbd
-      > to access all Stroma commands.
+        class="onboarding-a-kbd"
+      >
+        P
+      </kbd> to access all Stroma commands.
     </p>
   {/if}
   <div class="onboarding-a-step-content" bind:this={content}>
@@ -158,8 +160,10 @@
                     class="onboarding-a-btn onboarding-a-btn-primary"
                     type="button"
                     disabled={keyAsk.busy || !keyAsk.key.trim()}
-                    onclick={onkeysubmit}>Sign In</button
+                    onclick={onkeysubmit}
                   >
+                    Sign In
+                  </button>
                 </div>
               {:else}
                 <button class="onboarding-a-signin-btn primary" type="button" onclick={onsignin}>
@@ -229,8 +233,10 @@
         onclick={() => {
           step = 0;
           onsignin();
-        }}>Sign in with Nexus Mods</button
+        }}
       >
+        Sign in with Nexus Mods
+      </button>
     {/if}
   {/snippet}
   {#snippet footerRight(dismiss: () => void)}

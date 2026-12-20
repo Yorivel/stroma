@@ -248,7 +248,7 @@
 />
 
 {#if request}
-  {@const { title, placeholder, items } = request}
+  {const { title, placeholder, items } = $derived(request)}
   <!-- A click outside closes it, as in VS Code (it closes when it loses focus), unless it ignores focus out. -->
   {#if !request.ignoreFocusOut}<div class="backdrop" role="presentation" onpointerdown={() => close()}></div>{/if}
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
@@ -292,8 +292,9 @@
           aria-checked={allChecked}
           aria-label="Toggle all checkboxes"
           onclick={toggleAll}
-          >{#if allChecked}<span class="codicon codicon-check"></span>{/if}</button
         >
+          {#if allChecked}<span class="codicon codicon-check"></span>{/if}
+        </button>
       {/if}
       {#if !request.hideInput}<div class={['quick-input-box monaco-inputbox', { invalid: problem }]}>
           <input
@@ -361,20 +362,21 @@
                 aria-checked={checked.includes(item.id)}
                 aria-label={item.label}
                 tabindex="-1"
-                >{#if checked.includes(item.id)}<span class="codicon codicon-check"></span>{/if}</span
-              >{/if}
+              >
+                {#if checked.includes(item.id)}<span class="codicon codicon-check"></span>{/if}
+              </span>{/if}
             <span class="label">
               {#if item.icon}<span class="codicon codicon-{item.icon}"
-                ></span>{' '}{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight"
-                    >{piece.text}</span
-                  >{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
-                ></span>{/if}</span
-            >
-            {#if item.description}<span class="label-description description"
-                >{#each pieces(item.description, descriptionHits) as piece}{#if piece.match}<span class="highlight"
-                      >{piece.text}</span
-                    >{:else}{piece.text}{/if}{/each}</span
-              >{/if}
+                ></span>{' '}{/if}{#each pieces(item.label, hits) as piece}{#if piece.match}<span class="highlight">
+                    {piece.text}
+                  </span>{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
+                ></span>{/if}
+            </span>
+            {#if item.description}<span class="label-description description">
+                {#each pieces(item.description, descriptionHits) as piece}{#if piece.match}<span class="highlight">
+                      {piece.text}
+                    </span>{:else}{piece.text}{/if}{/each}
+              </span>{/if}
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}

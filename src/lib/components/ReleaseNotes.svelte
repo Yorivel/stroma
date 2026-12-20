@@ -29,9 +29,9 @@
   {#each runs as run}
     {#if run.kind === 'code'}<code>{run.text}</code>
     {:else if run.kind === 'bold'}<strong>{run.text}</strong>
-    {:else if run.kind === 'link'}<a href={run.href} onclick={(e) => (e.preventDefault(), onlink(run.href))}
-        >{run.text}</a
-      >
+    {:else if run.kind === 'link'}<a href={run.href} onclick={(e) => (e.preventDefault(), onlink(run.href))}>
+        {run.text}
+      </a>
     {:else}{run.text}{/if}
   {/each}
 {/snippet}

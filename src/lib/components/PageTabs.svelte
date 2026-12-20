@@ -12,7 +12,9 @@
       class={['tab', { checked: value === id }]}
       role="tab"
       aria-selected={value === id}
-      onclick={() => (value = id)}>{text}</button
+      onclick={() => (value = id)}
     >
+      {text}
+    </button>
   {/each}
 </div>

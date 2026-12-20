@@ -93,19 +93,19 @@
         {#if nexus === 'busy'}
           <span class="codicon codicon-loading codicon-modifier-spin"></span><span>Looking up on Nexus Mods...</span>
         {:else if found?.by === 'hash'}
-          <span
-            >From <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}
-              >{found.modName ?? `mod ${found.modId}`}</a
-            > on Nexus Mods</span
-          >
+          <span>
+            From <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>
+              {found.modName ?? `mod ${found.modId}`}
+            </a> on Nexus Mods
+          </span>
           {#if found.fileVersion}<span>·</span><span>file {found.fileVersion} (id {found.fileId})</span>{/if}
           {#if found.endorsements !== null}<span>·</span><span>{found.endorsements} endorsements</span>{/if}
           {#if newer}<span class="newer">{newer} available</span>{/if}
         {:else if found}
-          <span
-            ><a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>Nexus Mods {found.modId}</a>
-            ({found.by === 'meta' ? "from the download's notes" : 'from the file name'}; no picture)</span
-          >
+          <span>
+            <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>Nexus Mods {found.modId}</a>
+            ({found.by === 'meta' ? "from the download's notes" : 'from the file name'}; no picture)
+          </span>
         {:else}
           <span>Not found on Nexus Mods</span>
         {/if}
@@ -117,7 +117,7 @@
     <h2>{variants ? 'Variants' : 'Modules'}</h2>
     <div class="hint">{hint}</div>
     {#each parts.list as part (part.folder)}
-      {@const checked = isOn(part.folder)}
+      {const checked = $derived(isOn(part.folder))}
       <button
         class={['choice', { locked: part.required }]}
         role={variants ? 'radio' : 'checkbox'}
@@ -128,9 +128,9 @@
         <span class={['monaco-checkbox', { radio: variants, checked, locked: part.required }]}>
           {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
         </span>
-        <span class="choice-title"
-          >{part.folder}{#if part.required}<span class="required">always on</span>{/if}</span
-        >
+        <span class="choice-title">
+          {part.folder}{#if part.required}<span class="required">always on</span>{/if}
+        </span>
         {#if part.description}<span class="choice-description">{part.description}</span>{/if}
       </button>
     {/each}

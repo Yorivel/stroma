@@ -179,7 +179,7 @@
     {/if}
     <div class={['layout', { hidden: !shown['layout-controls'] }]} {@attach toolbar({ label: 'Title actions' })}>
       {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
-        {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
+        {const title = $derived(`${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`)}
         <button
           class="icon-button action"
           data-toggle={toggle.label}
@@ -215,8 +215,10 @@
         class="close"
         tabindex="-1"
         onmousedown={(e) => e.preventDefault()}
-        onclick={() => win.close()}>&#xE8BB;</button
+        onclick={() => win.close()}
       >
+        &#xE8BB;
+      </button>
     </div>
   </div>
 </header>

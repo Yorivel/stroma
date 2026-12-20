@@ -32,8 +32,9 @@
       e.preventDefault();
       onlink(url);
     }}
-    >{#if text}{text}{:else}{@render all(inner, true)}{/if}</a
   >
+    {#if text}{text}{:else}{@render all(inner, true)}{/if}
+  </a>
 {/snippet}
 
 {#snippet all(list: Part[], linked: boolean)}
@@ -53,10 +54,10 @@
     {:else if part.tag === 'color'}
       <span class="coloured" style:--chosen={part.value}>{@render all(part.children, linked)}</span>
     {:else if part.tag === 'url'}
-      {@const url = webAddress(part.value || textOf(part.children))}
+      {const url = $derived(webAddress(part.value || textOf(part.children)))}
       {#if url && !linked}{@render link(url, part.children)}{:else}{@render all(part.children, linked)}{/if}
     {:else if part.tag === 'img'}
-      {@const url = webAddress(part.value)}
+      {const url = $derived(webAddress(part.value))}
       {#if url}<img
           src={url}
           alt=""
@@ -65,9 +66,9 @@
           onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)}
         />{/if}
     {:else if part.tag === 'youtube'}
-      {@const id = youtubeId(part.value)}
+      {const id = $derived(youtubeId(part.value))}
       {#if id}
-        {@const url = `https://www.youtube.com/watch?v=${id}`}
+        {const url = $derived(`https://www.youtube.com/watch?v=${id}`)}
         <button class="video" aria-label="Watch on YouTube" {@attach hover({ text: url })} onclick={() => onlink(url)}>
           <img src="https://i.ytimg.com/vi/{id}/hqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" />
           <span class="codicon codicon-play"></span>
