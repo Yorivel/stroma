@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Stroma's window runs with a content security policy: it loads only its own scripts and talks only to its own core,
+  so even a page text that slipped through as code could not run.
+
 ## [0.34.0] - 2026-12-19
 
 ### Fixed
