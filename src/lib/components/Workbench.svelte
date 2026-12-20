@@ -58,6 +58,7 @@
   import { API_ACCESS_PAGE, NexusAccount } from '$lib/workbench/nexusaccount.svelte';
   import { ModListActions } from '$lib/workbench/modlist.svelte';
   import { Links } from '$lib/workbench/links.svelte';
+  import { AppUpdate } from '$lib/workbench/appupdate.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
   import { ExplorerArea } from '$lib/workbench/explorer.svelte';
@@ -78,7 +79,7 @@
   import StatusBar from '$lib/components/StatusBar.svelte';
   import TitleBar from '$lib/components/TitleBar.svelte';
   import ReleaseNotes from '$lib/components/ReleaseNotes.svelte';
-  import { age, changelogSection, isMajorMinorUpdate, releaseDate } from '$lib/markdown';
+  import { changelogSection, isMajorMinorUpdate, releaseDate } from '$lib/markdown';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '$lib/components/Menu.svelte';
   import { contextMenu } from '$lib/contextmenu.svelte';
@@ -109,7 +110,6 @@
     Tool,
     ToolsList,
     NexusLimits,
-    ActivityBadge,
     ModListState,
     Candidate,
     CollectionsFound,
@@ -161,102 +161,25 @@
     notifications.add({ id: `ui-${++noticeCount}`, message, suggestion, severity, action, mods });
   }
 
-  // --- Updates (the core's update.rs, VS Code's update service): the title bar's button, the Manage gear's badge and
-  // its menu entry follow the core's state (`update-state` events).
-  let update = $state<UpdateState>({ state: 'none' });
-  /** Whether this build looks for updates (and `update-mode` isn't none): the Manage menu offers the check then. */
-  let updatesEnabled = $state(false);
-  /** "Developer: Simulate Update" is driving the button (nothing is downloaded or installed). */
-  let simulatedUpdate = false;
-
-  async function loadUpdateState() {
-    const view = await call<{ state: UpdateState; enabled: boolean }>('update_state');
-    if (view && !simulatedUpdate) {
-      update = view.state;
-      updatesEnabled = view.enabled;
-    }
-  }
+  // --- Stroma's own updates and the outdated-version reminder: lib/workbench/appupdate.svelte.ts; its listeners
+  // and effects stay here.
+  const appUpdate: AppUpdate = new AppUpdate({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get remind() {
+      return settings['update-show-outdated-build-reminder'];
+    },
+    get builtOn() {
+      return builtOn;
+    },
+  });
   $effect(() => {
-    loadUpdateState();
-    return unlisten(
-      listen<UpdateState>('update-state', (e) => {
-        if (!simulatedUpdate) update = e.payload;
-      }),
-    );
-  });
-
-  /** "Check for Updates...": finding none, the core says so in Windows' dialog. */
-  function checkForUpdates() {
-    invoke('check_for_updates').catch((e) => notify('error', String(e)));
-  }
-
-  /** The update button: download what is available, or restart into what is ready. */
-  function onupdate() {
-    if (simulatedUpdate) return simulateStep();
-    if (update.state === 'available') invoke('download_update').catch((e) => notify('error', String(e)));
-    else if (update.state === 'ready') invoke('restart_to_update').catch((e) => notify('error', String(e)));
-  }
-
-  /** The simulation's steps: it downloads over three seconds and installs nothing. */
-  function simulateStep() {
-    if (update.state === 'available') {
-      update = { state: 'downloading', progress: 0 };
-      const timer = window.setInterval(() => {
-        if (update.state !== 'downloading') clearInterval(timer);
-        else if (update.progress >= 100) {
-          clearInterval(timer);
-          update = { state: 'ready' };
-        } else update = { state: 'downloading', progress: update.progress + 5 };
-      }, 150);
-    } else if (update.state === 'ready') {
-      update = { state: 'restarting' };
-      window.setTimeout(() => {
-        update = { state: 'none' };
-        simulatedUpdate = false;
-        notify('info', 'Simulated update finished: nothing was installed.');
-      }, 2000);
-    }
-  }
-
-  /** What the title bar's button shows (updateTitleBarEntry.ts): an update from the moment it is found, its download
-   *  included (VS Code hides a background one; on a slow connection that left an update found and nothing to see).
-   *  Checks stay out of sight. Nothing when `update-title-bar` is off (below). */
-  const titleUpdate = $derived<UpdateState>(update.state === 'checking' ? { state: 'none' } : update);
-
-  /** The Manage gear's badge (update.ts updateBadge). */
-  const updateBadge = $derived.by((): ActivityBadge | null => {
-    switch (update.state) {
-      case 'available':
-      case 'ready':
-        return { kind: 'number', description: 'New Stroma update available.' };
-      case 'checking':
-        return { kind: 'progress', description: 'Checking for Stroma updates...' };
-      case 'downloading':
-        return { kind: 'progress', description: 'Downloading Stroma update...' };
-      case 'restarting':
-        return { kind: 'progress', description: 'Updating Stroma...' };
-      default:
-        return null;
-    }
-  });
-
-  /** The update entry of the Manage and Help menus (update.ts's global activity actions; its Help menu's). */
-  const updateEntry = $derived.by((): MenuEntry | null => {
-    if (!updatesEnabled && !simulatedUpdate) return null;
-    switch (update.state) {
-      case 'none':
-        return { label: 'Check for Updates...', run: checkForUpdates };
-      case 'checking':
-        return { label: 'Checking for Updates...', disabled: true, run: () => {} };
-      case 'available':
-        return { label: 'Download Update (1)', run: onupdate };
-      case 'downloading':
-        return { label: 'Downloading Update...', disabled: true, run: () => {} };
-      case 'ready':
-        return { label: 'Restart to Update (1)', run: onupdate };
-      case 'restarting':
-        return { label: 'Installing Update...', disabled: true, run: () => {} };
-    }
+    void appUpdate.load();
+    return unlisten(listen<UpdateState>('update-state', (e) => appUpdate.take(e.payload)));
   });
 
   // --- Work in the background (the core's progress.rs: 7-Zip being set up): the status bar's progress item.
@@ -2115,7 +2038,7 @@
       onboarding = !lastVersion;
       // (and the libraries already on this PC's drives: a reinstall, or libraries brought from another PC)
       if (onboarding) void findLibraries(true);
-      reminderShown = ui['outdated-build-reminder-shown'];
+      appUpdate.reminderShown = ui['outdated-build-reminder-shown'];
       notifications.doNotDisturb = ui.notifications['do-not-disturb'];
     }
     await loadSettings();
@@ -2163,7 +2086,7 @@
       recent: recentProfiles,
       'home-order': homeOrder,
       ...(appVersion ? { 'last-version': appVersion } : {}),
-      ...(reminderShown !== undefined ? { 'outdated-build-reminder-shown': reminderShown } : {}),
+      ...(appUpdate.reminderShown !== undefined ? { 'outdated-build-reminder-shown': appUpdate.reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
     };
     if (!restored || loading) return;
@@ -2201,58 +2124,21 @@
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
 
-  // --- The reminder to update an outdated version (outdatedBuildReminder.ts): once this version is two months old
-  // (its release date in the changelog; a development build has none), a banner says so when the window gets the
-  // focus, at most once in 30 days; its actions follow the update state.
-  const DAY = 86_400_000;
-  const OUTDATED_BUILD_AGE = 60 * DAY;
-  const REMINDER_INTERVAL = 30 * DAY;
-  /** When the reminder last showed (State.toml). */
-  let reminderShown = $state<number | undefined>(undefined);
-  /** The reminder showing: its message. */
-  let reminder = $state<string | null>(null);
+  // The reminder to update an outdated version (outdatedBuildReminder.ts): once this version is two months old (its
+  // release date in the changelog; a development build has none), a banner says so when the window gets the focus.
   const builtOn = $derived(appVersion ? releaseDate(CHANGELOG, appVersion) : undefined);
-
-  function showReminderIfDue() {
-    const now = Date.now();
-    if (builtOn === undefined || now - builtOn < OUTDATED_BUILD_AGE) return;
-    if (!settings['update-show-outdated-build-reminder']) return;
-    // (a time in the future doesn't count: the clock was changed)
-    if (reminderShown !== undefined && reminderShown <= now && now - reminderShown < REMINDER_INTERVAL) return;
-    reminderShown = now;
-    reminder = `This version of Stroma is ${age(now - builtOn)} old. Update to get the latest features and fixes.`;
-  }
   $effect(() => {
     if (!restored) return;
-    untrack(() => document.hasFocus() && showReminderIfDue());
-    window.addEventListener('focus', showReminderIfDue);
-    return () => window.removeEventListener('focus', showReminderIfDue);
+    const remind = () => appUpdate.remindIfDue();
+    untrack(() => document.hasFocus() && remind());
+    window.addEventListener('focus', remind);
+    return () => window.removeEventListener('focus', remind);
   });
   // (turned off: a reminder showing goes)
   $effect(() => {
-    if (!settings['update-show-outdated-build-reminder']) reminder = null;
+    if (!settings['update-show-outdated-build-reminder']) appUpdate.reminder = null;
   });
-
-  /** The reminder's actions for an update state; undefined for the passing ones (checking, downloading,
-   *  restarting), which keep the actions shown. No download page: Stroma updates itself. */
-  function reminderActionsFor(state: UpdateState['state']): { label: string; run: () => void }[] | undefined {
-    if (!updatesEnabled) return [];
-    switch (state) {
-      case 'none':
-        return [{ label: 'Check for Updates', run: checkForUpdates }];
-      case 'available':
-        return [{ label: 'Download Update', run: onupdate }];
-      case 'ready':
-        return [{ label: 'Restart to Update', run: onupdate }];
-      default:
-        return undefined;
-    }
-  }
-  let reminderActions = $state.raw<{ label: string; run: () => void }[]>([]);
-  $effect(() => {
-    const actions = reminderActionsFor(update.state);
-    if (actions) reminderActions = actions;
-  });
+  $effect(() => appUpdate.followState());
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
   const knownTabs = () => [RELEASE_NOTES];
@@ -2933,8 +2819,8 @@
     {
       id: 'check-for-updates',
       label: 'Stroma: Check for Updates...', // (update.checkForUpdate, under the product's name)
-      enabled: () => updatesEnabled && (update.state === 'none' || update.state === 'available'),
-      run: checkForUpdates,
+      enabled: () => appUpdate.enabled && (appUpdate.state.state === 'none' || appUpdate.state.state === 'available'),
+      run: () => appUpdate.check(),
     },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
@@ -2984,10 +2870,7 @@
       id: 'developer-simulate-update',
       label: 'Developer: Simulate Update',
       enabled: () => import.meta.env.DEV,
-      run: () => {
-        simulatedUpdate = true;
-        update = { state: 'available' };
-      },
+      run: () => appUpdate.simulate(),
     },
   ];
   const commandById = new Map(commands.map((c) => [c.id, c]));
@@ -3079,7 +2962,7 @@
     ]),
     // (VS Code's Run menu: Start Debugging, Run Without Debugging, ..., Add Configuration...)
     menu('Run', ['run-tool', 'launch-game', 'play-vanilla', '-', 'select-and-run-tool', '-', 'add-tool']),
-    menu('Help', ['release-notes', '-', ...(updateEntry ? [updateEntry, '-'] : []), 'about']),
+    menu('Help', ['release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
   ]);
 
   // --- The status bar
@@ -3355,8 +3238,8 @@
     onforward={() => step(1)}
     onsearch={openPalette}
     {menus}
-    update={settings['update-title-bar'] ? titleUpdate : { state: 'none' }}
-    {onupdate}
+    update={settings['update-title-bar'] ? appUpdate.title : { state: 'none' }}
+    onupdate={() => appUpdate.press()}
     bell={settings['notifications-position'] === 'top-right' ? () => notifications.toggle() : undefined}
     bind:shown={titleBar}
     layout={[
@@ -3365,7 +3248,13 @@
       ...(sidebarRight ? [secondaryToggle, panelToggle, primaryToggle] : [primaryToggle, panelToggle, secondaryToggle]),
     ]}
   />
-  {#if reminder}<Banner message={reminder} actions={reminderActions} onclose={() => (reminder = null)} />{/if}
+  {#if appUpdate.reminder}
+    <Banner
+      message={appUpdate.reminder}
+      actions={appUpdate.reminderActions}
+      onclose={() => (appUpdate.reminder = null)}
+    />
+  {/if}
   <!-- (the side bar right of the editor: the row mirrored, as VS Code's grid) -->
   <div
     class="body"
@@ -3387,9 +3276,9 @@
           menuEntry(command('settings'), bindings, 'Settings'),
           menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
           menuEntry(command('color-theme'), bindings, 'Color Theme'),
-          ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
+          ...(appUpdate.entry ? (['separator', appUpdate.entry] as MenuEntry[]) : []),
         ]}
-        badge={updateBadge}
+        badge={appUpdate.badge}
         accountsBadge={nexus.badge}
         accounts={nexus.menu}
         avatar={nexus.account?.account?.avatar ?? null}
