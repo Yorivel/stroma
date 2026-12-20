@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-20
+
 ### Changed
 
 - Home shows a game's states on its picture's top right corner: a plug for Mods Outside Stroma, Not installed, Can't
