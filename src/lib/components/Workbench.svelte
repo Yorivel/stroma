@@ -472,9 +472,7 @@
   });
   /** The mod list's "Show Conflicts" (its flag, its menu): the Conflicts view, at the mod. */
   async function showConflicts(name: string) {
-    sideView = 'conflicts';
-    sidebarVisible = true;
-    await tick();
+    await showSide('conflicts');
     conflictsTree?.reveal(name);
   }
 
@@ -744,12 +742,7 @@
     cleanUpUnusedMods: (outdated) => modActions.cleanUpUnused(outdated),
   });
 
-  async function showCollections() {
-    sideView = 'collections';
-    sidebarVisible = true;
-    await tick();
-    collections.view?.focus();
-  }
+  const showCollections = () => showSide('collections', () => collections.view?.focus());
   // (the records read each time the view shows, or shows another game)
   $effect(() => {
     const game = current?.game.id;
@@ -762,12 +755,7 @@
     untrack(() => void collections.readOld(open));
   });
 
-  async function showTools() {
-    sideView = 'tools';
-    sidebarVisible = true;
-    await tick();
-    tools.view?.focus();
-  }
+  const showTools = () => showSide('tools', () => tools.view?.focus());
 
   /** Reads the games and the shown profile's view again; the others are read when they show next. A game gone
    *  closes its tabs; with the shown one gone, the first game shows. */
@@ -1420,7 +1408,7 @@
       return games;
     },
     openProfile,
-    showDownloads: () => (sideView = 'downloads'),
+    showDownloads: () => void showSide('downloads'),
     showOutput: () => void openView('output', true),
   });
   // (read when the view opens and, while it shows, when the games, the profiles or the mods change)
@@ -1429,12 +1417,7 @@
     if (sidebarVisible && sideShown === 'explorer') untrack(() => void explorer.load());
   });
 
-  async function showExplorer() {
-    sideView = 'explorer';
-    sidebarVisible = true;
-    await tick();
-    explorer.view?.focus();
-  }
+  const showExplorer = () => showSide('explorer', () => explorer.view?.focus());
 
   /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
    *  shows once the core reports (after its own dialogs), says "<title>: <done> of <total>" with the bar, and goes
@@ -1578,12 +1561,7 @@
   }
 
   /** New Profile...: its name typed in the side bar's Profiles, where the active profile's copy goes. */
-  async function newProfile() {
-    sideView = 'mods';
-    sidebarVisible = true;
-    await tick();
-    sideBar?.newProfile();
-  }
+  const newProfile = () => showSide('mods', () => sideBar?.newProfile());
   let sideBar = $state<ReturnType<typeof SideBar>>();
 
   /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
@@ -1880,6 +1858,14 @@
     else sidebarVisible = false;
   }
   /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
+  /** Shows one of the side bar's own containers (they never leave it), then does `then` once it is on screen. */
+  async function showSide(id: string, then?: () => void) {
+    sideView = id;
+    sidebarVisible = true;
+    await tick();
+    then?.();
+  }
+
   async function openView(id: string, focus = false) {
     const c = containerOf(layout, id);
     const at = locationOf(layout, c);
@@ -2311,11 +2297,7 @@
   }
   async function attend(game: Game, what: 'updates' | 'notes') {
     await showFromHome(game);
-    if (what === 'updates') {
-      sideView = 'downloads';
-      sidebarVisible = true;
-      return;
-    }
+    if (what === 'updates') return void showSide('downloads');
     const noted = current?.entries.find((e) => e.updateNote);
     if (noted) await showInModList(noted.name);
   }
@@ -2570,6 +2552,7 @@
       menuLabel: 'Command Palette...',
       icon: 'list-selection', // (the watermark's Show All Commands, editorGroupWatermark.ts)
       keys: ['Ctrl+Shift+P', 'F1'],
+      inTextFields: true, // (as VS Code's: its key has no "when", so a search box doesn't swallow it)
       run: openPalette,
     },
     {
@@ -3827,15 +3810,9 @@
       {enabled}
       total={mods.length}
       conflicts={overwriting}
-      onconflicts={() => {
-        sideView = 'conflicts';
-        sidebarVisible = true;
-      }}
+      onconflicts={() => void showSide('conflicts')}
       updates={(current && homeUpdates[current.game.id]) || 0}
-      onupdates={() => {
-        sideView = 'downloads';
-        sidebarVisible = true;
-      }}
+      onupdates={() => void showSide('downloads')}
       message={statusMessage}
       progress={progress.text}
       bell={{

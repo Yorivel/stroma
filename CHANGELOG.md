@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Ctrl+Shift+P and F1 open the Command Palette while a search box has the focus too, as in VS Code (they did
+  nothing there, for example right after View: Show Collections).
+
 ### Security
 
 - Add to Tools on a mod's program checks that the program is inside the mod, as every other action on a mod's files
