@@ -7,6 +7,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- A game moved to another library plays its mods when started outside Stroma right after the move: the default
+  profile's mods are made ready again at once, not at its next change.
 - Copy Saves To offers only profiles where the copy changes something: between two profiles that both play the shared
   saves it would have copied them onto themselves (the core refuses that too).
 - Deleting a profile with its own saves or settings says they go with it.

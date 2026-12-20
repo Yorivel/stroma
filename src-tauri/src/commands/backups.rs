@@ -135,7 +135,12 @@ pub async fn move_game(
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
         let task = Cancellable::start(format!("move:{game}"));
         let mut report = progress_to(progress);
-        managed.move_to(&data, &to, &task.1, &mut report)
+        let moved = managed.move_to(&data, &to, &task.1, &mut report)?;
+        // (the default profile's mods made ready again: what a start outside Stroma reads names the old folder)
+        if let Some(id) = &moved {
+            ManagedGame::open(&data, id)?.keep_index_current();
+        }
+        Ok(moved)
     })
     .await
     .map_err(|e| e.to_string())
