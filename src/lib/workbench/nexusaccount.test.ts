@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const { invoke, confirm } = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('$lib/tauri', () => ({ confirm }));
+
+import { API_ACCESS_PAGE, NexusAccount, resetAt, type NexusAccountHost } from './nexusaccount.svelte';
+import type { AccountView, MenuEntry, NexusLimits } from '$lib/types';
+
+const signedOut = { available: false, account: null, signingIn: false, apiKey: false, refused: false } as AccountView;
+const signedIn = { ...signedOut, apiKey: true, account: { name: 'Ana', avatar: null, premium: false } } as AccountView;
+const labels = (entries: MenuEntry[]): string[] =>
+  entries.flatMap((e) =>
+    typeof e === 'object'
+      ? [`${e.label}${e.disabled ? ' (off)' : ''}`, ...labels(e.submenu ?? []).map((l) => `> ${l}`)]
+      : ['-'],
+  );
+
+function host(answers: Record<string, unknown> = {}, onboarding = false) {
+  const [calls, log] = [[] as [string, unknown][], [] as string[]];
+  const h: NexusAccountHost = {
+    call: async <T>(command: string, args?: Record<string, unknown>) => {
+      calls.push([command, args]);
+      return (answers[command] ?? null) as T;
+    },
+    notify: () => {},
+    current: null,
+    ask: () => {},
+    onboarding,
+    offerLinks: () => void log.push('offer links'),
+  };
+  return { h, calls, log };
+}
+
+describe('NexusAccount', () => {
+  it("checks a kept sign-in with Nexus once, and shows Nexus's refusal on the Accounts item", async () => {
+    const refreshed = { ...signedIn, account: { ...signedIn.account!, premium: true } };
+    const { h, calls } = host({ nexus_account: signedIn, nexus_refresh: refreshed });
+    const nexus = new NexusAccount(h);
+    expect(labels(nexus.menu)).toEqual(['Loading... (off)']);
+    await nexus.load();
+    expect(calls.map(([c]) => c)).toEqual(['nexus_limits', 'nexus_account', 'nexus_refresh']);
+    expect(nexus.account?.account?.premium).toBe(true);
+    expect(nexus.badge).toBeNull();
+    nexus.refused(true);
+    expect(nexus.badge).toEqual({ kind: 'number', description: 'Sign in requested' });
+    expect(labels(nexus.menu)).toEqual([
+      'Ana (Nexus Mods)',
+      '> Account Status...',
+      '> -',
+      '> Sign Out',
+      '-',
+      'Sign in again to use Nexus Mods (1)',
+    ]);
+  });
+
+  it("asks for a personal key on Nexus's page, keeps a refused one for another try, then shows the account", async () => {
+    const { h, calls, log } = host({ nexus_account: signedOut });
+    const nexus = new NexusAccount(h);
+    await nexus.load();
+    expect(labels(nexus.menu)).toEqual(['Sign in with Nexus Mods']);
+    await nexus.signIn();
+    expect(calls.at(-1)).toEqual(['open_link', { url: API_ACCESS_PAGE }]);
+    nexus.keyAsk!.key = ' bad ';
+    invoke.mockRejectedValueOnce('Nexus Mods refused the key.');
+    await nexus.useKey();
+    expect(invoke).toHaveBeenLastCalledWith('nexus_use_api_key', { key: 'bad' });
+    expect(nexus.keyAsk).toMatchObject({ error: 'Nexus Mods refused the key.', busy: false });
+    invoke.mockResolvedValueOnce(signedIn);
+    await nexus.useKey();
+    expect(nexus.keyAsk).toBeNull();
+    expect(nexus.shown).toBe(true);
+    expect(log).toEqual(['offer links']);
+  });
+
+  it('signs out only when the user says so', async () => {
+    const { h, calls } = host({ nexus_account: signedIn, nexus_sign_out: signedOut });
+    const nexus = new NexusAccount(h);
+    await nexus.load();
+    confirm.mockResolvedValueOnce(false);
+    await nexus.signOut();
+    expect(nexus.account?.account?.name).toBe('Ana');
+    confirm.mockResolvedValueOnce(true);
+    await nexus.signOut();
+    expect(calls.at(-1)?.[0]).toBe('nexus_sign_out');
+    expect(nexus.account?.account).toBeNull();
+  });
+
+  it("shows the requests left, the hour's once the day's are used up", async () => {
+    const limits = {
+      dailyRemaining: 0,
+      dailyLimit: 20000,
+      dailyReset: 'not a time',
+      hourlyRemaining: 312,
+      hourlyLimit: 500,
+      hourlyReset: null,
+    } as NexusLimits;
+    const nexus = new NexusAccount(host({ nexus_account: signedIn, nexus_limits: limits }).h);
+    await nexus.load();
+    await Promise.resolve();
+    expect(nexus.apiItem?.text).toBe('Nexus API 312');
+    expect(nexus.apiItem?.tip).toBe(
+      `Nexus Mods API requests left\nToday: 0 of ${(20000).toLocaleString()}\nThis hour: 312 of 500`,
+    );
+    expect(resetAt('2026-12-16 00:35:21 +0000')).toMatch(/^, resets /);
+    expect(resetAt(null)).toBe('');
+  });
+});

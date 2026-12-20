@@ -1,0 +1,159 @@
+/*
+ * The Nexus Mods account (#32): VS Code's Accounts item and menu (globalCompositeBar.ts), the sign-in and the API's
+ * requests left in the status bar. Without Nexus's sign-in (until Nexus registers Stroma) signing in takes a personal
+ * API key instead, as VS Code's GitHub sign-in falls back to a personal access token (github-authentication flows.ts
+ * PatFlow): Nexus's page in the browser, then the key's form where the user looks on coming back (ApiKeyForm: in the
+ * welcome step, else a dialog; the quick input at the window's top edge was easy to miss, the user found, 12-15).
+ * Nexus tolerates personal keys while an app is in testing or for personal use only (API Acceptable Use Policy): the
+ * key path goes before Stroma is public (docs/ROADMAP.md). Moved out of Workbench.svelte in #66.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { confirm } from '$lib/tauri';
+import type { AccountView, ActivityBadge, MenuEntry, NexusLimits } from '$lib/types';
+import type { Workbench } from './context';
+
+/** What the account needs of the workbench besides the shared context. */
+export interface NexusAccountHost extends Workbench {
+  /** The welcome steps show (they tell what the account can do themselves, and ask for the key in place). */
+  readonly onboarding: boolean;
+  /** Offers to open Nexus Mods' links with Stroma (#46). */
+  offerLinks(): void;
+}
+
+/** Nexus's API Access page, where a personal API key is made and copied. */
+export const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
+
+/** "<n> of <total>" with Nexus's count, as written. */
+const ofTotal = (left: number, total: number | null) =>
+  total === null ? left.toLocaleString() : `${left.toLocaleString()} of ${total.toLocaleString()}`;
+
+/** A reset time as the user's clock says it ("" when Nexus's text isn't a time). Nexus writes
+ *  "2026-12-16 00:35:21 +0000" (the day's count is a rolling 24 hours, not midnight). */
+export function resetAt(text: string | null): string {
+  const iso = text
+    ?.trim()
+    .replace(' ', 'T')
+    .replace(/ ?([+-]\d{2}):?(\d{2})$/, '$1:$2');
+  const at = iso ? new Date(iso) : null;
+  return at && !Number.isNaN(at.getTime())
+    ? `, resets ${at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+    : '';
+}
+
+export class NexusAccount {
+  /** Null until the core answers. */
+  account = $state<AccountView | null>(null);
+  /** The API key asked for (ApiKeyForm's state, in the welcome step or the dialog), null when not. */
+  keyAsk = $state<{ key: string; error: string | null; busy: boolean } | null>(null);
+  /** The account dialog (AccountTiers) shows. */
+  shown = $state(false);
+  /** The API's requests left (core: nexus/client.rs Limits): read once, then from each answer that changes them.
+   *  Nexus allows a number a day, then a number an hour. */
+  limits = $state<NexusLimits | null>(null);
+  #host: NexusAccountHost;
+
+  constructor(host: NexusAccountHost) {
+    this.#host = host;
+  }
+
+  /** VS Code's sign-in request on the Accounts item when Nexus refused the kept sign-in: its "1" badge. */
+  badge = $derived.by<ActivityBadge | null>(() =>
+    this.account?.account && this.account.refused ? { kind: 'number', description: 'Sign in requested' } : null,
+  );
+
+  /** The status bar's item while signed in: the requests left (the hour's once the day's are used up). */
+  apiItem = $derived.by(() => {
+    const l = this.limits;
+    if (!this.account?.account || !l || l.dailyRemaining === null) return null;
+    const left = l.dailyRemaining > 0 || l.hourlyRemaining === null ? l.dailyRemaining : l.hourlyRemaining;
+    // (three lines: the hover breaks them, app.css .workbench-hover)
+    const hour =
+      l.hourlyRemaining === null
+        ? ''
+        : `\nThis hour: ${ofTotal(l.hourlyRemaining, l.hourlyLimit)}${resetAt(l.hourlyReset)}`;
+    return {
+      text: `Nexus API ${left.toLocaleString()}`,
+      tip: `Nexus Mods API requests left\nToday: ${ofTotal(l.dailyRemaining, l.dailyLimit)}${resetAt(l.dailyReset)}${hour}`,
+      run: () => (this.shown = true),
+    };
+  });
+
+  /** The Accounts menu: "Loading..." until the core answers, the account's submenu once signed in, else the sign-in. */
+  menu = $derived.by<MenuEntry[]>(() => {
+    const account = this.account;
+    if (!account) return [{ label: 'Loading...', disabled: true, run: () => {} }];
+    if (!account.account)
+      return [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: () => void this.signIn() }];
+    return [
+      {
+        label: `${account.account.name} (Nexus Mods)`,
+        run: () => {},
+        submenu: [
+          { label: 'Account Status...', run: () => (this.shown = true) },
+          'separator',
+          { label: 'Sign Out', run: () => void this.signOut() },
+        ],
+      },
+      // (VS Code's sign-in request: its own group under the accounts, "(1)" for the badge it counts)
+      ...(account.refused
+        ? ['separator' as const, { label: 'Sign in again to use Nexus Mods (1)', run: () => void this.signIn() }]
+        : []),
+    ];
+  });
+
+  /** Signed in from before: the sign-in is checked with Nexus once (the account as it is now, and the API's limits).
+   *  A refused one (a replaced or revoked key), then or at any later request, puts the sign-in request on the
+   *  Accounts item (no pop-up, the user chose 12-15). */
+  async load() {
+    const call = this.#host.call;
+    void call<NexusLimits>('nexus_limits').then((l) => l && (this.limits = l));
+    const v = await call<AccountView>('nexus_account');
+    if (!v) return;
+    this.account = v;
+    if (v.account) this.account = (await call<AccountView>('nexus_refresh')) ?? this.account;
+  }
+
+  /** Nexus refused the kept sign-in (`nexus-refused`), or took it again. */
+  refused(refused: boolean) {
+    if (this.account) this.account = { ...this.account, refused };
+  }
+
+  async signIn() {
+    if (this.account?.available) {
+      this.#connected(await this.#host.call<AccountView>('nexus_sign_in'));
+      return;
+    }
+    this.keyAsk = { key: '', error: null, busy: false };
+    await this.#host.call('open_link', { url: API_ACCESS_PAGE });
+  }
+
+  /** Sign In with the key typed: Nexus's refusal shows under the input, which stays for another try. */
+  async useKey() {
+    const ask = this.keyAsk;
+    if (!ask || ask.busy) return;
+    ask.busy = true;
+    ask.error = null;
+    try {
+      const view = await invoke<AccountView>('nexus_use_api_key', { key: ask.key.trim() });
+      this.keyAsk = null;
+      this.#connected(view);
+    } catch (e) {
+      if (this.keyAsk) this.keyAsk = { ...this.keyAsk, error: String(e), busy: false };
+    }
+  }
+
+  async signOut() {
+    const name = this.account?.account?.name;
+    if (!name || !(await confirm(`Sign out of '${name}'?`, '', '&Sign Out'))) return;
+    this.account = (await this.#host.call<AccountView>('nexus_sign_out')) ?? this.account;
+  }
+
+  /** The account after a sign-in: once connected, Stroma says what it can do with it (the welcome step shows that
+   *  itself, else the account dialog) and offers to open its links (#46). */
+  #connected(view: AccountView | null) {
+    this.account = view ?? this.account;
+    if (!view?.account) return;
+    if (!this.#host.onboarding) this.shown = true;
+    this.#host.offerLinks();
+  }
+}

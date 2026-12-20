@@ -55,7 +55,7 @@ describe('Installing', () => {
   });
 
   it("asks a waiting archive's parts in the dialog, then finishes it; cancelled, its files are dropped", async () => {
-    const pending = { id: 'p1', title: 'Mod', parts } as PendingInstall;
+    const pending = { id: 'p1', title: 'Mod', parts } as unknown as PendingInstall;
     for (const choice of [{ chosen: [] }, null]) {
       const { h, calls, log } = host({
         install_mods: report(0, [pending]),

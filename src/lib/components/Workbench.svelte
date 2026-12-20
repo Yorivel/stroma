@@ -55,6 +55,7 @@
   import { Downloads } from '$lib/workbench/downloads.svelte';
   import { Collections } from '$lib/workbench/collections.svelte';
   import { Installing } from '$lib/workbench/installing.svelte';
+  import { API_ACCESS_PAGE, NexusAccount } from '$lib/workbench/nexusaccount.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
   import { ExplorerArea } from '$lib/workbench/explorer.svelte';
@@ -103,7 +104,6 @@
   import { WindowProgress, type ProgressTask } from '$lib/progress.svelte';
   import { confirm, unlisten, windowReady } from '$lib/tauri';
   import type {
-    AccountView,
     Tool,
     ToolsList,
     NexusLimits,
@@ -810,7 +810,7 @@
       return games;
     },
     get account() {
-      return account;
+      return nexus.account;
     },
     get downloads(): Downloads {
       return downloads;
@@ -929,7 +929,7 @@
   // or out)
   let marksFor = '';
   $effect(() => {
-    const who = account?.account?.name;
+    const who = nexus.account?.account?.name;
     const game = current?.game.id;
     const marks = `${who}|${game}|${nexusDomain}`;
     untrack(() => {
@@ -1017,14 +1017,14 @@
 
   /** What the button of a mod not downloaded yet says: Premium accounts install it from here, free ones get it on its
    *  page (Nexus gives them no download without the page's key). */
-  const getLabel = $derived.by(() => (account?.account?.premium ? 'Install' : 'Download'));
+  const getLabel = $derived.by(() => (nexus.account?.account?.premium ? 'Install' : 'Download'));
 
   /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
    *  Manager Download brings it back. Without `fileId`, all the mod's files. */
   async function getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]) {
     const game = current?.game;
     if (!game || !nexusDomain) return;
-    if (fileId !== undefined && account?.account?.premium) {
+    if (fileId !== undefined && nexus.account?.account?.premium) {
       const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
       if (path) await installing.install([path], replace, answers && { [path]: answers });
       return;
@@ -1035,7 +1035,7 @@
 
   /** A mod not downloaded yet: its main file, asked which when its page has several. */
   async function getMod(modId: number) {
-    if (!account?.account?.premium) return getFile(modId);
+    if (!nexus.account?.account?.premium) return getFile(modId);
     const files = downloads.files[modId] ?? (await call<ModFile[]>('nexus_files', { game: current?.game.id, modId }));
     if (!files) return;
     const main = files.filter((f) => f.category === 'MAIN');
@@ -1063,7 +1063,7 @@
     try {
       const archive = d.archives.find((a) => a.fileId === file.fileId);
       if (archive) await installing.install([downloads.archive(archive.file)], checked.modName);
-      else if (d.modId !== null && (!auto || account?.account?.premium))
+      else if (d.modId !== null && (!auto || nexus.account?.account?.premium))
         await getFile(d.modId, file.fileId, checked.modName);
     } finally {
       updating.delete(d.key);
@@ -1085,7 +1085,7 @@
   const autoUpdated = new Set<string>();
   $effect(() => {
     const found = Object.values(downloads.updates);
-    if (!account?.account?.premium) return;
+    if (!nexus.account?.account?.premium) return;
     untrack(() => {
       for (const u of found) {
         if (u.updates !== 'auto' || u.update.kind !== 'available' || autoUpdated.has(`${u.key}:${u.update.fileId}`))
@@ -1411,7 +1411,9 @@
       if (downloads) await downloads.load();
     };
     return [
-      ...(account?.account?.premium ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }] : []),
+      ...(nexus.account?.account?.premium
+        ? [{ label: 'Auto Update', checked: updates === 'auto', run: set('auto') }]
+        : []),
       { label: 'Ignore Updates', checked: updates === 'ignore', run: set('ignore') },
     ];
   }
@@ -1800,132 +1802,22 @@
     untrack(() => quick?.title === CUSTOMIZE_LAYOUT && (quick = layoutRequest()));
   });
 
-  // --- The Nexus Mods account (#32): VS Code's Accounts item and menu (globalCompositeBar.ts). Without Nexus's sign-in
-  // (until Nexus registers Stroma) signing in takes a personal API key instead, as VS Code's GitHub sign-in falls back
-  // to a personal access token (github-authentication flows.ts PatFlow): Nexus's page in the browser, then the key's
-  // form where the user looks on coming back (ApiKeyForm: in the welcome step, else a dialog; the quick input at the
-  // window's top edge was easy to miss, the user found, 12-15). Nexus tolerates personal keys while an app is in testing or for personal
-  // use only (API Acceptable Use Policy): the key path goes before Stroma is public (docs/ROADMAP.md).
-  let account = $state<AccountView | null>(null);
-  // Signed in from before: the sign-in is checked with Nexus once (the account as it is now, and the API's limits for
-  // the status bar). A refused one (a replaced or revoked key), then or at any later request, puts VS Code's sign-in
-  // request on the Accounts item: its "1" badge and the menu's "Sign in again..." (no pop-up, the user chose 12-15).
-  call<AccountView>('nexus_account').then(async (v) => {
-    if (!v) return;
-    account = v;
-    if (v.account) account = (await call<AccountView>('nexus_refresh')) ?? account;
+  // --- The Nexus Mods account (#32): lib/workbench/nexusaccount.svelte.ts; its listeners stay here.
+  const nexus: NexusAccount = new NexusAccount({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get onboarding() {
+      return onboarding;
+    },
+    offerLinks: () => void offerLinks(),
   });
-  $effect(() =>
-    unlisten(listen<boolean>('nexus-refused', (e) => account && (account = { ...account, refused: e.payload }))),
-  );
-  const accountsBadge = $derived<ActivityBadge | null>(
-    account?.account && account.refused ? { kind: 'number', description: 'Sign in requested' } : null,
-  );
-  /** Nexus's API Access page, where a personal API key is made and copied. */
-  const API_ACCESS_PAGE = 'https://www.nexusmods.com/users/myaccount?tab=api';
-
-  async function signIn() {
-    if (account?.available) {
-      connected(await call<AccountView>('nexus_sign_in'));
-      return;
-    }
-    keyAsk = { key: '', error: null, busy: false };
-    await call('open_link', { url: API_ACCESS_PAGE });
-  }
-
-  /** The API key asked for (ApiKeyForm's state, in the welcome step or the dialog), null when not. */
-  let keyAsk = $state<{ key: string; error: string | null; busy: boolean } | null>(null);
-
-  /** Sign In with the key typed: Nexus's refusal shows under the input, which stays for another try. */
-  async function useKey() {
-    if (!keyAsk || keyAsk.busy) return;
-    keyAsk.busy = true;
-    keyAsk.error = null;
-    try {
-      const view = await invoke<AccountView>('nexus_use_api_key', { key: keyAsk.key.trim() });
-      keyAsk = null;
-      connected(view);
-    } catch (e) {
-      if (keyAsk) keyAsk = { ...keyAsk, error: String(e), busy: false };
-    }
-  }
-
-  /** The account after a sign-in: once connected, Stroma says what it can do with it (the welcome step shows that
-   *  itself, else the account dialog) and offers to open its links (#46). */
-  function connected(view: AccountView | null) {
-    account = view ?? account;
-    if (!view?.account) return;
-    if (!onboarding) accountShown = true;
-    void offerLinks();
-  }
-  /** The account dialog (AccountTiers) shows. */
-  let accountShown = $state(false);
-
-  // The Nexus Mods API's requests left, in the status bar while signed in (core: nexus/client.rs Limits): read once,
-  // then from each answer that changes them (`nexus-limits`). Nexus allows a number a day, then a number an hour.
-  let nexusLimits = $state<NexusLimits | null>(null);
-  call<NexusLimits>('nexus_limits').then((l) => l && (nexusLimits = l));
-  $effect(() => unlisten(listen<NexusLimits>('nexus-limits', (e) => (nexusLimits = e.payload))));
-  /** "<n> of <total>" with Nexus's count, as written. */
-  const ofTotal = (left: number, total: number | null) =>
-    total === null ? left.toLocaleString() : `${left.toLocaleString()} of ${total.toLocaleString()}`;
-  /** A reset time as the user's clock says it ("" when Nexus's text isn't a time). Nexus writes
-   *  "2026-12-16 00:35:21 +0000" (the day's count is a rolling 24 hours, not midnight). */
-  function resetAt(text: string | null): string {
-    const iso = text
-      ?.trim()
-      .replace(' ', 'T')
-      .replace(/ ?([+-]\d{2}):?(\d{2})$/, '$1:$2');
-    const at = iso ? new Date(iso) : null;
-    return at && !Number.isNaN(at.getTime())
-      ? `, resets ${at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-      : '';
-  }
-  const apiItem = $derived.by(() => {
-    const l = nexusLimits;
-    if (!account?.account || !l || l.dailyRemaining === null) return null;
-    // (the day's requests used up: the hour's are what is left)
-    const left = l.dailyRemaining > 0 || l.hourlyRemaining === null ? l.dailyRemaining : l.hourlyRemaining;
-    // (three lines: the hover breaks them, app.css .workbench-hover)
-    const hour =
-      l.hourlyRemaining === null
-        ? ''
-        : `\nThis hour: ${ofTotal(l.hourlyRemaining, l.hourlyLimit)}${resetAt(l.hourlyReset)}`;
-    return {
-      text: `Nexus API ${left.toLocaleString()}`,
-      tip: `Nexus Mods API requests left\nToday: ${ofTotal(l.dailyRemaining, l.dailyLimit)}${resetAt(l.dailyReset)}${hour}`,
-      run: () => (accountShown = true),
-    };
-  });
-
-  async function signOut() {
-    const name = account?.account?.name;
-    if (!name || !(await confirm(`Sign out of '${name}'?`, '', '&Sign Out'))) return;
-    account = (await call<AccountView>('nexus_sign_out')) ?? account;
-  }
-
-  /** The Accounts menu: "Loading..." until the core answers, the account's submenu once signed in, else the sign-in. */
-  const accountsMenu = $derived<MenuEntry[]>(
-    !account
-      ? [{ label: 'Loading...', disabled: true, run: () => {} }]
-      : account.account
-        ? [
-            {
-              label: `${account.account.name} (Nexus Mods)`,
-              run: () => {},
-              submenu: [
-                { label: 'Account Status...', run: () => (accountShown = true) },
-                'separator',
-                { label: 'Sign Out', run: signOut },
-              ],
-            },
-            // (VS Code's sign-in request: its own group under the accounts, "(1)" for the badge it counts)
-            ...(account.refused
-              ? ['separator' as const, { label: 'Sign in again to use Nexus Mods (1)', run: signIn }]
-              : []),
-          ]
-        : [{ label: 'Sign in with Nexus Mods', disabled: account.signingIn, run: signIn }],
-  );
+  void nexus.load();
+  $effect(() => unlisten(listen<boolean>('nexus-refused', (e) => nexus.refused(e.payload))));
+  $effect(() => unlisten(listen<NexusLimits>('nexus-limits', (e) => (nexus.limits = e.payload))));
 
   // --- Colour theme (Settings.toml `color-theme`): Dark+ is app.css's :root, the others set <html data-theme>
   const colorTheme = $derived(settings['color-theme']);
@@ -3015,7 +2907,7 @@
   const countUpdates = (list: DownloadUpdate[]) =>
     list.filter((u) => u.update.kind === 'available' && u.updates !== 'ignore').length;
   $effect(() => {
-    if (!homeShown || !account?.account) return;
+    if (!homeShown || !nexus.account?.account) return;
     for (const { game } of homeGames ?? []) {
       if (!game.nexusDomain || updatesAsked.has(game.id)) continue;
       updatesAsked.add(game.id);
@@ -3782,47 +3674,49 @@
 {/if}
 {#if onboarding}
   <Onboarding
-    {account}
+    account={nexus.account}
     theme={colorTheme}
-    onsignin={signIn}
-    bind:keyAsk
-    onkeysubmit={useKey}
+    onsignin={() => nexus.signIn()}
+    bind:keyAsk={nexus.keyAsk}
+    onkeysubmit={() => nexus.useKey()}
     onopenkeypage={() => void call('open_link', { url: API_ACCESS_PAGE })}
     onpicktheme={(theme) => changeSetting('color-theme', theme)}
     onlink={(url) => void call('open_link', { url })}
     ondone={() => {
       onboarding = false;
-      keyAsk = null; // (skipped while the key was asked: no dialog takes over)
+      nexus.keyAsk = null; // (skipped while the key was asked: no dialog takes over)
     }}
   />
 {/if}
 <QuickInput bind:request={quick} bind:place={palettePlace} />
-{#if accountShown && account?.account}
+{#if nexus.shown && nexus.account?.account}
   <Dialog
     title="Nexus Mods Account"
     width={520}
-    buttons={[{ label: 'OK', run: () => (accountShown = false) }]}
+    buttons={[{ label: 'OK', run: () => (nexus.shown = false) }]}
     cancel={null}
-    oncancel={() => (accountShown = false)}
+    oncancel={() => (nexus.shown = false)}
   >
     {#snippet icon()}<span class="codicon codicon-account"></span>{/snippet}
-    <AccountTiers account={account.account} onlink={(url) => void call('open_link', { url })} />
+    <AccountTiers account={nexus.account.account} onlink={(url) => void call('open_link', { url })} />
   </Dialog>
 {/if}
-{#if keyAsk && !onboarding}
+{#if nexus.keyAsk && !onboarding}
   <Dialog
     title="Sign in with Nexus Mods"
     width={480}
-    buttons={[{ label: 'Sign In', run: () => void useKey(), disabled: keyAsk.busy || !keyAsk.key.trim() }]}
-    oncancel={() => (keyAsk = null)}
+    buttons={[
+      { label: 'Sign In', run: () => void nexus.useKey(), disabled: nexus.keyAsk.busy || !nexus.keyAsk.key.trim() },
+    ]}
+    oncancel={() => (nexus.keyAsk = null)}
   >
     {#snippet icon()}<span class="codicon codicon-account"></span>{/snippet}
     <div class="dialog-message-detail">
       <ApiKeyForm
-        bind:key={keyAsk.key}
-        error={keyAsk.error}
-        busy={keyAsk.busy}
-        onsubmit={() => void useKey()}
+        bind:key={nexus.keyAsk.key}
+        error={nexus.keyAsk.error}
+        busy={nexus.keyAsk.busy}
+        onsubmit={() => void nexus.useKey()}
         onopenpage={() => void call('open_link', { url: API_ACCESS_PAGE })}
       />
     </div>
@@ -4030,9 +3924,9 @@
           ...(updateEntry ? (['separator', updateEntry] as MenuEntry[]) : []),
         ]}
         badge={updateBadge}
-        {accountsBadge}
-        accounts={accountsMenu}
-        avatar={account?.account?.avatar ?? null}
+        accountsBadge={nexus.badge}
+        accounts={nexus.menu}
+        avatar={nexus.account?.account?.avatar ?? null}
       />{/if}
     {#if sidebarVisible}
       <SideBar
@@ -4595,7 +4489,7 @@
         side: BELL_SIDE[settings['notifications-position']],
         run: () => notifications.toggle(),
       }}
-      api={apiItem}
+      api={nexus.apiItem}
       bind:hidden={hiddenStatusItems}
       onhide={() => (statusBarVisible = false)}
     />{/if}
