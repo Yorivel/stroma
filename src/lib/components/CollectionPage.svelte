@@ -10,12 +10,19 @@
   import Description from './Description.svelte';
   import PageTabs from './PageTabs.svelte';
   import { markdownToBBCode } from '#lib/bbcode.ts';
-  import { fadeIn } from '#lib/dom.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { copyText, fadeIn } from '#lib/dom.ts';
   import { bytes, plural } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { CollectionChanges } from '#lib/collections.ts';
-  import type { CollectionCard, CollectionDetails, CollectionMember, CollectionMemberState } from '#lib/types.ts';
+  import type {
+    CollectionCard,
+    CollectionDetails,
+    CollectionMember,
+    CollectionMemberState,
+    MenuEntry,
+  } from '#lib/types.ts';
 
   let {
     card,
@@ -30,6 +37,7 @@
     installed = null,
     changes = null,
     onupdate,
+    onshow,
   }: {
     /** What the list knew of it: shown until its details come. */
     card: CollectionCard;
@@ -53,6 +61,8 @@
     changes?: CollectionChanges | null;
     /** Update: the latest applied to the open profile. */
     onupdate?: () => void;
+    /** An installed mod's Show in Mod List (the open profile's list, while it is the collection's game's). */
+    onshow?: (mod: string) => void;
   } = $props();
 
   let tab = $state<'mods' | 'description'>('mods');
@@ -63,6 +73,26 @@
   );
   const modUrl = (modId: number) => (nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` : null);
   const optional = $derived(details?.members.filter((m) => m.optional).length ?? 0);
+
+  /** A mod's right-click menu: what its button does (or its row in the mod list, once installed), and its page. */
+  function memberMenu(target: Element): MenuEntry[] | null {
+    const id = Number(target.closest<HTMLElement>('[data-file]')?.dataset.file);
+    const m = details?.members.find((x) => x.fileId === id);
+    if (!m) return null;
+    const s = standing(m);
+    const url = modUrl(m.modId);
+    return [
+      s.kind === 'installed'
+        ? { label: 'Show in Mod List', disabled: !canInstall || !onshow, run: () => onshow?.(s.name) }
+        : { label: getButton(s), run: () => onget(m) },
+      'separator',
+      { label: 'Open Mod Page', disabled: !url, run: () => url && onlink(url) },
+      { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },
+    ];
+  }
+  /** A mod's button text, for where it stands. */
+  const getButton = (s: CollectionMemberState) =>
+    s.kind === 'downloaded' ? 'Install' : s.kind === 'other' ? `${getLabel} This File` : getLabel;
   /** An update: the open profile has an earlier revision. */
   const behind = $derived(installed !== null && !!details && installed < details.revision);
 </script>
@@ -142,7 +172,7 @@
       {/if}
       <Description source={markdownToBBCode(details.description)} {onlink} />
     {:else}
-      <div class="members" role="table" aria-label="Mods">
+      <div class="members" role="table" aria-label="Mods" {@attach contextmenu(memberMenu)}>
         <div class="member head" role="row">
           <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader">
             Version
@@ -150,7 +180,7 @@
         </div>
         {#each details.members as m (m.fileId)}
           {const s = $derived(standing(m))}
-          <div class="member" role="row">
+          <div class="member" role="row" data-file={m.fileId}>
             <span role="cell" class="name">
               {#if modUrl(m.modId)}
                 <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}>
@@ -178,7 +208,7 @@
                   {@attach hover({ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' })}
                   onclick={() => onget(m)}
                 >
-                  {s.kind === 'downloaded' ? 'Install' : s.kind === 'other' ? `${getLabel} This File` : getLabel}
+                  {getButton(s)}
                 </button>
               {/if}
             </span>

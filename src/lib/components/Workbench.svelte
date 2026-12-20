@@ -3804,6 +3804,7 @@
             ? collectionChanges(old, open.details.members)
             : null}
           onupdate={() => open.details && collections.update(open.game, open.details)}
+          onshow={(mod) => void showInModList(mod)}
           nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
           onlink={nexusTab.open}
         />
