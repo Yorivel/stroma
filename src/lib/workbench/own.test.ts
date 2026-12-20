@@ -39,6 +39,7 @@ describe('a profile’s own saves and settings', () => {
     asked[0].onpick?.(asked[0].items![1]);
     expect(edits).toEqual([['set_own_folders', { name: 'P', kind: 'saves', on: true, start: 'copy' }]]);
     expect(ownEntries(h, { ...p, own: [] })).toEqual([]);
+    expect(item(ownEntries(host([p]).h, p), 'Copy Saves To').disabled).toBe(true);
   });
 
   it('asks where own ones go when turned off, and copies saves once confirmed', async () => {

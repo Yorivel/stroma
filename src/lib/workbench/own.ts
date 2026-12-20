@@ -45,7 +45,8 @@ export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
     ? [
         {
           label: 'Copy Saves To',
-          disabled: host.running,
+          // (nowhere to copy to: the only profile, sharing the game's saves)
+          disabled: host.running || (!targets.length && !saves.on),
           run: () => {},
           submenu: [
             ...targets.map((p) => ({ label: p.name, run: () => void copySaves(host, profile.name, p.name) })),
