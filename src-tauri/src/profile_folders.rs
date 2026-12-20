@@ -213,10 +213,18 @@ fn copy_over(
 }
 
 /// Copies the saves of the profile at `from` (its own, or the shared ones when it has none) to the profile at `to`
-/// (into its own, or the shared ones when it has none; `to` None: the shared ones): the same names replaced.
+/// (into its own, or the shared ones when it has none; `to` None: the shared ones): the same names replaced. Refused
+/// when both are the shared ones: there is nothing to copy.
 pub fn copy_saves(plugin: &dyn GamePlugin, from: &Path, to: Option<&Path>) -> Result<()> {
     let from_own = has(from, Kind::Saves);
     let to = to.filter(|to| has(to, Kind::Saves));
+    if !from_own && to.is_none() {
+        return Err(crate::error::Error::refused(
+            "Saves",
+            from.file_name().map_or_default(|n| n.to_string_lossy().into_owned()),
+            "both profiles play the shared saves",
+        ));
+    }
     copy_over(plugin, Kind::Saves, from, &|pair| {
         let source = if from_own { pair.own.clone() } else { pair.real.clone() };
         let name = pair.own.file_name().map_or_default(PathBuf::from);
@@ -294,6 +302,7 @@ mod tests {
         // (its own saves go to Q, which shares the game's: into the shared ones)
         std::fs::write(p.join(r"Saves\Saves\1.sav"), "P's").unwrap();
         copy_saves(&game, &p, Some(&q)).unwrap();
+        assert!(copy_saves(&game, &q, Some(&q)).is_err(), "(shared to shared: refused)");
         assert_eq!(std::fs::read_to_string(real.join(r"Saves\1.sav")).unwrap(), "P's");
         std::fs::write(real.join(r"Saves\1.sav"), "shared").unwrap();
 

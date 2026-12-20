@@ -40,7 +40,9 @@ export function ownEntries(host: OwnHost, profile: Profile): MenuEntry[] {
     run: () => host.reveal(profile.name, own.kind),
   }));
   const saves = profile.own.find((o) => o.kind === 'saves');
-  const targets = host.profiles.filter((p) => p.name !== profile.name);
+  // (shared saves to a profile sharing them too would copy them onto themselves)
+  const ownSaves = (p: Profile) => !!p.own.find((o) => o.kind === 'saves')?.on;
+  const targets = host.profiles.filter((p) => p.name !== profile.name && (ownSaves(profile) || ownSaves(p)));
   const copy: MenuEntry[] = saves
     ? [
         {

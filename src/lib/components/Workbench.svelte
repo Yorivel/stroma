@@ -1617,10 +1617,13 @@
   }
 
   async function deleteProfile(profile: string) {
+    // (its own saves and settings, #74, are in its folder: they go too)
+    const found = current?.profiles.find((p) => p.name === profile);
+    const own = found ? ownText(found).replaceAll(' · ', ' and ') : '';
     const sure = await confirm(
       `Are you sure you want to delete the profile '${profile}'?`,
       // (not "to the Recycle Bin": Windows may be set to delete at once; VS Code's has no detail at all)
-      'The mods themselves stay.',
+      own ? `The mods themselves stay. Its ${own} go with it.` : 'The mods themselves stay.',
       '&Delete',
     );
     if (sure) await profileChange('delete_profile', { profile }, profile);

@@ -5,6 +5,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy Saves To offers only profiles where the copy changes something: between two profiles that both play the shared
+  saves it would have copied them onto themselves (the core refuses that too).
+- Deleting a profile with its own saves or settings says they go with it.
+
 ## [0.37.0] - 2026-12-20
 
 ### Added
