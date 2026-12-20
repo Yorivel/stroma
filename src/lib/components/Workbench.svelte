@@ -54,6 +54,7 @@
   import { ModWindowArea } from '$lib/workbench/modwindow.svelte';
   import { Downloads } from '$lib/workbench/downloads.svelte';
   import { Collections } from '$lib/workbench/collections.svelte';
+  import { Installing } from '$lib/workbench/installing.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
   import { ExplorerArea } from '$lib/workbench/explorer.svelte';
@@ -114,7 +115,6 @@
     CollectionsFound,
     ModConflicts,
     GamePlace,
-    Choice,
     ColorTheme,
     Download,
     DownloadUpdate,
@@ -126,16 +126,11 @@
     GameUpdate,
     GameView,
     HomeGame,
-    InstallReport,
     MenuBarMenu,
-    NexusFound,
     MenuEntry,
     ModalPlace,
     Notice,
-    PartsView,
-    PendingInstall,
     FomodAnswer,
-    FomodQuestion,
     FomodState,
     PanelAlignment,
     PickItem,
@@ -670,7 +665,7 @@
             {
               label: 'Reinstall',
               disabled: isRunning,
-              run: () => void installMods([downloads.archive(archive.file)], mod.name),
+              run: () => void installing.install([downloads.archive(archive.file)], mod.name),
             },
           ]
         : []),
@@ -683,13 +678,18 @@
   function windowMenu(mod: Entry): MenuEntry[] {
     const nexus = nexusEntries(mod, true).slice(1);
     return [
-      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => configureParts(mod) }] : []),
-      ...optionsEntries(mod).map((e) =>
-        e === 'separator'
-          ? e
-          : { ...e, run: () => void closeMod().then((closed) => void (closed && changeOptions(mod))) },
-      ),
-      { ...fixFiles(mod), run: () => void closeMod().then((closed) => void (closed && sortFiles({ name: mod.name }))) },
+      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => installing.configureParts(mod) }] : []),
+      ...installing
+        .optionsEntries(mod)
+        .map((e) =>
+          e === 'separator'
+            ? e
+            : { ...e, run: () => void closeMod().then((closed) => void (closed && installing.changeOptions(mod))) },
+        ),
+      {
+        ...fixFiles(mod),
+        run: () => void closeMod().then((closed) => void (closed && installing.sortFiles({ name: mod.name }))),
+      },
       'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
@@ -819,7 +819,7 @@
     openProfile: (game, profile) => openProfile(game, profile),
     edit: (command, args) => edit(command, args),
     createProfile: (name) => profileChange('create_profile', { name }),
-    installMods: (files, replace, answers) => installMods(files, replace, answers),
+    installMods: (files, replace, answers) => installing.install(files, replace, answers),
     getFile: (modId, fileId, replace, answers) => getFile(modId, fileId, replace, answers),
     cleanUpUnusedMods: (outdated) => cleanUpUnusedMods(outdated),
   });
@@ -868,170 +868,25 @@
     loading = false;
   }
 
-  // --- Installing mods (#5): Install Mod from File... and archives dropped on the window
-  /** Installs archives into the open game (none given: Windows' file picker), then says so as VS Code's Install from
-   *  VSIX... does. A failure is notified and the view read again (the archives before it may be in). */
-  /** The installed mod that the archive at `path` is the update of: it takes that mod's place, whatever its name. */
-  function updatedBy(path: string): string | undefined {
-    const file = path.slice(path.lastIndexOf('\\') + 1);
-    const id = downloads.view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
-    return id == null ? undefined : Object.values(downloads.updates).find((u) => u.file?.fileId === id)?.modName;
-  }
-
-  async function installMods(files?: string[], replace?: string, answers?: Record<string, FomodAnswer[]>) {
-    if (!current) return;
-    if (files?.length === 1) replace ??= updatedBy(files[0]);
-    const game = current.game.id;
-    const profile = current.game.profile;
-    editorTabs?.keep(profileTab);
-    const done = await call<InstallReport>('install_mods', { game, profile, files, replace, answers });
-    if (!done) return refresh();
-    await showView(Promise.resolve(done.view));
-    let installed = done.installed;
-    const unhidden = { ...done.unhidden };
-    // (those waiting for an answer, one after the other)
-    for (const pending of done.pending) {
-      const placed = await answerPending(game, profile, pending);
-      if (placed === null) return refresh();
-      if (!placed) continue;
-      installed += placed.installed;
-      Object.assign(unhidden, placed.unhidden);
-    }
-    if (installed) notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
-    tellUnhidden(unhidden);
-    if (downloads) await downloads.load();
-  }
-
-  /** The hidden files updated mods don't have any more. */
-  function tellUnhidden(unhidden: InstallReport['unhidden']) {
-    for (const [name, files] of Object.entries(unhidden))
-      notify(
-        'info',
-        `${name} no longer has ${files.length === 1 ? 'a file' : `${files.length} files`} you had hidden from the game: ${files.join(', ')}.`,
-        'The others are still hidden.',
-      );
-  }
-
-  /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from
-   *  them (#55), and which parts to use. False: cancelled (its unpacked files are dropped); null: it failed. */
-  async function answerPending(
-    game: string,
-    profile: string,
-    pending: PendingInstall,
-  ): Promise<InstallReport | false | null> {
-    const { id, title, replaces } = pending;
-    // (a dialog opens at once; Nexus answers into it while it is open. A mod installed already is known)
-    if (!replaces)
-      void call<NexusFound | null>('nexus_lookup', { game, id }).then((found) => {
-        if (dialog?.title === title) dialog.nexus = found ?? null;
-      });
-    const answered = await (async (): Promise<{ choice: Choice | null; answers?: FomodAnswer[] } | null> => {
-      if (pending.fomod) {
-        const answers = await askFomod(pending, pending.fomod);
-        return answers && { choice: null, answers };
-      }
-      let parts = pending.parts;
-      if (pending.sort) {
-        const sorted = await askSorting(game, pending);
-        if (!sorted) return null;
-        parts = sorted.parts;
-      }
-      // (a mod that is replaced keeps its profiles' choices)
-      if (!parts || replaces) return { choice: null };
-      const choice = await ask({ ...pending, parts, verb: 'Install', nexus: 'busy' });
-      return choice && { choice };
-    })();
-    if (!answered) {
-      await call('cancel_install', { id });
-      return false;
-    }
-    const { choice, answers } = answered;
-    const placed = await call<InstallReport>('finish_install', { game, profile, id, choice, answers });
-    if (placed) await showView(Promise.resolve(placed.view));
-    return placed;
-  }
-
-  /** A FOMOD installer's questions (FomodDialog.svelte, #61), while they are asked. */
-  let fomodAsk = $state<{
-    pending: PendingInstall;
-    question: FomodQuestion;
-    answer: (answers: FomodAnswer[] | null) => void;
-  } | null>(null);
-  function askFomod(pending: PendingInstall, question: FomodQuestion): Promise<FomodAnswer[] | null> {
-    return new Promise((resolve) => {
-      fomodAsk = {
-        pending,
-        question,
-        answer: (answers) => {
-          fomodAsk = null;
-          resolve(answers);
-        },
-      };
-    });
-  }
-
-  /** Change Options... (#61): a mod's installer asks again, from the answers it was given; the mod is installed anew. */
-  async function changeOptions(mod: Entry) {
-    if (!current) return;
-    const { id: game, profile } = current.game;
-    const pending = await call<PendingInstall>('change_options', { game, name: mod.name });
-    if (!pending) return;
-    const placed = await answerPending(game, profile, pending);
-    if (placed === null) return refresh();
-    if (!placed || !placed.installed) return;
-    notify('info', `The options of ${mod.name} are changed.`);
-    tellUnhidden(placed.unhidden);
-  }
-
-  /** A mod's Change Options... (#61), when it has an installer: greyed out once its archive is gone. */
-  const optionsEntries = (mod: Entry): MenuEntry[] =>
-    mod.options == null
-      ? []
-      : [
-          {
-            label: mod.options ? 'Change Options...' : 'Change Options... (Archive Gone)',
-            disabled: !mod.options || isRunning,
-            run: () => void changeOptions(mod),
-          },
-        ];
-
-  /** The window that sorts an archive's files (SortFiles.svelte), while it is open. */
-  let sorting = $state<{
-    game: string;
-    pending: PendingInstall;
-    asked: boolean;
-    answer: (laid: { parts: PartsView | null } | null) => void;
-  } | null>(null);
-  /** Opened by the user, not by an archive Stroma can't place. */
-  let sortAsked = false;
-  function askSorting(game: string, pending: PendingInstall): Promise<{ parts: PartsView | null } | null> {
-    return new Promise((resolve) => {
-      sorting = {
-        game,
-        pending,
-        asked: sortAsked,
-        answer: (laid) => {
-          sorting = null;
-          resolve(laid);
-        },
-      };
-    });
-  }
-
-  /** "Fix Files..." on an installed mod (`name`), "Choose Files..." on a downloaded `archive`: its files to sort. */
-  async function sortFiles(of: { name: string } | { archive: string }) {
-    if (!current) return;
-    const { id: game, profile } = current.game;
-    const pending = await call<PendingInstall>('sort_files', { game, ...of });
-    if (!pending) return;
-    sortAsked = true;
-    const placed = await answerPending(game, profile, pending).finally(() => (sortAsked = false));
-    if (placed === null) return refresh();
-    if (!placed || !placed.installed) return;
-    notify('info', 'name' in of ? `The files of ${of.name} are sorted.` : 'Completed installing mod.');
-    tellUnhidden(placed.unhidden);
-    if (downloads) await downloads.load();
-  }
+  // --- Installing mods (#5) and the questions archives wait for: lib/workbench/installing.svelte.ts
+  const installing: Installing = new Installing({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get running() {
+      return isRunning;
+    },
+    showView: (view) => showView(Promise.resolve(view)),
+    keepProfileTab: () => editorTabs?.keep(profileTab),
+    refresh: () => refresh(),
+    edit: (command, args) => edit(command, args),
+  });
 
   // --- Downloads (#10), their Nexus pages, and the account's tracked (#47) and endorsed mods:
   // lib/workbench/downloads.svelte.ts
@@ -1171,7 +1026,7 @@
     if (!game || !nexusDomain) return;
     if (fileId !== undefined && account?.account?.premium) {
       const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
-      if (path) await installMods([path], replace, answers && { [path]: answers });
+      if (path) await installing.install([path], replace, answers && { [path]: answers });
       return;
     }
     const url = `https://www.nexusmods.com/${nexusDomain}/mods/${modId}?tab=files`;
@@ -1197,7 +1052,7 @@
   /** The downloads being updated, by key: a second click while one is on its way does nothing. */
   const updating = new Set<string>();
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
-   *  installed in the mod's place (`installMods`); a free account gets its file on Nexus Mods, where Mod
+   *  installed in the mod's place (`installing.install`); a free account gets its file on Nexus Mods, where Mod
    *  Manager Download brings it back (Nexus gives free accounts no download without its page's key).
    *  `auto`: Auto Update's (Premium: no page to open). */
   async function updateDownload(d: Download, auto = false) {
@@ -1207,7 +1062,7 @@
     updating.add(d.key);
     try {
       const archive = d.archives.find((a) => a.fileId === file.fileId);
-      if (archive) await installMods([downloads.archive(archive.file)], checked.modName);
+      if (archive) await installing.install([downloads.archive(archive.file)], checked.modName);
       else if (d.modId !== null && (!auto || account?.account?.premium))
         await getFile(d.modId, file.fileId, checked.modName);
     } finally {
@@ -1292,8 +1147,8 @@
     return [
       ...(d.archives.length
         ? [
-            { label: mod ? 'Reinstall' : 'Install', run: () => installMods([downloads.archivePath(d)]) },
-            { label: 'Choose Files...', run: () => void sortFiles({ archive: downloads.archivePath(d) }) },
+            { label: mod ? 'Reinstall' : 'Install', run: () => installing.install([downloads.archivePath(d)]) },
+            { label: 'Choose Files...', run: () => void installing.sortFiles({ archive: downloads.archivePath(d) }) },
             'separator' as const,
           ]
         : !mod && id !== null
@@ -1343,7 +1198,7 @@
   async function takeGiven() {
     const given = await invoke<{ links: string[]; archives: string[] }>('take_given');
     if (given.archives.length) {
-      if (current) await installMods(given.archives);
+      if (current) await installing.install(given.archives);
       else notify('info', 'Open a game to install the archive into, then choose Install with Stroma again.');
     }
     for (const link of given.links) await downloadLink(link);
@@ -1410,7 +1265,7 @@
       'info',
       `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`,
       '',
-      here ? { label: 'Install', run: () => void installMods([path]) } : undefined,
+      here ? { label: 'Install', run: () => void installing.install([path]) } : undefined,
     );
   }
 
@@ -1433,40 +1288,6 @@
       downloads.view = view;
       await downloads.load();
     }
-  }
-
-  /** The install dialog's question, while it is open; `answer` closes it. */
-  type DialogQuestion = Pick<PendingInstall, 'title' | 'version' | 'author' | 'description'> & {
-    parts: PartsView;
-    verb: 'Install' | 'Save';
-    nexus?: 'busy' | NexusFound | null;
-  };
-  let dialog = $state<(DialogQuestion & { answer: (c: Choice | null) => void }) | null>(null);
-  /** Opens the install dialog and waits for its answer. */
-  function ask(question: DialogQuestion): Promise<Choice | null> {
-    return new Promise((resolve) => {
-      dialog = {
-        ...question,
-        answer: (choice) => {
-          dialog = null;
-          resolve(choice);
-        },
-      };
-    });
-  }
-
-  /** The ⚙ on a mod with parts: the dialog again, with this profile's choice, and Save. */
-  async function configureParts(entry: Entry) {
-    if (!entry.parts) return;
-    const choice = await ask({
-      title: entry.name,
-      version: entry.version,
-      author: null,
-      description: null,
-      parts: entry.parts,
-      verb: 'Save',
-    });
-    if (choice) await edit('choose_parts', { name: entry.name, choice });
   }
 
   // --- The mod list's menu and its actions (#42: the Explorer's menu, groups and keys, checked live)
@@ -1514,8 +1335,10 @@
         disabled: !mods.length,
         run: () => setEnabled(mods, !allOn),
       },
-      ...(at.parts && selected.length === 1 ? [{ label: 'Choose Parts...', run: () => configureParts(at) }] : []),
-      ...(several || at.missing ? [] : [...optionsEntries(at), fixFiles(at), ...toolEntries(at)]),
+      ...(at.parts && selected.length === 1
+        ? [{ label: 'Choose Parts...', run: () => installing.configureParts(at) }]
+        : []),
+      ...(several || at.missing ? [] : [...installing.optionsEntries(at), fixFiles(at), ...toolEntries(at)]),
       'separator',
       addSeparator,
       filterMods,
@@ -1545,7 +1368,7 @@
   const fixFiles = (mod: Entry) => ({
     label: 'Fix Files...',
     disabled: isRunning,
-    run: () => void sortFiles({ name: mod.name }),
+    run: () => void installing.sortFiles({ name: mod.name }),
   });
 
   /** A mod's tool entries (#65): Mark as Tool... asks where its files go; a tool's menu changes that or unmarks it. */
@@ -1783,7 +1606,7 @@
         else if (payload.type === 'leave') dropping = false;
         else if (payload.type === 'drop') {
           dropping = false;
-          if (current) installMods(payload.paths);
+          if (current) installing.install(payload.paths);
         }
       }),
     ),
@@ -3447,7 +3270,7 @@
       id: 'install-mod',
       label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
       enabled: () => hasGame,
-      run: () => installMods(),
+      run: () => installing.install(),
     },
     {
       id: 'clean-up-unused',
@@ -3910,7 +3733,7 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null || dialog !== null)}
+  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)}
   bind:innerWidth={windowWidth}
 />
 
@@ -4005,12 +3828,12 @@
     </div>
   </Dialog>
 {/if}
-{#if sorting}
-  {@const { game, pending, asked, answer } = sorting}
+{#if installing.sorting}
+  {@const { game, pending, asked, answer } = installing.sorting}
   <SortFiles {game} {pending} {asked} onanswer={answer} />
 {/if}
-{#if fomodAsk}
-  {@const { pending, question, answer } = fomodAsk}
+{#if installing.fomod}
+  {@const { pending, question, answer } = installing.fomod}
   <FomodDialog
     title={pending.title}
     author={pending.author}
@@ -4021,17 +3844,17 @@
     onanswer={answer}
   />
 {/if}
-{#if dialog}
+{#if installing.dialog}
   <InstallDialog
-    title={dialog.title}
-    author={dialog.author}
-    version={dialog.version}
-    description={dialog.description}
-    parts={dialog.parts}
-    verb={dialog.verb}
-    nexus={dialog.nexus}
+    title={installing.dialog.title}
+    author={installing.dialog.author}
+    version={installing.dialog.version}
+    description={installing.dialog.description}
+    parts={installing.dialog.parts}
+    verb={installing.dialog.verb}
+    nexus={installing.dialog.nexus}
     onlink={(url) => call('open_link', { url })}
-    onanswer={dialog.answer}
+    onanswer={installing.dialog.answer}
   />
 {/if}
 {#if modal === 'settings'}
@@ -4088,7 +3911,7 @@
         onback={nexusTab.back}
         onlink={nexusTab.follow}
         onbrowser={(url) => void call('open_link', { url })}
-        oninstall={(a) => installMods([downloads.archive(a.file)])}
+        oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onget={(file) => void (file ? getFile(id, file.fileId) : getMod(id))}
         onupdate={() => updateDownload(d)}
         requirements={profileModOf(d)?.requirements}
@@ -4233,7 +4056,7 @@
         pages={downloads.pages}
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
-        oninstalldownload={(d) => installMods([downloads.archivePath(d)])}
+        oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
         {downloadMenu}
         downloadsMore={[
           menuEntry(command('change-downloads-folder'), bindings),
@@ -4396,7 +4219,7 @@
           ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
           onmove={(from, to) => edit('move_entry', { from, to })}
           onparts={(name, choice) => edit('choose_parts', { name, choice })}
-          onconfigure={configureParts}
+          onconfigure={(e) => installing.configureParts(e)}
           menu={modMenu}
           onrename={renameEntry}
           onnewseparator={(label, at) => void edit('add_separator', { label, at })}
@@ -4707,7 +4530,7 @@
         download={openDownload}
         page={openDownload.modId === null ? undefined : downloads.pages[openDownload.modId]}
         {nexusDomain}
-        oninstall={(a) => installMods([downloads.archive(a.file)])}
+        oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onmanage={(at) => (pageMenu = at)}
         onlink={(url) => void call('open_link', { url })}
         update={downloads.rowUpdates[openDownload.key]}
