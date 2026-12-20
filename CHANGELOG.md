@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Add to Tools on a mod's program checks that the program is inside the mod, as every other action on a mod's files
+  does.
+
 ## [0.35.0] - 2026-12-20
 
 ### Security

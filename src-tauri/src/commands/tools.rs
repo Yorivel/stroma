@@ -92,7 +92,7 @@ pub fn mod_program(state: State, game: String, name: String, path: String) -> An
     answer(state.user_data().and_then(|data| {
         let setup = ManagedGame::open(data, &game)?.setup;
         let folder = setup.existing_mod(&name)?;
-        let exe = setup.mods_dir().join(&folder).join(&path);
+        let exe = setup.mods_dir().join(&folder).join(crate::library::mod_files::inside(&path)?);
         let stem = exe.file_stem().map_or_else(|| path.clone(), |s| s.to_string_lossy().into_owned());
         let game = crate::library::tools::GAME_PREFIX;
         let start_in = if setup.mod_info(&folder).tool == Some(crate::library::mod_info::ToolFiles::Game) {
