@@ -35,6 +35,11 @@
     tree?.focus(key);
   }
 
+  /** Focuses the tree (View: Show Conflicts). */
+  export function focus() {
+    tree?.focus();
+  }
+
   /** Folds every mod (the view's Collapse All, as the Search view's). */
   export function collapseAll() {
     folded = Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true]));

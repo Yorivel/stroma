@@ -32,6 +32,7 @@ function host() {
     current: { game: { id: 'l/G', profile: 'P' } } as GameView,
     ask: () => {},
     showInModList: (name) => void shown.push(name),
+    hasConflicts: (name) => name === 'B',
     showConflicts: (name) => void shown.push(`conflicts ${name}`),
     editText: (mod, path) => void texts.push([mod, path]),
     viewText: (path) => void texts.push(['(game)', path]),
@@ -85,7 +86,7 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     item(folder.menu(ini), 'Hide in Mod')!.run();
     await Promise.resolve();
     expect(shown).toEqual(['B', 'conflicts B']);
-    expect(item(folder.menu(out), 'Show Conflicts')).toBeUndefined(); // (it beats no one)
+    expect(item(folder.menu(out), 'Show Conflicts')).toBeUndefined(); // (Game Output shares nothing here)
     expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
     expect(item(folder.menu(out), 'Hide in Mod')).toBeUndefined();
     folder.open(ini);

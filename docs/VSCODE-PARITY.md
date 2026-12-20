@@ -202,7 +202,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Sign-in requested (`authenticationExtensionsService.ts`): when Nexus refuses the kept sign-in (a 401, at start or
   any later request), the Accounts item gets VS Code's number badge ("1", the gear's look), its title "Accounts - Sign
   in requested", and the menu a group under the account: "Sign in again to use Nexus Mods (1)" (VS Code's "Sign in
-  with {0} to use {1} (1)"). No notification (the user's choice). The next accepted request clears it.
+  with {0} to use {1} (1)"). No notification (the user's choice). The next accepted request clears it. The browser
+  sign-in waits in a notification, "Signing in to Nexus Mods...", whose Cancel ends it (VS Code's GitHub sign-in's
+  "Signing in to github.com..."); cancelled, nothing more is said.
+- Every item has its "View: Show ..." command, in the View menu in the bar's order (VS Code's View menu lists its
+  views so): Explorer Ctrl+Shift+E, Conflicts Ctrl+Shift+F (the Search view's key: it is laid out as Search), Tools
+  Ctrl+Shift+D, Collections Ctrl+Shift+X; Mods, Downloads and Saves & Settings without a key (VS Code's views beyond
+  its five have none), bindable on the Keyboard Shortcuts page.
 
 ## Side bar and sections
 

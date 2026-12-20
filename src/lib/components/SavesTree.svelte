@@ -25,6 +25,12 @@
 
   let folded = $state<Record<string, boolean>>({});
   const rows = $derived(view ? saveRows(view, folded) : []);
+  let tree = $state<Tree<SaveRow>>();
+
+  /** Focuses the tree (View: Show Saves & Settings). */
+  export function focus() {
+    tree?.focus();
+  }
 
   /** Folds every group (the view's Collapse All). */
   export function collapseAll() {
@@ -36,6 +42,7 @@
   <p class="message">Stroma doesn't know where this game keeps its saves and settings.</p>
 {:else}
   <Tree
+    bind:this={tree}
     {rows}
     {folded}
     onfold={(next) => (folded = next)}

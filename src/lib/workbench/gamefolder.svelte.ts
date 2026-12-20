@@ -13,6 +13,8 @@ import type { Workbench } from './context';
 /** What the Explorer needs of the workbench besides the shared context. */
 export interface GameFolderHost extends Workbench {
   showInModList(name: string): void;
+  /** Whether mod `name` shares files with others (the mod list's conflicts flag; inside archives too). */
+  hasConflicts(name: string): boolean;
   /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
   showConflicts(name: string): void;
   /** Opens a mod's text file (`path`, in the mod's folder; `mod` null: Game Output's) in its mod window's editor. */
@@ -155,7 +157,9 @@ export class GameFolder {
     const modEntries: MenuEntry[] = mod
       ? [
           { label: 'Show in Mod List', run: () => this.#host.showInModList(mod) },
-          ...(entry.beats.length ? [{ label: 'Show Conflicts', run: () => this.#host.showConflicts(mod) }] : []),
+          ...(this.#host.hasConflicts(mod)
+            ? [{ label: 'Show Conflicts', run: () => this.#host.showConflicts(mod) }]
+            : []),
           ...(entry.inMod !== null && mod !== OUTPUT
             ? [{ label: 'Hide in Mod', run: () => void this.#hide(entry) }]
             : []),

@@ -1,0 +1,84 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const core = vi.hoisted(() => ({
+  saved: [] as unknown[],
+  answer: 'stamp-2' as string | null,
+  choice: 0 as number | null,
+}));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (command: string, args: unknown) => {
+    core.saved.push([command, args]);
+    return core.answer;
+  },
+}));
+vi.mock('#lib/tauri.ts', () => ({ choose: async () => core.choice, confirm: async () => false }));
+
+import { FileTabs } from './filetabs.svelte';
+import type { Game, Tab, TextView } from '#lib/types.ts';
+
+function host() {
+  const [opened, refreshed] = [[] as Tab[], [] as string[]];
+  const files = new FileTabs({
+    call: async () => null,
+    notify: () => {},
+    current: null,
+    ask: () => {},
+    openTab: (tab) => void opened.push(tab),
+    refresh: async () => void refreshed.push('games'),
+  });
+  return { files, opened, refreshed };
+}
+const view = { encoding: 'utf-8', stamp: 'stamp-1' } as TextView;
+
+describe('the file tabs', () => {
+  it('opens each file once by its id, the game’s own read only, and lets a closed tab’s file go', () => {
+    const { files, opened } = host();
+    files.settings();
+    files.game({ id: 'l/G', name: 'Night City' } as Game);
+    files.inGame('l/G', 'engine\\config.ini', 'config.ini');
+    files.settings();
+    expect(opened.map((t) => [t.id, t.icon, t.description])).toEqual([
+      ['file:settings', 'file', undefined],
+      ['file:game:l/G', 'file', 'Night City'],
+      ['file:in-game:l/G:engine\\config.ini', 'lock', 'engine'],
+      ['file:settings', 'file', undefined],
+    ]);
+    expect(Object.keys(files.tabs)).toHaveLength(3);
+    expect(files.dirty['file:settings']).toBe(false);
+    files.keep(new Set(['file:settings']));
+    expect(Object.keys(files.tabs)).toEqual(['file:settings']);
+    expect('file:game:l/G' in files.dirty).toBe(false);
+  });
+
+  it('puts the dot on a tab with changes, and gives the same tabs when none changed', () => {
+    const { files } = host();
+    files.keybindings();
+    const tabs: Tab[] = [
+      { id: 'home', label: 'Home' },
+      { id: 'file:keybindings', label: 'Keybindings.toml' },
+    ];
+    expect(files.dotted(tabs)).toBe(tabs);
+    files.dirty['file:keybindings'] = true;
+    expect(files.dotted(tabs).map((t) => !!t.dirty)).toEqual([false, true]);
+  });
+
+  it('saves a Game.toml and reads the games again; asks before tabs with changes close', async () => {
+    const { files, refreshed } = host();
+    files.game({ id: 'l/G', name: 'Night City' } as Game);
+    const tab = files.tabs['file:game:l/G'];
+    expect(await files.write(tab, 'x = 1', view)).toBe('stamp-2');
+    expect(core.saved).toEqual([
+      ['save_editor_file', { file: { kind: 'game', game: 'l/G' }, text: 'x = 1', encoding: 'utf-8', stamp: 'stamp-1' }],
+    ]);
+    expect(refreshed).toEqual(['games']);
+    expect(await files.canClose()).toBe(true); // (nothing changed)
+    files.dirty['file:game:l/G'] = true;
+    const saves: string[] = [];
+    files.editors['file:game:l/G'] = { save: async () => (saves.push('saved'), true) };
+    expect(await files.canClose()).toBe(true);
+    expect(saves).toEqual(['saved']);
+    core.choice = null; // (the question closed)
+    expect(await files.canClose(['file:game:l/G'])).toBe(false);
+    expect(await files.canClose(['home'])).toBe(true);
+  });
+});
