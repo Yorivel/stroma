@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.35.4] - 2026-12-20
+
 ### Added
 
 - Cyberpunk 2077 plays its mods when it's started outside Stroma (from Steam, REDlauncher or a shortcut), as Crimson
