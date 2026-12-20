@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-20
+
 ### Added
 
 - The Saves & Settings view (the save icon on the activity bar): the open profile's saves and settings files, its own
