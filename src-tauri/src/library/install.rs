@@ -649,6 +649,42 @@ mod tests {
 
     const CRIMSON: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
 
+    #[test]
+    fn an_archive_never_writes_outside_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("evil.zip");
+        let outside = tmp.path().join("outside.txt");
+        let absolute = outside.to_string_lossy().replace('\\', "/");
+        zip_with(
+            &archive,
+            &[("../outside.txt", "x"), ("a/../../outside.txt", "x"), (&absolute, "x"), ("ok.txt", "fine")],
+        );
+        let into = tmp.path().join("into");
+        std::fs::create_dir(&into).unwrap();
+        // (refused or made safe, as long as nothing lands outside)
+        let _ = unpack(&archive, &into, None);
+        assert!(!outside.exists());
+        let mut left = vec![];
+        for e in walkdir(tmp.path()) {
+            if !e.starts_with(&into) && e != archive && e != into {
+                left.push(e);
+            }
+        }
+        assert!(left.is_empty(), "written outside: {left:?}");
+    }
+
+    fn walkdir(dir: &Path) -> Vec<PathBuf> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(walkdir(&p));
+            }
+            out.push(p);
+        }
+        out
+    }
+
     /// A zip at `path` holding `entries` (name, content; a name ending in / is a folder).
     fn zip_with(path: &Path, entries: &[(&str, &str)]) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());

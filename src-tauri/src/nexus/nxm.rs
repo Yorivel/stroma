@@ -73,7 +73,9 @@ pub fn parse(link: &str) -> Result<Link> {
     if url.scheme() != "nxm" {
         return Err(bad("not an nxm:// link"));
     }
-    let game = url.host_str().filter(|g| !g.is_empty()).ok_or_else(|| bad("no game"))?.to_ascii_lowercase();
+    // (a name, as Nexus's domain names and slugs are: it goes into the API's path, which `..` or `%2e` would steer)
+    let name = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let game = url.host_str().filter(|g| name(g)).ok_or_else(|| bad("no game"))?.to_ascii_lowercase();
     let parts: Vec<&str> = url.path_segments().map_or_default(|s| s.filter(|p| !p.is_empty()).collect());
     let number = |s: &str| s.parse::<u64>().map_err(|_| bad("a number that isn't one"));
     match parts.as_slice() {
@@ -85,7 +87,7 @@ pub fn parse(link: &str) -> Result<Link> {
             };
             Ok(Link::File(FileLink { game, mod_id: number(mod_id)?, file_id: number(file_id)?, key }))
         }
-        ["collections", slug, "revisions", revision] => {
+        ["collections", slug, "revisions", revision] if name(slug) => {
             Ok(Link::Collection { game, slug: (*slug).to_owned(), revision: number(revision)? })
         }
         _ => Err(bad("a link Stroma doesn't know")),
@@ -122,8 +124,17 @@ mod tests {
 
     #[test]
     fn refuses_what_isnt_one() {
-        for link in ["https://nexusmods.com", "nxm://crimsondesert/mods/x/files/2", "nxm://crimsondesert/other", "nxm:"]
-        {
+        for link in [
+            "https://nexusmods.com",
+            "nxm://crimsondesert/mods/x/files/2",
+            "nxm://crimsondesert/other",
+            "nxm:",
+            // (names that would steer the API's path)
+            "nxm://../mods/1/files/2",
+            "nxm://%2e%2e/mods/1/files/2",
+            "nxm://crimsondesert/collections/%2e%2e/revisions/1",
+            "nxm://crimsondesert/collections/a%2Fb/revisions/1",
+        ] {
             assert!(parse(link).is_err(), "{link}");
         }
     }

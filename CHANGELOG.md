@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A Mod Manager Download link (`nxm://`) is taken only when its game and collection names are plain names, as Nexus
+  Mods' are: a crafted link could otherwise steer which Nexus Mods address Stroma asked with your sign-in.
+
 ## [0.35.2] - 2026-12-20
 
 ### Security
