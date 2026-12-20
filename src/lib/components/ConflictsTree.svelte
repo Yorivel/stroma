@@ -47,7 +47,7 @@
 </script>
 
 {#if !conflicts.length}
-  <p class="message">
+  <p class="view-message">
     No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.
   </p>
 {:else}
@@ -62,12 +62,3 @@
     {onkey}
   />
 {/if}
-
-<style>
-  /* (as the side bar's own messages) */
-  .message {
-    margin: 0;
-    padding: 5px 9px 5px 20px;
-    overflow-wrap: anywhere;
-  }
-</style>

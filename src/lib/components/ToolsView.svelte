@@ -185,7 +185,7 @@
     edit={renaming === null ? null : { key: `t:${renaming}`, box: nameBox }}
   />
   {#if !tools.length}
-    <p class="message">
+    <p class="view-message">
       Add the programs you run for {game} (save editors, mod tools, configurators) with the + above. Each runs from here,
       seeing the game's folder with the mods as the game does.
     </p>
@@ -205,11 +205,5 @@
   }
   .empty > :global(.scroll) {
     flex: none;
-  }
-  /* (as the side bar's own messages) */
-  .message {
-    margin: 0;
-    padding: 5px 9px 5px 20px;
-    overflow-wrap: anywhere;
   }
 </style>

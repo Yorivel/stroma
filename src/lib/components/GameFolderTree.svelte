@@ -17,7 +17,7 @@
 </script>
 
 {#if !folder.listed['']}
-  <p class="message">Open a game to see its folder as the game sees it, with the mods in it.</p>
+  <p class="view-message">Open a game to see its folder as the game sees it, with the mods in it.</p>
 {:else}
   <Tree
     bind:this={tree}
@@ -30,12 +30,3 @@
     onkey={folder.key}
   />
 {/if}
-
-<style>
-  /* (as the side bar's own messages) */
-  .message {
-    margin: 0;
-    padding: 5px 9px 5px 20px;
-    overflow-wrap: anywhere;
-  }
-</style>

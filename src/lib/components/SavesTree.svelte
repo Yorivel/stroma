@@ -39,7 +39,7 @@
 </script>
 
 {#if !view}
-  <p class="message">Stroma doesn't know where this game keeps its saves and settings.</p>
+  <p class="view-message">Stroma doesn't know where this game keeps its saves and settings.</p>
 {:else}
   <Tree
     bind:this={tree}
@@ -52,12 +52,3 @@
     {onkey}
   />
 {/if}
-
-<style>
-  /* (as the side bar's own messages) */
-  .message {
-    margin: 0;
-    padding: 5px 9px 5px 20px;
-    overflow-wrap: anywhere;
-  }
-</style>
