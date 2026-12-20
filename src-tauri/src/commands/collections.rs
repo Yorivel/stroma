@@ -4,7 +4,7 @@ use super::*;
 
 /// The game `game`'s domain on Nexus Mods; None while Stroma doesn't know it.
 fn domain_of(state: &State<'_>, game: &str) -> Result<Option<String>> {
-    let managed = ManagedGame::open(state.user_data()?, game)?;
+    let managed = state.game(game)?;
     Ok(managed.nexus_domain().map(str::to_owned))
 }
 
