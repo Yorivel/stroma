@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-20
+
 ### Added
 
 - A collection page's mods have a right-click menu: Show in Mod List once installed (else what its button does), Open
