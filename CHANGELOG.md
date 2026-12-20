@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Explorer's listing refuses a folder path that leads out of the game's folder (the interface never asks for one;
+  checked in the core all the same, as every other path from the interface is).
+
 ## [0.39.0] - 2026-12-20
 
 ### Changed

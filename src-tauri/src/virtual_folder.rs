@@ -13,6 +13,7 @@ use stroma_vfs::Index;
 
 use crate::error::{io, Result};
 use crate::library::load_order::LoadOrder;
+use crate::library::mod_files::inside;
 use crate::library::GameSetup;
 use crate::session::{self, owner};
 
@@ -79,7 +80,8 @@ impl Compiled {
         let children: Vec<(String, bool)> = if let Some(children) = self.index.list(path) {
             children.iter().map(|c| (c.name.clone(), c.dir)).collect()
         } else {
-            let dir = self.folder.join(path);
+            // (a path from the interface: only names, never out of the game's folder)
+            let dir = if path.is_empty() { self.folder.clone() } else { self.folder.join(inside(path)?) };
             let read = std::fs::read_dir(&dir).map_err(io("read", &dir))?;
             read.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), e.path().is_dir())).collect()
         };
@@ -199,5 +201,8 @@ mod tests {
         assert_eq!(docs[0].real.as_deref(), Some(game.join(r"docs\readme.txt").as_path()), "(a folder no mod adds to)");
         assert!(compiled.entry(r"data\a.ini").is_ok());
         assert!(compiled.entry(r"data\nope.ini").is_err());
+        for out in ["..", r"docs\..\..", r"C:\Windows", r"\Windows"] {
+            assert!(compiled.list(out).is_err(), "{out}: out of the game's folder");
+        }
     }
 }
