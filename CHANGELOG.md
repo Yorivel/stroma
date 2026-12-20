@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-20
+
 ### Changed
 
 - The Explorer shows the open game's folder as the game sees it, the mods merged in: each file's winning mod at its
