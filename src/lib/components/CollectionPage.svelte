@@ -8,6 +8,7 @@
    * before it is applied.
    */
   import Description from './Description.svelte';
+  import PageTabs from './PageTabs.svelte';
   import { markdownToBBCode } from '#lib/bbcode.ts';
   import { fadeIn } from '#lib/dom.ts';
   import { bytes, plural } from '#lib/format.ts';
@@ -119,16 +120,14 @@
             .join(', ') || 'the same mods'}{/if}{/if}
     </div>
   </header>
-  <div class="navbar" role="tablist" aria-label="Collection page">
-    {#each [['mods', 'Mods'], ['description', 'Description']] as [id, label] (id)}
-      <button
-        class={['tab', { checked: tab === id }]}
-        role="tab"
-        aria-selected={tab === id}
-        onclick={() => (tab = id as 'mods' | 'description')}>{label}</button
-      >
-    {/each}
-  </div>
+  <PageTabs
+    tabs={[
+      ['mods', 'Mods'],
+      ['description', 'Description'],
+    ]}
+    bind:value={tab}
+    label={'Collection page'}
+  />
   <div class="content">
     {#if details === null}
       <p class="view-message">Nexus Mods has no such collection any more.</p>

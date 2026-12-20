@@ -975,6 +975,7 @@ html.dragging-view.drop-here * {
 }
 /* The tabs (extensionEditor.css:358-392). */
 .mod-page .navbar {
+  flex-shrink: 0;
   height: 37px;
   padding-left: 20px;
   display: flex;

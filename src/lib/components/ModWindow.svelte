@@ -9,6 +9,7 @@
    */
   import NotesEditor from './NotesEditor.svelte';
   import TextFiles from './TextFiles.svelte';
+  import PageTabs from './PageTabs.svelte';
   import type { Snippet } from 'svelte';
   import Tree from './Tree.svelte';
   import { fadeIn } from '#lib/dom.ts';
@@ -159,13 +160,7 @@
       </div>
     </div>
   </header>
-  <div class="navbar" role="tablist" aria-label={mod ? 'Mod' : 'Game Output'}>
-    {#each tabs as [id, label] (id)}
-      <button class={['tab', { checked: tab === id }]} role="tab" aria-selected={tab === id} onclick={() => (tab = id)}
-        >{label}</button
-      >
-    {/each}
-  </div>
+  <PageTabs {tabs} bind:value={tab} label={mod ? 'Mod' : 'Game Output'} />
   {#if edits && files}
     <TextFiles
       bind:this={textFiles}
@@ -253,9 +248,6 @@
   .about {
     min-width: 0;
     user-select: text;
-  }
-  .navbar {
-    flex-shrink: 0;
   }
   .content {
     flex: 1;

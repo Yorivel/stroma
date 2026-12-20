@@ -11,6 +11,7 @@
    */
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
+  import PageTabs from './PageTabs.svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { fadeIn } from '#lib/dom.ts';
   import { hover } from '#lib/hover.ts';
@@ -151,16 +152,14 @@
       </div>
     {/if}
   </header>
-  <div class="navbar" role="tablist" aria-label="Mod page">
-    {#each [['details', 'Details'], ['changelog', 'Changelog']] as [id, label] (id)}
-      <button
-        class={['tab', { checked: tab === id }]}
-        role="tab"
-        aria-selected={tab === id}
-        onclick={() => (tab = id as 'details' | 'changelog')}>{label}</button
-      >
-    {/each}
-  </div>
+  <PageTabs
+    tabs={[
+      ['details', 'Details'],
+      ['changelog', 'Changelog'],
+    ]}
+    bind:value={tab}
+    label={'Mod page'}
+  />
   <div class="content">
     {#if tab === 'changelog'}
       <PageChangelog {download} {files} {update} {pageUrl} {onlink} />
