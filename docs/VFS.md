@@ -220,8 +220,10 @@ launch, so it would run without its mods. The user's decision (#44): Stroma puts
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
-  plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`). Each pdh function jumps on to System32's
-  `pdh.dll`; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
+  plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`; a game file's `folder-dll`, Cyberpunk 2077's
+  `bin\x64\powrprof.dll`, added 2026-12-20). It is built once per name (`stroma_game_api::FOLDER_DLLS`; the exports
+  are in `vfs-proxy\exports\`): not one Windows always loads from System32 (`KnownDLLs`), and none a mod loader takes
+  (winmm, version, dxgi, winhttp, xinput). Each function jumps on to System32's DLL of that name; as it loads, it reads the note beside it and loads `StromaVFS.dll` with the note's paths set as the
   VFS's variables. It does nothing when the note says `vanilla` (Play Vanilla), when `StromaVFS.dll` is loaded
   already, or without a note.
 - **The note:** `StromaVFS.toml` beside it (`stroma_vfs::folder::Note`): the game's folder, the default profile's

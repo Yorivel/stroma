@@ -5,6 +5,17 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Cyberpunk 2077 plays its mods when it's started outside Stroma (from Steam, REDlauncher or a shortcut), as Crimson
+  Desert does: after its next launch from Stroma, a small DLL of Stroma's sits in `bin\x64` as `powrprof.dll`. A game
+  file can name its own with `folder-dll`.
+
+### Fixed
+
+- Alt+Tab shows Stroma's icon, not Windows' blank program icon. The window's class carries the app's icon now, as VS
+  Code's does; the taskbar still draws it from the app's icon file.
+
 ## [0.35.3] - 2026-12-20
 
 ### Security

@@ -112,8 +112,9 @@ so a game update is noticed.
 ntdll's open and attribute calls with MinHook and serves the index's winning files; `listing.rs` answers folder
 listings of folders a mod adds to from the index (milestone 3); `asi.rs` loads the ASI mods from the game's entry
 point; `vfs-probe` is the test program its CI test starts through the VFS. `src-tauri/vfs-proxy/` (crate
-`stroma-vfs-proxy`) is the folder DLL, `StromaFolder.dll`: pdh's exports passed on to System32's, and
-`StromaVFS.dll` started as the note beside it says (docs/VFS.md, "The folder DLL"). The app's `build.rs` builds both
+`stroma-vfs-proxy`) is the folder DLL, `StromaFolder.dll`: a system DLL's exports passed on to System32's (built once
+per name in `stroma_game_api::FOLDER_DLLS`, from `exports\`: pdh for Crimson Desert, powrprof for Cyberpunk 2077), and
+`StromaVFS.dll` started as the note beside it says (docs/VFS.md, "The folder DLL"). The app's `build.rs` builds the
 DLLs into `target\embedded\` and Stroma.exe carries them (`embed/`, crate `stroma-embed`: the build scripts' shared
 part, also the plugin's for its loader).
 

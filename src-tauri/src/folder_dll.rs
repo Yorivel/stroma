@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use stroma_game_api::{FolderDll, GamePlugin};
+use stroma_game_api::{FolderDll, GamePlugin, FOLDER_DLLS};
 use stroma_vfs::folder::{Note, NOTE};
 use stroma_vfs::launch::{Process, Vfs, DLL};
 use stroma_vfs::made;
@@ -28,8 +28,12 @@ use crate::user_data::UserData;
 
 /// `StromaVFS.dll`, as this build of Stroma carries it.
 const VFS_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.dll"));
-/// The folder DLL (`StromaFolder.dll`), as this build of Stroma carries it.
-const FOLDER_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dll"));
+/// The folder DLL (`StromaFolder.dll`), as this build of Stroma carries it: one build per system DLL it is put in as,
+/// in [`FOLDER_DLLS`]' order (`build.rs`).
+const FOLDER_DLL: [&[u8]; FOLDER_DLLS.len()] = [
+    include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.pdh.dll")),
+    include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.dll")),
+];
 /// The record in `Generated\`.
 const RECORD: &str = "Folder DLL.toml";
 /// The index in `Generated\` of a launch of a profile that isn't the default one (the launch points the VFS at it).
@@ -87,11 +91,14 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
 /// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out).
 pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll, plays: Plays) -> Result<Note> {
     let at = folder.join(dll.path);
+    let bytes = built_as(dll).ok_or_else(|| {
+        Error::refused("Game folder", at.display().to_string(), "Stroma has no folder DLL by that name")
+    })?;
     let record_path = setup.generated_dir().join(RECORD);
     let record = Record::read(&record_path)?;
     match std::fs::read(&at) {
-        Ok(bytes) if bytes == FOLDER_DLL => {}
-        Ok(bytes) if record.as_ref().is_none_or(|r| r.sha256 != sha256(&bytes)) => {
+        Ok(there) if there == bytes => {}
+        Ok(there) if record.as_ref().is_none_or(|r| r.sha256 != sha256(&there)) => {
             return Err(Error::refused(
                 "Game folder",
                 at.display().to_string(),
@@ -103,9 +110,9 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
             if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
                 remove(setup)?; // (an earlier version's, under another name)
             }
-            let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(FOLDER_DLL) };
+            let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(bytes) };
             new.write(&record_path)?; // (first: what follows is taken out again from it)
-            files::write_atomic(&at, FOLDER_DLL)?;
+            files::write_atomic(&at, bytes)?;
             log::info!("folder DLL: written to {}", at.display());
         }
     }
@@ -221,7 +228,7 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
     if record.dll.eq_ignore_ascii_case(dll.path) {
         let note = record.game.join(dll.path).parent().and_then(Note::read);
         let current = |path: &Path, bytes| path.parent().and_then(Path::file_name) == Some(folder_of(bytes).as_ref());
-        let current = record.sha256 == sha256(FOLDER_DLL)
+        let current = built_as(dll).is_some_and(|bytes| record.sha256 == sha256(bytes))
             && note.as_ref().is_none_or(|n| {
                 current(&n.vfs, VFS_DLL)
                     && n.loader.is_some() == dll.loader.is_some()
@@ -299,6 +306,12 @@ fn folder_of(bytes: &[u8]) -> String {
     sha256(bytes)[..16].to_owned()
 }
 
+/// The folder DLL built as `dll`'s system DLL (its file name); None for a name Stroma has no build for.
+fn built_as(dll: FolderDll) -> Option<&'static [u8]> {
+    let name = dll.path.rsplit('\\').next()?;
+    FOLDER_DLLS.iter().position(|known| known.eq_ignore_ascii_case(name)).map(|i| FOLDER_DLL[i])
+}
+
 fn sha256(bytes: &[u8]) -> String {
     files::hex(&Sha256::digest(bytes))
 }
@@ -331,10 +344,22 @@ mod tests {
     }
 
     #[test]
+    fn each_folder_dll_passes_on_its_own_system_dlls_functions() {
+        let has = |bytes: &[u8], name: &[u8]| bytes.windows(name.len()).any(|w| w == name);
+        for (i, function) in [b"PdhCloseQuery\0".as_slice(), b"PowerGetActiveScheme\0"].into_iter().enumerate() {
+            assert!(has(FOLDER_DLL[i], function), "{}", FOLDER_DLLS[i]);
+            assert!(!has(FOLDER_DLL[1 - i], function), "{}", FOLDER_DLLS[1 - i]);
+        }
+        let as_powrprof = FolderDll { path: r"bin\x64\PowrProf.dll", ..DLL_AT };
+        assert_eq!(built_as(as_powrprof), Some(FOLDER_DLL[1]));
+        assert_eq!(built_as(FolderDll { path: r"bin\x64\winmm.dll", ..DLL_AT }), None);
+    }
+
+    #[test]
     fn the_folder_dll_goes_in_with_its_note_and_comes_out_again() {
         let (_dir, data, setup, game) = setup();
         let note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
-        assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL);
+        assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL[0]);
         assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_DLL);
         assert_eq!(std::fs::read(note.loader.as_ref().expect("(named)")).expect("(written)"), LOADER.dll);
@@ -376,7 +401,7 @@ mod tests {
     #[test]
     fn one_under_an_earlier_name_is_replaced() {
         let (_dir, data, setup, game) = setup();
-        let old = FolderDll { path: r"bin64\winmm.dll", ..DLL_AT };
+        let old = FolderDll { path: r"bin64\powrprof.dll", ..DLL_AT }; // (under another name)
         bring_up_to_date(&data, &setup, DLL_AT);
         assert!(!game.join(DLL_AT.path).exists(), "a game without one gets none");
         install(&data, &setup, &game, old, Plays::Default).expect("installs");

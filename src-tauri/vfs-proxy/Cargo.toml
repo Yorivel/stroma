@@ -1,14 +1,14 @@
 [package]
 name = "stroma-vfs-proxy"
 version = "0.1.0"
-description = "StromaFolder.dll: a game's folder DLL, as pdh.dll; it passes Windows' calls on and starts StromaVFS.dll (docs/VFS.md)"
+description = "StromaFolder.dll: a game's folder DLL, as a system DLL the game imports (pdh.dll, powrprof.dll); it passes Windows' calls on and starts StromaVFS.dll (docs/VFS.md)"
 authors = ["Yorivel"]
 edition = "2021"
 license = "MPL-2.0"
 publish = false
 
 [lib]
-# (not pdh.dll here: a program in the build folder could load it; Stroma copies it in as pdh.dll)
+# (not pdh.dll here: a program in the build folder could load it; Stroma copies it in under the system DLL's name)
 name = "StromaFolder"
 crate-type = ["cdylib"]
 

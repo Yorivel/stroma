@@ -175,10 +175,15 @@ pub enum Use {
     Broken(String),
 }
 
+/// The system DLLs Stroma's folder DLL is built as (one build each, Stroma's `build.rs`): a [`FolderDll`]'s file name
+/// is one of them. Not a DLL Windows always loads from System32 (its `KnownDLLs`), and none a mod loader goes by
+/// (`winmm.dll`, `version.dll`, `dxgi.dll`, `winhttp.dll`, `xinput*.dll`...).
+pub const FOLDER_DLLS: [&str; 2] = ["pdh.dll", "powrprof.dll"];
+
 /// Where a game takes Stroma's folder DLL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderDll {
-    /// Its game path: a system DLL the exe beside it imports (`bin64\pdh.dll`).
+    /// Its game path: a system DLL the exe beside it imports (`bin64\pdh.dll`), one of [`FOLDER_DLLS`].
     pub path: &'static str,
     /// The exe that loads the ASI mods in its folder, if the game has them (`bin64\CrimsonDesert.exe`).
     pub asi_exe: Option<&'static str>,

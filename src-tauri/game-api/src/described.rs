@@ -11,6 +11,8 @@
 //!
 //! [start]                                 # Stroma starts the exe itself ([`Start::Exe`])
 //! arguments = ["--launcher-skip"]
+//! folder-dll = 'bin\x64\powrprof.dll'      # a system DLL the exe imports, beside it: Stroma's folder DLL goes there,
+//!                                         # so a start outside Stroma plays the mods ([`FolderDll`], [`FOLDER_DLLS`])
 //!
 //! [mods]
 //! folders = ["archive", "bin"]            # the game's folders mods add to
@@ -37,7 +39,9 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
-use crate::{io, is_document, Game, GamePlugin, Making, ModFile, Prepared, Progress, Result, Start, Use};
+use crate::{
+    io, is_document, FolderDll, Game, GamePlugin, Making, ModFile, Prepared, Progress, Result, Start, Use, FOLDER_DLLS,
+};
 
 /// The file, as it is written.
 #[derive(Debug, Deserialize)]
@@ -65,7 +69,9 @@ struct GameTable {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct StartTable {
+    #[serde(default)]
     arguments: Vec<String>,
+    folder_dll: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +105,7 @@ pub struct Described {
     pub name: String,
     game: Game,
     arguments: Vec<&'static str>,
+    folder_dll: Option<&'static str>,
     folders: Vec<&'static str>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
@@ -124,9 +131,23 @@ impl Described {
                 && path.split('\\').all(|p| !["", "."].contains(&p) && p != "..");
             ok.then_some(()).ok_or_else(|| format!("\"{path}\" isn't a path in the game's folder, like bin\\x64"))
         };
-        let paths = [&file.game.exe].into_iter().chain(&file.mods.folders).chain(file.mods.loose_files.values());
+        let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
+        let paths = paths.chain(file.mods.loose_files.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
         paths.chain(&file.rebuilt.folders).chain(packed).try_for_each(inside)?;
+        if let Some(dll) = &file.start.folder_dll {
+            let (folder, name) = dll.rsplit_once('\\').unwrap_or(("", dll));
+            let exe_folder = file.game.exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
+            if !FOLDER_DLLS.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+                return Err(format!(
+                    "\"{dll}\" can't be the folder DLL: Stroma's is built as {}",
+                    FOLDER_DLLS.join(" or ")
+                ));
+            }
+            if !folder.eq_ignore_ascii_case(exe_folder) {
+                return Err(format!("\"{dll}\" can't be the folder DLL: it goes beside the exe, which imports it"));
+            }
+        }
         let ending = |pattern: &str| match pattern.strip_prefix('*') {
             Some(end) if end.starts_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
             _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
@@ -154,6 +175,7 @@ impl Described {
                 nexus_game_id: file.game.nexus_mods_id,
             },
             arguments: file.start.arguments.into_iter().map(keep).collect(),
+            folder_dll: file.start.folder_dll.map(keep),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
             packed: file.packed.map(archives).transpose()?,
@@ -224,6 +246,12 @@ impl GamePlugin for Described {
     fn rebuilt(&self) -> &[&'static str] {
         &self.rebuilt
     }
+
+    /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
+    /// virtual file system there, as in a launch from Stroma.
+    fn folder_dll(&self) -> Option<FolderDll> {
+        self.folder_dll.map(|path| FolderDll { path, asi_exe: Some(self.game.exe), loader: None })
+    }
 }
 
 #[cfg(test)]
@@ -255,6 +283,21 @@ mod tests {
         ] {
             let e = Described::read(&TEXT.replace(from, to)).unwrap_err();
             assert!(e.contains(says), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_folder_dll_is_one_stroma_carries_beside_the_exe() {
+        assert_eq!(Described::read(TEXT).unwrap().folder_dll(), None);
+        let with =
+            |dll: &str| Described::read(&TEXT.replace("[mods]", &format!("[start]\nfolder-dll = '{dll}'\n[mods]")));
+        let dll = with(r"bin\PowrProf.dll").unwrap().folder_dll();
+        assert_eq!(dll, Some(FolderDll { path: r"bin\PowrProf.dll", asi_exe: Some(r"bin\game.exe"), loader: None }));
+        for (dll, says) in
+            [(r"bin\winmm.dll", "Stroma's is built as"), ("pdh.dll", "beside the exe"), (r"..\pdh.dll", "isn't a path")]
+        {
+            let e = with(dll).unwrap_err();
+            assert!(e.contains(says), "{dll}: {e}");
         }
     }
 

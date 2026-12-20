@@ -11,6 +11,24 @@ use std::process::{Command, Stdio};
 /// # Panics
 /// When a DLL doesn't build: so does the crate that carries it.
 pub fn dlls(workspace: &Path, packages: &[&str], dlls: &[&str]) {
+    let names: Vec<(&str, String)> = dlls.iter().map(|dll| (*dll, (*dll).to_owned())).collect();
+    build(workspace, packages, None, &names);
+}
+
+/// Builds `package`'s `dll` as [`dlls`] does, with the variable `var` set to `value` (which the package's build script
+/// reads), and copies it into `OUT_DIR` as `<dll's stem>.<value>.dll`: a crate built in several forms
+/// (`StromaFolder.pdh.dll`). The forms share the target folder: a change of `value` builds only the package again,
+/// and each is copied out before the next is built.
+///
+/// # Panics
+/// As [`dlls`].
+pub fn variant(workspace: &Path, package: &str, dll: &str, var: &str, value: &str) {
+    let stem = dll.strip_suffix(".dll").unwrap_or(dll);
+    build(workspace, &[package], Some((var, value)), &[(dll, format!("{stem}.{value}.dll"))]);
+}
+
+/// Builds `packages` in `target\embedded`, with `var_set` set, and copies each built DLL into `OUT_DIR` under its name.
+fn build(workspace: &Path, packages: &[&str], var_set: Option<(&str, &str)>, dlls: &[(&str, String)]) {
     let var = |name: &str| std::env::var(name).expect("cargo sets it");
     let release = var("PROFILE") == "release";
     let target = workspace.join("target").join("embedded");
@@ -25,15 +43,19 @@ pub fn dlls(workspace: &Path, packages: &[&str], dlls: &[&str]) {
     if release {
         cargo.arg("--release");
     }
+    if let Some((name, value)) = var_set {
+        cargo.env(name, value);
+    }
     // (this build's own flags aren't the DLLs')
     for name in ["CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"] {
         cargo.env_remove(name);
     }
     let built = cargo.status().expect("cargo runs");
-    assert!(built.success(), "{} build", dlls.join(" and "));
+    let names: Vec<&str> = dlls.iter().map(|(dll, _)| *dll).collect();
+    assert!(built.success(), "{} build", names.join(" and "));
     let from = target.join(if release { "release" } else { "debug" });
     let out = PathBuf::from(var("OUT_DIR"));
-    for dll in dlls {
-        std::fs::copy(from.join(dll), out.join(dll)).expect("the DLL was built");
+    for (dll, name) in dlls {
+        std::fs::copy(from.join(dll), out.join(name)).expect("the DLL was built");
     }
 }

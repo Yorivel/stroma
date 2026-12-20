@@ -1,9 +1,10 @@
 //! `StromaFolder.dll`: a game's folder DLL (docs/VFS.md, "The folder DLL"; `stroma_vfs::folder`). Stroma copies it into
-//! the game's folder as `pdh.dll` (Crimson Desert's `bin64`), so the game loads it as one of its own imports, before
-//! its code runs, however it is started.
+//! the game's folder as a system DLL the game imports (Crimson Desert's `bin64\pdh.dll`, Cyberpunk 2077's
+//! `bin\x64\powrprof.dll`; one build per name), so the game loads it as one of its own imports, before its code runs,
+//! however it is started.
 //!
-//! - Every pdh function goes on to the real `pdh.dll` in System32: a stub per export (`build.rs`, from
-//!   `pdh.exports`) jumps through [`REAL`], filled as the DLL loads.
+//! - Every function of that DLL goes on to the real one in System32 ([`SYSTEM_DLL`]): a stub per export (`build.rs`,
+//!   from `exports\`) jumps through [`REAL`], filled as the DLL loads.
 //! - Then it starts the VFS as the note beside it says ([`start`]): the VFS's variables set for this process (and so
 //!   for the programs it starts), and `StromaVFS.dll` loaded, which hooks the file calls and loads the ASI mods.
 //! - A game that was updated since its mods were last played waits here while Stroma asks about it ([`ask`]).
@@ -26,10 +27,13 @@ use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 include!(concat!(env!("OUT_DIR"), "/stubs.rs"));
 
-/// The real pdh's functions, in [`EXPORTS`]' order (one it doesn't have: [`missing`]).
+/// The system DLL this build stands in for (`pdh.dll`).
+const SYSTEM_DLL: &str = env!("STROMA_SYSTEM_DLL");
+
+/// The real system DLL's functions, in [`EXPORTS`]' order (one it doesn't have: [`missing`]).
 pub(crate) static REAL: [AtomicUsize; EXPORTS.len()] = [const { AtomicUsize::new(0) }; EXPORTS.len()];
 
-/// Stands in for a function the system's pdh.dll doesn't have (an older Windows): fails as "not supported".
+/// Stands in for a function the system's DLL doesn't have (an older Windows): fails as "not supported".
 extern "system" fn missing() -> usize {
     0
 }
@@ -44,12 +48,13 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
     BOOL(1)
 }
 
-/// Fills [`REAL`] from System32's pdh.dll.
+/// Fills [`REAL`] from System32's [`SYSTEM_DLL`].
 fn connect() {
     let mut dir = [0u16; 512];
     // SAFETY: the buffer is a local, its length given.
     let length = unsafe { GetSystemDirectoryW(Some(&mut dir)) } as usize;
-    let path: Vec<u16> = dir[..length].iter().copied().chain("\\pdh.dll".encode_utf16()).chain([0]).collect();
+    let path: Vec<u16> =
+        dir[..length].iter().copied().chain(format!("\\{SYSTEM_DLL}").encode_utf16()).chain([0]).collect();
     // SAFETY: a NUL-terminated path, alive for the call.
     let real = unsafe { LoadLibraryW(PCWSTR(path.as_ptr())) }.ok();
     for (slot, (ordinal, name)) in REAL.iter().zip(EXPORTS) {
