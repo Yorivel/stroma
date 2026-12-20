@@ -177,7 +177,8 @@ pub async fn run_program(
     let launching = answer(Launching::new(&managed, steam_app.app_id))?;
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
         let (order, _) = managed.load_order()?;
-        let ready = prepare_mods(&app, &name, &managed.setup, &order, &steam_app.folder, plugin)?;
+        let profile_dir = managed.setup.profiles_dir().join(managed.profile());
+        let ready = prepare_mods(&app, &name, &managed.setup, &order, &profile_dir, &steam_app.folder, plugin)?;
         let profile = managed.profile().to_owned();
         // (a program the mods put into the game, a tool mod's "Into the Game", starts at its place there)
         let place = ready

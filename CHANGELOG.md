@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Own Saves and Own Settings, per profile, for Cyberpunk 2077 and Crimson Desert: right-click a profile (or the Profiles
+  view's "...") to give it saves and settings of its own, started empty, as a copy of the current ones, or with the ones
+  it kept. While the game runs from Stroma, or a start outside Stroma plays the default profile, the game reads and
+  writes the profile's own; the game's real folders, and so Steam Cloud, keep the shared ones. Turning it off keeps
+  them aside or moves them into the shared ones. Open Saves Folder, Open Settings Folder and Copy Saves To are in the
+  same menus, and the profile list shows an icon for each.
+
 ### Changed
 
 - The plug on a game's picture on Home switches Mods Outside Stroma: bright when on, faded when off.

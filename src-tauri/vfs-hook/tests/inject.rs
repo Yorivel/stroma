@@ -210,6 +210,7 @@ fn the_folder_dll_serves_the_mods_however_the_game_is_started() {
         vfs: dll_dir().join(stroma_vfs::launch::DLL),
         asi_exe: Some("bin\\probe.exe".into()),
         loader: Some(root.join("missing.dll")),
+        folders: None,
     };
     let text = toml::to_string(&note).expect("(it serializes)");
     std::fs::write(game.join("bin").join(stroma_vfs::folder::NOTE), text).expect("(written)");

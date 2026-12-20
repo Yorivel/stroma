@@ -86,9 +86,16 @@ pub struct Built {
     pub unserved: Vec<String>,
 }
 
-/// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\`.
-pub fn build(setup: &GameSetup, order: &LoadOrder, folder: &Path, plugin: Option<&dyn GamePlugin>) -> Result<Built> {
-    let index = prepare(setup, order, folder, plugin, INDEX, &|_, _| ())?.index;
+/// Compiles the profile's mods over the game's `folder` and writes the index into `Generated\` (`profile` is the
+/// profile's folder, as [`prepare`] has it).
+pub fn build(
+    setup: &GameSetup,
+    order: &LoadOrder,
+    profile: &Path,
+    folder: &Path,
+    plugin: Option<&dyn GamePlugin>,
+) -> Result<Built> {
+    let index = prepare(setup, order, profile, folder, plugin, INDEX, &|_, _| ())?.index;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -114,11 +121,13 @@ pub struct Prepared {
 
 /// Gets the profile's mods (`order`) ready for the game in `folder`: compiled ([`compile`]), what the plugin makes from
 /// them written into `Generated\` as a layer over them all, and the index written there as `name`, with which of the
-/// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch).
-/// `progress` is told how far it is, and what it does.
+/// game's files that was made from (`stroma_vfs::made`: after a game update the mods wait for the next launch), and
+/// the profile's own saves and settings beside it (`profile` is its folder; `profile_folders::write`). `progress` is
+/// told how far it is, and what it does.
 pub fn prepare(
     setup: &GameSetup,
     order: &LoadOrder,
+    profile: &Path,
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
     name: &str,
@@ -167,6 +176,7 @@ pub fn prepare(
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
+    crate::profile_folders::write(plugin, profile, &path)?;
     progress(1.0, "");
     left.extend(notes);
     if let Some(first) = unready.first() {
@@ -451,7 +461,16 @@ mod tests {
         let (order, _) = setup.load_order(&setup.existing_profile("Default").unwrap()).unwrap();
         let start = std::time::Instant::now();
         let game = PathBuf::from(var("STROMA_GAME"));
-        let ready = prepare(&setup, &order, &game, plugin, "Test Index.bin", &|_, _| {}).unwrap();
+        let ready = prepare(
+            &setup,
+            &order,
+            &setup.profiles_dir().join(crate::library::FIRST_PROFILE),
+            &game,
+            plugin,
+            "Test Index.bin",
+            &|_, _| {},
+        )
+        .unwrap();
         println!("ready in {:?}; {:#?}", start.elapsed(), ready.notes);
         let lines: Vec<String> = ready.index.files().map(|f| format!("{}\t{}", f.path, f.source.display())).collect();
         std::fs::write(var("STROMA_OUT"), lines.join("\n")).unwrap();
@@ -504,7 +523,9 @@ mod tests {
         order.set_enabled("Loader", true).unwrap();
         order.set_enabled("Packed", true).unwrap();
 
-        let built = build(&setup, &order, &game, Some(&Bin64)).unwrap();
+        let built =
+            build(&setup, &order, &setup.profiles_dir().join(crate::library::FIRST_PROFILE), &game, Some(&Bin64))
+                .unwrap();
         let deployed: Vec<_> = built.deployed.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(deployed, ["bin64\\dinput8.dll", "bin64\\scripts\\x.asi", "bin64\\x.ini"]);
         assert_eq!(built.unserved, ["files\\gamedata\\x.xml"]);
@@ -566,7 +587,17 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         let name = crate::folder_dll::LAUNCH_INDEX;
-        let index = prepare(&setup, &order, &game, Some(&Makes), name, &|_, _| ()).unwrap().index;
+        let index = prepare(
+            &setup,
+            &order,
+            &setup.profiles_dir().join(crate::library::FIRST_PROFILE),
+            &game,
+            Some(&Makes),
+            name,
+            &|_, _| (),
+        )
+        .unwrap()
+        .index;
         let made = setup.generated_dir().join("Launch Files\\data\\x.txt");
         assert_eq!(index.file("data\\x.txt").unwrap().source, made);
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
@@ -579,7 +610,16 @@ mod tests {
 
         order.set_enabled("A", false).unwrap();
         std::fs::remove_dir_all(setup.output_dir()).unwrap();
-        prepare(&setup, &order, &game, Some(&Makes), name, &|_, _| ()).unwrap();
+        prepare(
+            &setup,
+            &order,
+            &setup.profiles_dir().join(crate::library::FIRST_PROFILE),
+            &game,
+            Some(&Makes),
+            name,
+            &|_, _| (),
+        )
+        .unwrap();
         assert!(!made.exists(), "what isn't made any more goes");
         assert_eq!(stroma_vfs::made::changed(&written, &game), None);
     }
@@ -596,7 +636,10 @@ mod tests {
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
         order.set_enabled("B", true).unwrap();
-        let error = build(&setup, &order, &game, Some(&Bin64)).unwrap_err().to_string();
+        let error =
+            build(&setup, &order, &setup.profiles_dir().join(crate::library::FIRST_PROFILE), &game, Some(&Bin64))
+                .unwrap_err()
+                .to_string();
         assert!(error.contains(r#"bin64\scripts is a file in "A" but a folder in "B""#), "{error}");
     }
 
@@ -610,7 +653,9 @@ mod tests {
         crate::testing::files(&setup.mods_dir().join("A"), &[("bin64\\a.asi", "a")]);
         let mut order = setup.load_order(&FolderName::new(crate::library::FIRST_PROFILE).unwrap()).unwrap().0;
         order.set_enabled("A", true).unwrap();
-        let built = build(&setup, &order, &game, Some(&Bin64)).unwrap();
+        let built =
+            build(&setup, &order, &setup.profiles_dir().join(crate::library::FIRST_PROFILE), &game, Some(&Bin64))
+                .unwrap();
         deploy(&setup, &game, &built).unwrap();
         // (Stroma ends here: a crash. The next start ends the session from its record.)
         assert_eq!(end(&setup).unwrap().unwrap().removed, 1);

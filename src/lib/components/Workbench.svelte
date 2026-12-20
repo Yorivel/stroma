@@ -106,6 +106,7 @@
   import { OutputState } from '#lib/output.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
+  import { ownEntries, ownText, type OwnHost } from '#lib/workbench/own.ts';
   import type {
     Tool,
     ToolsList,
@@ -1508,7 +1509,7 @@
         id: `${game.id}|${p.name}`,
         label: p.name,
         icon: 'layers',
-        description: game.name,
+        description: [game.name, ownText(p)].filter(Boolean).join(' · '),
       })),
     );
     items.push({ id: 'add-game', label: 'Add a Game...', icon: 'add', separator: games.length ? '' : undefined });
@@ -1595,6 +1596,26 @@
   let sideBar = $state<ReturnType<typeof SideBar>>();
 
   /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
+  // --- A profile's own saves and settings (#74): lib/workbench/own.ts
+  const ownHost: OwnHost = {
+    get profiles() {
+      return current?.profiles ?? [];
+    },
+    get running() {
+      return isRunning;
+    },
+    ask: (request) => (quick = request),
+    confirm,
+    edit,
+    reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
+  };
+  /** The profile `name`'s own-folder entries, after a separator (`separated`) where they follow others. */
+  function profileOwnEntries(name: string, separated = false): MenuEntry[] {
+    const profile = current?.profiles.find((p) => p.name === name);
+    const entries = profile ? ownEntries(ownHost, profile) : [];
+    return separated && entries.length ? ['separator', ...entries] : entries;
+  }
+
   async function deleteProfile(profile: string) {
     const sure = await confirm(
       `Are you sure you want to delete the profile '${profile}'?`,
@@ -3395,8 +3416,13 @@
         more={sideShown === 'explorer'
           ? ['add-library', 'find-libraries', 'storage'].map((id) => menuEntry(command(id), bindings))
           : isBuiltIn(sideShown)
-            ? [menuEntry(command('install-mod'), bindings), menuEntry(command('clean-up-unused'), bindings)]
+            ? [
+                menuEntry(command('install-mod'), bindings),
+                menuEntry(command('clean-up-unused'), bindings),
+                ...profileOwnEntries(current?.game.profile ?? '', true),
+              ]
             : []}
+        profileEntries={(name) => profileOwnEntries(name)}
         bind:sections
         bind:hiddenSections
         onhide={() => (sidebarVisible = false)}

@@ -16,7 +16,8 @@
 //! `window.dialogStyle` is "native" by default); [`ask`], [`tell`] and [`pick_folder`] are the same dialogs for the
 //! first run, before there is a window; [`webview2_version`] says whether the window can open at all.
 //!
-//! It also holds the few other Windows calls the core needs ([`is_network_path`], [`copy_file`] with progress).
+//! It also holds the few other Windows calls the core needs ([`is_network_path`], [`copy_file`] with progress,
+//! [`known_folder`]).
 //!
 //! This is the only module that may use `unsafe`: COM calls into WebView2 and Win32 calls. Each block
 //! says why it is sound.
@@ -783,6 +784,40 @@ pub fn fixed_drives() -> Vec<String> {
     }
     #[cfg(not(windows))]
     Vec::new()
+}
+
+/// Where one of the user's folders is on this PC, by its name in a game's profile folders
+/// (`stroma_game_api::PROFILE_ROOTS`: `%SAVEDGAMES%`): Windows' known folder, wherever the user moved it.
+pub fn known_folder(name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{
+            FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_RoamingAppData, FOLDERID_SavedGames,
+            SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+        };
+        let id = match name.to_ascii_uppercase().as_str() {
+            "%SAVEDGAMES%" => FOLDERID_SavedGames,
+            "%DOCUMENTS%" => FOLDERID_Documents,
+            "%LOCALAPPDATA%" => FOLDERID_LocalAppData,
+            "%APPDATA%" => FOLDERID_RoamingAppData,
+            "%USERPROFILE%" => FOLDERID_Profile,
+            _ => return None,
+        };
+        // SAFETY: `id` is one of Windows' known folder ids; no token (the current user). On success the path is a
+        // NUL-terminated string Windows allocated, read once and freed with CoTaskMemFree as the function asks.
+        unsafe {
+            let path = SHGetKnownFolderPath(&raw const id, KF_FLAG_DEFAULT, None).ok()?;
+            let text = path.to_string().ok();
+            CoTaskMemFree(Some(path.0.cast()));
+            text.map(PathBuf::from)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        None
+    }
 }
 
 #[cfg(windows)]

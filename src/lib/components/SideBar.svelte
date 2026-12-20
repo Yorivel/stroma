@@ -44,6 +44,7 @@
     onnewprofile,
     onrenameprofile,
     ondeleteprofile,
+    profileEntries = () => [],
     onaddgame,
     onrefresh,
     more,
@@ -95,6 +96,8 @@
     /** A profile renamed. */
     onrenameprofile: (old: string, name: string) => void;
     ondeleteprofile: (profile: string) => void;
+    /** A profile's own entries for its right-click menu, after the others (its own saves and settings, #74). */
+    profileEntries?: (profile: string) => MenuEntry[];
     onaddgame: () => void;
     onrefresh: () => void;
     /** The "..." menu's entries. */
@@ -244,6 +247,7 @@
         'separator',
         { label: 'Rename...', keybinding: 'F2', run: () => renameProfile(profile) },
         { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
+        ...(profileEntries(profile).length ? ['separator' as const, ...profileEntries(profile)] : []),
       ];
     const pane = target.closest('.pane-header')?.closest('.pane') as HTMLElement | null;
     const section = pane && !isMovable(pane.dataset.dropPane ?? '') ? pane.dataset.section : undefined;
@@ -488,6 +492,15 @@
               onkeydown={(e) => listKeydown(e, p.name)}
             >
               <span class="name">{p.name}</span>
+              <!-- (its own saves and settings, #74: an icon each) -->
+              {#each p.own.filter((o) => o.on) as o (o.kind)}
+                <span
+                  class="codicon codicon-{o.kind === 'saves' ? 'save' : 'settings-gear'} own"
+                  role="img"
+                  aria-label="Own {o.kind}"
+                  {@attach hover({ text: `Own ${o.kind}: this profile plays with its own` })}
+                ></span>
+              {/each}
               <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
               {#if p.name === activeProfile}<span class="active-mark">
                   <span class="codicon codicon-check"></span>Active
@@ -647,6 +660,12 @@
     font-size: 0.9em;
     opacity: 0.7;
     white-space: nowrap;
+  }
+  /* A profile's own saves / settings: icons at the active mark's dimness */
+  .own {
+    flex-shrink: 0;
+    margin-right: 4px;
+    opacity: 0.7;
   }
   /* Inline buttons: shown while the row is hovered or has focus (VS Code's tree row actions). */
   .inline {

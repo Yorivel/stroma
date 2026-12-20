@@ -70,6 +70,7 @@ pub async fn launch_game(
         // (Err: what the launch answers instead of starting the game)
         move || -> Result<std::result::Result<Vec<String>, Launch>> {
             let (order, _) = managed.load_order()?;
+            let profile_dir = setup.profiles_dir().join(managed.profile());
             if !updated {
                 if let Some(update) = crate::games::version::updated(&managed.setup, &order, &steam_app, plugin)? {
                     log::info!("{name}: updated since its mods were last played: {} -> {}", update.from, update.to);
@@ -88,7 +89,7 @@ pub async fn launch_game(
             let dll = plugin.folder_dll();
             let by_exe = matches!(plugin.start(), Start::Exe { .. });
             if dll.is_none() && !by_exe {
-                let built = session::build(&setup, &order, &folder, Some(plugin))?;
+                let built = session::build(&setup, &order, &profile_dir, &folder, Some(plugin))?;
                 unserved(&name, built.unserved.len(), built.unserved.first())?;
                 session::deploy(&setup, &folder, &built)?;
                 log::info!(
@@ -98,7 +99,7 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(Vec::new()));
             }
-            let ready = prepare_mods(&app, &name, &setup, &order, &folder, plugin)?;
+            let ready = prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin)?;
             // (a game Steam starts again needs it for this run; one Stroma starts has the VFS from the start, and gets
             // it only when the player wants mods outside Stroma, #75)
             let outside = managed.outside() == crate::games::Outside::On;
@@ -134,6 +135,7 @@ pub(super) fn prepare_mods(
     name: &str,
     setup: &crate::library::GameSetup,
     order: &LoadOrder,
+    profile: &std::path::Path,
     folder: &std::path::Path,
     plugin: &dyn stroma_game_api::GamePlugin,
 ) -> Result<crate::session::Prepared> {
@@ -148,7 +150,7 @@ pub(super) fn prepare_mods(
     });
     let progress = |done: f32, doing: &str| told.tell(done, doing);
     let launched = crate::folder_dll::LAUNCH_INDEX;
-    let ready = crate::session::prepare(setup, order, folder, Some(plugin), launched, &progress);
+    let ready = crate::session::prepare(setup, order, profile, folder, Some(plugin), launched, &progress);
     crate::progress::done(app, PREPARE_TASK);
     let ready = ready?;
     for note in &ready.notes {

@@ -1,0 +1,327 @@
+//! A profile's own saves and settings (#74). A game names where it keeps them (`GamePlugin::profile_folders`); a
+//! profile that has its own of one kind keeps them in its folder, `Profiles\<Profile>\Saves\` or `Settings\`, one copy
+//! of each folder or file the game names, by its name (`Saves\Cyberpunk 2077`, `Settings\UserSettings.json`). That
+//! folder is the switch: there, the profile has its own; gone, it shares the game's.
+//!
+//! While the game (or a tool) runs from Stroma, or a start outside Stroma plays the default profile, the virtual file
+//! system opens the profile's copies in place of the real ones ([`mappings`], `stroma_vfs::launch::FOLDERS_VAR`),
+//! written beside the index the start plays ([`write`]). The real ones, and so a store's cloud sync, keep the shared
+//! saves and settings.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use stroma_game_api::{GamePlugin, ProfileFolders};
+use stroma_vfs::launch::Mapping;
+
+use crate::error::{io, Result};
+use crate::files;
+
+/// Saves or settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    Saves,
+    Settings,
+}
+
+impl Kind {
+    pub const ALL: [Self; 2] = [Self::Saves, Self::Settings];
+
+    /// Its folder in a profile's.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Self::Saves => "Saves",
+            Self::Settings => "Settings",
+        }
+    }
+
+    /// Where a profile keeps the ones it turned off and kept.
+    fn kept_dir(self) -> String {
+        format!("{} (off)", self.dir())
+    }
+
+    fn paths(self, folders: ProfileFolders) -> &'static [&'static str] {
+        match self {
+            Self::Saves => folders.saves,
+            Self::Settings => folders.settings,
+        }
+    }
+}
+
+/// The file beside an index that maps the folders of the profile it was made from ([`write`]): `Index.bin`'s is
+/// `Folders.txt`, `Launch Index.bin`'s `Launch Folders.txt`.
+pub fn file_for(index: &Path) -> PathBuf {
+    let name = index.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+    index.with_file_name(name.replace(crate::session::INDEX, "Folders.txt"))
+}
+
+/// A real folder or file of the game's and its copy in a profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pair {
+    pub real: PathBuf,
+    pub own: PathBuf,
+    /// A file (its last part has an ending), not a folder.
+    pub file: bool,
+}
+
+/// The real paths `path` names on this PC: its user's folder, then each part; a `*` part is each folder there.
+fn real(path: &str) -> Vec<PathBuf> {
+    let mut parts = path.split('\\');
+    let Some(root) = parts.next().and_then(crate::desktop::known_folder) else { return Vec::new() };
+    parts.fold(vec![root], |found, part| match part {
+        "*" => found
+            .iter()
+            .flat_map(|dir| files::subfolders(dir).unwrap_or_default().into_iter().map(|s| dir.join(s)))
+            .collect(),
+        part => found.into_iter().map(|dir| dir.join(part)).collect(),
+    })
+}
+
+/// Each of the game's folders and files of `kind` with its copy in the profile at `profile` (its folder).
+pub fn pairs(plugin: &dyn GamePlugin, kind: Kind, profile: &Path) -> Vec<Pair> {
+    let own_dir = profile.join(kind.dir());
+    let pairs = kind.paths(plugin.profile_folders()).iter().flat_map(|path| {
+        let file = path.rsplit('\\').next().is_some_and(|last| last.contains('.'));
+        let own_dir = &own_dir;
+        real(path).into_iter().filter_map(move |real| {
+            let own = own_dir.join(real.file_name()?);
+            Some(Pair { real, own, file })
+        })
+    });
+    pairs.collect()
+}
+
+/// Whether the game names folders of `kind` (a profile can have its own of them).
+pub fn offered(plugin: &dyn GamePlugin, kind: Kind) -> bool {
+    !kind.paths(plugin.profile_folders()).is_empty()
+}
+
+/// Whether the profile at `profile` has its own of `kind`.
+pub fn has(profile: &Path, kind: Kind) -> bool {
+    profile.join(kind.dir()).is_dir()
+}
+
+/// Whether the profile at `profile` kept some of `kind` when it stopped having its own ([`turn_off`]).
+pub fn kept(profile: &Path, kind: Kind) -> bool {
+    profile.join(kind.kept_dir()).is_dir()
+}
+
+/// What the game opens in place of the real ones while the profile at `profile` plays: each kind it has its own of.
+/// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one.
+pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>> {
+    let mut maps = Vec::new();
+    for kind in Kind::ALL.into_iter().filter(|&kind| has(profile, kind)) {
+        for Pair { real, own, file } in pairs(plugin, kind, profile) {
+            if !file {
+                std::fs::create_dir_all(&own).map_err(io("create", &own))?;
+            }
+            let text = |p: &Path| p.to_string_lossy().into_owned();
+            maps.push(Mapping { from: text(&real), to: text(&own), file });
+        }
+    }
+    Ok(maps)
+}
+
+/// Writes the profile's mappings beside `index` ([`file_for`]), or removes that file when it has none.
+pub fn write(plugin: Option<&dyn GamePlugin>, profile: &Path, index: &Path) -> Result<()> {
+    let at = file_for(index);
+    let maps = match plugin {
+        Some(plugin) => mappings(plugin, profile)?,
+        None => Vec::new(),
+    };
+    if maps.is_empty() {
+        return files::missing_ok(std::fs::remove_file(&at)).map(drop).map_err(io("remove", &at));
+    }
+    files::write_atomic(&at, stroma_vfs::launch::folders_value(&maps).to_string_lossy().as_bytes())
+}
+
+/// What the profile starts its own `kind` with ([`turn_on`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Start {
+    /// Nothing: a new game, the game's default settings.
+    Empty,
+    /// A copy of the shared ones as they are now.
+    Copy,
+    /// The ones it kept when it turned them off.
+    Kept,
+}
+
+/// Gives the profile at `profile` its own `kind`, started as `start` says.
+pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start) -> Result<()> {
+    let dir = profile.join(kind.dir());
+    let kept = profile.join(kind.kept_dir());
+    if start == Start::Kept && kept.is_dir() {
+        return std::fs::rename(&kept, &dir).map_err(io("rename", &kept));
+    }
+    std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
+    if start == Start::Copy {
+        for Pair { real, own, file } in pairs(plugin, kind, profile) {
+            if file && real.is_file() {
+                std::fs::copy(&real, &own).map_err(io("copy", &real))?;
+            } else if !file && real.is_dir() {
+                files::copy_dir(&real, &own)?;
+            }
+        }
+    }
+    log::info!("{}: own {} on", profile.display(), kind.dir());
+    Ok(())
+}
+
+/// The profile at `profile` shares the game's `kind` again: its own are kept aside (an earlier kept set replaced), or
+/// with `merge` copied over the shared ones (the same names replaced) and removed.
+pub fn turn_off(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, merge: bool) -> Result<()> {
+    let dir = profile.join(kind.dir());
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    if merge {
+        copy_over(plugin, kind, profile, &|pair| (pair.own.clone(), pair.real.clone()))?;
+        std::fs::remove_dir_all(&dir).map_err(io("remove", &dir))?;
+    } else {
+        let kept = profile.join(kind.kept_dir());
+        if kept.is_dir() {
+            std::fs::remove_dir_all(&kept).map_err(io("remove", &kept))?;
+        }
+        std::fs::rename(&dir, &kept).map_err(io("rename", &dir))?;
+    }
+    log::info!("{}: own {} off ({})", profile.display(), kind.dir(), if merge { "merged" } else { "kept" });
+    Ok(())
+}
+
+/// Copies each of the profile's own `kind` over where `to` says (the shared ones, another profile's), file by file:
+/// what is there under another name stays.
+fn copy_over(
+    plugin: &dyn GamePlugin,
+    kind: Kind,
+    profile: &Path,
+    to: &dyn Fn(&Pair) -> (PathBuf, PathBuf),
+) -> Result<()> {
+    for pair in pairs(plugin, kind, profile) {
+        let (from, into) = to(&pair);
+        if pair.file && from.is_file() {
+            if let Some(parent) = into.parent() {
+                std::fs::create_dir_all(parent).map_err(io("create", parent))?;
+            }
+            std::fs::copy(&from, &into).map_err(io("copy", &from))?;
+        } else if !pair.file && from.is_dir() {
+            files::copy_dir(&from, &into)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the saves of the profile at `from` (its own, or the shared ones when it has none) to the profile at `to`
+/// (into its own, or the shared ones when it has none; `to` None: the shared ones): the same names replaced.
+pub fn copy_saves(plugin: &dyn GamePlugin, from: &Path, to: Option<&Path>) -> Result<()> {
+    let from_own = has(from, Kind::Saves);
+    let to = to.filter(|to| has(to, Kind::Saves));
+    copy_over(plugin, Kind::Saves, from, &|pair| {
+        let source = if from_own { pair.own.clone() } else { pair.real.clone() };
+        let name = pair.own.file_name().map_or_default(PathBuf::from);
+        let target = to.map_or_else(|| pair.real.clone(), |to| to.join(Kind::Saves.dir()).join(name));
+        (source, target)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_index_has_its_folders_file_beside_it() {
+        let dir = Path::new(r"D:\Library\Game\Generated");
+        assert_eq!(file_for(&dir.join("Index.bin")), dir.join("Folders.txt"));
+        assert_eq!(file_for(&dir.join("Launch Index.bin")), dir.join("Launch Folders.txt"));
+    }
+
+    /// A game whose saves are a folder and whose settings a file in `%LOCALAPPDATA%\<rel>`.
+    struct Keeps(ProfileFolders);
+    impl GamePlugin for Keeps {
+        fn game(&self) -> &stroma_game_api::Game {
+            &stroma_crimson_desert::GAME
+        }
+        fn profile_folders(&self) -> ProfileFolders {
+            self.0
+        }
+    }
+    fn keeps(rel: &Path) -> Keeps {
+        let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+        let (saves, settings) = (
+            leak(format!(r"%LOCALAPPDATA%\{}\Saves", rel.display())),
+            leak(format!(r"%LOCALAPPDATA%\{}\Settings\a.ini", rel.display())),
+        );
+        Keeps(ProfileFolders { saves: Box::leak(Box::new([saves])), settings: Box::leak(Box::new([settings])) })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_profile_has_its_own_saves_and_settings_and_shares_them_again() {
+        let local = crate::desktop::known_folder("%LOCALAPPDATA%").expect("(Windows has one)");
+        let tmp = tempfile::tempdir().unwrap();
+        let Ok(under_local) = tmp.path().strip_prefix(&local) else { return }; // (a temp folder elsewhere: nothing to test)
+        let game = keeps(under_local);
+        let (real, profiles) = (tmp.path().to_owned(), tmp.path().join("Profiles"));
+        crate::testing::files(
+            &real,
+            &[("Saves\\1.sav", "shared"), ("Settings\\a.ini", "shared"), ("Settings\\b.ini", "not named")],
+        );
+        let (p, q) = (profiles.join("P"), profiles.join("Q"));
+        for dir in [&p, &q] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        assert_eq!(mappings(&game, &p).unwrap(), [], "(shares them)");
+
+        turn_on(&game, &p, Kind::Saves, Start::Copy).unwrap();
+        turn_on(&game, &p, Kind::Settings, Start::Empty).unwrap();
+        assert_eq!(std::fs::read_to_string(p.join(r"Saves\Saves\1.sav")).unwrap(), "shared");
+        assert!(!p.join(r"Settings\a.ini").exists(), "(empty: the game's defaults)");
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        assert_eq!(
+            mappings(&game, &p).unwrap(),
+            [
+                Mapping { from: text(&real.join("Saves")), to: text(&p.join(r"Saves\Saves")), file: false },
+                Mapping { from: text(&real.join(r"Settings\a.ini")), to: text(&p.join(r"Settings\a.ini")), file: true },
+            ]
+        );
+        let index = tmp.path().join("Index.bin");
+        write(Some(&game), &p, &index).unwrap();
+        assert!(std::fs::read_to_string(file_for(&index)).unwrap().contains(r"a.ini*>"));
+        write(Some(&game), &q, &index).unwrap();
+        assert!(!file_for(&index).exists(), "(a profile sharing them: none)");
+
+        // (its own saves go to Q, which shares the game's: into the shared ones)
+        std::fs::write(p.join(r"Saves\Saves\1.sav"), "P's").unwrap();
+        copy_saves(&game, &p, Some(&q)).unwrap();
+        assert_eq!(std::fs::read_to_string(real.join(r"Saves\1.sav")).unwrap(), "P's");
+        std::fs::write(real.join(r"Saves\1.sav"), "shared").unwrap();
+
+        turn_off(&game, &p, Kind::Saves, false).unwrap();
+        assert!(!has(&p, Kind::Saves) && kept(&p, Kind::Saves));
+        turn_on(&game, &p, Kind::Saves, Start::Kept).unwrap();
+        assert_eq!(std::fs::read_to_string(p.join(r"Saves\Saves\1.sav")).unwrap(), "P's", "(the kept ones)");
+        turn_off(&game, &p, Kind::Saves, true).unwrap();
+        assert!(!has(&p, Kind::Saves));
+        assert_eq!(std::fs::read_to_string(real.join(r"Saves\1.sav")).unwrap(), "P's", "(merged into the shared ones)");
+        assert_eq!(std::fs::read_to_string(real.join(r"Settings\b.ini")).unwrap(), "not named");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_users_folders_are_found_and_a_star_is_each_folder_there() {
+        let local = crate::desktop::known_folder("%LOCALAPPDATA%").expect("(Windows has one)");
+        assert_eq!(real(r"%LocalAppData%\Game\a.ini"), [local.join(r"Game\a.ini")]);
+        assert_eq!(real(r"%TEMP%\Game"), Vec::<PathBuf>::new());
+        let tmp = tempfile::tempdir().unwrap();
+        let rel = tmp.path().strip_prefix(&local);
+        if let Ok(rel) = rel {
+            for account in ["1", "2"] {
+                std::fs::create_dir_all(tmp.path().join(account)).unwrap();
+            }
+            std::fs::write(tmp.path().join("file.save"), "").unwrap();
+            let found = real(&format!(r"%LOCALAPPDATA%\{}\*", rel.display()));
+            assert_eq!(found, [tmp.path().join("1"), tmp.path().join("2")], "(folders only)");
+        }
+    }
+}

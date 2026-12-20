@@ -84,6 +84,10 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
         ("vfs", "Stroma's virtual file system, as this version of Stroma wrote it."),
         ("asi-exe", "The exe that loads the ASI mods in its folder."),
         ("loader", "The game plugin's loader, which that exe loads first: it serves the game its packed files."),
+        (
+            "folders",
+            "The profile's own saves and settings: the file saying which folders the game gets in their place.",
+        ),
     ];
 }
 
@@ -116,9 +120,11 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
             log::info!("folder DLL: written to {}", at.display());
         }
     }
+    let index = setup.generated_dir().join(if plays == Plays::Launched { LAUNCH_INDEX } else { crate::session::INDEX });
     let note = Note {
         game: folder.to_owned(),
-        index: setup.generated_dir().join(if plays == Plays::Launched { LAUNCH_INDEX } else { crate::session::INDEX }),
+        folders: Some(crate::profile_folders::file_for(&index)),
+        index,
         vanilla: plays == Plays::Vanilla,
         notice: (plays == Plays::Default).then(std::env::current_exe).and_then(std::result::Result::ok),
         output: setup.output_dir(),
@@ -162,7 +168,9 @@ pub fn start_exe(
         asi_exe: Some(game.exe.as_ref()),
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-    let vars = [("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
+    let folders = launch_folders(setup);
+    let mut vars = vec![("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
+    vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
     stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
 }
 
@@ -198,14 +206,21 @@ pub fn start_tool(data: &UserData, setup: &GameSetup, folder: &Path, tool: ToolR
     // (created in the mod's folder, which is real; the DLL moves it to its start folder, which may be there only
     // through the mods)
     let (place, dir) = (place.map(Path::to_string_lossy), start_in.to_string_lossy());
-    let (created_in, vars) = match &place {
+    let (created_in, mut vars) = match &place {
         Some(place) => (
             exe.parent().unwrap_or(start_in),
             vec![(stroma_vfs::launch::SELF_VAR, place.as_ref()), (stroma_vfs::launch::DIR_VAR, dir.as_ref())],
         ),
         None => (start_in, Vec::new()),
     };
+    let folders = launch_folders(setup);
+    vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
     stroma_vfs::launch::launch(exe, &arguments, created_in, &vars, &vfs).map_err(io("start", exe))
+}
+
+/// The folders the launched profile maps (its own saves and settings, #74), written beside [`LAUNCH_INDEX`].
+fn launch_folders(setup: &GameSetup) -> Option<String> {
+    std::fs::read_to_string(crate::profile_folders::file_for(&setup.generated_dir().join(LAUNCH_INDEX))).ok()
 }
 
 /// What a start of the game outside Stroma plays now; None when it has no folder DLL in place.
@@ -262,9 +277,15 @@ pub fn game_paths(folder: &Path, dll: FolderDll) -> Vec<String> {
 
 /// Gets the default profile's mods (`order`) ready in the note's index, when the game has a folder DLL; a mod list that
 /// can't be (a clash) removes it, so a start from Steam runs without mods rather than with a stale list.
-pub fn keep_current(setup: &GameSetup, order: &crate::library::load_order::LoadOrder, plugin: Option<&dyn GamePlugin>) {
+pub fn keep_current(
+    setup: &GameSetup,
+    order: &crate::library::load_order::LoadOrder,
+    profile: &Path,
+    plugin: Option<&dyn GamePlugin>,
+) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
-    if let Err(e) = crate::session::prepare(setup, order, &record.game, plugin, crate::session::INDEX, &|_, _| ()) {
+    let index = crate::session::INDEX;
+    if let Err(e) = crate::session::prepare(setup, order, profile, &record.game, plugin, index, &|_, _| ()) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }

@@ -119,6 +119,10 @@ pub struct Note {
     /// The game plugin's loader, which that exe loads first (`launch::LOADER_VAR`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader: Option<PathBuf>,
+    /// The file with the folders the index's profile maps (`launch::FOLDERS_VAR`'s value: its own saves and
+    /// settings, #74), when it has some: read as the game starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<PathBuf>,
 }
 
 impl Note {
@@ -175,6 +179,7 @@ mod tests {
             vfs: r"C:\Users\x\AppData\Roaming\Stroma\VFS\StromaVFS.dll".into(),
             asi_exe: Some(r"bin64\CrimsonDesert.exe".into()),
             loader: Some(r"C:\Users\x\AppData\Roaming\Stroma\VFS\Loader.dll".into()),
+            folders: None,
         };
         std::fs::write(dir.path().join(NOTE), toml::to_string(&note).expect("(it serializes)")).expect("(written)");
         assert_eq!(Note::read(dir.path()), Some(note));

@@ -182,7 +182,12 @@ export interface Profile {
   name: string;
   /** How many mods it has on; null when its load order can't be read (the core logs why). */
   enabledCount: number | null;
+  /** Its own saves and settings (#74), of each kind its game names (none: the game names none). */
+  own: { kind: OwnKind; on: boolean; kept: boolean }[];
 }
+
+/** A kind of a profile's own folders (core: profile_folders::Kind). */
+export type OwnKind = 'saves' | 'settings';
 
 /** One line of a profile's load order (core: commands::EntryView). */
 export interface Entry {

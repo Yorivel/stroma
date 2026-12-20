@@ -289,8 +289,21 @@ A profile can have its own saves and settings, which live outside the game's fol
 `Saved Games\CD Projekt Red\Cyberpunk 2077`, Crimson Desert's `%LOCALAPPDATA%\Pearl Abyss\CD\save`). The user's
 decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
 
-- **The map:** `STROMA_VFS_FOLDERS` (`stroma_vfs::launch::folders_value` / `folders`): pairs of full paths, `from>to`,
-  `|` between them (neither can be in a path). Programs started through the VFS inherit it.
+- **Where they are:** a game file's `[profile-folders]` (a plugin's `profile_folders`): paths from one of the user's
+  known folders (`%SAVEDGAMES%`, `%LOCALAPPDATA%`...; `PROFILE_ROOTS`), `*` for each folder there (Crimson Desert's
+  account folders). A path whose last part has an ending is a file.
+- **The switch (`src-tauri/src/profile_folders.rs`):** a profile has its own when its folder holds `Saves\` or
+  `Settings\`: one copy of each real folder or file, by its name. On: empty, a copy of the shared ones, or the ones kept
+  when it was last turned off (`Saves (off)\`). Off: kept aside, or copied over the shared ones. Copy Saves To copies a
+  profile's saves (its own, or the shared ones) into another's (or the shared ones). Backups and profile copies carry
+  them, as they are in the profile's folder.
+- **The map:** `STROMA_VFS_FOLDERS` (`stroma_vfs::launch::folders_value` / `folders`): pairs of full paths, `from>to`
+  (a file's `from*>to`), `|` between them (none can be in a path). Programs started through the VFS inherit it.
+  `session::prepare` writes the profile's beside the index it compiles (`Folders.txt`, `Launch Folders.txt`); a start
+  of the exe or a tool from Stroma passes the launch's, and the folder DLL's note names the file of the index it plays
+  (`folders`), so a start outside Stroma gets the default profile's.
+- **A mapped file** takes its siblings whose names go on from its name along (`UserSettings.json.tmp`): a settings file
+  written to a temp file and renamed stays on the profile's drive, as a rename can't cross drives.
 - **In the hook (`vfs-hook/src/maps.rs`):** a path in a mapped folder or under it, opened by its full path or relative
   to a handle of a folder above, is opened in the other folder instead, whole: no merging, no copy on write, no deleted
   list; what the program writes, deletes or renames happens there for real. One opened relative to a handle of the

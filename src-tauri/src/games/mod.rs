@@ -419,7 +419,7 @@ impl ManagedGame {
             }
             let Ok(profile) = setup.existing_profile(&profile) else { return };
             match setup.load_order(&profile) {
-                Ok((order, _)) => crate::folder_dll::keep_current(&setup, &order, plugin),
+                Ok((order, _)) => crate::folder_dll::keep_current(&setup, &order, &setup.profile_dir(&profile), plugin),
                 Err(e) => log::warn!("{name}: the default profile's mod list can't be read: {e}"),
             }
         });

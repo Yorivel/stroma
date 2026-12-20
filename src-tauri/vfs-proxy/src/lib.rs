@@ -118,6 +118,11 @@ fn start(module: HINSTANCE) {
         Some(exe) => std::env::set_var(ASI_EXE_VAR, exe),
         None => std::env::remove_var(ASI_EXE_VAR),
     }
+    // (the profile's own saves and settings, as the index was made; none: whatever the game started with)
+    match note.folders.as_ref().and_then(|file| std::fs::read_to_string(file).ok()) {
+        Some(folders) => std::env::set_var(stroma_vfs::launch::FOLDERS_VAR, folders),
+        None => std::env::remove_var(stroma_vfs::launch::FOLDERS_VAR),
+    }
     match &note.loader {
         Some(loader) => std::env::set_var(LOADER_VAR, loader),
         None => std::env::remove_var(LOADER_VAR),

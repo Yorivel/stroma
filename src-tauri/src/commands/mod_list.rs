@@ -9,6 +9,19 @@ pub struct ProfileView {
     name: String,
     /// How many mods it has on; `None` when its load order can't be read (that is logged).
     enabled_count: Option<usize>,
+    /// Its own saves and settings (#74), of each kind the game names where it keeps them.
+    own: Vec<OwnView>,
+}
+
+/// A kind of a profile's own folders ([`crate::profile_folders`]).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnView {
+    kind: crate::profile_folders::Kind,
+    /// The profile has its own.
+    on: bool,
+    /// It kept some when it turned them off: turning them on again can start with those.
+    kept: bool,
 }
 
 /// One line of the mod list.
@@ -276,7 +289,18 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
                 None
             }
         };
-        ProfileView { name: p.into(), enabled_count }
+        let dir = game.setup.profile_dir(&p);
+        let kinds = crate::profile_folders::Kind::ALL.into_iter();
+        let offered =
+            kinds.filter(|&kind| game.plugin().is_some_and(|plugin| crate::profile_folders::offered(plugin, kind)));
+        let own = offered
+            .map(|kind| OwnView {
+                kind,
+                on: crate::profile_folders::has(&dir, kind),
+                kept: crate::profile_folders::kept(&dir, kind),
+            })
+            .collect();
+        ProfileView { name: p.into(), enabled_count, own }
     };
     Ok(game.setup.profile_names()?.into_iter().map(view).collect())
 }
@@ -654,6 +678,79 @@ pub fn rename_profile(
     new: String,
 ) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| g.rename_profile(&old, &new))
+}
+
+/// Gives the profile `name` its own saves or settings (#74), started as `start` says, or has it share the game's again:
+/// its own kept aside, or with `merge` copied over the shared ones. Refused while the game runs. The view of `profile`.
+#[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "a command's arguments are what the interface sends")]
+pub fn set_own_folders(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    kind: crate::profile_folders::Kind,
+    on: bool,
+    start: Option<crate::profile_folders::Start>,
+    merge: Option<bool>,
+) -> Answer<GameView> {
+    use crate::profile_folders::{turn_off, turn_on, Start};
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let plugin = own_folders_plugin(g)?;
+        let dir = g.setup.profile_dir(&g.setup.existing_profile(&name)?);
+        if on {
+            turn_on(plugin, &dir, kind, start.unwrap_or(Start::Empty))
+        } else {
+            turn_off(plugin, &dir, kind, merge.unwrap_or(false))
+        }
+    })
+}
+
+/// Copy Saves To (#74): the saves of the profile `from` (its own, or the shared ones when it has none) into the profile
+/// `to`'s (or into the shared ones: `to` None), the same names replaced. Refused while the game runs.
+#[tauri::command]
+pub fn copy_saves(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    from: String,
+    to: Option<String>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let plugin = own_folders_plugin(g)?;
+        let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
+        let (from_dir, to_dir) = (dir(&from)?, to.as_deref().map(dir).transpose()?);
+        crate::profile_folders::copy_saves(plugin, &from_dir, to_dir.as_deref())?;
+        log::info!("{}: saves copied from {from} to {}", g.name, to.as_deref().unwrap_or("the shared ones"));
+        Ok(())
+    })
+}
+
+/// Open Saves Folder / Open Settings Folder (#74): the profile's own, or the game's shared one, in Explorer.
+#[tauri::command]
+pub async fn reveal_own_folder(
+    state: State<'_>,
+    game: String,
+    name: String,
+    kind: crate::profile_folders::Kind,
+) -> Answer<()> {
+    let path = answer(state.user_data().and_then(|data| {
+        let g = ManagedGame::open(data, &game)?;
+        let dir = g.setup.profile_dir(&g.setup.existing_profile(&name)?);
+        let first = crate::profile_folders::pairs(own_folders_plugin(&g)?, kind, &dir).into_iter().next();
+        let first = first.ok_or_else(|| Error::not_found(kind.dir(), g.name.to_string()))?;
+        Ok(if crate::profile_folders::has(&dir, kind) { first.own } else { first.real })
+    }))?;
+    super::launch::reveal_in_windows(path).await
+}
+
+/// The game's plugin, when it names folders for a profile's own saves or settings.
+fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::GamePlugin> {
+    g.plugin()
+        .filter(|p| crate::profile_folders::Kind::ALL.into_iter().any(|kind| crate::profile_folders::offered(*p, kind)))
+        .ok_or_else(|| {
+            Error::refused("Game", g.name.to_string(), "Stroma doesn't know where it keeps its saves and settings")
+        })
 }
 
 /// Deletes a profile; when it was active, another one becomes active first.

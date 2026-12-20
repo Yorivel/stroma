@@ -36,6 +36,7 @@ mod net;
 mod nexus;
 mod notice;
 mod plugins;
+mod profile_folders;
 mod progress;
 mod running;
 mod session;
@@ -198,6 +199,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::create_profile,
         commands::rename_profile,
         commands::delete_profile,
+        commands::set_own_folders,
+        commands::copy_saves,
+        commands::reveal_own_folder,
         commands::install_mods,
         commands::finish_install,
         commands::sort_files,
