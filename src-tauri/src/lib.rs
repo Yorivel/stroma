@@ -19,6 +19,7 @@
 
 mod anticheat;
 mod backup;
+mod clock;
 mod commands;
 mod conflicts;
 mod desktop;

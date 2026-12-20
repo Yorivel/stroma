@@ -346,8 +346,7 @@ async fn identify_files(state: &State<'_>, nexus: &NexusState<'_>, game: &str) -
             let (Some(page), None, Some(source)) = (info.nexus_id, info.nexus_file_id, info.source) else { continue };
             let path = std::path::PathBuf::from(source);
             let Ok(meta) = std::fs::metadata(&path) else { continue };
-            let changed = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
-            let key = (path, meta.len(), changed.map_or(0, |d| d.as_secs()));
+            let key = (path, meta.len(), crate::clock::modified(&meta));
             if lock(&ASKED).contains(&key) {
                 continue;
             }

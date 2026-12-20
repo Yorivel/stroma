@@ -85,11 +85,7 @@ pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
         let archive = Archive {
             title: found.as_ref().and_then(|f| f.file_name.clone()).unwrap_or(stem),
             size: meta.len(),
-            modified: meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs()),
+            modified: crate::clock::modified(&meta),
             file_id: found.as_ref().and_then(|f| f.file_id),
             version: found.as_ref().and_then(|f| f.file_version.clone()),
             installed: mods

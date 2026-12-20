@@ -625,7 +625,7 @@ fn content_root(all: &Path, judge: Judge) -> String {
 
 /// Now, in UTC, as Mod.toml's `installed` takes it.
 pub(crate) fn now() -> toml::value::Datetime {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let secs = crate::clock::now();
     let (days, rest) = (secs / 86_400, secs % 86_400);
     // (days since 1970-01-01 to a civil date: Howard Hinnant's algorithm)
     let z = days.cast_signed() + 719_468;

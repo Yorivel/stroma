@@ -37,7 +37,7 @@ struct UserInfo {
 pub async fn fetch(client: &Client, access_token: &str) -> Result<Account> {
     let credential = Credential::Bearer(access_token.to_owned());
     let info: UserInfo = client.get_json("reading the account", config::USERINFO, Some(&credential)).await?;
-    Ok(account_from(info, now()))
+    Ok(account_from(info, crate::clock::now()))
 }
 
 /// The REST API's answer for a personal API key (`/v1/users/validate.json`; the rest, the e-mail address included,
@@ -68,10 +68,6 @@ fn account_from(info: UserInfo, now: u64) -> Account {
     let premium = info.membership_roles.iter().any(|role| role.to_ascii_lowercase().contains("premium"))
         || info.premium_expiry.is_some_and(|expiry| expiry > now);
     Account { name: info.name, avatar: info.avatar.filter(|a| !a.is_empty()), premium }
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]

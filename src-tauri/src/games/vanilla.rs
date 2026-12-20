@@ -290,11 +290,7 @@ pub(crate) fn walk(folder: &Path) -> Result<HashMap<String, (PathBuf, u64, u64)>
             if meta.is_dir() {
                 stack.push(path);
             } else {
-                let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
-                found.insert(
-                    name_key(&relative(folder, &path)),
-                    (path, meta.len(), modified.map_or(0, |d| d.as_secs())),
-                );
+                found.insert(name_key(&relative(folder, &path)), (path, meta.len(), crate::clock::modified(&meta)));
             }
         }
     }

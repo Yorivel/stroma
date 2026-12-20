@@ -36,12 +36,12 @@ impl std::fmt::Debug for Tokens {
 impl Tokens {
     /// Tokens from a token answer, expiring `expires_in` seconds from now.
     pub fn new(access: String, refresh: String, expires_in: Option<u64>) -> Self {
-        Self { access, refresh, expires_at: expires_in.map_or(0, |secs| now() + secs) }
+        Self { access, refresh, expires_at: expires_in.map_or(0, |secs| crate::clock::now() + secs) }
     }
 
     /// Whether the access token has expired or is about to (one with no known expiry is used until refused).
     pub fn expiring(&self) -> bool {
-        self.expires_at != 0 && now() + RENEW_BEFORE_SECS >= self.expires_at
+        self.expires_at != 0 && crate::clock::now() + RENEW_BEFORE_SECS >= self.expires_at
     }
 }
 
@@ -120,10 +120,6 @@ fn entry() -> Result<keyring::Entry> {
 
 fn store_error(action: &'static str, e: &keyring::Error) -> Error {
     Error::nexus(action, format!("Windows' credential store: {e}"))
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]

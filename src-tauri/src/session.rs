@@ -418,7 +418,7 @@ fn game_paths(folder: &Path) -> Result<Vec<String>> {
 /// A file's size and modified time (seconds since 1970).
 fn stamp(path: &Path) -> std::io::Result<(u64, u64)> {
     let meta = std::fs::metadata(path)?;
-    let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let modified = crate::clock::secs(meta.modified()?);
     Ok((meta.len(), modified))
 }
 
