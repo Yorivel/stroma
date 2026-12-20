@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-20
+
 ### Security
 
 - Stroma's window runs with a content security policy: it loads only its own scripts and talks only to its own core,
