@@ -1025,8 +1025,7 @@ mod win32 {
         let dpi = n.layout.dpi;
         let (height, side) = (scaled(HEIGHT, dpi), scaled(ICON, dpi));
         let inset = (height - side) / 2;
-        // (the exe's own icon, at the id Tauri gives it)
-        let id = PCWSTR(32512 as *const u16);
+        let id = PCWSTR(crate::desktop::ICON_ID as usize as *const u16); // (the exe's own icon)
         let module = GetModuleHandleW(None).unwrap_or_default();
         if let Ok(image) = LoadImageW(Some(module.into()), id, IMAGE_ICON, side, side, LR_DEFAULTCOLOR) {
             let _ = DrawIconEx(dc, inset, inset, HICON(image.0), side, side, 0, None, DI_NORMAL);

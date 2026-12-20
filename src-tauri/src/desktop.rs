@@ -116,7 +116,7 @@ pub fn open_main_window<R: Runtime>(
     let window = builder.build()?;
     #[cfg(windows)]
     match window.hwnd() {
-        Ok(hwnd) => win32::clear_window_icon(hwnd.0),
+        Ok(hwnd) => win32::icon_from_exe(hwnd.0),
         Err(e) => log::warn!("window icon left as Tauri set it: {e}"),
     }
     if let Some((x, y)) = centre_on {
@@ -848,6 +848,9 @@ mod webview2 {
 }
 
 #[cfg(windows)]
+pub(crate) use win32::ICON_ID;
+
+#[cfg(windows)]
 mod win32 {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -1223,20 +1226,44 @@ mod win32 {
         }
     }
 
+    /// The exe's icon, at the id Tauri gives it (`LoadImageW`'s resource name).
+    pub const ICON_ID: u16 = 32512;
+
     /// Takes back the icon Tauri gives the window (one frame of the exe's icon, 32 px at 96 DPI), so that Windows
     /// draws the window's icon from the exe's icon file, at the size it needs: the taskbar scales a window's own
     /// icon to its icon size with hard edges, where from the file it takes the frame made for that size
-    /// (`scripts/make_icons.py`). The title bar is our own, so the window shows no icon of its own anywhere. Done
-    /// while the window is still hidden: the taskbar reads the icon when it makes the window's button.
-    pub fn clear_window_icon(hwnd: *mut core::ffi::c_void) {
+    /// (`scripts/make_icons.py`). Alt+Tab has no such way back to the file, so the window's class gets the exe's icon,
+    /// at the sizes Windows names for icons, as VS Code's window has it (its own icons empty, its class's set). The title
+    /// bar is our own, so the window shows no icon of its own anywhere. Done while the window is still hidden: the
+    /// taskbar reads the icon when it makes the window's button.
+    pub fn icon_from_exe(hwnd: *mut core::ffi::c_void) {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, ICON_BIG, ICON_SMALL, WM_SETICON};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, LoadImageW, SendMessageW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, ICON_BIG,
+            ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        };
 
+        let hwnd = HWND(hwnd);
         for which in [ICON_SMALL, ICON_BIG] {
             // SAFETY: `hwnd` is this app's own live window, handed over by Tauri on the thread that owns it; the
             // message only clears its icon (Tauri keeps and frees its own).
             unsafe {
-                let _ = SendMessageW(HWND(hwnd), WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(0)));
+                let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(0)));
+            }
+        }
+        // SAFETY: no name: this process's exe, mapped for as long as it runs.
+        let Ok(exe) = (unsafe { GetModuleHandleW(None) }) else { return };
+        for (slot, x, y) in [(GCLP_HICON, SM_CXICON, SM_CYICON), (GCLP_HICONSM, SM_CXSMICON, SM_CYSMICON)] {
+            // SAFETY: the exe's own icon resource, by id; shared, so Windows keeps it for the process's life and it is
+            // never destroyed (the class holds it). The class is this app's own, set on its own window's thread.
+            unsafe {
+                let size = (GetSystemMetrics(x), GetSystemMetrics(y));
+                let id = PCWSTR(ICON_ID as usize as *const u16);
+                if let Ok(icon) = LoadImageW(Some(exe.into()), id, IMAGE_ICON, size.0, size.1, LR_SHARED) {
+                    #[allow(clippy::cast_possible_wrap)] // (a handle's value, kept as the class's number)
+                    SetClassLongPtrW(hwnd, slot, icon.0 as isize);
+                }
             }
         }
     }
