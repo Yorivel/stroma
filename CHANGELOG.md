@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-20
+
 ### Added
 
 - "Go to Mod..." (Ctrl+P or Ctrl+E, VS Code's Go to File keys; View menu): the open profile's mods by name, each with
