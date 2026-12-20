@@ -387,8 +387,6 @@
   let conflicts = $state<ModConflicts[]>([]);
   /** What the core calls the files the game and its mods wrote, as if they were a mod after all others. */
   const OUTPUT = 'Game Output';
-  /** How many mods win files of others: the status bar's count. */
-  const overwriting = $derived(conflicts.filter((m) => m.wins.length).length);
   let conflictsTree = $state<ConflictsTree>();
 
   /** Each mod's counts, for the mod list's flags. */
@@ -1033,8 +1031,10 @@
    *  other, once a start (one put off is asked at the next); the games are read again when one was answered. */
   async function askOutside() {
     let answered = false;
-    for (const game of games.filter((g) => g.outside === 'unasked' && g.install))
-      answered = (await call<Game>('ask_mods_outside', { game: game.id }))?.outside !== 'unasked' || answered;
+    for (const game of games.filter((g) => g.outside === 'unasked' && g.install)) {
+      const on = await confirmOutside(game, true);
+      if (on !== null) answered = !!(await call<Game>('set_mods_outside', { game: game.id, on })) || answered;
+    }
     if (answered) await refresh();
   }
 
@@ -1395,8 +1395,27 @@
     launchGame: (game) => void launchGame(game),
     playVanilla,
     checkGameFiles: (game) => void checkGameFiles(game),
+    confirmOutside: (game) => confirmOutside(game),
     withProgress,
   });
+
+  // --- Mods Outside Stroma (#75): the card that asks before it goes on, with its warning about online games; for a
+  // game added (or added before Stroma asked) it is the question itself, Turn On or Keep It Off.
+  const OUTSIDE_NOTICE = 'mods-outside-stroma';
+  let outsideAsk = $state<{ game: Game; adding: boolean; answer: (on: boolean | null) => void } | null>(null);
+  let outsideNoAsk = $state(false);
+  /** Whether to turn it on (null: put off); a turn-on the user said not to ask about again goes on at once. */
+  function confirmOutside(game: Game, adding = false): Promise<boolean | null> {
+    if (!adding && settings['dismissed-notices'].includes(OUTSIDE_NOTICE)) return Promise.resolve(true);
+    outsideNoAsk = false;
+    return new Promise((answer) => (outsideAsk = { game, adding, answer }));
+  }
+  function answerOutside(on: boolean | null) {
+    const ask = outsideAsk;
+    outsideAsk = null;
+    if (on && outsideNoAsk && ask && !ask.adding) void call('dismiss_notice', { id: OUTSIDE_NOTICE });
+    ask?.answer(on);
+  }
 
   async function openStorage() {
     modal = 'storage';
@@ -1561,6 +1580,7 @@
         }
         // (its folder checked at once: a game modded by other means is told before its first launch)
         void checkGameFiles(game);
+        if (game.outside === 'unasked') void askOutside();
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -3059,6 +3079,30 @@
     <AccountTiers account={nexus.account.account} onlink={openLink} />
   </Dialog>
 {/if}
+{#if outsideAsk}
+  {const name = $derived(outsideAsk?.game.name ?? '')}
+  <Dialog
+    title={outsideAsk.adding
+      ? `Also play ${name}'s mods when it's started outside Stroma?`
+      : `Turn on Mods Outside Stroma for ${name}?`}
+    width={520}
+    buttons={[
+      { label: 'Turn On', run: () => answerOutside(true) },
+      ...(outsideAsk.adding ? [{ label: 'Keep It Off', run: () => answerOutside(false) }] : []),
+    ]}
+    cancel={outsideAsk.adding ? null : 'Cancel'}
+    oncancel={() => answerOutside(null)}
+    checkbox={outsideAsk.adding ? undefined : "Don't ask again"}
+    bind:checked={outsideNoAsk}
+  >
+    {#snippet icon()}<span class="codicon codicon-warning"></span>{/snippet}
+    <div class="dialog-message-detail">
+      Started from Steam, a shortcut or a launcher, {name} then plays its default profile's mods, as from Stroma: a small
+      DLL of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn
+      this off (the plug on its picture, or its right-click menu) or use Play Vanilla.
+    </div>
+  </Dialog>
+{/if}
 {#if nexus.keyAsk && !onboarding}
   <Dialog
     title="Sign in with Nexus Mods"
@@ -3526,6 +3570,7 @@
           onprofile={({ game }, profile) => void useProfile(game, profile)}
           onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
           onattention={({ game }, what) => void attend(game, what)}
+          onoutside={({ game }) => void storage.toggleOutside(game)}
           onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
           menu={({ game }) => explorer.menu(homeRow(game)) ?? []}
           launchMenu={homeLaunchMenu}
@@ -3834,8 +3879,6 @@
       outside={current?.game.outside === 'on'}
       {enabled}
       total={mods.length}
-      conflicts={overwriting}
-      onconflicts={() => void showSide('conflicts')}
       updates={(current && homeUpdates[current.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       message={statusMessage}

@@ -501,8 +501,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   in Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
   the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
-- The status bar's conflicts item counts the mods that win files of others; a click opens the view (as VS Code's
-  problems item opens Problems).
+- No status bar item (unlike VS Code's problems item): conflicts aren't problems to resolve, and the mod list's flags
+  show them already (the user's call, 2026-12-20).
 - The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,
   `arrow-swap` yellow: both), its hover saying how many; a click on it, or the row's Show Conflicts, opens the view at
   the mod. In a narrow side bar a file's name gives way last.

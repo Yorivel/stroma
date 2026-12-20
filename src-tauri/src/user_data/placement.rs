@@ -39,9 +39,10 @@ pub enum Placement {
     OwnFolder,
 }
 
-/// Every notice, in the order [`check`] reports them: its id, and its title where the Settings page lists dismissed
-/// notices (Settings.toml's note lists the ids too).
-pub const NOTICES: [NoticeInfo; 11] = [
+/// Every notice "Don't Show Again" (or a dialog's "Don't ask again") can hide: the libraries' places in the order
+/// [`check`] reports them, then the dialogs'. Its id, and its title where the Settings page lists dismissed notices
+/// (Settings.toml's note lists the ids too).
+pub const NOTICES: [NoticeInfo; 12] = [
     NoticeInfo { id: "drive-root", title: "A library that is a whole drive" },
     NoticeInfo { id: "user-folder", title: "A library that is a personal folder" },
     NoticeInfo { id: "program-files", title: "A library in Program Files" },
@@ -53,7 +54,12 @@ pub const NOTICES: [NoticeInfo; 11] = [
     NoticeInfo { id: "network-drive", title: "A library on a network drive" },
     NoticeInfo { id: "inside-game", title: "A library inside a game's folder" },
     NoticeInfo { id: "own-folder", title: "A library in a folder of your own" },
+    // (the dialogs')
+    NoticeInfo { id: MODS_OUTSIDE_NOTICE, title: "Turning on Mods Outside Stroma" },
 ];
+
+/// The warning Turning on Mods Outside Stroma shows (#75): online games.
+pub const MODS_OUTSIDE_NOTICE: &str = "mods-outside-stroma";
 
 /// A kind of notice: its stable id and a title naming it in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -389,7 +395,7 @@ mod tests {
             Placement::InsideGame,
             Placement::OwnFolder,
         ];
-        assert_eq!(all.map(Placement::id), NOTICES.map(|n| n.id));
+        assert_eq!(all.map(Placement::id)[..], NOTICES.map(|n| n.id)[..all.len()]);
     }
 
     #[test]

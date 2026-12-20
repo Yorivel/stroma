@@ -19,7 +19,6 @@
     game,
     enabled,
     total,
-    conflicts = 0,
     updates = 0,
     message = '',
     progress = null,
@@ -27,7 +26,6 @@
     hidden = $bindable([]),
     bell,
     api = null,
-    onconflicts,
     onupdates,
     onhide,
   }: {
@@ -38,8 +36,6 @@
     /** How many mods are on, of `total`. */
     enabled: number;
     total: number;
-    /** Mods overwriting files of other enabled mods (M4: the core's conflicts). */
-    conflicts?: number;
     /** Mods with updates. */
     updates?: number;
     /** A status message (a chord waiting for its second key): VS Code's, the last item on the left, plain text. */
@@ -57,8 +53,6 @@
     /** The Nexus Mods API's requests left (while signed in, once an answer told them): its text, hover and click
      *  (Account Status...); null for none. */
     api?: { text: string; tip: string; run: () => void } | null;
-    /** The conflicts item's click: the Conflicts view (as VS Code's problems item opens Problems). */
-    onconflicts?: () => void;
     /** The updates item's click: the Downloads view, which lists them. */
     onupdates?: () => void;
     /** Hide Status Bar. */
@@ -101,14 +95,6 @@
         ]
       : []),
     { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
-    {
-      id: 'conflicts',
-      name: 'Conflicts',
-      icon: 'warning',
-      text: `${conflicts}`,
-      tip: `Conflicts: ${conflicts} mods overwrite files of others`,
-      run: onconflicts,
-    },
     {
       id: 'updates',
       name: 'Updates',

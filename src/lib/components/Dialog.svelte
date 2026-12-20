@@ -19,6 +19,8 @@
     oncancel,
     icon,
     children,
+    checkbox,
+    checked = $bindable(false),
   }: {
     title: string;
     /** The box's width (VS Code's is 620 px for a detailed dialog). */
@@ -33,6 +35,10 @@
     icon: Snippet;
     /** What goes under the message. */
     children?: Snippet;
+    /** A checkbox under it, with this label (dialog.ts's `checkboxLabel`: "Don't ask again"). */
+    checkbox?: string;
+    /** Whether it is ticked. */
+    checked?: boolean;
   } = $props();
 
   const titleId = `dialog-${Math.random().toString(36).slice(2)}`;
@@ -111,6 +117,22 @@
       <div class="dialog-message-container">
         <div class="dialog-message" id={titleId}>{title}</div>
         {@render children?.()}
+        {#if checkbox}
+          <!-- (dialog.ts: the checkbox, then its label, which ticks it too) -->
+          <div class="dialog-checkbox-row">
+            <button
+              class={['monaco-checkbox', { checked }]}
+              role="checkbox"
+              aria-checked={checked}
+              aria-label={checkbox}
+              onclick={() => (checked = !checked)}
+            >
+              {#if checked}<span class="codicon codicon-check"></span>{/if}
+            </button>
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the box is the control) -->
+            <div class="dialog-checkbox-message" onclick={() => (checked = !checked)}>{checkbox}</div>
+          </div>
+        {/if}
       </div>
     </div>
     <div class="dialog-toolbar-row">
@@ -191,6 +213,17 @@
   .dialog-message-container :global(.dialog-message-detail) {
     color: var(--fg-description);
     line-height: 20px;
+  }
+  /* dialog.css: 15 px above, the label clickable and not selected. */
+  .dialog-checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 15px 0 0;
+  }
+  .dialog-checkbox-message {
+    cursor: pointer;
+    user-select: none;
   }
   .dialog-buttons-row {
     display: flex;

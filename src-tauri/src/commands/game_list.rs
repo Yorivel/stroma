@@ -90,39 +90,7 @@ pub async fn add_game(
     if let Some(risk) = risk {
         answer(ManagedGame::open(&data, &game.id).and_then(|mut m| m.accept_anti_cheat(&risk.what)))?;
     }
-    if game.outside == games::Outside::Unasked {
-        if let Some(on) = asks_outside(&window, &game.name).await? {
-            return Ok(Some(set_outside(&state, &game.id, on).await?));
-        }
-    }
     Ok(Some(game))
-}
-
-/// Asks whether `game` should play its mods when it is started outside Stroma (#75): Some(true) or Some(false) as
-/// answered, None when the question was put off (Cancel: asked again at Stroma's next start).
-pub(super) async fn asks_outside(window: &tauri::WebviewWindow, game: &str) -> Answer<Option<bool>> {
-    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let message = format!("Also play {game}'s mods when it's started outside Stroma?");
-    let detail = "Started from Steam, a shortcut or a launcher, the game then plays the mods of its default profile,                   as from Stroma: a small DLL of Stroma's stays in its folder. Play Vanilla takes it out for that run.                   The game's right-click menu switches this (Mods Outside Stroma)."
-        .to_owned();
-    let asked = tauri::async_runtime::spawn_blocking(move || {
-        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Info, &message, &detail, &["&Turn On", "&Keep It Off"], 0)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    Ok(asked.map(|button| button == 0))
-}
-
-/// Asks about Mods Outside Stroma for a game added before Stroma asked (#75), once at Stroma's start, and sets it up as
-/// answered. The game as it is now (unchanged when the question was put off).
-#[tauri::command]
-pub async fn ask_mods_outside(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<Game> {
-    let data = answer(state.user_data())?.clone();
-    let managed = answer(ManagedGame::open(&data, &game))?;
-    match asks_outside(&window, &managed.name).await? {
-        Some(on) => set_outside(&state, &game, on).await,
-        None => answer(managed.summary(&data, &state.steam_apps(false))),
-    }
 }
 
 /// Mods Outside Stroma (#75): whether a start of `game` outside Stroma plays its mods. Its folder DLL goes in (its

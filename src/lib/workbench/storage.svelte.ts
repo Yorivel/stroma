@@ -24,6 +24,8 @@ export interface StorageHost extends Workbench {
   launchGame(game: Game): void;
   playVanilla(game: Game): void;
   checkGameFiles(game: Game): void;
+  /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
+  confirmOutside(game: Game): Promise<boolean | null>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
   withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>): Promise<T>;
 }
@@ -251,6 +253,7 @@ export class Storage {
   /** Mods Outside Stroma switched (the menus' toggle, the command palette's); the games read again after. */
   toggleOutside = async (game: Game) => {
     const on = game.outside !== 'on';
+    if (on && !(await this.#host.confirmOutside(game))) return;
     if (await this.#host.call<Game>('set_mods_outside', { game: game.id, on })) await this.#host.refresh();
   };
 

@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The plug on a game's picture on Home switches Mods Outside Stroma: bright when on, faded when off.
+- Turning Mods Outside Stroma on asks first, with a warning that online modes can ban modded games (turn it off or use
+  Play Vanilla before playing online); "Don't ask again" ends that, and Settings' Dismissed Notices brings it back.
+  Adding a game asks in the same card, in place of a Windows dialog.
+- The status bar no longer counts conflicts: the mod list's flags and the Conflicts view show them.
+
 ## [0.36.1] - 2026-12-20
 
 ### Changed

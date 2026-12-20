@@ -56,6 +56,7 @@
     onprofile,
     onnewprofile,
     onattention,
+    onoutside,
     onadd,
     menu,
     launchMenu,
@@ -87,6 +88,8 @@
     onnewprofile: (game: HomeGame) => void;
     /** Open a game at what its card says needs attention. */
     onattention: (game: HomeGame, what: 'updates' | 'notes') => void;
+    /** The plug on a game's art: Mods Outside Stroma switched (#75). */
+    onoutside: (game: HomeGame) => void;
     /** Add a game (one of the candidates, or pick one). */
     onadd: (candidate?: Candidate) => void;
     /** The Explorer's menu of a game. */
@@ -301,7 +304,23 @@
     {:else if !g.game.supported}
       {@render badge('info', "Can't be launched yet", launchProblem(g.game, []) ?? '')}
     {/if}
-    {#if g.game.outside === 'on'}{@render badge('plug', '', OUTSIDE_TIP, 'Mods Outside Stroma')}{/if}
+    {#if g.game.outside !== 'unsupported'}
+      {const on = $derived(g.game.outside === 'on')}
+      <!-- (the plug switches it: bright when on, faded when off; not while the game runs) -->
+      <button
+        class={['badge', 'plug', { off: !on }]}
+        role="switch"
+        aria-checked={on}
+        aria-label="Mods Outside Stroma"
+        disabled={isRunning(g)}
+        {@attach hover({
+          text: `${on ? OUTSIDE_TIP : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
+        })}
+        onclick={() => onoutside(g)}
+      >
+        <span class="codicon codicon-plug"></span>
+      </button>
+    {/if}
   </div>
 {/snippet}
 
@@ -583,6 +602,20 @@
   }
   .badge .codicon {
     font-size: 14px;
+  }
+  .plug {
+    border: none;
+    cursor: pointer;
+  }
+  .plug:hover {
+    background: rgba(0, 0, 0, 0.85);
+  }
+  .plug.off,
+  .plug:disabled {
+    opacity: 0.5;
+  }
+  .plug:disabled {
+    cursor: default;
   }
   .list .badges {
     top: 4px;

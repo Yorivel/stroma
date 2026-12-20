@@ -31,6 +31,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     launchGame: () => {},
     playVanilla: () => {},
     checkGameFiles: () => {},
+    confirmOutside: async () => true,
     withProgress: (_id, _title, run) => run({} as never),
   };
 }
