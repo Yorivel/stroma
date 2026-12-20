@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const core = vi.hoisted(() => ({ given: { links: [] as string[], archives: [] as string[] }, sure: true }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => core.given }));
+vi.mock('$lib/tauri', () => ({ confirm: async () => core.sure }));
+
+import { Links, type LinksHost } from './links.svelte';
+import type { Collections } from './collections.svelte';
+import type { Downloads } from './downloads.svelte';
+import type { Installing } from './installing.svelte';
+import type { Game, GameView, NexusLinks, PickItem } from '$lib/types';
+
+const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, library: 'lib' }) as Game;
+
+/** Alba (open) and Brin both on Nexus's "alba"; Cyra on "cyra". `pick` answers the game question. */
+function host(log: string[] = [], options: { open?: boolean; pick?: string | null; links?: NexusLinks } = {}) {
+  const h: LinksHost = {
+    call: async <T>() => (options.links ?? null) as T,
+    notify: (severity, message, _suggestion, action) =>
+      void log.push(`${severity}: ${message}${action ? ` [${action.label}]` : ''}`),
+    current: options.open === false ? null : ({ game: { id: 'Alba' } } as unknown as GameView),
+    ask: (request) => {
+      log.push(`asked: ${request.items?.map((i) => i.id).join(',')}`);
+      if (options.pick === null) request.oncancel?.();
+      else request.onpick?.({ id: options.pick ?? 'Alba' } as PickItem);
+    },
+    games: [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
+    downloads: {
+      downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
+    } as unknown as Downloads,
+    installing: { install: async (files: string[]) => void log.push(`install ${files}`) } as unknown as Installing,
+    collections: {
+      openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),
+    } as unknown as Collections,
+    takeLinks: () => void log.push('take links'),
+  };
+  return h;
+}
+
+describe('Links', () => {
+  it("downloads a link's file into the game it is for, asking which when several are, and offers to install it", async () => {
+    const log: string[] = [];
+    await new Links(host(log)).download('nxm://cyra/mods/1/files/2?key=x');
+    await new Links(host(log, { pick: 'Brin' })).download('nxm://alba/mods/1/files/2');
+    expect(log).toEqual([
+      'download nxm://cyra/mods/1/files/2?key=x for Cyra',
+      'info: Downloaded got.zip for Cyra.',
+      'asked: Alba,Brin',
+      'download nxm://alba/mods/1/files/2 for Brin',
+      'info: Downloaded got.zip for Brin.',
+    ]);
+    const here: string[] = [];
+    await new Links(host(here, { pick: 'Alba' })).download('nxm://alba/mods/1/files/2');
+    expect(here.at(-1)).toBe('info: Downloaded got.zip. [Install]');
+  });
+
+  it("opens a collection's link, and refuses a game that isn't here; a cancelled question does nothing", async () => {
+    const log: string[] = [];
+    await new Links(host(log, { pick: 'Alba' })).download('nxm://alba/collections/abc/revisions/3');
+    await new Links(host(log)).download('nxm://elsewhere/mods/1/files/2');
+    await new Links(host(log, { pick: null })).download('nxm://alba/mods/1/files/2');
+    expect(log).toEqual([
+      'asked: Alba,Brin',
+      'collection abc of Alba',
+      `error: No game here takes Nexus Mods' "elsewhere" downloads.`,
+      'asked: Alba,Brin',
+    ]);
+  });
+
+  it('installs the archives given into the open game, else says to open one, then takes the links', async () => {
+    const log: string[] = [];
+    core.given = { links: ['nxm://cyra/mods/1/files/2'], archives: ['D:\\a.zip'] };
+    await new Links(host(log)).takeGiven();
+    await new Links(host(log, { open: false })).takeGiven();
+    expect(log.filter((l) => !l.startsWith('download') && !l.startsWith('info: Downloaded'))).toEqual([
+      'install D:\\a.zip',
+      'info: Open a game to install the archive into, then choose Install with Stroma again.',
+    ]);
+  });
+
+  it("asks before taking another program's links, and offers them after a sign-in", async () => {
+    expect(await new Links(host([], { links: { ours: false, other: null } })).mayTake()).toBe(true);
+    core.sure = false;
+    expect(await new Links(host([], { links: { ours: false, other: 'Vortex' } })).mayTake()).toBe(false);
+    const log: string[] = [];
+    await new Links(host(log, { links: { ours: true, other: null } })).offer();
+    await new Links(host(log, { links: { ours: false, other: 'Vortex' } })).offer();
+    expect(log).toEqual(['info: Open Nexus Mods links with Stroma? [Use Stroma]']);
+  });
+});

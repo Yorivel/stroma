@@ -30,6 +30,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
   return {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       if (command === 'open_link' || command === 'delete_download') log.push(`${command} ${JSON.stringify(args)}`);
+      if (command === 'download_nxm') return (log.push(`download ${args?.link}`), 'D:\\dl\\got.zip') as T;
       return core.answers[command] as T;
     },
     notify: () => {},
@@ -45,7 +46,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       install: async (files: string[], replace?: string) => void log.push(`install ${files} over ${replace}`),
       sortFiles: async () => {},
     } as unknown as Installing,
-    downloadFile: async (_game, link) => (log.push(`download ${link}`), 'D:\\dl\\got.zip'),
+    withProgress: (_id, _title, run) => run({} as never),
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
   };

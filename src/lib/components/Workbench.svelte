@@ -57,6 +57,7 @@
   import { Installing } from '$lib/workbench/installing.svelte';
   import { API_ACCESS_PAGE, NexusAccount } from '$lib/workbench/nexusaccount.svelte';
   import { ModListActions } from '$lib/workbench/modlist.svelte';
+  import { Links } from '$lib/workbench/links.svelte';
   import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
   import { Storage } from '$lib/workbench/storage.svelte';
   import { ExplorerArea } from '$lib/workbench/explorer.svelte';
@@ -108,7 +109,6 @@
     Tool,
     ToolsList,
     NexusLimits,
-    NexusLinks,
     ActivityBadge,
     ModListState,
     Candidate,
@@ -118,7 +118,6 @@
     ColorTheme,
     Download,
     DownloadUpdate,
-    DownloadsView,
     Entry,
     ModWindowTab,
     Game,
@@ -359,7 +358,7 @@
   /** Changes a setting: it shows at once and is remembered in Settings.toml (only its line). If the file can't take
    *  it (a mistake in it), the setting shows as it was again, as VS Code shows what the file has. */
   async function changeSetting<K extends keyof SettingValues>(key: K, value: SettingValues[K], asked = false) {
-    if (key === 'windows-nexus-links' && value && !asked && !(await mayTakeLinks())) return;
+    if (key === 'windows-nexus-links' && value && !asked && !(await links.mayTake())) return;
     const was = settings[key];
     settings[key] = value;
     try {
@@ -908,7 +907,7 @@
     get installing(): Installing {
       return installing;
     },
-    downloadFile: (game, link) => downloadFile(game, link),
+    withProgress: (id, title, run) => withProgress(id, title, run),
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
   });
@@ -1005,103 +1004,28 @@
   });
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
-  // --- "Mod Manager Download" links (#10, core: nexus/download.rs) and "Install with Stroma" on archives (#36)
-  /** Downloads each link and installs each archive Stroma was given (the core keeps them until taken: what was given
-   *  at start waits for the window). Archives go into the game shown; with none shown, Stroma says to open one. */
-  async function takeGiven() {
-    const given = await invoke<{ links: string[]; archives: string[] }>('take_given');
-    if (given.archives.length) {
-      if (current) await installing.install(given.archives);
-      else notify('info', 'Open a game to install the archive into, then choose Install with Stroma again.');
-    }
-    for (const link of given.links) await downloadLink(link);
-  }
-
-  // Which program opens Nexus Mods' links (#46, core: shell.rs): asked during setup, in Settings (Windows: Nexus Mods
-  // Links) and after connecting a Nexus account. Another program's links are only taken when the user says so.
-  /** Whether Stroma may take the links: yes when nobody or Stroma has them, else as the user answers. */
-  async function mayTakeLinks(): Promise<boolean> {
-    const links = await call<NexusLinks>('nexus_links');
-    if (!links?.other) return true;
-    return confirm(
-      `Open Nexus Mods links with Stroma instead of ${links.other}?`,
-      `Mod Manager Download links open with ${links.other} now. Turning this off in Settings gives them back to it.`,
-      'Use &Stroma',
-    );
-  }
-
-  /** After connecting a Nexus account: offers to open its links with Stroma, naming the program that has them. */
-  async function offerLinks() {
-    const links = await call<NexusLinks>('nexus_links');
-    if (!links || links.ours) return;
-    notify(
-      'info',
-      'Open Nexus Mods links with Stroma?',
-      links.other
-        ? `Mod Manager Download links open with ${links.other} now; Settings gives them back to it later.`
-        : "Mod Manager Download on Nexus Mods then downloads into the game's downloads.",
-      { label: 'Use Stroma', run: () => void changeSetting('windows-nexus-links', true, true) },
-    );
-  }
-
-  /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
-   *  the progress in a notification, then offers to install it. A collection's link (Nexus's "Download with Mod
-   *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
-  async function downloadLink(link: string) {
-    const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
-    const found = games.filter((g) => g.nexusDomain === domain);
-    if (!found.length)
-      return notify(
-        'error',
-        `No game here takes Nexus Mods' "${domain}" downloads.`,
-        'Add the game first, then download again.',
-      );
-    const game =
-      found.length === 1
-        ? found[0]
-        : await new Promise<Game | undefined>((done) => {
-            quick = {
-              placeholder: 'Which game should the download go to?',
-              items: found.map((g) => ({ id: g.id, label: g.name, icon: 'layers', description: g.library })),
-              onpick: (item) => done(found.find((g) => g.id === item.id)),
-              oncancel: () => done(undefined),
-            };
-          });
-    if (!game) return;
-    const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
-    if (collection) return void collections.openLink(game, collection);
-    const path = await downloadFile(game, link);
-    if (!path) return;
-    const name = path.split('\\').pop() ?? path;
-    const here = current?.game.id === game.id;
-    notify(
-      'info',
-      `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`,
-      '',
-      here ? { label: 'Install', run: () => void installing.install([path]) } : undefined,
-    );
-  }
-
-  /** Downloads a link's file into the game's downloads, its progress in a notification; the file's path (null when
-   *  cancelled or refused: said already). */
-  async function downloadFile(game: Game, link: string): Promise<string | null> {
-    const path = await withProgress(`download:${game.id}`, 'Downloading', (progress) =>
-      call<string | null>('download_nxm', { game: game.id, link, progress }),
-    );
-    if (path && downloads.game === game.id) void downloads.load();
-    return path ?? null;
-  }
-
-  /** "Change Downloads Folder..." (the folder picker), or with `reset` back to the game's own Downloads\. */
-  async function chooseDownloadsFolder(reset = false) {
-    const view = await call<DownloadsView>(reset ? 'reset_downloads_folder' : 'choose_downloads_folder', {
-      game: current?.game.id,
-    });
-    if (view) {
-      downloads.view = view;
-      await downloads.load();
-    }
-  }
+  // --- Nexus Mods' links and "Install with Stroma" on archives (#10, #36, #46): lib/workbench/links.svelte.ts
+  const links: Links = new Links({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get games() {
+      return games;
+    },
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get installing(): Installing {
+      return installing;
+    },
+    get collections(): Collections {
+      return collections;
+    },
+    takeLinks: () => void changeSetting('windows-nexus-links', true, true),
+  });
 
   // --- The mod list's menu and its actions (#42): lib/workbench/modlist.svelte.ts
   const modActions: ModListActions = new ModListActions({
@@ -1169,9 +1093,9 @@
   $effect(() => unlisten(listen<string>('library-added', (e) => libraryAdded(e.payload))));
   // "Mod Manager Download" links and archives Stroma was started with, or handed by a second start (#10, #36): taken
   // once the games are read (the core keeps them until then).
-  $effect(() => unlisten(listen('given', () => !loading && void takeGiven())));
+  $effect(() => unlisten(listen('given', () => !loading && void links.takeGiven())));
   $effect(() => {
-    if (!loading) untrack(() => void takeGiven());
+    if (!loading) untrack(() => void links.takeGiven());
   });
   $effect(() => unlisten(listen<string>('open-failed', (e) => notify('error', e.payload))));
 
@@ -1355,7 +1279,7 @@
     get onboarding() {
       return onboarding;
     },
-    offerLinks: () => void offerLinks(),
+    offerLinks: () => void links.offer(),
   });
   void nexus.load();
   $effect(() => unlisten(listen<boolean>('nexus-refused', (e) => nexus.refused(e.payload))));
@@ -2731,14 +2655,14 @@
       label: 'Downloads: Change Downloads Folder...',
       menuLabel: 'Change Downloads Folder...',
       enabled: () => hasGame,
-      run: () => chooseDownloadsFolder(),
+      run: () => downloads.chooseFolder(),
     },
     {
       id: 'reset-downloads-folder',
       label: 'Downloads: Reset Downloads Folder',
       menuLabel: 'Reset Downloads Folder',
       enabled: () => hasGame && !!downloads.view?.chosen,
-      run: () => chooseDownloadsFolder(true),
+      run: () => downloads.chooseFolder(true),
     },
     {
       id: 'find',

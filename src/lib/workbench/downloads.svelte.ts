@@ -4,7 +4,7 @@
  * the account's tracked and endorsed mods of the game, and what a row's menu does with them: getting a mod's file,
  * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type Channel } from '@tauri-apps/api/core';
 import { currentFiles } from '$lib/format';
 import { log } from '$lib/log';
 import { confirm } from '$lib/tauri';
@@ -33,8 +33,8 @@ export interface DownloadsHost extends Workbench {
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
   readonly nexusDomain: string | null;
   readonly installing: Installing;
-  /** Downloads a link's file into the game's downloads, its progress in a notification; its path. */
-  downloadFile(game: Game, link: string): Promise<string | null>;
+  /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
+  withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>): Promise<T>;
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
   showInModList(name: string): void;
@@ -269,7 +269,7 @@ export class Downloads {
     const domain = host.nexusDomain;
     if (!game || !domain) return;
     if (fileId !== undefined && host.premium) {
-      const path = await host.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`);
+      const path = await this.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`);
       if (path) await host.installing.install([path], replace, answers && { [path]: answers });
       return;
     }
@@ -467,5 +467,27 @@ export class Downloads {
       files: d.archives.map((a) => a.file),
     });
     await this.load();
+  }
+
+  /** Downloads a link's file into the game's downloads, its progress in a notification; the file's path (null when
+   *  cancelled or refused: said already). */
+  async downloadFile(game: Game, link: string): Promise<string | null> {
+    const host = this.#host;
+    const path = await host.withProgress(`download:${game.id}`, 'Downloading', (progress) =>
+      host.call<string | null>('download_nxm', { game: game.id, link, progress }),
+    );
+    if (path && this.game === game.id) void this.load();
+    return path ?? null;
+  }
+
+  /** "Change Downloads Folder..." (the folder picker), or with `reset` back to the game's own Downloads\. */
+  async chooseFolder(reset = false) {
+    const view = await this.#host.call<DownloadsView>(reset ? 'reset_downloads_folder' : 'choose_downloads_folder', {
+      game: this.#host.current?.game.id,
+    });
+    if (view) {
+      this.view = view;
+      await this.load();
+    }
   }
 }

@@ -1,0 +1,109 @@
+/*
+ * Nexus Mods' links (#10, #46, core: nexus/download.rs, shell.rs) and "Install with Stroma" on archives (#36): what
+ * Stroma was given (a Mod Manager Download link, a collection's link, an archive), and which program opens the links.
+ * Moved out of Workbench.svelte in #66.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { confirm } from '$lib/tauri';
+import type { Game, NexusLinks } from '$lib/types';
+import type { Collections } from './collections.svelte';
+import type { Workbench } from './context';
+import type { Downloads } from './downloads.svelte';
+import type { Installing } from './installing.svelte';
+
+/** What the links need of the workbench besides the shared context. */
+export interface LinksHost extends Workbench {
+  readonly games: Game[];
+  readonly downloads: Downloads;
+  readonly installing: Installing;
+  readonly collections: Collections;
+  /** Switches Settings' Windows: Nexus Mods Links on (the user said yes already). */
+  takeLinks(): void;
+}
+
+export class Links {
+  #host: LinksHost;
+
+  constructor(host: LinksHost) {
+    this.#host = host;
+  }
+
+  /** Downloads each link and installs each archive Stroma was given (the core keeps them until taken: what was given
+   *  at start waits for the window). Archives go into the game shown; with none shown, Stroma says to open one. */
+  async takeGiven() {
+    const host = this.#host;
+    const given = await invoke<{ links: string[]; archives: string[] }>('take_given');
+    if (given.archives.length) {
+      if (host.current) await host.installing.install(given.archives);
+      else host.notify('info', 'Open a game to install the archive into, then choose Install with Stroma again.');
+    }
+    for (const link of given.links) await this.download(link);
+  }
+
+  // Which program opens Nexus Mods' links (#46): asked during setup, in Settings (Windows: Nexus Mods Links) and after
+  // connecting a Nexus account. Another program's links are only taken when the user says so.
+  /** Whether Stroma may take the links: yes when nobody or Stroma has them, else as the user answers. */
+  async mayTake(): Promise<boolean> {
+    const links = await this.#host.call<NexusLinks>('nexus_links');
+    if (!links?.other) return true;
+    return confirm(
+      `Open Nexus Mods links with Stroma instead of ${links.other}?`,
+      `Mod Manager Download links open with ${links.other} now. Turning this off in Settings gives them back to it.`,
+      'Use &Stroma',
+    );
+  }
+
+  /** After connecting a Nexus account: offers to open its links with Stroma, naming the program that has them. */
+  async offer() {
+    const host = this.#host;
+    const links = await host.call<NexusLinks>('nexus_links');
+    if (!links || links.ours) return;
+    host.notify(
+      'info',
+      'Open Nexus Mods links with Stroma?',
+      links.other
+        ? `Mod Manager Download links open with ${links.other} now; Settings gives them back to it later.`
+        : "Mod Manager Download on Nexus Mods then downloads into the game's downloads.",
+      { label: 'Use Stroma', run: () => host.takeLinks() },
+    );
+  }
+
+  /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
+   *  the progress in a notification, then offers to install it. A collection's link (Nexus's "Download with Mod
+   *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
+  async download(link: string) {
+    const host = this.#host;
+    const domain = /^nxm:\/\/([^/?#]+)/i.exec(link)?.[1].toLowerCase() ?? '';
+    const found = host.games.filter((g) => g.nexusDomain === domain);
+    if (!found.length)
+      return host.notify(
+        'error',
+        `No game here takes Nexus Mods' "${domain}" downloads.`,
+        'Add the game first, then download again.',
+      );
+    const game =
+      found.length === 1
+        ? found[0]
+        : await new Promise<Game | undefined>((done) =>
+            host.ask({
+              placeholder: 'Which game should the download go to?',
+              items: found.map((g) => ({ id: g.id, label: g.name, icon: 'layers', description: g.library })),
+              onpick: (item) => done(found.find((g) => g.id === item.id)),
+              oncancel: () => done(undefined),
+            }),
+          );
+    if (!game) return;
+    const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
+    if (collection) return void host.collections.openLink(game, collection);
+    const path = await host.downloads.downloadFile(game, link);
+    if (!path) return;
+    const name = path.split('\\').pop() ?? path;
+    const here = host.current?.game.id === game.id;
+    host.notify(
+      'info',
+      `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`,
+      '',
+      here ? { label: 'Install', run: () => void host.installing.install([path]) } : undefined,
+    );
+  }
+}
