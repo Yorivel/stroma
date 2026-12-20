@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.35.3] - 2026-12-20
+
 ### Security
 
 - A Mod Manager Download link (`nxm://`) is taken only when its game and collection names are plain names, as Nexus
