@@ -5,7 +5,9 @@
 
 use std::path::Path;
 
-use stroma_game_api::{FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, Progress, Result, Use};
+use stroma_game_api::{
+    FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, ProfileFolders, Progress, Result, Use,
+};
 
 pub mod dmm;
 pub mod exe;
@@ -69,6 +71,18 @@ impl GamePlugin for CrimsonDesert {
     /// ASI mods, before the game's code runs. No anti-cheat checks the game's folder.
     fn folder_dll(&self) -> Option<FolderDll> {
         Some(FolderDll { path: r"bin64\pdh.dll", asi_exe: Some(GAME.exe), loader: Some(LOADER) })
+    }
+
+    /// Its saves are in a folder per account (Steam's id) beside its settings files.
+    fn profile_folders(&self) -> ProfileFolders {
+        ProfileFolders {
+            saves: &[r"%LOCALAPPDATA%\Pearl Abyss\CD\save\*"],
+            settings: &[
+                r"%LOCALAPPDATA%\Pearl Abyss\CD\save\user_engine_option_save.xml",
+                r"%LOCALAPPDATA%\Pearl Abyss\CD\save\user_input.save",
+                r"%LOCALAPPDATA%\Pearl Abyss\CD\save\initialize_input.save",
+            ],
+        }
     }
 
     /// XML, partial files and JSON changes are merged; readmes are nothing to the game.

@@ -60,22 +60,36 @@ pub const DIR_VAR: &str = "STROMA_VFS_DIR";
 /// inherit it.
 pub const FOLDERS_VAR: &str = "STROMA_VFS_FOLDERS";
 
-/// [`FOLDERS_VAR`]'s value for the folders `maps` maps (each real folder, and the folder that takes its place):
-/// `from>to`, `|` between them, as no path can hold either.
-pub fn folders_value(maps: &[(&Path, &Path)]) -> OsString {
-    let pair = |(from, to): &(&Path, &Path)| format!("{}>{}", trimmed(from), trimmed(to));
+/// A folder or file mapped onto another ([`FOLDERS_VAR`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mapping {
+    /// The real one, a full path.
+    pub from: String,
+    /// The one that takes its place.
+    pub to: String,
+    /// It is a file: the files beside it whose names go on from its name (`a.json.tmp` for `a.json`: what a program
+    /// writes first and renames to it) are mapped with it, so they are on the same drive as it.
+    pub file: bool,
+}
+
+/// [`FOLDERS_VAR`]'s value for `maps`: `from>to`, a file's `from*>to`, `|` between them, as no path can hold any.
+pub fn folders_value(maps: &[Mapping]) -> OsString {
+    let pair = |m: &Mapping| format!("{}{}>{}", m.from.trim_end_matches('\\'), if m.file { "*" } else { "" }, m.to);
     maps.iter().map(pair).collect::<Vec<_>>().join("|").into()
 }
 
-/// The folders [`FOLDERS_VAR`]'s `value` maps, each with the folder that takes its place; a part that isn't a pair of
-/// full paths is left out.
-pub fn folders(value: &str) -> Vec<(String, String)> {
+/// What [`FOLDERS_VAR`]'s `value` maps; a part that isn't a pair of full paths is left out.
+pub fn folders(value: &str) -> Vec<Mapping> {
     let full = |path: &str| path.len() > 2 && path.as_bytes()[1] == b':';
     value
         .split('|')
         .filter_map(|pair| pair.split_once('>'))
-        .map(|(from, to)| (from.trim_end_matches('\\').to_owned(), to.trim_end_matches('\\').to_owned()))
-        .filter(|(from, to)| full(from) && full(to))
+        .map(|(from, to)| {
+            let (from, file) = from.strip_suffix('*').map_or((from, false), |from| (from, true));
+            let trim = |path: &str| path.trim_end_matches('\\').to_owned();
+            Mapping { from: trim(from), to: trim(to), file }
+        })
+        .filter(|m| full(&m.from) && full(&m.to))
         .collect()
 }
 
@@ -425,11 +439,11 @@ mod tests {
 
     #[test]
     fn mapped_folders_go_through_their_variable_and_back() {
-        let (saves, own) = (Path::new(r"C:\Users\a\Saved Games\Game\"), Path::new(r"D:\Library\Game\Profiles\P\Saves"));
-        let value = folders_value(&[(saves, own), (Path::new(r"C:\x"), Path::new(r"C:\y"))]);
-        let back = folders(&value.to_string_lossy());
-        assert_eq!(back[0], (r"C:\Users\a\Saved Games\Game".to_owned(), own.to_string_lossy().into_owned()));
-        assert_eq!(back.len(), 2);
+        let map = |from: &str, to: &str, file| Mapping { from: from.into(), to: to.into(), file };
+        let saves = map(r"C:\Users\a\Saved Games\Game", r"D:\Library\Game\Profiles\P\Saves", false);
+        let settings = map(r"C:\Users\a\AppData\Local\Game\a.json", r"D:\P\Settings\a.json", true);
+        let value = folders_value(&[map(r"C:\Users\a\Saved Games\Game\", &saves.to, false), settings.clone()]);
+        assert_eq!(folders(&value.to_string_lossy()), [saves, settings]);
         assert!(folders(r"nonsense|relative>C:\y|C:\x>").is_empty(), "(only pairs of full paths)");
     }
 }

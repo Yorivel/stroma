@@ -135,6 +135,12 @@ pub trait GamePlugin: Sync {
         Ok(Making::default())
     }
 
+    /// Where the game keeps its saves and its settings on this PC, so a profile can have its own (#74). None by
+    /// default: its profiles share them.
+    fn profile_folders(&self) -> ProfileFolders {
+        ProfileFolders::default()
+    }
+
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
@@ -191,6 +197,40 @@ pub struct FolderDll {
     /// [`serves`](GamePlugin::serves) says, from the index the virtual file system reads. Stroma shows what it does as
     /// the game starts: it says so in the session log (`stroma_vfs::access`: `part`, `mounted`, `loader`).
     pub loader: Option<Loader>,
+}
+
+/// Where a game keeps its saves and its settings ([`GamePlugin::profile_folders`]): folders or single files, each a
+/// path that starts at one of the user's folders ([`PROFILE_ROOTS`]: `%SAVEDGAMES%\CD Projekt Red\Cyberpunk 2077`),
+/// with `*` for a part that is any one folder there (an account's). A profile with its own saves or settings has its
+/// own copy of each, which the game gets in their place while it runs from Stroma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ProfileFolders {
+    /// Where its saves are.
+    pub saves: &'static [&'static str],
+    /// Where its settings are: what it keeps of the player's choices (graphics, controls) apart from the saves.
+    pub settings: &'static [&'static str],
+}
+
+/// The user's folders a [`ProfileFolders`] path starts at, as `%NAME%`: Windows' known folders of the same names.
+pub const PROFILE_ROOTS: [&str; 5] = ["%SAVEDGAMES%", "%DOCUMENTS%", "%LOCALAPPDATA%", "%APPDATA%", "%USERPROFILE%"];
+
+/// What is wrong with `path` as a [`ProfileFolders`] path, if anything.
+///
+/// # Errors
+/// It doesn't start at one of [`PROFILE_ROOTS`], has an empty, `.` or `..` part, a `/` or `:`, or a part with a `*`
+/// besides one that is only `*`.
+pub fn check_profile_path(path: &str) -> std::result::Result<(), String> {
+    let wrong = || {
+        format!(
+            "\"{path}\" isn't a path in one of the user's folders, like %SAVEDGAMES%\\Game (one of {})",
+            PROFILE_ROOTS.join(", ")
+        )
+    };
+    let (root, rest) = path.split_once('\\').ok_or_else(wrong)?;
+    let fine = PROFILE_ROOTS.iter().any(|r| r.eq_ignore_ascii_case(root))
+        && !path.contains([':', '/'])
+        && rest.split('\\').all(|p| !["", ".", ".."].contains(&p) && (p == "*" || !p.contains('*')));
+    fine.then_some(()).ok_or_else(wrong)
 }
 
 /// A plugin's in-game loader.

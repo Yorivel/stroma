@@ -29,6 +29,10 @@
 //!
 //! [rebuilt]
 //! folders = ['r6\cache']                  # in Game Output, dropped after a game update
+//!
+//! [profile-folders]                       # where its saves and settings are, for profiles with their own
+//! saves = ['%SAVEDGAMES%\Game']           # ([`ProfileFolders`], [`PROFILE_ROOTS`])
+//! settings = ['%LOCALAPPDATA%\Game\settings.json']
 //! ```
 //!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
@@ -40,7 +44,8 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    io, is_document, FolderDll, Game, GamePlugin, Making, ModFile, Prepared, Progress, Result, Start, Use, FOLDER_DLLS,
+    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Making, ModFile, Prepared, ProfileFolders,
+    Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -54,6 +59,17 @@ struct File {
     packed: Option<PackedTable>,
     #[serde(default)]
     rebuilt: RebuiltTable,
+    #[serde(default)]
+    profile_folders: ProfileFoldersTable,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ProfileFoldersTable {
+    #[serde(default)]
+    saves: Vec<String>,
+    #[serde(default)]
+    settings: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,6 +127,7 @@ pub struct Described {
     loose_files: Vec<(String, String)>,
     packed: Option<Archives>,
     rebuilt: Vec<&'static str>,
+    profile_folders: ProfileFolders,
 }
 
 /// `text` for the rest of the run: the plugins are read once, at its start.
@@ -148,6 +165,8 @@ impl Described {
                 return Err(format!("\"{dll}\" can't be the folder DLL: it goes beside the exe, which imports it"));
             }
         }
+        let profile = &file.profile_folders;
+        profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
         let ending = |pattern: &str| match pattern.strip_prefix('*') {
             Some(end) if end.starts_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
             _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
@@ -180,6 +199,10 @@ impl Described {
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
             packed: file.packed.map(archives).transpose()?,
             rebuilt: file.rebuilt.folders.into_iter().map(keep).collect(),
+            profile_folders: ProfileFolders {
+                saves: Vec::leak(file.profile_folders.saves.into_iter().map(keep).collect()),
+                settings: Vec::leak(file.profile_folders.settings.into_iter().map(keep).collect()),
+            },
         })
     }
 }
@@ -247,6 +270,10 @@ impl GamePlugin for Described {
         &self.rebuilt
     }
 
+    fn profile_folders(&self) -> ProfileFolders {
+        self.profile_folders
+    }
+
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
     /// virtual file system there, as in a launch from Stroma.
     fn folder_dll(&self) -> Option<FolderDll> {
@@ -298,6 +325,22 @@ mod tests {
         {
             let e = with(dll).unwrap_err();
             assert!(e.contains(says), "{dll}: {e}");
+        }
+    }
+
+    #[test]
+    fn profile_folders_are_paths_in_the_users_folders() {
+        assert_eq!(Described::read(TEXT).unwrap().profile_folders(), ProfileFolders::default());
+        let with = |saves: &str| {
+            Described::read(&format!(
+                "{TEXT}\n[profile-folders]\nsaves = ['{saves}']\nsettings = ['%APPDATA%\\G\\a.ini']"
+            ))
+        };
+        let read = with(r"%SavedGames%\G\*").unwrap().profile_folders();
+        assert_eq!((read.saves, read.settings), (&[r"%SavedGames%\G\*"][..], &[r"%APPDATA%\G\a.ini"][..]));
+        for wrong in [r"C:\Saves", r"%TEMP%\G", r"%APPDATA%", r"%APPDATA%\..\G", r"%APPDATA%\G\a*", r"%APPDATA%\G/x"] {
+            let e = with(wrong).unwrap_err();
+            assert!(e.contains("isn't a path in one of the user's folders"), "{wrong}: {e}");
         }
     }
 

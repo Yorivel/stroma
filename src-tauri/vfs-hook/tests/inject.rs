@@ -561,10 +561,23 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
     files(&game, &[("game.txt", "vanilla")]);
     files(&root.join("Saves"), &[("a.sav", "shared"), ("only shared.sav", "shared")]);
     files(&root.join("Own"), &[("a.sav", "own")]);
+    files(&root.join("Own Settings"), &[("game.ini", "own")]);
+    files(&root.join("Settings"), &[("game.ini", "shared"), ("game.ini.bak", "shared"), ("game.inix", "shared")]);
     let index_path = root.join("Index.bin");
     std::fs::write(&index_path, Index::compile(&game, &[]).expect("(it compiles)").to_bytes()).expect("(written)");
-    let maps = stroma_vfs::launch::folders_value(&[(&root.join("Saves"), &root.join("Own"))]);
+    let map = |from: &str, to: &str, file| stroma_vfs::launch::Mapping {
+        from: root.join(from).to_string_lossy().into_owned(),
+        to: root.join(to).to_string_lossy().into_owned(),
+        file,
+    };
+    let maps = stroma_vfs::launch::folders_value(&[
+        map("Saves", "Own", false),
+        map(r"Settings\game.ini", r"Own Settings\game.ini", true),
+    ]);
     let paths = [
+        "Settings\\game.ini",
+        "write:Settings\\game.ini.tmp",
+        "mv:Settings\\game.ini.tmp>Settings\\game.ini",
         "Saves\\a.sav",
         "Saves\\only shared.sav",
         "write:Saves\\new.sav",
@@ -578,6 +591,7 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
     let seen = probe_with(&exe, None, &game, root, &paths, Some(&index_path), &vars);
     let std = |path: &str| seen[&("std".into(), path.into())].clone();
     assert_eq!(std("Saves\\a.sav"), "own");
+    assert_eq!(std("Settings\\game.ini"), "own", "(a mapped file)");
     assert_eq!(std("Saves\\only shared.sav"), "(none)", "(the real folder's files aren't seen)");
     for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
         assert_eq!(seen[&(way.into(), path.into())], "ok", "{way}:{path}");
@@ -590,6 +604,16 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
     real.sort();
     assert_eq!(real, ["a.sav", "only shared.sav"], "the real folder is as it was");
     assert_eq!(std::fs::read_to_string(root.join("Saves\\a.sav")).expect("(there)"), "shared");
+    // (the file's sibling went with it, and the rename ended in its place: the real ones are as they were)
+    let own_settings: Vec<_> = std::fs::read_dir(root.join("Own Settings"))
+        .expect("(there)")
+        .map(|e| e.expect("(an entry)").file_name())
+        .collect();
+    assert_eq!(own_settings, ["game.ini"]);
+    for (name, text) in [("game.ini", "shared"), ("game.ini.bak", "shared"), ("game.inix", "shared")] {
+        assert_eq!(std::fs::read_to_string(root.join("Settings").join(name)).expect("(there)"), text, "{name}");
+    }
+    assert!(!root.join(r"Settings\game.ini.tmp").exists());
 }
 
 #[test]

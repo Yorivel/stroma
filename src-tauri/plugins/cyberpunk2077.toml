@@ -41,3 +41,9 @@ names = { url = "https://raw.githubusercontent.com/rfuzzo/red4lib/eb9817f5635cb8
 # would take the place of the update's own files.
 [rebuilt]
 folders = ['r6\cache']
+
+# Where it keeps its saves and its settings (a profile can have its own of each): the save folders, and the settings
+# file with what the game's menus set.
+[profile-folders]
+saves = ['%SAVEDGAMES%\CD Projekt Red\Cyberpunk 2077']
+settings = ['%LOCALAPPDATA%\CD Projekt Red\Cyberpunk 2077\UserSettings.json']

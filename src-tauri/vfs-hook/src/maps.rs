@@ -6,6 +6,8 @@
 //! - Opens by full path and relative to a handle of a folder above the mapped one go through [`redirect`]; one relative
 //!   to a handle of the mapped folder itself (or below) needs nothing: the handle is the other folder's already.
 //! - A rename to a full path in a mapped folder goes to the other folder ([`rename_info`]).
+//! - A mapped file takes its siblings whose names go on from its name along (`a.json.tmp`): written first and renamed
+//!   to it, they are on its drive.
 
 use std::sync::OnceLock;
 
@@ -18,6 +20,8 @@ struct Map {
     from: Vec<u16>,
     from_length: usize,
     to: Vec<u16>,
+    /// A file: its siblings whose names go on from its name are mapped with it.
+    file: bool,
 }
 
 /// The mapped folders, read from the variable on first use (the process's own, as it started: what it sets later is
@@ -25,10 +29,11 @@ struct Map {
 fn maps() -> Option<&'static [Map]> {
     let maps = MAPS.get_or_init(|| {
         let value = std::env::var(stroma_vfs::launch::FOLDERS_VAR).unwrap_or_default();
-        let maps = stroma_vfs::launch::folders(&value).into_iter().map(|(from, to)| Map {
-            from_length: from.encode_utf16().count(),
-            from: stroma_vfs::name::key(&from),
-            to: to.encode_utf16().collect(),
+        let maps = stroma_vfs::launch::folders(&value).into_iter().map(|m| Map {
+            from_length: m.from.encode_utf16().count(),
+            from: stroma_vfs::name::key(&m.from),
+            to: m.to.encode_utf16().collect(),
+            file: m.file,
         });
         maps.collect()
     });
@@ -42,7 +47,9 @@ pub(crate) fn mapped(path: &[u16]) -> Option<Vec<u16>> {
     let find = |path: &[u16]| {
         maps.iter().find_map(|map| {
             let rest = path.get(map.from_length..)?;
-            if rest.first().is_some_and(|&u| u != u16::from(b'\\')) {
+            let slash = u16::from(b'\\');
+            let fits = if map.file { !rest.contains(&slash) } else { rest.first().is_none_or(|&u| u == slash) };
+            if !fits {
                 return None;
             }
             let start = String::from_utf16_lossy(&path[..map.from_length]);
