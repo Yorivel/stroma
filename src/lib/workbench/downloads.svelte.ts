@@ -1,18 +1,43 @@
 /*
  * The downloads' area (#10, #47): the Downloads view's contents (read while it shows, and for the mod list's update
  * flags), the Nexus Mods pages they show with their files and descriptions, the installed downloads' updates, and
- * the account's tracked and endorsed mods of the game. What a row's menu does with them (installing, updating,
- * tracking) stays in Workbench.svelte for now. Moved out of Workbench.svelte in #66.
+ * the account's tracked and endorsed mods of the game, and what a row's menu does with them: getting a mod's file,
+ * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { currentFiles } from '$lib/format';
 import { log } from '$lib/log';
-import type { Download, DownloadUpdate, DownloadsView, Entry, ModFile, NexusPage, TrackedMod } from '$lib/types';
+import { confirm } from '$lib/tauri';
+import type {
+  Download,
+  DownloadUpdate,
+  DownloadsView,
+  Entry,
+  FomodAnswer,
+  Game,
+  MenuEntry,
+  ModFile,
+  ModUpdates,
+  NexusPage,
+  TrackedMod,
+} from '$lib/types';
 import type { Workbench } from './context';
+import type { Installing } from './installing.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
   /** The pages' requirements went into the game's Mod.toml files: the mod list is read again. */
   requirementsNoted(game: string): void;
+  /** The account is Premium: files download from here (a free one gets them on their page). */
+  readonly premium: boolean;
+  /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
+  readonly nexusDomain: string | null;
+  readonly installing: Installing;
+  /** Downloads a link's file into the game's downloads, its progress in a notification; its path. */
+  downloadFile(game: Game, link: string): Promise<string | null>;
+  /** A mod's Auto Update and Ignore Updates (#46). */
+  updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
+  showInModList(name: string): void;
 }
 
 /** How many pages `readPages` asks for at a time: one request of the core's (nexus/pages.rs `BATCH`). */
@@ -230,5 +255,217 @@ export class Downloads {
   signedOut() {
     this.tracked = null;
     this.endorsed = null;
+  }
+
+  /** What the button of a mod not downloaded yet says: Premium accounts install it from here, free ones get it on its
+   *  page (Nexus gives them no download without the page's key). */
+  getLabel = $derived.by(() => (this.#host.premium ? 'Install' : 'Download'));
+
+  /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
+   *  Manager Download brings it back. Without `fileId`, all the mod's files. */
+  async getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]) {
+    const host = this.#host;
+    const game = host.current?.game;
+    const domain = host.nexusDomain;
+    if (!game || !domain) return;
+    if (fileId !== undefined && host.premium) {
+      const path = await host.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`);
+      if (path) await host.installing.install([path], replace, answers && { [path]: answers });
+      return;
+    }
+    const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
+    void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
+  }
+
+  /** A mod not downloaded yet: its main file, asked which when its page has several. */
+  async getMod(modId: number) {
+    const host = this.#host;
+    if (!host.premium) return this.getFile(modId);
+    const files =
+      this.files[modId] ?? (await host.call<ModFile[]>('nexus_files', { game: host.current?.game.id, modId }));
+    if (!files) return;
+    const main = files.filter((f) => f.category === 'MAIN');
+    const offered = main.length ? main : currentFiles(files);
+    if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
+    if (offered.length === 1) return this.getFile(modId, offered[0].fileId);
+    host.ask({
+      placeholder: 'Which file should be installed?',
+      items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
+      onpick: (item) => void this.getFile(modId, Number(item.id)),
+    });
+  }
+
+  /** The downloads being updated, by key: a second click while one is on its way does nothing. */
+  #updating = new Set<string>();
+  /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
+   *  installed in the mod's place; a free account gets its file on Nexus Mods, where Mod Manager Download brings it
+   *  back (Nexus gives free accounts no download without its page's key). `auto`: Auto Update's (no page to open). */
+  async update(d: Download, auto = false) {
+    const checked = this.rowUpdates[d.key];
+    const file = checked?.file;
+    if (!file || this.#updating.has(d.key)) return;
+    this.#updating.add(d.key);
+    try {
+      const archive = d.archives.find((a) => a.fileId === file.fileId);
+      if (archive) await this.#host.installing.install([this.archive(archive.file)], checked.modName);
+      else if (d.modId !== null && (!auto || this.#host.premium))
+        await this.getFile(d.modId, file.fileId, checked.modName);
+    } finally {
+      this.#updating.delete(d.key);
+    }
+  }
+
+  /** Each file Auto Update took this run. */
+  #autoUpdated = new Set<string>();
+  /** Auto Update (Premium): each mod set to it updates once its update is found (each file once a run). */
+  autoUpdate(found: DownloadUpdate[]) {
+    if (!this.#host.premium) return;
+    for (const u of found) {
+      const key = u.update.kind === 'available' ? `${u.key}:${u.update.fileId}` : '';
+      if (u.updates !== 'auto' || !key || this.#autoUpdated.has(key)) continue;
+      this.#autoUpdated.add(key);
+      const d = this.view?.downloads.find((x) => x.key === u.key);
+      if (d) void this.update(d, true);
+    }
+  }
+
+  /** The Tracked section's Refresh: the account's lists asked of Nexus again (two requests of its allowance). */
+  refreshLists() {
+    const game = this.#host.current?.game.id;
+    if (!game) return;
+    void this.loadTracked(game, true);
+    void this.loadEndorsed(game, true);
+  }
+
+  /** Tracks or untracks a mod page on Nexus Mods; the list kept this run follows (no request to read it again). */
+  async setTracked(modId: number, track: boolean) {
+    const game = this.#host.current?.game.id;
+    if (!game) return;
+    try {
+      await invoke('nexus_track', { game, modId, track });
+    } catch (e) {
+      return void this.#host.notify('error', `Couldn't ${track ? 'track' : 'untrack'} the mod: ${e}`);
+    }
+    await this.loadTracked(game, false);
+  }
+
+  /** Tracks every installed mod's Nexus page the account doesn't track yet, asked first with the count: each is a
+   *  request of the account's allowance. One refused (a page taken down) leaves the others tracked. */
+  async trackAllInstalled() {
+    const host = this.#host;
+    const current = host.current;
+    const game = current?.game.id;
+    if (!current || !game || !this.tracked) return;
+    const pages = new Set(current.entries.flatMap((e) => (e.nexusId ? [e.nexusId] : [])));
+    const ids = [...pages].filter((id) => !this.trackedIds.has(id));
+    /** The installed mods of these pages, by name as the list has them. */
+    const named = (pages: number[]) =>
+      current.entries.filter((e) => e.nexusId && pages.includes(e.nexusId)).map((e) => e.name);
+    if (!ids.length)
+      return void host.notify(
+        'info',
+        'Every installed mod from Nexus Mods is tracked already.',
+        '',
+        undefined,
+        named([...pages]),
+      );
+    const n = ids.length === 1 ? '1 installed mod' : `${ids.length} installed mods`;
+    const sure = await confirm(
+      `Track ${n} on Nexus Mods?`,
+      ids.length === 1
+        ? "It costs a request of your account's API allowance."
+        : `Each costs a request of your account's API allowance (${ids.length} in all).`,
+      '&Track',
+    );
+    if (!sure) return;
+    const refused: string[] = [];
+    const done: number[] = [];
+    for (const modId of ids) {
+      try {
+        await invoke('nexus_track', { game, modId, track: true });
+        done.push(modId);
+      } catch (e) {
+        refused.push(`${modId}: ${e}`);
+      }
+    }
+    await this.loadTracked(game, false);
+    if (refused.length) {
+      log.warn(`tracking installed mods, refused: ${refused.join('; ')}`);
+      const left = ids.filter((id) => !done.includes(id));
+      host.notify(
+        'warning',
+        `Nexus Mods refused to track ${left.length} of ${ids.length} mods; the others are tracked.`,
+        '',
+        undefined,
+        named(left),
+      );
+    } else host.notify('info', `Tracked ${n} on Nexus Mods.`, '', undefined, named(done));
+  }
+
+  /** A mod page of the open game on Nexus Mods, in the browser. */
+  openPage(modId: number | null) {
+    const domain = this.#host.nexusDomain;
+    if (domain && modId !== null)
+      void this.#host.call('open_link', { url: `https://www.nexusmods.com/${domain}/mods/${modId}` });
+  }
+
+  /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
+   *  page, its installed mod, its archive in File Explorer, and deleting it. */
+  menu(d: Download): MenuEntry[] {
+    const host = this.#host;
+    const page = d.modId !== null && !!host.nexusDomain;
+    const id = d.modId;
+    const checked = this.rowUpdates[d.key];
+    const mod = d.installed[0]?.name;
+    return [
+      ...(d.archives.length
+        ? [
+            { label: mod ? 'Reinstall' : 'Install', run: () => void host.installing.install([this.archivePath(d)]) },
+            { label: 'Choose Files...', run: () => void host.installing.sortFiles({ archive: this.archivePath(d) }) },
+            'separator' as const,
+          ]
+        : !mod && id !== null
+          ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }, 'separator' as const]
+          : []),
+      ...(checked ? [...host.updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
+      { label: 'Open on Nexus Mods', disabled: !page, run: () => this.openPage(id) },
+      ...(this.tracked && page && id !== null
+        ? [
+            this.trackedIds.has(id)
+              ? { label: 'Untrack', run: () => void this.setTracked(id, false) }
+              : { label: 'Track', run: () => void this.setTracked(id, true) },
+          ]
+        : []),
+      ...(mod ? [{ label: 'Show in Mod List', run: () => host.showInModList(mod) }] : []),
+      ...(d.archives.length
+        ? [
+            {
+              label: 'Reveal in File Explorer',
+              run: () => void host.call('reveal_download', { game: host.current?.game.id, file: d.archives[0].file }),
+            },
+            'separator' as const,
+            { label: 'Delete', run: () => void this.remove(d) },
+          ]
+        : []),
+    ];
+  }
+
+  /** Deletes a download's archives, asked first as the Explorer asks; its installed mods stay. */
+  async remove(d: Download) {
+    const name = (d.modId === null ? undefined : this.pages[d.modId])?.name ?? d.name;
+    const n = d.archives.length;
+    const sure = await confirm(
+      `Are you sure you want to delete '${name}'?`,
+      `${n === 1 ? 'Its archive goes' : `Its ${n} archives go`} to the Recycle Bin${
+        d.installed.length ? '; the mods installed from it stay' : ''
+      }.`,
+      '&Move to Recycle Bin',
+    );
+    if (!sure) return;
+    await this.#host.call('delete_download', {
+      game: this.#host.current?.game.id,
+      files: d.archives.map((a) => a.file),
+    });
+    await this.load();
   }
 }

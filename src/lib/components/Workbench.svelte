@@ -48,7 +48,7 @@
   import { fileCount, packedWinners, shownPath, type ConflictRow } from '$lib/tree';
   import Notifications from '$lib/components/Notifications.svelte';
   import { NotificationsModel } from '$lib/notifications.svelte';
-  import { bytes, currentFiles, plural } from '$lib/format';
+  import { bytes, plural } from '$lib/format';
   import { collectionChanges } from '$lib/collections';
   import { Tools } from '$lib/workbench/tools.svelte';
   import { ModWindowArea } from '$lib/workbench/modwindow.svelte';
@@ -121,7 +121,6 @@
     DownloadsView,
     Entry,
     ModWindowTab,
-    ModFile,
     Game,
     GameUpdate,
     GameView,
@@ -130,7 +129,6 @@
     MenuEntry,
     ModalPlace,
     Notice,
-    FomodAnswer,
     FomodState,
     PanelAlignment,
     PickItem,
@@ -644,7 +642,7 @@
     const newer = modFlags[name]?.update;
     const download = downloads.holding(name);
     if (!download || newer === undefined) return [];
-    return [{ label: `Update to ${newer || 'the Newest File'}`, run: () => void updateDownload(download) }];
+    return [{ label: `Update to ${newer || 'the Newest File'}`, run: () => void downloads.update(download) }];
   }
 
   /** The window's buttons: what VS Code's extension page has for an installed extension. */
@@ -820,7 +818,7 @@
     edit: (command, args) => edit(command, args),
     createProfile: (name) => profileChange('create_profile', { name }),
     installMods: (files, replace, answers) => installing.install(files, replace, answers),
-    getFile: (modId, fileId, replace, answers) => getFile(modId, fileId, replace, answers),
+    getFile: (modId, fileId, replace, answers) => downloads.getFile(modId, fileId, replace, answers),
     cleanUpUnusedMods: (outdated) => cleanUpUnusedMods(outdated),
   });
 
@@ -901,6 +899,18 @@
       if (current?.game.id === game)
         void showView(call<GameView>('game_view', { game, profile: current.game.profile }));
     },
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    get installing(): Installing {
+      return installing;
+    },
+    downloadFile: (game, link) => downloadFile(game, link),
+    updateEntries: (name, updates) => updateEntries(name, updates),
+    showInModList: (name) => void showInModList(name),
   });
 
   // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)
@@ -944,131 +954,6 @@
     });
   });
 
-  /** The Tracked section's Refresh: the account's lists asked of Nexus again (two requests of its allowance). */
-  function refreshAccountLists() {
-    const game = current?.game.id;
-    if (!game) return;
-    void downloads.loadTracked(game, true);
-    void downloads.loadEndorsed(game, true);
-  }
-
-  /** Tracks or untracks a mod page on Nexus Mods; the list kept this run follows (no request to read it again). */
-  async function setTracked(modId: number, track: boolean) {
-    const game = current?.game.id;
-    if (!game) return;
-    try {
-      await invoke('nexus_track', { game, modId, track });
-    } catch (e) {
-      return void notify('error', `Couldn't ${track ? 'track' : 'untrack'} the mod: ${e}`);
-    }
-    await downloads.loadTracked(game, false);
-  }
-
-  /** Tracks every installed mod's Nexus page the account doesn't track yet, asked first with the count: each is a
-   *  request of the account's allowance. One refused (a page taken down) leaves the others tracked. */
-  async function trackAllInstalled() {
-    const game = current?.game.id;
-    if (!game || !downloads.tracked) return;
-    const pages = new Set(current?.entries.flatMap((e) => (e.nexusId ? [e.nexusId] : [])));
-    const ids = [...pages].filter((id) => !downloads.trackedIds.has(id));
-    /** The installed mods of these pages, by name as the list has them. */
-    const named = (pages: number[]) =>
-      current?.entries.filter((e) => e.nexusId && pages.includes(e.nexusId)).map((e) => e.name) ?? [];
-    if (!ids.length)
-      return void notify(
-        'info',
-        'Every installed mod from Nexus Mods is tracked already.',
-        '',
-        undefined,
-        named([...pages]),
-      );
-    const n = ids.length === 1 ? '1 installed mod' : `${ids.length} installed mods`;
-    const sure = await confirm(
-      `Track ${n} on Nexus Mods?`,
-      ids.length === 1
-        ? "It costs a request of your account's API allowance."
-        : `Each costs a request of your account's API allowance (${ids.length} in all).`,
-      '&Track',
-    );
-    if (!sure) return;
-    const refused: string[] = [];
-    const done: number[] = [];
-    for (const modId of ids) {
-      try {
-        await invoke('nexus_track', { game, modId, track: true });
-        done.push(modId);
-      } catch (e) {
-        refused.push(`${modId}: ${e}`);
-      }
-    }
-    await downloads.loadTracked(game, false);
-    if (refused.length) {
-      log.warn(`tracking installed mods, refused: ${refused.join('; ')}`);
-      const left = ids.filter((id) => !done.includes(id));
-      notify(
-        'warning',
-        `Nexus Mods refused to track ${left.length} of ${ids.length} mods; the others are tracked.`,
-        '',
-        undefined,
-        named(left),
-      );
-    } else notify('info', `Tracked ${n} on Nexus Mods.`, '', undefined, named(done));
-  }
-
-  /** What the button of a mod not downloaded yet says: Premium accounts install it from here, free ones get it on its
-   *  page (Nexus gives them no download without the page's key). */
-  const getLabel = $derived.by(() => (nexus.account?.account?.premium ? 'Install' : 'Download'));
-
-  /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
-   *  Manager Download brings it back. Without `fileId`, all the mod's files. */
-  async function getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]) {
-    const game = current?.game;
-    if (!game || !nexusDomain) return;
-    if (fileId !== undefined && nexus.account?.account?.premium) {
-      const path = await downloadFile(game, `nxm://${nexusDomain}/mods/${modId}/files/${fileId}`);
-      if (path) await installing.install([path], replace, answers && { [path]: answers });
-      return;
-    }
-    const url = `https://www.nexusmods.com/${nexusDomain}/mods/${modId}?tab=files`;
-    void call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
-  }
-
-  /** A mod not downloaded yet: its main file, asked which when its page has several. */
-  async function getMod(modId: number) {
-    if (!nexus.account?.account?.premium) return getFile(modId);
-    const files = downloads.files[modId] ?? (await call<ModFile[]>('nexus_files', { game: current?.game.id, modId }));
-    if (!files) return;
-    const main = files.filter((f) => f.category === 'MAIN');
-    const offered = main.length ? main : currentFiles(files);
-    if (!offered.length) return void notify('info', 'The mod has no files to download on Nexus Mods.');
-    if (offered.length === 1) return getFile(modId, offered[0].fileId);
-    quick = {
-      placeholder: 'Which file should be installed?',
-      items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
-      onpick: (item) => void getFile(modId, Number(item.id)),
-    };
-  }
-
-  /** The downloads being updated, by key: a second click while one is on its way does nothing. */
-  const updating = new Set<string>();
-  /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
-   *  installed in the mod's place (`installing.install`); a free account gets its file on Nexus Mods, where Mod
-   *  Manager Download brings it back (Nexus gives free accounts no download without its page's key).
-   *  `auto`: Auto Update's (Premium: no page to open). */
-  async function updateDownload(d: Download, auto = false) {
-    const checked = downloads.rowUpdates[d.key];
-    const file = checked?.file;
-    if (!file || updating.has(d.key)) return;
-    updating.add(d.key);
-    try {
-      const archive = d.archives.find((a) => a.fileId === file.fileId);
-      if (archive) await installing.install([downloads.archive(archive.file)], checked.modName);
-      else if (d.modId !== null && (!auto || nexus.account?.account?.premium))
-        await getFile(d.modId, file.fileId, checked.modName);
-    } finally {
-      updating.delete(d.key);
-    }
-  }
   // (read when the view opens, and again for another game)
   $effect(() => {
     if (sidebarVisible && sideShown === 'downloads' && current && current.game.id !== downloads.game)
@@ -1082,19 +967,9 @@
     if (game && nexus && game !== downloads.game) untrack(() => void downloads.load());
   });
   // Auto Update: a mod set to it updates once its update is found (each file once a run).
-  const autoUpdated = new Set<string>();
   $effect(() => {
     const found = Object.values(downloads.updates);
-    if (!nexus.account?.account?.premium) return;
-    untrack(() => {
-      for (const u of found) {
-        if (u.updates !== 'auto' || u.update.kind !== 'available' || autoUpdated.has(`${u.key}:${u.update.fileId}`))
-          continue;
-        autoUpdated.add(`${u.key}:${u.update.fileId}`);
-        const d = downloads.view?.downloads.find((x) => x.key === u.key);
-        if (d) void updateDownload(d, true);
-      }
-    });
+    if (nexus.account?.account?.premium) untrack(() => downloads.autoUpdate(found));
   });
 
   // The installed mods changed (installed, deleted, renamed, updated, gone from the folder): what the downloads and the
@@ -1130,68 +1005,6 @@
   });
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
-  function openOnNexus(d: Download) {
-    if (d.modId !== null) openNexusPage(d.modId);
-  }
-  /** A mod page of the open game on Nexus Mods, in the browser. */
-  function openNexusPage(modId: number) {
-    if (nexusDomain) void call('open_link', { url: `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` });
-  }
-  /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
-   *  page, its installed mod, its archive in File Explorer, and deleting it. */
-  function downloadMenu(d: Download): MenuEntry[] {
-    const page = d.modId !== null && nexusDomain;
-    const id = d.modId;
-    const checked = downloads.rowUpdates[d.key];
-    const mod = d.installed[0]?.name;
-    return [
-      ...(d.archives.length
-        ? [
-            { label: mod ? 'Reinstall' : 'Install', run: () => installing.install([downloads.archivePath(d)]) },
-            { label: 'Choose Files...', run: () => void installing.sortFiles({ archive: downloads.archivePath(d) }) },
-            'separator' as const,
-          ]
-        : !mod && id !== null
-          ? [{ label: getLabel, disabled: !page, run: () => void getMod(id) }, 'separator' as const]
-          : []),
-      ...(checked ? [...updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
-      { label: 'Open on Nexus Mods', disabled: !page, run: () => openOnNexus(d) },
-      ...(downloads.tracked && page && id !== null
-        ? [
-            downloads.trackedIds.has(id)
-              ? { label: 'Untrack', run: () => void setTracked(id, false) }
-              : { label: 'Track', run: () => void setTracked(id, true) },
-          ]
-        : []),
-      ...(mod ? [{ label: 'Show in Mod List', run: () => void showInModList(mod) }] : []),
-      ...(d.archives.length
-        ? [
-            {
-              label: 'Reveal in File Explorer',
-              run: () => void call('reveal_download', { game: current?.game.id, file: d.archives[0].file }),
-            },
-            'separator' as const,
-            { label: 'Delete', run: () => deleteDownload(d) },
-          ]
-        : []),
-    ];
-  }
-
-  /** Deletes a download's archives, asked first as the Explorer asks; its installed mods stay. */
-  async function deleteDownload(d: Download) {
-    const name = (d.modId === null ? undefined : downloads.pages[d.modId])?.name ?? d.name;
-    const n = d.archives.length;
-    const sure = await confirm(
-      `Are you sure you want to delete '${name}'?`,
-      `${n === 1 ? 'Its archive goes' : `Its ${n} archives go`} to the Recycle Bin${
-        d.installed.length ? '; the mods installed from it stay' : ''
-      }.`,
-      '&Move to Recycle Bin',
-    );
-    if (!sure) return;
-    await call('delete_download', { game: current?.game.id, files: d.archives.map((a) => a.file) });
-    await downloads.load();
-  }
   // --- "Mod Manager Download" links (#10, core: nexus/download.rs) and "Install with Stroma" on archives (#36)
   /** Downloads each link and installs each archive Stroma was given (the core keeps them until taken: what was given
    *  at start waits for the window). Archives go into the game shown; with none shown, Stroma says to open one. */
@@ -1425,9 +1238,9 @@
     const isEndorsed = !!downloads.endorsed?.has(id);
     return [
       'separator',
-      { label: 'Open on Nexus Mods', run: () => openNexusPage(id) },
+      { label: 'Open on Nexus Mods', run: () => downloads.openPage(id) },
       ...(downloads.tracked
-        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void setTracked(id, !isTracked) }]
+        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void downloads.setTracked(id, !isTracked) }]
         : []),
       ...(downloads.endorsed
         ? [
@@ -1447,7 +1260,7 @@
   function runRequirement(name: string, r: Requirement, action: RequirementAction) {
     const installed = current?.entries.find((e) => !e.isSeparator && e.name === r.installed);
     if (action === 'switch-on' && installed) setEnabled([installed], true);
-    else if (action === 'get' && r.nexusId != null) void getMod(r.nexusId);
+    else if (action === 'get' && r.nexusId != null) void downloads.getMod(r.nexusId);
     else if (action === 'open' && r.url) void call('open_link', { url: r.url });
     else if ((action === 'ignore' || action === 'warn') && r.nexusId != null)
       void edit('ignore_requirement', { name, nexusId: r.nexusId, ignore: action === 'ignore' });
@@ -3176,7 +2989,7 @@
       label: 'Nexus Mods: Track All Installed Mods',
       menuLabel: 'Track All Installed Mods',
       enabled: () => hasGame && downloads.tracked !== null,
-      run: () => void trackAllInstalled(),
+      run: () => void downloads.trackAllInstalled(),
     },
     {
       id: 'open-downloads-folder',
@@ -3801,13 +3614,13 @@
         update={downloads.rowUpdates[d.key]}
         followed={nexusTab.trail.length > 0}
         bind:subTab={nexusTab.subTab}
-        {getLabel}
+        getLabel={downloads.getLabel}
         onback={nexusTab.back}
         onlink={nexusTab.follow}
         onbrowser={(url) => void call('open_link', { url })}
         oninstall={(a) => installing.install([downloads.archive(a.file)])}
-        onget={(file) => void (file ? getFile(id, file.fileId) : getMod(id))}
-        onupdate={() => updateDownload(d)}
+        onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
+        onupdate={() => downloads.update(d)}
         requirements={profileModOf(d)?.requirements}
         onrequirement={(r, action) => {
           const mod = profileModOf(d);
@@ -3951,7 +3764,7 @@
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
         oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
-        {downloadMenu}
+        downloadMenu={(d) => downloads.menu(d)}
         downloadsMore={[
           menuEntry(command('change-downloads-folder'), bindings),
           menuEntry(command('reset-downloads-folder'), bindings),
@@ -3961,12 +3774,12 @@
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
         onopendownload={() => void openView('download')}
-        {getLabel}
-        onget={(d) => d.modId !== null && void getMod(d.modId)}
+        getLabel={downloads.getLabel}
+        onget={(d) => d.modId !== null && void downloads.getMod(d.modId)}
         tracked={downloads.trackedRows}
-        ontrackedrefresh={refreshAccountLists}
+        ontrackedrefresh={() => downloads.refreshLists()}
         updates={downloads.rowUpdates}
-        onupdate={updateDownload}
+        onupdate={(d) => downloads.update(d)}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
         modCount={current?.entries.filter((e) => !e.isSeparator).length ?? 0}
@@ -4138,9 +3951,9 @@
           oncollapsed={setFolded}
           sizes={modSizes}
           available={downloads.availableMods}
-          availableMenu={(mod) => downloadMenu(downloads.trackedRow(mod)!)}
-          {getLabel}
-          onget={(mod) => mod.nexusId != null && void getMod(mod.nexusId)}
+          availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
+          getLabel={downloads.getLabel}
+          onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
         />
       {:else if homeShown}
         <Home
@@ -4176,7 +3989,7 @@
           card={open.card}
           details={open.details}
           standing={(m) => collections.memberState(m)}
-          {getLabel}
+          getLabel={downloads.getLabel}
           canInstall={current?.game.id === open.game}
           oninstall={() => open.details && collections.install(open.game, open.details)}
           onget={(m) => collections.getMember(m)}
@@ -4277,7 +4090,7 @@
         </Panel>
         {#if pageMenu && openDownload}
           <Menu
-            entries={downloadMenu(openDownload)}
+            entries={downloads.menu(openDownload)}
             x={pageMenu.x}
             y={pageMenu.y}
             alignRight
@@ -4405,7 +4218,7 @@
         aria-label="Open on Nexus Mods"
         use:hover={{ text: 'Open on Nexus Mods' }}
         disabled={openDownload.modId === null || !nexusDomain}
-        onclick={() => openDownload && openOnNexus(openDownload)}
+        onclick={() => openDownload && downloads.openPage(openDownload.modId)}
       >
         <span class="codicon codicon-link-external"></span>
       </button>
@@ -4428,10 +4241,10 @@
         onmanage={(at) => (pageMenu = at)}
         onlink={(url) => void call('open_link', { url })}
         update={downloads.rowUpdates[openDownload.key]}
-        {getLabel}
+        getLabel={downloads.getLabel}
         onget={(file) => {
           const id = openDownload?.modId;
-          if (id != null) void (file ? getFile(id, file.fileId) : getMod(id));
+          if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
         }}
         files={openDownload.modId === null ? null : (downloads.files[openDownload.modId] ?? null)}
         bind:tab={pageTab}
@@ -4440,7 +4253,7 @@
           const mod = openDownload && profileModOf(openDownload);
           if (mod) runRequirement(mod.name, r, action);
         }}
-        onupdate={() => openDownload && updateDownload(openDownload)}
+        onupdate={() => openDownload && downloads.update(openDownload)}
       />
     {/if}
   {/snippet}

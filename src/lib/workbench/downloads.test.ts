@@ -9,9 +9,12 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 vi.mock('$lib/log', () => ({ log: { warn: () => {} } }));
+const sure = vi.hoisted(() => ({ answer: true }));
+vi.mock('$lib/tauri', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
-import type { Download, DownloadUpdate, DownloadsView, GameView, ModFile } from '$lib/types';
+import type { Installing } from './installing.svelte';
+import type { Download, DownloadUpdate, DownloadsView, GameView, MenuEntry, ModFile } from '$lib/types';
 
 const download = (key: string, modId: number, installed: string[] = []): Download =>
   ({
@@ -22,9 +25,13 @@ const download = (key: string, modId: number, installed: string[] = []): Downloa
     installed: installed.map((name) => ({ name, version: null, fileId: null })),
   }) as unknown as Download;
 
-function host(noted: string[] = []): DownloadsHost {
+/** `log` gathers what the actions do; `premium`: the account's. */
+function host(noted: string[] = [], log: string[] = [], premium = false): DownloadsHost {
   return {
-    call: async <T>(command: string) => core.answers[command] as T,
+    call: async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === 'open_link' || command === 'delete_download') log.push(`${command} ${JSON.stringify(args)}`);
+      return core.answers[command] as T;
+    },
     notify: () => {},
     current: {
       game: { id: 'lib/Alba', profile: 'Default' },
@@ -32,8 +39,18 @@ function host(noted: string[] = []): DownloadsHost {
     } as unknown as GameView,
     ask: () => {},
     requirementsNoted: (game) => void noted.push(game),
+    premium,
+    nexusDomain: 'alba',
+    installing: {
+      install: async (files: string[], replace?: string) => void log.push(`install ${files} over ${replace}`),
+      sortFiles: async () => {},
+    } as unknown as Installing,
+    downloadFile: async (_game, link) => (log.push(`download ${link}`), 'D:\\dl\\got.zip'),
+    updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
+    showInModList: (name) => void log.push(`show ${name}`),
   };
 }
+const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
 
 describe('Downloads', () => {
   it("shows a tracked mod as its download's row where it is downloaded, and offers the rest", () => {
@@ -93,5 +110,71 @@ describe('Downloads', () => {
     d.descriptions = { 5: '' };
     d.readDescription(5);
     expect(core.asked).toEqual([]);
+  });
+
+  it("gives a row's menu what fits it: install or get, updates, its page, tracking, its mod, its archive", () => {
+    const d = new Downloads(host());
+    d.tracked = [{ modId: 1, installed: ['Alpha'] }];
+    d.updates = { a: { key: 'a', modName: 'Alpha', updates: null } as unknown as DownloadUpdate };
+    expect(labels(d.menu(download('a', 1, ['Alpha'])))).toEqual([
+      'Reinstall',
+      'Choose Files...',
+      '-',
+      'Ignore Updates',
+      '-',
+      'Open on Nexus Mods',
+      'Untrack',
+      'Show in Mod List',
+      'Reveal in File Explorer',
+      '-',
+      'Delete',
+    ]);
+    const notDownloaded = { ...download('b', 2), archives: [] };
+    expect(labels(d.menu(notDownloaded))).toEqual(['Download', '-', 'Open on Nexus Mods', 'Track']);
+  });
+
+  it('updates from the downloaded archive, else gets the file: Premium from here, a free account on its page', async () => {
+    for (const premium of [false, true]) {
+      const log: string[] = [];
+      const d = new Downloads(host([], log, premium));
+      d.view = { folder: 'D:\\dl', chosen: false, downloads: [] } as unknown as DownloadsView;
+      const update = { key: 'a', modName: 'Alpha', file: { fileId: 9 } } as unknown as DownloadUpdate;
+      d.updates = { a: update };
+      await d.update({ ...download('a', 1, ['Alpha']), archives: [{ file: 'new.zip', fileId: 9 }] } as never);
+      await d.update({ ...download('a', 1, ['Alpha']), archives: [] });
+      expect(log).toEqual([
+        'install D:\\dl\\new.zip over Alpha',
+        premium
+          ? 'download nxm://alba/mods/1/files/9'
+          : 'open_link {"url":"https://www.nexusmods.com/alba/mods/1?tab=files&file_id=9"}',
+        ...(premium ? ['install D:\\dl\\got.zip over Alpha'] : []),
+      ]);
+    }
+  });
+
+  it('auto-updates each found file once, and only for Premium', () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log, true));
+    d.view = { folder: 'D:\\dl', chosen: false, downloads: [download('a', 1, ['Alpha'])] } as DownloadsView;
+    const found = { key: 'a', updates: 'auto', update: { kind: 'available', fileId: 9 }, modName: 'Alpha' };
+    d.updates = { a: { ...found, file: { fileId: 9 } } as unknown as DownloadUpdate };
+    d.autoUpdate([found as unknown as DownloadUpdate]);
+    d.autoUpdate([found as unknown as DownloadUpdate]);
+    expect(log.filter((l) => l.startsWith('download'))).toHaveLength(1);
+    const free: string[] = [];
+    new Downloads(host([], free, false)).autoUpdate([found as unknown as DownloadUpdate]);
+    expect(free).toEqual([]);
+  });
+
+  it("deletes a download's archives only when the user says so", async () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log));
+    core.answers = { downloads: null };
+    sure.answer = false;
+    await d.remove(download('a', 1));
+    expect(log).toEqual([]);
+    sure.answer = true;
+    await d.remove(download('a', 1));
+    expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip"]}']);
   });
 });

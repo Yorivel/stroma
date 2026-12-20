@@ -8,7 +8,8 @@ import type { GameView, Notice, QuickRequest, Severity } from '$lib/types';
 export interface Workbench {
   /** Calls the core; an error is told as a notification and gives null. */
   call<T>(command: string, args?: Record<string, unknown>): Promise<T | null>;
-  notify(severity: Severity, message: string, suggestion?: string, action?: Notice['action']): void;
+  /** `mods`: the mods it is about (the notification lists them). */
+  notify(severity: Severity, message: string, suggestion?: string, action?: Notice['action'], mods?: string[]): void;
   /** The open profile's view: its game and mods. */
   readonly current: GameView | null;
   /** Shows the quick input (a pick or a typed value). */
