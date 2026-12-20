@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-20
+
 ### Added
 
 - The Storage page's two halves can be resized: drag the line between the libraries and the library's details (200 to
