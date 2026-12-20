@@ -12,11 +12,14 @@
   let {
     version,
     source,
+    onlink,
   }: {
     /** The version the notes are for. */
     version: string;
     /** Its CHANGELOG section (Markdown). */
     source: string;
+    /** Opens a link in the browser. */
+    onlink: (url: string) => void;
   } = $props();
 
   const blocks = $derived(parse(source));
@@ -26,7 +29,9 @@
   {#each runs as run}
     {#if run.kind === 'code'}<code>{run.text}</code>
     {:else if run.kind === 'bold'}<strong>{run.text}</strong>
-    {:else if run.kind === 'link'}<a href={run.href} target="_blank" rel="noreferrer">{run.text}</a>
+    {:else if run.kind === 'link'}<a href={run.href} onclick={(e) => (e.preventDefault(), onlink(run.href))}
+        >{run.text}</a
+      >
     {:else}{run.text}{/if}
   {/each}
 {/snippet}

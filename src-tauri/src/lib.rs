@@ -109,7 +109,9 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
-        .plugin(tauri_plugin_opener::init())
+        // (for the core's own use: the interface opens links through open_link, which takes web addresses only, so
+        // the plugin's script that opens every target="_blank" link, and the interface's permission, are left out)
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
         .manage(commands::PendingInstalls::default())

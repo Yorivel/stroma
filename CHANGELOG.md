@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Every link opens through Stroma's own check, which opens web addresses only: the interface no longer has the
+  opener plugin's permission or its script that opened any `target="_blank"` link (the release notes' links used it).
+
 ## [0.35.1] - 2026-12-20
 
 ### Fixed

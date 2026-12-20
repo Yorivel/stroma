@@ -1783,6 +1783,9 @@
     }
   }
 
+  /** Opens a web page in the browser (open_link opens web addresses only). */
+  const openLink = (url: string) => void call('open_link', { url });
+
   // --- Where the views are (VS Code's view containers, src/lib/views.ts): the side bar's containers are the activity
   // bar's items, the panel's and the secondary side bar's are their tabs; each part shows one. A tab, an item or a
   // pane's header drags (lib/viewdrag.svelte.ts) to another part, along its own, or onto a container's content.
@@ -1856,7 +1859,6 @@
     else if (at === 'secondary') secondaryVisible = false;
     else sidebarVisible = false;
   }
-  /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
   /** Shows one of the side bar's own containers (they never leave it), then does `then` once it is on screen. */
   async function showSide(id: string, then?: () => void) {
     sideView = id;
@@ -1865,6 +1867,7 @@
     then?.();
   }
 
+  /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
   async function openView(id: string, focus = false) {
     const c = containerOf(layout, id);
     const at = locationOf(layout, c);
@@ -3010,9 +3013,9 @@
     onsignin={() => nexus.signIn()}
     bind:keyAsk={nexus.keyAsk}
     onkeysubmit={() => nexus.useKey()}
-    onopenkeypage={() => void call('open_link', { url: API_ACCESS_PAGE })}
+    onopenkeypage={() => openLink(API_ACCESS_PAGE)}
     onpicktheme={(theme) => changeSetting('color-theme', theme)}
-    onlink={(url) => void call('open_link', { url })}
+    onlink={openLink}
     ondone={() => {
       onboarding = false;
       nexus.keyAsk = null; // (skipped while the key was asked: no dialog takes over)
@@ -3029,7 +3032,7 @@
     oncancel={() => (nexus.shown = false)}
   >
     {#snippet icon()}<span class="codicon codicon-account"></span>{/snippet}
-    <AccountTiers account={nexus.account.account} onlink={(url) => void call('open_link', { url })} />
+    <AccountTiers account={nexus.account.account} onlink={openLink} />
   </Dialog>
 {/if}
 {#if nexus.keyAsk && !onboarding}
@@ -3048,7 +3051,7 @@
         error={nexus.keyAsk.error}
         busy={nexus.keyAsk.busy}
         onsubmit={() => void nexus.useKey()}
-        onopenpage={() => void call('open_link', { url: API_ACCESS_PAGE })}
+        onopenpage={() => openLink(API_ACCESS_PAGE)}
       />
     </div>
   </Dialog>
@@ -3078,7 +3081,7 @@
     parts={installing.dialog.parts}
     verb={installing.dialog.verb}
     nexus={installing.dialog.nexus}
-    onlink={(url) => call('open_link', { url })}
+    onlink={openLink}
     onanswer={installing.dialog.answer}
   />
 {/if}
@@ -3135,7 +3138,7 @@
         getLabel={downloads.getLabel}
         onback={nexusTab.back}
         onlink={nexusTab.follow}
-        onbrowser={(url) => void call('open_link', { url })}
+        onbrowser={openLink}
         oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onget={(file) => void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id))}
         onupdate={() => downloads.update(d)}
@@ -3170,7 +3173,7 @@
       writeText={modWindow.writeText}
       actions={windowActions}
       manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
-      onlink={(url) => void call('open_link', { url })}
+      onlink={openLink}
       onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
       onnotes={(notes) => mod && void saveNotes(mod.name, notes)}
       fileMenu={modWindow.fileMenu}
@@ -3525,7 +3528,7 @@
           onlink={nexusTab.open}
         />
       {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
-        <ReleaseNotes version={appVersion} source={releaseNotes} />
+        <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
       {/if}
     </main>
     {#if panelVisible}
@@ -3762,7 +3765,7 @@
         {nexusDomain}
         oninstall={(a) => installing.install([downloads.archive(a.file)])}
         onmanage={(at) => (pageMenu = at)}
-        onlink={(url) => void call('open_link', { url })}
+        onlink={openLink}
         update={downloads.rowUpdates[openDownload.key]}
         getLabel={downloads.getLabel}
         onget={(file) => {
