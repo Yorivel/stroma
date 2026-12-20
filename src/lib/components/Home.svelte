@@ -261,18 +261,6 @@
 {/snippet}
 
 {#snippet status(g: HomeGame)}
-  {#if !g.game.install}
-    <span class="state"><span class="codicon codicon-warning"></span>Not installed</span>
-  {:else if !g.game.supported}
-    <span class="state" {@attach hover({ text: launchProblem(g.game, []) ?? '' })}>
-      <span class="codicon codicon-info"></span>Can't be launched yet
-    </span>
-  {/if}
-  {#if g.game.outside === 'on'}
-    <span class="state outside" role="img" aria-label="Mods outside Stroma" {@attach hover({ text: OUTSIDE_TIP })}>
-      <span class="codicon codicon-link-external"></span>
-    </span>
-  {/if}
   {#if g.notes}
     <button
       class="chip"
@@ -306,6 +294,21 @@
   {#await gameArt(g.game.appId, ART[view]) then url}
     {#if url}<img src={url} alt="" draggable="false" />{:else}<span class="no-art codicon codicon-game"></span>{/if}
   {/await}
+  <!-- (the game's states, in the art's top right corner; the list's small art has their icons alone) -->
+  <div class="badges">
+    {#if !g.game.install}
+      {@render badge('warning', 'Not installed', "The game isn't installed on this PC")}
+    {:else if !g.game.supported}
+      {@render badge('info', "Can't be launched yet", launchProblem(g.game, []) ?? '')}
+    {/if}
+    {#if g.game.outside === 'on'}{@render badge('plug', '', OUTSIDE_TIP, 'Mods Outside Stroma')}{/if}
+  </div>
+{/snippet}
+
+{#snippet badge(icon: string, text: string, tip: string, label = text)}
+  <span class="badge" role="img" aria-label={label} {@attach hover({ text: tip })}>
+    <span class="codicon codicon-{icon}"></span>{#if text}<span class="badge-text">{text}</span>{/if}
+  </span>
 {/snippet}
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
@@ -550,11 +553,43 @@
     outline-offset: -1px;
   }
   .art {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     background: var(--widget-bg);
+  }
+  /* The game's states on its art: dark pills that read on any picture (VS Code's badge sizes) */
+  .badges {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    display: flex;
+    gap: 4px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 11px;
+    white-space: nowrap;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.7);
+  }
+  .badge .codicon {
+    font-size: 14px;
+  }
+  .list .badges {
+    top: 4px;
+    right: 4px;
+  }
+  .list .badge-text {
+    display: none;
   }
   .art img,
   .drag-picture img {
@@ -573,8 +608,7 @@
     gap: 6px;
     max-width: 100%;
   }
-  .chip,
-  .state {
+  .chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -585,8 +619,6 @@
     font-size: 12px;
     line-height: 20px;
     white-space: nowrap;
-  }
-  .chip {
     border: 1px solid var(--button-secondary-border);
     border-radius: var(--radius-s);
     background: var(--button-secondary-bg);

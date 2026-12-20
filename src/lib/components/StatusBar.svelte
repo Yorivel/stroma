@@ -94,7 +94,7 @@
           {
             id: 'outside',
             name: 'Mods Outside Stroma',
-            icon: 'link-external',
+            icon: 'plug',
             label: 'Mods Outside Stroma',
             tip: OUTSIDE_TIP,
           },

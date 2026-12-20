@@ -5,6 +5,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Home shows a game's states on its picture's top right corner: a plug for Mods Outside Stroma, Not installed, Can't
+  be launched yet. The plug is the status bar item's and the palette command's icon too.
+- The search box in the title bar names the active tab's game and profile (`Cyberpunk 2077 · Default`), or the tab
+  itself where it has no game (`Home`).
+
 ## [0.36.0] - 2026-12-20
 
 ### Added

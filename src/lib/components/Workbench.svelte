@@ -2148,6 +2148,13 @@
   };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
+  /** The command center's text (VS Code's workspace name there): the active tab's game and profile, or the tab's own
+   *  name for one without a game (Home, Release Notes). */
+  const commandCenterLabel = $derived.by(() => {
+    const game = views[activeTab]?.game;
+    if (game) return `${game.name} · ${game.profile}`;
+    return tabs.find((t) => t.id === activeTab)?.label ?? 'Search';
+  });
   let modList = $state<ModList>();
 
   // At start, once the games and the saved state are known: the tabs as they were left (those that still fit: the mod
@@ -2466,7 +2473,7 @@
     {
       id: 'mods-outside',
       label: 'Toggle Mods Outside Stroma',
-      icon: 'link-external',
+      icon: 'plug',
       enabled: () => hasGame && !isRunning && current?.game.outside !== 'unsupported',
       run: () => current && void storage.toggleOutside(current.game),
     },
@@ -3235,7 +3242,7 @@
   <TitleBar
     {canGoBack}
     {canGoForward}
-    label={current?.game.name ?? 'Search'}
+    label={commandCenterLabel}
     onback={() => step(-1)}
     onforward={() => step(1)}
     onsearch={openPalette}
