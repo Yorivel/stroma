@@ -189,6 +189,22 @@ export interface Profile {
 /** A kind of a profile's own folders (core: profile_folders::Kind). */
 export type OwnKind = 'saves' | 'settings';
 
+/** A file or folder of the game's folder as the game sees it (core: virtual_folder::Entry). */
+export interface FolderEntry {
+  name: string;
+  /** Its path in the game's folder. */
+  path: string;
+  dir: boolean;
+  /** The mod the game gets it from; null: the game's own. */
+  mod: string | null;
+  /** The mods it wins over. */
+  beats: string[];
+  /** The real file behind it. */
+  real: string | null;
+  /** Its path in its mod's folder (Hide in Mod). */
+  inMod: string | null;
+}
+
 /** A save or settings file, as the Saves view lists it (core: profile_folders::Item). */
 export interface SaveItem {
   name: string;

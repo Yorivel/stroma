@@ -1,0 +1,170 @@
+/*
+ * The Explorer view (#78, core: virtual_folder.rs): the open profile's game folder as the game sees it, the mods
+ * merged in; each file's winning mod at its end, the game's own files dimmed. Folders are read as they open, from one
+ * compiled index the core keeps until the profile or its mods change (`fresh`). Its rows, menus and keys.
+ */
+import { copyText } from '#lib/dom.ts';
+import { pressOf } from '#lib/keybindings.ts';
+import type { TreeRow } from '#lib/tree.ts';
+import type { FolderEntry, MenuEntry } from '#lib/types.ts';
+import type { Workbench } from './context';
+
+/** What the Explorer needs of the workbench besides the shared context. */
+export interface GameFolderHost extends Workbench {
+  showInModList(name: string): void;
+  /** A change to the shown game, answered with its view (Workbench's `edit`). */
+  edit(command: string, args: Record<string, unknown>): Promise<void>;
+}
+
+/** A row of the Explorer: a file or folder of the game's folder. */
+export interface FolderRow extends TreeRow {
+  entry: FolderEntry;
+}
+
+/** What the game writes to and mods don't own: named as the mod list names it (core: session::OUTPUT). */
+const OUTPUT = 'Game Output';
+
+/** The game's folder: each listed folder's entries, by path ('' the game's folder itself). */
+export class GameFolder {
+  /** The folders read, by path. */
+  listed = $state<Record<string, FolderEntry[]>>({});
+  /** The folders unfolded, by path (all start folded, as VS Code's Explorer's). */
+  unfolded = $state<Record<string, boolean>>({});
+  /** The game and profile shown (another one starts folded again). */
+  #of = '';
+  #host: GameFolderHost;
+
+  constructor(host: GameFolderHost) {
+    this.#host = host;
+  }
+
+  /** Reads the game's folder again, and every unfolded folder: the profile or its mods changed (`fresh`). */
+  async load(fresh = true) {
+    const game = this.#host.current?.game;
+    if (!game) return;
+    const of = `${game.id}\n${game.profile}`;
+    if (of !== this.#of) {
+      this.#of = of;
+      this.unfolded = {};
+      this.listed = {};
+    }
+    const root = await this.#list('', fresh);
+    if (!root || of !== this.#of) return;
+    const listed: Record<string, FolderEntry[]> = { '': root };
+    for (const path of Object.keys(this.unfolded).filter((p) => this.unfolded[p])) {
+      const found = await this.#list(path, false);
+      if (found) listed[path] = found;
+    }
+    if (of === this.#of) this.listed = listed;
+  }
+
+  #list(path: string, fresh: boolean) {
+    const game = this.#host.current?.game;
+    if (!game) return Promise.resolve(null);
+    return this.#host.call<FolderEntry[]>('game_folder', { game: game.id, profile: game.profile, path, fresh });
+  }
+
+  /** The rows showing: the unfolded folders' entries under them. */
+  get rows(): FolderRow[] {
+    const out: FolderRow[] = [];
+    const add = (path: string, depth: number) => {
+      for (const entry of this.listed[path] ?? []) {
+        out.push(row(entry, depth));
+        if (entry.dir && this.unfolded[entry.path]) add(entry.path, depth + 1);
+      }
+    };
+    add('', 0);
+    return out;
+  }
+
+  /** What the tree shows folded: every folder not unfolded. */
+  get folded(): Record<string, boolean> {
+    return Object.fromEntries(this.rows.filter((r) => r.foldable).map((r) => [r.key, !this.unfolded[r.key]]));
+  }
+
+  /** The tree folded or unfolded folders: an unfolded one not read yet is read. */
+  fold = (next: Record<string, boolean>) => {
+    const unfolded = { ...this.unfolded };
+    for (const [path, folded] of Object.entries(next)) unfolded[path] = !folded;
+    this.unfolded = unfolded;
+    for (const path of Object.keys(unfolded).filter((p) => unfolded[p] && !this.listed[p]))
+      void this.#list(path, false).then((found) => {
+        if (found) this.listed = { ...this.listed, [path]: found };
+      });
+  };
+
+  /** Folds every folder (Collapse Folders in Explorer). */
+  collapseAll() {
+    this.unfolded = {};
+  }
+
+  #reveal = (entry: FolderEntry) => {
+    const game = this.#host.current?.game.id;
+    if (game && entry.real) void this.#host.call('reveal_game_file', { game, path: entry.path });
+  };
+
+  /** A row's right-click menu: VS Code's Explorer's Reveal and Copy Path entries, with the file's mod's. */
+  menu = ({ entry }: FolderRow): MenuEntry[] => {
+    const mod = entry.mod;
+    const modEntries: MenuEntry[] = mod
+      ? [
+          { label: 'Show in Mod List', run: () => this.#host.showInModList(mod) },
+          ...(entry.inMod !== null && mod !== OUTPUT
+            ? [{ label: 'Hide in Mod', run: () => void this.#hide(entry) }]
+            : []),
+          'separator',
+        ]
+      : [];
+    return [
+      ...modEntries,
+      {
+        label: 'Reveal in File Explorer',
+        keybinding: 'Shift+Alt+R',
+        disabled: !entry.real,
+        run: () => this.#reveal(entry),
+      },
+      'separator',
+      {
+        label: 'Copy Path',
+        keybinding: 'Shift+Alt+C',
+        disabled: !entry.real,
+        run: () => entry.real && void copyText(entry.real),
+      },
+      { label: 'Copy Relative Path', keybinding: 'Ctrl+Shift+Alt+C', run: () => void copyText(entry.path) },
+    ];
+  };
+
+  /** The file hidden in its mod (as the mod window's Files tab hides it): the next mod down, or the game's, wins. */
+  async #hide(entry: FolderEntry) {
+    if (!entry.mod || entry.inMod === null) return;
+    await this.#host.edit('hide_mod_files', { name: entry.mod, paths: [entry.inMod], hidden: true });
+  }
+
+  /** Keys on a row, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C copies its path (with Ctrl: the path
+   *  in the game's folder). */
+  key = (e: KeyboardEvent, { entry }: FolderRow): boolean => {
+    const press = pressOf(e);
+    if (press === 'shift+alt+r') this.#reveal(entry);
+    else if (press === 'shift+alt+c' && entry.real) void copyText(entry.real);
+    else if (press === 'ctrl+shift+alt+c') void copyText(entry.path);
+    else return false;
+    return true;
+  };
+}
+
+/** An entry's row: its mod at its end (and those it wins over in its tooltip), the game's own files dimmed. */
+function row(entry: FolderEntry, depth: number): FolderRow {
+  const over = entry.beats.length ? `\nWins over ${entry.beats.join(', ')}` : '';
+  const from = entry.mod ? `\nFrom ${entry.mod}` : entry.dir ? '' : "\nThe game's own";
+  return {
+    key: entry.path,
+    depth,
+    label: entry.name,
+    icon: entry.dir ? undefined : 'file',
+    aside: entry.mod ? (entry.beats.length ? `${entry.mod} (over ${entry.beats.length})` : entry.mod) : undefined,
+    dim: !entry.dir && !entry.mod,
+    title: `${entry.real ?? entry.path}${from}${over}`,
+    entry,
+    foldable: entry.dir,
+  };
+}

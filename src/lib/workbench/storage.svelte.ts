@@ -8,7 +8,7 @@ import type { Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
-import type { Game, GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
+import type { Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
 
 /** What the libraries need of the workbench besides the shared context. */
@@ -223,6 +223,7 @@ export class Storage {
       'separator',
       { label: 'Reveal in File Explorer', disabled: !one, run: () => this.revealFolder(library.id, picked[0].name) },
       { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
+      ...(one ? [this.openFolderEntry(picked[0].id)] : []),
       'separator',
       { label: 'Check Game Files', disabled: !one, run: () => void (game() && host.checkGameFiles(game()!)) },
       ...(one && game() ? this.outsideEntry(game()!) : []),
@@ -232,6 +233,29 @@ export class Storage {
       { label: 'Move to Library...', disabled: !one, run: () => this.move(picked[0], library) },
       { label: 'Remove from Stroma...', disabled: !one, run: () => void this.remove(picked[0]) },
     ];
+  };
+
+  /** "Open Folder" (#78), in every menu of a game: its folders in File Explorer (the Explorer view showed them before
+   *  it became the game's folder). */
+  openFolderEntry = (game: string): MenuEntry => {
+    const reveal = (kind: Place['kind']) => () =>
+      void this.#host.call('reveal_location', { place: kind === 'logs' ? { kind } : { kind, game } });
+    const folders: [string, Place['kind']][] = [
+      ['Game Folder', 'gameFolder'],
+      ['Mods', 'mods'],
+      ['Downloads', 'downloads'],
+      ['Profiles', 'profiles'],
+      ['Game Output', 'output'],
+    ];
+    return {
+      label: 'Open Folder',
+      run: () => {},
+      submenu: [
+        ...folders.map(([label, kind]) => ({ label, run: reveal(kind) })),
+        'separator',
+        { label: 'Logs', run: reveal('logs') },
+      ],
+    };
   };
 
   /** "Mods Outside Stroma" (#75), a toggle in every menu of a game: whether a start outside Stroma plays its mods

@@ -79,6 +79,56 @@ pub async fn conflicts(
     answer(found)
 }
 
+/// The entries of folder `path` ('' for the game's folder) of a game's profile (`profile`, else the one in use) as the
+/// game sees it, the mods merged in (#78, `virtual_folder.rs`). `fresh`: the profile or its mods changed since the
+/// last listing, so its index is compiled again.
+#[tauri::command]
+pub async fn game_folder(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    profile: Option<String>,
+    path: String,
+    fresh: bool,
+) -> Answer<Vec<crate::virtual_folder::Entry>> {
+    let found = (|| {
+        let data = state.user_data()?.clone();
+        let mut managed = ManagedGame::open(&data, &game)?;
+        if let Some(profile) = &profile {
+            managed.show_profile(profile)?;
+        }
+        let folder = installed(&state, &managed, false)?.folder;
+        Ok::<_, Error>((managed, folder))
+    })();
+    let (managed, folder) = answer(found)?;
+    let folders = folders.inner().clone();
+    let listed = tauri::async_runtime::spawn_blocking(move || {
+        let profile = managed.profile().to_owned();
+        let plugin = managed.plugin();
+        let compiled = folders.get(&game, &profile, fresh, || {
+            let (order, _) = managed.load_order()?;
+            crate::virtual_folder::Compiled::new(&game, &profile, &managed.setup, &order, &folder, plugin)
+        })?;
+        compiled.list(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    answer(listed)
+}
+
+/// Shows the real file behind `path` of the game's folder (one [`game_folder`] listed for the profile last listed)
+/// in File Explorer: the winning mod's copy, or the game's own.
+#[tauri::command]
+pub async fn reveal_game_file(
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    path: String,
+) -> Answer<()> {
+    let real = answer(folders.listed(&game, &path))?.real;
+    let real = answer(real.ok_or_else(|| Error::not_found("file", path.as_str())))?;
+    super::launch::reveal_in_windows(real).await
+}
+
 /// Checks the game's folder against Steam's record of the installed build, quickly or every file (`full`); the
 /// status bar and the check's card show how far. What was found is logged file by file. None: cancelled.
 #[tauri::command]

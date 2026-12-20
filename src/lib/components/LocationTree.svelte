@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * The Explorer view (#48): where everything is, as VS Code's Explorer shows a workspace of several folders: each
-   * library a root, its games under it and each game's folders under that, then Stroma's own folders. A game and the
-   * folder of its profiles start folded, the open game doesn't.
+   * Where everything is (#48, core: locations.rs), as the breadcrumb's pickers show it: each library a root, its games
+   * under it and each game's folders under that, then Stroma's own folders. A game and the folder of its profiles start
+   * folded, the open game doesn't. (The Explorer view was this until #78 made it the game's folder.)
    */
   import { onMount } from 'svelte';
   import Tree from '#lib/components/Tree.svelte';
@@ -42,15 +42,6 @@
   onMount(() => {
     if (start) tree?.focus(start === 'first' ? undefined : placeKey(start));
   });
-
-  export function focus() {
-    tree?.focus();
-  }
-
-  /** Folds every row (Collapse Folders in Explorer). */
-  export function collapseAll() {
-    folded = Object.fromEntries(shown.foldable.map((key) => [key, true]));
-  }
 </script>
 
 <Tree

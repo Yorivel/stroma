@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+
+import { GameFolder } from './gamefolder.svelte';
+import type { FolderEntry, GameView, MenuEntry } from '#lib/types.ts';
+
+const entry = (path: string, dir: boolean, mod: string | null = null, beats: string[] = []): FolderEntry => ({
+  name: path.slice(path.lastIndexOf('\\') + 1),
+  path,
+  dir,
+  mod,
+  beats,
+  real: `C:\\x\\${path}`,
+  inMod: mod && mod !== 'Game Output' ? path : null,
+});
+
+const LISTS: Record<string, FolderEntry[]> = {
+  '': [entry('data', true), entry('game.exe', false)],
+  data: [entry('data\\a.ini', false, 'B', ['A']), entry('data\\out.log', false, 'Game Output')],
+};
+
+function host() {
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const edits: [string, Record<string, unknown>][] = [];
+  const shown: string[] = [];
+  const folder = new GameFolder({
+    call: async <T>(command: string, args?: Record<string, unknown>) => {
+      calls.push([command, args]);
+      return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
+    },
+    notify: () => {},
+    current: { game: { id: 'l/G', profile: 'P' } } as GameView,
+    ask: () => {},
+    showInModList: (name) => void shown.push(name),
+    edit: async (command, args) => void edits.push([command, args]),
+  });
+  return { folder, calls, edits, shown };
+}
+const item = (entries: MenuEntry[], label: string) =>
+  entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label);
+
+describe('the Explorer: the game’s folder as the game sees it', () => {
+  it('lists the folder folded, reads a folder as it unfolds, dims the game’s own files', async () => {
+    const { folder, calls } = host();
+    await folder.load();
+    expect(folder.rows.map((r) => [r.label, r.depth, r.dim])).toEqual([
+      ['data', 0, false],
+      ['game.exe', 0, true],
+    ]);
+    expect(folder.folded).toEqual({ data: true });
+    folder.fold({ data: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.at(-1)).toEqual(['game_folder', { game: 'l/G', profile: 'P', path: 'data', fresh: false }]);
+    expect(folder.rows.map((r) => [r.label, r.aside])).toEqual([
+      ['data', undefined],
+      ['a.ini', 'B (over 1)'],
+      ['out.log', 'Game Output'],
+      ['game.exe', undefined],
+    ]);
+    folder.collapseAll();
+    expect(folder.rows).toHaveLength(2);
+  });
+
+  it('offers the file’s mod, and hides it there', async () => {
+    const { folder, edits, shown } = host();
+    await folder.load();
+    folder.fold({ data: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    const [ini, out] = folder.rows.slice(1, 3);
+    item(folder.menu(ini), 'Show in Mod List')!.run();
+    item(folder.menu(ini), 'Hide in Mod')!.run();
+    await Promise.resolve();
+    expect(shown).toEqual(['B']);
+    expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
+    expect(item(folder.menu(out), 'Hide in Mod')).toBeUndefined();
+    expect(item(folder.menu(folder.rows.at(-1)!), 'Show in Mod List')).toBeUndefined();
+  });
+});

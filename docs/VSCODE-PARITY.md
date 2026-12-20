@@ -356,17 +356,20 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   under the pointer. The tree has the focus, the item stays underlined; Escape gives the focus back to the item, a press
   elsewhere closes it. Stroma's own: the game's picker lists its folders (VS Code's a folder's siblings).
 
-## Explorer view (#48)
+## Explorer view (#48, the game's folder since #78)
 
-- VS Code's Explorer with several folders in the workspace: each library a root, then its games and their folders.
-  First on the activity bar, `files`, "Explorer (Ctrl+Shift+E)", "View: Show Explorer", and in the View menu
-  (`explorerViewlet.ts:265-275`). The title's actions end with Refresh Explorer and Collapse Folders in Explorer
-  (`explorerView.ts:1123-1208`); Add a Game... is where New File... is.
-- A folder that isn't there looks as an unresolvable root (`explorerDecorationsProvider.ts`): label and `!` in
-  `list.invalidItemForeground`.
-- Keys: Shift+Alt+R reveals, Shift+Alt+C copies the path. A click opens a profile as a preview, Enter or a double click
-  keeps it. Open in External Terminal starts `cmd.exe` there, as VS Code's default does (`externalTerminalService.ts`).
-- Stroma's own: the folders' icons (VS Code's default icon theme draws none for folders) and the counts.
+- VS Code's Explorer over one folder: the open profile's game folder as the game sees it, the mods merged in. First on
+  the activity bar, `files`, "Explorer (Ctrl+Shift+E)", "View: Show Explorer", and in the View menu
+  (`explorerViewlet.ts:265-275`). The title's actions are Refresh Explorer and Collapse Folders in Explorer
+  (`explorerView.ts:1123-1208`). Folders first, then files, by name (`explorer.sortOrder` default); all start folded.
+- Stroma's own, in the place of VS Code's file decorations: the winning mod at a file's end ("Mod B (over 1)" when it
+  wins over others), the game's own files dimmed; the tooltip names the real file and the mods it wins over.
+- Keys: Shift+Alt+R reveals the real file, Shift+Alt+C copies its path, Ctrl+Shift+Alt+C the path in the game's folder
+  (VS Code's Copy Relative Path). Right-click: Show in Mod List and Hide in Mod for a mod's file, then Reveal and the
+  two Copy Paths, VS Code's order.
+- The libraries and Stroma's folders it showed before: the breadcrumb's game picker still lists them; each game's
+  menus (its tab, its Home card, the Storage page) have Open Folder (Game Folder, Mods, Downloads, Profiles, Game
+  Output, Logs).
 
 ## The mod list's table (#53)
 

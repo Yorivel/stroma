@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Explorer shows the open game's folder as the game sees it, the mods merged in: each file's winning mod at its
+  end (and how many it wins over), the game's own files dimmed, folders read as they open. Right-click a mod's file to
+  show its mod in the list or hide the file in that mod; Reveal and Copy Path take the real file. The libraries and
+  each game's folders it listed before are in each game's menus as Open Folder (its tab, its Home card, the Storage
+  page) and in the breadcrumb's game picker.
+
 ## [0.38.0] - 2026-12-20
 
 ### Added

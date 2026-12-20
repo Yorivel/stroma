@@ -1,14 +1,13 @@
 /*
- * The Explorer view's area (#48, core: locations.rs): every library, its games and their folders, and Stroma's own;
- * what a folder's click, Enter, menu and keys do (the Home page's game cards and the breadcrumb's pickers use them
- * too). Moved out of Workbench.svelte in #66.
+ * Where everything is (#48, core: locations.rs): every library, its games and their folders, and Stroma's own; what
+ * a folder's click, Enter, menu and keys do, for the breadcrumb's pickers and the Home page's game cards (the
+ * Explorer view showed them until #78). Moved out of Workbench.svelte in #66.
  */
 import { copyText } from '#lib/dom.ts';
 import { bytes } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import type { LocationRow } from '#lib/tree.ts';
 import type { Game, LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
-import type ExplorerTree from '#lib/components/ExplorerTree.svelte';
 import type { Workbench } from './context';
 import type { Storage } from './storage.svelte';
 
@@ -35,12 +34,8 @@ const KEYS: Record<string, string> = { 'Reveal in File Explorer': 'Shift+Alt+R',
 
 export class ExplorerArea {
   locations = $state<LocatedFolder[]>([]);
-  /** What the user folded or unfolded there, kept while the view is away. */
-  folded = $state<Record<string, boolean>>({});
   /** A breadcrumb picker's folds, anew each time it opens. */
   pickerFolded = $state<Record<string, boolean>>({});
-  /** The view, once shown (focus, Collapse Folders). */
-  view = $state<ExplorerTree>();
   #host: ExplorerHost;
 
   constructor(host: ExplorerHost) {

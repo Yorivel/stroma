@@ -49,6 +49,7 @@ mod tools;
 mod uninstall;
 mod update;
 mod user_data;
+mod virtual_folder;
 
 use tauri::Manager;
 
@@ -116,6 +117,7 @@ pub fn run() {
         .manage(handoff::Incoming::from_args())
         .manage(progress::Tasks::default())
         .manage(commands::PendingInstalls::default())
+        .manage(virtual_folder::Folders::default())
         .invoke_handler(handlers())
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -159,6 +161,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::pick_own_folder,
         commands::game_view,
         commands::conflicts,
+        commands::game_folder,
+        commands::reveal_game_file,
         commands::let_mod_win,
         commands::game_update,
         commands::take_given,

@@ -44,7 +44,7 @@
   import ToolsView from '#lib/components/ToolsView.svelte';
   import CollectionsView from '#lib/components/CollectionsView.svelte';
   import CollectionPage from '#lib/components/CollectionPage.svelte';
-  import ExplorerTree from '#lib/components/ExplorerTree.svelte';
+  import LocationTree from '#lib/components/LocationTree.svelte';
   import { fileCount, packedWinners, shownPath, type ConflictRow } from '#lib/tree.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
@@ -62,6 +62,8 @@
   import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
   import { Storage } from '#lib/workbench/storage.svelte.ts';
   import { ExplorerArea } from '#lib/workbench/explorer.svelte.ts';
+  import { GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
+  import GameFolderTree from '#lib/components/GameFolderTree.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
   import ModPage from '#lib/components/ModPage.svelte';
@@ -1442,13 +1444,24 @@
     showDownloads: () => void showSide('downloads'),
     showOutput: () => void openView('output', true),
   });
-  // (read when the view opens and, while it shows, when the games, the profiles or the mods change)
+  // --- The Explorer view (#78): the open profile's game folder as the game sees it (lib/workbench/gamefolder.svelte.ts)
+  const gameFolder: GameFolder = new GameFolder({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    showInModList: (name) => void showInModList(name),
+    edit,
+  });
+  let gameFolderTree = $state<GameFolderTree>();
+  // (read when the view opens and, while it shows, again with each change to the game's view: its mods, its profile)
   $effect(() => {
-    void [games, current?.profiles, current?.entries.length];
-    if (sidebarVisible && sideShown === 'explorer') untrack(() => void explorer.load());
+    if (sidebarVisible && sideShown === 'explorer' && current) untrack(() => void gameFolder.load());
   });
 
-  const showExplorer = () => showSide('explorer', () => explorer.view?.focus());
+  const showExplorer = () => showSide('explorer', () => gameFolderTree?.focus());
 
   /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
    *  shows once the core reports (after its own dialogs), says "<title>: <done> of <total>" with the bar, and goes
@@ -1496,6 +1509,7 @@
       ...storage.outsideEntry(game),
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
+      storage.openFolderEntry(game.id),
       'separator',
       { label: 'Remove from Stroma...', disabled: running.includes(game.id), run: () => void storage.remove(game) },
     ];
@@ -3450,14 +3464,16 @@
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => downloads.load(true) : refresh}
         more={sideShown === 'explorer'
-          ? ['add-library', 'find-libraries', 'storage'].map((id) => menuEntry(command(id), bindings))
-          : isBuiltIn(sideShown)
-            ? [
-                menuEntry(command('install-mod'), bindings),
-                menuEntry(command('clean-up-unused'), bindings),
-                ...profileOwnEntries(current?.game.profile ?? '', true),
-              ]
-            : []}
+          ? []
+          : sideShown === 'saves'
+            ? profileOwnEntries(current?.game.profile ?? '')
+            : isBuiltIn(sideShown)
+              ? [
+                  menuEntry(command('install-mod'), bindings),
+                  menuEntry(command('clean-up-unused'), bindings),
+                  ...profileOwnEntries(current?.game.profile ?? '', true),
+                ]
+              : []}
         profileEntries={(name) => profileOwnEntries(name)}
         bind:sections
         bind:hiddenSections
@@ -3554,7 +3570,7 @@
         >
           <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
           {#snippet picker(of: string, close: () => void)}
-            <ExplorerTree
+            <LocationTree
               locations={explorer.pickerLocations(of)}
               bind:folded={explorer.pickerFolded}
               start={of === 'profiles' && current
@@ -3762,7 +3778,7 @@
        has no header; several have theirs in their panes' headers). -->
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
-      {#each [['Add a Game...', 'add', addGame], ['Refresh Explorer', 'refresh', () => void explorer.load()], ['Collapse Folders in Explorer', 'collapse-all', () => explorer.view?.collapseAll()]] as const as [label, icon, run] (label)}
+      {#each [['Refresh Explorer', 'refresh', () => void gameFolder.load()], ['Collapse Folders in Explorer', 'collapse-all', () => gameFolder.collapseAll()]] as const as [label, icon, run] (label)}
         <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
           <span class="codicon codicon-{icon}"></span>
         </button>
@@ -3800,16 +3816,13 @@
     {#if shownViews(c).length === 1}{@render viewActions(shownViews(c)[0])}{/if}
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
-    {#if c === 'explorer'}<ExplorerTree
-        bind:this={explorer.view}
-        locations={explorer.locations}
-        bind:folded={explorer.folded}
-        openGame={current?.game.id ?? ''}
-        title={explorer.title}
-        menu={explorer.menu}
-        onopen={(row) => void explorer.open(row)}
-        onpick={explorer.pick}
-        onkey={explorer.key}
+    {#if c === 'explorer'}<GameFolderTree
+        bind:this={gameFolderTree}
+        folder={gameFolder}
+        onopen={(row) =>
+          row.entry.real &&
+          !row.entry.dir &&
+          void call('reveal_game_file', { game: current?.game.id, path: row.entry.path })}
       />{/if}
     {#if c === 'conflicts'}<ConflictsTree
         bind:this={conflictsTree}

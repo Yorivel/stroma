@@ -1,6 +1,6 @@
 <script lang="ts" generics="Row extends TreeRow">
   /**
-   * A read-only tree of a side bar view (ConflictsTree, ExplorerTree), working as VS Code's trees do: one focused and
+   * A read-only tree of a side bar view (ConflictsTree, GameFolderTree), working as VS Code's trees do: one focused and
    * selected row, the arrows, Home / End / Page Up / Page Down, Left and Right to fold, type to jump; virtual, as the
    * mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
    * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts), and a button. The right-click menu
