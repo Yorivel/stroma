@@ -52,6 +52,8 @@ use tokens::{Auth, Session};
 
 /// How long a sign-in waits for the browser to come back before it gives up.
 const SIGN_IN_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+/// Why a sign-in ended when its Cancel was chosen (not an error: the account stays as it was).
+const CANCELLED: &str = "cancelled";
 
 /// The Nexus Mods state of this run, kept by Tauri.
 pub struct Nexus {
@@ -221,11 +223,15 @@ impl Nexus {
         }
         let result = self.sign_in_with(client_id, open, cancel_rx).await;
         lock(&self.cancel).take();
-        match &result {
+        match result {
             Ok(()) => log::info!("Nexus Mods: signed in"),
-            Err(e) => log::warn!("Nexus Mods: sign-in ended: {e}"),
+            Err(Error::Nexus { reason, .. }) if reason == CANCELLED => log::info!("Nexus Mods: sign-in cancelled"),
+            Err(e) => {
+                log::warn!("Nexus Mods: sign-in ended: {e}");
+                return Err(e);
+            }
         }
-        result.map(|()| self.view())
+        Ok(self.view())
     }
 
     async fn sign_in_with(
@@ -241,7 +247,7 @@ impl Nexus {
         open(&oauth::authorize_url(client_id, &redirect, &pkce, &state))?;
         let code = tokio::select! {
             code = callback.wait(&state) => code?,
-            _ = cancel => return Err(Error::nexus("signing in", "cancelled")),
+            _ = cancel => return Err(Error::nexus("signing in", CANCELLED)),
             () = tokio::time::sleep(SIGN_IN_TIMEOUT) => {
                 return Err(Error::nexus("signing in", "the browser didn't come back within 10 minutes"));
             }

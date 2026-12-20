@@ -17,7 +17,7 @@ const labels = (entries: MenuEntry[]): string[] =>
   );
 
 function host(answers: Record<string, unknown> = {}, onboarding = false) {
-  const [calls, log] = [[] as [string, unknown][], [] as string[]];
+  const [calls, log, cancels] = [[] as [string, unknown][], [] as string[], [] as (() => void)[]];
   const h: NexusAccountHost = {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
@@ -28,11 +28,28 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
     ask: () => {},
     onboarding,
     offerLinks: () => void log.push('offer links'),
+    busy: (id, message, cancel) => {
+      log.push(`busy ${id}: ${message}`);
+      cancels.push(cancel);
+      return () => void log.push(`done ${id}`);
+    },
   };
-  return { h, calls, log };
+  return { h, calls, log, cancels };
 }
 
 describe('NexusAccount', () => {
+  it("shows the browser sign-in's wait with a Cancel that ends it, and takes it away after", async () => {
+    const available = { ...signedOut, available: true };
+    const { h, calls, log, cancels } = host({ nexus_account: available, nexus_sign_in: available });
+    const nexus = new NexusAccount(h);
+    await nexus.load();
+    await nexus.signIn();
+    expect(log).toEqual(['busy nexus-sign-in: Signing in to Nexus Mods...', 'done nexus-sign-in']);
+    cancels[0]();
+    expect(calls.at(-1)?.[0]).toBe('nexus_cancel_sign_in');
+    expect(nexus.shown).toBe(false); // (not signed in: no account dialog, no links offered)
+  });
+
   it("checks a kept sign-in with Nexus once, and shows Nexus's refusal on the Accounts item", async () => {
     const refreshed = { ...signedIn, account: { ...signedIn.account!, premium: true } };
     const { h, calls } = host({ nexus_account: signedIn, nexus_refresh: refreshed });

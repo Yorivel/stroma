@@ -1209,6 +1209,7 @@
       return onboarding;
     },
     offerLinks: () => void links.offer(),
+    busy,
   });
   void nexus.load();
   $effect(() => unlisten(listen<boolean>('nexus-refused', (e) => nexus.refused(e.payload))));
@@ -1485,14 +1486,7 @@
       if (ended) return;
       const change = { message: `${title}: ${bytes(done)} of ${bytes(total)}`, progress: total ? done / total : null };
       if (notifications.all.some((n) => n.id === notice)) notifications.update(notice, change);
-      else
-        notifications.add({
-          id: notice,
-          severity: 'info',
-          suggestion: '',
-          ...change,
-          action: { label: 'Cancel', run: () => void call('cancel_task', { id }) },
-        });
+      else busy(id, change.message, () => void call('cancel_task', { id }), change.progress);
     };
     try {
       return await run(progress);
@@ -1500,6 +1494,21 @@
       ended = true;
       notifications.clear(notice);
     }
+  }
+
+  /** A task's notification (VS Code's withProgress in one): its message, the bar (null: it doesn't say how far) and
+   *  its Cancel; no close button. Gives what takes it away, for when the task ends. */
+  function busy(id: string, message: string, cancel: () => void, progress: number | null = null) {
+    const notice = `progress-${id}`;
+    notifications.add({
+      id: notice,
+      severity: 'info',
+      suggestion: '',
+      message,
+      progress,
+      action: { label: 'Cancel', run: cancel },
+    });
+    return () => notifications.clear(notice);
   }
 
   /** A profile tab's menu (#42): its game's launch and check, and its folder in the library, as a file's tab offers

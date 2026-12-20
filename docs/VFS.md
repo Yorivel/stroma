@@ -338,10 +338,10 @@ The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.
 MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data` folder, each file's winning mod) and
 "Explore Virtual Folder", which starts a bundled Explorer++ inside USVFS. Windows Explorer itself can't be hooked.
 
-- **Built in, first:** the compiled index already holds the whole merged tree and every file's winner and losers,
-  so Stroma shows it as a view like VS Code's Explorer (the side bar tree): files with their winning mod, conflicts
-  marked, Reveal in File Explorer opening the real file (in the mod's folder or the game's). No new system, only a
-  view on the index.
+- **Built in (0.39.0, #78):** the compiled index already holds the whole merged tree and every file's winner and
+  losers, so the Explorer view shows it as VS Code's Explorer shows a folder (`virtual_folder.rs`): files with their
+  winning mod and the mods they beat, vanilla files dimmed, Reveal in File Explorer opening the real file (in the
+  mod's folder or the game's). No new system, only a view on the index.
 - **Real Explorer, later (research):** Windows' Projected File System (ProjFS, the optional "Windows Projected File
   System" feature, used by VFS for Git) can show the merged tree as a folder of our own (in the library, never the
   game folder) that Explorer and any other program browse; files come from the index on demand. Turning the feature
@@ -435,7 +435,7 @@ Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW`
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.
 8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).
-9. The virtual folder view (the index as an Explorer-like tree).
+9. The virtual folder view (the index as an Explorer-like tree): done in 0.39.0 (#78).
 10. Bind-link prototype (parallel, small, research).
 
 If our own system ever couldn't be made to work, USVFS stays possible as a fallback: Stroma would then be released

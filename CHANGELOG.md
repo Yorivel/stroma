@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Signing in with Nexus Mods in the browser shows "Signing in to Nexus Mods..." in a notification with a Cancel that
+  ends the wait, as VS Code's sign-ins do (it could only time out after 10 minutes). Cancelling says nothing more.
+
 ### Fixed
 
 - The Explorer's listing refuses a folder path that leads out of the game's folder (the interface never asks for one;

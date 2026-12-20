@@ -18,6 +18,8 @@ export interface NexusAccountHost extends Workbench {
   readonly onboarding: boolean;
   /** Offers to open Nexus Mods' links with Stroma (#46). */
   offerLinks(): void;
+  /** A task's notification with a Cancel (the workbench's withProgress look); gives what takes it away. */
+  busy(id: string, message: string, cancel: () => void): () => void;
 }
 
 /** Nexus's API Access page, where a personal API key is made and copied. */
@@ -120,7 +122,15 @@ export class NexusAccount {
 
   async signIn() {
     if (this.account?.available) {
-      this.#connected(await this.#host.call<AccountView>('nexus_sign_in'));
+      // (VS Code's "Signing in to github.com...": the browser has the sign-in; Cancel ends the wait)
+      const done = this.#host.busy('nexus-sign-in', 'Signing in to Nexus Mods...', () => {
+        void this.#host.call('nexus_cancel_sign_in');
+      });
+      try {
+        this.#connected(await this.#host.call<AccountView>('nexus_sign_in'));
+      } finally {
+        done();
+      }
       return;
     }
     this.keyAsk = { key: '', error: null, busy: false };

@@ -53,8 +53,10 @@ check they still hold with what we know now; change them here when they don't.
     (checked live), in that editor's layout: libraries left under "Add Game..." (its arrow: Add Library..., Find
     Libraries, Import Backup...), the selected one's drive (usage bar) and games (sizes counted after it shows). Remove,
     Back Up (plain `.zip`, mods always, profiles and downloads asked), Import and Move to Library are built.
-    **Explorer view (2026-12-15, #48):** where every library, game and folder is, with the same actions, and the
+    **Explorer view (2026-12-15, #48):** where every library, game and folder was, with the same actions, and the
     breadcrumbs' pickers for the open game. The Storage page stays for the drives and for comparing sizes (decided in #48).
+    Since 0.39.0 (#78) the Explorer shows the game's folder as the game sees it; the places moved to the breadcrumbs'
+    pickers and an Open Folder submenu on the game's menus.
   - **One Stroma, one manager per game:** a second launch, a double-clicked library or a game already open goes to
     the running Stroma and its tab (VS Code focuses the window that has the folder). Between Stromas (another Windows
     user, another PC on a shared drive) a lock file in the game's folder names the holder; the other one can look,
