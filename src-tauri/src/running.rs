@@ -318,7 +318,9 @@ fn settle(data: &UserData, running: &mut Vec<u32>) {
         }
         if !running.contains(&app_id) {
             let folder = installed.iter().find(|a| a.app_id == app_id).map(|a| a.folder.as_path());
-            play_default(data, &game, folder);
+            if let Err(e) = folder_dll::follow_at_start(data, &game, folder) {
+                log::warn!("{}: its next start may not play its default profile: {e}", game.name);
+            }
         }
     }
 }
@@ -389,7 +391,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: O
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
     };
-    play_default(data, &managed, None);
+    play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
     let loader = if ran { loader_said(&managed) } else { Vec::new() };
     let (ended, error) = match crate::session::end(&managed.setup) {
@@ -422,10 +424,10 @@ fn loader_said(game: &ManagedGame) -> Vec<String> {
     failed
 }
 
-/// The game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player wants that
-/// (`folder_dll::follow`; `folder`: the game's, for a folder DLL not set up yet).
-fn play_default(data: &UserData, game: &ManagedGame, folder: Option<&std::path::Path>) {
-    if let Err(e) = folder_dll::follow(data, game, folder) {
+/// After a run, the game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player
+/// wants that (`folder_dll::follow`).
+fn play_default(data: &UserData, game: &ManagedGame) {
+    if let Err(e) = folder_dll::follow(data, game, None) {
         log::warn!("{}: its next start may not play its default profile: {e}", game.name);
     }
 }

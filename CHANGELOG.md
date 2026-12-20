@@ -5,11 +5,21 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Go to Mod..." (Ctrl+P or Ctrl+E, VS Code's Go to File keys; View menu): the open profile's mods by name, each with
+  its separator, the one picked shown in the mod list.
+
 ### Changed
 
 - A page's tabs (the mod window's, a mod page's, a collection's) and the Nexus Mods tab's buttons are one Tab stop,
   as VS Code's extension editor tabs: Left and Right move between them (Home and End to the ends), Enter or Space
   opens one (#72).
+
+### Fixed
+
+- 0.40.0's fix for a second Stroma taking over the installed one's folder DLL note missed Stroma's start, which put
+  the folder DLL back as Mods Outside Stroma wants it and wrote the note again: that start leaves it now too.
 
 ## [0.40.0] - 2026-12-20
 

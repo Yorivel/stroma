@@ -632,6 +632,23 @@
     await modList?.reveal(name);
   }
 
+  /** VS Code's Go to File (Ctrl+P; quickaccess's file picker) for a mod list: the open profile's mods, each with its
+   *  separator, the pick shown in the mod list. */
+  function goToMod() {
+    if (!current) return;
+    let group = '';
+    const items: PickItem[] = [];
+    for (const e of current.entries) {
+      if (e.isSeparator) group = e.name;
+      else items.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
+    }
+    quick = {
+      placeholder: `Search ${current.game.name}'s mods by name`,
+      items,
+      onpick: (item) => void showInModList(item.id),
+    };
+  }
+
   // --- The Conflicts view's rows (M4, core: conflicts.rs)
   /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
    *  mod's folder) in Explorer, and a file in the Explorer view; a file's path in the game's folder to copy (VS Code's
@@ -2727,6 +2744,15 @@
       run: () => void modList?.openFilters(),
     },
     {
+      id: 'go-to-mod',
+      label: 'Go to Mod...', // (VS Code's workbench.action.quickOpen, Go to File...)
+      icon: 'go-to-file',
+      keys: ['Ctrl+P', 'Ctrl+E'],
+      inTextFields: true,
+      enabled: () => !!current,
+      run: goToMod,
+    },
+    {
       id: 'command-palette',
       label: 'Show All Commands', // (VS Code's workbench.action.showCommands; its menus say "Command Palette...")
       menuLabel: 'Command Palette...',
@@ -3161,6 +3187,7 @@
       'tools',
       'collections',
       '-',
+      'go-to-mod',
       'filter-mods',
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
       '-',

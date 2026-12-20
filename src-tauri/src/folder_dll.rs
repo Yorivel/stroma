@@ -333,6 +333,21 @@ pub fn follow(data: &UserData, game: &crate::games::ManagedGame, folder: Option<
     }
 }
 
+/// [`follow`] at Stroma's start: unless another Stroma still there wrote the note (see [`kept_by_another`]), which
+/// keeps it until a launch or the player's switch here.
+pub fn follow_at_start(data: &UserData, game: &crate::games::ManagedGame, folder: Option<&Path>) -> Result<()> {
+    let note = game
+        .plugin()
+        .and_then(GamePlugin::folder_dll)
+        .zip(Record::read(&game.setup.generated_dir().join(RECORD)).ok().flatten())
+        .and_then(|(dll, record)| record.game.join(dll.path).parent().and_then(Note::read));
+    if note.as_ref().is_some_and(kept_by_another) {
+        log::info!("{}: the folder DLL's note is another Stroma's, which is still there: left as it is", game.name);
+        return Ok(());
+    }
+    follow(data, game, folder)
+}
+
 /// Takes the folder DLL and its note out of the game's folder for a run without mods (Play Vanilla, #75), keeping the
 /// record: [`follow`] puts them back when the game has closed (or at Stroma's next start).
 pub fn take_out(setup: &GameSetup) -> Result<()> {
