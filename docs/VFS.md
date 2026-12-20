@@ -277,6 +277,21 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **Not served yet:** prebuilt packs; a launch with such a mod says so and doesn't start. A table edit that can't be
   made is left out and said at the launch.
 
+## Mapped folders: a profile's own saves and settings (#74, 2026-12-20)
+
+A profile can have its own saves and settings, which live outside the game's folder (Cyberpunk 2077's
+`Saved Games\CD Projekt Red\Cyberpunk 2077`, Crimson Desert's `%LOCALAPPDATA%\Pearl Abyss\CD\save`). The user's
+decision: redirect, never swap, so Steam Cloud only ever syncs the shared ones.
+
+- **The map:** `STROMA_VFS_FOLDERS` (`stroma_vfs::launch::folders_value` / `folders`): pairs of full paths, `from>to`,
+  `|` between them (neither can be in a path). Programs started through the VFS inherit it.
+- **In the hook (`vfs-hook/src/maps.rs`):** a path in a mapped folder or under it, opened by its full path or relative
+  to a handle of a folder above, is opened in the other folder instead, whole: no merging, no copy on write, no deleted
+  list; what the program writes, deletes or renames happens there for real. One opened relative to a handle of the
+  mapped folder needs nothing (the handle is the other folder's). A rename to a full path in a mapped folder has its
+  target written again. The real folder is never touched (`tests/inject.rs`,
+  `a_mapped_folder_is_replaced_by_its_own_and_never_touched`).
+
 ## Crimson Desert first (decided 2026-12-13)
 
 The user's idea: Crimson Desert is the VFS's first real game, before Witcher 3.

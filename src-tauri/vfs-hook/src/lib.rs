@@ -33,6 +33,7 @@ mod child;
 mod cow;
 mod deletes;
 mod listing;
+mod maps;
 mod names;
 mod output;
 mod short;
@@ -259,7 +260,7 @@ pub(crate) struct ObjectAttributes {
 
 /// The attributes of an open redirected to a mod's file: a copy of the caller's with another name. Boxed, so the
 /// pointers inside stay put while the call runs.
-struct Redirected {
+pub(crate) struct Redirected {
     /// The winning layer, when it is a mod's file (not a folder).
     layer: Option<u32>,
     attributes: ObjectAttributes,
@@ -366,7 +367,11 @@ fn exists(state: &State, path: &str) -> Option<bool> {
 }
 
 /// Attributes like the caller's, naming the real path `source` (and the layer it came from, when a mod's file).
-fn redirected(attributes: &ObjectAttributes, source: Vec<u16>, layer: Option<u32>) -> Option<Box<Redirected>> {
+pub(crate) fn redirected(
+    attributes: &ObjectAttributes,
+    source: Vec<u16>,
+    layer: Option<u32>,
+) -> Option<Box<Redirected>> {
     let mut buffer: Vec<u16> = NT_PREFIX.iter().copied().chain(source).collect();
     let length = u16::try_from(buffer.len() * 2).ok()?;
     let mut redirected = Box::new(Redirected {
@@ -451,6 +456,10 @@ pub(crate) unsafe fn original<F: Copy>(original: &OnceLock<usize>) -> F {
 /// As [`inside_game`].
 unsafe fn resolve(attributes: *const ObjectAttributes) -> (Option<String>, Option<Box<Redirected>>) {
     let Some(state) = STATE.get() else { return (None, None) };
+    // SAFETY: as `maps::redirect` asks: this function's own promise.
+    if let Some(mapped) = unsafe { maps::redirect(attributes) } {
+        return (None, Some(mapped)); // (a mapped folder's: opened in the one that takes its place, as it is)
+    }
     // SAFETY: as `inside_game` asks: this function's own promise.
     let Some(inside) = (unsafe { inside_game(state, attributes) }) else { return (None, None) };
     // SAFETY: as above: null or valid.
@@ -904,7 +913,8 @@ fn changes_file(class: u32) -> bool {
     matches!(class, 4 | 19 | 20 | 39)
 }
 
-/// `NtSetInformationFile`: a completion port bound before the first write is bound to the copy too.
+/// `NtSetInformationFile`: a completion port bound before the first write is bound to the copy too; a rename into a
+/// mapped folder goes to the folder that takes its place (`maps`).
 unsafe extern "system" fn nt_set_information_file(
     handle: HANDLE,
     status: Ptr,
@@ -912,6 +922,16 @@ unsafe extern "system" fn nt_set_information_file(
     length: u32,
     class: u32,
 ) -> NTSTATUS {
+    let mut remapped = None;
+    if matches!(class, 10 | 65) && !info.is_null() {
+        // SAFETY: `info` is the caller's, `length` readable bytes (NtSetInformationFile's contract).
+        let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
+        remapped = maps::rename_info(bytes);
+    }
+    let (info, length) = match remapped.as_mut() {
+        Some(new) => (new.as_mut_ptr().cast(), u32::try_from(new.len()).unwrap_or(length)),
+        None => (info, length),
+    };
     if class == cow::FILE_COMPLETION_INFORMATION {
         // SAFETY: `info` is the caller's, `length` readable bytes (NtSetInformationFile's contract).
         unsafe { cow::note_completion(handle.0 as usize, info, length) };

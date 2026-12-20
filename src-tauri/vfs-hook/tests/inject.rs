@@ -58,6 +58,19 @@ fn probe_as(
     paths: &[&str],
     index: Option<&Path>,
 ) -> HashMap<(String, String), String> {
+    probe_with(exe, asi_exe, game, folder, paths, index, &[])
+}
+
+/// [`probe_as`] with these environment `vars` set too.
+fn probe_with(
+    exe: &Path,
+    asi_exe: Option<&str>,
+    game: &Path,
+    folder: &Path,
+    paths: &[&str],
+    index: Option<&Path>,
+    vars: &[(&str, &str)],
+) -> HashMap<(String, String), String> {
     let out = tempfile::NamedTempFile::new().expect("(a temp file)");
     let mut args: Vec<&OsStr> = vec![out.path().as_os_str(), folder.as_os_str()];
     args.extend(paths.iter().map(OsStr::new));
@@ -66,7 +79,7 @@ fn probe_as(
             (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
         let asi_exe = asi_exe.map(OsStr::new);
         let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
-        let child = stroma_vfs::launch::launch(exe, &args, game, &[], &vfs).expect("(it starts)");
+        let child = stroma_vfs::launch::launch(exe, &args, game, vars, &vfs).expect("(it starts)");
         assert_eq!(child.wait().expect("(it ends)"), 0);
     } else {
         // (as Windows starts a game: no test folders in PATH, where the DLL would be found by chance)
@@ -538,6 +551,45 @@ fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
         assert!(events.contains(&Event::Deleted(path.into())), "{path} deleted, in the log: {events:?}");
     }
     assert!(events.contains(&Event::Restored("data\\gone.txt".into())));
+}
+
+#[test]
+fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("game.txt", "vanilla")]);
+    files(&root.join("Saves"), &[("a.sav", "shared"), ("only shared.sav", "shared")]);
+    files(&root.join("Own"), &[("a.sav", "own")]);
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &[]).expect("(it compiles)").to_bytes()).expect("(written)");
+    let maps = stroma_vfs::launch::folders_value(&[(&root.join("Saves"), &root.join("Own"))]);
+    let paths = [
+        "Saves\\a.sav",
+        "Saves\\only shared.sav",
+        "write:Saves\\new.sav",
+        "mv:Saves\\new.sav>Saves\\moved.sav",
+        "mkdir:Saves\\Slot 1",
+        "Saves\\*",
+    ];
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
+    let folders = maps.to_string_lossy();
+    let vars = [(stroma_vfs::launch::FOLDERS_VAR, folders.as_ref())];
+    let seen = probe_with(&exe, None, &game, root, &paths, Some(&index_path), &vars);
+    let std = |path: &str| seen[&("std".into(), path.into())].clone();
+    assert_eq!(std("Saves\\a.sav"), "own");
+    assert_eq!(std("Saves\\only shared.sav"), "(none)", "(the real folder's files aren't seen)");
+    for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
+        assert_eq!(seen[&(way.into(), path.into())], "ok", "{way}:{path}");
+    }
+    assert_eq!(seen[&("find".into(), "Saves\\*".into())], "./|../|a.sav:3|moved.sav:8|Slot 1/");
+    let own = root.join("Own");
+    assert!(own.join("moved.sav").is_file() && !own.join("new.sav").exists() && own.join("Slot 1").is_dir());
+    let mut real: Vec<_> =
+        std::fs::read_dir(root.join("Saves")).expect("(there)").map(|e| e.expect("(an entry)").file_name()).collect();
+    real.sort();
+    assert_eq!(real, ["a.sav", "only shared.sav"], "the real folder is as it was");
+    assert_eq!(std::fs::read_to_string(root.join("Saves\\a.sav")).expect("(there)"), "shared");
 }
 
 #[test]

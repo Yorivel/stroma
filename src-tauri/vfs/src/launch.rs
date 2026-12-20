@@ -54,6 +54,36 @@ pub const SELF_VAR: &str = "STROMA_VFS_SELF";
 /// through the mods, so it can't be the folder it is created in). Taken out as [`SELF_VAR`] is.
 pub const DIR_VAR: &str = "STROMA_VFS_DIR";
 
+/// The environment variable mapping folders outside the game's onto others (#74: a profile's own saves and settings):
+/// what a program opens in such a folder, or under it, it opens in the other instead, which takes its place whole (no
+/// merging, no copy on write). Written by [`folders_value`], read by [`folders`]. Programs started through the VFS
+/// inherit it.
+pub const FOLDERS_VAR: &str = "STROMA_VFS_FOLDERS";
+
+/// [`FOLDERS_VAR`]'s value for the folders `maps` maps (each real folder, and the folder that takes its place):
+/// `from>to`, `|` between them, as no path can hold either.
+pub fn folders_value(maps: &[(&Path, &Path)]) -> OsString {
+    let pair = |(from, to): &(&Path, &Path)| format!("{}>{}", trimmed(from), trimmed(to));
+    maps.iter().map(pair).collect::<Vec<_>>().join("|").into()
+}
+
+/// The folders [`FOLDERS_VAR`]'s `value` maps, each with the folder that takes its place; a part that isn't a pair of
+/// full paths is left out.
+pub fn folders(value: &str) -> Vec<(String, String)> {
+    let full = |path: &str| path.len() > 2 && path.as_bytes()[1] == b':';
+    value
+        .split('|')
+        .filter_map(|pair| pair.split_once('>'))
+        .map(|(from, to)| (from.trim_end_matches('\\').to_owned(), to.trim_end_matches('\\').to_owned()))
+        .filter(|(from, to)| full(from) && full(to))
+        .collect()
+}
+
+/// `path` as text, without a trailing `\`.
+fn trimmed(path: &Path) -> String {
+    path.to_string_lossy().trim_end_matches('\\').to_owned()
+}
+
 /// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
 pub struct Vfs<'a> {
@@ -391,5 +421,15 @@ mod tests {
         assert_eq!(q(r"C:\Games\My Game\"), r#""C:\Games\My Game\\""#);
         assert_eq!(q(r#"say "hi""#), r#""say \"hi\"""#);
         assert_eq!(q(""), "\"\"");
+    }
+
+    #[test]
+    fn mapped_folders_go_through_their_variable_and_back() {
+        let (saves, own) = (Path::new(r"C:\Users\a\Saved Games\Game\"), Path::new(r"D:\Library\Game\Profiles\P\Saves"));
+        let value = folders_value(&[(saves, own), (Path::new(r"C:\x"), Path::new(r"C:\y"))]);
+        let back = folders(&value.to_string_lossy());
+        assert_eq!(back[0], (r"C:\Users\a\Saved Games\Game".to_owned(), own.to_string_lossy().into_owned()));
+        assert_eq!(back.len(), 2);
+        assert!(folders(r"nonsense|relative>C:\y|C:\x>").is_empty(), "(only pairs of full paths)");
     }
 }
