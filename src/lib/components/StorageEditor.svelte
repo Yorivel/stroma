@@ -9,6 +9,7 @@
    */
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes } from '#lib/format.ts';
+  import Sash from '#lib/components/Sash.svelte';
   import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
@@ -115,9 +116,31 @@
       library.games.filter((g) => picked.includes(g.id)),
     );
   }
+
+  // The halves' sash (VS Code's SplitView, proportionalLayout, measured live): the libraries start at 300 px (200 to
+  // 350). Until it is dragged the width stays; once dragged, it keeps its share of the page's width as the page
+  // resizes. Not remembered: the page opens at 300 again.
+  const SIDE = { start: 300, min: 200, max: 350 };
+  let side = $state(SIDE.start);
+  let pageWidth = $state(0);
+  let sideShare: number | null = null;
+  $effect(() => {
+    if (sideShare !== null && pageWidth)
+      side = Math.round(Math.max(SIDE.min, Math.min(SIDE.max, sideShare * pageWidth)));
+  });
 </script>
 
-<div class="profiles-editor storage-editor">
+<div class="profiles-editor storage-editor" bind:clientWidth={pageWidth} style:grid-template-columns="{side}px 1fr">
+  <div class="split-sash" style:left="{side - 2}px">
+    <Sash
+      bind:size={side}
+      min={SIDE.min}
+      max={SIDE.max}
+      label="libraries"
+      grip={false}
+      onend={(size) => (sideShare = pageWidth ? size / pageWidth : null)}
+    />
+  </div>
   <div class="sidebar-container">
     <div class="new-profile-button">
       <div class="monaco-button-dropdown">
@@ -150,8 +173,7 @@
       {#each libraries as l (l.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events (the list's own keys move the selection) -->
         <div
-          class="monaco-list-row profile-list-item"
-          class:selected={l.id === library?.id}
+          class={['monaco-list-row profile-list-item', { selected: l.id === library?.id }]}
           role="option"
           tabindex="-1"
           aria-selected={l.id === library?.id}
@@ -159,7 +181,7 @@
           onclick={() => (selectedId = l.id)}
         >
           <span class="codicon codicon-{l.connected ? 'library' : 'debug-disconnect'}"></span>
-          <span class="profile-list-item-label" class:disconnected={!l.connected}>{l.dir}</span>
+          <span class={['profile-list-item-label', { disconnected: !l.connected }]}>{l.dir}</span>
           <span class="profile-list-item-description">{l.connected ? gameCount(l.games.length) : 'not connected'}</span>
         </div>
       {/each}
@@ -230,8 +252,7 @@
                   {@const s = sizes[g.id]}
                   <!-- svelte-ignore a11y_click_events_have_key_events (rows are picked with the mouse; keys come with #42) -->
                   <div
-                    class="td-row"
-                    class:selected={picked.includes(g.id)}
+                    class={['td-row', { selected: picked.includes(g.id) }]}
                     role="row"
                     tabindex="-1"
                     aria-selected={picked.includes(g.id)}
@@ -284,7 +305,15 @@
     max-width: 1400px;
     margin: 20px auto 0;
     display: grid;
-    grid-template-columns: 300px 1fr; /* (VS Code: a split view, 200-350 px; resizing comes with the page's sash) */
+    position: relative;
+  }
+  /* (splitview's sash: 4 px, centred on the line, the whole height; above the halves) */
+  .split-sash {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
   }
   .sidebar-container {
     padding-left: 20px;

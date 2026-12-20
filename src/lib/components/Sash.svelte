@@ -6,6 +6,8 @@
    * dots shows at rest and fades out on hover. At the size limits the cursor says which way is left (e- / w-resize).
    * Dragged below half its minimum the side bar snaps closed, and back out it opens again (splitview's snapping); it
    * stays draggable while closed. A double-click puts the size back to its default.
+   * Inside an editor (the Storage page's halves, VS Code's SplitView in the Profiles editor, measured live): no
+   * `oncollapse` (no snapping: it stops at `min`), no `defaultSize` (a double-click does nothing), no grip.
    * `part`: which side of it the part it sizes is on, which grows as the sash is dragged away from it: left (the side
    * bar), right (the secondary side bar), below or above (the panel at the bottom or top; then it lies across:
    * measured live, 4 px, ns-resize). Its limits say the way it can still go (e- / w-, n- / s-resize).
@@ -27,6 +29,8 @@
     node = $bindable(),
     start,
     end,
+    grip = true,
+    onend,
   }: {
     size: number;
     /** The part is snapped closed. */
@@ -35,10 +39,10 @@
      * It snaps closed (true) or opens again (false) while dragged. (A callback rather than a two-way binding: the
      * part's visibility is the parent's own state, and Prettier breaks Svelte's getter/setter bindings.)
      */
-    oncollapse: (hidden: boolean) => void;
+    oncollapse?: (hidden: boolean) => void;
     min: number;
     max: number;
-    defaultSize: number;
+    defaultSize?: number;
     /** What it resizes, for the log and screen readers ("side bar"). */
     label: string;
     /** Where the part it sizes is: left of it (the default), right, below or above. */
@@ -49,6 +53,10 @@
     start?: HTMLElement | null;
     /** The crossing sash at its other end. */
     end?: HTMLElement | null;
+    /** The three dots at rest (the workbench's sashes; an editor's split view has none). */
+    grip?: boolean;
+    /** A drag ended, at `size`. */
+    onend?: (size: number) => void;
   } = $props();
 
   const horizontal = $derived(part === 'below' || part === 'above');
@@ -76,10 +84,10 @@
 
   function move(dx: number, dy: number) {
     const wanted = startSize + growing * (horizontal ? dy : dx);
-    if (wanted < min / 2) {
+    if (oncollapse && wanted < min / 2) {
       if (!collapsed) oncollapse(true);
     } else {
-      if (collapsed) oncollapse(false);
+      if (collapsed) oncollapse?.(false);
       size = clamp(wanted);
     }
   }
@@ -87,18 +95,19 @@
   function done() {
     if (collapsed) log.debug(`${label} snapped closed`);
     else if (size !== startSize) log.debug(`${label} resized: ${startSize} -> ${size} px`);
+    onend?.(size);
   }
 
   function reset() {
-    if (collapsed) oncollapse(false);
+    if (defaultSize === undefined) return;
+    if (collapsed) oncollapse?.(false);
     size = clamp(defaultSize);
   }
 </script>
 
 <div
   bind:this={node}
-  class="sash"
-  class:horizontal
+  class={['sash', { horizontal, 'no-grip': !grip }]}
   style:cursor
   role="separator"
   aria-orientation={horizontal ? 'horizontal' : 'vertical'}
@@ -166,6 +175,9 @@
   }
   .sash:global(.hover)::after {
     opacity: 0;
+  }
+  .sash.no-grip::after {
+    content: none;
   }
   /* Hidden while the pointer rests (lib/sash.ts), fading out over 0.3 s (modernUI's sashGrippers rule:
      --sash-grip-opacity 0, --sash-grip-transition-duration .3s). */

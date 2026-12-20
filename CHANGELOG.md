@@ -5,6 +5,11 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Storage page's two halves can be resized: drag the line between the libraries and the library's details (200 to
+  350 px), as in VS Code's Profiles editor. Once dragged, the list keeps its share of the width as the window resizes.
+
 ## [0.35.4] - 2026-12-20
 
 ### Added
