@@ -657,6 +657,10 @@ class CodeSandbox:
 
         started = None
         before = user32.GetForegroundWindow()
+        if not self.running() and (self.EXE.parent / 'new_Code.exe').exists():
+            # (while an update waits, VS Code holds its "vscode-updating" mutex and every other instance quits after
+            # 30 s: "Code is currently being updated")
+            raise RuntimeError('VS Code has an update waiting (new_Code.exe): restart VS Code, then run this again')
         if not self.running():
             user = self.HOME / 'data' / 'User'
             user.mkdir(parents=True, exist_ok=True)
