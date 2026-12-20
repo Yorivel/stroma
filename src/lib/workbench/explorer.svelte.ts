@@ -3,12 +3,12 @@
  * what a folder's click, Enter, menu and keys do (the Home page's game cards and the breadcrumb's pickers use them
  * too). Moved out of Workbench.svelte in #66.
  */
-import { copyText } from '$lib/dom';
-import { bytes } from '$lib/format';
-import { pressOf } from '$lib/keybindings';
-import type { LocationRow } from '$lib/tree';
-import type { Game, LocatedFolder, MenuEntry, Place } from '$lib/types';
-import type ExplorerTree from '$lib/components/ExplorerTree.svelte';
+import { copyText } from '#lib/dom.ts';
+import { bytes } from '#lib/format.ts';
+import { pressOf } from '#lib/keybindings.ts';
+import type { LocationRow } from '#lib/tree.ts';
+import type { Game, LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
+import type ExplorerTree from '#lib/components/ExplorerTree.svelte';
 import type { Workbench } from './context';
 import type { Storage } from './storage.svelte';
 

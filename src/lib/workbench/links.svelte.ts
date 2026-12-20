@@ -4,9 +4,9 @@
  * Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { confirm } from '$lib/tauri';
-import { baseName } from '$lib/tree';
-import type { Game, NexusLinks } from '$lib/types';
+import { confirm } from '#lib/tauri.ts';
+import { baseName } from '#lib/tree.ts';
+import type { Game, NexusLinks } from '#lib/types.ts';
 import type { Collections } from './collections.svelte';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';

@@ -3,7 +3,7 @@
  * sorted (#55), a FOMOD installer's steps (#61) and which parts to use; Change Options..., Fix Files... and Choose
  * Parts... on an installed mod. Moved out of Workbench.svelte in #66.
  */
-import { baseName } from '$lib/tree';
+import { baseName } from '#lib/tree.ts';
 import type {
   Choice,
   Entry,
@@ -15,7 +15,7 @@ import type {
   NexusFound,
   PartsView,
   PendingInstall,
-} from '$lib/types';
+} from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 

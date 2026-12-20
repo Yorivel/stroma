@@ -36,7 +36,7 @@ import 'monaco-editor/languages/definitions/yaml/register.js';
 import { jsonDefaults } from 'monaco-editor/languages/features/json/register.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
-import { matcher, type Matcher } from '$lib/find';
+import { matcher, type Matcher } from '#lib/find.ts';
 import { EDITOR_THEMES } from './themes.generated';
 
 export { monaco };

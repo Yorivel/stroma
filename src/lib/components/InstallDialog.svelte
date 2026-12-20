@@ -10,10 +10,10 @@
    * page's picture fades in (0.3 s) over the placeholder, and the line names the page, the file, its endorsements and
    * a newer version when there is one.
    */
-  import Dialog from '$lib/components/Dialog.svelte';
-  import PackageMeta from '$lib/components/PackageMeta.svelte';
-  import PackagePicture from '$lib/components/PackagePicture.svelte';
-  import type { Choice, NexusFound, PartsView } from '$lib/types';
+  import Dialog from '#lib/components/Dialog.svelte';
+  import PackageMeta from '#lib/components/PackageMeta.svelte';
+  import PackagePicture from '#lib/components/PackagePicture.svelte';
+  import type { Choice, NexusFound, PartsView } from '#lib/types.ts';
 
   let {
     title,

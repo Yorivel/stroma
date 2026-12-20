@@ -11,12 +11,12 @@
    */
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { hover } from '$lib/hover';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { toolbar } from '$lib/keys';
-  import { log } from '$lib/log';
-  import { unlisten } from '$lib/tauri';
-  import type { LayoutToggle, MenuBarMenu, MenuEntry, TitleBarShown, UpdateState } from '$lib/types';
+  import { hover } from '#lib/hover.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { toolbar } from '#lib/keys.ts';
+  import { log } from '#lib/log.ts';
+  import { unlisten } from '#lib/tauri.ts';
+  import type { LayoutToggle, MenuBarMenu, MenuEntry, TitleBarShown, UpdateState } from '#lib/types.ts';
   import Logo from './Logo.svelte';
   import MenuBar from './MenuBar.svelte';
 

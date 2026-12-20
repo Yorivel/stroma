@@ -5,12 +5,12 @@
  * Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { choose, confirm } from '$lib/tauri';
-import { copyText } from '$lib/dom';
-import { nameProblem } from '$lib/format';
-import { isTextFile } from '$lib/textfiles';
-import { baseName, shownPath, type FileRow } from '$lib/tree';
-import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '$lib/types';
+import { choose, confirm } from '#lib/tauri.ts';
+import { copyText } from '#lib/dom.ts';
+import { nameProblem } from '#lib/format.ts';
+import { isTextFile } from '#lib/textfiles.ts';
+import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
+import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, type Tools } from './tools.svelte';
 import type { Workbench } from './context';
 

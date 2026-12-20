@@ -8,13 +8,13 @@ vi.mock('@tauri-apps/api/core', () => ({
     return core.answers[command];
   },
 }));
-vi.mock('$lib/log', () => ({ log: { warn: () => {} } }));
+vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 const sure = vi.hoisted(() => ({ answer: true }));
-vi.mock('$lib/tauri', () => ({ confirm: async () => sure.answer }));
+vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
-import type { Download, DownloadUpdate, DownloadsView, GameView, MenuEntry, ModFile } from '$lib/types';
+import type { Download, DownloadUpdate, DownloadsView, GameView, MenuEntry, ModFile } from '#lib/types.ts';
 
 const download = (key: string, modId: number, installed: string[] = []): Download =>
   ({

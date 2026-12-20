@@ -4,9 +4,9 @@
    * (as MO2's Conflicts tab splits them) and, at each file's end, the mods it wins over or loses to. Laid out as VS
    * Code's Search results (a group with its count, the files with their folder after the name).
    */
-  import Tree from '$lib/components/Tree.svelte';
-  import { conflictRows, type ConflictRow } from '$lib/tree';
-  import type { MenuEntry, ModConflicts } from '$lib/types';
+  import Tree from '#lib/components/Tree.svelte';
+  import { conflictRows, type ConflictRow } from '#lib/tree.ts';
+  import type { MenuEntry, ModConflicts } from '#lib/types.ts';
 
   let {
     conflicts,

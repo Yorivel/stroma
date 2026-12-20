@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const sure = vi.hoisted(() => ({ answer: true, asked: [] as string[] }));
-vi.mock('$lib/tauri', () => ({
+vi.mock('#lib/tauri.ts', () => ({
   confirm: async (message: string) => (sure.asked.push(message), sure.answer),
 }));
 
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
-import type { Entry, GameView, MenuEntry, PickItem, QuickRequest } from '$lib/types';
+import type { Entry, GameView, MenuEntry, PickItem, QuickRequest } from '#lib/types.ts';
 
 const mod = (name: string, more: Partial<Entry> = {}) =>
   ({ name, isSeparator: false, enabled: true, version: null, ...more }) as Entry;

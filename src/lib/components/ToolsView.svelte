@@ -5,11 +5,11 @@
    * as an inline action); its right-click menu has the rest. A tool's name is typed in its row (F2), the rows drag to
    * reorder, Delete removes one. Which tool the title's ▷ runs is chosen there (ToolStart) or by a click on a row.
    */
-  import RenameBox from '$lib/components/RenameBox.svelte';
-  import Tree from '$lib/components/Tree.svelte';
-  import { nameProblem } from '$lib/format';
-  import type { TreeRow } from '$lib/tree';
-  import type { MenuEntry, Tool } from '$lib/types';
+  import RenameBox from '#lib/components/RenameBox.svelte';
+  import Tree from '#lib/components/Tree.svelte';
+  import { nameProblem } from '#lib/format.ts';
+  import type { TreeRow } from '#lib/tree.ts';
+  import type { MenuEntry, Tool } from '#lib/types.ts';
 
   let {
     game,
@@ -70,20 +70,18 @@
       title: `${game} (the game itself: Launch)`,
       action: { icon: 'play', label: `Launch ${game}` },
     },
-    ...tools.map(
-      (t, index): ToolRow => ({
-        key: `t:${index}`,
-        index,
-        depth: 0,
-        foldable: false,
-        label: t.name,
-        icon: 'tools',
-        description: t.exe,
-        aside: t.seesMods ? undefined : 'Without Mods',
-        title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
-        action: { icon: 'play', label: `Run ${t.name}` },
-      }),
-    ),
+    ...tools.map((t, index): ToolRow => ({
+      key: `t:${index}`,
+      index,
+      depth: 0,
+      foldable: false,
+      label: t.name,
+      icon: 'tools',
+      description: t.exe,
+      aside: t.seesMods ? undefined : 'Without Mods',
+      title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
+      action: { icon: 'play', label: `Run ${t.name}` },
+    })),
   ]);
 
   export function focus() {

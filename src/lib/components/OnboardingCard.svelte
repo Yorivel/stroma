@@ -12,7 +12,7 @@
    * icon beside the text).
    */
   import type { Snippet } from 'svelte';
-  import { trapTab } from '$lib/dom';
+  import { trapTab } from '#lib/dom.ts';
 
   let {
     label,

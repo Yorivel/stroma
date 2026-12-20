@@ -32,14 +32,14 @@
    * a hovered or selected row shows its action on the right, "Show Again" (VS Code's remove icon, codicon close),
    * which takes the notice off the list: it shows again the next time Stroma starts. Up / Down move the selection.
    */
-  import { menuButton } from '$lib/menubutton';
-  import Menu from '$lib/components/Menu.svelte';
-  import Select from '$lib/components/Select.svelte';
-  import { copyText } from '$lib/dom';
-  import { hover } from '$lib/hover';
-  import { navigate } from '$lib/keys';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { MenuEntry, SettingInfo, SettingValues } from '$lib/types';
+  import { menuButton } from '#lib/menubutton.ts';
+  import Menu from '#lib/components/Menu.svelte';
+  import Select from '#lib/components/Select.svelte';
+  import { copyText } from '#lib/dom.ts';
+  import { hover } from '#lib/hover.ts';
+  import { navigate } from '#lib/keys.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { MenuEntry, SettingInfo, SettingValues } from '#lib/types.ts';
   import { onMount } from 'svelte';
 
   let {

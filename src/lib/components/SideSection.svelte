@@ -11,11 +11,11 @@
    * a 1 px panelSection.border left of every pane but the first, and folded it is a 28 px column).
    */
   import type { Snippet } from 'svelte';
-  import { toolbar } from '$lib/keys';
+  import { toolbar } from '#lib/keys.ts';
   import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
-  import { easeOut } from '$lib/easing';
-  import { rove } from '$lib/keys';
+  import { easeOut } from '#lib/easing.ts';
+  import { rove } from '#lib/keys.ts';
 
   let {
     title,

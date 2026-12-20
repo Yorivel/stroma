@@ -8,8 +8,8 @@
    * menu closes it and leaves its title focused; Left / Right open the next menu with its first item highlighted.
    * Leaving the menu bar gives the focus back to what had it before (checked live with the parity tool).
    */
-  import type { MenuBarMenu } from '$lib/types';
-  import { rove } from '$lib/keys';
+  import type { MenuBarMenu } from '#lib/types.ts';
+  import { rove } from '#lib/keys.ts';
   import Menu from './Menu.svelte';
 
   let { menus, hidden = false }: { menus: MenuBarMenu[]; hidden?: boolean } = $props();

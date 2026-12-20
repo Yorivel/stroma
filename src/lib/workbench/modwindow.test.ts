@@ -5,19 +5,19 @@ const asked = vi.hoisted(() => ({
   confirmed: true,
   saveAnswers: [] as (string | null)[],
 }));
-vi.mock('$lib/tauri', () => ({
+vi.mock('#lib/tauri.ts', () => ({
   choose: async () => asked.choice,
   confirm: async () => asked.confirmed,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string) => (command === 'save_mod_text' ? asked.saveAnswers.shift() : null),
 }));
-vi.mock('$lib/dom', () => ({ copyText: async () => {} }));
+vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { ModWindowArea, type ModWindowHost } from './modwindow.svelte';
 import type { Tools } from './tools.svelte';
-import type { Entry, FileView, GameView, MenuEntry, TextView } from '$lib/types';
-import type { FileRow } from '$lib/tree';
+import type { Entry, FileView, GameView, MenuEntry, TextView } from '#lib/types.ts';
+import type { FileRow } from '#lib/tree.ts';
 
 const mod = (name: string) => ({ name, isSeparator: false, enabled: true }) as unknown as Entry;
 

@@ -6,10 +6,10 @@
    * FilterViewPane.shouldShowFilterInHeader, `.pane-body .viewpane-filter-container`).
    */
   import Menu from './Menu.svelte';
-  import { hover } from '$lib/hover';
-  import { toolbar } from '$lib/keys';
-  import { LOG_LEVELS, type LogLevel, type OutputState } from '$lib/output.svelte';
-  import type { MenuEntry } from '$lib/types';
+  import { hover } from '#lib/hover.ts';
+  import { toolbar } from '#lib/keys.ts';
+  import { LOG_LEVELS, type LogLevel, type OutputState } from '#lib/output.svelte.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     output,

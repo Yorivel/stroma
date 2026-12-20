@@ -4,9 +4,16 @@
    * additional details (a 120 % title, 90 % entries): what the page lists as required (as it stands in the open
    * profile), the downloaded ones, then the others Nexus Mods has.
    */
-  import { bytes, currentFiles, shortDate } from '$lib/format';
-  import { requirementActions } from '$lib/types';
-  import type { Download, DownloadArchive, DownloadUpdate, ModFile, Requirement, RequirementAction } from '$lib/types';
+  import { bytes, currentFiles, shortDate } from '#lib/format.ts';
+  import { requirementActions } from '#lib/types.ts';
+  import type {
+    Download,
+    DownloadArchive,
+    DownloadUpdate,
+    ModFile,
+    Requirement,
+    RequirementAction,
+  } from '#lib/types.ts';
 
   let {
     download,

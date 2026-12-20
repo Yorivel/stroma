@@ -91,7 +91,7 @@ acted on.
 - **The log only:** what happens without the user asking (start-up scans, folders read, a file read again), and the
   detail behind every notification. The Output view (#24) is where a user finds it.
 - **A blocking dialog only to confirm** what can't simply be undone (deleting a profile): Windows' own dialog, as VS
-  Code's native ones (`confirm` in `$lib/tauri`): the question as the message, a detail when it helps, the button
+  Code's native ones (`confirm` in `#lib/tauri.ts`): the question as the message, a detail when it helps, the button
   named for what it does (`&Delete`) and Cancel. Never to report an error; nothing else blocks.
 - **The status bar** shows lasting states (the vanilla check's shield, signed in to Nexus Mods), never events.
 - **How errors read:** the core's errors (`error.rs`) are phrases in lower case that say what failed and with what:
@@ -107,7 +107,7 @@ acted on.
 
 ## Logging
 
-- Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `$lib/log`, never `console.*`.
+- Rust: `log::error!` / `warn!` / `info!` / `debug!`. Interface: `log` from `#lib/log.ts`, never `console.*`.
 - `error`: something failed and the user lost something (a file not written, a launch that didn't happen).
   `warn`: something unexpected that we worked around. `info`: what the user did and its outcome (profile switched,
   mod installed). `debug`: details for tracing a problem.

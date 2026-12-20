@@ -10,8 +10,8 @@
    * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
-  import { bytes, plural } from '$lib/format';
-  import type { GameCheckState } from '$lib/types';
+  import { bytes, plural } from '#lib/format.ts';
+  import type { GameCheckState } from '#lib/types.ts';
   import CardProgress from './CardProgress.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
 

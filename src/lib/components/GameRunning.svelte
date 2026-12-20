@@ -8,7 +8,7 @@
    * the window for the rest of that run; Don't Lock Again turns the setting (`lock-while-running`) off.
    */
   import { tick } from 'svelte';
-  import type { RunningGame } from '$lib/types';
+  import type { RunningGame } from '#lib/types.ts';
   import CardProgress from './CardProgress.svelte';
   import OnboardingCard from './OnboardingCard.svelte';
 

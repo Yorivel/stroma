@@ -8,15 +8,15 @@
    * "..." holds Open Output in Editor and the like; Stroma's opens the log file and its folder, which is what those
    * are for here. Left out: the filter's categories (one source).
    */
-  import { menuButton } from '$lib/menubutton';
+  import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
   import OutputFilter from './OutputFilter.svelte';
   import Select from './Select.svelte';
-  import { hover } from '$lib/hover';
-  import { toolbar } from '$lib/keys';
-  import type { OutputState } from '$lib/output.svelte';
+  import { hover } from '#lib/hover.ts';
+  import { toolbar } from '#lib/keys.ts';
+  import type { OutputState } from '#lib/output.svelte.ts';
   import { invoke } from '@tauri-apps/api/core';
-  import type { MenuEntry, SettingValues } from '$lib/types';
+  import type { MenuEntry, SettingValues } from '#lib/types.ts';
 
   type Level = SettingValues['log-level'];
 

@@ -17,22 +17,22 @@
    * Position... and Hide Notifications), then every notification, newest first, in the toasts' rows, 1 px apart, at
    * most 400 px before it scrolls. Opening it hides the toasts and focuses the first row (Up / Down / Home / End move,
    * Delete clears one, Escape closes it); it closes once it is empty. Do Not Disturb (State.toml): only errors show
-   * as toasts. The model is shared with the bell: $lib/notifications.svelte.ts.
+   * as toasts. The model is shared with the bell: #lib/notifications.svelte.ts.
    * They carry the libraries' placement notices (core: user_data/placement.rs), whose "Don't Show Again" is
    * remembered in Settings.toml, errors from core commands, and the interface's own messages.
    */
   import { invoke } from '@tauri-apps/api/core';
   import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { menuButton } from '$lib/menubutton';
+  import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
-  import { easeOut } from '$lib/easing';
-  import { hover } from '$lib/hover';
-  import { rove, toolbar } from '$lib/keys';
-  import { log } from '$lib/log';
-  import { severityOf, type NotificationsModel, type NotificationsPosition } from '$lib/notifications.svelte';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { MenuEntry, Notice, Severity } from '$lib/types';
+  import { easeOut } from '#lib/easing.ts';
+  import { hover } from '#lib/hover.ts';
+  import { rove, toolbar } from '#lib/keys.ts';
+  import { log } from '#lib/log.ts';
+  import { severityOf, type NotificationsModel, type NotificationsPosition } from '#lib/notifications.svelte.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { MenuEntry, Notice, Severity } from '#lib/types.ts';
 
   let {
     model,

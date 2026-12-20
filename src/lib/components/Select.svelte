@@ -22,7 +22,7 @@
    * the focus; Enter, Tab or a click choose it; Escape, a press outside or the window losing focus close it unchanged.
    * The focus goes back to the box when it closes.
    */
-  import { navigate } from '$lib/keys';
+  import { navigate } from '#lib/keys.ts';
 
   let {
     options,

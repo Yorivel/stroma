@@ -19,8 +19,8 @@
    * it doesn't fit (calculateSubmenuMenuLayout; measured live).
    */
   import Self from './Menu.svelte';
-  import { rove } from '$lib/keys';
-  import type { MenuEntry } from '$lib/types';
+  import { rove } from '#lib/keys.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     entries,

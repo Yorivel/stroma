@@ -1,12 +1,14 @@
 /// <reference types="vitest/config" />
-import { readFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import adapter from '@sveltejs/adapter-static';
 
 const host = process.env.TAURI_DEV_HOST;
 
 // Monaco's stylesheets (src/lib/editor/) share their class names with Stroma's own lists and icons, both being VS Code's:
 // they apply inside the text editor's box only. Its icon font is left out, Stroma has the same.
+// (Vite 8 pre-bundles dependencies with their stylesheets left as imports, so this transform sees them all.)
 const MONACO_CSS = /[\\/]monaco-editor[\\/].*\.css$/;
 const inEditor = (/** @type {string} */ id, /** @type {string} */ css) =>
   id.endsWith('codicon.css') ? '' : `@scope (.monaco-box) {\n${css}\n}`;
@@ -15,28 +17,19 @@ const monacoStyles = {
   name: 'monaco-styles',
   enforce: 'pre',
   transform: (css, id) => (MONACO_CSS.test(id) ? { code: inEditor(id, css), map: null } : undefined),
-  // (the dev server packs dependencies with esbuild, which doesn't ask the plugins above)
-  config: () => ({
-    optimizeDeps: {
-      esbuildOptions: {
-        plugins: [
-          {
-            name: 'monaco-styles',
-            setup: (build) =>
-              build.onLoad({ filter: MONACO_CSS }, async ({ path }) => ({
-                contents: inEditor(path, await readFile(path, 'utf8')),
-                loader: 'css',
-              })),
-          },
-        ],
-      },
-    },
-  }),
 };
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [monacoStyles, sveltekit()],
+  plugins: [
+    monacoStyles,
+    // Tauri has no Node.js server for server-side rendering, so the static adapter puts the site in SPA mode with a
+    // fallback to index.html (https://svelte.dev/docs/kit/single-page-apps, https://v2.tauri.app/start/frontend/sveltekit/).
+    sveltekit({
+      preprocess: vitePreprocess(),
+      adapter: adapter({ fallback: 'index.html' }),
+    }),
+  ],
 
   // Unit tests (npm test): the interface's pure modules, next to them as *.test.ts.
   test: {

@@ -5,8 +5,8 @@
    */
   import '@vscode/codicons/dist/codicon.css';
   import '../app.css';
-  import '$lib/themes.generated.css';
-  import { logUncaughtErrors } from '$lib/log';
+  import '#lib/themes.generated.css';
+  import { logUncaughtErrors } from '#lib/log.ts';
 
   let { children } = $props();
 

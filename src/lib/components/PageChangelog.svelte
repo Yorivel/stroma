@@ -4,10 +4,10 @@
    * changelogs, one entry per version, newest first; versions newer than the installed file open under "New since
    * <version>", the rest fold under "Earlier Versions" (not installed: the newest opens). The text can be copied.
    */
-  import { decodeEntities } from '$lib/bbcode';
-  import { shortDate } from '$lib/format';
-  import { hover } from '$lib/hover';
-  import type { Download, DownloadUpdate, ModFile } from '$lib/types';
+  import { decodeEntities } from '#lib/bbcode.ts';
+  import { shortDate } from '#lib/format.ts';
+  import { hover } from '#lib/hover.ts';
+  import type { Download, DownloadUpdate, ModFile } from '#lib/types.ts';
 
   let {
     download,

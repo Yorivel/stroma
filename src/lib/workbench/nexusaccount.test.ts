@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 const { invoke, confirm } = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('$lib/tauri', () => ({ confirm }));
+vi.mock('#lib/tauri.ts', () => ({ confirm }));
 
 import { API_ACCESS_PAGE, NexusAccount, resetAt, type NexusAccountHost } from './nexusaccount.svelte';
-import type { AccountView, MenuEntry, NexusLimits } from '$lib/types';
+import type { AccountView, MenuEntry, NexusLimits } from '#lib/types.ts';
 
 const signedOut = { available: false, account: null, signingIn: false, apiKey: false, refused: false } as AccountView;
 const signedIn = { ...signedOut, apiKey: true, account: { name: 'Ana', avatar: null, premium: false } } as AccountView;

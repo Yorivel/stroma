@@ -1,7 +1,7 @@
 name: Game support request
 description: Ask for a game to launch with its mods from Stroma.
 labels: [enhancement, game support]
-title: "Game support: "
+title: 'Game support: '
 body:
   - type: markdown
     attributes:

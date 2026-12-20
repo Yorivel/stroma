@@ -11,12 +11,12 @@
   import TextFiles from './TextFiles.svelte';
   import type { Snippet } from 'svelte';
   import Tree from './Tree.svelte';
-  import { fadeIn } from '$lib/dom';
-  import { hover } from '$lib/hover';
-  import { scrollbar } from '$lib/scrollbar';
-  import { isTextFile } from '$lib/textfiles';
-  import { fileRows, ownConflictRows, shownPath, type ConflictRow, type FileRow } from '$lib/tree';
-  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '$lib/types';
+  import { fadeIn } from '#lib/dom.ts';
+  import { hover } from '#lib/hover.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import { isTextFile } from '#lib/textfiles.ts';
+  import { fileRows, ownConflictRows, shownPath, type ConflictRow, type FileRow } from '#lib/tree.ts';
+  import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '#lib/types.ts';
 
   let {
     mod,

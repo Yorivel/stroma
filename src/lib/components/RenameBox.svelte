@@ -6,7 +6,7 @@
    * Code's input box is idle until then).
    */
   import { onMount } from 'svelte';
-  import type { NameProblem } from '$lib/format';
+  import type { NameProblem } from '#lib/format.ts';
 
   let {
     value = $bindable(),

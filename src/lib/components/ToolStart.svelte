@@ -5,9 +5,9 @@
    * it (12 px, a 10 px chevron at 75%), both in a select box's colours and border. The dropdown opens the menu of tools
    * under it, as VS Code's action widget does; F1-style keys: Enter or Space opens it, the arrows too.
    */
-  import { contextMenu } from '$lib/contextmenu.svelte';
-  import { hover } from '$lib/hover';
-  import type { MenuEntry } from '$lib/types';
+  import { contextMenu } from '#lib/contextmenu.svelte.ts';
+  import { hover } from '#lib/hover.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     label,

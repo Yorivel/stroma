@@ -3,8 +3,8 @@
  * off, tools (#65), Nexus Mods entries (#47) and updates (#46), requirements, separators, moving, renaming, deleting
  * and Clean Up Unused Mods. Moved out of Workbench.svelte in #66.
  */
-import { plural } from '$lib/format';
-import { confirm } from '$lib/tauri';
+import { plural } from '#lib/format.ts';
+import { confirm } from '#lib/tauri.ts';
 import {
   unmet,
   type Download,
@@ -15,8 +15,8 @@ import {
   type PickItem,
   type Requirement,
   type RequirementAction,
-} from '$lib/types';
-import type ModList from '$lib/components/ModList.svelte';
+} from '#lib/types.ts';
+import type ModList from '#lib/components/ModList.svelte';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';

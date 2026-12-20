@@ -8,14 +8,14 @@
    * nothing to get, the button is Install Anyway: the mod is marked then, and launches leave it out.
    */
   import { invoke } from '@tauri-apps/api/core';
-  import Dialog from '$lib/components/Dialog.svelte';
-  import RenameBox from '$lib/components/RenameBox.svelte';
-  import Tree from '$lib/components/Tree.svelte';
-  import { nameProblem, plural } from '$lib/format';
-  import * as sort from '$lib/sortfiles';
-  import type { SortRow, Sorting } from '$lib/sortfiles';
-  import { baseName } from '$lib/tree';
-  import type { FileView, Layout, Look, MenuEntry, PartsView, PendingInstall } from '$lib/types';
+  import Dialog from '#lib/components/Dialog.svelte';
+  import RenameBox from '#lib/components/RenameBox.svelte';
+  import Tree from '#lib/components/Tree.svelte';
+  import { nameProblem, plural } from '#lib/format.ts';
+  import * as sort from '#lib/sortfiles.ts';
+  import type { SortRow, Sorting } from '#lib/sortfiles.ts';
+  import { baseName } from '#lib/tree.ts';
+  import type { FileView, Layout, Look, MenuEntry, PartsView, PendingInstall } from '#lib/types.ts';
 
   let {
     game,

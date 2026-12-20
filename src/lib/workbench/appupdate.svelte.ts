@@ -5,8 +5,8 @@
  * Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { age } from '$lib/markdown';
-import type { ActivityBadge, MenuEntry, UpdateState } from '$lib/types';
+import { age } from '#lib/markdown.ts';
+import type { ActivityBadge, MenuEntry, UpdateState } from '#lib/types.ts';
 import type { Workbench } from './context';
 
 /** What the updates need of the workbench besides the shared context. */

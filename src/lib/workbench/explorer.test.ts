@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/dom', () => ({ copyText: async () => {} }));
+vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { ExplorerArea, type ExplorerHost } from './explorer.svelte';
 import type { Storage } from './storage.svelte';
-import type { Game, GameView, LocatedFolder, MenuEntry, Place } from '$lib/types';
+import type { Game, GameView, LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
 
 const folder = (place: Place, path: string | null = 'C:\\x', missing = false) => ({
   location: { place, path, missing, children: [] } as unknown as LocatedFolder,

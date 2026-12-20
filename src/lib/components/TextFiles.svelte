@@ -10,11 +10,11 @@
   import type { editor } from 'monaco-editor/editor/editor.api.js';
   import Breadcrumbs from './Breadcrumbs.svelte';
   import Tree from './Tree.svelte';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { ranges, type Matcher } from '$lib/find';
-  import { isTextFile } from '$lib/textfiles';
-  import { baseName, folderOf, shownPath, type FileRow } from '$lib/tree';
-  import type { FileView, MenuEntry, TextView } from '$lib/types';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { ranges, type Matcher } from '#lib/find.ts';
+  import { isTextFile } from '#lib/textfiles.ts';
+  import { baseName, folderOf, shownPath, type FileRow } from '#lib/tree.ts';
+  import type { FileView, MenuEntry, TextView } from '#lib/types.ts';
 
   let {
     files,
@@ -68,7 +68,7 @@
     }
   }
 
-  let lib: typeof import('$lib/editor/monaco') | undefined;
+  let lib: typeof import('#lib/editor/monaco.ts') | undefined;
   let editorBox: HTMLDivElement;
   let tree = $state<{ show: (key: string) => void }>();
   let ed = $state.raw<editor.IStandaloneCodeEditor>();
@@ -92,7 +92,7 @@
   // --- The editor
   onMount(async () => {
     try {
-      lib = await import('$lib/editor/monaco');
+      lib = await import('#lib/editor/monaco.ts');
     } catch (e) {
       failed = `The editor couldn't be loaded: ${e}`;
       return;

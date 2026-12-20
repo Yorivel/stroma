@@ -8,7 +8,7 @@
    * chevron beside the title says which way); dragging a title moves its column (On and Name stay first). Its
    * right-click menu (`menu`) picks the columns.
    */
-  import { contextmenu } from '$lib/contextmenu.svelte';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import {
     COLUMNS,
     moveColumn,
@@ -17,10 +17,10 @@
     type ColumnId,
     type Sort,
     type SortKey,
-  } from '$lib/modcolumns';
-  import { trackPointer } from '$lib/pointer';
-  import { sash } from '$lib/sash';
-  import type { MenuEntry } from '$lib/types';
+  } from '#lib/modcolumns.ts';
+  import { trackPointer } from '#lib/pointer.ts';
+  import { sash } from '#lib/sash.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     columns,

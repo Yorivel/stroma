@@ -8,11 +8,11 @@
    * spacers stand for the rest, so a list of hundreds costs as much as one of a dozen. Used by the Downloads view's
    * sections and the Collections view.
    */
-  import { fadeIn, inView } from '$lib/dom';
-  import { navigate } from '$lib/keys';
-  import { shownRange } from '$lib/tree';
+  import { fadeIn, inView } from '#lib/dom.ts';
+  import { navigate } from '#lib/keys.ts';
+  import { shownRange } from '#lib/tree.ts';
   import { tick, type Snippet } from 'svelte';
-  import type { ExtensionLook } from '$lib/types';
+  import type { ExtensionLook } from '#lib/types.ts';
 
   let {
     label,

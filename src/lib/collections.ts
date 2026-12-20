@@ -2,7 +2,7 @@
  * What a collection's newer revision changes (#64): its mods against the revision a profile was installed from, by
  * mod page (a mod's page is the mod; its file is the version).
  */
-import type { CollectionMember } from '$lib/types';
+import type { CollectionMember } from '#lib/types.ts';
 
 export interface CollectionChanges {
   /** The new revision's mods whose page the old one hadn't, by file id. */

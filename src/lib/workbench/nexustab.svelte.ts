@@ -4,8 +4,8 @@
  * in the browser. Moved out of Workbench.svelte in #66.
  */
 import { untrack } from 'svelte';
-import { modPageOf } from '$lib/bbcode';
-import type { Download, Entry, ModWindowTab, NexusSubTab } from '$lib/types';
+import { modPageOf } from '#lib/bbcode.ts';
+import type { Download, Entry, ModWindowTab, NexusSubTab } from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { ModWindowArea } from './modwindow.svelte';

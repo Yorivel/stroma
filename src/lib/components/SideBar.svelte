@@ -19,17 +19,17 @@
    * sections' room takes dropped views (`data-drop-container`, lib/viewdrag.svelte.ts).
    */
   import { tick, untrack } from 'svelte';
-  import { scrollbar } from '$lib/scrollbar';
-  import { nameProblem } from '$lib/format';
-  import { hover } from '$lib/hover';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { rove, toolbar } from '$lib/keys';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import { nameProblem } from '#lib/format.ts';
+  import { hover } from '#lib/hover.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { rove, toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
-  import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '$lib/types';
-  import { isMovable } from '$lib/views';
-  import { viewDrag } from '$lib/viewdrag.svelte';
+  import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
+  import { isMovable } from '#lib/views.ts';
+  import { viewDrag } from '#lib/viewdrag.svelte.ts';
   import DownloadList from './DownloadList.svelte';
-  import { menuButton } from '$lib/menubutton';
+  import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
   import RenameBox from './RenameBox.svelte';
   import SideSection from './SideSection.svelte';

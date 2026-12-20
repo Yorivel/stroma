@@ -17,16 +17,16 @@
    * on the row toggles it), one before the field toggling all, "N Selected" in a badge at the field's right end and
    * OK after it; Enter accepts.
    */
-  import { hover } from '$lib/hover';
-  import { scrollbar } from '$lib/scrollbar';
+  import { hover } from '#lib/hover.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import Keybinding from './Keybinding.svelte';
   import { tick } from 'svelte';
-  import { reveal } from '$lib/dom';
-  import { matchesFuzzy, type Match } from '$lib/filters';
-  import { pieces } from '$lib/find';
-  import { navigate } from '$lib/keys';
-  import { trackPointer } from '$lib/pointer';
-  import type { PickItem, QuickRequest } from '$lib/types';
+  import { reveal } from '#lib/dom.ts';
+  import { matchesFuzzy, type Match } from '#lib/filters.ts';
+  import { pieces } from '#lib/find.ts';
+  import { navigate } from '#lib/keys.ts';
+  import { trackPointer } from '#lib/pointer.ts';
+  import type { PickItem, QuickRequest } from '#lib/types.ts';
 
   let {
     request = $bindable(),

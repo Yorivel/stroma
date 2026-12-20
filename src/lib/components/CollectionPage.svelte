@@ -8,13 +8,13 @@
    * before it is applied.
    */
   import Description from './Description.svelte';
-  import { markdownToBBCode } from '$lib/bbcode';
-  import { fadeIn } from '$lib/dom';
-  import { bytes, plural } from '$lib/format';
-  import { hover } from '$lib/hover';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { CollectionChanges } from '$lib/collections';
-  import type { CollectionCard, CollectionDetails, CollectionMember, CollectionMemberState } from '$lib/types';
+  import { markdownToBBCode } from '#lib/bbcode.ts';
+  import { fadeIn } from '#lib/dom.ts';
+  import { bytes, plural } from '#lib/format.ts';
+  import { hover } from '#lib/hover.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { CollectionChanges } from '#lib/collections.ts';
+  import type { CollectionCard, CollectionDetails, CollectionMember, CollectionMemberState } from '#lib/types.ts';
 
   let {
     card,

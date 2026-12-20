@@ -10,8 +10,8 @@
    * it a drop would land in.
    */
   import type { Snippet } from 'svelte';
-  import { sash } from '$lib/sash';
-  import { viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
+  import { sash } from '#lib/sash.ts';
+  import { viewDrag, type ViewPart } from '#lib/viewdrag.svelte.ts';
   import SideSection from './SideSection.svelte';
 
   let {

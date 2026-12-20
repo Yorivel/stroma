@@ -15,11 +15,11 @@
    * light on hover (modernUI/activityBar.css:18).
    */
   import Menu from './Menu.svelte';
-  import { menuButton } from '$lib/menubutton';
-  import { hover } from '$lib/hover';
-  import { rove } from '$lib/keys';
-  import type { ActivityBadge, MenuEntry } from '$lib/types';
-  import { viewDrag } from '$lib/viewdrag.svelte';
+  import { menuButton } from '#lib/menubutton.ts';
+  import { hover } from '#lib/hover.ts';
+  import { rove } from '#lib/keys.ts';
+  import type { ActivityBadge, MenuEntry } from '#lib/types.ts';
+  import { viewDrag } from '#lib/viewdrag.svelte.ts';
 
   let {
     items,

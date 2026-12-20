@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/dom', () => ({ copyText: async () => {} }));
+vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { Collections, type CollectionsHost } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
-import type { CollectionDetails, CollectionMember, Game, GameView, PickItem, QuickRequest } from '$lib/types';
+import type { CollectionDetails, CollectionMember, Game, GameView, PickItem, QuickRequest } from '#lib/types.ts';
 
 const member = (modId: number, fileId: number, optional = false) =>
   ({ modId, fileId, name: `Mod ${modId}`, author: 'A', size: 1, optional }) as CollectionMember;

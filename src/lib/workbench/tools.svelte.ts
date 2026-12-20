@@ -4,9 +4,9 @@
  * adding and changing them. The first area out of Workbench.svelte (#66).
  */
 import { tick } from 'svelte';
-import { launchProblem } from '$lib/home';
-import type { Game, MenuEntry, RunningGame, Tool, ToolsList } from '$lib/types';
-import type ToolsView from '$lib/components/ToolsView.svelte';
+import { launchProblem } from '#lib/home.ts';
+import type { Game, MenuEntry, RunningGame, Tool, ToolsList } from '#lib/types.ts';
+import type ToolsView from '#lib/components/ToolsView.svelte';
 import type { Workbench } from './context';
 
 /** What the Tools area needs of the workbench besides the shared context. */
@@ -237,9 +237,11 @@ export class Tools {
 
   /** The menu of what to run (the Tools view's dropdown, the editor title's chevron): ticked, the one chosen. */
   choices = (): MenuEntry[] => [
-    ...[-1, ...this.list.tools.map((_, i) => i)].map(
-      (i): MenuEntry => ({ label: this.name(i), checked: i === this.chosen, run: () => (this.chosen = i) }),
-    ),
+    ...[-1, ...this.list.tools.map((_, i) => i)].map((i): MenuEntry => ({
+      label: this.name(i),
+      checked: i === this.chosen,
+      run: () => (this.chosen = i),
+    })),
     'separator',
     { label: 'Add Tool...', run: () => void this.add() },
   ];

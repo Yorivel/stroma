@@ -3,8 +3,8 @@
    * VS Code's split button (base/browser/ui/button/button.ts ButtonWithDropdown, button.css; the Source Control view's
    * Commit): the action, a line 4 px short of each edge, and an arrow opening the menu of the other actions.
    */
-  import { hover } from '$lib/hover';
-  import { menuButton } from '$lib/menubutton';
+  import { hover } from '#lib/hover.ts';
+  import { menuButton } from '#lib/menubutton.ts';
 
   let {
     label,

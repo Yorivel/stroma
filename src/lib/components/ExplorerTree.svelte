@@ -5,9 +5,9 @@
    * folder of its profiles start folded, the open game doesn't.
    */
   import { onMount } from 'svelte';
-  import Tree from '$lib/components/Tree.svelte';
-  import { locationRows, placeKey, type LocationRow } from '$lib/tree';
-  import type { LocatedFolder, MenuEntry, Place } from '$lib/types';
+  import Tree from '#lib/components/Tree.svelte';
+  import { locationRows, placeKey, type LocationRow } from '#lib/tree.ts';
+  import type { LocatedFolder, MenuEntry, Place } from '#lib/types.ts';
 
   let {
     locations,

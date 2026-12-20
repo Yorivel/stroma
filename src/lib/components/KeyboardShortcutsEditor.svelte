@@ -18,13 +18,13 @@
    * without Change When Expression). Ctrl+K Ctrl+A (Add Keybinding) is a window command (`addToSelected`). Changes go
    * through `onedit` as Keybindings.toml edits, as VS Code's keybinding editing makes them.
    */
-  import { isMenuKey } from '$lib/contextmenu.svelte';
+  import { isMenuKey } from '#lib/contextmenu.svelte.ts';
   import DefineKeybinding from './DefineKeybinding.svelte';
   import Keybinding from './Keybinding.svelte';
   import Menu from './Menu.svelte';
-  import { copyText, reveal } from '$lib/dom';
-  import { pieces } from '$lib/find';
-  import { hover } from '$lib/hover';
+  import { copyText, reveal } from '#lib/dom.ts';
+  import { pieces } from '#lib/find.ts';
+  import { hover } from '#lib/hover.ts';
   import {
     addKeybinding,
     changeKeybinding,
@@ -38,10 +38,10 @@
     type KeybindingEdit,
     type ShortcutRow,
     type UserKeybinding,
-  } from '$lib/keybindings';
-  import { navigate } from '$lib/keys';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { MenuEntry } from '$lib/types';
+  } from '#lib/keybindings.ts';
+  import { navigate } from '#lib/keys.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { MenuEntry } from '#lib/types.ts';
   import { onMount, tick } from 'svelte';
 
   let {

@@ -2,9 +2,9 @@
  * The Collections area (#64): the game's Nexus Mods collections, one opened in an editor tab, which revision each
  * profile was installed from, and Install and Update. Moved out of Workbench.svelte in #66.
  */
-import { collectionChanges } from '$lib/collections';
-import { copyText } from '$lib/dom';
-import { bytes, plural } from '$lib/format';
+import { collectionChanges } from '#lib/collections.ts';
+import { copyText } from '#lib/dom.ts';
+import { bytes, plural } from '#lib/format.ts';
 import type {
   AccountView,
   CollectionCard,
@@ -19,8 +19,8 @@ import type {
   PickItem,
   QuickRequest,
   Tab,
-} from '$lib/types';
-import type CollectionsView from '$lib/components/CollectionsView.svelte';
+} from '#lib/types.ts';
+import type CollectionsView from '#lib/components/CollectionsView.svelte';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 

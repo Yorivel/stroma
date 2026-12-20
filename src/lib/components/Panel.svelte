@@ -10,12 +10,12 @@
    * same tabs (`name` "Secondary Side Bar"); with no view it shows VS Code's empty message (paneCompositePart.ts).
    */
   import EditorTabs from './EditorTabs.svelte';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { hover } from '$lib/hover';
-  import { toolbar } from '$lib/keys';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { hover } from '#lib/hover.ts';
+  import { toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
-  import type { MenuEntry, Tab } from '$lib/types';
-  import { viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
+  import type { MenuEntry, Tab } from '#lib/types.ts';
+  import { viewDrag, type ViewPart } from '#lib/viewdrag.svelte.ts';
 
   let {
     name = 'Panel',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MOD_PROGRAM, Tools, type ToolsHost } from './tools.svelte';
-import type { GameView, RunningGame, Tool } from '$lib/types';
+import type { GameView, RunningGame, Tool } from '#lib/types.ts';
 
 const tool = (name: string, seesMods = true): Tool => ({
   name,

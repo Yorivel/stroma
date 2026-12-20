@@ -8,15 +8,15 @@
    * Shift with the arrows, Ctrl+A), and the menu acts on them. Rows can have a checkbox (`oncheck`, Space too), be
    * dragged into others (`drop`), and have their name typed in place (`edit`).
    */
-  import { scrollbar } from '$lib/scrollbar';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { navigate } from '$lib/keys';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { hover } from '$lib/hover';
-  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
-  import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, TypeAhead, type TreeRow } from '$lib/tree';
-  import type { MenuEntry } from '$lib/types';
+  import { navigate } from '#lib/keys.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { hover } from '#lib/hover.ts';
+  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
+  import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, TypeAhead, type TreeRow } from '#lib/tree.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     rows,

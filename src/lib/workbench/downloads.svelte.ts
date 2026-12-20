@@ -5,9 +5,9 @@
  * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
 import { invoke, type Channel } from '@tauri-apps/api/core';
-import { currentFiles } from '$lib/format';
-import { log } from '$lib/log';
-import { confirm } from '$lib/tauri';
+import { currentFiles } from '#lib/format.ts';
+import { log } from '#lib/log.ts';
+import { confirm } from '#lib/tauri.ts';
 import type {
   Download,
   DownloadUpdate,
@@ -20,7 +20,7 @@ import type {
   ModUpdates,
   NexusPage,
   TrackedMod,
-} from '$lib/types';
+} from '#lib/types.ts';
 import type { Workbench } from './context';
 import type { Installing } from './installing.svelte';
 
@@ -78,16 +78,14 @@ export class Downloads {
     // (looked up by map: a search per tracked mod made each batch of pages cost tracked x downloads)
     const downloadOf = new Map(this.view?.downloads.map((d) => [d.modId, d]));
     const versionOf = new Map(this.#host.current?.entries.flatMap((e) => (e.isSeparator ? [] : [[e.name, e.version]])));
-    return this.tracked.map(
-      (t): Download => ({
-        modId: t.modId,
-        name: this.pages[t.modId]?.name ?? `Mod ${t.modId}`,
-        archives: [],
-        installed: t.installed.map((name) => ({ name, version: versionOf.get(name) ?? null, fileId: null })),
-        ...downloadOf.get(t.modId),
-        key: `tracked:${t.modId}`,
-      }),
-    );
+    return this.tracked.map((t): Download => ({
+      modId: t.modId,
+      name: this.pages[t.modId]?.name ?? `Mod ${t.modId}`,
+      archives: [],
+      installed: t.installed.map((name) => ({ name, version: versionOf.get(name) ?? null, fileId: null })),
+      ...downloadOf.get(t.modId),
+      key: `tracked:${t.modId}`,
+    }));
   });
   /** The tracked mods that aren't installed, as the mod list's rows ("Tracked, Not Installed"). */
   availableMods = $derived(

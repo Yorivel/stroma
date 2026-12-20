@@ -8,10 +8,10 @@
    */
   import ExtensionList from './ExtensionList.svelte';
   import SideSection from './SideSection.svelte';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { bytes, plural } from '$lib/format';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '$lib/types';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { bytes, plural } from '#lib/format.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '#lib/types.ts';
 
   let {
     game,

@@ -3,7 +3,7 @@
    * A package's picture in a dialog's icon place (16:9), shared by the install dialog and the installer's questions:
    * the package icon until the picture has faded in, or for good when there is none.
    */
-  import { fadeIn } from '$lib/dom';
+  import { fadeIn } from '#lib/dom.ts';
 
   let { src }: { src: string | null | undefined } = $props();
 </script>

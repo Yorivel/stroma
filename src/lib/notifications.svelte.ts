@@ -5,7 +5,7 @@
  * all. One instance, shared by the toasts and the centre (Notifications.svelte) and the bell (the status bar, or the
  * title bar at the top right).
  */
-import type { Notice, SettingValues, Severity } from '$lib/types';
+import type { Notice, SettingValues, Severity } from '#lib/types.ts';
 
 /** Where the toasts and the centre show (the `notifications-position` setting). */
 export type NotificationsPosition = SettingValues['notifications-position'];

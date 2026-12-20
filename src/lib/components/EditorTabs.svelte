@@ -18,13 +18,13 @@
    */
   import Logo from './Logo.svelte';
   import Menu from './Menu.svelte';
-  import { hover } from '$lib/hover';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { navigate, toolbar } from '$lib/keys';
-  import { scrollbar } from '$lib/scrollbar';
+  import { hover } from '#lib/hover.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { navigate, toolbar } from '#lib/keys.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, type Snippet } from 'svelte';
-  import type { MenuEntry, Tab } from '$lib/types';
-  import { fitTabs, viewDrag, type ViewPart } from '$lib/viewdrag.svelte';
+  import type { MenuEntry, Tab } from '#lib/types.ts';
+  import { fitTabs, viewDrag, type ViewPart } from '#lib/viewdrag.svelte.ts';
 
   let {
     tabs = $bindable(),

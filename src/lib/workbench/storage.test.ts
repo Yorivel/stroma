@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/dom', () => ({ copyText: async () => {} }));
+vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { Storage, type StorageHost } from './storage.svelte';
-import { bytes } from '$lib/format';
-import type { GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '$lib/types';
+import { bytes } from '#lib/format.ts';
+import type { GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
 
 const game = (id: string, profiles = 1) => ({ id, name: id.split('/')[1], profiles }) as StorageGame;
 const library = (id: string, games: StorageGame[], free = 100, root = 'C:\\'): LibraryView =>

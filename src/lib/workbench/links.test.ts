@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 const core = vi.hoisted(() => ({ given: { links: [] as string[], archives: [] as string[] }, sure: true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => core.given }));
-vi.mock('$lib/tauri', () => ({ confirm: async () => core.sure }));
+vi.mock('#lib/tauri.ts', () => ({ confirm: async () => core.sure }));
 
 import { Links, type LinksHost } from './links.svelte';
 import type { Collections } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
-import type { Game, GameView, NexusLinks, PickItem } from '$lib/types';
+import type { Game, GameView, NexusLinks, PickItem } from '#lib/types.ts';
 
 const game = (id: string, nexusDomain: string) => ({ id, name: id, nexusDomain, library: 'lib' }) as Game;
 

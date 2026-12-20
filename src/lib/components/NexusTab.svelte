@@ -8,8 +8,8 @@
   import Description from './Description.svelte';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
-  import { hover } from '$lib/hover';
-  import { scrollbar } from '$lib/scrollbar';
+  import { hover } from '#lib/hover.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import type {
     Download,
     DownloadArchive,
@@ -19,7 +19,7 @@
     NexusSubTab,
     Requirement,
     RequirementAction,
-  } from '$lib/types';
+  } from '#lib/types.ts';
 
   let {
     download,

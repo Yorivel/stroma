@@ -9,7 +9,7 @@
    * focus leaving puts it away unchanged.
    */
   import Keybinding from './Keybinding.svelte';
-  import { keyLabel, pressOf } from '$lib/keybindings';
+  import { keyLabel, pressOf } from '#lib/keybindings.ts';
   import { onMount } from 'svelte';
 
   let {

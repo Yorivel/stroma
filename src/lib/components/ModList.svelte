@@ -51,13 +51,13 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
-  import { scrollbar } from '$lib/scrollbar';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
   import Menu from './Menu.svelte';
   import ModListHeader from './ModListHeader.svelte';
-  import { matcher, pieces, ranges, type FindOptions, type Matcher } from '$lib/find';
-  import type { Match } from '$lib/filters';
+  import { matcher, pieces, ranges, type FindOptions, type Matcher } from '#lib/find.ts';
+  import type { Match } from '#lib/filters.ts';
   import {
     compareMods,
     filterLabels,
@@ -75,9 +75,9 @@
     type Flags,
     type Sort,
     type Standing,
-  } from '$lib/modcolumns';
-  import { navigate } from '$lib/keys';
-  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
+  } from '#lib/modcolumns.ts';
+  import { navigate } from '#lib/keys.ts';
+  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
   import {
     buildRows,
     dropTarget,
@@ -93,14 +93,14 @@
     TypeAhead,
     type DropTarget,
     type Row,
-  } from '$lib/tree';
-  import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '$lib/types';
-  import { unmet, unmetText } from '$lib/types';
-  import { hover } from '$lib/hover';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { bytes, nameProblem, plural } from '$lib/format';
+  } from '#lib/tree.ts';
+  import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
+  import { unmet, unmetText } from '#lib/types.ts';
+  import { hover } from '#lib/hover.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { bytes, nameProblem, plural } from '#lib/format.ts';
   import RenameBox from './RenameBox.svelte';
-  import { readDoubleClickTime, slowClick } from '$lib/slowclick';
+  import { readDoubleClickTime, slowClick } from '#lib/slowclick.ts';
 
   let {
     entries,

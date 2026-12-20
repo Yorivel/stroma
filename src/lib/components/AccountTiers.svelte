@@ -6,10 +6,10 @@
    * welcome step once signed in, and in the account dialog (after signing in from the Accounts menu, and its Account
    * Status...).
    *
-   * Its rows are `$lib/account`'s (kept current there).
+   * Its rows are `#lib/account.ts`'s (kept current there).
    */
-  import { accountRows } from '$lib/account';
-  import type { AccountView } from '$lib/types';
+  import { accountRows } from '#lib/account.ts';
+  import type { AccountView } from '#lib/types.ts';
 
   let {
     account,

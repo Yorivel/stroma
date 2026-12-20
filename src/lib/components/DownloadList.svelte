@@ -5,9 +5,9 @@
    * button; a mod not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also
    * the row's right-click menu, as VS Code's).
    */
-  import { hover } from '$lib/hover';
+  import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
-  import type { Download, DownloadUpdate, NexusPage } from '$lib/types';
+  import type { Download, DownloadUpdate, NexusPage } from '#lib/types.ts';
 
   let {
     label,

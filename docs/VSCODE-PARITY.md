@@ -653,7 +653,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - VS Code's `window.dialogStyle` is "native" by default (`desktop.contribution.ts:290`): Electron's message box, on
   Windows the task dialog (captured from the sandbox, 2026-12-12: class `#32770`, the product name as the title, the
   message as the blue main instruction, the detail under it, the type's icon, push buttons with mnemonics, the first
-  the default). Stroma calls the same task dialog (`desktop::confirm`, `$lib/tauri` `confirm`): "Stroma" as the title,
+  the default). Stroma calls the same task dialog (`desktop::confirm`, `#lib/tauri.ts` `confirm`): "Stroma" as the title,
   the same parts; captured side by side (`tools/parity/out/vscode_native_dialog.png`, `stroma_native_dialog.png`).
 - Used only to confirm what can't simply be undone. Delete Profile asks as VS Code's Profiles editor does
   (`userDataProfilesEditorModel.ts` removeProfile: type info, "Are you sure you want to delete the profile '{0}'?",

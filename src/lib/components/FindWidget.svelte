@@ -16,11 +16,11 @@
    * find box has (notebookFindReplaceWidget.ts): its menu ticks them. It is lit while any is on, its hover names them,
    * and with no search typed the count says how many rows pass ("11 of 68").
    */
-  import type { FindOptions } from '$lib/find';
-  import { findHistory as history } from '$lib/history.svelte';
-  import { hover } from '$lib/hover';
-  import { menuButton } from '$lib/menubutton';
-  import { sash } from '$lib/sash';
+  import type { FindOptions } from '#lib/find.ts';
+  import { findHistory as history } from '#lib/history.svelte.ts';
+  import { hover } from '#lib/hover.ts';
+  import { menuButton } from '#lib/menubutton.ts';
+  import { sash } from '#lib/sash.ts';
 
   let {
     open,

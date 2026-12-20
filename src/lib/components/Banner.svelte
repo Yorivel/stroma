@@ -5,7 +5,7 @@
    * and a close button ("Close Banner"). Stroma shows one: the reminder to update an outdated version
    * (outdatedBuildReminder.ts).
    */
-  import { hover } from '$lib/hover';
+  import { hover } from '#lib/hover.ts';
 
   let {
     icon = 'info',

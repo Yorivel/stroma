@@ -9,9 +9,9 @@
    * than in its title (viewPane.ts FilterViewPane): `narrow` says so.
    */
   import OutputFilter from './OutputFilter.svelte';
-  import { formatLine, parseFilter, type OutputState } from '$lib/output.svelte';
-  import { tokenizeLog, type LogPiece } from '$lib/logsyntax';
-  import { scrollbar } from '$lib/scrollbar';
+  import { formatLine, parseFilter, type OutputState } from '#lib/output.svelte.ts';
+  import { tokenizeLog, type LogPiece } from '#lib/logsyntax.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
   import { tick } from 'svelte';
 
   let {

@@ -4,9 +4,9 @@
    * the author chose are made readable on the theme's background (Nexus's pages are dark), and left out in high contrast.
    * Pictures come from where the author put them, as they near the view.
    */
-  import { parseBBCode, textOf, webAddress, youtubeId, type Part } from '$lib/bbcode';
-  import { LINKS, pieces, ranges } from '$lib/find';
-  import { hover } from '$lib/hover';
+  import { parseBBCode, textOf, webAddress, youtubeId, type Part } from '#lib/bbcode.ts';
+  import { LINKS, pieces, ranges } from '#lib/find.ts';
+  import { hover } from '#lib/hover.ts';
 
   let {
     source,

@@ -10,10 +10,10 @@
    * and shows the steps the answers' flags call for, so the step count can change while answering. Answers of a step
    * that is hidden again are kept here, for when it shows again.
    */
-  import Dialog from '$lib/components/Dialog.svelte';
-  import PackageMeta from '$lib/components/PackageMeta.svelte';
-  import PackagePicture from '$lib/components/PackagePicture.svelte';
-  import type { FomodAnswer, FomodQuestion, FomodState } from '$lib/types';
+  import Dialog from '#lib/components/Dialog.svelte';
+  import PackageMeta from '#lib/components/PackageMeta.svelte';
+  import PackagePicture from '#lib/components/PackagePicture.svelte';
+  import type { FomodAnswer, FomodQuestion, FomodState } from '#lib/types.ts';
 
   let {
     title,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { plural } from '$lib/format';
+  import { plural } from '#lib/format.ts';
   /*
    * The Home page (#52): the games Stroma manages, in a tab of its own and in the editor area while no tab is open
    * (where VS Code has its Welcome page and its watermark). One page in three views, as File Explorer's folder views:
@@ -13,14 +13,23 @@
    *
    * No games: a button to add one, the supported games found on this PC, and how Stroma works.
    */
-  import type { Command } from '$lib/commands';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { gameArt, HOME_ORDERS, HOME_VIEWS, launchProblem, movedTo, playedText, stepView, type Art } from '$lib/home';
-  import { hover } from '$lib/hover';
-  import { menuButton } from '$lib/menubutton';
-  import { DRAG_THRESHOLD, trackPointer } from '$lib/pointer';
-  import { scrollbar } from '$lib/scrollbar';
-  import type { Candidate, HomeGame, MenuEntry, SettingValues } from '$lib/types';
+  import type { Command } from '#lib/commands.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import {
+    gameArt,
+    HOME_ORDERS,
+    HOME_VIEWS,
+    launchProblem,
+    movedTo,
+    playedText,
+    stepView,
+    type Art,
+  } from '#lib/home.ts';
+  import { hover } from '#lib/hover.ts';
+  import { menuButton } from '#lib/menubutton.ts';
+  import { DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
+  import type { Candidate, HomeGame, MenuEntry, SettingValues } from '#lib/types.ts';
   import { tick } from 'svelte';
   import Keybinding from './Keybinding.svelte';
   import Menu from './Menu.svelte';

@@ -6,8 +6,8 @@
    * text shown stays the user's own while it is open.
    */
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { LINKS, pieces, ranges } from '$lib/find';
-  import { scrollbar } from '$lib/scrollbar';
+  import { LINKS, pieces, ranges } from '#lib/find.ts';
+  import { scrollbar } from '#lib/scrollbar.ts';
 
   let {
     notes,

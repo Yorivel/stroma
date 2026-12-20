@@ -5,10 +5,10 @@
  * of Workbench.svelte in #66.
  */
 import type { Channel } from '@tauri-apps/api/core';
-import { copyText } from '$lib/dom';
-import { bytes, plural } from '$lib/format';
-import { baseName, folderOf } from '$lib/tree';
-import type { Game, GameSizes, LibraryView, MenuEntry, StorageGame } from '$lib/types';
+import { copyText } from '#lib/dom.ts';
+import { bytes, plural } from '#lib/format.ts';
+import { baseName, folderOf } from '#lib/tree.ts';
+import type { Game, GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
 
 /** What the libraries need of the workbench besides the shared context. */

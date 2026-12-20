@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Installing, type InstallingHost } from './installing.svelte';
 import type { Downloads } from './downloads.svelte';
-import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '$lib/types';
+import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
 
 const view = {} as GameView;
 const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}) =>

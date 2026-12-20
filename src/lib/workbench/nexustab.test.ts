@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NexusTabArea, type NexusTabHost } from './nexustab.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { ModWindowArea } from './modwindow.svelte';
-import type { Entry, GameView, ModWindowTab } from '$lib/types';
+import type { Entry, GameView, ModWindowTab } from '#lib/types.ts';
 
 const page = (id: number, tab = '') => `https://www.nexusmods.com/alba/mods/${id}${tab && `?tab=${tab}`}`;
 

@@ -3,7 +3,7 @@
  * An area (lib/workbench/<area>.svelte.ts) keeps its own state and actions and gets this from Workbench.svelte, so
  * each can be read, changed and tested on its own.
  */
-import type { GameView, Notice, QuickRequest, Severity } from '$lib/types';
+import type { GameView, Notice, QuickRequest, Severity } from '#lib/types.ts';
 
 export interface Workbench {
   /** Calls the core; an error is told as a notification and gives null. */

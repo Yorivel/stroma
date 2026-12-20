@@ -11,7 +11,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { onMount, tick, untrack } from 'svelte';
-  import { placeView, viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '$lib/viewdrag.svelte';
+  import { placeView, viewDrag, type PanePart, type ViewDragged, type ViewDrop } from '#lib/viewdrag.svelte.ts';
   import {
     containerOf,
     defaultLayout,
@@ -26,65 +26,65 @@
     savedLayout,
     type Layout,
     type Location,
-  } from '$lib/views';
-  import ViewPanes from '$lib/components/ViewPanes.svelte';
-  import ActivityBar from '$lib/components/ActivityBar.svelte';
-  import Breadcrumbs from '$lib/components/Breadcrumbs.svelte';
-  import EditorTabs from '$lib/components/EditorTabs.svelte';
-  import KeyboardShortcutsEditor from '$lib/components/KeyboardShortcutsEditor.svelte';
-  import Modal from '$lib/components/Modal.svelte';
-  import StorageEditor from '$lib/components/StorageEditor.svelte';
-  import { copyText } from '$lib/dom';
-  import InstallDialog from '$lib/components/InstallDialog.svelte';
-  import FomodDialog from '$lib/components/FomodDialog.svelte';
-  import SortFiles from '$lib/components/SortFiles.svelte';
-  import ModList from '$lib/components/ModList.svelte';
-  import ConflictsTree from '$lib/components/ConflictsTree.svelte';
-  import ToolStart from '$lib/components/ToolStart.svelte';
-  import ToolsView from '$lib/components/ToolsView.svelte';
-  import CollectionsView from '$lib/components/CollectionsView.svelte';
-  import CollectionPage from '$lib/components/CollectionPage.svelte';
-  import ExplorerTree from '$lib/components/ExplorerTree.svelte';
-  import { fileCount, packedWinners, shownPath, type ConflictRow } from '$lib/tree';
-  import Notifications from '$lib/components/Notifications.svelte';
-  import { NotificationsModel } from '$lib/notifications.svelte';
-  import { bytes, plural } from '$lib/format';
-  import { collectionChanges } from '$lib/collections';
-  import { Tools } from '$lib/workbench/tools.svelte';
-  import { ModWindowArea } from '$lib/workbench/modwindow.svelte';
-  import { Downloads } from '$lib/workbench/downloads.svelte';
-  import { Collections } from '$lib/workbench/collections.svelte';
-  import { Installing } from '$lib/workbench/installing.svelte';
-  import { API_ACCESS_PAGE, NexusAccount } from '$lib/workbench/nexusaccount.svelte';
-  import { ModListActions } from '$lib/workbench/modlist.svelte';
-  import { Links } from '$lib/workbench/links.svelte';
-  import { AppUpdate } from '$lib/workbench/appupdate.svelte';
-  import { NexusTabArea } from '$lib/workbench/nexustab.svelte';
-  import { Storage } from '$lib/workbench/storage.svelte';
-  import { ExplorerArea } from '$lib/workbench/explorer.svelte';
-  import OutputActions from '$lib/components/OutputActions.svelte';
-  import OutputView from '$lib/components/OutputView.svelte';
-  import ModPage from '$lib/components/ModPage.svelte';
-  import ModWindow from '$lib/components/ModWindow.svelte';
-  import NexusTab from '$lib/components/NexusTab.svelte';
-  import Panel from '$lib/components/Panel.svelte';
-  import QuickInput from '$lib/components/QuickInput.svelte';
-  import Sash from '$lib/components/Sash.svelte';
-  import SettingsEditor from '$lib/components/SettingsEditor.svelte';
-  import Dialog from '$lib/components/Dialog.svelte';
-  import ApiKeyForm from '$lib/components/ApiKeyForm.svelte';
-  import AccountTiers from '$lib/components/AccountTiers.svelte';
-  import Banner from '$lib/components/Banner.svelte';
-  import SideBar from '$lib/components/SideBar.svelte';
-  import StatusBar from '$lib/components/StatusBar.svelte';
-  import TitleBar from '$lib/components/TitleBar.svelte';
-  import ReleaseNotes from '$lib/components/ReleaseNotes.svelte';
-  import { changelogSection, isMajorMinorUpdate, releaseDate } from '$lib/markdown';
+  } from '#lib/views.ts';
+  import ViewPanes from '#lib/components/ViewPanes.svelte';
+  import ActivityBar from '#lib/components/ActivityBar.svelte';
+  import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
+  import EditorTabs from '#lib/components/EditorTabs.svelte';
+  import KeyboardShortcutsEditor from '#lib/components/KeyboardShortcutsEditor.svelte';
+  import Modal from '#lib/components/Modal.svelte';
+  import StorageEditor from '#lib/components/StorageEditor.svelte';
+  import { copyText } from '#lib/dom.ts';
+  import InstallDialog from '#lib/components/InstallDialog.svelte';
+  import FomodDialog from '#lib/components/FomodDialog.svelte';
+  import SortFiles from '#lib/components/SortFiles.svelte';
+  import ModList from '#lib/components/ModList.svelte';
+  import ConflictsTree from '#lib/components/ConflictsTree.svelte';
+  import ToolStart from '#lib/components/ToolStart.svelte';
+  import ToolsView from '#lib/components/ToolsView.svelte';
+  import CollectionsView from '#lib/components/CollectionsView.svelte';
+  import CollectionPage from '#lib/components/CollectionPage.svelte';
+  import ExplorerTree from '#lib/components/ExplorerTree.svelte';
+  import { fileCount, packedWinners, shownPath, type ConflictRow } from '#lib/tree.ts';
+  import Notifications from '#lib/components/Notifications.svelte';
+  import { NotificationsModel } from '#lib/notifications.svelte.ts';
+  import { bytes, plural } from '#lib/format.ts';
+  import { collectionChanges } from '#lib/collections.ts';
+  import { Tools } from '#lib/workbench/tools.svelte.ts';
+  import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
+  import { Downloads } from '#lib/workbench/downloads.svelte.ts';
+  import { Collections } from '#lib/workbench/collections.svelte.ts';
+  import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
+  import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
+  import { Links } from '#lib/workbench/links.svelte.ts';
+  import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
+  import { NexusTabArea } from '#lib/workbench/nexustab.svelte.ts';
+  import { Storage } from '#lib/workbench/storage.svelte.ts';
+  import { ExplorerArea } from '#lib/workbench/explorer.svelte.ts';
+  import OutputActions from '#lib/components/OutputActions.svelte';
+  import OutputView from '#lib/components/OutputView.svelte';
+  import ModPage from '#lib/components/ModPage.svelte';
+  import ModWindow from '#lib/components/ModWindow.svelte';
+  import NexusTab from '#lib/components/NexusTab.svelte';
+  import Panel from '#lib/components/Panel.svelte';
+  import QuickInput from '#lib/components/QuickInput.svelte';
+  import Sash from '#lib/components/Sash.svelte';
+  import SettingsEditor from '#lib/components/SettingsEditor.svelte';
+  import Dialog from '#lib/components/Dialog.svelte';
+  import ApiKeyForm from '#lib/components/ApiKeyForm.svelte';
+  import AccountTiers from '#lib/components/AccountTiers.svelte';
+  import Banner from '#lib/components/Banner.svelte';
+  import SideBar from '#lib/components/SideBar.svelte';
+  import StatusBar from '#lib/components/StatusBar.svelte';
+  import TitleBar from '#lib/components/TitleBar.svelte';
+  import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
+  import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
-  import Menu from '$lib/components/Menu.svelte';
-  import { contextMenu } from '$lib/contextmenu.svelte';
-  import Home from '$lib/components/Home.svelte';
-  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '$lib/home';
+  import Menu from '#lib/components/Menu.svelte';
+  import { contextMenu } from '#lib/contextmenu.svelte.ts';
+  import Home from '#lib/components/Home.svelte';
+  import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '#lib/home.ts';
   import {
     BY_PRIORITY,
     COLUMN_IDS,
@@ -94,18 +94,18 @@
     toggleColumn,
     type Flags,
     type Sort,
-  } from '$lib/modcolumns';
-  import GameCheck from '$lib/components/GameCheck.svelte';
-  import GameRunning from '$lib/components/GameRunning.svelte';
-  import Onboarding from '$lib/components/Onboarding.svelte';
-  import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '$lib/commands';
-  import { findHistory, TabHistory } from '$lib/history.svelte';
-  import { hover } from '$lib/hover';
-  import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '$lib/keybindings';
-  import { log } from '$lib/log';
-  import { OutputState } from '$lib/output.svelte';
-  import { WindowProgress, type ProgressTask } from '$lib/progress.svelte';
-  import { confirm, unlisten, windowReady } from '$lib/tauri';
+  } from '#lib/modcolumns.ts';
+  import GameCheck from '#lib/components/GameCheck.svelte';
+  import GameRunning from '#lib/components/GameRunning.svelte';
+  import Onboarding from '#lib/components/Onboarding.svelte';
+  import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '#lib/commands.ts';
+  import { findHistory, TabHistory } from '#lib/history.svelte.ts';
+  import { hover } from '#lib/hover.ts';
+  import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
+  import { log } from '#lib/log.ts';
+  import { OutputState } from '#lib/output.svelte.ts';
+  import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
+  import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import type {
     Tool,
     ToolsList,
@@ -145,8 +145,8 @@
     VersionUpdate,
     RunningGame,
     LocatedFolder,
-  } from '$lib/types';
-  import { unmet } from '$lib/types';
+  } from '#lib/types.ts';
+  import { unmet } from '#lib/types.ts';
 
   // --- Notifications (the toasts, the centre and the bell share one model)
   const notifications = new NotificationsModel();

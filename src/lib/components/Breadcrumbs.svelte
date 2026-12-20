@@ -8,8 +8,8 @@
    * measured live): a tree in a box with an arrow to the pointer, focused; Escape, a press elsewhere or a pick closes it.
    */
   import type { Snippet } from 'svelte';
-  import { rove } from '$lib/keys';
-  import type { Crumb } from '$lib/types';
+  import { rove } from '#lib/keys.ts';
+  import type { Crumb } from '#lib/types.ts';
 
   let {
     items,

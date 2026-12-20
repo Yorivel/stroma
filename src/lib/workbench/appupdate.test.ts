@@ -4,7 +4,7 @@ const core = vi.hoisted(() => ({ asked: [] as string[] }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async (command: string) => void core.asked.push(command) }));
 
 import { AppUpdate, type AppUpdateHost } from './appupdate.svelte';
-import type { MenuEntry, UpdateState } from '$lib/types';
+import type { MenuEntry, UpdateState } from '#lib/types.ts';
 
 const DAY = 86_400_000;
 const label = (e: MenuEntry | null) => (e && typeof e === 'object' ? `${e.label}${e.disabled ? ' (off)' : ''}` : null);

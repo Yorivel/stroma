@@ -7,9 +7,9 @@
    * games (a table as the profile's Folders & Workspaces one: 30 px header, 24 px rows). Sizes come per game after
    * the page shows (`sizes`; undefined: still counting). Everything acted on also has its right-click menu.
    */
-  import { contextMenu, contextmenu } from '$lib/contextmenu.svelte';
-  import { bytes } from '$lib/format';
-  import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '$lib/types';
+  import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { bytes } from '#lib/format.ts';
+  import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
     libraries,

@@ -8,10 +8,10 @@
    * Its hovers show above (statusbarPart.ts). Its context menu, as VS Code's: Hide Status Bar, every item ticked
    * while shown, and Hide '<item>' for the item right-clicked.
    */
-  import { hover, type HoverOptions } from '$lib/hover';
-  import { contextmenu } from '$lib/contextmenu.svelte';
-  import { roveItems } from '$lib/keys';
-  import type { MenuEntry } from '$lib/types';
+  import { hover, type HoverOptions } from '#lib/hover.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { roveItems } from '#lib/keys.ts';
+  import type { MenuEntry } from '#lib/types.ts';
 
   let {
     profile,

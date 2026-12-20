@@ -19,11 +19,11 @@
    */
   import type { Snippet } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { trapTab } from '$lib/dom';
-  import { hover } from '$lib/hover';
-  import { trackPointer } from '$lib/pointer';
-  import { sash } from '$lib/sash';
-  import type { ModalPlace } from '$lib/types';
+  import { trapTab } from '#lib/dom.ts';
+  import { hover } from '#lib/hover.ts';
+  import { trackPointer } from '#lib/pointer.ts';
+  import { sash } from '#lib/sash.ts';
+  import type { ModalPlace } from '#lib/types.ts';
 
   /** A button in the modal's header. */
   export interface ModalAction {

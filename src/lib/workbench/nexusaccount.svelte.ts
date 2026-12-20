@@ -8,8 +8,8 @@
  * key path goes before Stroma is public (docs/ROADMAP.md). Moved out of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { confirm } from '$lib/tauri';
-import type { AccountView, ActivityBadge, MenuEntry, NexusLimits } from '$lib/types';
+import { confirm } from '#lib/tauri.ts';
+import type { AccountView, ActivityBadge, MenuEntry, NexusLimits } from '#lib/types.ts';
 import type { Workbench } from './context';
 
 /** What the account needs of the workbench besides the shared context. */

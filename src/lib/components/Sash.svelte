@@ -12,8 +12,8 @@
    * `start` / `end`: the crossing sash it ends on at its left / top or right / bottom end; there an 8 px corner
    * handle (sash.css' orthogonal-drag-handle, all-scroll) drags both (lib/sash.ts).
    */
-  import { log } from '$lib/log';
-  import { sash } from '$lib/sash';
+  import { log } from '#lib/log.ts';
+  import { sash } from '#lib/sash.ts';
 
   let {
     size = $bindable(),

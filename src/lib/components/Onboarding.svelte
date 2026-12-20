@@ -20,9 +20,9 @@
    * in."
    */
   import { tick } from 'svelte';
-  import { roveItems } from '$lib/keys';
-  import { tabbable } from '$lib/dom';
-  import type { AccountView, ColorTheme } from '$lib/types';
+  import { roveItems } from '#lib/keys.ts';
+  import { tabbable } from '#lib/dom.ts';
+  import type { AccountView, ColorTheme } from '#lib/types.ts';
   import AccountTiers from './AccountTiers.svelte';
   import ApiKeyForm from './ApiKeyForm.svelte';
   import Logo from './Logo.svelte';
