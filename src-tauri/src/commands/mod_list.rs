@@ -398,7 +398,7 @@ pub async fn mod_files(
     game: String,
     name: Option<String>,
 ) -> Answer<Vec<crate::library::mod_files::FileView>> {
-    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let setup = answer(state.game(&game))?.setup;
     let list = move || name.map_or_else(|| setup.output_files(), |name| setup.mod_files(&name));
     answer(tauri::async_runtime::spawn_blocking(list).await.map_err(|e| e.to_string())?)
 }
@@ -476,7 +476,7 @@ pub async fn mod_text(
     name: String,
     path: String,
 ) -> Answer<crate::library::mod_texts::TextView> {
-    let setup = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.setup;
+    let setup = answer(state.game(&game))?.setup;
     let read = move || setup.mod_text(&name, &path);
     answer(tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?)
 }
@@ -523,7 +523,7 @@ pub async fn reveal_mod_file(state: State<'_>, game: String, name: Option<String
 /// The game's mods that no profile has on (Clean Up Unused Mods).
 #[tauri::command]
 pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
-    let names = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)?.setup.unused_mods()))?;
+    let names = answer(state.game(&game).and_then(|g| g.setup.unused_mods()))?;
     Ok(names.into_iter().map(String::from).collect())
 }
 

@@ -60,7 +60,7 @@ pub async fn nexus_pages(
     ids: Vec<u64>,
     fresh: bool,
 ) -> Answer<Vec<crate::nexus::pages::Page>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let Some(domain) = managed.nexus_domain() else { return Ok(Vec::new()) };
     answer(nexus.pages(domain, &ids, fresh).await)
 }
@@ -148,7 +148,7 @@ pub async fn nexus_description(
     game: String,
     mod_id: u64,
 ) -> Answer<Option<String>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let Some(domain) = managed.nexus_domain() else { return Ok(None) };
     answer(crate::nexus::pages::description(nexus.client(), domain, mod_id).await)
 }
@@ -171,7 +171,7 @@ pub async fn nexus_tracked(
     game: String,
     fresh: bool,
 ) -> Answer<Option<Vec<TrackedMod>>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let (Some(domain), setup) = (managed.nexus_domain(), &managed.setup) else { return Ok(None) };
     if nexus.view().account.is_none() {
         return Ok(None);
@@ -200,7 +200,7 @@ pub async fn nexus_endorsed(
     game: String,
     fresh: bool,
 ) -> Answer<Option<Vec<u64>>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let Some(domain) = managed.nexus_domain() else { return Ok(None) };
     if nexus.view().account.is_none() {
         return Ok(None);
@@ -219,7 +219,7 @@ pub async fn nexus_endorse(
     version: Option<String>,
     endorse: bool,
 ) -> Answer<()> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let domain = answer(managed.nexus_domain().ok_or(Error::NotFound { what: "Nexus Mods game", name: game }))?;
     answer(nexus.endorse(domain, mod_id, version.as_deref(), endorse).await)
 }
@@ -233,7 +233,7 @@ pub async fn nexus_track(
     mod_id: u64,
     track: bool,
 ) -> Answer<()> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let domain = answer(managed.nexus_domain().ok_or(Error::NotFound { what: "Nexus Mods game", name: game }))?;
     answer(nexus.track(domain, mod_id, track).await)
 }
@@ -246,8 +246,7 @@ pub async fn nexus_files(
     game: String,
     mod_id: u64,
 ) -> Answer<Vec<crate::nexus::files::ModFile>> {
-    let Some(game_id) = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?.nexus_game_id()
-    else {
+    let Some(game_id) = answer(state.game(&game))?.nexus_game_id() else {
         return Ok(Vec::new());
     };
     let mut files = answer(nexus.files(game_id, &[mod_id], false).await)?.remove(&mod_id).unwrap_or_default();
@@ -460,7 +459,7 @@ pub async fn nexus_lookup(
 ) -> Answer<Option<Found>> {
     use crate::nexus::lookup;
     let archive = pending.archive(id).ok_or_else(|| Error::not_found("install", id.to_string()).to_string())?;
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let domain = managed.nexus_domain();
     let mut found = None;
     if let Some(domain) = domain {
@@ -578,7 +577,7 @@ pub async fn sort_files(
     name: Option<String>,
 ) -> Answer<PendingView> {
     use tauri::Manager;
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
     let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
     let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new)).await?;
@@ -753,7 +752,7 @@ pub async fn change_options(
     name: String,
 ) -> Answer<PendingView> {
     use tauri::Manager;
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let name = answer(managed.setup.existing_mod(&name))?;
     let source = managed.setup.mod_info(&name).source.map(std::path::PathBuf::from).filter(|s| s.is_file());
     let Some(archive) = source else {

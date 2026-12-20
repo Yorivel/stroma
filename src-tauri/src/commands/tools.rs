@@ -78,7 +78,7 @@ pub async fn reveal_tool(state: State<'_>, game: String, index: Option<usize>) -
 /// Runs tool `index` of the game's tools file (the game's own program is Launch, not this).
 #[tauri::command]
 pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, index: usize) -> Answer<Vec<String>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let tools = answer(crate::library::tools::tools(&managed.setup))?;
     let tool = answer(tools.get(index).cloned().ok_or_else(|| Error::not_found("tool", index.to_string())))?;
     run_program(app, state, game, tool).await

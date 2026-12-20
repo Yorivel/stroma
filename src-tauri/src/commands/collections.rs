@@ -67,7 +67,7 @@ pub async fn installed_collections(
     nexus: NexusState<'_>,
     game: String,
 ) -> Answer<Vec<InstalledCollection>> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let mut found = Vec::new();
     for profile in answer(managed.setup.profile_names())? {
         let dir = managed.setup.profile_dir(&profile);
@@ -107,7 +107,7 @@ pub fn record_collection(
     name: String,
     revision: u32,
 ) -> Answer<()> {
-    let managed = answer(state.user_data().and_then(|data| ManagedGame::open(data, &game)))?;
+    let managed = answer(state.game(&game))?;
     let profile = answer(managed.setup.existing_profile(&profile))?;
     let this = crate::library::collections::Installed { slug, name, revision };
     answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))

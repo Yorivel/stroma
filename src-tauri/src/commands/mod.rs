@@ -141,6 +141,11 @@ impl AppState {
         self.user_data.as_ref().map_err(|reason| Error::NoUserData { reason: reason.clone() })
     }
 
+    /// The managed game `id` (a library's id and the game's folder).
+    fn game(&self, id: &str) -> Result<ManagedGame> {
+        ManagedGame::open(self.user_data()?, id)
+    }
+
     fn settings(&self) -> MutexGuard<'_, Settings> {
         lock(&self.settings)
     }
