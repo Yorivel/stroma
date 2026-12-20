@@ -59,7 +59,7 @@ export function parseFilter(filter: string): { includes: string[]; excludes: str
 }
 
 /** Whether `text` passes a parsed filter. */
-export function passes(text: string, filter: ReturnType<typeof parseFilter>): boolean {
+function passes(text: string, filter: ReturnType<typeof parseFilter>): boolean {
   const lower = text.toLowerCase();
   return (
     (!filter.includes.length || filter.includes.some((t) => lower.includes(t))) &&

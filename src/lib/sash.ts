@@ -17,10 +17,10 @@ import type { Action } from 'svelte/action';
 import { trackPointer } from './pointer';
 
 /** How long the pointer rests on a sash before it lights up (sash.ts, workbench.sash.hoverDelay's default). */
-export const SASH_HOVER_DELAY = 300;
+const SASH_HOVER_DELAY = 300;
 
 /** How long the pointer stays still before the grips hide (VS Code: 2 s, measured live). */
-export const GRIP_HIDE_AFTER = 2000;
+const GRIP_HIDE_AFTER = 2000;
 
 /** The grips' idle watch, shared by every sash on screen: the first one mounted starts it, the last one stops it. */
 let gripUsers = 0;

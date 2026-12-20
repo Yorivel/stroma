@@ -237,7 +237,7 @@ class ViewDrag {
 
 /** A copy of `el` that looks as it does where it is: every element's computed style written onto it, so it renders
  * the same anywhere (the browser's picture of an element, for a drag image). Drop lines are left out. */
-export function snapshot(el: HTMLElement): HTMLElement {
+function snapshot(el: HTMLElement): HTMLElement {
   const copy = el.cloneNode(true) as HTMLElement;
   const from = [el, ...el.querySelectorAll<HTMLElement>('*')];
   const to = [copy, ...copy.querySelectorAll<HTMLElement>('*')];
