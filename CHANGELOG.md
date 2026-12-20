@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-20
+
 ### Fixed
 
 - Ctrl+Shift+P and F1 open the Command Palette while a search box has the focus too, as in VS Code (they did
