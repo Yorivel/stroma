@@ -21,6 +21,7 @@
     HOME_VIEWS,
     launchProblem,
     movedTo,
+    OUTSIDE_TIP,
     playedText,
     stepView,
     type Art,
@@ -265,6 +266,11 @@
   {:else if !g.game.supported}
     <span class="state" {@attach hover({ text: launchProblem(g.game, []) ?? '' })}>
       <span class="codicon codicon-info"></span>Can't be launched yet
+    </span>
+  {/if}
+  {#if g.game.outside === 'on'}
+    <span class="state outside" role="img" aria-label="Mods outside Stroma" {@attach hover({ text: OUTSIDE_TIP })}>
+      <span class="codicon codicon-link-external"></span>
     </span>
   {/if}
   {#if g.notes}

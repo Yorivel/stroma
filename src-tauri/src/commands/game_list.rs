@@ -90,7 +90,66 @@ pub async fn add_game(
     if let Some(risk) = risk {
         answer(ManagedGame::open(&data, &game.id).and_then(|mut m| m.accept_anti_cheat(&risk.what)))?;
     }
+    if game.outside == games::Outside::Unasked {
+        if let Some(on) = asks_outside(&window, &game.name).await? {
+            return Ok(Some(set_outside(&state, &game.id, on).await?));
+        }
+    }
     Ok(Some(game))
+}
+
+/// Asks whether `game` should play its mods when it is started outside Stroma (#75): Some(true) or Some(false) as
+/// answered, None when the question was put off (Cancel: asked again at Stroma's next start).
+pub(super) async fn asks_outside(window: &tauri::WebviewWindow, game: &str) -> Answer<Option<bool>> {
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let message = format!("Also play {game}'s mods when it's started outside Stroma?");
+    let detail = "Started from Steam, a shortcut or a launcher, the game then plays the mods of its default profile,                   as from Stroma: a small DLL of Stroma's stays in its folder. Play Vanilla takes it out for that run.                   The game's right-click menu switches this (Mods Outside Stroma)."
+        .to_owned();
+    let asked = tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop::ask(hwnd, crate::desktop::DialogKind::Info, &message, &detail, &["&Turn On", "&Keep It Off"], 0)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(asked.map(|button| button == 0))
+}
+
+/// Asks about Mods Outside Stroma for a game added before Stroma asked (#75), once at Stroma's start, and sets it up as
+/// answered. The game as it is now (unchanged when the question was put off).
+#[tauri::command]
+pub async fn ask_mods_outside(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<Game> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    match asks_outside(&window, &managed.name).await? {
+        Some(on) => set_outside(&state, &game, on).await,
+        None => answer(managed.summary(&data, &state.steam_apps(false))),
+    }
+}
+
+/// Mods Outside Stroma (#75): whether a start of `game` outside Stroma plays its mods. Its folder DLL goes in (its
+/// default profile's mods made ready for it) or comes out at once; refused while the game runs. The game as it is now.
+#[tauri::command]
+pub async fn set_mods_outside(state: State<'_>, game: String, on: bool) -> Answer<Game> {
+    set_outside(&state, &game, on).await
+}
+
+async fn set_outside(state: &AppState, game: &str, on: bool) -> Answer<Game> {
+    if crate::running::is_running(game) {
+        return Err(Error::refused("Game", game, "it is running: switch this once it has closed").to_string());
+    }
+    let data = answer(state.user_data())?.clone();
+    let mut managed = answer(ManagedGame::open(&data, game))?;
+    answer(state.hold(&data, &managed))?;
+    let app = answer(installed(state, &managed, false))?;
+    answer(managed.set_outside(on))?;
+    let apps = state.steam_apps(false);
+    let changed = tauri::async_runtime::spawn_blocking(move || -> Result<Game> {
+        crate::folder_dll::follow(&data, &managed, Some(&app.folder))?;
+        if on {
+            managed.keep_index_current(); // (the default profile's mods, ready for the next start)
+        }
+        managed.summary(&data, &apps)
+    });
+    answer(changed.await.map_err(|e| e.to_string())?)
 }
 
 /// Asks the player to accept that playing `game` with mods may get its account banned (#59): Windows' warning, as

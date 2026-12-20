@@ -303,7 +303,8 @@ pub fn watch(app: &tauri::AppHandle, data: UserData) {
     });
 }
 
-/// At Stroma's start: games that aren't running get their default profile back (Stroma was closed while one ran).
+/// At Stroma's start: games that aren't running get their default profile back (Stroma was closed while one ran), and
+/// the folder DLL as the player wants it (#75: back after a Play Vanilla run).
 /// A game Steam still calls running although no process of it is left (Steam was ended by force) isn't.
 fn settle(data: &UserData, running: &mut Vec<u32>) {
     let installed = crate::games::steam::installed_apps();
@@ -316,7 +317,8 @@ fn settle(data: &UserData, running: &mut Vec<u32>) {
             running.retain(|id| *id != app_id);
         }
         if !running.contains(&app_id) {
-            play_default(data, &game);
+            let folder = installed.iter().find(|a| a.app_id == app_id).map(|a| a.folder.as_path());
+            play_default(data, &game, folder);
         }
     }
 }
@@ -387,7 +389,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: O
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
     };
-    play_default(data, &managed);
+    play_default(data, &managed, None);
     managed.keep_index_current(); // (its changes during the run waited)
     let loader = if ran { loader_said(&managed) } else { Vec::new() };
     let (ended, error) = match crate::session::end(&managed.setup) {
@@ -420,9 +422,10 @@ fn loader_said(game: &ManagedGame) -> Vec<String> {
     failed
 }
 
-fn play_default(data: &UserData, game: &ManagedGame) {
-    let Some(dll) = game.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) else { return };
-    if let Err(e) = folder_dll::refresh(data, &game.setup, dll, Plays::Default) {
+/// The game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player wants that
+/// (`folder_dll::follow`; `folder`: the game's, for a folder DLL not set up yet).
+fn play_default(data: &UserData, game: &ManagedGame, folder: Option<&std::path::Path>) {
+    if let Err(e) = folder_dll::follow(data, game, folder) {
         log::warn!("{}: its next start may not play its default profile: {e}", game.name);
     }
 }

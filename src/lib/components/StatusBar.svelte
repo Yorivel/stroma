@@ -8,6 +8,7 @@
    * Its hovers show above (statusbarPart.ts). Its context menu, as VS Code's: Hide Status Bar, every item ticked
    * while shown, and Hide '<item>' for the item right-clicked.
    */
+  import { OUTSIDE_TIP } from '#lib/home.ts';
   import { hover, type HoverOptions } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { roveItems } from '#lib/keys.ts';
@@ -22,6 +23,7 @@
     updates = 0,
     message = '',
     progress = null,
+    outside = false,
     hidden = $bindable([]),
     bell,
     api = null,
@@ -45,6 +47,8 @@
     /** Work in the background, as VS Code's window progress shows it (progressService.ts: "<title>: <message>"
      *  behind a spinning icon, the last item on the left but for the status message); null when there is none. */
     progress?: string | null;
+    /** The game plays its mods when started outside Stroma (#75): an item after the game's. */
+    outside?: boolean;
     /** The items hidden from its context menu, by id (State.toml). */
     hidden?: string[];
     /** The notifications' bell (notificationsStatus.ts): its codicon and hover, and its side: rightmost on the right,
@@ -85,6 +89,17 @@
   const left = $derived<Item[]>([
     ...(bell.side === 'left' ? [bellItem] : []),
     { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game },
+    ...(outside
+      ? [
+          {
+            id: 'outside',
+            name: 'Mods Outside Stroma',
+            icon: 'link-external',
+            label: 'Mods Outside Stroma',
+            tip: OUTSIDE_TIP,
+          },
+        ]
+      : []),
     { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
     {
       id: 'conflicts',

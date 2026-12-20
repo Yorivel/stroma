@@ -6,6 +6,9 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Game, HomeGame, SettingValues } from './types';
 
 /** The View menu's looks: the setting's value, its name and its icon. */
+/** The hover of a game that plays its mods when started outside Stroma (#75): Home's badge, the status bar item. */
+export const OUTSIDE_TIP = 'Mods Outside Stroma: the game plays its mods when started from its store or shortcut';
+
 export const HOME_VIEWS = [
   ['banners', 'Banners', 'layout-centered'],
   ['covers', 'Covers', 'layout'],

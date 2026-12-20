@@ -4,7 +4,7 @@ vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
 import { Storage, type StorageHost } from './storage.svelte';
 import { bytes } from '#lib/format.ts';
-import type { GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
+import type { Game, GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
 
 const game = (id: string, profiles = 1) => ({ id, name: id.split('/')[1], profiles }) as StorageGame;
 const library = (id: string, games: StorageGame[], free = 100, root = 'C:\\'): LibraryView =>
@@ -83,5 +83,27 @@ describe('Storage', () => {
     ]);
     const two = labels(storage.gameMenu(lib, [game('l/B'), game('l/C')]));
     expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual(['Recount Sizes', 'Back Up...']);
+  });
+
+  it('ticks Mods Outside Stroma as the game has it, and switches it through the core (#75)', async () => {
+    const calls: unknown[] = [];
+    const base = host([], ['l/B']);
+    const games = [
+      { id: 'l/A', outside: 'on' },
+      { id: 'l/B', outside: 'off' },
+      { id: 'l/C', outside: 'unsupported' },
+    ] as Game[];
+    const storage = new Storage({
+      ...base,
+      games,
+      call: async <T>(command: string, args?: unknown) => (calls.push([command, args]), {} as T),
+    });
+    const entry = (g: Game) => storage.outsideEntry(g)[0] as Exclude<MenuEntry, 'separator'> | undefined;
+    expect([entry(games[0])?.checked, entry(games[0])?.disabled]).toEqual([true, false]);
+    expect([entry(games[1])?.checked, entry(games[1])?.disabled]).toEqual([false, true]);
+    expect(entry(games[2])).toBeUndefined();
+    expect(labels(storage.gameMenu(library('l', []), [game('l/A')])).map(([l]) => l)).toContain('Mods Outside Stroma');
+    await storage.toggleOutside(games[0]);
+    expect(calls).toEqual([['set_mods_outside', { game: 'l/A', on: false }]]);
   });
 });

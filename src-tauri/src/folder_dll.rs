@@ -276,10 +276,31 @@ pub fn outdated(setup: &GameSetup) -> bool {
     made::changed(&setup.generated_dir().join(crate::session::INDEX), &record.game).is_some()
 }
 
-/// Takes the folder DLL and its note out of the game's folder, if Stroma put them there. Whether it did.
-pub fn remove(setup: &GameSetup) -> Result<bool> {
-    let record_path = setup.generated_dir().join(RECORD);
-    let Some(record) = Record::read(&record_path)? else { return Ok(false) };
+/// Whether the game has the folder DLL set up (its record kept: in its folder, or taken out for a Play Vanilla run).
+pub fn is_set_up(setup: &GameSetup) -> bool {
+    setup.generated_dir().join(RECORD).is_file()
+}
+
+/// Puts the folder DLL in or takes it out as the player wants it (#75, `ManagedGame::outside`): on, it goes in for a
+/// start outside Stroma to play the default profile (into `folder`, the game's, when it isn't set up yet); off, it
+/// comes out. After a run (a launch, Play Vanilla) and when the player switches it.
+pub fn follow(data: &UserData, game: &crate::games::ManagedGame, folder: Option<&Path>) -> Result<()> {
+    use crate::games::Outside;
+    let Some(dll) = game.plugin().and_then(GamePlugin::folder_dll) else { return Ok(()) };
+    match (game.outside(), Record::read(&game.setup.generated_dir().join(RECORD))?) {
+        (Outside::On, Some(record)) => install(data, &game.setup, &record.game, dll, Plays::Default).map(drop),
+        (Outside::On, None) => match folder {
+            Some(folder) => install(data, &game.setup, folder, dll, Plays::Default).map(drop),
+            None => Ok(()),
+        },
+        (Outside::Off | Outside::Unasked | Outside::Unsupported, _) => remove(&game.setup).map(drop),
+    }
+}
+
+/// Takes the folder DLL and its note out of the game's folder for a run without mods (Play Vanilla, #75), keeping the
+/// record: [`follow`] puts them back when the game has closed (or at Stroma's next start).
+pub fn take_out(setup: &GameSetup) -> Result<()> {
+    let Some(record) = Record::read(&setup.generated_dir().join(RECORD))? else { return Ok(()) };
     let at = record.game.join(&record.dll);
     match std::fs::read(&at) {
         Ok(bytes) if sha256(&bytes) == record.sha256 => remove_file(&at)?,
@@ -287,8 +308,17 @@ pub fn remove(setup: &GameSetup) -> Result<bool> {
         Err(_) => {}
     }
     remove_file(&at.with_file_name(NOTE))?;
+    log::info!("folder DLL: out of {} for a run without mods", record.game.display());
+    Ok(())
+}
+
+/// Takes the folder DLL and its note out of the game's folder, if Stroma put them there. Whether it did.
+pub fn remove(setup: &GameSetup) -> Result<bool> {
+    let record_path = setup.generated_dir().join(RECORD);
+    let Some(record) = Record::read(&record_path)? else { return Ok(false) };
+    take_out(setup)?;
     remove_file(&record_path)?;
-    log::info!("folder DLL: taken out of {}", record.game.display());
+    log::info!("folder DLL: taken out of {} for good", record.game.display());
     Ok(true)
 }
 
@@ -374,6 +404,16 @@ mod tests {
         assert!(remove(&setup).expect("removes"));
         assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn play_vanilla_takes_it_out_but_keeps_it_set_up() {
+        let (_dir, data, setup, game) = setup();
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        take_out(&setup).expect("takes out");
+        assert!(game_paths(&game, DLL_AT).is_empty() && is_set_up(&setup));
+        assert!(remove(&setup).expect("set up: removes its record"));
+        assert!(!is_set_up(&setup));
     }
 
     #[test]

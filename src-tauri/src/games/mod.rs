@@ -69,6 +69,9 @@ pub struct GameFile {
     /// The anti-cheat the player accepted the ban risk of (#59): not asked about again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anti_cheat_accepted: Option<String>,
+    /// Whether a start outside Stroma plays the mods (#75: the folder DLL kept in the game's folder); none: not asked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mods_outside_stroma: Option<bool>,
 }
 
 impl GameFile {
@@ -101,6 +104,12 @@ name; set it and nexus-id here when that found the wrong game.",
             "anti-cheat-accepted",
             "The anti-cheat whose ban risk was accepted for playing this game with mods: Stroma warns no more. Delete
 the line to be warned again.",
+        ),
+        (
+            "mods-outside-stroma",
+            "Whether the game plays its mods when it is started outside Stroma (Steam, a shortcut, a launcher): true
+keeps Stroma's small DLL in its folder, false takes it out. The game's right-click menu switches it (Mods Outside
+Stroma).",
         ),
     ];
 }
@@ -223,6 +232,22 @@ pub struct Game {
     pub supported: bool,
     /// Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it).
     pub nexus_domain: Option<String>,
+    /// Whether a start outside Stroma plays its mods (#75).
+    pub outside: Outside,
+}
+
+/// Whether a game plays its mods when it is started outside Stroma (#75; `folder_dll.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outside {
+    /// Its plugin has no folder DLL for it.
+    Unsupported,
+    /// It could; the player hasn't been asked yet.
+    Unasked,
+    /// It does.
+    On,
+    /// The player turned it off.
+    Off,
 }
 
 /// An installed game that could be added, for the "Add a Game" list.
@@ -419,7 +444,30 @@ impl ManagedGame {
             build_id: app.and_then(|a| a.build_id.clone()),
             supported: plugin_for(self.file.app_id).is_some(),
             nexus_domain: self.nexus_domain().map(str::to_owned),
+            outside: self.outside(),
         }
+    }
+
+    /// Whether a start outside Stroma plays the mods (#75). A game with Stroma's DLL in place from before it was asked
+    /// (a launch of an earlier version put it there) does.
+    pub fn outside(&self) -> Outside {
+        if self.plugin().and_then(GamePlugin::folder_dll).is_none() {
+            return Outside::Unsupported;
+        }
+        match self.file.mods_outside_stroma {
+            Some(true) => Outside::On,
+            Some(false) => Outside::Off,
+            None if crate::folder_dll::is_set_up(&self.setup) => Outside::On,
+            None => Outside::Unasked,
+        }
+    }
+
+    /// Keeps in `Game.toml` whether a start outside Stroma plays the mods (#75); the folder DLL follows
+    /// (`folder_dll::follow`).
+    pub fn set_outside(&mut self, on: bool) -> Result<()> {
+        log::info!("{}: mods outside Stroma {}", self.name, if on { "on" } else { "off" });
+        self.file.mods_outside_stroma = Some(on);
+        self.file.write(&self.setup.dir.join(GAME_FILE))
     }
 
     /// How the interface sees the game (see [`managed`]).
@@ -708,6 +756,7 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
         nexus_name: None,
         nexus_id: None,
         anti_cheat_accepted: None,
+        mods_outside_stroma: None,
     }
     .write(&dir.join(GAME_FILE))?;
     GameSetup::at(&dir).create_folders()?;

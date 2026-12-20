@@ -223,12 +223,35 @@ export class Storage {
       { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
       'separator',
       { label: 'Check Game Files', disabled: !one, run: () => void (game() && host.checkGameFiles(game()!)) },
+      ...(one && game() ? this.outsideEntry(game()!) : []),
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
       { label: 'Move to Library...', disabled: !one, run: () => this.move(picked[0], library) },
       { label: 'Remove from Stroma...', disabled: !one, run: () => void this.remove(picked[0]) },
     ];
+  };
+
+  /** "Mods Outside Stroma" (#75), a toggle in every menu of a game: whether a start outside Stroma plays its mods
+   *  (none for a game whose plugin has no folder DLL). Off while it runs; the games are read again after. */
+  outsideEntry = (game: Game): MenuEntry[] => {
+    const host = this.#host;
+    if (game.outside === 'unsupported') return [];
+    const on = game.outside === 'on';
+    return [
+      {
+        label: 'Mods Outside Stroma',
+        checked: on,
+        disabled: host.running.includes(game.id),
+        run: () => void this.toggleOutside(game),
+      },
+    ];
+  };
+
+  /** Mods Outside Stroma switched (the menus' toggle, the command palette's); the games read again after. */
+  toggleOutside = async (game: Game) => {
+    const on = game.outside !== 'on';
+    if (await this.#host.call<Game>('set_mods_outside', { game: game.id, on })) await this.#host.refresh();
   };
 
   /** "Remove from Stroma...": the core asks first; then the games are read again, and the page while it shows. */

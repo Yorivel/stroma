@@ -9,6 +9,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 - The Storage page's two halves can be resized: drag the line between the libraries and the library's details (200 to
   350 px), as in VS Code's Profiles editor. Once dragged, the list keeps its share of the width as the window resizes.
+- Mods Outside Stroma, a switch per game: whether starting the game from its store or a shortcut plays its mods. Stroma
+  asks when a game is added (games added before, at the next start); turned on, it works at once, without a launch
+  from Stroma first. A badge on Home and an item in the status bar show it; each menu of the game (and the command
+  palette) switches it.
+
+### Changed
+
+- Play Vanilla takes Stroma's DLL out of the game's folder for the run, and puts it back when the game has closed.
 
 ## [0.35.4] - 2026-12-20
 

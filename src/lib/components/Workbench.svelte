@@ -1020,7 +1020,7 @@
       .then((found) => found.forEach(showSettingsProblem))
       .catch((e) => log.warn(`settings problems: ${e}`));
     // (the window shows once the workbench is as it was left: never half-built)
-    Promise.all([restoreUiState(), refresh()]).finally(windowReady);
+    Promise.all([restoreUiState(), refresh()]).finally(windowReady).then(askOutside);
     // (Restart to Update: the Stroma taken over from has quit, its games are free: read them again, the active tab's
     // too when it was refused meanwhile)
     void listen('handed-over', async () => {
@@ -1028,6 +1028,15 @@
       if (profileOf(activeTab) && !views[activeTab]) void showView(viewOf(activeTab), activeTab);
     });
   });
+
+  /** Mods Outside Stroma (#75) for installed games added before Stroma asked: the core's question, one game after the
+   *  other, once a start (one put off is asked at the next); the games are read again when one was answered. */
+  async function askOutside() {
+    let answered = false;
+    for (const game of games.filter((g) => g.outside === 'unasked' && g.install))
+      answered = (await call<Game>('ask_mods_outside', { game: game.id }))?.outside !== 'unasked' || answered;
+    if (answered) await refresh();
+  }
 
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
   $effect(() => {
@@ -1462,6 +1471,7 @@
       },
       { label: 'Play Vanilla', disabled: running.includes(game.id), run: () => playVanilla(game) },
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      ...storage.outsideEntry(game),
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       'separator',
@@ -2452,6 +2462,13 @@
       icon: 'play-circle',
       enabled: () => hasGame && !isRunning,
       run: () => current && playVanilla(current.game),
+    },
+    {
+      id: 'mods-outside',
+      label: 'Toggle Mods Outside Stroma',
+      icon: 'link-external',
+      enabled: () => hasGame && !isRunning && current?.game.outside !== 'unsupported',
+      run: () => current && void storage.toggleOutside(current.game),
     },
     {
       id: 'remove-game',
@@ -3807,6 +3824,7 @@
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}
       game={gameLabel}
+      outside={current?.game.outside === 'on'}
       {enabled}
       total={mods.length}
       conflicts={overwriting}

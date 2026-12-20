@@ -24,6 +24,8 @@ export interface Game {
   supported: boolean;
   /** Its name on Nexus Mods, when Stroma knows it ("Mod Manager Download" links name it). */
   nexusDomain: string | null;
+  /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
+  outside: 'unsupported' | 'unasked' | 'on' | 'off';
 }
 
 /** Where a game's mods go unless the user picks a folder of their own (core: commands::GamePlace). */

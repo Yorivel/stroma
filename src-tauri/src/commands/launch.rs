@@ -99,7 +99,10 @@ pub async fn launch_game(
                 return Ok(Ok(Vec::new()));
             }
             let ready = prepare_mods(&app, &name, &setup, &order, &folder, plugin)?;
-            if let Some(dll) = dll {
+            // (a game Steam starts again needs it for this run; one Stroma starts has the VFS from the start, and gets
+            // it only when the player wants mods outside Stroma, #75)
+            let outside = managed.outside() == crate::games::Outside::On;
+            if let Some(dll) = dll.filter(|_| !by_exe || outside) {
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;
@@ -167,8 +170,8 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
     ))
 }
 
-/// Play Vanilla (#44): the game without its mods (its folder DLL starts nothing, as its note says for this run); a
-/// session left by a crash is ended first. `games-running` and `game-ended` as for a launch.
+/// Play Vanilla (#44): the game without its mods; its folder DLL and note are out of its folder for this run (#75),
+/// back when it has ended. A session left by a crash is ended first. `games-running` and `game-ended` as for a launch.
 #[tauri::command]
 pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String) -> Answer<()> {
     let (data, managed, steam_app, _) = answer(vanilla_target(&state, &game))?;
@@ -178,9 +181,7 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
     if let Some(ended) = answer(crate::session::end(&managed.setup))? {
         log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
-    if let Some(dll) = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
-        answer(crate::folder_dll::refresh(&data, &managed.setup, dll, Plays::Vanilla))?;
-    }
+    answer(crate::folder_dll::take_out(&managed.setup))?;
     answer(launching.start(&app, None))
 }
 
