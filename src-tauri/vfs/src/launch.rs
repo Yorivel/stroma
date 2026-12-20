@@ -93,11 +93,6 @@ pub fn folders(value: &str) -> Vec<Mapping> {
         .collect()
 }
 
-/// `path` as text, without a trailing `\`.
-fn trimmed(path: &Path) -> String {
-    path.to_string_lossy().trim_end_matches('\\').to_owned()
-}
-
 /// What the DLL is told: where it is, the stored index, the game's folder, the access log and `Game Output\`.
 #[derive(Debug, Clone, Copy)]
 pub struct Vfs<'a> {
