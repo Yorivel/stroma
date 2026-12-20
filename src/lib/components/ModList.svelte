@@ -947,7 +947,7 @@
 {/snippet}
 
 {#snippet flag(icon: string, kind: string, text: string)}
-  <span class="codicon codicon-{icon} {kind}" role="img" aria-label={text} use:hover={{ text }}></span>
+  <span class="codicon codicon-{icon} {kind}" role="img" aria-label={text} {@attach hover({ text })}></span>
 {/snippet}
 
 <!-- A flag that does something about what it says. -->
@@ -956,7 +956,7 @@
     class="codicon codicon-{icon} {kind}"
     tabindex="-1"
     aria-label={label}
-    use:hover={{ text }}
+    {@attach hover({ text })}
     onclick={(e) => {
       e.stopPropagation();
       run();
@@ -1056,12 +1056,12 @@
       {#if entry.tool}
         <span
           class="label-description"
-          use:hover={{
+          {@attach hover({
             text:
               entry.tool === 'own'
                 ? 'A tool: it runs from its own folder, and the game gets none of its files.'
                 : "A tool: its files go into the game's folder, as any mod's.",
-          }}>Tool</span
+          })}>Tool</span
         >
       {/if}
       {#if entry.parts}
@@ -1072,7 +1072,7 @@
             class="icon-button"
             tabindex="-1"
             aria-label="Configure..."
-            use:hover={{ text: 'Configure...' }}
+            {@attach hover({ text: 'Configure...' })}
             onclick={(e) => {
               e.stopPropagation();
               onconfigure(entry);
@@ -1109,7 +1109,7 @@
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}
       </div>
     {:else if id === 'notes'}
-      <div class="cell text notes" use:hover={{ text: entry.notes ?? '' }}>{cellText(entry, id)}</div>
+      <div class="cell text notes" {@attach hover({ text: entry.notes ?? '' })}>{cellText(entry, id)}</div>
     {:else}
       <div class="cell text">{cellText(entry, id)}</div>
     {/if}
@@ -1231,7 +1231,7 @@
         bind:this={scroller}
         bind:clientHeight={viewHeight}
         onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
-        use:scrollbar
+        {@attach scrollbar()}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div

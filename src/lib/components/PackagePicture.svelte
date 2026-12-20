@@ -11,7 +11,7 @@
 <div class="picture">
   <span class="codicon codicon-package fade-placeholder"></span>
   {#if src}
-    <img {src} alt="" use:fadeIn={src} />
+    <img {src} alt="" {@attach fadeIn(src)} />
   {/if}
 </div>
 

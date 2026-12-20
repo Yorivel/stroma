@@ -250,7 +250,7 @@
           class="icon-button codicon codicon-clear-all"
           aria-label="Clear Settings Search Input"
           disabled={!query}
-          use:hover={{ text: 'Clear Settings Search Input' }}
+          {@attach hover({ text: 'Clear Settings Search Input' })}
           onpointerdown={(e) => e.preventDefault()}
           onclick={() => {
             query = '';
@@ -260,8 +260,8 @@
         <button
           class={['icon-button codicon codicon-filter', { active: !!filterMenu }]}
           aria-label="Filter Settings"
-          use:hover={{ text: 'Filter Settings' }}
-          use:menuButton={(b) => (filterMenu ? (filterMenu = null) : openFilterMenu(b))}
+          {@attach hover({ text: 'Filter Settings' })}
+          {@attach menuButton((b) => (filterMenu ? (filterMenu = null) : openFilterMenu(b)))}
         ></button>
       </div>
     </div>
@@ -272,7 +272,7 @@
     </div>
   </div>
 
-  <div class="settings-body" use:scrollbar>
+  <div class="settings-body" {@attach scrollbar()}>
     {#if searching && !rows.length}
       <div class="no-results-message">
         No Settings Found{#if parsed.filtered}{' - '}<button class="link" onclick={clearFilters}>Clear Filters</button
@@ -313,8 +313,8 @@
               class={['setting-toolbar icon-button codicon codicon-gear', { active: menu?.key === setting.key }]}
               tabindex="-1"
               aria-label="More Actions... (Shift+F9)"
-              use:hover={{ text: 'More Actions... (Shift+F9)' }}
-              use:menuButton={() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key))}
+              {@attach hover({ text: 'More Actions... (Shift+F9)' })}
+              {@attach menuButton(() => (menu?.key === setting.key ? (menu = null) : openMenu(setting.key)))}
             ></button>
             <div class="setting-item-title">
               <span class="setting-item-category">{`${setting.category}: `}</span><span class="setting-item-label"
@@ -370,7 +370,7 @@
                           class="action-label codicon codicon-close"
                           tabindex="-1"
                           aria-label="Show Again"
-                          use:hover={{ text: 'Show Again' }}
+                          {@attach hover({ text: 'Show Again' })}
                           onpointerdown={(e) => e.stopPropagation()}
                           onclick={() => showAgain(id)}
                         ></button>

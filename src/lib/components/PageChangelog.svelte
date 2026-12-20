@@ -85,7 +85,7 @@
             <span class="entry-version">{f.version ?? f.name}</span>
             {#if f.fileId === update?.installedFile}<span class="badge">installed</span>{/if}
             {#if download.archives.some((a) => a.fileId === f.fileId)}
-              <span class="codicon codicon-archive" use:hover={{ text: 'Downloaded' }}></span>
+              <span class="codicon codicon-archive" {@attach hover({ text: 'Downloaded' })}></span>
             {/if}
             <span class="entry-date">{shortDate(f.date)}</span>
           </button>

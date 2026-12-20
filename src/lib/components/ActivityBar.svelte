@@ -150,7 +150,7 @@
         aria-selected={sidebarVisible && active === it.id}
         tabindex={i === tabStop ? 0 : -1}
         data-view-id={it.id}
-        use:hover={{ text: it.keybinding ? `${it.label} (${it.keybinding})` : it.label, placement: 'right' }}
+        {@attach hover({ text: it.keybinding ? `${it.label} (${it.keybinding})` : it.label, placement: 'right' })}
         onfocus={() => (tabStop = i)}
         onclick={() => pick(it.id)}
         onpointerdown={(e) => viewDrag.press(e, it.id, e.currentTarget, 'activity')}
@@ -166,8 +166,8 @@
       aria-label={accountsTitle}
       aria-haspopup="menu"
       aria-expanded={globalMenu?.of === 'accounts'}
-      use:hover={{ text: accountsTitle, placement: 'right' }}
-      use:menuButton={(_, keyboard) => openMenu('accounts', keyboard)}
+      {@attach hover({ text: accountsTitle, placement: 'right' })}
+      {@attach menuButton((_, keyboard) => openMenu('accounts', keyboard))}
     >
       <span class="indicator"></span>
       {#if avatar && !avatarFailed}
@@ -190,8 +190,8 @@
       aria-label={manageTitle}
       aria-haspopup="menu"
       aria-expanded={globalMenu?.of === 'manage'}
-      use:hover={{ text: manageTitle, placement: 'right' }}
-      use:menuButton={(_, keyboard) => openMenu('manage', keyboard)}
+      {@attach hover({ text: manageTitle, placement: 'right' })}
+      {@attach menuButton((_, keyboard) => openMenu('manage', keyboard))}
     >
       <span class="indicator"></span>
       <span class="codicon codicon-settings-gear"></span>

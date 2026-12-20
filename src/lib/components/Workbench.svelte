@@ -1647,10 +1647,9 @@
   // The secondary side bar right of the editor (VS Code's auxiliary bar, auxiliaryBarPart.ts): starts hidden, at least
   // 170 px wide as the side bar; the editor keeps EDITOR_ROOM when either side bar is dragged wider.
   /** Shows `node` as the element's only child (a drag image made outside Svelte). */
-  function holds(box: HTMLElement, node: HTMLElement) {
-    box.replaceChildren(node);
-    return { update: (next: HTMLElement) => next !== box.firstChild && box.replaceChildren(next) };
-  }
+  const holds = (node: HTMLElement) => (box: HTMLElement) => {
+    if (box.firstChild !== node) box.replaceChildren(node);
+  };
 
   const SECONDARY_DEFAULT = 300;
   let secondaryVisible = $state(false);
@@ -3372,7 +3371,7 @@
                   class="icon-button"
                   aria-label={tools.runLabel(tools.chosen)}
                   disabled={!!cannot}
-                  use:hover={{ text: cannot ?? tools.runLabel(tools.chosen) }}
+                  {@attach hover({ text: cannot ?? tools.runLabel(tools.chosen) })}
                   onclick={() => void tools.run(tools.chosen)}
                 >
                   <span class="codicon codicon-play"></span>
@@ -3382,7 +3381,7 @@
                   aria-label="Run or Launch..."
                   aria-haspopup="true"
                   aria-expanded={tools.choicesOpen}
-                  use:hover={{ text: 'Run or Launch...' }}
+                  {@attach hover({ text: 'Run or Launch...' })}
                   onclick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
                     tools.choicesOpen = true;
@@ -3400,7 +3399,7 @@
                 class="icon-button"
                 aria-label={label}
                 disabled={!expand && allFolded}
-                use:hover={{ text: label }}
+                {@attach hover({ text: label })}
                 onclick={() => foldAll(!expand)}
               >
                 <span class="codicon codicon-{expand ? 'expand-all' : 'collapse-all'}"></span>
@@ -3630,7 +3629,7 @@
   {#snippet containerActions(c: string)}
     {#if c === 'explorer'}
       {#each [['Add a Game...', 'add', addGame], ['Refresh Explorer', 'refresh', () => void explorer.load()], ['Collapse Folders in Explorer', 'collapse-all', () => explorer.view?.collapseAll()]] as const as [label, icon, run] (label)}
-        <button class="icon-button" aria-label={label} use:hover={{ text: label }} onclick={() => run()}>
+        <button class="icon-button" aria-label={label} {@attach hover({ text: label })} onclick={() => run()}>
           <span class="codicon codicon-{icon}"></span>
         </button>
       {/each}
@@ -3639,7 +3638,7 @@
       <button
         class="icon-button"
         aria-label="Collapse All"
-        use:hover={{ text: 'Collapse All' }}
+        {@attach hover({ text: 'Collapse All' })}
         onclick={() => conflictsTree?.collapseAll()}
       >
         <span class="codicon codicon-collapse-all"></span>
@@ -3653,7 +3652,7 @@
         choices={tools.choices}
         onrun={() => void tools.run(tools.chosen)}
       />
-      <button class="icon-button" aria-label="Add Tool..." use:hover={{ text: 'Add Tool...' }} onclick={tools.add}>
+      <button class="icon-button" aria-label="Add Tool..." {@attach hover({ text: 'Add Tool...' })} onclick={tools.add}>
         <span class="codicon codicon-add"></span>
       </button>
     {/if}
@@ -3740,7 +3739,7 @@
       <button
         class="icon-button"
         aria-label="Open on Nexus Mods"
-        use:hover={{ text: 'Open on Nexus Mods' }}
+        {@attach hover({ text: 'Open on Nexus Mods' })}
         disabled={openDownload.modId === null || !nexusDomain}
         onclick={() => openDownload && downloads.openPage(openDownload.modId)}
       >
@@ -3790,7 +3789,7 @@
       style:top="{viewDrag.overlay.y}px"
       style:width="{viewDrag.overlay.w}px"
       style:height="{viewDrag.overlay.h}px"
-      use:settled
+      {@attach settled}
     ></div>
   {/if}
   {#if viewDrag.image}
@@ -3799,7 +3798,7 @@
       class="view-drag-image"
       style:left="{viewDrag.image.x}px"
       style:top="{viewDrag.image.y}px"
-      use:holds={viewDrag.image.node}
+      {@attach holds(viewDrag.image.node)}
     ></div>
   {/if}
   {#if statusBarVisible}<StatusBar

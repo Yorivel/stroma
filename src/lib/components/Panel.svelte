@@ -69,19 +69,19 @@
     {#snippet actions()}
       {@render actions?.()}
       {#if actions}<span class="separator" role="separator"></span>{/if}
-      <span class="contents" use:toolbar>
+      <span class="contents" {@attach toolbar()}>
         {#if onmaximize}
           <button
             class={['icon-button', { checked: maximized }]}
             aria-label={maximized ? `Restore ${name}` : `Maximize ${name}`}
             aria-pressed={maximized}
-            use:hover={{ text: maximized ? `Restore ${name}` : `Maximize ${name}` }}
+            {@attach hover({ text: maximized ? `Restore ${name}` : `Maximize ${name}` })}
             onclick={onmaximize}
           >
             <span class="codicon codicon-screen-full"></span>
           </button>
         {/if}
-        <button class="icon-button" aria-label={closeLabel} use:hover={{ text: closeLabel }} onclick={onclose}>
+        <button class="icon-button" aria-label={closeLabel} {@attach hover({ text: closeLabel })} onclick={onclose}>
           <span class="codicon codicon-close"></span>
         </button>
       </span>

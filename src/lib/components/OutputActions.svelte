@@ -79,7 +79,7 @@
 </script>
 
 {#if filterInHeader}<OutputFilter {output} bind:filterBox />{/if}
-<span class="contents" use:toolbar={{ label: 'Output actions' }}>
+<span class="contents" {@attach toolbar({ label: 'Output actions' })}>
   <div class="channel shrinks">
     <Select
       compact
@@ -93,7 +93,7 @@
   <button
     class="icon-button"
     aria-label="Clear Output"
-    use:hover={{ text: 'Clear Output' }}
+    {@attach hover({ text: 'Clear Output' })}
     onclick={() => (output.clearedAt = output.lines.at(-1)?.time ?? output.clearedAt)}
   >
     <span class="codicon codicon-clear-all"></span>
@@ -102,7 +102,7 @@
     class="icon-button"
     aria-label={output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On'}
     aria-pressed={!output.autoScroll}
-    use:hover={{ text: output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On' }}
+    {@attach hover({ text: output.autoScroll ? 'Turn Auto Scrolling Off' : 'Turn Auto Scrolling On' })}
     onclick={() => (output.autoScroll = !output.autoScroll)}
   >
     <span class="codicon codicon-{output.autoScroll ? 'lock' : 'unlock'}"></span>
@@ -111,8 +111,8 @@
     class={['icon-button', { active: menu?.of === 'gear' }]}
     aria-label="Set Log Level..."
     aria-haspopup="menu"
-    use:hover={{ text: 'Set Log Level...' }}
-    use:menuButton={(b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries())}
+    {@attach hover({ text: 'Set Log Level...' })}
+    {@attach menuButton((b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries()))}
   >
     <span class="codicon codicon-gear"></span>
   </button>
@@ -120,8 +120,8 @@
     class={['icon-button', { active: menu?.of === 'more' }]}
     aria-label="Views and More Actions..."
     aria-haspopup="menu"
-    use:hover={{ text: 'Views and More Actions...' }}
-    use:menuButton={(b, keyboard) => openMenu(b, keyboard, 'more', moreEntries())}
+    {@attach hover({ text: 'Views and More Actions...' })}
+    {@attach menuButton((b, keyboard) => openMenu(b, keyboard, 'more', moreEntries()))}
   >
     <span class="codicon codicon-ellipsis"></span><!-- (VS Code's toolbar-more: the same glyph) -->
   </button>

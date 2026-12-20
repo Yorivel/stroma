@@ -61,11 +61,11 @@
       bind:value={output.filter}
       bind:this={filterBox}
     />
-    <div class="viewpane-filter-controls" use:toolbar>
+    <div class="viewpane-filter-controls" {@attach toolbar()}>
       <button
         class={['icon-button small codicon codicon-filter', { checked: filtered, active: !!menu }]}
         aria-label="More Filters..."
-        use:hover={{ text: 'More Filters...' }}
+        {@attach hover({ text: 'More Filters...' })}
         onpointerdown={(e) => e.preventDefault()}
         onclick={openMenu}
       ></button>

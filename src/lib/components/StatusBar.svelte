@@ -155,7 +155,14 @@
 </script>
 
 {#snippet item(it: Item)}
-  <button tabindex="-1" class="item" data-id={it.id} aria-label={it.label} use:hover={tip(it.tip)} onclick={it.run}>
+  <button
+    tabindex="-1"
+    class="item"
+    data-id={it.id}
+    aria-label={it.label}
+    {@attach hover(tip(it.tip))}
+    onclick={it.run}
+  >
     {#if it.icon}<span class={[`codicon codicon-${it.icon}`, { 'codicon-modifier-spin': it.spin }]}
       ></span>{/if}{#if it.icon && it.text}{' '}{/if}{it.text ?? ''}
   </button>

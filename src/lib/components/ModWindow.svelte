@@ -115,7 +115,7 @@
         class="picture"
         src={page.pictureUrl}
         alt=""
-        use:fadeIn={page.pictureUrl}
+        {@attach fadeIn(page.pictureUrl)}
         onerror={() => (pictureFailed = true)}
       />
     {/if}
@@ -125,7 +125,7 @@
         {#if mod}
           {#if mod.author ?? page?.author}<span class="subtitle-entry">{mod.author ?? page?.author}</span>{/if}
           {#if page?.endorsements != null}
-            <span class="subtitle-entry" use:hover={{ text: 'Endorsements' }}>
+            <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
               <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
             </span>
           {/if}
@@ -147,7 +147,7 @@
           <button
             class="icon-button"
             aria-label="Manage"
-            use:hover={{ text: 'Manage' }}
+            {@attach hover({ text: 'Manage' })}
             onclick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               manage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });
@@ -181,7 +181,7 @@
     />
   {/if}
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
-  <div class={['content', { notes: tab === 'notes' }]} hidden={tab === 'text' || tab === 'nexus'} use:scrollbar>
+  <div class={['content', { notes: tab === 'notes' }]} hidden={tab === 'text' || tab === 'nexus'} {@attach scrollbar()}>
     {#if tab === 'notes' && mod}
       <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
     {:else if tab === 'conflicts'}

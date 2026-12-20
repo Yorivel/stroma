@@ -89,7 +89,7 @@
 <div class="nexus">
   {#if followed}
     <div class="followed">
-      <button class="icon-button" aria-label="Go Back" use:hover={{ text: 'Go Back' }} onclick={onback}>
+      <button class="icon-button" aria-label="Go Back" {@attach hover({ text: 'Go Back' })} onclick={onback}>
         <span class="codicon codicon-arrow-left"></span>
       </button>
       <div class="followed-text">
@@ -122,7 +122,7 @@
     tabindex="-1"
     bind:this={scroller}
     onscroll={(e) => tops.set(place, e.currentTarget.scrollTop)}
-    use:scrollbar={{ smooth: 125 }}
+    {@attach scrollbar({ smooth: 125 })}
   >
     {#if subTab === 'changelog'}
       <div class="inset"><PageChangelog {download} {files} {update} {pageUrl} onlink={onbrowser} /></div>

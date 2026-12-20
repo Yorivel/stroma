@@ -42,7 +42,7 @@
 </script>
 
 <div class="box">
-  <div class="scroll" use:scrollbar>
+  <div class="scroll" {@attach scrollbar()}>
     <div class="sheet">
       <div class="drawn" aria-hidden="true">
         {#each pieces(text, ranges(text, LINKS)) as piece}{#if piece.match}<span class="note-link">{piece.text}</span

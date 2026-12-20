@@ -66,24 +66,24 @@
   const behind = $derived(installed !== null && !!details && installed < details.revision);
 </script>
 
-<div class="mod-page collection-page" use:scrollbar={{ smooth: 125 }}>
+<div class="mod-page collection-page" {@attach scrollbar({ smooth: 125 })}>
   <header>
     {#if shown.picture && !pictureFailed}
       <img
         class="picture"
         src={shown.picture}
         alt=""
-        use:fadeIn={shown.picture}
+        {@attach fadeIn(shown.picture)}
         onerror={() => (pictureFailed = true)}
       />
     {/if}
     <h1>{shown.name}</h1>
     <div class="subtitle">
       <span class="subtitle-entry">{shown.author}</span>
-      <span class="subtitle-entry" use:hover={{ text: 'Endorsements' }}>
+      <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
         <span class="codicon codicon-thumbsup"></span>{shown.endorsements.toLocaleString()}
       </span>
-      <span class="subtitle-entry" use:hover={{ text: 'Downloads' }}>
+      <span class="subtitle-entry" {@attach hover({ text: 'Downloads' })}>
         <span class="codicon codicon-cloud-download"></span>{shown.downloads.toLocaleString()}
       </span>
       {#if pageUrl}
@@ -102,7 +102,7 @@
       <button
         class={['label', { prominent: !behind }]}
         disabled={!details || !canInstall}
-        use:hover={{ text: canInstall ? '' : "Open its game's profile to install it" }}
+        {@attach hover({ text: canInstall ? '' : "Open its game's profile to install it" })}
         onclick={oninstall}>Install</button
       >
     </div>
@@ -152,7 +152,7 @@
           <div class="member" role="row">
             <span role="cell" class="name">
               {#if modUrl(m.modId)}
-                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} use:hover={{ text: m.fileName }}
+                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}
                   >{m.name}</button
                 >
               {:else}{m.name}{/if}
@@ -160,7 +160,8 @@
               {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
               {#if changes?.changed.has(m.fileId)}<span
                   class="tag"
-                  use:hover={{ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` }}>Changed</span
+                  {@attach hover({ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` })}
+                  >Changed</span
                 >{/if}
             </span>
             <span role="cell">{m.author}</span>
@@ -168,11 +169,11 @@
             <span role="cell">{bytes(m.size)}</span>
             <span role="cell" class="state">
               {#if s.kind === 'installed'}
-                <span class="installed" use:hover={{ text: s.name }}>Installed</span>
+                <span class="installed" {@attach hover({ text: s.name })}>Installed</span>
               {:else}
                 <button
                   class="extension-action"
-                  use:hover={{ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' }}
+                  {@attach hover({ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' })}
                   onclick={() => onget(m)}
                   >{s.kind === 'downloaded'
                     ? 'Install'

@@ -237,7 +237,7 @@
             tabindex="-1"
             aria-label={label}
             aria-expanded={!!expanded[n.id]}
-            use:hover={{ text: label }}
+            {@attach hover({ text: label })}
             onclick={() => (expanded[n.id] = !expanded[n.id])}
           >
             <span class="codicon codicon-chevron-{expanded[n.id] ? 'down' : 'up'}"></span>
@@ -247,7 +247,7 @@
             class="icon-button"
             tabindex="-1"
             aria-label="Clear Notification (Del)"
-            use:hover={{ text: 'Clear Notification (Del)' }}
+            {@attach hover({ text: 'Clear Notification (Del)' })}
             onclick={clear}
           >
             <span class="codicon codicon-close"></span>
@@ -255,7 +255,7 @@
       </div>
     </div>
     {#if expanded[n.id]}
-      <div class="mods" use:scrollbar>
+      <div class="mods" {@attach scrollbar()}>
         {#each n.mods ?? [] as name (name)}
           <button class="mod" onclick={() => onmod(name)}>{name}</button>
         {/each}
@@ -329,11 +329,11 @@
   >
     <div class="header">
       <span class="title">{model.all.length ? 'Notifications' : 'No new notifications'}</span>
-      <div class="header-toolbar" use:toolbar={{ label: 'Notification Center Actions' }}>
+      <div class="header-toolbar" {@attach toolbar({ label: 'Notification Center Actions' })}>
         <button
           class="icon-button"
           aria-label="Clear All Notifications"
-          use:hover={{ text: 'Clear All Notifications' }}
+          {@attach hover({ text: 'Clear All Notifications' })}
           disabled={!model.all.length}
           onclick={() => model.clearAll()}
         >
@@ -343,8 +343,8 @@
           class={['icon-button', { active: menu?.entries.length === 1 }]}
           aria-label="Configure Do Not Disturb..."
           aria-haspopup="menu"
-          use:hover={{ text: 'Configure Do Not Disturb...' }}
-          use:menuButton={(b, keyboard) => openMenu(b, keyboard, doNotDisturbEntries)}
+          {@attach hover({ text: 'Configure Do Not Disturb...' })}
+          {@attach menuButton((b, keyboard) => openMenu(b, keyboard, doNotDisturbEntries))}
         >
           <span class="codicon codicon-bell-slash"></span>
         </button>
@@ -352,15 +352,15 @@
           class={['icon-button', { active: menu?.entries.length === POSITIONS.length }]}
           aria-label="Configure Notifications Position..."
           aria-haspopup="menu"
-          use:hover={{ text: 'Configure Notifications Position...' }}
-          use:menuButton={(b, keyboard) => openMenu(b, keyboard, positionEntries)}
+          {@attach hover({ text: 'Configure Notifications Position...' })}
+          {@attach menuButton((b, keyboard) => openMenu(b, keyboard, positionEntries))}
         >
           <span class="codicon codicon-arrow-swap"></span>
         </button>
         <button
           class="icon-button"
           aria-label="Hide Notifications (Escape)"
-          use:hover={{ text: 'Hide Notifications (Escape)' }}
+          {@attach hover({ text: 'Hide Notifications (Escape)' })}
           onclick={() => model.hide()}
         >
           <span class="codicon codicon-chevron-{position === 'top-right' ? 'up' : 'down'}"></span>
@@ -368,7 +368,7 @@
       </div>
     </div>
     {#if rows.length}
-      <div class="list" role="list" aria-label="Notifications Center" bind:this={list} use:scrollbar>
+      <div class="list" role="list" aria-label="Notifications Center" bind:this={list} {@attach scrollbar()}>
         {#each rows as n, i (n.id)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
           <div

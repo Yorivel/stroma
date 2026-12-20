@@ -41,7 +41,7 @@
   </ul>
 {/snippet}
 
-<div class="release-notes" use:scrollbar>
+<div class="release-notes" {@attach scrollbar()}>
   <article>
     <h1>Stroma {version}</h1>
     {#each blocks as block}

@@ -294,7 +294,7 @@
         </div>
         <div class="modal-actions">
           {#each actions as a (a.label)}
-            <button class="icon-button" aria-label={a.label} use:hover={{ text: a.label }} onclick={a.run}>
+            <button class="icon-button" aria-label={a.label} {@attach hover({ text: a.label })} onclick={a.run}>
               <span class="codicon codicon-{a.icon}"></span>
             </button>
           {/each}
@@ -304,12 +304,12 @@
             class={['icon-button', { checked: maximized }]}
             aria-label={maximized ? 'Restore' : 'Maximize'}
             aria-pressed={maximized}
-            use:hover={{ text: maximized ? 'Restore' : 'Maximize' }}
+            {@attach hover({ text: maximized ? 'Restore' : 'Maximize' })}
             onclick={toggleMaximized}
           >
             <span class="codicon codicon-screen-full"></span>
           </button>
-          <button class="icon-button" aria-label="Close" use:hover={{ text: 'Close (Escape)' }} onclick={onclose}>
+          <button class="icon-button" aria-label="Close" {@attach hover({ text: 'Close (Escape)' })} onclick={onclose}>
             <span class="codicon codicon-close"></span>
           </button>
         </div>

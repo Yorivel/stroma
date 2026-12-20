@@ -86,14 +86,14 @@
   const installedVersion = $derived(download.installed[0]?.version ?? null);
 </script>
 
-<div class="mod-page" use:scrollbar={{ smooth: 125 }}>
+<div class="mod-page" {@attach scrollbar({ smooth: 125 })}>
   <header>
     {#if page?.pictureUrl && !pictureFailed}
       <img
         class="picture"
         src={page.pictureUrl}
         alt=""
-        use:fadeIn={page.pictureUrl}
+        {@attach fadeIn(page.pictureUrl)}
         onerror={() => (pictureFailed = true)}
       />
     {/if}
@@ -103,7 +103,7 @@
         >{page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}</span
       >
       {#if page?.endorsements != null}
-        <span class="subtitle-entry" use:hover={{ text: 'Endorsements' }}>
+        <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
           <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
         </span>
       {/if}
@@ -131,7 +131,7 @@
       <button
         class="icon-button manage"
         aria-label="Manage"
-        use:hover={{ text: 'Manage' }}
+        {@attach hover({ text: 'Manage' })}
         onclick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           onmanage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });

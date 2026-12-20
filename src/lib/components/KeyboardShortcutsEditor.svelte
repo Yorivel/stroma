@@ -250,7 +250,7 @@
           class={['icon-button codicon codicon-record-keys', { checked: recording }]}
           aria-label="Record Keys (Alt+K)"
           aria-pressed={recording}
-          use:hover={{ text: 'Record Keys (Alt+K)' }}
+          {@attach hover({ text: 'Record Keys (Alt+K)' })}
           onpointerdown={(e) => e.preventDefault()}
           onclick={toggleRecording}
         ></button>
@@ -258,7 +258,7 @@
           class={['icon-button codicon codicon-sort-precedence', { checked: byPrecedence }]}
           aria-label="Sort by Precedence (Highest first) (Alt+P)"
           aria-pressed={byPrecedence}
-          use:hover={{ text: 'Sort by Precedence (Highest first) (Alt+P)' }}
+          {@attach hover({ text: 'Sort by Precedence (Highest first) (Alt+P)' })}
           onpointerdown={(e) => e.preventDefault()}
           onclick={() => (byPrecedence = !byPrecedence)}
         ></button>
@@ -266,7 +266,7 @@
           class="icon-button codicon codicon-clear-all"
           aria-label="Clear Keybindings Search Input (Escape)"
           disabled={!query}
-          use:hover={{ text: 'Clear Keybindings Search Input (Escape)' }}
+          {@attach hover({ text: 'Clear Keybindings Search Input (Escape)' })}
           onpointerdown={(e) => e.preventDefault()}
           onclick={() => {
             query = '';
@@ -300,7 +300,7 @@
       onblur={() => (tableFocused = false)}
       onkeydown={tableKeydown}
     >
-      <div class="scroller" bind:this={body} use:scrollbar>
+      <div class="scroller" bind:this={body} {@attach scrollbar()}>
         {#each found as f, i (rowId(f.row))}
           <div
             id="keybinding-row-{i}"
@@ -326,7 +326,7 @@
                 class="icon-button small codicon codicon-edit"
                 tabindex="-1"
                 aria-label={f.row.key ? 'Change Keybinding (Enter)' : 'Add Keybinding (Enter)'}
-                use:hover={{ text: f.row.key ? 'Change Keybinding (Enter)' : 'Add Keybinding (Enter)' }}
+                {@attach hover({ text: f.row.key ? 'Change Keybinding (Enter)' : 'Add Keybinding (Enter)' })}
                 onclick={() => define(f.row, !f.row.key)}
               ></button>
             </div>

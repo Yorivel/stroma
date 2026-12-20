@@ -108,7 +108,7 @@
       bind:this={view}
       onmousedown={mousedown}
       onkeydown={keydown}
-      use:scrollbar={{ size: 14 }}
+      {@attach scrollbar({ size: 14 })}
     >
       {#each output.shown as line, i (i)}
         <div class="line">

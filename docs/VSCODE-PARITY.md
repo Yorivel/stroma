@@ -946,7 +946,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 ## Accessibility (#25)
 
 - Tab order and toolbars (`base/browser/ui/actionbar/actionbar.ts`, `statusbarPart.ts`, `paneview.ts`; Stroma's
-  `use:toolbar` in `keys.ts`; checked live by walking Tab through both windows, 1.150, 2026-12-12): every action bar
+  `toolbar` in `keys.ts`; checked live by walking Tab through both windows, 1.150, 2026-12-12): every action bar
   is one Tab stop; Left / Right move through it and wrap, Home / End go to its ends, the button used last keeps the
   stop. Title bar: the navigation buttons, the command centre, the update indicator and "Title actions" each one
   stop; the window's buttons none (VS Code's are Windows' own). Activity bar: the views as a tablist ("Active View

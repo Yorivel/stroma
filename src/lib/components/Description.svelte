@@ -27,7 +27,7 @@
     href={url}
     target="_blank"
     rel="noreferrer"
-    use:hover={{ text: url }}
+    {@attach hover({ text: url })}
     onclick={(e) => {
       e.preventDefault();
       onlink(url);
@@ -68,7 +68,7 @@
       {@const id = youtubeId(part.value)}
       {#if id}
         {@const url = `https://www.youtube.com/watch?v=${id}`}
-        <button class="video" aria-label="Watch on YouTube" use:hover={{ text: url }} onclick={() => onlink(url)}>
+        <button class="video" aria-label="Watch on YouTube" {@attach hover({ text: url })} onclick={() => onlink(url)}>
           <img src="https://i.ytimg.com/vi/{id}/hqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" />
           <span class="codicon codicon-play"></span>
         </button>

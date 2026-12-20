@@ -29,7 +29,7 @@
 
 <div class="monaco-button-dropdown">
   <!-- (the hover on a box around it: a disabled button has none of its own) -->
-  <span class="box" use:hover={{ text: tip }}>
+  <span class="box" {@attach hover({ text: tip })}>
     <button class="monaco-button primary action" {disabled} {onclick}>
       {#if icon}<span class="codicon codicon-{icon}"></span>{/if}{label}
     </button>
@@ -39,8 +39,8 @@
     class="monaco-button primary monaco-dropdown-button"
     aria-label={moreLabel}
     aria-haspopup="menu"
-    use:hover={{ text: moreLabel }}
-    use:menuButton={onmore}><span class="codicon codicon-chevron-down"></span></button
+    {@attach hover({ text: moreLabel })}
+    {@attach menuButton(onmore)}><span class="codicon codicon-chevron-down"></span></button
   >
 </div>
 

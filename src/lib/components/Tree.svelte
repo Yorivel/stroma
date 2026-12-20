@@ -239,7 +239,7 @@
     scrollTop = e.currentTarget.scrollTop;
     scrolled = scrollTop > 0;
   }}
-  use:scrollbar
+  {@attach scrollbar()}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
@@ -284,7 +284,7 @@
         onpointerdown={(e) => press(e, row)}
         onclick={(e) => rowClick(e, row)}
         ondblclick={() => onopen(row)}
-        use:hover={{ text: row.title ?? row.label }}
+        {@attach hover({ text: row.title ?? row.label })}
       >
         <span class={['indent', { guide: row.depth > 0 }]} style:width="{row.depth * INDENT}px"></span>
         {#if row.check && row.icon}
@@ -331,7 +331,7 @@
             ]}
             tabindex="-1"
             aria-label={row.action.label}
-            use:hover={{ text: row.action.text ? '' : row.action.label }}
+            {@attach hover({ text: row.action.text ? '' : row.action.label })}
             onclick={(e) => {
               e.stopPropagation();
               onaction?.(row);

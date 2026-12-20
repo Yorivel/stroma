@@ -340,23 +340,28 @@
 <aside class={['sidebar', { right, alone }]} aria-label={title} style:width="{width}px" use:contextmenu={menu}>
   <div class="title">
     <h2>{title}</h2>
-    <div class="title-actions" use:toolbar={{ label: `${title} actions` }}>
+    <div class="title-actions" {@attach toolbar({ label: `${title} actions` })}>
       {#if view === 'container'}
         {@render titleActions?.()}
       {:else}
         {#if view === 'mods'}
-          <button class="icon-button" aria-label="Add a game" use:hover={{ text: 'Add a Game...' }} onclick={onaddgame}>
+          <button
+            class="icon-button"
+            aria-label="Add a game"
+            {@attach hover({ text: 'Add a Game...' })}
+            onclick={onaddgame}
+          >
             <span class="codicon codicon-add"></span>
           </button>
         {/if}
-        <button class="icon-button" aria-label="Refresh" use:hover={{ text: 'Refresh' }} onclick={onrefresh}>
+        <button class="icon-button" aria-label="Refresh" {@attach hover({ text: 'Refresh' })} onclick={onrefresh}>
           <span class="codicon codicon-refresh"></span>
         </button>
         {#if view === 'downloads'}
           <button
             class="icon-button"
             aria-label="Open Downloads Folder"
-            use:hover={{ text: 'Open Downloads Folder' }}
+            {@attach hover({ text: 'Open Downloads Folder' })}
             onclick={onopendownloads}
           >
             <span class="codicon codicon-folder-opened"></span>
@@ -367,8 +372,8 @@
         class={['icon-button', { active: openMenu?.of === 'more' }]}
         aria-label="Views and More Actions..."
         aria-haspopup="menu"
-        use:hover={{ text: 'Views and More Actions...' }}
-        use:menuButton={openMore}
+        {@attach hover({ text: 'Views and More Actions...' })}
+        {@attach menuButton(openMore)}
       >
         <span class="codicon codicon-ellipsis"></span>
       </button>
@@ -390,7 +395,7 @@
       data-drop-container={container}
       data-orientation="vertical"
       data-location="sidebar"
-      use:scrollbar={{ smooth: 125 }}
+      {@attach scrollbar({ smooth: 125 })}
     >
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
         <p class="view-message">There are no downloads in {downloads.folder}.</p>
@@ -417,7 +422,7 @@
                   <button
                     class="icon-button small"
                     aria-label="Refresh Tracked Mods"
-                    use:hover={{ text: 'Refresh Tracked Mods' }}
+                    {@attach hover({ text: 'Refresh Tracked Mods' })}
                     onclick={ontrackedrefresh}
                   >
                     <span class="codicon codicon-refresh"></span>
@@ -457,7 +462,7 @@
       <button
         class="icon-button small"
         aria-label="New profile"
-        use:hover={{ text: 'New Profile (a copy of the current one)' }}
+        {@attach hover({ text: 'New Profile (a copy of the current one)' })}
         onclick={() => newProfile()}
       >
         <span class="codicon codicon-add"></span>
@@ -493,7 +498,7 @@
                 class="icon-button small"
                 tabindex="-1"
                 aria-label="Rename {p.name}"
-                use:hover={{ text: 'Rename...' }}
+                {@attach hover({ text: 'Rename...' })}
                 onclick={() => renameProfile(p.name)}
               >
                 <span class="codicon codicon-edit"></span>
@@ -502,7 +507,7 @@
                 class="icon-button small"
                 tabindex="-1"
                 aria-label="Delete {p.name}"
-                use:hover={{ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" }}
+                {@attach hover({ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" })}
                 disabled={profiles.length <= 1}
                 onclick={() => ondeleteprofile(p.name)}
               >
@@ -512,7 +517,7 @@
             {#if p.enabledCount !== null}
               <span
                 class="count"
-                use:hover={{ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` }}
+                {@attach hover({ text: `${p.enabledCount} of ${modCount} ${modCount === 1 ? 'mod' : 'mods'} on` })}
                 aria-label="{p.enabledCount} of {modCount} mods on">{p.enabledCount}</span
               >
             {/if}

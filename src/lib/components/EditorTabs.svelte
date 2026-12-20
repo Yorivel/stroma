@@ -198,7 +198,7 @@
     class="tabs-scroller"
     bind:this={scroller}
     onwheel={wheel}
-    use:scrollbar={{ horizontal: true, size: 3, top: true, shadow: false }}
+    {@attach scrollbar({ horizontal: true, size: 3, top: true, shadow: false })}
   >
     <div
       class="tabs-container"
@@ -246,7 +246,7 @@
           aria-selected="false"
           aria-label="Additional Views"
           aria-haspopup="menu"
-          use:hover={{ text: 'Additional Views' }}
+          {@attach hover({ text: 'Additional Views' })}
           onclick={openMore}
           onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMore(e as never))}
         >
@@ -259,7 +259,7 @@
         <button
           class="tab new has-icon"
           aria-label="New Tab"
-          use:hover={{ text: `New Tab${keys ? ` (${keys})` : ''}` }}
+          {@attach hover({ text: `New Tab${keys ? ` (${keys})` : ''}` })}
           onmousedown={(e) => e.preventDefault()}
           onclick={onnew}
           ><span class="tab-fill"></span><span class="tab-divider"></span><span class="icon codicon codicon-add"
@@ -270,7 +270,9 @@
   </div>
   <!-- (the editor's actions are one toolbar; the panel's strip holds its views' and its own toolbars) -->
   {#if actions && pane}<div class="editor-actions" bind:this={actionsBox}>{@render actions()}</div>
-  {:else if actions}<div class="editor-actions" use:toolbar={{ label: 'Editor actions' }}>{@render actions()}</div>{/if}
+  {:else if actions}<div class="editor-actions" {@attach toolbar({ label: 'Editor actions' })}>
+      {@render actions()}
+    </div>{/if}
 </div>
 
 {#if moreMenu}

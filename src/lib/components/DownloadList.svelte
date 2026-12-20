@@ -69,7 +69,7 @@
       <span
         class="ignored codicon codicon-sync-ignored"
         aria-label="Updates ignored"
-        use:hover={{ text: 'Updates ignored' }}
+        {@attach hover({ text: 'Updates ignored' })}
       ></span>
     {:else if updates[d.key]?.update.kind === 'available'}
       <button class="extension-action install" tabindex="-1" onclick={() => onupdate?.(d)}>
@@ -81,7 +81,7 @@
         class="icon-button manage"
         tabindex="-1"
         aria-label="Manage"
-        use:hover={{ text: 'Manage' }}
+        {@attach hover({ text: 'Manage' })}
         onclick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           onmanage(d, { x: r.right, y: r.bottom, keyboard: e.detail === 0 });

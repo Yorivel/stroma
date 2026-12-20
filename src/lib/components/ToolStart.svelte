@@ -46,7 +46,7 @@
     class="run"
     aria-label={runLabel}
     disabled={!!cannot}
-    use:hover={{ text: cannot ?? runLabel }}
+    {@attach hover({ text: cannot ?? runLabel })}
     onclick={onrun}
   >
     <span class="codicon codicon-debug-start"></span>
@@ -57,7 +57,7 @@
     aria-haspopup="true"
     aria-expanded={open}
     aria-label="Tool to run: {label}"
-    use:hover={{ text: label }}
+    {@attach hover({ text: label })}
     onclick={(e) => show(e.detail === 0)}
     onkeydown={(e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

@@ -3,6 +3,7 @@
  * focusNext / focusPrevious, actionbar.ts, menu.ts). {@link navigate} is pure: which item a key moves to. {@link rove}
  * moves the focus among a container's items with it.
  */
+import { attachment } from './attach';
 
 /** Which arrow keys move: Up / Down, Left / Right, or both pairs. */
 export type Orientation = 'vertical' | 'horizontal' | 'both';
@@ -82,11 +83,11 @@ const toolbarItems = (node: HTMLElement) =>
   toolbarButtons(node).filter((item) => !(item as HTMLButtonElement).disabled && item.getClientRects().length > 0);
 
 /**
- * VS Code's action bar as an action (`use:toolbar`; actionbar.ts): the toolbar is one Tab stop, the arrow keys move
+ * VS Code's action bar as an attachment (`{@attach toolbar()}`; actionbar.ts): the toolbar is one Tab stop, the arrow keys move
  * through its buttons (wrapping; Home / End to the ends), and the stop stays on the button used last. Checked live:
  * the panel's, the side bar's and the title bar's toolbars.
  */
-export function toolbar(node: HTMLElement, options: ToolbarOptions = {}) {
+function toolbarAction(node: HTMLElement, options: ToolbarOptions = {}) {
   let current = options;
   let stop: HTMLElement | undefined;
 
@@ -137,3 +138,5 @@ export function toolbar(node: HTMLElement, options: ToolbarOptions = {}) {
     },
   };
 }
+
+export const toolbar = attachment(toolbarAction);

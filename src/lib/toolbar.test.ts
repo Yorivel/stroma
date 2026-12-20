@@ -8,7 +8,8 @@ function make(disabled = '') {
     .map((n) => `<button id="${n}"${n === disabled ? ' disabled' : ''}></button>`)
     .join('')}</div>`;
   const bar = document.getElementById('bar')!;
-  return { bar, action: toolbar(bar, { label: 'Test actions' }), get: (id: string) => document.getElementById(id)! };
+  toolbar({ label: 'Test actions' })(bar);
+  return { bar, get: (id: string) => document.getElementById(id)! };
 }
 
 const press = (key: string) =>
@@ -48,8 +49,8 @@ describe("toolbars, as VS Code's action bar", () => {
   });
 
   it('can leave Tab out entirely (pane header actions)', () => {
-    const { action, get } = make();
-    action.update({ tabStop: false });
+    const { bar, get } = make();
+    toolbar({ tabStop: false })(bar); // (the attachment running again, its argument changed)
     expect(['a', 'b', 'c'].map((id) => get(id).tabIndex)).toEqual([-1, -1, -1]);
   });
 });

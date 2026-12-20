@@ -275,7 +275,7 @@
             <button
               class="icon-button small"
               aria-label={button.tooltip}
-              use:hover={{ text: button.tooltip }}
+              {@attach hover({ text: button.tooltip })}
               onclick={button.run}
             >
               <span class="codicon codicon-{button.icon}"></span>
@@ -332,7 +332,7 @@
         onkeydown={request.hideInput ? keydown : undefined}
         style:max-height="{listHeight + 7}px"
         bind:this={list}
-        use:scrollbar
+        {@attach scrollbar()}
       >
         {#each matches as { item, hits, descriptionHits }, i (item.id)}
           <!-- (The field keeps the focus and its keys move the active row, as VS Code's combobox does.) -->
@@ -385,7 +385,7 @@
                   class="icon-button small"
                   tabindex="-1"
                   aria-label={item.button.tooltip}
-                  use:hover={{ text: item.button.tooltip }}
+                  {@attach hover({ text: item.button.tooltip })}
                   onclick={(e) => {
                     e.stopPropagation();
                     pressButton(i);

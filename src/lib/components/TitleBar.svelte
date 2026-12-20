@@ -130,11 +130,11 @@
 
   <div class="center">
     <div class={['command-center', { hidden: !shown['command-center'] }]}>
-      <span class="contents" use:toolbar>
+      <span class="contents" {@attach toolbar()}>
         <button
           class={['icon-button action', { hidden: !shown.navigation }]}
           aria-label="Go back"
-          use:hover={{ text: 'Go Back' }}
+          {@attach hover({ text: 'Go Back' })}
           disabled={!canGoBack}
           onclick={onback}
         >
@@ -143,14 +143,14 @@
         <button
           class={['icon-button action', { hidden: !shown.navigation }]}
           aria-label="Go forward"
-          use:hover={{ text: 'Go Forward' }}
+          {@attach hover({ text: 'Go Forward' })}
           disabled={!canGoForward}
           onclick={onforward}
         >
           <span class="codicon codicon-arrow-right"></span>
         </button>
       </span>
-      <button class="command-center-center" use:hover={{ text: `Search ${label}` }} onclick={onsearch}>
+      <button class="command-center-center" {@attach hover({ text: `Search ${label}` })} onclick={onsearch}>
         <span class="search-label">{label}</span>
       </button>
     </div>
@@ -159,7 +159,7 @@
   <div class="right">
     {#if update.state !== 'none'}
       <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
-      <div class="update" use:toolbar>
+      <div class="update" {@attach toolbar()}>
         <button
           class={[
             'update-indicator',
@@ -177,7 +177,7 @@
         </button>
       </div>
     {/if}
-    <div class={['layout', { hidden: !shown['layout-controls'] }]} use:toolbar={{ label: 'Title actions' }}>
+    <div class={['layout', { hidden: !shown['layout-controls'] }]} {@attach toolbar({ label: 'Title actions' })}>
       {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
         {@const title = `${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`}
         <button
@@ -185,7 +185,7 @@
           data-toggle={toggle.label}
           aria-label={title}
           aria-pressed={toggle.on}
-          use:hover={{ text: title }}
+          {@attach hover({ text: title })}
           onclick={toggle.run}
         >
           <span class="codicon codicon-{toggle.icon}{toggle.on === false ? '-off' : ''}"></span>
@@ -195,7 +195,7 @@
         <button
           class="icon-button action"
           aria-label="Toggle Notifications"
-          use:hover={{ text: 'Toggle Notifications' }}
+          {@attach hover({ text: 'Toggle Notifications' })}
           onclick={bell}
         >
           <span class="codicon codicon-bell"></span>

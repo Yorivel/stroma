@@ -1,5 +1,5 @@
 /**
- * Tooltips as VS Code's workbench hovers, as a Svelte action: `<button use:hover={{ text: 'Mods', placement: 'right' }}>`.
+ * Tooltips as VS Code's workbench hovers, as an attachment: `<button {@attach hover({ text: 'Mods', placement: 'right' })}>`.
  *
  * Taken from VS Code (platform/hover/browser/hover.css, base/browser/ui/hover/hoverWidget.*, contrib/modernUI/.../
  * frostedGlass.css): a compact box (12 px, 2 px 8 px, 3 px corners) on frosted glass with a 6 px pointer whose centre
@@ -11,6 +11,7 @@
  * tooltip element is shared by the whole window; styles: `.workbench-hover` in app.css.
  */
 import type { Action } from 'svelte/action';
+import { attachment } from './attach';
 
 /** Which side of the element the tooltip appears on. */
 export type Placement = 'right' | 'top' | 'bottom';
@@ -120,7 +121,7 @@ if (typeof window !== 'undefined') {
 }
 
 /** Shows a tooltip for the element; see the module comment. */
-export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
+const hoverAction: Action<HTMLElement, HoverOptions> = (node, initial) => {
   let options = initial;
 
   const enter = () => {
@@ -161,3 +162,5 @@ export const hover: Action<HTMLElement, HoverOptions> = (node, initial) => {
     },
   };
 };
+
+export const hover = attachment(hoverAction);

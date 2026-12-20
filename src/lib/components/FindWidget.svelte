@@ -198,7 +198,7 @@
             class={['monaco-custom-toggle', { checked: options[t.option] }]}
             aria-pressed={options[t.option]}
             aria-label={t.label}
-            use:hover={{ text: `${t.label} (Alt+${t.key.toUpperCase()})` }}
+            {@attach hover({ text: `${t.label} (Alt+${t.key.toUpperCase()})` })}
             onclick={() => (options[t.option] = !options[t.option])}
           >
             <span class="codicon codicon-{t.icon}"></span>
@@ -213,7 +213,7 @@
       class="button"
       aria-label="Previous Match"
       disabled={!canMove}
-      use:hover={{ text: 'Previous Match (Shift+Enter)' }}
+      {@attach hover({ text: 'Previous Match (Shift+Enter)' })}
       onclick={onprevious}
     >
       <span class="codicon codicon-arrow-up"></span>
@@ -222,7 +222,7 @@
       class="button"
       aria-label="Next Match"
       disabled={!canMove}
-      use:hover={{ text: 'Next Match (Enter)' }}
+      {@attach hover({ text: 'Next Match (Enter)' })}
       onclick={onnext}
     >
       <span class="codicon codicon-arrow-down"></span>
@@ -231,7 +231,7 @@
       class={['button toggle', { checked: filter }]}
       aria-pressed={filter}
       aria-label="Show Only Matches"
-      use:hover={{ text: 'Show Only Matches' }}
+      {@attach hover({ text: 'Show Only Matches' })}
       onclick={() => (filter = !filter)}
     >
       <span class="codicon codicon-list-filter"></span>
@@ -242,14 +242,14 @@
       aria-haspopup="menu"
       aria-expanded={filters.open}
       aria-label={filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...'}
-      use:hover={{ text: filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...' }}
-      use:menuButton={(button, keyboard) => filters.onopen(button.getBoundingClientRect(), keyboard)}
+      {@attach hover({ text: filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...' })}
+      {@attach menuButton((button, keyboard) => filters.onopen(button.getBoundingClientRect(), keyboard))}
     >
       <span class="codicon codicon-filter"></span>
     </button>
   </div>
 
-  <button class="button close" aria-label="Close" use:hover={{ text: 'Close (Escape)' }} onclick={onclose}>
+  <button class="button close" aria-label="Close" {@attach hover({ text: 'Close (Escape)' })} onclick={onclose}>
     <span class="codicon codicon-close"></span>
   </button>
 

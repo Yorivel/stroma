@@ -3,13 +3,14 @@
  */
 import { tick } from 'svelte';
 import { log } from './log';
+import { attachment } from './attach';
 
 /**
- * `use:fadeIn={src}` on a picture: hidden until it has loaded, then it fades in (app.css `img.fade-in`), and a
+ * `{@attach fadeIn(src)}` on a picture: hidden until it has loaded, then it fades in (app.css `img.fade-in`), and a
  * `.fade-placeholder` beside it fades out, so a placeholder never gives way to an empty box first. One from the
  * cache shows at once, without the fade; a new address hides it again until that one has loaded.
  */
-export function fadeIn(img: HTMLImageElement, _src?: string | null) {
+function fadeInAction(img: HTMLImageElement, _src?: string | null) {
   img.classList.add('fade-in');
   const loaded = () => img.classList.add('loaded');
   const check = () => {
@@ -27,11 +28,11 @@ export function fadeIn(img: HTMLImageElement, _src?: string | null) {
 let viewObserver: IntersectionObserver | undefined;
 
 /**
- * `use:inView`: the element has the class `in-view` while any of it is on screen (scrolled into its list's view), so
+ * `{@attach inView()}`: the element has the class `in-view` while any of it is on screen (scrolled into its list's view), so
  * what only matters when seen, as the skeletons' shimmer, runs for those alone: a list of hundreds kept them all
  * running before.
  */
-export function inView(node: Element) {
+function inViewAction(node: Element) {
   viewObserver ??= new IntersectionObserver((entries) => {
     for (const e of entries) e.target.classList.toggle('in-view', e.isIntersecting);
   });
@@ -106,3 +107,7 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement): void {
     target.focus();
   }
 }
+
+export const fadeIn = attachment(fadeInAction);
+
+export const inView = attachment(inViewAction);

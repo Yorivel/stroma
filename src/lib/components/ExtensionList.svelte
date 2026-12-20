@@ -88,12 +88,10 @@
     sizes.observe(view);
     sizes.observe(node);
     view.addEventListener('scroll', update, { passive: true });
-    return {
-      destroy() {
-        sizes.disconnect();
-        cancelAnimationFrame(frame);
-        view.removeEventListener('scroll', update);
-      },
+    return () => {
+      sizes.disconnect();
+      cancelAnimationFrame(frame);
+      view.removeEventListener('scroll', update);
     };
   }
   const barWidths = (i: number) => [55 + ((i * 17) % 30), 70 + ((i * 13) % 25), 30 + ((i * 7) % 15)];
@@ -136,7 +134,7 @@
   }
 </script>
 
-<div class="list list-rows" role="listbox" aria-label={label} bind:this={list} use:track>
+<div class="list list-rows" role="listbox" aria-label={label} bind:this={list} {@attach track}>
   <div class="spacer" style:height="{first * ROW}px"></div>
   {#each shownRows as r, n (key(r))}
     {@const i = first + n}
@@ -155,7 +153,7 @@
       aria-posinset={i + 1}
       tabindex={i === tabRow ? 0 : -1}
       data-row={k}
-      use:inView
+      {@attach inView()}
       onclick={(e) => {
         selected = k;
         if (!(e.target as Element).closest('button')) onopen?.(r);
@@ -174,7 +172,7 @@
             class="icon"
             src={picture}
             alt=""
-            use:fadeIn={picture}
+            {@attach fadeIn(picture)}
             onerror={() => (broken = { ...broken, [k]: true })}
           />
         {/if}

@@ -128,7 +128,7 @@
   </div>
   <div
     class="list-scroll"
-    use:scrollbar={{ smooth: 125 }}
+    {@attach scrollbar({ smooth: 125 })}
     use:contextmenu={(target) => {
       const row = target.closest<HTMLElement>('[data-row]')?.dataset.row;
       const mine = sections ? installed.find((c) => installedKey(c) === row) : undefined;

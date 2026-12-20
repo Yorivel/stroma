@@ -239,7 +239,7 @@
       if (next !== view) onview(next);
     };
     node.addEventListener('wheel', turn, { passive: false });
-    return { destroy: () => node.removeEventListener('wheel', turn) };
+    return () => node.removeEventListener('wheel', turn);
   }
 </script>
 
@@ -250,8 +250,8 @@
     class={['chip', { active: open?.of === `profile:${g.game.id}` }]}
     aria-haspopup="menu"
     aria-label="Profile: {g.game.profile}"
-    use:hover={{ text: 'Switch Profile' }}
-    use:menuButton={(b, keyboard) => drop(`profile:${g.game.id}`, b, keyboard, profileEntries(g))}
+    {@attach hover({ text: 'Switch Profile' })}
+    {@attach menuButton((b, keyboard) => drop(`profile:${g.game.id}`, b, keyboard, profileEntries(g)))}
     ><span class="codicon codicon-layers"></span><span class="chip-label">{g.game.profile}</span><span
       class="codicon codicon-chevron-down"
     ></span></button
@@ -262,21 +262,21 @@
   {#if !g.game.install}
     <span class="state"><span class="codicon codicon-warning"></span>Not installed</span>
   {:else if !g.game.supported}
-    <span class="state" use:hover={{ text: launchProblem(g.game, []) ?? '' }}
+    <span class="state" {@attach hover({ text: launchProblem(g.game, []) ?? '' })}
       ><span class="codicon codicon-info"></span>Can't be launched yet</span
     >
   {/if}
   {#if g.notes}
     <button
       class="chip"
-      use:hover={{ text: 'The game was updated: these mods replace files the update changed' }}
+      {@attach hover({ text: 'The game was updated: these mods replace files the update changed' })}
       onclick={() => onattention(g, 'notes')}
       ><span class="codicon codicon-warning"></span>{g.notes}
       {g.notes === 1 ? 'mod' : 'mods'} to check</button
     >
   {/if}
   {#if updates[g.game.id]}
-    <button class="chip" use:hover={{ text: 'Show Updates' }} onclick={() => onattention(g, 'updates')}
+    <button class="chip" {@attach hover({ text: 'Show Updates' })} onclick={() => onattention(g, 'updates')}
       ><span class="codicon codicon-arrow-circle-up"></span>{updates[g.game.id]}
       {updates[g.game.id] === 1 ? 'update' : 'updates'}</button
     >
@@ -302,7 +302,7 @@
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
 
-<div class={['home', { grabbing: drag }]} use:scrollbar use:contextmenu={pageMenu} use:wheel>
+<div class={['home', { grabbing: drag }]} {@attach scrollbar()} use:contextmenu={pageMenu} {@attach wheel}>
   <div class="page">
     {#if games?.length}
       <header>
@@ -310,7 +310,7 @@
         <button
           class="monaco-button secondary tool"
           aria-haspopup="menu"
-          use:menuButton={(b, keyboard) => drop('view', b, keyboard, viewEntries())}
+          {@attach menuButton((b, keyboard) => drop('view', b, keyboard, viewEntries()))}
           ><span class="codicon codicon-{HOME_VIEWS.find(([id]) => id === view)?.[2]}"></span>View<span
             class="codicon codicon-chevron-down"
           ></span></button

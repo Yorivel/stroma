@@ -1,5 +1,5 @@
 /**
- * VS Code's overlay scrollbars as a Svelte action: `<div class="list" use:scrollbar>` (base/browser/ui/scrollbar/*,
+ * VS Code's overlay scrollbars as an attachment: `<div class="list" {@attach scrollbar()}>` (base/browser/ui/scrollbar/*,
  * media/scrollbars.css, contrib/modernUI/.../roundedCorners.css and modernUI.contribution.ts).
  *
  * The element's own scrollbar is hidden and VS Code's is drawn over the content on its edge instead: 8 px (Modern UI's
@@ -18,6 +18,7 @@
  */
 import type { Action } from 'svelte/action';
 import { trackPointer } from './pointer';
+import { attachment } from './attach';
 
 /** How long the scrollbar stays after a scroll without the pointer over it (scrollableElement.ts HIDE_TIMEOUT). */
 const HIDE_AFTER = 500;
@@ -70,7 +71,7 @@ export function wheelDistance(e: WheelEvent, horizontal: boolean): number {
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 /** Gives the element VS Code's overlay scrollbar; see the module comment. */
-export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (node, options = {}) => {
+const scrollbarAction: Action<HTMLElement, ScrollbarOptions | undefined> = (node, options = {}) => {
   const horizontal = options.horizontal ?? false;
   const size = options.size ?? 8;
   node.classList.add('scrollbar-hidden');
@@ -259,3 +260,5 @@ export const scrollbar: Action<HTMLElement, ScrollbarOptions | undefined> = (nod
     },
   };
 };
+
+export const scrollbar = attachment(scrollbarAction);

@@ -39,7 +39,7 @@
     <button
       class="icon-button codicon codicon-close"
       aria-label="Close Banner"
-      use:hover={{ text: 'Close Banner' }}
+      {@attach hover({ text: 'Close Banner' })}
       onclick={onclose}
     ></button>
   </div>
