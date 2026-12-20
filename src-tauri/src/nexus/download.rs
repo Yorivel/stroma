@@ -290,14 +290,28 @@ mod tests {
                 let n = stream.read(&mut request).unwrap();
                 tell.send(String::from_utf8_lossy(&request[..n]).to_lowercase()).unwrap();
                 let len = file.len();
+                // (each answer says it closes its connection, which it does: else the client may send the next
+                // request down the closed one, a flaky "cut short" on CI)
                 let answer = match i {
-                    0 => [format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n").as_bytes(), &file[..40]].concat(),
+                    0 => [
+                        format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {len}\r\n\r\n").as_bytes(),
+                        &file[..40],
+                    ]
+                    .concat(),
                     1 => [
-                        format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n", len - 40).as_bytes(),
+                        format!(
+                            "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                            len - 40
+                        )
+                        .as_bytes(),
                         &file[40..],
                     ]
                     .concat(),
-                    _ => [format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n").as_bytes(), file].concat(),
+                    _ => [
+                        format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {len}\r\n\r\n").as_bytes(),
+                        file,
+                    ]
+                    .concat(),
                 };
                 stream.write_all(&answer).unwrap();
             }
