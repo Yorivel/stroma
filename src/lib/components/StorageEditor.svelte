@@ -10,6 +10,7 @@
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes } from '#lib/format.ts';
   import Sash from '#lib/components/Sash.svelte';
+  import SplitButton from '#lib/components/SplitButton.svelte';
   import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
@@ -143,20 +144,15 @@
   </div>
   <div class="sidebar-container">
     <div class="new-profile-button">
-      <div class="monaco-button-dropdown">
-        <button class="monaco-button primary" onclick={onaddgame}>Add Game...</button>
-        <div class="monaco-button-dropdown-separator"><div></div></div>
-        <button
-          class="monaco-button primary monaco-dropdown-button"
-          aria-label="More Actions..."
-          onclick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            contextMenu.show(addMenu(), r.left, r.bottom, false);
-          }}
-        >
-          <span class="codicon codicon-chevron-down"></span>
-        </button>
-      </div>
+      <SplitButton
+        label="Add Game..."
+        wide
+        onclick={onaddgame}
+        onmore={(button, keyboard) => {
+          const r = button.getBoundingClientRect();
+          contextMenu.show(addMenu(), r.left, r.bottom, keyboard);
+        }}
+      />
     </div>
     <div
       class="profiles-list"
@@ -333,34 +329,6 @@
     align-items: center;
     height: 40px;
     flex: none;
-  }
-  .monaco-button-dropdown {
-    flex-grow: 1;
-    display: flex;
-  }
-  .monaco-button-dropdown > .monaco-button:first-child {
-    flex: 1;
-    border-radius: var(--radius-s) 0 0 var(--radius-s);
-  }
-  .monaco-dropdown-button {
-    display: flex;
-    align-items: center;
-    padding: 0 4px;
-    border-radius: 0 var(--radius-s) var(--radius-s) 0;
-  }
-  /* (button.css: the line between the two halves, 4 px short of each edge, on the button's colour) */
-  .monaco-button-dropdown-separator {
-    padding: 4px 0;
-    background: var(--button-bg);
-    cursor: default;
-  }
-  .monaco-button-dropdown-separator > div {
-    height: 100%;
-    width: 1px;
-    background: var(--button-separator);
-  }
-  .monaco-dropdown-button .codicon {
-    font-size: 16px;
   }
   .profiles-list {
     margin-top: 15px;

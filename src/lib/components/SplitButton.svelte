@@ -12,6 +12,7 @@
     tip = label,
     moreLabel = 'More Actions...',
     disabled = false,
+    wide = false,
     onclick,
     onmore,
   }: {
@@ -22,12 +23,14 @@
     moreLabel?: string;
     /** The action can't run now; its arrow still opens. */
     disabled?: boolean;
+    /** It fills its row, its label centred (the Profiles editor's New Profile button, the Storage page's Add Game). */
+    wide?: boolean;
     onclick: () => void;
     onmore: (button: HTMLElement, keyboard: boolean) => void;
   } = $props();
 </script>
 
-<div class="monaco-button-dropdown">
+<div class={['monaco-button-dropdown', { wide }]}>
   <!-- (the hover on a box around it: a disabled button has none of its own) -->
   <span class="box" {@attach hover({ text: tip })}>
     <button class="monaco-button primary action" {disabled} {onclick}>
@@ -50,6 +53,14 @@
   .monaco-button-dropdown {
     display: flex;
     flex-shrink: 0;
+  }
+  .wide {
+    flex-grow: 1;
+  }
+  .wide .box,
+  .wide .action {
+    flex: 1;
+    justify-content: center;
   }
   /* (a disabled action is see-through: over a picture, the editor's colour under it) */
   .box {

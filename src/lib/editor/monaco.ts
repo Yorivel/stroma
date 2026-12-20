@@ -53,7 +53,7 @@ monaco.languages.register({ id: 'cpp', extensions: ['.fx', '.fxh', '.hlsl', '.gl
 jsonDefaults.setDiagnosticsOptions({ validate: true, comments: 'ignore', trailingCommas: 'warning' });
 
 /** Shows the editor in the theme of the page, also when that changes. Returns what stops it. */
-export function followTheme(): () => void {
+function followTheme(): () => void {
   const show = () => monaco.editor.setTheme(document.documentElement.dataset.theme ?? 'dark-plus');
   show();
   const changes = new MutationObserver(show);
