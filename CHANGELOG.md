@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-21
+
 ### Changed
 
 - The Explorer opens a mod's text file in an editor tab, as VS Code's Explorer does, instead of the mod's window; Game Output's own files still open in its window, which can make a mod of them
