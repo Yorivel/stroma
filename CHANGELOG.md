@@ -11,6 +11,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Lists showed a second, browser scrollbar beside their own once scrolled (the Explorer, the other side bar views): the browser's bar stays hidden
 - Opening a JSON file in the editor no longer logs "depends on UNKNOWN service" errors: Monaco's JSON support no longer loads editor features Stroma never chose
 
 ## [0.43.1] - 2026-12-21

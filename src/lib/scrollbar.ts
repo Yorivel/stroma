@@ -74,7 +74,9 @@ const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const scrollbarAction: Action<HTMLElement, ScrollbarOptions | undefined> = (node, options = {}) => {
   const horizontal = options.horizontal ?? false;
   const size = options.size ?? 8;
-  node.classList.add('scrollbar-hidden');
+  // (the browser's own bar hidden by an inline style: a class would go as soon as Svelte sets the element's classes
+  // again, as Tree.svelte's `scrolled` does on the first scroll, and the browser's bar would show beside this one)
+  node.style.setProperty('scrollbar-width', 'none');
 
   const bar = document.createElement('div');
   bar.className = `overlay-scrollbar ${horizontal ? 'horizontal' : 'vertical'} invisible`;

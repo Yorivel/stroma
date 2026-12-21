@@ -505,12 +505,6 @@ input {
 
 /* Scrollbars: VS Code's overlay scrollbars (src/lib/scrollbar.ts; base/browser/ui/scrollbar/media/scrollbars.css,
    modernUI roundedCorners.css). Every scrolling part uses them; the native one is hidden. */
-.scrollbar-hidden {
-  scrollbar-width: none;
-}
-.scrollbar-hidden::-webkit-scrollbar {
-  display: none;
-}
 .overlay-scrollbar {
   position: absolute;
   z-index: 11;
