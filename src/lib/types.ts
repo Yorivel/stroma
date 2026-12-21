@@ -180,6 +180,8 @@ export interface GameSizes {
 export interface Profile {
   /** Its folder name in the game's Profiles folder. */
   name: string;
+  /** The game's main one: what Launch on Home and a start outside Stroma play. Only the user changes it. */
+  main: boolean;
   /** How many mods it has on; null when its load order can't be read (the core logs why). */
   enabledCount: number | null;
   /** Its own saves and settings (#74), of each kind its game names (none: the game names none). */

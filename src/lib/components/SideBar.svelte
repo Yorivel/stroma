@@ -44,6 +44,7 @@
     onnewprofile,
     onrenameprofile,
     ondeleteprofile,
+    onmainprofile,
     profileEntries = () => [],
     onaddgame,
     onrefresh,
@@ -96,6 +97,8 @@
     /** A profile renamed. */
     onrenameprofile: (old: string, name: string) => void;
     ondeleteprofile: (profile: string) => void;
+    /** Set as Main Profile. */
+    onmainprofile: (profile: string) => void;
     /** A profile's own entries for its right-click menu, after the others (its own saves and settings, #74). */
     profileEntries?: (profile: string) => MenuEntry[];
     onaddgame: () => void;
@@ -240,6 +243,11 @@
       return [
         { label: 'New Profile...', run: () => newProfile() },
         { label: 'Duplicate...', run: () => newProfile(profile) },
+        {
+          label: 'Set as Main Profile',
+          disabled: profiles.find((p) => p.name === profile)?.main,
+          run: () => onmainprofile(profile),
+        },
         'separator',
         { label: 'Rename...', keybinding: 'F2', run: () => renameProfile(profile) },
         { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
@@ -493,9 +501,13 @@
                   {@attach hover({ text: `Own ${o.kind}: this profile plays with its own` })}
                 ></span>
               {/each}
-              <!-- (the profile shown, as VS Code's Profiles editor marks the one in use: a tick and "Active") -->
-              {#if p.name === activeProfile}<span class="active-mark">
-                  <span class="codicon codicon-check"></span>Active
+              <!-- (the one the game is played with, as VS Code's Profiles editor marks its own in use: a tick and a
+                   word; the one shown is the row selected) -->
+              {#if p.main}<span
+                  class="main-mark"
+                  {@attach hover({ text: 'Played by Launch on Home and when the game is started outside Stroma' })}
+                >
+                  <span class="codicon codicon-check"></span>Main
                 </span>{/if}
             </button>
             <span class="inline">
@@ -644,7 +656,7 @@
   }
   /* (userDataProfilesEditor.css .profile-list-item-description: .9em at .7 opacity, 2 px in, the tick 16 px; not
      `.active`, which is also the open menu button's state) */
-  .active-mark {
+  .main-mark {
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -653,7 +665,7 @@
     opacity: 0.7;
     white-space: nowrap;
   }
-  /* A profile's own saves / settings: icons at the active mark's dimness */
+  /* A profile's own saves / settings: icons at the main mark's dimness */
   .own {
     flex-shrink: 0;
     margin-right: 4px;

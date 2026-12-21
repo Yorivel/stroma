@@ -377,14 +377,15 @@ impl ManagedGame {
                     .ok_or_else(|| Error::not_found("profile", FIRST_PROFILE))?;
                 log::warn!("{name}: {e}; using profile {first}");
                 let mut game = Self { id, name, setup, file, profile: first.clone() };
-                game.make_active(first)?;
+                game.set_main(&first)?;
                 game
             }
             Err(e) => return Err(e),
         };
         if game.file.profile != game.profile.as_str() {
             // (Named with another case in Game.toml: written as the folder is named.)
-            game.make_active(game.profile.clone())?;
+            let main = game.profile.clone();
+            game.set_main(&main)?;
         }
         Ok(game)
     }
@@ -394,7 +395,8 @@ impl ManagedGame {
         &self.profile
     }
 
-    /// The game's default profile: the one a start from Steam runs.
+    /// The game's main (default) profile: the one Launch on Home and a start from Steam play. Only the user changes it,
+    /// save where a game would be left without one ([`Self::open_in`]).
     pub fn default_profile(&self) -> &str {
         &self.file.profile
     }
@@ -526,39 +528,47 @@ impl ManagedGame {
         Ok(())
     }
 
-    /// Switches to another profile (it must exist).
+    /// Makes another profile (it must exist) the main one, and works on it.
     pub fn switch_profile(&mut self, profile: &str) -> Result<()> {
-        let profile = self.setup.existing_profile(profile)?;
-        self.make_active(profile)
+        self.profile = self.setup.existing_profile(profile)?;
+        self.set_main(&self.profile.clone())
     }
 
-    /// Creates a profile (empty, or a copy of another) and switches to it.
+    /// Creates a profile (empty, or a copy of another) and switches to it: a new one becomes the main one.
     pub fn create_profile(&mut self, name: &str, copy_of: Option<&str>) -> Result<()> {
         let created = match copy_of {
             Some(from) => self.setup.copy_profile(from, name)?,
             None => self.setup.create_profile(name)?,
         };
-        self.make_active(created)
+        self.switch_profile(&created)
     }
 
-    /// Renames a profile; the active one stays active under its new name.
+    /// Renames a profile; the main one, and the one worked on, stay so under the new name.
     pub fn rename_profile(&mut self, old: &str, new: &str) -> Result<()> {
-        let was_active = self.setup.existing_profile(old)? == self.profile;
-        let renamed = self.setup.rename_profile(old, new)?;
-        if was_active {
-            self.make_active(renamed)?;
+        let old = self.setup.existing_profile(old)?;
+        let renamed = self.setup.rename_profile(&old, new)?;
+        if self.file.profile == old.as_str() {
+            self.set_main(&renamed)?;
+        }
+        if self.profile == old {
+            self.profile = renamed;
         }
         Ok(())
     }
 
-    /// Deletes a profile. When it is the active one, another becomes active first (so `Game.toml` never names a
-    /// deleted profile, even if deleting fails half way).
-    pub fn delete_profile(&mut self, name: &str) -> Result<()> {
+    /// Deletes a profile. The main one goes only with another, `main`, to take over from it: that is done first (so
+    /// `Game.toml` never names a deleted profile, even if deleting fails half way).
+    pub fn delete_profile(&mut self, name: &str, main: Option<&str>) -> Result<()> {
         let doomed = self.setup.existing_profile(name)?;
-        if doomed == self.profile {
-            if let Some(other) = self.setup.profile_names()?.into_iter().find(|p| *p != doomed) {
-                self.make_active(other)?;
-            }
+        if self.file.profile == doomed.as_str() && self.setup.profile_names()?.len() > 1 {
+            let next = main.map(|main| self.setup.existing_profile(main)).transpose()?.filter(|main| *main != doomed);
+            let next = next.ok_or_else(|| {
+                Error::refused("profile", doomed.to_string(), "it is the main profile: another has to take over first")
+            })?;
+            self.set_main(&next)?;
+        }
+        if self.profile == doomed {
+            self.profile = self.setup.existing_profile(&self.file.profile)?;
         }
         self.setup.delete_profile(&doomed) // (which refuses the last one)
     }
@@ -642,14 +652,13 @@ impl ManagedGame {
         Ok(Some(new_id))
     }
 
-    /// Makes `profile` (which exists) the active one, in `Game.toml` too.
-    fn make_active(&mut self, profile: FolderName) -> Result<()> {
+    /// Writes `profile` (which exists) into `Game.toml` as the main one.
+    fn set_main(&mut self, profile: &FolderName) -> Result<()> {
         if self.file.profile != profile.as_str() {
-            log::info!("{}: profile {} -> {profile}", self.name, self.file.profile);
+            log::info!("{}: main profile {} -> {profile}", self.name, self.file.profile);
             self.file.profile = profile.to_string();
             self.file.write(&self.setup.dir.join(GAME_FILE))?;
         }
-        self.profile = profile;
         Ok(())
     }
 }
@@ -870,7 +879,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn profiles_switch_only_to_existing_ones_and_delete_switches_first() {
+    fn only_the_user_changes_the_main_profile() {
         let (tmp, data, library) = setup();
         let apps = [steam_app(&tmp, 1, "Test Game")];
         add_steam_game_to(&data, &library, &apps, 1).unwrap();
@@ -888,10 +897,18 @@ pub(crate) mod tests {
 
         game.rename_profile("Default", "Main").unwrap();
         assert_eq!(game.profile().as_str(), "Main");
-        game.delete_profile("main").unwrap();
+        game.show_profile("Testing").unwrap();
+        game.rename_profile("Testing", "Tried").unwrap();
+        assert_eq!(game.profile().as_str(), "Tried", "a tab's profile is followed");
+        assert_eq!(game_file(&library, "Test Game").profile, "Main", "and doesn't become the main one");
+        game.rename_profile("Tried", "Testing").unwrap();
+        for next in [None, Some("main")] {
+            assert!(matches!(game.delete_profile("main", next), Err(Error::Refused { .. })), "none takes over");
+        }
+        game.delete_profile("main", Some("testing")).unwrap();
         assert_eq!(game.profile().as_str(), "Testing");
         assert_eq!(game_file(&library, "Test Game").profile, "Testing");
-        assert!(matches!(game.delete_profile("Testing"), Err(Error::Refused { .. })));
+        assert!(matches!(game.delete_profile("Testing", None), Err(Error::Refused { .. })));
         assert!(ManagedGame::open(&data, &id(&library, "Other")).is_err());
         assert!(ManagedGame::open(&data, "no-such-library/Test Game").is_err());
     }

@@ -5,6 +5,7 @@ import type { MenuEntry, Profile, QuickRequest } from '#lib/types.ts';
 
 const profile = (name: string, saves: boolean, kept = false): Profile => ({
   name,
+  main: true,
   enabledCount: 0,
   own: [
     { kind: 'saves', on: saves, kept },

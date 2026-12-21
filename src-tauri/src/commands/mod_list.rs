@@ -7,6 +7,8 @@ use super::*;
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     name: String,
+    /// The game's main one: what Launch on Home and a start outside Stroma play.
+    main: bool,
     /// How many mods it has on; `None` when its load order can't be read (that is logged).
     enabled_count: Option<usize>,
     /// Its own saves and settings (#74), of each kind the game names where it keeps them.
@@ -300,7 +302,7 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
                 kept: crate::profile_folders::kept(&dir, kind),
             })
             .collect();
-        ProfileView { name: p.into(), enabled_count, own }
+        ProfileView { main: p.as_str() == game.default_profile(), name: p.into(), enabled_count, own }
     };
     Ok(game.setup.profile_names()?.into_iter().map(view).collect())
 }
@@ -663,7 +665,7 @@ pub fn remove_separator(state: State, game: String, profile: Option<String>, lab
     edit_order(&state, &game, profile.as_deref(), &format!("separator {label} removed"), |o| o.remove_separator(&label))
 }
 
-/// Switches the active profile.
+/// Makes a profile the game's main one: what Launch on Home and a start outside Stroma play.
 #[tauri::command]
 pub fn switch_profile(state: State, game: String, profile: String) -> Answer<GameView> {
     change_game(&state, &game, None, |g| g.switch_profile(&profile))
@@ -857,10 +859,10 @@ fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::G
         })
 }
 
-/// Deletes a profile; when it was active, another one becomes active first.
+/// Deletes a profile; the main one with the one the user picked to take over (`main`).
 #[tauri::command]
-pub fn delete_profile(state: State, game: String, profile: String) -> Answer<GameView> {
-    change_game(&state, &game, None, |g| g.delete_profile(&profile))
+pub fn delete_profile(state: State, game: String, profile: String, main: Option<String>) -> Answer<GameView> {
+    change_game(&state, &game, None, |g| g.delete_profile(&profile, main.as_deref()))
 }
 
 /// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for an

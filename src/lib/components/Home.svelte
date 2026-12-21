@@ -128,8 +128,8 @@
   const profileEntries = (g: HomeGame): MenuEntry[] => [
     ...g.profiles.map((p) => ({
       label: p.name,
-      checked: p.name === g.game.profile,
-      run: () => p.name !== g.game.profile && onprofile(g, p.name),
+      checked: p.main,
+      run: () => !p.main && onprofile(g, p.name),
     })),
     'separator',
     {
@@ -253,8 +253,8 @@
   <button
     class={['chip', { active: open?.of === `profile:${g.game.id}` }]}
     aria-haspopup="menu"
-    aria-label="Profile: {g.game.profile}"
-    {@attach hover({ text: 'Switch Profile' })}
+    aria-label="Main profile: {g.game.profile}"
+    {@attach hover({ text: 'Main profile: played by Launch and when the game is started outside Stroma' })}
     {@attach menuButton((b, keyboard) => drop(`profile:${g.game.id}`, b, keyboard, profileEntries(g)))}
   >
     <span class="codicon codicon-layers"></span><span class="chip-label">{g.game.profile}</span><span

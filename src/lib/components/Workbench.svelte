@@ -136,6 +136,7 @@
     MenuEntry,
     ModalPlace,
     Notice,
+    Profile,
     FomodState,
     PanelAlignment,
     PickItem,
@@ -1596,7 +1597,7 @@
         id: `${game.id}|${p.name}`,
         label: p.name,
         icon: 'layers',
-        description: [game.name, ownText(p)].filter(Boolean).join(' · '),
+        description: [game.name, p.main && 'Main', ownText(p)].filter(Boolean).join(' · '),
       })),
     );
     items.push({ id: 'add-game', label: 'Add a Game...', icon: 'add', separator: games.length ? '' : undefined });
@@ -1735,16 +1736,45 @@
   }
 
   async function deleteProfile(profile: string) {
-    // (its own saves and settings, #74, are in its folder: they go too)
     const found = current?.profiles.find((p) => p.name === profile);
-    const own = found ? ownText(found).replaceAll(' · ', ' and ') : '';
+    const others = (current?.profiles ?? []).filter((p) => p !== found);
+    // (the main one: which takes over is the user's to say)
+    if (found?.main && others.length > 1) {
+      quick = {
+        title: `Delete '${profile}', the main profile`,
+        placeholder: 'Pick the profile that becomes the main one',
+        items: others.map((p) => ({ id: p.name, label: p.name, icon: 'layers', description: ownText(p) || undefined })),
+        onpick: (item) => void confirmDeleteProfile(found, item.id),
+      };
+    } else if (found) await confirmDeleteProfile(found, found.main ? others[0]?.name : undefined);
+  }
+  async function confirmDeleteProfile(found: Profile, main?: string) {
+    // (its own saves and settings, #74, are in its folder: they go too)
+    const own = ownText(found).replaceAll(' · ', ' and ');
+    const detail = ['The mods themselves stay.'];
+    if (own) detail.push(`Its ${own} go with it.`);
+    if (main) detail.push(`'${main}' becomes the main profile.`);
+    // (not "to the Recycle Bin": Windows may be set to delete at once; VS Code's has no detail at all)
     const sure = await confirm(
-      `Are you sure you want to delete the profile '${profile}'?`,
-      // (not "to the Recycle Bin": Windows may be set to delete at once; VS Code's has no detail at all)
-      own ? `The mods themselves stay. Its ${own} go with it.` : 'The mods themselves stay.',
+      `Are you sure you want to delete the profile '${found.name}'?`,
+      detail.join(' '),
       '&Delete',
     );
-    if (sure) await profileChange('delete_profile', { profile }, profile);
+    if (sure) await profileChange('delete_profile', { profile: found.name, main }, found.name);
+  }
+
+  /** The profile shown, and whether it is the game's main one. */
+  const shownProfile = $derived(current?.profiles.find((p) => p.name === current?.game.profile));
+
+  /** Set as Main Profile: what Launch on Home and a start outside Stroma play from the next start on. */
+  async function setMainProfile(game: string, profile: string) {
+    if (!(await call<GameView>('switch_profile', { game, profile }))) return;
+    await reloadGames();
+    // (every tab of the game marks it: the others are read again as they show)
+    const mine = (id: string) => profileOf(id)?.game === game;
+    views = Object.fromEntries(Object.entries(views).filter(([id]) => !mine(id) || id === profileTab));
+    if (mine(profileTab)) await showView(viewOf(profileTab));
+    if (running.includes(game)) notify('info', `'${profile}' is played from the game's next start.`);
   }
 
   /** A profile created, renamed or deleted: a change to the game, not to a tab's profile. A new profile opens in its
@@ -1752,6 +1782,7 @@
   async function profileChange(command: string, args: Record<string, unknown>, old?: string, renamed?: string) {
     if (!current) return;
     const game = current.game.id;
+    const main = current.profiles.find((p) => p.main)?.name;
     const view = await call<GameView>(command, { game, ...args });
     if (!view) return;
     const before = old && profileTabId(game, old);
@@ -1778,6 +1809,11 @@
     if (command === 'create_profile') {
       views = { ...views, [profileTabId(game, view.game.profile)]: view };
       openProfile(game, view.game.profile);
+      if (main)
+        notify('info', `'${view.game.profile}' is now the main profile, the one the game is played with.`, '', {
+          label: `Keep '${main}'`,
+          run: () => void setMainProfile(game, main),
+        });
     } else {
       const shown = profileOf(profileTab)?.game === game && profileTab !== before;
       await showView(shown ? viewOf(profileTab) : Promise.resolve(view), profileTab);
@@ -2493,10 +2529,6 @@
     if (gameCheck?.game.id === game.id) openFromHome(game);
   }
 
-  /** The profile a game is played with, chosen on Home. */
-  async function useProfile(game: Game, profile: string) {
-    if (await call<GameView>('switch_profile', { game: game.id, profile })) await reloadGames();
-  }
   async function reloadGames() {
     const list = await call<Game[]>('games');
     if (list) games = list;
@@ -2536,6 +2568,15 @@
         submenu: profiles.map((p) => ({
           label: p.name,
           run: () => void launchFromHome({ ...game, profile: p.name }),
+        })),
+      },
+      {
+        label: 'Set as Main Profile',
+        run: () => {},
+        submenu: profiles.map((p) => ({
+          label: p.name,
+          checked: p.main,
+          run: () => !p.main && void setMainProfile(game.id, p.name),
         })),
       },
       { label: 'Play Vanilla', disabled: cannot, run: () => playVanilla(game) },
@@ -2690,6 +2731,13 @@
       icon: 'new-file',
       enabled: () => hasGame,
       run: () => void newProfile(),
+    },
+    {
+      id: 'set-main-profile',
+      label: 'Set as Main Profile',
+      icon: 'star',
+      enabled: () => !!shownProfile && !shownProfile.main,
+      run: () => current && void setMainProfile(current.game.id, current.game.profile),
     },
     {
       id: 'open-mod-list',
@@ -3175,6 +3223,7 @@
     menu('Mods', [
       'open-mod-list',
       'new-profile',
+      'set-main-profile',
       '-',
       'install-mod',
       'track-installed',
@@ -3614,6 +3663,7 @@
         onnewprofile={(name, from) => void profileChange('create_profile', { name, copyOf: from })}
         onrenameprofile={(old, name) => void profileChange('rename_profile', { old, new: name }, old, name)}
         ondeleteprofile={deleteProfile}
+        onmainprofile={(name) => current && void setMainProfile(current.game.id, name)}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => downloads.load(true) : refresh}
         more={sideShown === 'explorer'
@@ -3799,7 +3849,7 @@
           }}
           onopen={({ game }, profile) => openFromHome(game, profile)}
           onlaunch={({ game }) => void launchFromHome(game)}
-          onprofile={({ game }, profile) => void useProfile(game, profile)}
+          onprofile={({ game }, profile) => void setMainProfile(game.id, profile)}
           onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
           onattention={({ game }, what) => void attend(game, what)}
           onoutside={({ game }) => void storage.toggleOutside(game)}

@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Set as Main Profile, without launching the game: in the arrow menu of Launch on Home, a profile's right-click menu, the Mods menu and the command palette. The main profile is what Launch on Home and a start outside Stroma (Steam, a shortcut) play
+
+### Changed
+
+- The Profiles list marks the main profile, "Main", instead of the one shown, "Active" (the shown one is the selected row); Open Profile... names it too
+- The main profile is only changed by you: deleting it asks which one takes over, and a new profile, which becomes the main one, says so with a button to keep the one before
+
 ### Fixed
 
 - Copying a profile also copied the saves and settings it only keeps aside (turned off), which could take hundreds of MB
