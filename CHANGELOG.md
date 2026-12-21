@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-21
+
 ### Fixed
 
 - A tool built on .NET (such as the Cyberpunk save editor) started with "StromaVFS.dll was not found": its launcher loads DLLs from System32 only, so Stroma now lifts that limit in the tool's memory when it starts it
