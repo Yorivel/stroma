@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-21
+
 ### Added
 
 - When a tool that sees the mods writes its own load order for the archives (Cyberpunk 2077's `modlist.txt`), Stroma takes it out as the tool closes and, only if it changes which mods win a conflict, says which and asks: Use This Order picks those winners, Cancel discards it
