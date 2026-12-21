@@ -375,6 +375,19 @@ pub fn let_mod_win(
     edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
 }
 
+/// Use This Order: the winners inside packed files that an order a tool wrote comes down to (#56).
+#[tauri::command]
+pub fn use_tool_order(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    picks: Vec<crate::tool_order::Pick>,
+) -> Answer<GameView> {
+    let said: Vec<String> = picks.iter().map(|p| format!("{} wins over {}", p.name, p.over.join(", "))).collect();
+    let what = format!("a tool's order used: {}", said.join("; "));
+    edit_order(&state, &game, profile.as_deref(), &what, |o| crate::tool_order::apply(o, &picks))
+}
+
 /// Renames a mod: its folder and its entry in every profile.
 #[tauri::command]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {

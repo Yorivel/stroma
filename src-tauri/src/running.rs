@@ -23,6 +23,7 @@ use stroma_vfs::launch::Process;
 use tauri::{Emitter, Manager};
 
 use crate::error::{Error, Result};
+use crate::files::FolderName;
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
 use crate::user_data::settings::{self, Watch};
@@ -62,6 +63,24 @@ pub struct RunningGame {
     own: bool,
 }
 
+/// A tool seeing the mods, for when it ends.
+#[derive(Debug)]
+pub struct Tool {
+    pub name: String,
+    /// The game's folder.
+    pub folder: PathBuf,
+    /// The archives' order file as it was before it started, for a game that has one.
+    pub order_file: Option<crate::tool_order::Before>,
+}
+
+/// What the order a tool wrote would change, for the profile it ran with.
+#[derive(Debug, Clone, Serialize)]
+struct ToolOrder {
+    profile: String,
+    #[serde(flatten)]
+    proposal: crate::tool_order::Proposal,
+}
+
 /// What the `game-ended` event carries.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +93,8 @@ struct GameEnded {
     loader: Vec<String>,
     /// What ended was a tool seeing the mods: its name.
     tool: Option<String>,
+    /// The tool wrote an order for the mods' archives that changes who wins (it was taken out again).
+    order: Option<ToolOrder>,
 }
 
 static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
@@ -153,26 +174,26 @@ impl Launching {
         app: &tauri::AppHandle,
         data: UserData,
         profile: &str,
-        tool: Option<&str>,
+        tool: Option<Tool>,
         run: impl FnOnce() -> Result<Process>,
     ) -> Result<()> {
         self.begin(app, Some(profile), true)?;
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
-            g.tool = tool.map(str::to_owned);
+            g.tool = tool.as_ref().map(|t| t.name.clone());
         }
         let process = run()?;
         self.started = true;
-        let what = tool.map_or_else(|| self.game.clone(), |tool| format!("{}: tool {tool}", self.game));
+        let what = tool.as_ref().map_or_else(|| self.game.clone(), |t| format!("{}: tool {}", self.game, t.name));
         log::info!("{what}: started (process {})", process.pid);
         tell(app);
-        let (app, game, tool) = (app.clone(), self.game.clone(), tool.map(str::to_owned));
+        let (app, game, profile) = (app.clone(), self.game.clone(), profile.to_owned());
         std::thread::spawn(move || {
             match process.wait() {
                 Ok(code) => log::info!("{what}: ended (exit code {code:#x})"),
                 Err(e) => log::warn!("{what}: its process can't be followed: {e}"),
             }
             games().retain(|g| g.game != game);
-            ended(&app, &data, &game, true, tool);
+            ended(&app, &data, &game, true, tool.map(|t| (t, profile)));
             tell(&app);
         });
         Ok(())
@@ -385,8 +406,23 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
 
 /// A game's run, or a `tool`'s, is over (`ran`; or Stroma stopped waiting for it): its session (files put into its
 /// folder) ends, and its next start is the default profile's.
-fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: Option<String>) {
+///
+/// `tool` comes with the profile it ran with.
+fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: Option<(Tool, String)>) {
     stop_following(game);
+    // (first: nothing may be made ready for the game with it)
+    let (tool, written) = match tool {
+        Some((mut tool, profile)) => {
+            let list = tool.order_file.take().and_then(|before| {
+                before.take().unwrap_or_else(|e| {
+                    log::error!("{game}: the order {} wrote can't be taken out: {e}", tool.name);
+                    None
+                })
+            });
+            (Some(tool.name.clone()), list.map(|list| (tool, profile, list)))
+        }
+        None => (None, None),
+    };
     let managed = match ManagedGame::open(data, game) {
         Ok(managed) => managed,
         Err(e) => return log::warn!("{game}: ended, but can't be opened: {e}"),
@@ -401,8 +437,33 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: O
             (None, Some(e.to_string()))
         }
     };
-    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader, tool }) {
+    let order = written.and_then(|(tool, profile, list)| tool_order(&managed, &tool, profile, &list));
+    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader, tool, order }) {
         log::warn!("game-ended: {e}");
+    }
+}
+
+/// What the archives' order `tool` wrote (`list`) would change; None when nothing, or it can't be told.
+fn tool_order(managed: &ManagedGame, tool: &Tool, profile: String, list: &[u8]) -> Option<ToolOrder> {
+    let what = format!("{}: the archives' order {} wrote", managed.name, tool.name);
+    let found = managed.setup.load_order(&FolderName::new(&profile).ok()?).and_then(|(order, _)| {
+        managed
+            .plugin()
+            .map_or(Ok(None), |plugin| crate::tool_order::proposal(&managed.setup, &order, &tool.folder, plugin, list))
+    });
+    match found {
+        Ok(Some(proposal)) => {
+            log::info!("{what} was taken out: it would change who wins, so the user is asked");
+            Some(ToolOrder { profile, proposal })
+        }
+        Ok(None) => {
+            log::info!("{what} was taken out: it changes nothing");
+            None
+        }
+        Err(e) => {
+            log::warn!("{what} was taken out; what it would change can't be told: {e}");
+            None
+        }
     }
 }
 

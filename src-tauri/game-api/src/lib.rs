@@ -88,6 +88,12 @@ pub trait GamePlugin: Sync {
         Vec::new()
     }
 
+    /// The file that says in which order the game loads the mods' packed files (its path in the game's folder), when
+    /// it has one: a tool may write it. None by default.
+    fn packed_order(&self) -> Option<String> {
+        None
+    }
+
     /// The list of the game's own paths that names the packed files whose archive keeps no list of them
     /// ([`packed::NameList`]): Stroma fetches it once. None by default.
     fn packed_names(&self) -> Option<&packed::NameList> {

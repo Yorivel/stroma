@@ -45,6 +45,7 @@ mod shell;
 mod storage;
 #[cfg(test)]
 mod testing;
+mod tool_order;
 mod tools;
 mod uninstall;
 mod update;
@@ -166,6 +167,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::editor_file,
         commands::save_editor_file,
         commands::let_mod_win,
+        commands::use_tool_order,
         commands::game_update,
         commands::take_given,
         commands::double_click_time,

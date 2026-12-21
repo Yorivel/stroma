@@ -242,6 +242,10 @@ impl GamePlugin for Described {
         self.packed.as_ref().map_or_default(|a| a.contests(game, files))
     }
 
+    fn packed_order(&self) -> Option<String> {
+        self.packed.as_ref().map(Archives::order_path)
+    }
+
     fn packed_names(&self) -> Option<&crate::packed::NameList> {
         self.packed.as_ref()?.names.as_ref()
     }

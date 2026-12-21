@@ -110,6 +110,7 @@
   import { OutputState } from '#lib/output.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
+  import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
   import { deleteSave, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
@@ -1356,6 +1357,7 @@
         error: string | null;
         loader: string[];
         tool: string | null;
+        order: ToolOrder | null;
       }>('game-ended', ({ payload }) => {
         const name = payload.tool ?? games.find((g) => g.id === payload.game)?.name ?? 'The game';
         const written = payload.ended?.output.length ?? 0;
@@ -1370,9 +1372,24 @@
             here ? { label: 'Show Files', run: () => openModWindow(null) } : undefined,
           );
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
+        if (payload.order) void askToolOrder(payload.game, name, payload.order);
       }),
     ),
   );
+
+  /** A tool wrote an order for the mods' archives that changes who wins (taken out again by the core): the winners it
+   *  comes down to are picked if the user says so (#56). */
+  async function askToolOrder(game: string, tool: string, order: ToolOrder) {
+    const { message, detail } = orderQuestion(tool, order);
+    if (!(await confirm(message, detail, 'Use This Order'))) return;
+    const { profile, picks } = order;
+    if (current?.game.id === game && current.game.profile === profile) return edit('use_tool_order', { picks });
+    // (another tab shows meanwhile: this one's list is read again when it does)
+    if (await call('use_tool_order', { game, profile, picks })) {
+      const { [profileTabId(game, profile)]: _old, ...others } = views;
+      views = others;
+    }
+  }
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
    *  the running game's takes its place. A game updated since its mods were last played is asked about first

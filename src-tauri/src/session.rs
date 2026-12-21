@@ -39,6 +39,9 @@ const MADE: &str = "Files";
 /// Where game files a mod replaces wait in `Generated\` during a session.
 const SET_ASIDE: &str = "Set Aside";
 
+/// The name of the layer with what the game wrote, above every mod.
+pub const OUTPUT: &str = "Game Output";
+
 /// The layers of the profile's `order`: each enabled mod (its files; a mod with parts: its own files, then each part
 /// it uses), in load order, then `Game Output\` above them all.
 pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
@@ -70,7 +73,7 @@ pub fn layers(setup: &GameSetup, order: &LoadOrder) -> Vec<Layer> {
     }
     let output = setup.output_dir();
     if output.is_dir() {
-        layers.push(Layer { name: "Game Output".into(), dir: output, target: String::new(), skip: Vec::new() });
+        layers.push(Layer { name: OUTPUT.into(), dir: output, target: String::new(), skip: Vec::new() });
     }
     layers
 }

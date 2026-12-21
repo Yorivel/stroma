@@ -195,7 +195,9 @@ pub async fn run_program(
             Some(own) if tool.start_in.trim().is_empty() => own.to_owned(),
             _ => start_in,
         };
-        launching.start_exe(&app, data.clone(), &profile, Some(&tool.name), || {
+        let order_file = crate::tool_order::Before::note(plugin, &output)?;
+        let followed = crate::running::Tool { name: tool.name, folder: steam_app.folder.clone(), order_file };
+        launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
             let run = crate::folder_dll::ToolRun {
                 exe: &exe,
                 arguments: &arguments,

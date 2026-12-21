@@ -194,6 +194,11 @@ fn name_in<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
 }
 
 impl Archives {
+    /// Where the order file is in the game's folder.
+    pub(crate) fn order_path(&self) -> String {
+        format!("{}\\{}", self.folder, self.order_file)
+    }
+
     fn is_archive(&self, name: &str) -> bool {
         name.to_ascii_lowercase().ends_with(&self.ending)
     }
@@ -358,8 +363,7 @@ impl Archives {
             archives[archive].path[self.folder.len() + 1..].clone_into(&mut names[place]);
         }
         let text: String = names.iter().flat_map(|name| [name, "\r\n"]).collect();
-        let path = format!("{}\\{}", self.folder, self.order_file);
-        Some(Made { path, content: Content::Bytes(text.into_bytes()), from: Vec::new() })
+        Some(Made { path: self.order_path(), content: Content::Bytes(text.into_bytes()), from: Vec::new() })
     }
 }
 
