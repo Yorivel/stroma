@@ -45,6 +45,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, same_name, Document, FolderName};
+use crate::profile_folders::Kind;
 use load_order::{Choice, LoadOrder, SyncReport};
 use mod_info::{ModInfo, PartsChoice as _};
 
@@ -242,7 +243,8 @@ impl GameSetup {
         Ok(name)
     }
 
-    /// Copies a profile (its load order and anything else in its folder) under a new name. The copy is made in
+    /// Copies a profile (its load order and anything else in its folder, but not the saves and settings it only
+    /// keeps aside: those stay its own) under a new name. The copy is made in
     /// `Generated\Copying` and renamed into place once whole, so a copy cut short (a failure, a crash) never shows as
     /// a profile; what is left there is cleared by the next copy.
     pub fn copy_profile(&self, from: &str, to: &str) -> Result<FolderName> {
@@ -251,7 +253,18 @@ impl GameSetup {
         let partial = self.generated_dir().join("Copying");
         files::missing_ok(fs::remove_dir_all(&partial)).map_err(io("clear", &partial))?;
         let part = partial.join(&to);
-        files::copy_dir(&self.profile_dir(&from), &part)?;
+        let aside = Kind::ALL.map(Kind::kept_dir);
+        let src = self.profile_dir(&from);
+        fs::create_dir_all(&part).map_err(io("create", &part))?;
+        for entry in fs::read_dir(&src).map_err(io("read", &src))? {
+            let entry = entry.map_err(io("read", &src))?;
+            let (path, to) = (entry.path(), part.join(entry.file_name()));
+            if !path.is_dir() {
+                fs::copy(&path, &to).map_err(io("copy", &path))?;
+            } else if !aside.iter().any(|a| entry.file_name().eq_ignore_ascii_case(a)) {
+                files::copy_dir(&path, &to)?;
+            }
+        }
         fs::rename(&part, self.profile_dir(&to)).map_err(io("move", &part))?;
         log::info!("profile copied: {from} -> {to}");
         Ok(to)
@@ -466,7 +479,11 @@ mod tests {
         assert!(matches!(game.delete_profile(FIRST_PROFILE), Err(Error::Refused { .. })));
         game.create_profile("Testing").unwrap();
         assert!(matches!(game.create_profile("testing "), Err(Error::Exists { .. })));
+        let kept = ["Saves (off)\\Slot\\a.sav", "Settings\\a.ini", "notes.txt"];
+        crate::testing::touch(&game.profile_dir(&profile("Testing")), &kept);
         game.copy_profile("testing", "Vanilla").unwrap();
+        let copied = kept.map(|f| game.profile_dir(&profile("Vanilla")).join(f).exists());
+        assert_eq!(copied, [false, true, true], "saves kept aside stay with their profile");
         assert!(matches!(game.copy_profile("Testing", "default"), Err(Error::Exists { .. })));
         assert!(matches!(game.rename_profile("Vanilla", "DEFAULT"), Err(Error::Exists { .. })));
         assert_eq!(game.rename_profile("Vanilla", "Clean").unwrap().as_str(), "Clean");

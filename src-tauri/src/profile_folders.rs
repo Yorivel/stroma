@@ -37,7 +37,7 @@ impl Kind {
     }
 
     /// Where a profile keeps the ones it turned off and kept.
-    fn kept_dir(self) -> String {
+    pub fn kept_dir(self) -> String {
         format!("{} (off)", self.dir())
     }
 

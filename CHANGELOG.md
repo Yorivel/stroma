@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Copying a profile also copied the saves and settings it only keeps aside (turned off), which could take hundreds of MB
+
 ## [0.46.0] - 2026-12-21
 
 ### Added
