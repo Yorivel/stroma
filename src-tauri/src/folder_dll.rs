@@ -35,7 +35,7 @@ const FOLDER_DLL: [&[u8]; FOLDER_DLLS.len()] = [
     include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.dll")),
 ];
 /// The record in `Generated\`.
-const RECORD: &str = "Folder DLL.toml";
+pub(crate) const RECORD: &str = "Folder DLL.toml";
 /// The index in `Generated\` of a launch of a profile that isn't the default one (the launch points the VFS at it).
 pub const LAUNCH_INDEX: &str = "Launch Index.bin";
 /// The VFS's log in `Generated\`: what the game opened from the mods, and the ASI mods loaded.
@@ -273,6 +273,12 @@ fn kept_by_another(note: &Note) -> bool {
         _ => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
     };
     named.is_file() && !same(named, &me)
+}
+
+/// Forgets the record a backup brought along (#77): it names the folder DLL as the backed-up copy had it, which the
+/// imported one puts in again for the game as it is now ([`follow`]).
+pub fn forget_record(setup: &GameSetup) {
+    let _ = std::fs::remove_file(setup.generated_dir().join(RECORD));
 }
 
 /// Whether the file at `path` is a folder DLL of Stroma's: its note is beside it (any version of Stroma).

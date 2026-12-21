@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Import Backup refuses a game that is still in Stroma when the backup plays its mods outside Stroma (remove or move it first); otherwise the imported game sets up the folder DLL again for itself, so its mods work outside Stroma at once
+
 ## [0.42.0] - 2026-12-20
 
 ### Added

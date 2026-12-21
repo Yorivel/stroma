@@ -203,6 +203,27 @@ pub fn game_in(archive: &Path) -> Result<FolderName> {
     FolderName::new(&top)
 }
 
+/// The game the backup `archive` holds, as its Game.toml says, and whether it had Stroma's folder DLL set up (its
+/// record in `Generated\`).
+///
+/// # Errors
+///
+/// When it can't be read, or isn't a Stroma backup.
+pub fn game_of(archive: &Path) -> Result<(crate::games::GameFile, bool)> {
+    let top = game_in(archive)?;
+    let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
+    let mut zip = ZipArchive::new(BufReader::new(File::open(archive).map_err(io_error("read", archive))?))
+        .map_err(|e| bad(e.to_string()))?;
+    let mut text = String::new();
+    zip.by_name(&format!("{top}/{GAME_FILE}"))
+        .map_err(|e| bad(e.to_string()))?
+        .read_to_string(&mut text)
+        .map_err(io_error("read", archive))?;
+    let file = toml::from_str(&text).map_err(|e| bad(format!("its {GAME_FILE}: {e}")))?;
+    let dll = zip.index_for_name(&format!("{top}/Generated/{}", crate::folder_dll::RECORD)).is_some();
+    Ok((file, dll))
+}
+
 /// Imports the backup `archive` into `library` as the folder of the game it holds, refused when the library has a
 /// folder of that name. `cancel` and `progress` as for [`back_up`]. The game's folder name, or None if cancelled.
 pub fn import(
@@ -311,12 +332,21 @@ mod tests {
         // Into another library; the same library refuses (the folder is there).
         let other = crate::libraries::add(&data, &tmp.path().join("B")).unwrap();
         assert_eq!(game_in(&to).unwrap().as_str(), "Game");
+        let (file, dll) = game_of(&to).unwrap();
+        assert_eq!((file.app_id, dll), (7, false), "no folder DLL set up");
         let name = import(&to, &other, &AtomicBool::new(false), &mut |_, _| {}).unwrap().unwrap();
         assert_eq!(
             std::fs::read(other.dir.join(name.as_str()).join("Mods").join("A Mod").join("a.bin")).unwrap().len(),
             3000
         );
         assert!(import(&to, &library, &AtomicBool::new(false), &mut |_, _| {}).is_err());
+
+        // (a backup of a game with the folder DLL set up carries its record: the import asks first, #77)
+        std::fs::create_dir_all(game.setup.generated_dir()).unwrap();
+        std::fs::write(game.setup.generated_dir().join(crate::folder_dll::RECORD), "").unwrap();
+        let with_dll = tmp.path().join("with dll.zip");
+        assert!(back_up(&data, &game, include, &with_dll, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
+        assert!(game_of(&with_dll).unwrap().1);
     }
 
     #[test]
