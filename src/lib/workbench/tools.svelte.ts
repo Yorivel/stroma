@@ -63,7 +63,7 @@ export class Tools {
     this.list = { ...this.list, tools };
     // (the chosen tool stays chosen where it moved; gone, the game is)
     this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
-    if ((await this.#host.call('save_tools', { game: current.game.id, tools })) === null) this.list = before;
+    if (!(await this.#host.call<boolean>('save_tools', { game: current.game.id, tools }))) this.list = before;
   }
 
   /** Why the game (-1), a tool or a mod's program ({@link MOD_PROGRAM}) can't run now, else null: a tool that sees

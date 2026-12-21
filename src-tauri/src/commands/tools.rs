@@ -29,13 +29,14 @@ pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
 
 /// Writes the game's tools (the Tools view's edits, in their order).
 #[tauri::command]
-pub async fn save_tools(state: State<'_>, game: String, tools: Vec<crate::library::tools::Tool>) -> Answer<()> {
+pub async fn save_tools(state: State<'_>, game: String, tools: Vec<crate::library::tools::Tool>) -> Answer<bool> {
     let data = answer(state.user_data())?.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+    // (true, not nothing: the interface reads a reply of nothing as a failure and puts the list back)
+    tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
         let managed = ManagedGame::open(&data, &game)?;
         crate::library::tools::save(&managed.setup, &tools)?;
         log::info!("{game}: {} tool(s) saved", tools.len());
-        Ok(())
+        Ok(true)
     })
     .await
     .map_err(|e| e.to_string())
