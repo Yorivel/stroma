@@ -140,6 +140,45 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
 }
 
+/// Sets a 64-bit program file's `DependentLoadFlags` (where its imports may load from), as .NET's launcher has it.
+fn set_dependent_load_flags(exe: &Path, flags: u16) {
+    let mut bytes = std::fs::read(exe).expect("(it reads)");
+    let u16_at = |b: &[u8], at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
+    let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().expect("(4 bytes)")) as usize;
+    let nt = u32_at(&bytes, 0x3c);
+    let (sections, optional) = (u16_at(&bytes, nt + 6), nt + 24);
+    let config = u32_at(&bytes, optional + 112 + 10 * 8);
+    assert!(config != 0, "(the probe has a load configuration)");
+    let table = optional + u16_at(&bytes, nt + 20);
+    let at = (0..sections)
+        .map(|i| table + i * 40)
+        .find_map(|s| {
+            let (size, rva, raw) = (u32_at(&bytes, s + 8), u32_at(&bytes, s + 12), u32_at(&bytes, s + 20));
+            (rva..rva + size).contains(&config).then(|| config - rva + raw)
+        })
+        .expect("(in a section)");
+    bytes[at + 0x4E..at + 0x50].copy_from_slice(&flags.to_le_bytes());
+    std::fs::write(exe, bytes).expect("(it writes)");
+}
+
+#[test]
+fn a_program_that_loads_its_imports_from_system32_only_still_gets_the_dll() {
+    // (.NET's launcher, as tools like a save editor have it: the DLL, found through PATH, would never load)
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\replaced.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\replaced.txt", "from the mod")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let exe = root.join("probe.exe");
+    std::fs::copy(env!("CARGO_BIN_EXE_vfs-probe"), &exe).expect("(a copy)");
+    set_dependent_load_flags(&exe, 0x800); // (LOAD_LIBRARY_SEARCH_SYSTEM32)
+    let seen = probe_as(&exe, None, &game, &game, &["data\\replaced.txt"], Some(&index_path));
+    assert_eq!(seen[&("std".into(), "data\\replaced.txt".into())], "from the mod");
+}
+
 #[test]
 fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     let tmp = tempfile::tempdir().expect("(a temp folder)");

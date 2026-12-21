@@ -4,7 +4,9 @@
 //! the table, ours in front, placed after the image so 32-bit offsets reach it); then it runs. Windows' loader loads
 //! the DLL before every DLL the game imports itself (ASI loaders, `ReShade`'s `dxgi.dll`) and before the game's code.
 //! Nothing on disk changes. The import names the DLL by its file name only: the folder it is in goes first in the
-//! game's `PATH`, so a user folder with any letters in it works (import names are ANSI).
+//! game's `PATH`, so a user folder with any letters in it works (import names are ANSI). A program that limits where
+//! its imports load from (its load configuration's `DependentLoadFlags`, as .NET's launcher does: System32 only) would
+//! never look in `PATH`: that limit is lifted in its memory, so it searches as an ordinary program does.
 //!
 //! The DLL reads where its index is, which folder is the game's and where to write its access log from the
 //! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`], [`OUTPUT_VAR`]). 64-bit games only.
@@ -359,8 +361,30 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
         write(process, directories + 11 * 8, &[0u8; 8])?;
         VirtualProtectEx(process, header, 128, was, &raw mut was).map_err(io::Error::other)?;
     }
+
+    // A limit on where its imports load from would keep the DLL (found through `PATH`) out: lifted (module notes).
+    let (config_rva, config_size) = (read_u32(directories + 10 * 8)? as usize, read_u32(directories + 10 * 8 + 4)?);
+    if config_rva != 0 && config_size as usize >= DEPENDENT_LOAD_FLAGS + 2 {
+        let flags = base + config_rva + DEPENDENT_LOAD_FLAGS;
+        let mut now = [0u8; 2];
+        // SAFETY: as `read_u32`: a local buffer, the other process's memory only read.
+        unsafe { read(process, flags, &mut now)? };
+        if read_u32(base + config_rva)? as usize >= DEPENDENT_LOAD_FLAGS + 2 && now != [0, 0] {
+            let at = flags as *const c_void;
+            // SAFETY: the two bytes are inside the image's load configuration (its size checked above); their page is
+            // made writable for the write and put back as it was, while the process is paused. `was` is a local.
+            unsafe {
+                VirtualProtectEx(process, at, 2, PAGE_READWRITE, &raw mut was).map_err(io::Error::other)?;
+                write(process, flags, &[0, 0])?;
+                VirtualProtectEx(process, at, 2, was, &raw mut was).map_err(io::Error::other)?;
+            }
+        }
+    }
     Ok(())
 }
+
+/// Where `DependentLoadFlags` is in a 64-bit load configuration (`IMAGE_LOAD_CONFIG_DIRECTORY64`).
+const DEPENDENT_LOAD_FLAGS: usize = 0x4E;
 
 /// The process's image base, from its PEB.
 unsafe fn image_base(process: HANDLE) -> io::Result<usize> {
