@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-21
+
 ### Added
 
 - Set as Main Profile, without launching the game: in the arrow menu of Launch on Home, a profile's right-click menu, the Mods menu and the command palette. The main profile is what Launch on Home and a start outside Stroma (Steam, a shortcut) play
