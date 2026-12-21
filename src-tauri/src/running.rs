@@ -375,11 +375,12 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 continue;
             };
             let plays = folder_dll::plays(&game.setup, game.plugin());
-            log::info!("{}: started outside Stroma, plays {plays:?}", game.name);
+            let profile = (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned());
+            log::info!("{}: started outside Stroma, plays {plays:?} (profile {profile:?})", game.name);
             games().push(RunningGame {
                 game: game.id.to_string(),
                 phase: Phase::Running,
-                profile: (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned()),
+                profile,
                 modded: plays.is_some_and(|p| p != Plays::Vanilla),
                 mounting: None,
                 tool: None,
