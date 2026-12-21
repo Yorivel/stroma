@@ -147,7 +147,8 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
 }
 
 /// Starts the game's own exe (`plugin`'s) in its `folder` with the mods of [`LAUNCH_INDEX`], the virtual file system in
-/// it from the start: nothing is put into the game's folder. It knows its `app_id`, so Steam counts it as the game.
+/// it from the start: nothing is put into the game's folder. It knows its `app_id`, so Steam counts it as the game, and gets
+/// Steam's overlay before the mods' DLLs, as when Steam starts it.
 pub fn start_exe(
     data: &UserData,
     setup: &GameSetup,
@@ -169,7 +170,13 @@ pub fn start_exe(
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
     let folders = launch_folders(setup);
-    let mut vars = vec![("SteamAppId", app_id.as_str()), ("SteamGameId", app_id.as_str())];
+    let overlay = crate::games::steam::overlay().map(|dll| dll.to_string_lossy().into_owned());
+    let mut vars = vec![
+        ("SteamAppId", app_id.as_str()),
+        ("SteamGameId", app_id.as_str()),
+        ("SteamOverlayGameId", app_id.as_str()),
+    ];
+    vars.extend(overlay.as_deref().map(|dll| (stroma_vfs::launch::OVERLAY_VAR, dll)));
     vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
     stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
 }

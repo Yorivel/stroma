@@ -16,6 +16,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Cyberpunk 2077 with ReShade crashed at start when it was launched from Stroma, but not from Steam. Stroma now loads the Steam overlay before the mods' DLLs, as it is when Steam starts the game
 - Copying a profile also copied the saves and settings it only keeps aside (turned off), which could take hundreds of MB
 
 ## [0.46.0] - 2026-12-21

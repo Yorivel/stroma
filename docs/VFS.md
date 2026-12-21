@@ -207,6 +207,10 @@ imports.
   `dxgi.dll` waits for the first call of one of its functions. No code is changed. What stays the system's: a function
   the mod's DLL doesn't have, one already looked up with `GetProcAddress`, and the imports of Windows' own DLLs.
   A DLL that is really in the game's folder is loaded already, so a mod's in its place isn't used and the log says so.
+- **The Steam overlay first** (`launch::OVERLAY_VAR`, `asi.rs`'s `load_overlay`): in a game Steam starts, its overlay is
+  in before these DLLs; in one Stroma starts, the game's own `steam_api64.dll` brought it long after them. Cyberpunk 2077
+  with ReShade then crashed in Direct3D 12 at every start (2026-12-21, 14 of 14; from Steam 0 of 3), so Stroma names the
+  overlay's DLL and it is loaded first.
 - **Proven with ReShade 6.8** in a Direct3D 12 test program started through the folder DLL (2026-12-17): its log reads as
   with the DLL really in the folder, up to its effect runtime. Its settings and log go to Game Output.
 - **Proven with Cyberpunk 2077's loaders** (2026-12-17), in a test program started through its import table: RED4ext's

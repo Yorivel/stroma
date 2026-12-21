@@ -93,6 +93,7 @@ fn first_call() {
             // SAFETY: a slot swapped in `hook_first_call`, given back the address it held.
             unsafe { write_slot(*slot, *original) };
         }
+        load_overlay();
         let asi_mods = FOLDER.get().map_or_default(|folder| asi_mods(folder));
         let proxies = FOLDER.get().map_or_default(|folder| Proxies::find(folder));
         let loader = std::env::var_os(stroma_vfs::launch::LOADER_VAR);
@@ -208,6 +209,17 @@ fn load_loader(path: &Path) {
     if let Err(e) = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) } {
         let text = format!("Windows wouldn't load {}: {}", path.display(), e.message());
         say(&stroma_vfs::access::loader(false, &text));
+    }
+}
+
+/// Loads the store's overlay (`OVERLAY_VAR`), if the launch names one. The log has it like an ASI mod when it is in;
+/// the game runs without it otherwise.
+fn load_overlay() {
+    let Some(path) = std::env::var_os(stroma_vfs::launch::OVERLAY_VAR).map(PathBuf::from) else { return };
+    let wide = wide(&path);
+    // SAFETY: a NUL-terminated path, alive for the call; Windows has started every DLL the exe imports by now.
+    if unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.is_ok() {
+        say(&stroma_vfs::access::asi(&path.file_name().unwrap_or_default().to_string_lossy(), true));
     }
 }
 

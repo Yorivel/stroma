@@ -210,6 +210,16 @@ fn the_games_exe_loads_the_asi_mods_before_its_own_code() {
     let asi = |name: &str| Event::Asi { name: name.into(), loaded: true };
     assert_eq!(loaded[1..], [asi("a-mod.asi"), asi("b-game.asi")], "after the DLL, in name order, once each");
 
+    // (the store's overlay, named by the launch: before the mods' DLLs, as when the store starts the game)
+    let overlay = root.join("overlay.dll");
+    std::fs::copy(&system, &overlay).expect("(a copy)");
+    std::fs::remove_file(root.join("Access.log")).expect("(there)");
+    let vars = [(stroma_vfs::launch::OVERLAY_VAR, overlay.to_str().expect("(a temp path)"))];
+    probe_with(&exe, Some("bin\\probe.exe"), &game, &game, &paths, Some(&index_path), &vars);
+    let log = std::fs::read_to_string(root.join("Access.log")).expect("(the DLL wrote its log)");
+    let first = stroma_vfs::access::read(&log).into_iter().find(|e| matches!(e, Event::Asi { .. }));
+    assert_eq!(first, Some(asi("overlay.dll")), "{log}");
+
     let plain = probe_as(&exe, None, &game, &game, &paths[..1], Some(&index_path));
     assert_eq!(plain[&("module".into(), "a-mod.asi".into())], "failed", "no ASI mods unless asked for");
     // (another program, a crash reporter the game starts: the variable reaches it, but it isn't the game's exe)

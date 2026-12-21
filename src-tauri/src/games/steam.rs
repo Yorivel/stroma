@@ -52,6 +52,11 @@ pub fn steam_folder() -> Option<PathBuf> {
     default.is_dir().then_some(default)
 }
 
+/// Steam's overlay, the DLL Steam puts into a 64-bit game it starts.
+pub fn overlay() -> Option<PathBuf> {
+    steam_folder().map(|steam| steam.join("GameOverlayRenderer64.dll")).filter(|dll| dll.is_file())
+}
+
 /// The library folders Steam lists (its own folder among them), those that exist.
 pub fn library_folders(steam: &Path) -> Vec<PathBuf> {
     let list = steam.join("steamapps").join("libraryfolders.vdf");
