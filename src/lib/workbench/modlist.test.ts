@@ -8,6 +8,7 @@ vi.mock('#lib/tauri.ts', () => ({
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
+import type { Tools } from './tools.svelte';
 import type { Entry, GameView, MenuEntry, PickItem, QuickRequest } from '#lib/types.ts';
 
 const mod = (name: string, more: Partial<Entry> = {}) =>
@@ -27,6 +28,10 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     ask: (request) => answer?.(request),
     downloads: { trackedIds: new Set(), tracked: null, endorsed: null, load: async () => {} } as unknown as Downloads,
     installing: { optionsEntries: () => [] } as unknown as Installing,
+    tools: {
+      addModTool: async (name: string) => void log.push(`add tool ${name}`),
+      removeModTools: async (name: string) => void log.push(`remove tools ${name}`),
+    } as unknown as Tools,
     running: false,
     premium: false,
     nexusDomain: 'alba',
@@ -34,6 +39,11 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     edit: async (command, args) => {
       log.push(`${command} ${JSON.stringify(args)}`);
       // (a move changes the list the next step reads)
+      if (command === 'set_mod_tool') {
+        const { name, tool } = args as { name: string; tool: string | null };
+        const at = list.findIndex((e) => e.name === name);
+        list[at] = { ...list[at], tool: tool ?? undefined } as Entry;
+      }
       if (command === 'move_entry') {
         const { from, to } = args as { from: number; to: number };
         const [moved] = list.splice(from, 1);
@@ -156,5 +166,23 @@ describe('ModListActions', () => {
       'set_mod_enabled {"names":["Beta"],"enabled":true}',
       'ignore_requirement {"name":"Needs","nexusId":2,"ignore":true}',
     ]);
+  });
+  it('puts a mod marked as a tool among the tools, and takes it out when unmarked (#56)', async () => {
+    const log: string[] = [];
+    const { h, list } = host(log, (request) => request.onpick?.(request.items![0]));
+    const actions = new ModListActions(h);
+    const run = async (label: string) => {
+      const entry = actions.menu(list[0], [list[0]]).find((e) => typeof e === 'object' && e.label === label);
+      (entry as { run: () => void }).run();
+      await new Promise((done) => setTimeout(done));
+    };
+    await run('Mark as Tool...');
+    expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"game"}', 'add tool Alpha']);
+    log.length = 0;
+    await run('Change Tool Files...');
+    expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":"game"}']);
+    log.length = 0;
+    await run('Unmark as Tool');
+    expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":null}', 'remove tools Alpha']);
   });
 });

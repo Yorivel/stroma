@@ -68,4 +68,63 @@ describe('Tools', () => {
     tools.list = { gameExe: null, tools: [tool('Editor')] };
     expect([tools.runLabel(-1), tools.runLabel(0)]).toEqual(['Launch Alba', 'Run Editor']);
   });
+  it('adds a mod marked as a tool: its one program, or the one picked; unmarked, its programs go (#56)', async () => {
+    const saved: Tool[][] = [];
+    const asked: string[][] = [];
+    const files = [
+      { path: 'bin\\Checker.exe', dir: false, hidden: false, size: 1 },
+      { path: 'bin\\readme.txt', dir: false, hidden: false, size: 1 },
+    ];
+    const h = host([], saved);
+    h.call = async <T>(command: string, args?: Record<string, unknown>) => {
+      if (command === 'save_tools') saved.push(args?.tools as Tool[]);
+      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [tool('Editor')] } as T;
+      if (command === 'mod_files') return files as T;
+      if (command === 'mod_program') {
+        return { ...tool('x'), name: 'Checker', exe: `Mods\\${args?.name}\\${args?.path}` } as T;
+      }
+      return true as T;
+    };
+    h.ask = (request) => {
+      asked.push(request.items!.map((i) => i.id));
+      request.onpick?.(request.items![1]);
+    };
+    const tools = new Tools(h);
+    await tools.addModTool('Check');
+    expect(saved.at(-1)?.map((t) => t.exe)).toEqual(['Editor.exe', 'Mods\\Check\\bin\\Checker.exe']);
+    expect(asked).toEqual([]);
+
+    files.push({ path: 'Other.bat', dir: false, hidden: false, size: 1 });
+    await tools.addModTool('Check');
+    await new Promise((done) => setTimeout(done));
+    expect(asked).toEqual([['bin\\Checker.exe', 'Other.bat']]);
+    expect(
+      saved
+        .at(-1)
+        ?.map((t) => t.exe)
+        .at(-1),
+    ).toBe('Mods\\Check\\Other.bat');
+
+    await tools.removeModTools('check');
+    expect(saved.at(-1)?.map((t) => t.exe)).toEqual(['Editor.exe']);
+  });
+  it('lets a save win over a read of the tools begun before it', async () => {
+    const both = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Checker')] };
+    let answer: () => void = () => {};
+    let reads = 0;
+    const h = host();
+    h.call = async <T>(command: string) => {
+      if (command !== 'tools') return true as T;
+      if (reads++ === 0) return both as T;
+      await new Promise<void>((done) => (answer = done));
+      return both as T;
+    };
+    const tools = new Tools(h);
+    await tools.load('lib/Alba', () => true);
+    const reading = tools.load('lib/Alba', () => true);
+    await tools.save([tool('Editor')]);
+    answer();
+    await reading;
+    expect(tools.list.tools.map((t) => t.name)).toEqual(['Editor']);
+  });
 });

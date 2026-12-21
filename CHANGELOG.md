@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Mark as Tool... also puts the mod's program in the Tools view (with several programs, you pick the one), and Unmark as Tool takes it out again
+
+### Fixed
+
+- The Tools view could show a tool removed a moment ago again, when the game's list was read again while the change was being saved
+
 ## [0.44.1] - 2026-12-21
 
 ### Fixed

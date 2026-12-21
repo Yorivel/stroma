@@ -5,7 +5,8 @@
  */
 import { tick } from 'svelte';
 import { launchProblem } from '#lib/home.ts';
-import type { Game, MenuEntry, RunningGame, Tool, ToolsList } from '#lib/types.ts';
+import type { FileView, Game, MenuEntry, RunningGame, Tool, ToolsList } from '#lib/types.ts';
+import { baseName } from '#lib/tree.ts';
 import type ToolsView from '#lib/components/ToolsView.svelte';
 import type { Workbench } from './context';
 
@@ -26,6 +27,8 @@ export interface ToolsHost extends Workbench {
 
 /** `problem`'s index for a mod's program (which sees the mods); -1 is the game. */
 export const MOD_PROGRAM = -2;
+/** A file that is a program a tool can be. */
+export const PROGRAM = /\.(exe|bat|cmd)$/i;
 
 export class Tools {
   /** The open game's exe and tools. */
@@ -38,6 +41,8 @@ export class Tools {
   choicesOpen = $state(false);
   /** Whose tools `list` holds. */
   #game = '';
+  /** Saves made: a read begun before one answers with the list as it was, and gives way to it. */
+  #saves = 0;
   #host: ToolsHost;
 
   constructor(host: ToolsHost) {
@@ -46,8 +51,9 @@ export class Tools {
 
   /** Reads `game`'s tools, unless the view has moved on meanwhile (`wanted` false). */
   async load(game: string, wanted: () => boolean) {
+    const saves = this.#saves;
     const found = await this.#host.call<ToolsList>('tools', { game });
-    if (!found || !wanted()) return;
+    if (!found || !wanted() || (saves !== this.#saves && game === this.#game)) return;
     if (game !== this.#game) this.chosen = -1;
     this.#game = game;
     this.list = found;
@@ -63,6 +69,7 @@ export class Tools {
     this.list = { ...this.list, tools };
     // (the chosen tool stays chosen where it moved; gone, the game is)
     this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
+    this.#saves += 1;
     if (!(await this.#host.call<boolean>('save_tools', { game: current.game.id, tools }))) this.list = before;
   }
 
@@ -137,8 +144,16 @@ export class Tools {
     this.view?.rename(this.list.tools.length - 1);
   };
 
+  /** The open game's tools read, when `list` holds none yet or another game's: what is saved starts from them. */
+  async #ready() {
+    const game = this.#host.current?.game.id;
+    if (game && game !== this.#game) await this.load(game, () => this.#host.current?.game.id === game);
+    return !!game && game === this.#game;
+  }
+
   /** Adds a tool at the end (its name numbered when taken) and chooses it. */
   async #append(tool: Tool) {
+    if (!(await this.#ready())) return;
     const taken = (name: string) => this.list.tools.some((t) => t.name.toLowerCase() === name.toLowerCase());
     let name = tool.name;
     for (let n = 2; taken(name); n++) name = `${tool.name} ${n}`;
@@ -147,10 +162,9 @@ export class Tools {
     this.chosen = tools.length - 1;
   }
 
-  /** A program among the open mod's files: Run (seeing the mods, as a tool) or Add to Tools. */
-  async modProgram(path: string, add: boolean) {
+  /** A program among the open mod's files (`mod`: another mod's): Run (seeing the mods, as a tool) or Add to Tools. */
+  async modProgram(path: string, add: boolean, mod = this.#host.openModName) {
     const current = this.#host.current;
-    const mod = this.#host.openModName;
     if (!current || mod === null) return;
     const tool = await this.#host.call<Tool>('mod_program', { game: current.game.id, name: mod, path });
     if (!tool) return;
@@ -160,6 +174,31 @@ export class Tools {
       label: 'Show Tools',
       run: () => void this.#host.closeMod().then((closed) => void (closed && this.#host.showTools())),
     });
+  }
+
+  /** Mark as Tool... (#56): the mod's program joins the tools; with several, the one picked. */
+  async addModTool(mod: string) {
+    const game = this.#host.current?.game.id;
+    const files = game && (await this.#host.call<FileView[]>('mod_files', { game, name: mod }));
+    const programs = (files || []).filter((f) => !f.dir && !f.hidden && PROGRAM.test(f.path)).map((f) => f.path);
+    if (programs.length < 2) {
+      if (programs[0]) await this.modProgram(programs[0], true, mod);
+      return;
+    }
+    this.#host.ask({
+      title: 'Add to Tools',
+      placeholder: `Which of ${mod}'s programs is the tool?`,
+      items: programs.map((path) => ({ id: path, label: baseName(path), description: path })),
+      onpick: (item) => void this.modProgram(item.id, true, mod),
+    });
+  }
+
+  /** Unmark as Tool: the mod's programs leave the tools. */
+  async removeModTools(mod: string) {
+    if (!(await this.#ready())) return;
+    const inMod = `mods\\${mod.toLowerCase()}\\`;
+    const kept = this.list.tools.filter((t) => !t.exe.toLowerCase().startsWith(inMod));
+    if (kept.length < this.list.tools.length) await this.save(kept);
   }
 
   change = (index: number, change: Partial<Tool>) =>

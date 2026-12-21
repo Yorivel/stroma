@@ -977,6 +977,9 @@
     get installing(): Installing {
       return installing;
     },
+    get tools(): Tools {
+      return tools;
+    },
     get running() {
       return isRunning;
     },

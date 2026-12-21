@@ -11,7 +11,7 @@ import { nameProblem } from '#lib/format.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
-import { MOD_PROGRAM, type Tools } from './tools.svelte';
+import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
 import { leaveTexts, saveText } from './texts';
 import type { Workbench } from './context';
 
@@ -147,7 +147,7 @@ export class ModWindowArea {
     const { path, dir } = row.file;
     const text = open.name !== null && open.tab !== 'text' && !dir && isTextFile(shownPath(path));
     // (a program among a mod's files: run beside the game as a tool, seeing the mods)
-    const program = open.name !== null && !dir && !row.file.hidden && /\.(exe|bat|cmd)$/i.test(path);
+    const program = open.name !== null && !dir && !row.file.hidden && PROGRAM.test(path);
     const cannot = program ? tools.problem(MOD_PROGRAM) : null;
     return [
       ...(program

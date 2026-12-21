@@ -20,11 +20,14 @@ import type ModList from '#lib/components/ModList.svelte';
 import type { Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
+import type { Tools } from './tools.svelte';
 
 /** What the mod list's actions need of the workbench besides the shared context. */
 export interface ModListHost extends Workbench {
   readonly downloads: Downloads;
   readonly installing: Installing;
+  /** The Tools view's list: a mod marked as a tool puts its program there (#56). */
+  readonly tools: Tools;
   /** The open game runs: what changes its mods' files waits. */
   readonly running: boolean;
   readonly premium: boolean;
@@ -251,9 +254,19 @@ export class ModListActions {
     return at < 0 ? [] : list.slice(at + 1, next < 0 ? undefined : next);
   }
 
-  /** A mod's tool entries (#65): Mark as Tool... asks where its files go; a tool's menu changes that or unmarks it. */
+  /** A mod's tool entries (#65): Mark as Tool... asks where its files go, and its program joins the tools (#56); a
+   *  tool's menu changes that or unmarks it, its programs leaving the tools. */
   #toolEntries(mod: Entry): MenuEntry[] {
     const host = this.#host;
+    const marked = () => host.current?.entries.find((e) => !e.isSeparator && e.name === mod.name)?.tool;
+    const mark = async (tool: string) => {
+      await host.edit('set_mod_tool', { name: mod.name, tool });
+      if (!mod.tool && marked()) await host.tools.addModTool(mod.name);
+    };
+    const unmark = async () => {
+      await host.edit('set_mod_tool', { name: mod.name, tool: null });
+      if (!marked()) await host.tools.removeModTools(mod.name);
+    };
     const ask = () =>
       host.ask({
         title: mod.tool ? 'Change Tool Files' : 'Mark as Tool',
@@ -267,7 +280,7 @@ export class ModListActions {
           { id: 'own', label: 'Nowhere', description: 'It runs from its own folder; the game gets none of its files' },
         ],
         active: mod.tool ?? 'own',
-        onpick: (item) => void host.edit('set_mod_tool', { name: mod.name, tool: item.id }),
+        onpick: (item) => void mark(item.id),
       });
     return mod.tool
       ? [
@@ -275,7 +288,7 @@ export class ModListActions {
           {
             label: 'Unmark as Tool',
             disabled: host.running,
-            run: () => void host.edit('set_mod_tool', { name: mod.name, tool: null }),
+            run: () => void unmark(),
           },
         ]
       : [{ label: 'Mark as Tool...', disabled: host.running, run: ask }];
