@@ -280,21 +280,10 @@ pub fn check(
 
 /// Every file under `folder`: by [`name_key`] of its path inside it, its full path, size and modified time.
 pub(crate) fn walk(folder: &Path) -> Result<HashMap<String, (PathBuf, u64, u64)>> {
-    let mut found = HashMap::new();
-    let mut stack = vec![folder.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).map_err(io("read", &dir))? {
-            let entry = entry.map_err(io("read", &dir))?;
-            let path = entry.path();
-            let meta = entry.metadata().map_err(io("read", &path))?;
-            if meta.is_dir() {
-                stack.push(path);
-            } else {
-                found.insert(name_key(&relative(folder, &path)), (path, meta.len(), crate::clock::modified(&meta)));
-            }
-        }
-    }
-    Ok(found)
+    let found = crate::files::files_in(folder)?.into_iter();
+    Ok(found
+        .map(|(path, meta)| (name_key(&relative(folder, &path)), (path, meta.len(), crate::clock::modified(&meta))))
+        .collect())
 }
 
 /// `path`'s path inside `folder` (`bin64\x.dll`).

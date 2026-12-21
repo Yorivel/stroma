@@ -423,20 +423,8 @@ fn game_files(folder: &Path) -> Result<Vec<String>> {
 
 /// Every file in `folder`, as its path inside it.
 fn game_paths(folder: &Path) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    let mut stack = vec![folder.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).map_err(io("read", &dir))? {
-            let entry = entry.map_err(io("read", &dir))?;
-            let path = entry.path();
-            if entry.file_type().map_err(io("read", &path))?.is_dir() {
-                stack.push(path);
-            } else {
-                found.push(path.strip_prefix(folder).unwrap_or(&path).display().to_string());
-            }
-        }
-    }
-    Ok(found)
+    let found = crate::files::files_in(folder)?;
+    Ok(found.iter().map(|(path, _)| path.strip_prefix(folder).unwrap_or(path).display().to_string()).collect())
 }
 
 /// A file's size and modified time (seconds since 1970).

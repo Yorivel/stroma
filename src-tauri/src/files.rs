@@ -200,6 +200,25 @@ pub fn subfolders(dir: &Path) -> Result<Vec<String>> {
     Ok(stroma_game_api::subfolders(dir)?)
 }
 
+/// Every file under `folder` (in its subfolders too), with its metadata; a folder that can't be read is an error.
+pub fn files_in(folder: &Path) -> Result<Vec<(PathBuf, fs::Metadata)>> {
+    let mut found = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).map_err(io("read", &dir))? {
+            let entry = entry.map_err(io("read", &dir))?;
+            let path = entry.path();
+            let meta = entry.metadata().map_err(io("read", &path))?;
+            if meta.is_dir() {
+                stack.push(path);
+            } else {
+                found.push((path, meta));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The size of the files under `path` (0 for what can't be read).
 pub fn size_of(path: &Path) -> u64 {
     fs::read_dir(path).into_iter().flatten().flatten().fold(0, |sum, entry| {

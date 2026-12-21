@@ -59,8 +59,7 @@ pub async fn back_up_game(
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
-        let start =
-            std::env::var_os("USERPROFILE").map_or_default(|home| std::path::PathBuf::from(home).join("Documents"));
+        let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
         let name = format!("{} {today}.zip", managed.name);
         let title = format!("Back Up {}", managed.name);
         let Some(to) = crate::desktop::save_file(hwnd, &title, &start, &name, ("Zip Archives", &["zip"])) else {
@@ -96,8 +95,7 @@ pub async fn back_up_games(
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<Vec<String>>> {
-        let start =
-            std::env::var_os("USERPROFILE").map_or_default(|home| std::path::PathBuf::from(home).join("Documents"));
+        let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
         let title = format!("Back Up {} Games To", managed.len());
         let Some(folder) = crate::desktop::pick_folder(hwnd, &title, &start) else { return Ok(None) };
         let task = Cancellable::start("backup:all".to_owned());
