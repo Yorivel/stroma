@@ -17,7 +17,7 @@ export interface GameFolderHost extends Workbench {
   hasConflicts(name: string): boolean;
   /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
   showConflicts(name: string): void;
-  /** Opens a mod's text file (`path`, in the mod's folder; `mod` null: Game Output's) in its mod window's editor. */
+  /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's, in its window. */
   editText(mod: string | null, path: string): void;
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
   viewText(path: string, name: string): void;

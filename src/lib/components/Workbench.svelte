@@ -45,7 +45,7 @@
   import CollectionsView from '#lib/components/CollectionsView.svelte';
   import CollectionPage from '#lib/components/CollectionPage.svelte';
   import LocationTree from '#lib/components/LocationTree.svelte';
-  import { fileCount, packedWinners, shownPath, type ConflictRow } from '#lib/tree.ts';
+  import { baseName, fileCount, packedWinners, shownPath, type ConflictRow } from '#lib/tree.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { bytes, plural } from '#lib/format.ts';
@@ -1481,9 +1481,10 @@
     showConflicts: (name) => void showConflicts(name),
     viewText: (path, name) => current && fileTabs.inGame(current.game.id, path, name),
     editText(name, path) {
-      const mod = name === null ? null : current?.entries.find((e) => !e.isSeparator && e.name === name);
-      if (mod === undefined) return;
-      modWindow.show(mod, 'text');
+      if (!current) return;
+      if (name !== null) return fileTabs.inMod(current.game.id, name, path, baseName(shownPath(path)));
+      // (Game Output's own files: its window, which can make a mod of them)
+      modWindow.show(null, 'text');
       modWindow.open = { ...modWindow.open, file: path };
     },
     edit,

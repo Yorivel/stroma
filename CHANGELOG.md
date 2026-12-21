@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Explorer opens a mod's text file in an editor tab, as VS Code's Explorer does, instead of the mod's window; Game Output's own files still open in its window, which can make a mod of them
+
+### Fixed
+
+- Opening a JSON file in the editor no longer logs "depends on UNKNOWN service" errors: Monaco's JSON support no longer loads editor features Stroma never chose
+
 ## [0.43.1] - 2026-12-21
 
 ### Fixed

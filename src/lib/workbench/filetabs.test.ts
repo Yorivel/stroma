@@ -81,4 +81,21 @@ describe('the file tabs', () => {
     expect(await files.canClose(['file:game:l/G'])).toBe(false);
     expect(await files.canClose(['home'])).toBe(true);
   });
+  it('opens a mod’s text file editable, read and saved as its mod window does', async () => {
+    const { files, opened } = host();
+    files.inMod('l/G', 'Better Lights', 'r6\\config\\lights.ini', 'lights.ini');
+    expect(opened.map((t) => [t.id, t.icon, t.description])).toEqual([
+      ['file:mod:l/G:Better Lights:r6\\config\\lights.ini', 'file', 'Better Lights'],
+    ]);
+    const tab = files.tabs['file:mod:l/G:Better Lights:r6\\config\\lights.ini'];
+    core.saved = [];
+    core.answer = 'stamp-2';
+    await files.read(tab);
+    expect(await files.write(tab, 'x', view)).toBe('stamp-2');
+    const where = { game: 'l/G', name: 'Better Lights', path: 'r6\\config\\lights.ini' };
+    expect(core.saved).toEqual([
+      ['mod_text', where],
+      ['save_mod_text', { ...where, text: 'x', encoding: 'utf-8', stamp: 'stamp-1' }],
+    ]);
+  });
 });

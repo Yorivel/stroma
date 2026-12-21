@@ -1,7 +1,7 @@
 /*
  * Files in editor tabs (#78): Stroma's own TOML files and a game's Game.toml (as VS Code opens its settings and
- * keybindings JSON in its own editor), and the game's own text files, read only (FileEditor.svelte; core:
- * commands/explorer.rs `editor_file`). Which are open, their changes, saving them and leaving them.
+ * keybindings JSON in its own editor), the game's own text files, read only, and mods' text files the Explorer opens
+ * (FileEditor.svelte; core: commands/explorer.rs `editor_file`, a mod's through the mod window's `mod_text`). Which are open, their changes, saving them and leaving them.
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { Game, Tab, TextView } from '#lib/types.ts';
@@ -20,7 +20,8 @@ export interface FileTabsHost extends Workbench {
 export type EditorFile =
   | { kind: 'settings' | 'keybindings' }
   | { kind: 'game'; game: string }
-  | { kind: 'in-game'; game: string; path: string };
+  | { kind: 'in-game'; game: string; path: string }
+  | { kind: 'mod'; game: string; mod: string; path: string };
 
 export interface FileTab {
   file: EditorFile;
@@ -97,13 +98,39 @@ export class FileTabs {
       path.includes('\\') ? path.slice(0, path.lastIndexOf('\\')) : undefined,
     );
 
-  read = (tab: FileTab) => invoke<TextView>('editor_file', { file: tab.file });
+  /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
+  inMod = (game: string, mod: string, path: string, name: string) =>
+    this.#open(
+      `file:mod:${game}:${mod}:${path}`,
+      {
+        file: { kind: 'mod', game, mod, path },
+        name,
+        note: `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`,
+        readOnly: false,
+      },
+      mod,
+    );
+
+  read = (tab: FileTab) =>
+    tab.file.kind === 'mod'
+      ? invoke<TextView>('mod_text', { game: tab.file.game, name: tab.file.mod, path: tab.file.path })
+      : invoke<TextView>('editor_file', { file: tab.file });
 
   /** Saves a tab's text: its new stamp, null when it wasn't saved. */
   async write(tab: FileTab, text: string, view: TextView): Promise<string | null> {
     // (not `call`: its null is an error, the core's is a file changed meanwhile)
+    const { file } = tab;
     const save = (stamp: string | null) =>
-      invoke<string | null>('save_editor_file', { file: tab.file, text, encoding: view.encoding, stamp });
+      file.kind === 'mod'
+        ? invoke<string | null>('save_mod_text', {
+            game: file.game,
+            name: file.mod,
+            path: file.path,
+            text,
+            encoding: view.encoding,
+            stamp,
+          })
+        : invoke<string | null>('save_editor_file', { file, text, encoding: view.encoding, stamp });
     try {
       const stamp = await saveText(tab.name, view.stamp, save);
       if (stamp !== null && tab.file.kind === 'game') await this.#host.refresh();
