@@ -534,13 +534,14 @@ impl ManagedGame {
         self.set_main(&self.profile.clone())
     }
 
-    /// Creates a profile (empty, or a copy of another) and switches to it: a new one becomes the main one.
+    /// Creates a profile (empty, or a copy of another) and works on it. The main one stays: the user is asked.
     pub fn create_profile(&mut self, name: &str, copy_of: Option<&str>) -> Result<()> {
         let created = match copy_of {
             Some(from) => self.setup.copy_profile(from, name)?,
             None => self.setup.create_profile(name)?,
         };
-        self.switch_profile(&created)
+        self.profile = created;
+        Ok(())
     }
 
     /// Renames a profile; the main one, and the one worked on, stay so under the new name.
@@ -885,6 +886,9 @@ pub(crate) mod tests {
         add_steam_game_to(&data, &library, &apps, 1).unwrap();
         let mut game = ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
         game.create_profile("Testing", None).unwrap();
+        assert_eq!(game.profile().as_str(), "Testing", "a new profile is worked on");
+        assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE, "and isn't the main one unasked");
+        game.switch_profile("testing").unwrap();
         assert_eq!(game_file(&library, "Test Game").profile, "Testing");
         game.switch_profile("default").unwrap();
         assert_eq!(game_file(&library, "Test Game").profile, FIRST_PROFILE, "named as the folder is");

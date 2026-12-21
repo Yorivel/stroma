@@ -5,6 +5,15 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A new profile asks whether it becomes the main one, instead of becoming it at once
+- The status bar shows the updates only when there are some
+
+### Fixed
+
+- Home kept an old number of updates for a game after its mods were updated
+
 ## [0.47.0] - 2026-12-21
 
 ### Added

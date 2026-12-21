@@ -390,4 +390,30 @@ mod tests {
             assert!(!unknown.iter().any(|u| u.split(['.', ':']).next() == Some(name)), "{name}");
         }
     }
+
+    /// The tables made from mods (`STROMA_MADE`: the folder they are in), every record of them read as the game
+    /// (`STROMA_GAME_EXE`) reads it.
+    #[test]
+    #[ignore = "needs the game"]
+    fn the_tables_made_from_mods_read_in_the_installed_game() {
+        let of = |name| std::env::var(name).unwrap_or_else(|_| panic!("{name} names it"));
+        let exe = Exe::read(Path::new(&of("STROMA_GAME_EXE"))).unwrap();
+        let (readers, mut known) = (exe.record_readers(), run::Known::default());
+        let mut wrong = Vec::new();
+        for body in std::fs::read_dir(of("STROMA_MADE")).unwrap().map(|f| f.unwrap().path()) {
+            if body.extension().is_none_or(|e| e != "staticinfobody") {
+                continue;
+            }
+            let name = body.file_stem().unwrap().to_str().unwrap();
+            let read = |path: &Path| std::fs::read(path).unwrap();
+            let table = Table::read(&read(&body.with_extension("staticinfoheader")), &read(&body)).expect(name);
+            let reads = |at| table.samples().all(|r| run::read(&exe, &mut known, at, r).is_ok());
+            let reader = reader_of(name.split('.').next().unwrap(), &readers, reads).expect(name);
+            let bad = table.all().filter(|(_, record)| run::read(&exe, &mut known, reader, record).is_err());
+            let failed: Vec<_> = bad.map(|(record, _)| String::from_utf8_lossy(record).into_owned()).collect();
+            println!("{name}: {} records, {} not read", table.all().count(), failed.len());
+            wrong.extend(failed);
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
 }

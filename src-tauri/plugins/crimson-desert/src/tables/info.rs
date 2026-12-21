@@ -115,6 +115,12 @@ impl Table {
         let last = self.records.len().saturating_sub(1);
         [0, last / 2, last].into_iter().filter_map(|i| self.records.get(i)).map(|r| &r.bytes[..])
     }
+
+    /// Every record: its name and its bytes.
+    #[cfg(test)]
+    pub fn all(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.records.iter().map(|r| (&r.name[..], &r.bytes[..]))
+    }
 }
 
 /// The game's reader of a table's records.

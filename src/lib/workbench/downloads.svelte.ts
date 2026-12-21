@@ -58,6 +58,8 @@ export class Downloads {
   descriptions = $state<Record<number, string>>({});
   /** The installed downloads' updates, by download key. */
   updates = $state<Record<string, DownloadUpdate>>({});
+  /** The game whose updates `updates` has; none while they are read. */
+  updatesGame = $state<string | null>(null);
   /** The selected row's key (its page shows in the Secondary Side Bar). */
   selected = $state<string | null>(null);
   /** The game's tracked mods (null: no one signed in, or not read). */
@@ -135,6 +137,10 @@ export class Downloads {
     const host = this.#host;
     const game = host.current?.game.id;
     if (!game) return;
+    if (this.game !== game) {
+      this.updates = {};
+      this.updatesGame = null;
+    }
     this.game = game;
     if (fresh) {
       this.files = {};
@@ -145,11 +151,17 @@ export class Downloads {
     this.view = view;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
     void this.loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
-    if (!ids.length) return;
+    if (!ids.length) {
+      this.updates = {};
+      this.updatesGame = game;
+      return;
+    }
     try {
       await this.#readPages(game, ids, fresh);
       const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
+      if (game !== host.current?.game.id) return;
       this.updates = Object.fromEntries(updates.map((u) => [u.key, u]));
+      this.updatesGame = game;
       // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
       if ((await invoke<boolean>('note_requirements', { game })) && host.current?.game.id === game)
         host.requirementsNoted(game);

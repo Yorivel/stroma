@@ -1809,11 +1809,9 @@
     if (command === 'create_profile') {
       views = { ...views, [profileTabId(game, view.game.profile)]: view };
       openProfile(game, view.game.profile);
-      if (main)
-        notify('info', `'${view.game.profile}' is now the main profile, the one the game is played with.`, '', {
-          label: `Keep '${main}'`,
-          run: () => void setMainProfile(game, main),
-        });
+      const made = view.game.profile;
+      const detail = `Launch on Home and starts outside Stroma play the main profile, now '${main}'.`;
+      if (await confirm(`Make '${made}' the main profile?`, detail, '&Make Main')) await setMainProfile(game, made);
     } else {
       const shown = profileOf(profileTab)?.game === game && profileTab !== before;
       await showView(shown ? viewOf(profileTab) : Promise.resolve(view), profileTab);
@@ -2489,7 +2487,8 @@
     if (homeShown) untrack(() => void loadHome());
   });
 
-  /** How many of each game's mods have an update, by game, asked once a run (the open game's as Downloads has them). */
+  /** How many of each game's mods have an update, by game: asked once a run, then as Downloads has the open
+   *  game's (kept when another opens). */
   let updatesOf = $state<Record<string, number>>({});
   const updatesAsked = new Set<string>();
   const countUpdates = (list: DownloadUpdate[]) =>
@@ -2500,15 +2499,17 @@
       if (!game.nexusDomain || updatesAsked.has(game.id)) continue;
       updatesAsked.add(game.id);
       invoke<DownloadUpdate[]>('download_updates', { game: game.id, fresh: false })
-        .then((list) => (updatesOf = { ...updatesOf, [game.id]: countUpdates(list) }))
+        // (Downloads may have read them meanwhile: its count is the newer)
+        .then((list) => (updatesOf = { [game.id]: countUpdates(list), ...updatesOf }))
         .catch((e) => log.warn(`home, updates of ${game.name}: ${e}`));
     }
   });
-  const homeUpdates = $derived({
-    ...updatesOf,
-    ...(current && downloads.game === current.game.id && Object.keys(downloads.updates).length
-      ? { [current.game.id]: countUpdates(Object.values(downloads.updates)) }
-      : {}),
+  $effect(() => {
+    const game = downloads.updatesGame;
+    if (!game) return;
+    updatesAsked.add(game);
+    const count = countUpdates(Object.values(downloads.updates));
+    untrack(() => (updatesOf = { ...updatesOf, [game]: count }));
   });
 
   /** A game picked on Home: the Home tab it was picked on becomes the game's, as a browser tab goes to a page; one open
@@ -3838,7 +3839,7 @@
           view={settings['home-view']}
           order={settings['home-order']}
           {running}
-          updates={homeUpdates}
+          updates={updatesOf}
           shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
           {keyOf}
           onview={setHomeView}
@@ -4187,7 +4188,7 @@
       outside={current?.game.outside === 'on'}
       {enabled}
       total={mods.length}
-      updates={(current && homeUpdates[current.game.id]) || 0}
+      updates={(current && updatesOf[current.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       message={statusMessage}
       progress={progress.text}

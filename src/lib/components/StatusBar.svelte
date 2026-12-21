@@ -95,14 +95,18 @@
         ]
       : []),
     { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
-    {
-      id: 'updates',
-      name: 'Updates',
-      icon: 'arrow-up',
-      text: `${updates}`,
-      tip: `Updates: ${updates} available`,
-      run: onupdates,
-    },
+    ...(updates
+      ? [
+          {
+            id: 'updates',
+            name: 'Updates',
+            icon: 'arrow-up',
+            text: `${updates}`,
+            tip: `Updates: ${updates} available`,
+            run: onupdates,
+          },
+        ]
+      : []),
     ...(progress
       ? [{ id: 'progress', name: 'Progress Message', icon: 'loading', spin: true, text: progress, tip: progress }]
       : []),

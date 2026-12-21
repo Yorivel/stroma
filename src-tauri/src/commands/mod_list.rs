@@ -671,7 +671,7 @@ pub fn switch_profile(state: State, game: String, profile: String) -> Answer<Gam
     change_game(&state, &game, None, |g| g.switch_profile(&profile))
 }
 
-/// Creates a profile (empty, or a copy of another) and switches to it.
+/// Creates a profile (empty, or a copy of another) and shows it; the main one stays.
 #[tauri::command]
 pub fn create_profile(
     state: State,

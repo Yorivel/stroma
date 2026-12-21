@@ -393,6 +393,9 @@ mod tests {
         // SAFETY: a NUL-terminated path; mapped only, as the flag says.
         let base = unsafe { LoadLibraryExW(PCWSTR(exe.as_ptr()), None, DONT_RESOLVE_DLL_REFERENCES) };
         let base = base.expect("(it maps)").0 as usize;
+        // SAFETY: mapped for as long as the test runs.
+        let locate = || locate::locate(&unsafe { mapped(base) }.expect("an exe"));
+        let found = locate().expect("known");
         let tmp = tempfile::tempdir().expect("(a temp folder)");
         let dir = tmp.path().join("Mod");
         std::fs::create_dir_all(dir.join("ui")).expect("(made)");
@@ -408,10 +411,7 @@ mod tests {
             "{said}"
         );
 
-        // SAFETY: as above.
-        let found = locate::locate(&unsafe { mapped(base) }.expect("an exe"));
-        assert!(found.expect_err("hooked").contains("another tool"), "the game's own functions have the hooks");
-        // (as the game calls them: where they are in build 27311695)
+        assert!(locate().expect_err("hooked").contains("another tool"), "the game's own functions have the hooks");
         let key = c"ui/hud.css".as_ptr();
         let key = &raw const key;
         let (mut pack, mut length, mut entry) = (std::ptr::null(), 0, 9);
@@ -420,9 +420,9 @@ mod tests {
         // SAFETY: the hooked functions, called for the mod's file, which the hooks answer by themselves.
         unsafe {
             let at = |rva: usize| (base + rva) as *const ();
-            let find: Find = std::mem::transmute(at(0x0167_DEB0));
-            let index: Index = std::mem::transmute(at(0x0164_B590));
-            let size: Size = std::mem::transmute(at(0x0164_BD50));
+            let find: Find = std::mem::transmute(at(found.find));
+            let index: Index = std::mem::transmute(at(found.index));
+            let size: Size = std::mem::transmute(at(found.sizes[1]));
             assert!(find(map, &raw const key, &raw mut pack, &raw mut record));
             assert!(index(map, &raw const key, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut entry));
             assert!(size(map, &raw const key, &raw mut length));
