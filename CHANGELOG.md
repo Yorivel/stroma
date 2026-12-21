@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-21
+
 ### Changed
 
 - A new profile asks whether it becomes the main one, instead of becoming it at once
