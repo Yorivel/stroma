@@ -445,9 +445,10 @@
     outline-offset: -1px;
   }
   .icon,
-  .label {
+  .label,
+  .label-description {
     position: relative;
-    z-index: 2; /* (above the fill) */
+    z-index: 2; /* (above the fill: the active tab's covers what isn't) */
   }
   /* (a view tab is 31 px over the seam's row; its label centres on the whole 32 px title, as VS Code's: measured
      live 1.150) */

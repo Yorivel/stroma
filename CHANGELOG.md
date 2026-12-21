@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The selected editor tab hid what is written after its name (a mod's file: the mod's name)
+
 ## [0.45.0] - 2026-12-21
 
 ### Changed
