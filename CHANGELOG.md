@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-21
+
 ### Fixed
 
 - The Tools view showed every change to the tools (Add to Tools, a rename, a move) undone until the game was opened again, although it was saved
