@@ -36,7 +36,8 @@
    * the page; a row is scrolled into view from its index. Rendered rows carry `aria-setsize` / `aria-posinset`, and the
    * list's active descendant is the focused row while it is rendered (focusing a row scrolls it into view first).
    *
-   * A double-click on a mod, or Enter, opens its window (#54; on the Notes cell: its notes). Game Output, the files the
+   * A double-click on a mod, or Enter, opens its window (#54). On the Notes cell it types its note in place (the one
+   * note the window's Notes tab shows too); a note of several lines opens there instead, as the cell holds one. Game Output, the files the
    * game and its mods wrote, is the last row whatever the sorting (while it has files and nothing filters the list): the
    * game gets them over every mod's, so it has a conflicts flag too, but no checkbox, place or group.
    *
@@ -110,6 +111,7 @@
     onconfigure,
     menu,
     onrename,
+    onnotes,
     onnewseparator,
     ondelete,
     onreveal,
@@ -148,6 +150,8 @@
     menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
     /** A mod or separator renamed in place (the name checked here first, and changed). */
     onrename: (entry: Entry, name: string) => void;
+    /** A mod's note typed in its cell. */
+    onnotes: (entry: Entry, notes: string) => void;
     /** A separator named in its new row (New Separator...), to go in at `at` (a position in `entries`). */
     onnewseparator: (name: string, at: number) => void;
     /** Delete on the selection (or the focused row). */
@@ -456,7 +460,7 @@
   /** The right-click menu: the row under the pointer (or the focused one, from the keyboard) and the selection, as
    *  VS Code's Explorer makes them (explorerView.ts onContextMenu, checked live). */
   function rowMenu(target: Element): MenuEntry[] | null {
-    if (renaming) return null;
+    if (renaming || noting) return null;
     const key = target === tree ? focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
     const row = key ? rows.find((r) => r.key === key) : undefined;
     if (!row) {
@@ -632,7 +636,28 @@
   function rowDoubleClick(e: MouseEvent, row: Row) {
     const at = e.target as Element;
     if (e.ctrlKey || e.shiftKey || at.closest('button, input, .twistie')) return;
-    open(row, at.closest('.notes') ? 'notes' : 'files');
+    const note = at.closest('.notes') !== null;
+    if (note && !row.entry.isSeparator && !row.part && row.entry !== OUTPUT && !showsAvailable) {
+      if (!(row.entry.notes ?? '').includes('\n')) return startNote(row);
+    }
+    open(row, note ? 'notes' : 'files');
+  }
+
+  // --- A mod's note typed in its Notes cell, as a name is (RenameBox)
+  let noting = $state<string | null>(null);
+  let newNote = $state('');
+  function startNote(row: Row) {
+    setFocus(row.key, !selection.has(row.key));
+    newNote = row.entry.notes ?? '';
+    noting = row.key;
+  }
+  /** Ends it: `keep` (Enter, leaving the box) keeps a changed note; an empty one clears it. */
+  function endNote(keep: boolean) {
+    const entry = rows.find((r) => r.key === noting)?.entry;
+    noting = null;
+    tree?.focus();
+    const notes = newNote.trim();
+    if (keep && entry && notes !== (entry.notes ?? '').trim()) onnotes(entry, notes);
   }
 
   /** The conflicts note's hover. */
@@ -1111,6 +1136,12 @@
         {#if f.conflicts}{@render conflictsFlag(entry, f.conflicts)}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}
+      </div>
+    {:else if id === 'notes' && noting === row.key}
+      <div class="cell notes">
+        <div class="rename-place">
+          <RenameBox bind:value={newNote} label="Type the note." problem={null} onend={endNote} />
+        </div>
       </div>
     {:else if id === 'notes'}
       <div class="cell text notes" {@attach hover({ text: entry.notes ?? '' })}>{cellText(entry, id)}</div>

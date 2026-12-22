@@ -10,6 +10,7 @@ All notable changes to Stroma are recorded here. The format follows
 - New Profile makes an empty profile, every mod off; Duplicate copies one (both copied the current profile)
 - A profile tab's menu acts on its profile: Launch '<profile>', Set as Main Profile, Duplicate, Rename and Delete Profile; Remove from Stroma (which removed the whole game) is left to Home and Storage
 - The command Launch Game is Launch Profile: it plays the profile shown
+- A double-click on a mod's Notes cell types its note right there (the same note as the mod window's Notes tab); a note of several lines still opens the tab
 
 ### Fixed
 

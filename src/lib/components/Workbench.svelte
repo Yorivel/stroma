@@ -3825,6 +3825,7 @@
           onconfigure={(e) => installing.configureParts(e)}
           menu={(at, selected) => modActions.menu(at, selected)}
           onrename={(entry, name) => modActions.rename(entry, name)}
+          onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
           onnewseparator={(label, at) => void edit('add_separator', { label, at })}
           ondelete={(list) => void modActions.delete(list)}
           onreveal={(entry) => modActions.reveal(entry)}
