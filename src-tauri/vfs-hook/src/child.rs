@@ -3,7 +3,8 @@
 //! `ShellExecute`, Rust's `Command`) is hooked: the child is created paused, `StromaVFS.dll` put first in its import
 //! table as for the game, then let run (unless the caller asked for it paused). Only a program inside the game's folder
 //! gets the VFS (Steam, a browser, anything else the game starts runs as it is). A child given its own environment
-//! gets the VFS's variables and the DLL's folder added to it. A 32-bit child runs without the VFS.
+//! gets the VFS's variables and the DLL's folder added to it. A child of the other kind (a 32-bit one of a 64-bit game,
+//! or the other way round) runs without the VFS: the DLL in it would have to be its kind.
 
 use std::ffi::{c_void, OsString};
 use std::os::windows::ffi::OsStringExt;
@@ -85,7 +86,7 @@ pub(crate) unsafe extern "system" fn create_process_internal_w(
         let [process, thread] = unsafe { information.cast::<[HANDLE; 2]>().read_unaligned() };
         if in_game_folder(process) {
             // SAFETY: the child is paused and ours to change; a program the DLL can't go into runs without it.
-            let _ = unsafe { stroma_vfs::launch::add_import(process) };
+            let _ = unsafe { stroma_vfs::launch::add_import(process, stroma_vfs::launch::Machine::OWN) };
         }
         if flags & CREATE_SUSPENDED == 0 {
             // SAFETY: the child's first thread, paused by us above; the caller didn't ask for it paused.

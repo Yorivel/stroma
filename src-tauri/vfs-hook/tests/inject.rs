@@ -24,8 +24,14 @@ fn dll_dir() -> PathBuf {
 
 /// The DLL `file` of the crate at `manifest`, built for the test.
 fn built(manifest: &str, file: &str) -> PathBuf {
+    built_with(&["--lib", "--manifest-path", manifest], file)
+}
+
+/// The file `file` cargo builds with `args`, built for the test.
+fn built_with(args: &[&str], file: &str) -> PathBuf {
     let out = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--lib", "--message-format=json", "--manifest-path", manifest])
+        .args(["build", "--message-format=json"])
+        .args(args)
         .output()
         .expect("(cargo runs)");
     assert!(out.status.success(), "{file} builds");
@@ -138,6 +144,39 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
         "nothing more to mount, then each mod file once"
     );
     assert!(!game.join("data\\new.txt").exists(), "nothing was written into the game's folder");
+}
+
+#[test]
+fn a_32_bit_program_gets_the_32_bit_dll() {
+    // (The Witcher's exe is 32-bit: the probe and the DLL built for x86, the launcher 64-bit as Stroma is)
+    const X86: [&str; 2] = ["--target", "i686-pc-windows-msvc"];
+    let manifest = env!("CARGO_MANIFEST_PATH");
+    let dll = built_with(&[&["--lib", "--manifest-path", manifest][..], &X86].concat(), stroma_vfs::launch::DLL);
+    let exe = built_with(&[&["--bin", "vfs-probe", "--manifest-path", manifest][..], &X86].concat(), "vfs-probe.exe");
+    assert_eq!(stroma_vfs::launch::Machine::of_exe(&exe).expect("(it reads)"), stroma_vfs::launch::Machine::X86);
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("data\\replaced.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("data\\replaced.txt", "from the mod"), ("Override\\new.txt", "new")]);
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index_path = root.join("Index.bin");
+    std::fs::write(&index_path, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let out = root.join("seen.txt");
+    let args: Vec<&OsStr> =
+        [out.as_os_str(), game.as_os_str(), OsStr::new("data\\replaced.txt"), OsStr::new("Override\\new.txt")].into();
+    let (log, output) = (root.join("Access.log"), root.join("Game Output"));
+    let dll_dir = dll.parent().expect("(in a folder)");
+    let vfs =
+        stroma_vfs::launch::Vfs { dll_dir, index: &index_path, game: &game, log: &log, output: &output, asi_exe: None };
+    let child = stroma_vfs::launch::launch(&exe, &args, &game, &[], &vfs).expect("(it starts)");
+    assert_eq!(child.wait().expect("(it ends)"), 0);
+    let seen = std::fs::read_to_string(&out).expect("(the probe wrote its lines)");
+    eprintln!("probe (x86):\n{seen}");
+    for path in ["data\\replaced.txt", "Override\\new.txt"] {
+        let line = seen.lines().find(|l| l.starts_with(&format!("std\t{path}\t"))).expect("(the probe read it)");
+        assert!(line.ends_with(if path.starts_with("data") { "from the mod" } else { "new" }), "{line}");
+    }
 }
 
 /// Sets a 64-bit program file's `DependentLoadFlags` (where its imports may load from), as .NET's launcher has it.

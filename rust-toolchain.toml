@@ -3,3 +3,5 @@
 [toolchain]
 channel = "1.100.0"
 components = ["rustfmt", "clippy"]
+# (the 32-bit StromaVFS.dll Stroma carries for 32-bit games: build.rs)
+targets = ["i686-pc-windows-msvc"]

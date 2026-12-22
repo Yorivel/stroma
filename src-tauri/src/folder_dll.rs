@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use stroma_game_api::{FolderDll, GamePlugin, FOLDER_DLLS};
 use stroma_vfs::folder::{Note, NOTE};
-use stroma_vfs::launch::{Process, Vfs, DLL};
+use stroma_vfs::launch::{Machine, Process, Vfs, DLL};
 use stroma_vfs::made;
 
 use crate::error::{io, Error, Result};
@@ -28,6 +28,9 @@ use crate::user_data::UserData;
 
 /// `StromaVFS.dll`, as this build of Stroma carries it.
 const VFS_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.dll"));
+/// Its 32-bit build, for 32-bit programs (written out as `StromaVFS.dll` too, in a folder of its own: the import names
+/// it so).
+const VFS_DLL_X86: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.x86.dll"));
 /// The folder DLL (`StromaFolder.dll`), as this build of Stroma carries it: one build per system DLL it is put in as,
 /// in [`FOLDER_DLLS`]' order (`build.rs`).
 const FOLDER_DLL: [&[u8]; FOLDER_DLLS.len()] = [
@@ -161,7 +164,7 @@ pub fn start_exe(
     let game = plugin.game();
     let exe = folder.join(game.exe);
     let app_id = game.steam_app_id.to_string();
-    let dll = carried(data, DLL, VFS_DLL)?;
+    let dll = vfs_for(data, &exe)?;
     let vfs = Vfs {
         dll_dir: dll.parent().unwrap_or(&data.dir),
         index: &setup.generated_dir().join(LAUNCH_INDEX),
@@ -202,7 +205,7 @@ pub struct ToolRun<'a> {
 /// [`LAUNCH_INDEX`]; it loads no ASI mods and isn't counted as the game by Steam.
 pub fn start_tool(data: &UserData, setup: &GameSetup, folder: &Path, tool: ToolRun) -> Result<Process> {
     let ToolRun { exe, arguments, start_in, output, place } = tool;
-    let dll = carried(data, DLL, VFS_DLL)?;
+    let dll = vfs_for(data, exe)?;
     let vfs = Vfs {
         dll_dir: dll.parent().unwrap_or(&data.dir),
         index: &setup.generated_dir().join(LAUNCH_INDEX),
@@ -395,6 +398,15 @@ fn carried(data: &UserData, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         files::write_atomic(&path, bytes)?;
     }
     Ok(path)
+}
+
+/// `StromaVFS.dll` of `exe`'s kind (64-bit or 32-bit), written out.
+fn vfs_for(data: &UserData, exe: &Path) -> Result<PathBuf> {
+    let bytes = match Machine::of_exe(exe).map_err(io("read", exe))? {
+        Machine::X64 => VFS_DLL,
+        Machine::X86 => VFS_DLL_X86,
+    };
+    carried(data, DLL, bytes)
 }
 
 /// The folder in `VFS\` a carried DLL is in: by its contents.

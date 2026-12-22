@@ -432,13 +432,16 @@ MO2 shows the merged folder two ways: its Data tab (a tree of the virtual `Data`
    table as the game did (`launch::add_import`), then runs (unless its parent asked for it paused). A child given an
    environment of its own gets the VFS's variables and the DLL's folder added to it; the DLL puts its folder first in
    its own process's `PATH` as it starts, so a child inheriting the environment finds it too (the folder DLL loads
-   it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A 32-bit child runs without the VFS.
+   it by full path and sets no `PATH`: Crimson Desert starting Steam then failed with "StromaVFS.dll was not found"). Only a program inside the game's folder is injected. A child of the other kind (32-bit in a 64-bit game, or the other way round) runs without the VFS.
+
+   **32-bit games** (The Witcher): Stroma carries a second, 32-bit build of `StromaVFS.dll` (`build.rs`, target `i686-pc-windows-msvc`), written out as `StromaVFS.dll` in a `VFS\<hash>\` folder of its own. The launcher reads the exe's header (`launch::Machine`) and puts that folder in `PATH`; the import rewrite handles PE32 (4-byte thunks, data directories 96 bytes into the optional header, `DependentLoadFlags` at 0x36). A 32-bit tool of a 64-bit game gets it the same way. The folder DLL (starts outside Stroma) is 64-bit only for now.
    Names (`names.rs`, 2026-12-19): a handle opened elsewhere (a mod's file, a folder a mod has, one in `Game
 Output\`) is named by its path in the game's folder: `GetFinalPathNameByHandleW` (what `std::filesystem::canonical`
    and `relative` ask) answers the game's path with a drive letter or none; a volume GUID or device name stays the
    real one's. Cyber Engine Tweaks loads a mod's `init.lua` only when `relative` finds it inside the mod's folder: a
    folder from `Game Output\` and its file from a mod were two unrelated places, and every CET mod with a log or
    settings file in `Game Output\` failed to load ("sol: file error: cannot open").
+
 7. Crimson Desert `bin64` end to end (the ASI loader loaded early, ASIs, their writes), the session method as
    fallback.
 8. Witcher 3 end to end, measured against MO2 on a large list (thousands of files, listings).

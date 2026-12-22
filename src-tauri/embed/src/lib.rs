@@ -12,7 +12,16 @@ use std::process::{Command, Stdio};
 /// When a DLL doesn't build: so does the crate that carries it.
 pub fn dlls(workspace: &Path, packages: &[&str], dlls: &[&str]) {
     let names: Vec<(&str, String)> = dlls.iter().map(|dll| (*dll, (*dll).to_owned())).collect();
-    build(workspace, packages, None, &names);
+    build(workspace, packages, None, None, &names);
+}
+
+/// Builds `package`'s `dll` as [`dlls`] does, for another `target` (a target triple: `i686-pc-windows-msvc`, the
+/// 32-bit DLL for 32-bit games; the toolchain file installs it), and copies it into `OUT_DIR` as `name`.
+///
+/// # Panics
+/// As [`dlls`].
+pub fn dll_for(workspace: &Path, package: &str, dll: &str, target: &str, name: &str) {
+    build(workspace, &[package], Some(target), None, &[(dll, name.to_owned())]);
 }
 
 /// Builds `package`'s `dll` as [`dlls`] does, with the variable `var` set to `value` (which the package's build script
@@ -24,11 +33,18 @@ pub fn dlls(workspace: &Path, packages: &[&str], dlls: &[&str]) {
 /// As [`dlls`].
 pub fn variant(workspace: &Path, package: &str, dll: &str, var: &str, value: &str) {
     let stem = dll.strip_suffix(".dll").unwrap_or(dll);
-    build(workspace, &[package], Some((var, value)), &[(dll, format!("{stem}.{value}.dll"))]);
+    build(workspace, &[package], None, Some((var, value)), &[(dll, format!("{stem}.{value}.dll"))]);
 }
 
-/// Builds `packages` in `target\embedded`, with `var_set` set, and copies each built DLL into `OUT_DIR` under its name.
-fn build(workspace: &Path, packages: &[&str], var_set: Option<(&str, &str)>, dlls: &[(&str, String)]) {
+/// Builds `packages` in `target\embedded`, for `triple` (None: this machine's) with `var_set` set, and copies each
+/// built DLL into `OUT_DIR` under its name.
+fn build(
+    workspace: &Path,
+    packages: &[&str],
+    triple: Option<&str>,
+    var_set: Option<(&str, &str)>,
+    dlls: &[(&str, String)],
+) {
     let var = |name: &str| std::env::var(name).expect("cargo sets it");
     let release = var("PROFILE") == "release";
     let target = workspace.join("target").join("embedded");
@@ -43,6 +59,9 @@ fn build(workspace: &Path, packages: &[&str], var_set: Option<(&str, &str)>, dll
     if release {
         cargo.arg("--release");
     }
+    if let Some(triple) = triple {
+        cargo.args(["--target", triple]);
+    }
     if let Some((name, value)) = var_set {
         cargo.env(name, value);
     }
@@ -53,7 +72,8 @@ fn build(workspace: &Path, packages: &[&str], var_set: Option<(&str, &str)>, dll
     let built = cargo.status().expect("cargo runs");
     let names: Vec<&str> = dlls.iter().map(|(dll, _)| *dll).collect();
     assert!(built.success(), "{} build", names.join(" and "));
-    let from = target.join(if release { "release" } else { "debug" });
+    let from =
+        triple.map_or_else(|| target.clone(), |t| target.join(t)).join(if release { "release" } else { "debug" });
     let out = PathBuf::from(var("OUT_DIR"));
     for (dll, name) in dlls {
         std::fs::copy(from.join(dll), out.join(name)).expect("the DLL was built");

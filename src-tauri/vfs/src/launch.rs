@@ -9,7 +9,8 @@
 //! never look in `PATH`: that limit is lifted in its memory, so it searches as an ordinary program does.
 //!
 //! The DLL reads where its index is, which folder is the game's and where to write its access log from the
-//! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`], [`OUTPUT_VAR`]). 64-bit games only.
+//! environment ([`INDEX_VAR`], [`GAME_VAR`], [`LOG_VAR`], [`OUTPUT_VAR`]). 64-bit and 32-bit games ([`Machine`]): the
+//! DLL must be the game's kind, so Stroma carries one of each and puts the game's in `PATH`.
 #![allow(unsafe_code)] // (Win32 process and memory calls; each block says why it is sound)
 
 use std::ffi::{c_void, OsStr, OsString};
@@ -117,6 +118,79 @@ pub struct Vfs<'a> {
     pub asi_exe: Option<&'a OsStr>,
 }
 
+/// What kind of code a program is (its PE header's `Machine`): the DLL put into it must be the same kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    /// 64-bit (x64, PE32+).
+    X64,
+    /// 32-bit (x86, PE32): The Witcher's and other older games' exes.
+    X86,
+}
+
+impl Machine {
+    /// This program's own kind (the DLL's, for the programs a game starts).
+    pub const OWN: Self = if cfg!(target_pointer_width = "64") { Self::X64 } else { Self::X86 };
+
+    fn from_header(machine: u16) -> Option<Self> {
+        match machine {
+            0x8664 => Some(Self::X64),
+            0x14C => Some(Self::X86),
+            _ => None,
+        }
+    }
+
+    /// What kind `exe` is, read from its file's header.
+    ///
+    /// # Errors
+    /// It can't be read, or isn't a Windows program of a kind Stroma has a DLL for.
+    pub fn of_exe(exe: &Path) -> io::Result<Self> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(exe)?;
+        let mut dos = [0u8; 0x40];
+        file.read_exact(&mut dos)?;
+        let nt = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]);
+        let mut head = [0u8; 6];
+        file.seek(SeekFrom::Start(u64::from(nt)))?;
+        file.read_exact(&mut head)?;
+        if dos[..2] != *b"MZ" || head[..4] != *b"PE\0\0" {
+            return Err(io::Error::other("not a Windows program"));
+        }
+        Self::from_header(u16::from_le_bytes([head[4], head[5]]))
+            .ok_or_else(|| io::Error::other("neither a 64-bit nor a 32-bit Windows program"))
+    }
+
+    /// The size of its pointers, and so of an import thunk.
+    const fn pointer(self) -> usize {
+        match self {
+            Self::X64 => 8,
+            Self::X86 => 4,
+        }
+    }
+
+    /// Where the data directories start in its optional header.
+    const fn directories(self) -> usize {
+        match self {
+            Self::X64 => 112,
+            Self::X86 => 96,
+        }
+    }
+
+    /// Where `DependentLoadFlags` is in its load configuration (`IMAGE_LOAD_CONFIG_DIRECTORY64` / `...32`).
+    const fn dependent_load_flags(self) -> usize {
+        match self {
+            Self::X64 => 0x4E,
+            Self::X86 => 0x36,
+        }
+    }
+
+    fn bits(self) -> &'static str {
+        match self {
+            Self::X64 => "64-bit",
+            Self::X86 => "32-bit",
+        }
+    }
+}
+
 /// A process started with the DLL.
 #[derive(Debug)]
 pub struct Process {
@@ -158,9 +232,13 @@ impl Drop for Process {
 /// Starts `exe` with `args` in `dir`, `StromaVFS.dll` loaded first as `vfs` says; its environment is this program's
 /// and `vars`.
 ///
+/// `vfs.dll_dir`'s DLL is the exe's kind ([`Machine::of_exe`]).
+///
 /// # Errors
-/// The exe can't be started, isn't a 64-bit program, or its memory can't be read or written (it is then ended).
+/// The exe can't be started, isn't a program of a kind Stroma has a DLL for, or its memory can't be read or written
+/// (it is then ended).
 pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
+    let machine = Machine::of_exe(exe)?;
     let mut command = quote(exe.as_os_str());
     for arg in args {
         command.push(" ");
@@ -197,7 +275,7 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vf
     // SAFETY: the process and thread handles are the ones CreateProcessW just gave; the thread is resumed (or the
     // process ended) and its handle closed once.
     unsafe {
-        let added = add_import(info.hProcess);
+        let added = add_import(info.hProcess, machine);
         if added.is_err() {
             let _ = TerminateProcess(info.hProcess, 1);
         } else {
@@ -279,15 +357,15 @@ fn wide(s: &OsStr) -> Vec<u16> {
 const DESCRIPTOR: usize = 20;
 
 /// Rewrites the paused process's import table with the DLL's import first (see the module notes). Also used by the
-/// DLL for the programs a game starts (milestone 6).
+/// DLL for the programs a game starts (milestone 6), with its own kind: one of the other kind runs without it.
 ///
 /// # Errors
-/// It isn't a 64-bit Windows program, or its memory can't be read or written: nothing was changed then, unless the
-/// last write failed.
+/// It isn't a Windows program of the kind `machine`, or its memory can't be read or written: nothing was changed then,
+/// unless the last write failed.
 ///
 /// # Safety
 /// `process` is a paused process this one may read, write and allocate in.
-pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
+pub unsafe fn add_import(process: HANDLE, machine: Machine) -> io::Result<()> {
     // SAFETY: `process` is the caller's paused process, readable (this function's contract).
     let base = unsafe { image_base(process)? };
     let read_u32 = |at: usize| -> io::Result<u32> {
@@ -300,15 +378,16 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     if read_u32(nt)? != 0x4550 {
         return Err(io::Error::other("not a Windows program"));
     }
-    let mut machine = [0u8; 2];
+    let mut found = [0u8; 2];
     // SAFETY: as `read_u32`: a local buffer, the other process's memory only read.
-    unsafe { read(process, nt + 4, &mut machine)? };
-    if u16::from_le_bytes(machine) != 0x8664 {
-        return Err(io::Error::other("not a 64-bit program"));
+    unsafe { read(process, nt + 4, &mut found)? };
+    let found = Machine::from_header(u16::from_le_bytes(found));
+    if found != Some(machine) {
+        return Err(io::Error::other(format!("not a {} program", machine.bits())));
     }
     let optional = nt + 24;
     let size_of_image = read_u32(optional + 56)? as usize;
-    let directories = optional + 112;
+    let directories = optional + machine.directories();
     let (import_rva, import_size) = (read_u32(directories + 8)? as usize, read_u32(directories + 12)? as usize);
 
     // The game's own descriptors, up to the empty one that ends them.
@@ -325,8 +404,8 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
         }
     }
 
-    // The block: descriptors (ours, the game's, the end), our name thunks (lookup and address tables), the export's
-    // hint and name, the DLL's name.
+    // The block: descriptors (ours, the game's, the end), our name thunks (lookup and address tables, each a thunk
+    // and the zero that ends it), the export's hint and name, the DLL's name.
     let descriptors = (old.len() + 2) * DESCRIPTOR;
     let lookup = descriptors.next_multiple_of(8);
     let address = lookup + 16;
@@ -345,8 +424,9 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
         block[(k + 1) * DESCRIPTOR..(k + 2) * DESCRIPTOR].copy_from_slice(d);
     }
     let thunk = u64::from(rva(hint_name)?).to_le_bytes();
-    block[lookup..lookup + 8].copy_from_slice(&thunk);
-    block[address..address + 8].copy_from_slice(&thunk);
+    let thunk = &thunk[..machine.pointer()]; // (little-endian: a 32-bit thunk is the first four bytes)
+    block[lookup..lookup + thunk.len()].copy_from_slice(thunk);
+    block[address..address + thunk.len()].copy_from_slice(thunk);
     block[hint_name + 2..hint_name + 2 + EXPORT.len()].copy_from_slice(EXPORT.as_bytes());
     block[dll_name..dll_name + DLL.len()].copy_from_slice(DLL.as_bytes());
     // SAFETY: the block goes into the memory just allocated for it, `size` bytes, in the paused process.
@@ -369,12 +449,13 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
 
     // A limit on where its imports load from would keep the DLL (found through `PATH`) out: lifted (module notes).
     let (config_rva, config_size) = (read_u32(directories + 10 * 8)? as usize, read_u32(directories + 10 * 8 + 4)?);
-    if config_rva != 0 && config_size as usize >= DEPENDENT_LOAD_FLAGS + 2 {
-        let flags = base + config_rva + DEPENDENT_LOAD_FLAGS;
+    let dependent_load_flags = machine.dependent_load_flags();
+    if config_rva != 0 && config_size as usize >= dependent_load_flags + 2 {
+        let flags = base + config_rva + dependent_load_flags;
         let mut now = [0u8; 2];
         // SAFETY: as `read_u32`: a local buffer, the other process's memory only read.
         unsafe { read(process, flags, &mut now)? };
-        if read_u32(base + config_rva)? as usize >= DEPENDENT_LOAD_FLAGS + 2 && now != [0, 0] {
+        if read_u32(base + config_rva)? as usize >= dependent_load_flags + 2 && now != [0, 0] {
             let at = flags as *const c_void;
             // SAFETY: the two bytes are inside the image's load configuration (its size checked above); their page is
             // made writable for the write and put back as it was, while the process is paused. `was` is a local.
@@ -388,10 +469,11 @@ pub unsafe fn add_import(process: HANDLE) -> io::Result<()> {
     Ok(())
 }
 
-/// Where `DependentLoadFlags` is in a 64-bit load configuration (`IMAGE_LOAD_CONFIG_DIRECTORY64`).
-const DEPENDENT_LOAD_FLAGS: usize = 0x4E;
+/// A pointer's size in this program.
+const POINTER: usize = std::mem::size_of::<usize>();
 
-/// The process's image base, from its PEB.
+/// The process's image base, from its PEB (as this program sees it: a 64-bit one reads a 32-bit game's native PEB,
+/// which has the image base too).
 unsafe fn image_base(process: HANDLE) -> io::Result<usize> {
     let mut info = PROCESS_BASIC_INFORMATION::default();
     let mut len = 0u32;
@@ -408,17 +490,19 @@ unsafe fn image_base(process: HANDLE) -> io::Result<usize> {
     if status.is_err() {
         return Err(io::Error::other(format!("can't read the process: {status:?}")));
     }
-    let mut base = [0u8; 8];
-    // SAFETY: into a local of the length read: the image base, 0x10 into the PEB the call above found.
-    unsafe { read(process, info.PebBaseAddress as usize + 0x10, &mut base)? };
-    usize::try_from(u64::from_le_bytes(base)).map_err(io::Error::other)
+    // (two pointers in: after the flags, padded to a pointer, and the Mutant handle; 0x10 for 64-bit, 0x8 for 32-bit)
+    let mut base = [0u8; POINTER];
+    // SAFETY: into a local of the length read: the image base, in the PEB the call above found.
+    unsafe { read(process, info.PebBaseAddress as usize + 2 * POINTER, &mut base)? };
+    Ok(usize::from_le_bytes(base))
 }
 
 /// Memory for `size` bytes after the image (within 4 GB of `base`, so 32-bit offsets reach it).
 unsafe fn allocate_near(process: HANDLE, base: usize, size_of_image: usize, size: usize) -> io::Result<usize> {
     const GRANULE: usize = 0x1_0000;
     let mut at = (base + size_of_image).next_multiple_of(GRANULE);
-    while at - base < 0xFFFF_0000 - size {
+    // (a 32-bit address space ends sooner: checked, not wrapped)
+    while at - base < 0xFFFF_0000 - size && at.checked_add(size).is_some() {
         // SAFETY: asks for memory at a free address in the paused process; failure just means taken.
         let got = unsafe {
             VirtualAllocEx(process, Some(at as *const c_void), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
@@ -426,7 +510,8 @@ unsafe fn allocate_near(process: HANDLE, base: usize, size_of_image: usize, size
         if !got.is_null() {
             return Ok(got as usize);
         }
-        at += GRANULE;
+        let Some(next) = at.checked_add(GRANULE) else { break };
+        at = next;
     }
     Err(io::Error::other("no free memory near the game's image"))
 }

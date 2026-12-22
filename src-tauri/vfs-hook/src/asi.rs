@@ -150,17 +150,22 @@ impl Import {
     }
 }
 
+/// An import table slot's size: a pointer.
+const SLOT: usize = std::mem::size_of::<usize>();
+
 /// What the image at `base` imports.
 ///
 /// # Safety
-/// `base` is a mapped PE32+ image with its imports bound.
+/// `base` is a mapped image of this DLL's own kind (PE32+ in the 64-bit build, PE32 in the 32-bit one) with its
+/// imports bound.
 unsafe fn imports(base: usize) -> Vec<Import> {
     let at = |offset: usize| (base + offset) as *const u8;
     let read_u32 = |offset: usize| at(offset).cast::<u32>().read_unaligned() as usize;
     let nt = read_u32(0x3C);
     // (the optional header follows the 4-byte signature and the 20-byte file header; its data directory starts
-    // 112 bytes in for PE32+, the import table's entry second)
-    let table = read_u32(nt + 24 + 112 + 8);
+    // 112 bytes in for PE32+, 96 for PE32, the import table's entry second)
+    let directories = if cfg!(target_pointer_width = "64") { 112 } else { 96 };
+    let table = read_u32(nt + 24 + directories + 8);
     let mut found = Vec::new();
     for descriptor in (table..).step_by(20).take_while(|_| table != 0) {
         let (names, dll, bound) = (read_u32(descriptor), read_u32(descriptor + 12), read_u32(descriptor + 16));
@@ -170,14 +175,14 @@ unsafe fn imports(base: usize) -> Vec<Import> {
         let dll = PCSTR(at(dll)).to_string().unwrap_or_default();
         let names = if names == 0 { bound } else { names };
         for i in 0.. {
-            let entry = at(names + i * 8).cast::<usize>().read_unaligned(); // (PE32+: 8 bytes, as usize here)
+            let entry = at(names + i * SLOT).cast::<usize>().read_unaligned(); // (a thunk is a pointer: usize here)
             if entry == 0 {
                 break;
             }
             let by_ordinal = entry >> (usize::BITS - 1) != 0;
             // (IMAGE_IMPORT_BY_NAME: a 2-byte hint, then the name)
             let function = PCSTR(if by_ordinal { (entry & 0xFFFF) as *const u8 } else { at(entry + 2) });
-            found.push(Import { dll: dll.clone(), function, slot: base + bound + i * 8 });
+            found.push(Import { dll: dll.clone(), function, slot: base + bound + i * SLOT });
         }
     }
     found
@@ -189,9 +194,9 @@ unsafe fn imports(base: usize) -> Vec<Import> {
 /// `slot` is an import table slot of a mapped image.
 unsafe fn write_slot(slot: usize, value: usize) {
     let mut old = PAGE_PROTECTION_FLAGS(0);
-    if VirtualProtect(slot as *const c_void, 8, PAGE_READWRITE, &raw mut old).is_ok() {
+    if VirtualProtect(slot as *const c_void, SLOT, PAGE_READWRITE, &raw mut old).is_ok() {
         (slot as *mut usize).write(value);
-        let _ = VirtualProtect(slot as *const c_void, 8, old, &raw mut old);
+        let _ = VirtualProtect(slot as *const c_void, SLOT, old, &raw mut old);
     }
 }
 
