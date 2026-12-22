@@ -502,7 +502,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   window, a program (`.exe`, `.bat`, `.cmd`, not hidden) has Run and Add to Tools first in its menu, as text files have
   Edit; Add to Tools says so in a notification with Show Tools.
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
-  launch the game), Launch Game (Run Without Debugging, Ctrl+F5), Tools: Select and Run... (Select and Start
+  launch the game), Launch Profile (Run Without Debugging, Ctrl+F5: the profile shown), Tools: Select and Run... (Select and Start
   Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them.
 
 ## Conflicts view (M4, #9)
@@ -585,7 +585,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Colour: no game set up → `#68217A` (VS Code's no-folder colour, same in an inactive window); a game → `#007ACC`,
   inactive window `#1476B8`; a game running → VS Code's debugging colours (`statusBar.debuggingBackground` /
   `Foreground`, `#CC6633` / white in Dark+), in an inactive window too, as VS Code keeps them while debugging. The
-  tab strip's ▷ is greyed meanwhile, as Run is while debugging; Launch Game is Ctrl+F5 (Run Without Debugging).
+  tab strip's ▷ is greyed meanwhile, as Run is while debugging; Launch Profile is Ctrl+F5 (Run Without Debugging).
 - Hovers appear above, with the pointer like every hover (checked live).
 - Stroma's own item, as an extension's would be: Nexus Mods API (right, before the bell, while signed in and once an
   answer has told the limits): `dashboard` + "Nexus API <requests left>" (today's; the hour's once the day's are used
@@ -994,8 +994,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 - Entries, VS Code's that apply: editor tab Close (Ctrl+F4), Close Others, Close to the Right, Close All (Ctrl+K
   Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); a
   profile tab adds its game where a file's tab has Copy Path and Reveal in File Explorer (checked live 2026-12-15):
-  Launch Game (Ctrl+F5 on the open game's), Check Game Files | Reveal in File Explorer (the game's folder in its
-  library; #42); status
+  Launch '<profile>' (Ctrl+F5 on the open game's), Play Vanilla, Check Game Files, Mods Outside Stroma | the side
+  bar's profile actions on that profile (Set as Main Profile, Duplicate..., Rename..., Delete Profile...; the tab is
+  shown first) | Reveal in File Explorer (the game's folder in its library; #42), Open Folder, Open Game Settings
+  (TOML). No Remove from Stroma: the tab is a profile, removing the game is Home's and Storage's; status
   bar Hide Status Bar | its items ticked | Hide '<item>'; side bar title the sections ticked | Hide Primary Side Bar;
   section header Hide '<section>' | the sections (the last one shown can't be hidden, as VS Code's); profile row as
   the explorer's row: New Profile... | Rename... F2, Delete. Left out: the activity bar's menus (one view, no position

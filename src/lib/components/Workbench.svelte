@@ -1562,15 +1562,23 @@
     return () => notifications.clear(notice);
   }
 
-  /** A profile tab's menu (#42): its game's launch and check, and its folder in the library, as a file's tab offers
-   *  Reveal in File Explorer. */
+  /** A profile tab's menu (#42): its profile's launch and the side bar's profile actions (on the tab, shown first), its
+   *  game's check, and its folder in the library, as a file's tab offers Reveal in File Explorer. Removing the game is
+   *  the game's menus' (Home, Storage): the tab is a profile. */
   function tabActions(id: string): MenuEntry[] {
-    const game = views[id]?.game;
+    const view = views[id];
+    const game = view?.game;
     if (!game) return [];
     const [library, folder] = [game.id.slice(0, game.id.indexOf('/')), game.id.slice(game.id.indexOf('/') + 1)];
+    const profile = game.profile;
+    const shown = (then: () => void) => async () => {
+      openProfile(game.id, profile);
+      await tick();
+      then();
+    };
     return [
       {
-        label: 'Launch Game',
+        label: `Launch '${profile}'`,
         keybinding: game.id === current?.game.id ? keyOf('launch-game') : undefined,
         disabled: running.includes(game.id),
         run: () => void launchGame(game),
@@ -1579,11 +1587,22 @@
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       ...storage.outsideEntry(game),
       'separator',
+      {
+        label: 'Set as Main Profile',
+        disabled: view.profiles.find((p) => p.name === profile)?.main,
+        run: () => void setMainProfile(game.id, profile),
+      },
+      { label: 'Duplicate...', run: shown(() => showSide('mods', () => sideBar?.newProfile(profile))) },
+      { label: 'Rename...', run: shown(() => showSide('mods', () => sideBar?.renameProfile(profile))) },
+      {
+        label: 'Delete Profile...',
+        disabled: view.profiles.length <= 1,
+        run: shown(() => void deleteProfile(profile)),
+      },
+      'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       storage.openFolderEntry(game.id),
       { label: 'Open Game Settings (TOML)', run: () => fileTabs.game(game) },
-      'separator',
-      { label: 'Remove from Stroma...', disabled: running.includes(game.id), run: () => void storage.remove(game) },
     ];
   }
 
@@ -2665,7 +2684,7 @@
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
       id: 'launch-game',
-      label: 'Launch Game',
+      label: 'Launch Profile',
       icon: 'play',
       keys: ['Ctrl+F5'],
       enabled: () => hasGame && !isRunning,

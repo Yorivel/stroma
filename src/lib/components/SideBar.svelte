@@ -304,14 +304,19 @@
   const focusProfile = (name: string) =>
     profileList?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(name)}"] .pick`)?.focus();
 
-  function renameProfile(name: string) {
+  export function renameProfile(name: string) {
+    showProfiles();
     typedName = name;
     naming = { of: name, copy: false };
   }
-  /** New Profile... (an empty one: every mod off), or Duplicate... (a copy of `from`): its row, the section shown first. */
-  export function newProfile(from?: string) {
+  /** The Profiles section shown and open (a name is typed in its rows). */
+  function showProfiles() {
     if (!shown('Profiles')) toggleSection('Profiles');
     sections = { ...sections, Profiles: true };
+  }
+  /** New Profile... (an empty one: every mod off), or Duplicate... (a copy of `from`): its row, the section shown first. */
+  export function newProfile(from?: string) {
+    showProfiles();
     typedName = '';
     naming = { of: from ?? activeProfile, copy: true, from };
   }
