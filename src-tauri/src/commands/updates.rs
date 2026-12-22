@@ -42,15 +42,26 @@ pub async fn check_for_updates(
     Ok(())
 }
 
-/// The update button while an update is available but not downloaded: download it.
+/// The update button while an update is available but not downloaded: download the newest (`latest.json` read again:
+/// a release may have come out since the update was found, and downloading the one before it only to find this one
+/// at the next start is a second update for nothing).
 #[tauri::command]
 pub async fn download_update(app: tauri::AppHandle, updater: UpdaterState<'_>) -> Answer<()> {
-    answer(updater.download(&app).await)
+    answer(updater.check(&app).await).map(|_| ())
 }
 
-/// "Restart to Update": the new exe in place, then it starts and takes over from this window (`handoff.rs`).
+/// "Restart to Update": a newer release than the one waiting downloads in its place first (`latest.json` read again;
+/// failing, the waiting one goes in); then the new exe in place, and it starts and takes over from this window
+/// (`handoff.rs`).
 #[tauri::command]
-pub fn restart_to_update(app: tauri::AppHandle, window: tauri::WebviewWindow, updater: UpdaterState) -> Answer<()> {
+pub async fn restart_to_update(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    updater: UpdaterState<'_>,
+) -> Answer<()> {
+    if let Err(e) = updater.check(&app).await {
+        log::warn!("{}", e.log_line());
+    }
     let exe = answer(updater.apply(&app))?;
     answer(crate::handoff::start(&app, &window, &exe, &[], true))
 }

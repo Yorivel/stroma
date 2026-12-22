@@ -138,7 +138,8 @@ impl Updater {
     /// downloads in its place; failing, the waiting one is ready again.
     pub async fn check(&self, app: &AppHandle) -> Result<bool> {
         let Some(endpoint) = &self.endpoint else { return Ok(false) };
-        let waiting = match self.state() {
+        let before = self.state();
+        let waiting = match before.clone() {
             UpdateState::None | UpdateState::Available { .. } => None,
             UpdateState::Ready { version } => Some(version),
             _ => return Ok(true),
@@ -150,7 +151,9 @@ impl Updater {
         let manifest = match self.fetch(endpoint).await {
             Ok(m) => m,
             Err(e) => {
-                self.set(app, failed);
+                // (one found before stays available: its button tries again)
+                let available = matches!(before, UpdateState::Available { .. });
+                self.set(app, if available { before } else { failed });
                 return Err(e);
             }
         };
@@ -182,15 +185,9 @@ impl Updater {
         response.json::<Manifest>().await.map_err(fail)
     }
 
-    /// Downloads the version found into `%APPDATA%\Stroma\Updates\` and checks its signature: then Ready. One already
-    /// there (an earlier run's) is only checked again. Failed, it is available still: the Update button stays to try
-    /// again, as does the next check (VS Code's Idle shows nothing then).
-    pub async fn download(&self, app: &AppHandle) -> Result<()> {
-        let state = self.state();
-        self.download_or(app, state).await
-    }
-
-    /// [`Self::download`], `failed` the state if it fails.
+    /// Downloads the version found into `%APPDATA%\Stroma\Updates\` and checks its signature: then Ready, else
+    /// `failed` (an update found stays available: the Update button tries again, as does the next check). One already
+    /// there (an earlier run's) is only checked again.
     async fn download_or(&self, app: &AppHandle, failed: UpdateState) -> Result<()> {
         let Some(manifest) = lock(&self.found).clone() else { return Ok(()) };
         let version = manifest.version.clone();

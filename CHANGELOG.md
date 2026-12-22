@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Stroma's update buttons look for the newest release again before they download or restart: when a newer one came out after the update was found, that one is put in place, instead of the older one followed by a second update
+
 ## [0.47.4] - 2026-12-22
 
 ### Fixed
