@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The previous run's session log is kept beside the new one (Generated\Session.previous.log), so a start that went wrong can still be looked into after the next
+
 ## [0.47.2] - 2026-12-22
 
 ### Changed

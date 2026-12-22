@@ -217,7 +217,8 @@ impl Launching {
     /// Notes what is about to start, and follows its session log when it plays mods. `own`: Stroma starts its process.
     fn begin(&self, app: &tauri::AppHandle, profile: Option<&str>, own: bool) -> Result<()> {
         if profile.is_some() {
-            let _ = std::fs::remove_file(&self.log); // (the last run's)
+            // (the last run's, a start outside Stroma's too, kept once: what went wrong in it can still be read)
+            let _ = std::fs::rename(&self.log, self.log.with_file_name(folder_dll::PREVIOUS_LOG));
             follow_mounting(app, &self.game, &self.log);
         }
         // (in the list first: Steam may say it runs at once)

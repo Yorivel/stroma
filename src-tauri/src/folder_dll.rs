@@ -40,6 +40,8 @@ pub(crate) const RECORD: &str = "Folder DLL.toml";
 pub const LAUNCH_INDEX: &str = "Launch Index.bin";
 /// The VFS's log in `Generated\`: what the game opened from the mods, and the ASI mods loaded.
 pub const LOG: &str = "Session.log";
+/// The run before's session log, kept when the next run starts.
+pub const PREVIOUS_LOG: &str = "Session.previous.log";
 
 /// What the game's next start plays, as the note says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
