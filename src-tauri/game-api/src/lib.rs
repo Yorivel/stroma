@@ -190,7 +190,7 @@ pub enum Use {
 /// The system DLLs Stroma's folder DLL is built as (one build each, Stroma's `build.rs`): a [`FolderDll`]'s file name
 /// is one of them. Not a DLL Windows always loads from System32 (its `KnownDLLs`), and none a mod loader goes by
 /// (`winmm.dll`, `version.dll`, `dxgi.dll`, `winhttp.dll`, `xinput*.dll`...).
-pub const FOLDER_DLLS: [&str; 2] = ["pdh.dll", "powrprof.dll"];
+pub const FOLDER_DLLS: [&str; 3] = ["pdh.dll", "powrprof.dll", "dbghelp.dll"];
 
 /// Where a game takes Stroma's folder DLL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

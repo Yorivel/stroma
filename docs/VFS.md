@@ -223,6 +223,8 @@ A game started outside Stroma (Steam, a shortcut, Steam starting the exe again) 
 launch, so it would run without its mods. The user's decision (#44): Stroma puts one small DLL of its own into the
 game's folder, which the game loads itself, and the mods reach the game however it is started.
 
+**Every launch of a game that has one goes through it** (2026-12-22): the launch puts it in with a note naming this run's index, starts the exe as it is (`launch::start`, no import change: Steam's DRM wrapper refuses a changed exe, The Witcher's "Application load error 3:0000065432"), and when the run ends `follow` takes it out again unless the player wants mods outside Stroma (also at Stroma's next start, after a crash). A game without one keeps the import-table launch, as do tools. It is built for 64-bit and 32-bit games (`<name>.x86.exports`, the 32-bit Windows DLL's exports; x86 stubs `jmp [REAL + 4i]`), picked by the exe's header; names: pdh, powrprof, dbghelp (The Witcher's `System\dbghelp.dll`).
+
 - **The DLL:** `StromaFolder.dll` (crate `stroma-vfs-proxy`), copied as a system DLL the game imports, named by its
   plugin (`GamePlugin::folder_dll`: Crimson Desert's `bin64\pdh.dll`; a game file's `folder-dll`, Cyberpunk 2077's
   `bin\x64\powrprof.dll`, added 2026-12-20). It is built once per name (`stroma_game_api::FOLDER_DLLS`; the exports

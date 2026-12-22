@@ -1,6 +1,7 @@
 //! Build script: generates Tauri's context (config, icons, capabilities) at compile time, and builds the DLLs
-//! Stroma.exe carries (`folder_dll.rs` writes them out): `StromaVFS.dll` (and its 32-bit build), and the folder DLL `StromaFolder.dll` once per
-//! system DLL a game takes it as (`stroma_game_api::FOLDER_DLLS`: `StromaFolder.pdh.dll`, ...).
+//! Stroma.exe carries (`folder_dll.rs` writes them out): `StromaVFS.dll` (and its 32-bit build), and the folder DLL
+//! `StromaFolder.dll` once per system DLL a game takes it as (`stroma_game_api::FOLDER_DLLS`: `StromaFolder.pdh.dll`,
+//! ...) and per kind of game (`StromaFolder.pdh.x86.dll` for 32-bit ones).
 //! Carried inside the exe, every update of Stroma brings the DLLs that match it.
 
 use std::path::Path;
@@ -15,7 +16,17 @@ fn main() {
     stroma_embed::dlls(workspace, &["stroma-vfs-hook"], &["StromaVFS.dll"]);
     // (32-bit games, The Witcher's: the DLL in a game must be its kind)
     stroma_embed::dll_for(workspace, "stroma-vfs-hook", "StromaVFS.dll", "i686-pc-windows-msvc", "StromaVFS.x86.dll");
-    for system in ["pdh", "powrprof"] {
-        stroma_embed::variant(workspace, "stroma-vfs-proxy", "StromaFolder.dll", "STROMA_FOLDER_DLL", system);
+    // (the folder DLL as each system DLL a game takes it as, for 64-bit and 32-bit games)
+    for system in stroma_game_api::FOLDER_DLLS.map(|dll| dll.trim_end_matches(".dll")) {
+        for target in [None, Some("i686-pc-windows-msvc")] {
+            stroma_embed::variant(
+                workspace,
+                "stroma-vfs-proxy",
+                "StromaFolder.dll",
+                "STROMA_FOLDER_DLL",
+                system,
+                target,
+            );
+        }
     }
 }

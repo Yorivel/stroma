@@ -32,10 +32,20 @@ const VFS_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.dll")
 /// it so).
 const VFS_DLL_X86: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StromaVFS.x86.dll"));
 /// The folder DLL (`StromaFolder.dll`), as this build of Stroma carries it: one build per system DLL it is put in as,
-/// in [`FOLDER_DLLS`]' order (`build.rs`).
-const FOLDER_DLL: [&[u8]; FOLDER_DLLS.len()] = [
-    include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.pdh.dll")),
-    include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.dll")),
+/// in [`FOLDER_DLLS`]' order (`build.rs`), each for 64-bit and for 32-bit games.
+const FOLDER_DLL: [[&[u8]; 2]; FOLDER_DLLS.len()] = [
+    [
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.pdh.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.pdh.x86.dll")),
+    ],
+    [
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.powrprof.x86.dll")),
+    ],
+    [
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dbghelp.dll")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/StromaFolder.dbghelp.x86.dll")),
+    ],
 ];
 /// The record in `Generated\`.
 pub(crate) const RECORD: &str = "Folder DLL.toml";
@@ -100,7 +110,8 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
 /// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out).
 pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll, plays: Plays) -> Result<Note> {
     let at = folder.join(dll.path);
-    let bytes = built_as(dll).ok_or_else(|| {
+    let machine = machine_of(folder, dll);
+    let bytes = built_as(dll, machine).ok_or_else(|| {
         Error::refused("Game folder", at.display().to_string(), "Stroma has no folder DLL by that name")
     })?;
     let record_path = setup.generated_dir().join(RECORD);
@@ -134,7 +145,7 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
         notice: (plays == Plays::Default).then(std::env::current_exe).and_then(std::result::Result::ok),
         output: setup.output_dir(),
         log: setup.generated_dir().join(LOG),
-        vfs: carried(data, DLL, VFS_DLL)?,
+        vfs: carried(data, DLL, vfs_dll(machine))?,
         asi_exe: dll.asi_exe.map(str::to_owned),
         loader: dll.loader.map(|l| carried(data, l.name, l.dll)).transpose()?,
     };
@@ -151,9 +162,11 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
     Ok(())
 }
 
-/// Starts the game's own exe (`plugin`'s) in its `folder` with the mods of [`LAUNCH_INDEX`], the virtual file system in
-/// it from the start: nothing is put into the game's folder. It knows its `app_id`, so Steam counts it as the game, and gets
-/// Steam's overlay before the mods' DLLs, as when Steam starts it.
+/// Starts the game's own exe (`plugin`'s) in its `folder` with the mods of [`LAUNCH_INDEX`]. A game with a folder DLL
+/// gets them through it (the launch put it in, with the note naming that index): the exe starts as it is, which a DRM
+/// wrapper wants (The Witcher's). Any other has the virtual file system put into it from the start, nothing in its
+/// folder. It knows its `app_id`, so Steam counts it as the game, and gets Steam's overlay before the mods' DLLs, as
+/// when Steam starts it.
 pub fn start_exe(
     data: &UserData,
     setup: &GameSetup,
@@ -174,7 +187,6 @@ pub fn start_exe(
         asi_exe: Some(game.exe.as_ref()),
     };
     let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-    let folders = launch_folders(setup);
     let overlay = crate::games::steam::overlay().map(|dll| dll.to_string_lossy().into_owned());
     let mut vars = vec![
         ("SteamAppId", app_id.as_str()),
@@ -182,8 +194,14 @@ pub fn start_exe(
         ("SteamOverlayGameId", app_id.as_str()),
     ];
     vars.extend(overlay.as_deref().map(|dll| (stroma_vfs::launch::OVERLAY_VAR, dll)));
+    let dir = exe.parent().unwrap_or(folder);
+    if plugin.folder_dll().is_some() {
+        // (its note has the profile's folders)
+        return stroma_vfs::launch::start(&exe, &arguments, dir, &vars).map_err(io("start", &exe));
+    }
+    let folders = launch_folders(setup);
     vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
-    stroma_vfs::launch::launch(&exe, &arguments, exe.parent().unwrap_or(folder), &vars, &vfs).map_err(io("start", &exe))
+    stroma_vfs::launch::launch(&exe, &arguments, dir, &vars, &vfs).map_err(io("start", &exe))
 }
 
 /// A tool to start ([`start_tool`]).
@@ -258,9 +276,10 @@ pub fn bring_up_to_date(data: &UserData, setup: &GameSetup, dll: FolderDll) {
             return;
         }
         let current = |path: &Path, bytes| path.parent().and_then(Path::file_name) == Some(folder_of(bytes).as_ref());
-        let current = built_as(dll).is_some_and(|bytes| record.sha256 == sha256(bytes))
+        let machine = machine_of(&record.game, dll);
+        let current = built_as(dll, machine).is_some_and(|bytes| record.sha256 == sha256(bytes))
             && note.as_ref().is_none_or(|n| {
-                current(&n.vfs, VFS_DLL)
+                current(&n.vfs, vfs_dll(machine))
                     && n.loader.is_some() == dll.loader.is_some()
                     && n.loader.iter().zip(dll.loader).all(|(path, l)| current(path, l.dll))
             });
@@ -402,11 +421,7 @@ fn carried(data: &UserData, name: &str, bytes: &[u8]) -> Result<PathBuf> {
 
 /// `StromaVFS.dll` of `exe`'s kind (64-bit or 32-bit), written out.
 fn vfs_for(data: &UserData, exe: &Path) -> Result<PathBuf> {
-    let bytes = match Machine::of_exe(exe).map_err(io("read", exe))? {
-        Machine::X64 => VFS_DLL,
-        Machine::X86 => VFS_DLL_X86,
-    };
-    carried(data, DLL, bytes)
+    carried(data, DLL, vfs_dll(Machine::of_exe(exe).map_err(io("read", exe))?))
 }
 
 /// The folder in `VFS\` a carried DLL is in: by its contents.
@@ -414,10 +429,25 @@ fn folder_of(bytes: &[u8]) -> String {
     sha256(bytes)[..16].to_owned()
 }
 
-/// The folder DLL built as `dll`'s system DLL (its file name); None for a name Stroma has no build for.
-fn built_as(dll: FolderDll) -> Option<&'static [u8]> {
+/// The folder DLL built as `dll`'s system DLL (its file name), for a game of kind `machine`; None for a name Stroma has
+/// no build for.
+fn built_as(dll: FolderDll, machine: Machine) -> Option<&'static [u8]> {
     let name = dll.path.rsplit('\\').next()?;
-    FOLDER_DLLS.iter().position(|known| known.eq_ignore_ascii_case(name)).map(|i| FOLDER_DLL[i])
+    let i = FOLDER_DLLS.iter().position(|known| known.eq_ignore_ascii_case(name))?;
+    Some(FOLDER_DLL[i][usize::from(machine == Machine::X86)])
+}
+
+/// The kind of game the folder DLL goes into: its exe's (64-bit when it can't be read, as in a folder without it).
+fn machine_of(folder: &Path, dll: FolderDll) -> Machine {
+    dll.asi_exe.and_then(|exe| Machine::of_exe(&folder.join(exe)).ok()).unwrap_or(Machine::X64)
+}
+
+/// `StromaVFS.dll` of kind `machine`.
+const fn vfs_dll(machine: Machine) -> &'static [u8] {
+    match machine {
+        Machine::X64 => VFS_DLL,
+        Machine::X86 => VFS_DLL_X86,
+    }
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -454,20 +484,30 @@ mod tests {
     #[test]
     fn each_folder_dll_passes_on_its_own_system_dlls_functions() {
         let has = |bytes: &[u8], name: &[u8]| bytes.windows(name.len()).any(|w| w == name);
-        for (i, function) in [b"PdhCloseQuery\0".as_slice(), b"PowerGetActiveScheme\0"].into_iter().enumerate() {
-            assert!(has(FOLDER_DLL[i], function), "{}", FOLDER_DLLS[i]);
-            assert!(!has(FOLDER_DLL[1 - i], function), "{}", FOLDER_DLLS[1 - i]);
+        let functions = [b"PdhCloseQuery\0".as_slice(), b"PowerGetActiveScheme\0", b"SymInitialize\0"];
+        for (i, function) in functions.into_iter().enumerate() {
+            for (kind, build) in FOLDER_DLL[i].iter().enumerate() {
+                assert!(has(build, function), "{} ({kind})", FOLDER_DLLS[i]);
+                assert!(!has(FOLDER_DLL[(i + 1) % FOLDER_DLLS.len()][kind], function), "{}", FOLDER_DLLS[i]);
+            }
+            // (each kind is the one its games run: 64-bit and 32-bit code)
+            let machine = |bytes: &[u8]| {
+                let nt = u32::from_le_bytes(bytes[0x3C..0x40].try_into().expect("(4 bytes)")) as usize;
+                u16::from_le_bytes([bytes[nt + 4], bytes[nt + 5]])
+            };
+            assert_eq!([machine(FOLDER_DLL[i][0]), machine(FOLDER_DLL[i][1])], [0x8664, 0x14C], "{}", FOLDER_DLLS[i]);
         }
         let as_powrprof = FolderDll { path: r"bin\x64\PowrProf.dll", ..DLL_AT };
-        assert_eq!(built_as(as_powrprof), Some(FOLDER_DLL[1]));
-        assert_eq!(built_as(FolderDll { path: r"bin\x64\winmm.dll", ..DLL_AT }), None);
+        assert_eq!(built_as(as_powrprof, Machine::X64), Some(FOLDER_DLL[1][0]));
+        assert_eq!(built_as(as_powrprof, Machine::X86), Some(FOLDER_DLL[1][1]));
+        assert_eq!(built_as(FolderDll { path: r"bin\x64\winmm.dll", ..DLL_AT }, Machine::X64), None);
     }
 
     #[test]
     fn the_folder_dll_goes_in_with_its_note_and_comes_out_again() {
         let (_dir, data, setup, game) = setup();
         let note = install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
-        assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL[0]);
+        assert_eq!(std::fs::read(game.join(DLL_AT.path)).expect("(there)"), FOLDER_DLL[0][0]);
         assert_eq!(Note::read(&game.join("bin64")), Some(note.clone()));
         assert_eq!(std::fs::read(&note.vfs).expect("(written)"), VFS_DLL);
         assert_eq!(std::fs::read(note.loader.as_ref().expect("(named)")).expect("(written)"), LOADER.dll);

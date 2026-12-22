@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Witcher: Enhanced Edition starts with its mods: Steam's copy of its exe refused Stroma's start ("Application load error 3:0000065432"). A game with a folder DLL now gets its mods through it on every launch: the exe starts as it is, the folder DLL is in its folder for the run, and it goes again afterwards unless mods outside Stroma are on. Folder DLLs come for 32-bit games too, and as dbghelp.dll
+
 ## [0.48.0] - 2026-12-22
 
 ### Added

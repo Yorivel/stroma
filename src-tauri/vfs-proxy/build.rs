@@ -1,7 +1,8 @@
-//! Turns `exports\<system DLL>.exports` into the DLL's exports: a jump stub per export (through the table `REAL`,
-//! filled from the system's DLL as it loads) and the linker's `.def` file naming them, at the system DLL's ordinals.
-//! Which system DLL it is built as: `STROMA_FOLDER_DLL` (`pdh`, the default, or `powrprof`; `stroma_embed::variant`
-//! builds each, `stroma_game_api::FOLDER_DLLS` names them). It gives the DLL its file properties too.
+//! Turns `exports\<system DLL>.exports` (`<system DLL>.x86.exports` for the 32-bit build: Windows' 32-bit DLLs export
+//! other functions) into the DLL's exports: a jump stub per export (through the table `REAL`, filled from the system's
+//! DLL as it loads) and the linker's `.def` file naming them, at the system DLL's ordinals. Which system DLL it is built
+//! as: `STROMA_FOLDER_DLL` (`pdh`, the default, `powrprof` or `dbghelp`; `stroma_embed::variant` builds each, for
+//! 64-bit and 32-bit games, `stroma_game_api::FOLDER_DLLS` names them). It gives the DLL its file properties too.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -14,7 +15,9 @@ fn main() {
     println!("cargo:rerun-if-changed=exports");
     let system = std::env::var("STROMA_FOLDER_DLL").unwrap_or_else(|_| "pdh".into());
     println!("cargo:rustc-env=STROMA_SYSTEM_DLL={system}.dll");
-    let list = std::fs::read_to_string(format!("exports/{system}.exports")).expect("exports\\<system DLL>.exports");
+    let x86 = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86");
+    let list = std::fs::read_to_string(format!("exports/{system}{}.exports", if x86 { ".x86" } else { "" }))
+        .expect("exports\\<system DLL>.exports");
     let exports: Vec<(u16, Option<&str>)> = list
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
@@ -30,12 +33,15 @@ fn main() {
         exports.len()
     );
     let mut asm = String::new();
+    // (32-bit: absolute addresses, 4-byte slots, and C names with the linker's leading underscore)
+    let (prefix, jump, slot) =
+        if x86 { ("_", "jmp dword ptr [{real} + ", 4) } else { ("", "jmp qword ptr [rip + {real} + ", 8) };
     for (i, (ordinal, name)) in exports.iter().enumerate() {
         let _ = writeln!(rust, "    ({ordinal}, {name:?}),");
         let _ = writeln!(
             asm,
-            "    \".globl stroma_stub_{i}\", \"stroma_stub_{i}:\", \"jmp qword ptr [rip + {{real}} + {}]\",",
-            i * 8
+            "    \".globl {prefix}stroma_stub_{i}\", \"{prefix}stroma_stub_{i}:\", \"{jump}{}]\",",
+            i * slot
         );
         match name {
             Some(name) => {

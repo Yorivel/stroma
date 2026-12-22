@@ -25,6 +25,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 # (builds the DLLs Stroma.exe carries)
 stroma-embed = { path = "embed" }
+# (the folder DLL's names: FOLDER_DLLS)
+stroma-game-api = { path = "game-api" }
 
 [dependencies]
 # The game plugin interface, and the plugins linked in until Stroma fetches them (plugins.rs)

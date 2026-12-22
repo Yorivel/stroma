@@ -179,6 +179,47 @@ fn a_32_bit_program_gets_the_32_bit_dll() {
     }
 }
 
+#[test]
+fn a_32_bit_games_folder_dll_serves_the_mods_with_the_exe_as_it_is() {
+    // (The Witcher: its DRM wrapper refuses a changed exe, so its folder DLL brings the VFS; all three built for x86)
+    const X86: [&str; 2] = ["--target", "i686-pc-windows-msvc"];
+    let manifest = env!("CARGO_MANIFEST_PATH");
+    let proxy_manifest = manifest.replace("vfs-hook", "vfs-proxy");
+    let vfs = built_with(&[&["--lib", "--manifest-path", manifest][..], &X86].concat(), stroma_vfs::launch::DLL);
+    let probe = built_with(&[&["--bin", "vfs-probe", "--manifest-path", manifest][..], &X86].concat(), "vfs-probe.exe");
+    let proxy = built_with(&[&["--lib", "--manifest-path", &proxy_manifest][..], &X86].concat(), "StromaFolder.dll");
+    let tmp = tempfile::tempdir().expect("(a temp folder)");
+    let root = tmp.path();
+    let game = root.join("Game");
+    files(&game, &[("Data\\replaced.txt", "vanilla")]);
+    files(&root.join("Mod"), &[("Data\\replaced.txt", "from the mod"), ("Data\\Override\\new.2da", "new")]);
+    let exe = game.join("System\\witcher.exe");
+    std::fs::create_dir_all(game.join("System")).expect("(a temp folder)");
+    std::fs::copy(probe, &exe).expect("(a copy)");
+    std::fs::copy(proxy, game.join("System\\pdh.dll")).expect("(a copy)");
+    let layers = [Layer { name: "Mod".into(), dir: root.join("Mod"), target: String::new(), skip: Vec::new() }];
+    let index = root.join("Index.bin");
+    std::fs::write(&index, Index::compile(&game, &layers).expect("(it compiles)").to_bytes()).expect("(written)");
+    let note = stroma_vfs::folder::Note {
+        game: game.clone(),
+        index,
+        vanilla: false,
+        notice: None,
+        output: root.join("Game Output"),
+        log: root.join("Session.log"),
+        vfs,
+        asi_exe: Some("System\\witcher.exe".into()),
+        loader: None,
+        folders: None,
+    };
+    std::fs::write(game.join("System").join(stroma_vfs::folder::NOTE), toml::to_string(&note).expect("(toml)"))
+        .expect("(written)");
+    // (started plainly, as Steam would: no variables, nothing of the exe changed)
+    let seen = probe_as(&exe, None, &game, &game, &["Data\\replaced.txt", "Data\\Override\\new.2da"], None);
+    assert_eq!(seen[&("std".into(), "Data\\replaced.txt".into())], "from the mod");
+    assert_eq!(seen[&("std".into(), "Data\\Override\\new.2da".into())], "new");
+}
+
 /// Sets a 64-bit program file's `DependentLoadFlags` (where its imports may load from), as .NET's launcher has it.
 fn set_dependent_load_flags(exe: &Path, flags: u16) {
     let mut bytes = std::fs::read(exe).expect("(it reads)");

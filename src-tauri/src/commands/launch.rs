@@ -100,10 +100,9 @@ pub async fn launch_game(
                 return Ok(Ok(Vec::new()));
             }
             let ready = prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin)?;
-            // (a game Steam starts again needs it for this run; one Stroma starts has the VFS from the start, and gets
-            // it only when the player wants mods outside Stroma, #75)
-            let outside = managed.outside() == crate::games::Outside::On;
-            if let Some(dll) = dll.filter(|_| !by_exe || outside) {
+            // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
+            // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
+            if let Some(dll) = dll {
                 crate::folder_dll::install(&data, &setup, &folder, dll, Plays::Launched)?;
             }
             crate::games::version::accept(&setup, &steam_app, plugin)?;

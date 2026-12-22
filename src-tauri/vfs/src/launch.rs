@@ -239,16 +239,46 @@ impl Drop for Process {
 /// (it is then ended).
 pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vfs: &Vfs) -> io::Result<Process> {
     let machine = Machine::of_exe(exe)?;
+    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
+    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
+    let environment =
+        environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
+    create(exe, args, dir, &environment, Some(machine))
+}
+
+/// Starts `exe` with `args` in `dir` as it is, its environment this program's and `vars`: a game whose folder DLL
+/// starts the virtual file system in it (nothing of the exe changed, which a DRM wrapper checks).
+///
+/// # Errors
+/// The exe can't be started.
+pub fn start(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)]) -> io::Result<Process> {
+    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
+    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
+    let mut environment = Vec::new();
+    for (k, v) in inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))) {
+        environment.extend(k.encode_wide());
+        environment.push(u16::from(b'='));
+        environment.extend(v.encode_wide());
+        environment.push(0);
+    }
+    environment.push(0);
+    create(exe, args, dir, &environment, None)
+}
+
+/// Creates the process (paused while the DLL's import goes into it, for a program of kind `inject`) and lets it run.
+fn create(
+    exe: &Path,
+    args: &[&OsStr],
+    dir: &Path,
+    environment: &[u16],
+    inject: Option<Machine>,
+) -> io::Result<Process> {
     let mut command = quote(exe.as_os_str());
     for arg in args {
         command.push(" ");
         command.push(quote(arg));
     }
     let mut command: Vec<u16> = command.encode_wide().chain([0]).collect();
-    let set = |name: &OsStr| vars.iter().any(|(var, _)| name.eq_ignore_ascii_case(var));
-    let inherited = std::env::vars_os().filter(|(name, _)| !set(name));
-    let environment =
-        environment_block(inherited.chain(vars.iter().map(|(var, value)| (var.into(), value.into()))), vfs);
     let exe_w = wide(exe.as_os_str());
     let dir_w = wide(dir.as_os_str());
     let startup =
@@ -275,7 +305,7 @@ pub fn launch(exe: &Path, args: &[&OsStr], dir: &Path, vars: &[(&str, &str)], vf
     // SAFETY: the process and thread handles are the ones CreateProcessW just gave; the thread is resumed (or the
     // process ended) and its handle closed once.
     unsafe {
-        let added = add_import(info.hProcess, machine);
+        let added = inject.map_or(Ok(()), |machine| add_import(info.hProcess, machine));
         if added.is_err() {
             let _ = TerminateProcess(info.hProcess, 1);
         } else {

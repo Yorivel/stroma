@@ -9,6 +9,12 @@ exe = 'System\witcher.exe'
 nexus-mods = "witcher"
 nexus-mods-id = 150
 
+# Steam's copy of the exe is wrapped in Steam's DRM, which refuses an exe changed in memory: the mods come in through
+# Stroma's folder DLL, as this DLL, which the exe imports and no mod takes (mods use version.dll, dinput8.dll, d3d9.dll).
+# It is in the game's folder while the game runs from Stroma, and always when the player wants mods outside Stroma.
+[start]
+folder-dll = 'System\dbghelp.dll'
+
 # The game's folders that mods add to: Data (the game's resources, Override above all) and System (its programs,
 # DLLs and compiled scripts). A mod with a file in neither needs fixing.
 [mods]

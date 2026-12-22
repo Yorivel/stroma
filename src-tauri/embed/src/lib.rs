@@ -27,13 +27,14 @@ pub fn dll_for(workspace: &Path, package: &str, dll: &str, target: &str, name: &
 /// Builds `package`'s `dll` as [`dlls`] does, with the variable `var` set to `value` (which the package's build script
 /// reads), and copies it into `OUT_DIR` as `<dll's stem>.<value>.dll`: a crate built in several forms
 /// (`StromaFolder.pdh.dll`). The forms share the target folder: a change of `value` builds only the package again,
-/// and each is copied out before the next is built.
+/// and each is copied out before the next is built. With a `target` (as [`dll_for`]), `<dll's stem>.<value>.x86.dll`.
 ///
 /// # Panics
 /// As [`dlls`].
-pub fn variant(workspace: &Path, package: &str, dll: &str, var: &str, value: &str) {
+pub fn variant(workspace: &Path, package: &str, dll: &str, var: &str, value: &str, target: Option<&str>) {
     let stem = dll.strip_suffix(".dll").unwrap_or(dll);
-    build(workspace, &[package], None, Some((var, value)), &[(dll, format!("{stem}.{value}.dll"))]);
+    let name = format!("{stem}.{value}{}.dll", if target.is_some() { ".x86" } else { "" });
+    build(workspace, &[package], target, Some((var, value)), &[(dll, name)]);
 }
 
 /// Builds `packages` in `target\embedded`, for `triple` (None: this machine's) with `var_set` set, and copies each
