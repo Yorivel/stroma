@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-22
+
 ### Added
 
 - Rename Mods to Their Nexus Pages (Mods menu): the mods Stroma named after their files ("Main File", "Triss") listed with their Nexus Mods pages' names, all ticked; Rename gives them the ticked ones. Offered once per game the first time its pages are read. Names you gave are never listed
