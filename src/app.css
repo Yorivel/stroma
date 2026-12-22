@@ -481,6 +481,32 @@ input {
   background: var(--input-selection);
 }
 
+/* Modern UI's pill tab (tabs.css:1198-1223): the Settings editor's "User" tab, the Nexus Mods tab's sources and
+   filters (#87). Checked: modernTab's active colours; hovered: its hover colours. */
+.pill-tab {
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18.2px;
+  color: var(--fg);
+  opacity: 0.9;
+  border-radius: var(--radius-s);
+}
+.pill-tab:not(.checked):hover {
+  background: var(--pill-hover-bg);
+  color: var(--pill-hover-fg);
+  opacity: 1;
+}
+.pill-tab.checked {
+  background: var(--pill-active-bg);
+  color: var(--pill-active-fg);
+  opacity: 1;
+}
+.pill-tab:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
 /* The count badge (countBadge.css, Modern UI's padding.css:336-344 and fontRamp.css:95): a 19 px pill in the badge
    colours, as a view section's header and a tree row (the Search view's counts) carry it. */
 .count-badge {

@@ -15,11 +15,13 @@
 //! - [`files`]: mod pages' files (changelogs) and whether an installed file has an update, no sign-in.
 //! - [`tracked`]: the account's tracked mods, and tracking or untracking one.
 //! - [`endorsements`]: the account's endorsements, and endorsing or abstaining.
+//! - [`browse`]: the Nexus Mods tab's catalogue of a game's mods, with what the account did with each (#87).
 //!
 //! Nothing here runs by itself: every request answers something the user did (signing in, a link, a download, an
 //! update check they asked for).
 
 pub mod account;
+pub mod browse;
 pub mod client;
 pub mod collections;
 pub mod config;

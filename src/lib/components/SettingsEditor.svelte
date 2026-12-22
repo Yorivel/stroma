@@ -267,7 +267,7 @@
     </div>
     <div class="settings-header-controls">
       <div class="settings-tabs-widget" role="tablist">
-        <button class="action-label checked" role="tab" aria-selected="true">User</button>
+        <button class="pill-tab checked" role="tab" aria-selected="true">User</button>
       </div>
     </div>
   </div>
@@ -495,32 +495,12 @@
     text-decoration: underline;
     cursor: pointer;
   }
-  /* The "User" tab: Modern UI's pill (tabs.css:1198-1223), no line under the row. */
+  /* The "User" tab: a pill (app.css .pill-tab), no line under the row. */
   .settings-header-controls {
     display: flex;
     height: 24px; /* (VS Code's action bar row: 24 px, the pill 22) */
     margin-top: 10px;
   }
-  .settings-tabs-widget .action-label {
-    padding: 2px 8px;
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 18.2px;
-    color: var(--fg);
-    opacity: 0.9;
-    border-radius: var(--radius-s);
-  }
-  .settings-tabs-widget .action-label:not(.checked):hover {
-    background: var(--pill-hover-bg);
-    color: var(--pill-hover-fg);
-    opacity: 1;
-  }
-  .settings-tabs-widget .action-label.checked {
-    background: var(--pill-active-bg);
-    color: var(--pill-active-fg);
-    opacity: 1;
-  }
-
   /* The rows (settingsEditor2.css:172, 395-470): 14 px under the header; VS Code's narrow layout without the table
      of contents (33 px left, 24 px right), each row 12 px 14 px 18 px inside, 6 px corners (Modern UI). */
   .settings-body {

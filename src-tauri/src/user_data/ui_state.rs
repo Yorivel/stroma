@@ -56,6 +56,8 @@ pub struct UiState {
     pub activity_bar: ActivityBarState,
     /// The mod list's columns and folded separators.
     pub mod_list: ModListState,
+    /// The Nexus Mods tab's choices (#87), by game id: what it shows, its filters and sort, the mods hidden from it.
+    pub nexus_browse: BTreeMap<String, NexusBrowseState>,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -108,6 +110,7 @@ impl Default for UiState {
             title_bar: TitleBarState::default(),
             activity_bar: ActivityBarState::default(),
             mod_list: ModListState::default(),
+            nexus_browse: BTreeMap::new(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             status_bar: StatusBarState::default(),
@@ -123,6 +126,21 @@ impl Default for UiState {
             notifications: NotificationsState::default(),
         }
     }
+}
+
+/// A game's Nexus Mods tab as the user left it (#87). The interface owns the names: a name it doesn't know is its
+/// default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct NexusBrowseState {
+    /// The source shown (All Mods, Updates, Tracked, Endorsed, Download History).
+    pub show: String,
+    /// The filters on it.
+    pub only: Vec<String>,
+    /// The order.
+    pub sort: String,
+    /// The mods hidden from the tab (page ids).
+    pub hidden: Vec<u64>,
 }
 
 /// The mod list as the user set it up: its columns once for every game, its folded separators per profile.
@@ -442,6 +460,13 @@ hidden one by one (hidden-layout-controls), by label.",
 installed, size); the widths they were given, as shares of the list's; and each profile's
 folded separators.",
         ),
+        (
+            "nexus-browse",
+            "Each game's Nexus Mods tab, by game: the source it shows (show: all, updates, tracked, endorsed,
+history), its filters (only: notInstalled, installed, hasUpdate, required), its order (sort:
+endorsements, downloads, updated, created, downloaded, name) and the mods hidden from it
+(hidden: their Nexus Mods page ids).",
+        ),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -619,6 +644,15 @@ mod tests {
                 widths: BTreeMap::from([("name".to_owned(), 410.5)]),
                 folded: BTreeMap::from([("profile:dev/Game|Default".to_owned(), vec!["Armor".to_owned()])]),
             },
+            nexus_browse: BTreeMap::from([(
+                "dev/Game".to_owned(),
+                NexusBrowseState {
+                    show: "history".into(),
+                    only: vec!["notInstalled".into()],
+                    sort: "name".into(),
+                    hidden: vec![42],
+                },
+            )]),
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },

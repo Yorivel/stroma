@@ -124,6 +124,7 @@ describe('Downloads', () => {
       'Ignore Updates',
       '-',
       'Open on Nexus Mods',
+      'Copy Link',
       'Untrack',
       'Show in Mod List',
       'Reveal in File Explorer',
@@ -131,7 +132,7 @@ describe('Downloads', () => {
       'Delete',
     ]);
     const notDownloaded = { ...download('b', 2), archives: [] };
-    expect(labels(d.menu(notDownloaded))).toEqual(['Download', '-', 'Open on Nexus Mods', 'Track']);
+    expect(labels(d.menu(notDownloaded))).toEqual(['Download', '-', 'Open on Nexus Mods', 'Copy Link', 'Track']);
   });
 
   it('updates from the downloaded archive, else gets the file: Premium from here, a free account on its page', async () => {

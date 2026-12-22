@@ -57,6 +57,11 @@ impl UserData {
         self.dir.join("User")
     }
 
+    /// `Cache\`: what Stroma keeps only to be quicker (the Nexus Mods tab's catalogues); deleting it loses nothing.
+    pub fn cache(&self) -> PathBuf {
+        self.dir.join("Cache")
+    }
+
     /// `Logs\`.
     pub fn logs(&self) -> PathBuf {
         self.dir.join("Logs")

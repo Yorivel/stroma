@@ -146,25 +146,11 @@ export class ModListActions {
 
   /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in; its updates. */
   nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
-    const { downloads, nexusDomain } = this.#host;
     const id = mod.nexusId;
-    if (!one || id === null || id === undefined || !nexusDomain) return [];
-    const isTracked = downloads.trackedIds.has(id);
-    const isEndorsed = !!downloads.endorsed?.has(id);
+    if (!one || id === null || id === undefined || !this.#host.nexusDomain) return [];
     return [
       'separator',
-      { label: 'Open on Nexus Mods', run: () => downloads.openPage(id) },
-      ...(downloads.tracked
-        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void downloads.setTracked(id, !isTracked) }]
-        : []),
-      ...(downloads.endorsed
-        ? [
-            {
-              label: isEndorsed ? 'Abstain from Endorsing' : 'Endorse',
-              run: () => void downloads.setEndorsed(id, mod.version, !isEndorsed),
-            },
-          ]
-        : []),
+      ...this.#host.downloads.pageEntries(id, mod.version),
       'separator',
       ...this.#host.modUpdate(mod.name),
       ...this.updateEntries(mod.name, mod.updates),

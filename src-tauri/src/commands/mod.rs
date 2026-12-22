@@ -188,6 +188,8 @@ fn answer<T>(result: Result<T>) -> Answer<T> {
 #[allow(clippy::wildcard_imports)]
 mod backups;
 #[allow(clippy::wildcard_imports)]
+mod browse;
+#[allow(clippy::wildcard_imports)]
 mod collections;
 #[allow(clippy::wildcard_imports)]
 mod data;
@@ -215,6 +217,7 @@ mod tools;
 mod updates;
 
 pub use backups::*;
+pub use browse::*;
 pub use collections::*;
 pub use data::*;
 pub use downloads::*;

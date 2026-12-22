@@ -7,7 +7,13 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- The Nexus Mods tab (#87): a game's mods on Nexus Mods as a grid of cards, opened from the Downloads view's globe button, the command palette ("Nexus Mods: Browse", Ctrl+Shift+N) or the game's menus. One source at a time: All Mods, Updates, Tracked, Endorsed, Download History; filters on top that combine (Not Installed or Installed, Has Update, Required by My Mods), an order and a search, all remembered per game. Download History is your own: Nexus Mods tells Stroma when you last downloaded each mod. The game's mods are read once when the tab first opens (about 25 seconds for Cyberpunk 2077) and kept, then read again in the background when a day old, or with Rescan. A card's button fits it: Install (one main file), Browse (its files in the right card), Update or Show in Mod List; Details shows the mod's page in the right card, which then follows the selected card while it is open. Its menu tracks, endorses, opens or copies the page's link, and hides it from the tab. An installed mod Nexus Mods no longer lists shows as removed, as it may be outdated
+- Copy Link in every mod page's menu: the mod list's, the Downloads view's and the Nexus Mods tab's
 - An update whose file was renamed on Nexus Mods offers the new name: its notification and the mod's right-click menu have "Rename to '<new name>'". Only a mod still named after its old file is asked about; a name you chose stays (#88)
+
+### Changed
+
+- The Downloads view lists the archives in the downloads folder only: tracked mods and updates are in the Nexus Mods tab
 
 ## [0.48.1] - 2026-12-22
 

@@ -5,6 +5,7 @@
  * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
 import { invoke, type Channel } from '@tauri-apps/api/core';
+import { copyText } from '#lib/dom.ts';
 import { currentFiles } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
 import { confirm } from '#lib/tauri.ts';
@@ -64,6 +65,8 @@ export class Downloads {
   updatesGame = $state<string | null>(null);
   /** The selected row's key (its page shows in the Secondary Side Bar). */
   selected = $state<string | null>(null);
+  /** A Nexus Mods tab card's row (#87), while its page shows in the Secondary Side Bar. */
+  browsed = $state.raw<Download | null>(null);
   /** The game's tracked mods (null: no one signed in, or not read). */
   tracked = $state<TrackedMod[] | null>(null);
   /** The game's mods the account endorsed (page ids; null: no one signed in, or not read). */
@@ -121,7 +124,9 @@ export class Downloads {
   });
   /** The row whose page the Secondary Side Bar shows: the selected one. */
   open = $derived(
-    [...(this.view?.downloads ?? []), ...(this.trackedRows ?? [])].find((d) => d.key === this.selected) ?? null,
+    [...(this.view?.downloads ?? []), ...(this.trackedRows ?? []), ...(this.browsed ? [this.browsed] : [])].find(
+      (d) => d.key === this.selected,
+    ) ?? null,
   );
 
   /** A tracked mod's row, by the mod list's row for it. */
@@ -201,13 +206,14 @@ export class Downloads {
       .catch((e) => log.warn(`Nexus Mods page ${id}: ${e}`));
   }
 
-  /** Reads a page's files, unless they were read. */
-  async readFiles(modId: number) {
+  /** Reads pages' files, those not read yet, in one request. */
+  async readFiles(...modIds: number[]) {
     const game = this.#host.current?.game.id;
-    if (!game || this.files[modId]) return;
+    const ids = modIds.filter((id) => !this.files[id]);
+    if (!game || !ids.length) return;
     try {
-      const files = await invoke<ModFile[]>('nexus_files', { game, modId });
-      this.files = { ...this.files, [modId]: files };
+      const found = await invoke<Record<number, ModFile[]>>('nexus_files', { game, modIds: ids });
+      this.files = { ...this.files, ...found };
     } catch (e) {
       log.warn(`Nexus Mods files: ${e}`);
     }
@@ -293,9 +299,9 @@ export class Downloads {
   async getMod(modId: number) {
     const host = this.#host;
     if (!host.premium) return this.getFile(modId);
-    const files =
-      this.files[modId] ?? (await host.call<ModFile[]>('nexus_files', { game: host.current?.game.id, modId }));
-    if (!files) return;
+    await this.readFiles(modId);
+    const files = this.files[modId];
+    if (!files) return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");
     const main = files.filter((f) => f.category === 'MAIN');
     const offered = main.length ? main : currentFiles(files);
     if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
@@ -341,7 +347,8 @@ export class Downloads {
     }
   }
 
-  /** The Tracked section's Refresh: the account's lists asked of Nexus again (two requests of its allowance). */
+  /** The account's tracked and endorsed mods asked of Nexus again (two requests of its allowance): the Nexus Mods
+   *  tab's Rescan. */
   refreshLists() {
     const game = this.#host.current?.game.id;
     if (!game) return;
@@ -416,9 +423,38 @@ export class Downloads {
 
   /** A mod page of the open game on Nexus Mods, in the browser. */
   openPage(modId: number | null) {
+    const url = this.pageUrl(modId);
+    if (url) void this.#host.call('open_link', { url });
+  }
+
+  /** A mod page's address; null: the game isn't on Nexus Mods, or the mod has no page. */
+  pageUrl(modId: number | null) {
     const domain = this.#host.nexusDomain;
-    if (domain && modId !== null)
-      void this.#host.call('open_link', { url: `https://www.nexusmods.com/${domain}/mods/${modId}` });
+    return domain && modId !== null ? `https://www.nexusmods.com/${domain}/mods/${modId}` : null;
+  }
+
+  /** A mod page's entries, wherever the mod shows (#47, #87): open it or copy its address; track and endorse it
+   *  while someone is signed in (`version`: the version endorsed). */
+  pageEntries(modId: number | null, version: string | null): MenuEntry[] {
+    const url = this.pageUrl(modId);
+    if (!url || modId === null) return [];
+    const isTracked = this.trackedIds.has(modId);
+    const isEndorsed = !!this.endorsed?.has(modId);
+    return [
+      { label: 'Open on Nexus Mods', run: () => this.openPage(modId) },
+      { label: 'Copy Link', run: () => void copyText(url) },
+      ...(this.tracked
+        ? [{ label: isTracked ? 'Untrack' : 'Track', run: () => void this.setTracked(modId, !isTracked) }]
+        : []),
+      ...(this.endorsed
+        ? [
+            {
+              label: isEndorsed ? 'Abstain from Endorsing' : 'Endorse',
+              run: () => void this.setEndorsed(modId, version, !isEndorsed),
+            },
+          ]
+        : []),
+    ];
   }
 
   /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
@@ -440,14 +476,7 @@ export class Downloads {
           ? [{ label: this.getLabel, disabled: !page, run: () => void this.getMod(id) }, 'separator' as const]
           : []),
       ...(checked ? [...host.updateEntries(checked.modName, checked.updates), 'separator' as const] : []),
-      { label: 'Open on Nexus Mods', disabled: !page, run: () => this.openPage(id) },
-      ...(this.tracked && page && id !== null
-        ? [
-            this.trackedIds.has(id)
-              ? { label: 'Untrack', run: () => void this.setTracked(id, false) }
-              : { label: 'Track', run: () => void this.setTracked(id, true) },
-          ]
-        : []),
+      ...this.pageEntries(id, d.installed[0]?.version ?? null),
       ...(mod ? [{ label: 'Show in Mod List', run: () => host.showInModList(mod) }] : []),
       ...(d.archives.length
         ? [

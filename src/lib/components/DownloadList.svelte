@@ -2,8 +2,7 @@
   /*
    * One section's downloads in the Downloads view (an ExtensionList, as VS Code's Extensions list): the mod page's
    * picture, name, summary and author, the version at the right, and the row's action: Install (the prominent text
-   * button; a mod not downloaded yet, a tracked one: `getLabel`) or, once installed, the Manage gear with its menu (also
-   * the row's right-click menu, as VS Code's).
+   * button) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
    */
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
@@ -20,8 +19,6 @@
     onopen,
     updates = {},
     onupdate,
-    getLabel = 'Install',
-    onget,
   }: {
     /** The section's name, for screen readers. */
     label: string;
@@ -42,9 +39,6 @@
     updates?: Record<string, DownloadUpdate>;
     /** "Update to ..." was clicked. */
     onupdate?: (download: Download) => void;
-    /** A mod not downloaded yet: its button's text, and what it does. */
-    getLabel?: string;
-    onget?: (download: Download) => void;
   } = $props();
 
   const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
@@ -91,8 +85,6 @@
       </button>
     {:else if d.archives.length}
       <button class="extension-action install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
-    {:else if d.modId !== null}
-      <button class="extension-action install" tabindex="-1" onclick={() => onget?.(d)}>{getLabel}</button>
     {/if}
   {/snippet}
 </ExtensionList>

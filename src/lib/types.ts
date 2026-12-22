@@ -568,6 +568,8 @@ export interface UiState {
   'panel-height': number;
   'panel-maximized': boolean;
   'mod-list': ModListState;
+  /** The Nexus Mods tab's choices, by game id (#87). */
+  'nexus-browse'?: Record<string, NexusBrowseState>;
   /** Side bar sections by title: open or folded. */
   sections: Record<string, boolean>;
   /** Side bar sections hidden (their context menu), by title. */
@@ -973,6 +975,61 @@ export interface DownloadUpdate {
   update: { kind: 'current' } | { kind: 'available'; fileId: number } | { kind: 'retired' } | { kind: 'unknown' };
   /** The update's file, when there is one. */
   file: ModFile | null;
+}
+
+/** A mod page in the Nexus Mods tab's catalogue (#87; core: nexus::browse::Card), with what the account did with it. */
+export interface NexusCard {
+  modId: number;
+  name: string;
+  summary: string | null;
+  author: string | null;
+  version: string | null;
+  endorsements: number;
+  downloads: number;
+  thumbnailUrl: string | null;
+  /** ISO 8601, UTC (they sort as text). */
+  createdAt: string | null;
+  updatedAt: string | null;
+  /** When the account last downloaded one of its files; null: never. */
+  downloaded: string | null;
+  tracked: boolean;
+  endorsed: boolean;
+  adult: boolean;
+}
+
+/** A game's catalogue as last scanned (core: commands::CatalogueView). */
+export interface Catalogue {
+  cards: NexusCard[];
+  /** When the last whole scan ended (seconds since 1970); null: never. */
+  scanned: number | null;
+  /** Why the last scan stopped short. */
+  failed: string | null;
+  /** A scan under way: its next page and how many there are. */
+  scanning: [number, number] | null;
+}
+
+/** A scan's step (the core's `nexus-scan` event). */
+export interface ScanStep {
+  domain: string;
+  cards: NexusCard[];
+  next: number;
+  total: number;
+  ended: boolean;
+  failed: string | null;
+}
+
+/** What the Nexus Mods tab shows: one source at a time. */
+export type BrowseShow = 'all' | 'updates' | 'tracked' | 'endorsed' | 'history';
+/** Its filters (Installed and Not Installed rule each other out). */
+export type BrowseOnly = 'notInstalled' | 'installed' | 'hasUpdate' | 'required';
+export type BrowseSort = 'endorsements' | 'downloads' | 'updated' | 'created' | 'downloaded' | 'name';
+
+/** A game's Nexus Mods tab as the user left it (core: user_data::ui_state::NexusBrowseState). */
+export interface NexusBrowseState {
+  show: string;
+  only: string[];
+  sort: string;
+  hidden: number[];
 }
 
 /** What a row of an ExtensionList shows (the Downloads view's sections, the Collections view). */

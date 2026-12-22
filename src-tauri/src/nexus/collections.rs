@@ -92,7 +92,7 @@ pub async fn browse(client: &Client, domain: &str, search: Option<&str>, offset:
         filter["name"] = serde_json::json!([{ "value": search, "op": "WILDCARD" }]);
     }
     let vars = serde_json::json!({ "filter": filter, "offset": offset, "count": PAGE });
-    let data = client.graphql("reading collections", &query, vars).await?;
+    let data = client.graphql("reading collections", &query, vars, None).await?;
     let nodes = data.pointer("/collectionsV2/nodes").and_then(|n| n.as_array()).cloned().unwrap_or_default();
     Ok(Found {
         total: data.pointer("/collectionsV2/totalCount").and_then(serde_json::Value::as_u64).unwrap_or_default(),
@@ -108,7 +108,7 @@ pub async fn open(client: &Client, domain: &str, slug: &str) -> Result<Option<Co
          file {{ name version size mod {{ modId name author summary thumbnailUrl }} }} }} }} }} }}"
     );
     let vars = serde_json::json!({ "slug": slug, "domain": domain });
-    let data = client.graphql("reading a collection", &query, vars).await?;
+    let data = client.graphql("reading a collection", &query, vars, None).await?;
     let Some(node) = data.get("collection").filter(|n| !n.is_null()) else { return Ok(None) };
     let Some(card) = card(node) else { return Ok(None) };
     let revision = &node["latestPublishedRevision"];
@@ -130,7 +130,7 @@ pub async fn revision_members(client: &Client, domain: &str, slug: &str, revisio
                  domainName: $domain, revision: $revision) { modFiles { optional updatePolicy version fileId \
                  file { name version size mod { modId name author summary thumbnailUrl } } } } }";
     let vars = serde_json::json!({ "slug": slug, "domain": domain, "revision": revision });
-    let data = client.graphql("reading a collection's revision", query, vars).await?;
+    let data = client.graphql("reading a collection's revision", query, vars, None).await?;
     let Some(files) = data.pointer("/collectionRevision/modFiles").and_then(|f| f.as_array()) else { return Ok(None) };
     Ok(Some(files.iter().filter_map(member).collect()))
 }
@@ -142,7 +142,7 @@ pub async fn latest(client: &Client, domain: &str, slugs: &[String]) -> Result<B
         let query = "query($slug: String!, $domain: String) { collection(slug: $slug, domainName: $domain) { \
                      latestPublishedRevision { revisionNumber } } }";
         let data = client
-            .graphql("checking collections", query, serde_json::json!({ "slug": slug, "domain": domain }))
+            .graphql("checking collections", query, serde_json::json!({ "slug": slug, "domain": domain }), None)
             .await?;
         let number =
             data.pointer("/collection/latestPublishedRevision/revisionNumber").and_then(serde_json::Value::as_u64);
@@ -216,7 +216,7 @@ pub async fn plan(client: &Client, credential: &Credential, domain: &str, slug: 
     const ACTION: &str = "reading a collection's choices";
     let query = "query($slug: String!, $domain: String) { collection(slug: $slug, domainName: $domain) { \
                  latestPublishedRevision { downloadLink } } }";
-    let data = client.graphql(ACTION, query, serde_json::json!({ "slug": slug, "domain": domain })).await?;
+    let data = client.graphql(ACTION, query, serde_json::json!({ "slug": slug, "domain": domain }), None).await?;
     let Some(link) = data.pointer("/collection/latestPublishedRevision/downloadLink").and_then(|l| l.as_str()) else {
         return Ok(None);
     };

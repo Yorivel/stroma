@@ -54,6 +54,7 @@
   import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections } from '#lib/workbench/collections.svelte.ts';
+  import { NexusBrowse, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
@@ -68,6 +69,7 @@
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
   import ModPage from '#lib/components/ModPage.svelte';
+  import NexusBrowser from '#lib/components/NexusBrowser.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
   import NexusTab from '#lib/components/NexusTab.svelte';
   import Panel from '#lib/components/Panel.svelte';
@@ -141,6 +143,7 @@
     PanelAlignment,
     PickItem,
     QuickRequest,
+    ScanStep,
     Severity,
     SettingInfo,
     SettingsView,
@@ -781,6 +784,51 @@
     void collections.record(open?.game ?? '', open?.details?.slug ?? '');
     untrack(() => void collections.readOld(open));
   });
+
+  // --- The Nexus Mods tab (#87): lib/workbench/browse.svelte.ts
+  const browse: NexusBrowse = new NexusBrowse({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get downloads(): Downloads {
+      return downloads;
+    },
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    openTab: (tab, preview) => openTab(tab, preview),
+    showDetails: () => void openView('download'),
+    get detailsShown() {
+      return viewShowing('download');
+    },
+    showInModList: (name) => void showInModList(name),
+  });
+  $effect(() => unlisten(listen<ScanStep>('nexus-scan', (e) => browse.step(e.payload))));
+  /** Opens `game`'s Nexus Mods tab, in its `profile` (the open one's when it is the open game). */
+  async function browseNexus(game: string, profile: string) {
+    if (current?.game.id !== game) {
+      openProfile(game, profile);
+      await tick();
+    }
+    await browse.open();
+  }
+  /** A card's menu: its details, the Downloads area's entries for it, and hiding it from the tab. */
+  function cardMenu(game: string, card: BrowseCard): MenuEntry[] {
+    const hidden = browse.choice(game).hidden.includes(card.modId);
+    return [
+      { label: 'Details', run: () => browse.details(card) },
+      'separator',
+      ...downloads.menu(browse.row(card)),
+      'separator',
+      {
+        label: hidden ? 'Show in Browser' : 'Hide from Browser',
+        run: () => browse.setHidden(game, card.modId, !hidden),
+      },
+    ];
+  }
 
   const showTools = () => showSide('tools', () => tools.view?.focus());
 
@@ -1585,6 +1633,12 @@
       },
       { label: 'Play Vanilla', disabled: running.includes(game.id), run: () => playVanilla(game) },
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      {
+        label: 'Browse Nexus Mods',
+        keybinding: game.id === current?.game.id ? keyOf('browse-nexus') : undefined,
+        disabled: !game.nexusDomain,
+        run: () => void browseNexus(game.id, profile),
+      },
       ...storage.outsideEntry(game),
       ...storage.foundEntry(game),
       'separator',
@@ -2247,6 +2301,7 @@
       recentProfiles = ui.recent;
       homeOrder = ui['home-order'];
       listState = ui['mod-list'];
+      browse.restore(ui['nexus-browse']);
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
       if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
         listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
@@ -2293,6 +2348,7 @@
       'title-bar': titleBar,
       'activity-bar': { visible: activityBarVisible },
       'mod-list': $state.snapshot(listState),
+      'nexus-browse': browse.saved(),
       sections,
       'hidden-sections': hiddenSections,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
@@ -2603,6 +2659,11 @@
       { label: 'Play Vanilla', disabled: cannot, run: () => playVanilla(game) },
       'separator',
       { label: 'Check Game Files', disabled: !game.install, run: () => void checkGameFiles(game) },
+      {
+        label: 'Browse Nexus Mods',
+        disabled: !game.nexusDomain,
+        run: () => void browseNexus(game.id, profiles.find((p) => p.main)?.name ?? game.profile),
+      },
     ];
   };
   const setHomeView = (view: SettingValues['home-view']) => void changeSetting('home-view', view);
@@ -3065,6 +3126,15 @@
       keys: ['Ctrl+Shift+X'],
       inTextFields: true,
       run: () => void showCollections(),
+    },
+    {
+      id: 'browse-nexus',
+      label: 'Nexus Mods: Browse',
+      menuLabel: 'Browse Nexus Mods',
+      icon: 'globe',
+      keys: ['Ctrl+Shift+N'],
+      enabled: () => hasGame && !!nexusDomain,
+      run: () => void browse.open(),
     },
     {
       id: 'output',
@@ -3667,11 +3737,8 @@
           menuEntry(command('track-installed'), bindings),
         ]}
         onopendownloads={() => void call('open_downloads_folder', { game: current?.game.id })}
+        onbrowse={() => void browse.open()}
         onopendownload={() => void openView('download')}
-        getLabel={downloads.getLabel}
-        onget={(d) => d.modId !== null && void downloads.getMod(d.modId)}
-        tracked={downloads.trackedRows}
-        ontrackedrefresh={() => downloads.refreshLists()}
         updates={downloads.rowUpdates}
         onupdate={(d) => downloads.update(d)}
         profiles={current?.profiles ?? []}
@@ -3884,6 +3951,15 @@
           menu={({ game }) => places.menu(homeRow(game)) ?? []}
           launchMenu={homeLaunchMenu}
           onkey={(e, { game }) => places.key(e, homeRow(game))}
+        />
+      {:else if !loading && browse.tabs[activeTab]}
+        {const game = $derived(browse.tabs[activeTab])}
+        <NexusBrowser
+          {browse}
+          {game}
+          menu={(card) => cardMenu(game, card)}
+          onshown={(cards) =>
+            void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
         />
       {:else if !loading && collections.tabs[activeTab]}
         {const open = $derived(collections.tabs[activeTab])}

@@ -105,7 +105,8 @@ pub async fn fetch(client: &Client, game_id: u64, ids: &[u64]) -> Result<HashMap
             // (one aliased modFiles per page: p<id>)
             let _ = write!(query, "p{id}: modFiles(modId: {id}, gameId: \"{game_id}\") {{ {FIELDS} }} ");
         }
-        let answer = client.graphql("reading mod files", &format!("{{ {query}}}"), serde_json::Value::Null).await?;
+        let answer =
+            client.graphql("reading mod files", &format!("{{ {query}}}"), serde_json::Value::Null, None).await?;
         for &id in batch {
             let files = answer.pointer(&format!("/p{id}")).cloned().unwrap_or_default();
             let files: Vec<ModFile> = serde_json::from_value(files).unwrap_or_default();

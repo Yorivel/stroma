@@ -238,20 +238,23 @@ pub async fn nexus_track(
     answer(nexus.track(domain, mod_id, track).await)
 }
 
-/// A Nexus Mods page's files, newest first (the mod page's Changelog).
+/// Nexus Mods pages' files, by page, each newest first (a mod page's Changelog, the Nexus Mods tab's cards: one
+/// request for many).
 #[tauri::command]
 pub async fn nexus_files(
     state: State<'_>,
     nexus: NexusState<'_>,
     game: String,
-    mod_id: u64,
-) -> Answer<Vec<crate::nexus::files::ModFile>> {
+    mod_ids: Vec<u64>,
+) -> Answer<HashMap<u64, Vec<crate::nexus::files::ModFile>>> {
     let Some(game_id) = answer(state.game(&game))?.nexus_game_id() else {
-        return Ok(Vec::new());
+        return Ok(HashMap::new());
     };
-    let mut files = answer(nexus.files(game_id, &[mod_id], false).await)?.remove(&mod_id).unwrap_or_default();
-    files.sort_by_key(|f| std::cmp::Reverse(f.date));
-    Ok(files)
+    let mut found = answer(nexus.files(game_id, &mod_ids, false).await)?;
+    for files in found.values_mut() {
+        files.sort_by_key(|f| std::cmp::Reverse(f.date));
+    }
+    Ok(found)
 }
 
 /// An installed download's update, by Nexus's files (`nexus/files.rs`).

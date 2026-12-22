@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+
+import { choiceOf, rows, toggled, withFacts, type BrowseChoice, type BrowseFacts } from './browse.svelte';
+import type { NexusCard } from '#lib/types.ts';
+
+const card = (modId: number, name: string, more: Partial<NexusCard> = {}): NexusCard => ({
+  modId,
+  name,
+  summary: null,
+  author: null,
+  version: null,
+  endorsements: 0,
+  downloads: 0,
+  thumbnailUrl: null,
+  createdAt: null,
+  updatedAt: null,
+  downloaded: null,
+  tracked: false,
+  endorsed: false,
+  adult: false,
+  ...more,
+});
+const facts: BrowseFacts = {
+  installed: new Map([
+    [1, ['Alpha']],
+    [9, ['Gone Mod']],
+  ]),
+  updates: new Set([1]),
+  tracked: new Set([2]),
+  endorsed: null,
+  required: new Set([3]),
+};
+const cards = [
+  card(1, 'Alpha', { endorsements: 5, downloaded: '2026-01-01T00:00:00Z' }),
+  card(2, 'Beta', { endorsements: 9, author: 'Someone' }),
+  card(3, 'Gamma', { endorsements: 1, endorsed: true, downloaded: '2026-06-01T00:00:00Z' }),
+];
+const choice = (c: Partial<BrowseChoice> = {}): BrowseChoice => ({
+  show: 'all',
+  only: [],
+  sort: 'endorsements',
+  hidden: [],
+  ...c,
+});
+const names = (c: Partial<BrowseChoice>, search = '', showHidden = false) =>
+  rows(
+    withFacts(cards, facts, true, () => 'Gone Mod'),
+    choice(c),
+    facts,
+    search,
+    showHidden,
+  ).map((r) => r.name);
+
+describe('the Nexus Mods tab', () => {
+  it('shows one source, narrowed by filters that combine, most endorsed first', () => {
+    expect(names({})).toEqual(['Beta', 'Alpha', 'Gamma', 'Gone Mod']);
+    expect(names({ show: 'history' })).toEqual(['Alpha', 'Gamma']);
+    expect(names({ show: 'history', only: ['notInstalled'] })).toEqual(['Gamma']);
+    expect(names({ show: 'tracked' })).toEqual(['Beta']);
+    // (no endorsement list read: the scan's own flags)
+    expect(names({ show: 'endorsed' })).toEqual(['Gamma']);
+    expect(names({ show: 'updates' })).toEqual(['Alpha']);
+    expect(names({ only: ['required'] })).toEqual(['Gamma']);
+    expect(names({ show: 'history', sort: 'downloaded' })).toEqual(['Gamma', 'Alpha']);
+    expect(names({ sort: 'name' }, 'some')).toEqual(['Beta']);
+  });
+
+  it("marks installed mods Nexus Mods no longer lists, once a scan read every page, and hides what's hidden", () => {
+    const gone = withFacts(cards, facts, true, () => 'Gone Mod').find((c) => c.modId === 9);
+    expect(gone).toMatchObject({ gone: true, installed: ['Gone Mod'] });
+    expect(withFacts(cards, facts, false, () => '').some((c) => c.modId === 9)).toBe(false);
+    expect(names({ hidden: [2] })).toEqual(['Alpha', 'Gamma', 'Gone Mod']);
+    expect(names({ hidden: [2] }, '', true)).toContain('Beta');
+  });
+
+  it('turns Installed and Not Installed off for each other, and reads State.toml with unknown names as defaults', () => {
+    expect(toggled(['installed', 'hasUpdate'], 'notInstalled')).toEqual(['hasUpdate', 'notInstalled']);
+    expect(toggled(['hasUpdate'], 'hasUpdate')).toEqual([]);
+    expect(choiceOf({ show: 'history', only: ['installed', 'nonsense'], sort: 'odd', hidden: [4] })).toEqual({
+      show: 'history',
+      only: ['installed'],
+      sort: 'endorsements',
+      hidden: [4],
+    });
+    expect(choiceOf(undefined).show).toBe('all');
+  });
+});

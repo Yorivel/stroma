@@ -25,7 +25,7 @@ pub async fn find(client: &Client, name: &str) -> Result<Option<NexusGame>> {
     let names = names_for(name);
     let any: Vec<_> = names.iter().map(|n| serde_json::json!({ "value": n, "op": "EQUALS" })).collect();
     let variables = serde_json::json!({ "filter": { "op": "OR", "name": any } });
-    let answer = client.graphql(ACTION, QUERY, variables).await?;
+    let answer = client.graphql(ACTION, QUERY, variables, None).await?;
     let nodes = answer.pointer("/games/nodes").and_then(|n| n.as_array()).cloned().unwrap_or_default();
     let games = nodes.iter().filter_map(|node| {
         Some(NexusGame {

@@ -101,7 +101,7 @@ pub async fn description(client: &Client, domain: &str, id: u64) -> Result<Optio
     const QUERY: &str =
         "query($ids: [CompositeDomainWithIdInput!]!) { legacyModsByDomain(ids: $ids) { nodes { description } } }";
     let variables = serde_json::json!({ "ids": [{ "gameDomain": domain, "modId": id }] });
-    let answer = client.graphql(ACTION, QUERY, variables).await?;
+    let answer = client.graphql(ACTION, QUERY, variables, None).await?;
     Ok(answer.pointer("/legacyModsByDomain/nodes/0/description").and_then(|d| d.as_str()).map(str::to_owned))
 }
 
@@ -117,7 +117,7 @@ pub async fn fetch(client: &Client, domain: &str, ids: &[u64]) -> Result<Vec<Pag
     for batch in ids.chunks(BATCH) {
         let ids: Vec<_> = batch.iter().map(|id| serde_json::json!({ "gameDomain": domain, "modId": id })).collect();
         let variables = serde_json::json!({ "ids": ids, "count": BATCH });
-        let answer = client.graphql("reading mod pages", QUERY, variables).await?;
+        let answer = client.graphql("reading mod pages", QUERY, variables, None).await?;
         let nodes = answer.pointer("/legacyModsByDomain/nodes").cloned().unwrap_or_default();
         pages.extend(
             serde_json::from_value::<Vec<Page>>(nodes).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?,

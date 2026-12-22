@@ -64,13 +64,10 @@
     downloadMenu,
     downloadsMore = [],
     onopendownloads,
+    onbrowse,
     onopendownload,
     updates = {},
     onupdate,
-    getLabel = 'Install',
-    onget,
-    tracked = null,
-    ontrackedrefresh,
     container = view,
     panes,
     label,
@@ -135,19 +132,14 @@
     downloadsMore?: MenuEntry[];
     /** Open Downloads Folder. */
     onopendownloads?: () => void;
+    /** Browse Nexus Mods: the game's Nexus Mods tab (#87). */
+    onbrowse?: () => void;
     /** A download's page was asked for (its row clicked, or Enter). */
     onopendownload?: (download: Download) => void;
     /** The installed downloads' updates, by download key. */
     updates?: Record<string, DownloadUpdate>;
     /** A download's "Update to ...". */
     onupdate?: (download: Download) => void;
-    /** A mod not downloaded yet: its button's text, and what it does. */
-    getLabel?: string;
-    onget?: (download: Download) => void;
-    /** The Nexus account's tracked mods of the game, as rows (null: no one signed in; the section hides). */
-    tracked?: Download[] | null;
-    /** The Tracked section's Refresh: the account's lists read again (the view's Refresh doesn't: they cost requests). */
-    ontrackedrefresh?: () => void;
     /** The container's id, for drops. */
     container?: string;
     /** The built-in view's sections and the views dropped among them, in order (default: its sections). */
@@ -164,7 +156,7 @@
   } = $props();
 
   const SECTIONS = $derived(
-    view === 'downloads' ? ['Updates', 'Not Installed', 'Installed', 'Tracked'] : view === 'mods' ? ['Profiles'] : [],
+    view === 'downloads' ? ['Not Installed', 'Installed'] : view === 'mods' ? ['Profiles'] : [],
   );
   const order = $derived(panes ?? SECTIONS);
   /** The built-in view's name. */
@@ -195,7 +187,7 @@
   const sectionRows = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
-    const named = [...(downloads?.downloads ?? []), ...(tracked ?? [])]
+    const named = (downloads?.downloads ?? [])
       .filter((d) => {
         if (!words.length) return true;
         const text = [pageOf(d)?.name ?? d.name, pageOf(d)?.author ?? '', ...d.archives.map((a) => a.file)]
@@ -205,18 +197,14 @@
       })
       .map((d) => ({ d, name: pageOf(d)?.name ?? d.name }));
     const rows = named.sort((a, b) => byName.compare(a.name, b.name)).map((n) => n.d);
-    const isTracked = (d: Download) => d.key.startsWith('tracked:');
-    const own = rows.filter((d) => !isTracked(d));
     return {
-      Updates: own.filter((d) => updates[d.key]?.update.kind === 'available'),
-      'Not Installed': own.filter((d) => !d.installed.length),
-      Installed: own.filter((d) => d.installed.length && updates[d.key]?.update.kind !== 'available'),
-      Tracked: rows.filter(isTracked),
+      'Not Installed': rows.filter((d) => !d.installed.length),
+      Installed: rows.filter((d) => d.installed.length),
     } as Record<string, Download[]>;
   });
   const shown = (title: string) => !hiddenSections.includes(title);
-  /** A row of the Downloads view by its key: a download, or a tracked mod. */
-  const rowOf = (key: string) => [...(downloads?.downloads ?? []), ...(tracked ?? [])].find((d) => d.key === key);
+  /** A row of the Downloads view by its key. */
+  const rowOf = (key: string) => downloads?.downloads.find((d) => d.key === key);
 
   /** Shows or hides a section; the last one shown stays. */
   function toggleSection(title: string) {
@@ -374,6 +362,14 @@
         {#if view === 'downloads'}
           <button
             class="icon-button"
+            aria-label="Browse Nexus Mods"
+            {@attach hover({ text: 'Browse Nexus Mods' })}
+            onclick={onbrowse}
+          >
+            <span class="codicon codicon-globe"></span>
+          </button>
+          <button
+            class="icon-button"
             aria-label="Open Downloads Folder"
             {@attach hover({ text: 'Open Downloads Folder' })}
             onclick={onopendownloads}
@@ -428,21 +424,10 @@
             {@render paneBody?.(id)}
           </SideSection>
         {:else if view === 'downloads'}
-          <!-- (Updates only while there are some; Tracked while someone is signed in) -->
-          {#if shown(id) && (id !== 'Updates' || sectionRows[id]?.length) && (id !== 'Tracked' || tracked)}
+          <!-- (the archives in the downloads folder: updates, tracked mods and the download history are the Nexus Mods
+               tab's, #87) -->
+          {#if shown(id)}
             <SideSection {...section(id, true)} pane={id} badge={sectionRows[id]?.length ?? 0}>
-              {#snippet actions()}
-                {#if id === 'Tracked'}
-                  <button
-                    class="icon-button small"
-                    aria-label="Refresh Tracked Mods"
-                    {@attach hover({ text: 'Refresh Tracked Mods' })}
-                    onclick={ontrackedrefresh}
-                  >
-                    <span class="codicon codicon-refresh"></span>
-                  </button>
-                {/if}
-              {/snippet}
               <DownloadList
                 label={id}
                 rows={sectionRows[id] ?? []}
@@ -450,8 +435,6 @@
                 {loadingPages}
                 {updates}
                 onupdate={(d) => onupdate?.(d)}
-                {getLabel}
-                onget={(d) => onget?.(d)}
                 bind:selected={selectedDownload}
                 oninstall={(d) => oninstalldownload?.(d)}
                 onmanage={(d, at) => (openMenu = { of: d.key, ...at })}

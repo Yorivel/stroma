@@ -179,15 +179,20 @@ impl Client {
         action: &'static str,
         url: &str,
         body: &serde_json::Value,
+        credential: Option<&Credential>,
     ) -> Result<T> {
-        self.send(action, self.http.post(url).json(body))
+        if credential.is_some() && !trusted(url) {
+            return Err(Error::nexus(action, "a link to a server other than Nexus Mods' own"));
+        }
+        self.send(action, signed(self.http.post(url), credential).json(body))
             .await?
             .json()
             .await
             .map_err(|e| Error::nexus(action, e.to_string()))
     }
 
-    /// A query to Nexus's GraphQL API (`config::GRAPHQL`): its `data`, or its first error.
+    /// A query to Nexus's GraphQL API (`config::GRAPHQL`): its `data`, or its first error. Signed when a credential is
+    /// given: the `viewer...` fields answer for that account.
     ///
     /// # Errors
     ///
@@ -197,9 +202,10 @@ impl Client {
         action: &'static str,
         query: &str,
         variables: serde_json::Value,
+        credential: Option<&Credential>,
     ) -> Result<serde_json::Value> {
         let body = serde_json::json!({ "query": query, "variables": variables });
-        let mut answer: serde_json::Value = self.post_json(action, super::config::GRAPHQL, &body).await?;
+        let mut answer: serde_json::Value = self.post_json(action, super::config::GRAPHQL, &body, credential).await?;
         if let Some(message) = answer.pointer("/errors/0/message").and_then(|m| m.as_str()) {
             return Err(Error::nexus(action, message));
         }

@@ -110,7 +110,7 @@ pub async fn all_by_hashes(client: &Client, md5s: &[String], game_domain: &str) 
         let query = format!("query({}) {{ {} }}", params.join(", "), asks.join(" "));
         let variables: serde_json::Map<String, serde_json::Value> =
             batch.iter().enumerate().map(|(i, md5)| (format!("m{i}"), md5.clone().into())).collect();
-        let answer = client.graphql("looking up a file", &query, variables.into()).await?;
+        let answer = client.graphql("looking up a file", &query, variables.into(), None).await?;
         for i in 0..batch.len() {
             let hits = answer.pointer(&format!("/h{i}")).and_then(|f| f.as_array()).cloned().unwrap_or_default();
             all.push(hits.iter().filter_map(|hit| found_in(hit, game_domain)).collect());
