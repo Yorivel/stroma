@@ -18,7 +18,8 @@ impl Cancellable {
 
 impl Drop for Cancellable {
     fn drop(&mut self) {
-        lock(&CANCELS).retain(|(id, _)| *id != self.0);
+        // (its own flag only: a task by the same id still running keeps its own)
+        lock(&CANCELS).retain(|(id, flag)| *id != self.0 || !Arc::ptr_eq(flag, &self.1));
     }
 }
 

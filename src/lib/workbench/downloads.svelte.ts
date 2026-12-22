@@ -56,6 +56,8 @@ export class Downloads {
   files = $state<Record<number, ModFile[]>>({});
   /** The pages' descriptions (BBCode), by page id. */
   descriptions = $state<Record<number, string>>({});
+  /** The files downloading, by task id (`downloadFile`). */
+  #downloading = new Set<string>();
   /** The installed downloads' updates, by download key. */
   updates = $state<Record<string, DownloadUpdate>>({});
   /** The game whose updates `updates` has; none while they are read. */
@@ -479,13 +481,24 @@ export class Downloads {
     await this.load();
   }
 
-  /** Downloads a link's file into the game's downloads, its progress in a notification; the file's path (null when
-   *  cancelled or refused: said already). */
+  /** Downloads a link's file into the game's downloads, its progress in a notification of its own (the core's task
+   *  `download:<game>:<file id>`: several run at once); the file's path (null when cancelled, refused or already
+   *  downloading: said already). */
   async downloadFile(game: Game, link: string): Promise<string | null> {
     const host = this.#host;
-    const path = await host.withProgress(`download:${game.id}`, 'Downloading', (progress) =>
-      host.call<string | null>('download_nxm', { game: game.id, link, progress }),
-    );
+    const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
+    const task = `download:${game.id}:${fileId}`;
+    const name = this.pages[Number(modId)]?.name;
+    if (this.#downloading.has(task)) {
+      host.notify('info', `${name ? `'${name}'` : 'That file'} is downloading already.`);
+      return null;
+    }
+    this.#downloading.add(task);
+    const path = await host
+      .withProgress(task, name ? `Downloading '${name}'` : 'Downloading', (progress) =>
+        host.call<string | null>('download_nxm', { game: game.id, link, progress }),
+      )
+      .finally(() => this.#downloading.delete(task));
     if (path && this.game === game.id) void this.load();
     return path ?? null;
   }

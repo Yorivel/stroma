@@ -78,6 +78,7 @@ function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   const plain = options.plain ?? false;
   pointer.hidden = plain;
   const t = target.getBoundingClientRect();
+  el.style.left = el.style.top = '0'; // (measured at the window's start: the last spot can narrow a wrapping box)
   const b = el.getBoundingClientRect();
   const gap = plain ? 0 : POINTER;
   let x: number;

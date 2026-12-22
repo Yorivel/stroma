@@ -152,7 +152,7 @@ pub async fn download_nxm(
     }
     let (dir, _) = managed.downloads_dir(&data);
     let credential = answer(nexus.credential().await)?;
-    let task = Cancellable::start(format!("download:{game}"));
+    let task = Cancellable::start(format!("download:{game}:{}", file.file_id)); // (one per file: several run at once)
     log::info!("downloading file {} of mod {} for {}", file.file_id, file.mod_id, managed.name);
     match answer(download::file(nexus.client(), &credential, &file, &dir, &task.1, progress_to(progress)).await)? {
         download::Done::Saved(path) => {
