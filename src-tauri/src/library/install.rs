@@ -449,6 +449,15 @@ impl GameSetup {
         }))
     }
 
+    /// The name `staged` gives the installed mod `name` it replaces, when its file was renamed upstream (#88): only
+    /// while the mod still carries the name its old file gave it, so a name the user chose is never offered away.
+    pub fn renamed_upstream(&self, staged: &Staged, name: &FolderName) -> Option<String> {
+        let old = self.mod_info(name).source?;
+        let was = mod_name(Path::new(&old), staged.page_name.as_deref()).ok()?;
+        let now = staged.name().ok()?;
+        (files::same_name(&was, name) && !files::same_name(&now, name)).then(|| now.to_string())
+    }
+
     /// `name`, or the first of "<name> (2)", "<name> (3)", ... that no mod has yet (Keep Both).
     pub fn free_mod_name(&self, name: &FolderName) -> Result<FolderName> {
         if !self.has_mod(name) {
@@ -747,6 +756,25 @@ mod tests {
         zip_with(&loose, &[("a.txt", "a"), ("b/c.txt", "c")]);
         install(&lib, &loose, &mod_name(&loose, None).unwrap()).unwrap();
         assert!(lib.mods_dir().join("loose").join("a.txt").is_file());
+    }
+
+    #[test]
+    fn offers_the_new_name_of_a_renamed_file_only_for_the_name_stroma_gave() {
+        let (dir, lib) = library();
+        let old = dir.path().join("Muscle Shading-12-1-0-1700000000.zip");
+        zip_with(&old, &[("a.txt", "a")]);
+        let name = mod_name(&old, None).unwrap();
+        install(&lib, &old, &name).unwrap();
+        let renamed = dir.path().join("Muscle Shading Redux-12-1-1-1700000100.zip");
+        zip_with(&renamed, &[("a.txt", "b")]);
+        let staged = lib.stage(&renamed, Judge::default(), None, None).unwrap();
+        assert_eq!(lib.renamed_upstream(&staged, &name).as_deref(), Some("Muscle Shading Redux"));
+        // (the same file's next version, or a name the user chose: nothing to offer)
+        let same = dir.path().join("Muscle Shading-12-1-2-1700000200.zip");
+        zip_with(&same, &[("a.txt", "c")]);
+        assert_eq!(lib.renamed_upstream(&lib.stage(&same, Judge::default(), None, None).unwrap(), &name), None);
+        let own = lib.rename_mod(name.as_str(), "My Shading").unwrap();
+        assert_eq!(lib.renamed_upstream(&staged, &own), None);
     }
 
     #[test]

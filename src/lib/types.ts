@@ -467,6 +467,8 @@ export interface InstallReport {
   pending: PendingInstall[];
   /** Files hidden from the game in the mods replaced that the new ones don't have, by mod. */
   unhidden: Record<string, string[]>;
+  /** The name an update's renamed file gives a mod still carrying the old file's name (#88), by mod: offered only. */
+  renames: Record<string, string>;
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */

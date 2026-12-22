@@ -27,7 +27,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     current,
     ask: (request) => answer?.(request),
     downloads: { trackedIds: new Set(), tracked: null, endorsed: null, load: async () => {} } as unknown as Downloads,
-    installing: { optionsEntries: () => [] } as unknown as Installing,
+    installing: { optionsEntries: () => [], renameEntries: () => [] } as unknown as Installing,
     tools: {
       addModTool: async (name: string) => void log.push(`add tool ${name}`),
       removeModTools: async (name: string) => void log.push(`remove tools ${name}`),

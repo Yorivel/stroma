@@ -72,6 +72,8 @@ export class Installing {
     answer: (laid: { parts: PartsView | null } | null) => void;
   } | null>(null);
   #sortAsked = false;
+  /** The new names offered for mods whose files were renamed upstream (#88), by mod, until taken. */
+  renames = $state<Record<string, string>>({});
   #host: InstallingHost;
 
   constructor(host: InstallingHost) {
@@ -91,17 +93,18 @@ export class Installing {
     if (!done) return host.refresh();
     await host.showView(done.view);
     let installed = done.installed;
-    const unhidden = { ...done.unhidden };
+    const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames } };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
       const placed = await this.#answer(game, profile, pending);
       if (placed === null) return host.refresh();
       if (!placed) continue;
       installed += placed.installed;
-      Object.assign(unhidden, placed.unhidden);
+      Object.assign(changes.unhidden, placed.unhidden);
+      Object.assign(changes.renames, placed.renames);
     }
     if (installed) host.notify('info', `Completed installing mod${installed > 1 ? 's' : ''}.`);
-    this.#tellUnhidden(unhidden);
+    this.#tell(changes);
     await host.downloads.load();
   }
 
@@ -116,7 +119,7 @@ export class Installing {
     if (placed === null) return host.refresh();
     if (!placed || !placed.installed) return;
     host.notify('info', `The options of ${mod.name} are changed.`);
-    this.#tellUnhidden(placed.unhidden);
+    this.#tell(placed);
   }
 
   /** A mod's Change Options... (#61), when it has an installer: greyed out once its archive is gone. */
@@ -143,7 +146,7 @@ export class Installing {
     if (placed === null) return host.refresh();
     if (!placed || !placed.installed) return;
     host.notify('info', 'name' in of ? `The files of ${of.name} are sorted.` : 'Completed installing mod.');
-    this.#tellUnhidden(placed.unhidden);
+    this.#tell(placed);
     await host.downloads.load();
   }
 
@@ -169,14 +172,34 @@ export class Installing {
     return id == null ? undefined : Object.values(downloads.updates).find((u) => u.file?.fileId === id)?.modName;
   }
 
-  /** The hidden files updated mods don't have any more. */
-  #tellUnhidden(unhidden: InstallReport['unhidden']) {
+  /** What the updates changed: the hidden files they don't have any more, and the new names their files offer. */
+  #tell({ unhidden, renames }: Pick<InstallReport, 'unhidden' | 'renames'>) {
     for (const [name, files] of Object.entries(unhidden))
       this.#host.notify(
         'info',
         `${name} no longer has ${files.length === 1 ? 'a file' : `${files.length} files`} you had hidden from the game: ${files.join(', ')}.`,
         'The others are still hidden.',
       );
+    Object.assign(this.renames, renames);
+    for (const [name, now] of Object.entries(renames))
+      this.#host.notify('info', `The file of ${name} is now called '${now}' on Nexus Mods.`, '', {
+        label: `Rename to '${now}'`,
+        run: () => void this.takeRename(name),
+      });
+  }
+
+  /** "Rename to '<new name>'" while a mod's renamed file offers one (#88). */
+  renameEntries(mod: Entry): MenuEntry[] {
+    const now = this.renames[mod.name];
+    return now ? [{ label: `Rename to '${now}'`, run: () => void this.takeRename(mod.name) }] : [];
+  }
+
+  /** Takes the name a mod's renamed file offers. */
+  async takeRename(name: string) {
+    const now = this.renames[name];
+    if (!now) return;
+    delete this.renames[name];
+    await this.#host.edit('rename_mod', { old: name, new: now });
   }
 
   /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from

@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An update whose file was renamed on Nexus Mods offers the new name: its notification and the mod's right-click menu have "Rename to '<new name>'". Only a mod still named after its old file is asked about; a name you chose stays (#88)
+
 ## [0.48.1] - 2026-12-22
 
 ### Fixed

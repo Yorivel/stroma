@@ -513,7 +513,7 @@ pub async fn install_mods(
     let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let (mut installed, mut pending) = (0, Vec::new());
-        let mut unhidden = std::collections::BTreeMap::new();
+        let mut changes = Changes::default();
         let waiting = app.state::<PendingInstalls>();
         let apps = app.state::<AppState>().steam_apps(false);
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
@@ -534,20 +534,16 @@ pub async fn install_mods(
                     pending.push(waiting.add(staged, old, true)?);
                 } else if let Some(name) = old {
                     // (an update: it takes the mod's place, its parts as each profile chose them)
-                    let Some(drop) = edits_to_drop(hwnd, g, &staged, &name) else { continue };
-                    let gone = g.setup.finish(staged, &name, &drop)?;
-                    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
-                    log::info!("{}: updated {name} from {}", g.name, archive.display());
-                    installed += 1;
+                    installed += usize::from(put(hwnd, g, staged, &name, None, &mut changes)?);
                 } else if staged.info.parts().is_some() {
                     pending.push(waiting.add(staged, None, false)?);
-                } else if place(hwnd, g, staged, None, &mut unhidden)? {
+                } else if place(hwnd, g, staged, None, &mut changes)? {
                     installed += 1;
                 }
             }
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending, unhidden })
+        Ok(InstallReport { view, installed, pending, changes })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -665,7 +661,7 @@ pub async fn finish_install(
     tauri::async_runtime::spawn_blocking(move || {
         let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
         let mut installed = 0;
-        let mut unhidden = std::collections::BTreeMap::new();
+        let mut changes = Changes::default();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             let ((mut staged, replaces), found) = taken?;
             if let Some(answers) = &answers {
@@ -689,14 +685,14 @@ pub async fn finish_install(
                         return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
                     }
                     crate::games::index_is_current();
-                    put(hwnd, g, staged, &name, choice, &mut unhidden)?
+                    put(hwnd, g, staged, &name, choice, &mut changes)?
                 }
-                _ => place(hwnd, g, staged, choice, &mut unhidden)?,
+                _ => place(hwnd, g, staged, choice, &mut changes)?,
             };
             installed = usize::from(placed);
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending: Vec::new(), unhidden })
+        Ok(InstallReport { view, installed, pending: Vec::new(), changes })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -897,7 +893,7 @@ fn place(
     game: &ManagedGame,
     staged: Staged,
     choice: Option<Choice>,
-    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
+    changes: &mut Changes,
 ) -> Result<bool> {
     let mut name = staged.name()?;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
@@ -921,7 +917,7 @@ fn place(
         }
     }
     crate::games::index_is_current();
-    put(hwnd, game, staged, &name, choice, unhidden)
+    put(hwnd, game, staged, &name, choice, changes)
 }
 
 /// Puts a staged mod into `game` as `name`, in place of the one there. Whether it was (false: Cancel when asked about
@@ -932,12 +928,14 @@ fn put(
     staged: Staged,
     name: &FolderName,
     choice: Option<Choice>,
-    unhidden: &mut std::collections::BTreeMap<String, Vec<String>>,
+    changes: &mut Changes,
 ) -> Result<bool> {
     let archive = staged.archive().to_owned();
     let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(false) };
+    let renamed = game.setup.renamed_upstream(&staged, name);
     let gone = game.setup.finish(staged, name, &drop)?;
-    unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
+    changes.unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
+    changes.renames.extend(renamed.map(|new| (name.to_string(), new)));
     if let Some(choice) = choice {
         game.setup.choose_parts(name, None, choice)?;
     }

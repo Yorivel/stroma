@@ -116,6 +116,7 @@ export class ModListActions {
           ]),
       'separator',
       { label: 'Rename...', keybinding: 'F2', run: () => void host.modList?.rename(at) },
+      ...(one ? host.installing.renameEntries(at) : []),
       { label: 'Delete', keybinding: 'Del', run: () => void this.delete(selected) },
     ];
   }

@@ -5,8 +5,8 @@ import type { Downloads } from './downloads.svelte';
 import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
 
 const view = {} as GameView;
-const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}) =>
-  ({ view, installed, pending, unhidden }) as InstallReport;
+const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
+  ({ view, installed, pending, unhidden, renames }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
 /** Alba's Default profile open; `answers` gives each core command's answer (a function of its args, or a value). */
@@ -46,6 +46,18 @@ describe('Installing', () => {
       { game: 'Alba', profile: 'Default', files: ['D:\\dl\\new.zip'], replace: 'Old Name', answers: undefined },
     ]);
     expect(log).toEqual(['keep', 'view', 'info: Completed installing mod.', 'downloads']);
+  });
+
+  it("offers the new name of an update's renamed file, in its notification and the mod's menu, until taken", async () => {
+    const { h, log } = host({ install_mods: report(1, [], {}, { 'Old Name': 'New Name' }) });
+    const installing = new Installing(h);
+    await installing.install(['D:\\dl\\new.zip']);
+    expect(log).toContain("info: The file of Old Name is now called 'New Name' on Nexus Mods.");
+    const [entry] = installing.renameEntries({ name: 'Old Name' } as Entry);
+    expect(entry !== 'separator' && entry.label).toBe("Rename to 'New Name'");
+    await installing.takeRename('Old Name');
+    expect(log.at(-1)).toBe('rename_mod {"old":"Old Name","new":"New Name"}');
+    expect(installing.renameEntries({ name: 'Old Name' } as Entry)).toEqual([]);
   });
 
   it('reads everything again when the install fails', async () => {

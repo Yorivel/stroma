@@ -872,8 +872,18 @@ pub struct InstallReport {
     pub(super) view: GameView,
     pub(super) installed: usize,
     pub(super) pending: Vec<PendingView>,
+    #[serde(flatten)]
+    pub(super) changes: Changes,
+}
+
+/// What installing changed in the mods it replaced.
+#[derive(Debug, Default, Serialize)]
+pub struct Changes {
     /// Files hidden from the game in the mods replaced that the new ones don't have, by mod.
     pub(super) unhidden: std::collections::BTreeMap<String, Vec<String>>,
+    /// The name an update's renamed file gives a mod that still carries the old file's name (#88), by mod: offered,
+    /// never taken by itself.
+    pub(super) renames: std::collections::BTreeMap<String, String>,
 }
 
 /// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).
