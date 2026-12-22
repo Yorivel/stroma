@@ -8,6 +8,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - 32-bit games and tools get the mods too: Stroma carries a 32-bit build of its virtual file system and starts a program with the build of its kind (the first step to The Witcher)
+- The Witcher: Enhanced Edition: Stroma starts it with mods. A mod's Override and Modules folders go into Data, and loose files go where the game reads them (its resources into Data\Override, DLLs into System); a profile can have its own saves
 
 ## [0.47.5] - 2026-12-22
 

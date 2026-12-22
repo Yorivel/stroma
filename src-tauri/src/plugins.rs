@@ -10,7 +10,7 @@ use stroma_game_api::described::Described;
 use stroma_game_api::GamePlugin;
 
 /// The games described by a file (`stroma_game_api::described`).
-const DESCRIBED: &[&str] = &[include_str!("../plugins/cyberpunk2077.toml")];
+const DESCRIBED: &[&str] = &[include_str!("../plugins/cyberpunk2077.toml"), include_str!("../plugins/witcher.toml")];
 
 /// The plugins linked in, read once.
 static INSTALLED: LazyLock<Vec<Box<dyn GamePlugin + Send>>> = LazyLock::new(|| {

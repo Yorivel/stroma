@@ -1,0 +1,62 @@
+# The Witcher: Enhanced Edition for Stroma (what is in this file is explained in src-tauri\game-api\src\described.rs).
+# Its exe is 32-bit: Stroma starts it with its 32-bit virtual file system.
+
+[game]
+name = "The Witcher: Enhanced Edition"
+steam-app-id = 20900
+exe = 'System\witcher.exe'
+# Its name in Nexus Mods' addresses (nexusmods.com/witcher), and its number there.
+nexus-mods = "witcher"
+nexus-mods-id = 150
+
+# The game's folders that mods add to: Data (the game's resources, Override above all) and System (its programs,
+# DLLs and compiled scripts). A mod with a file in neither needs fixing.
+[mods]
+folders = ["Data", "System"]
+
+# Files that lie loose in a mod's archive, and the folder they belong in: the engine's resources go into Override,
+# which wins over the game's packed ones.
+[mods.loose-files]
+"*.2da" = 'Data\Override'
+"*.dlg" = 'Data\Override'
+"*.ncs" = 'Data\Override'
+"*.nss" = 'Data\Override'
+"*.mdb" = 'Data\Override'
+"*.mba" = 'Data\Override'
+"*.tga" = 'Data\Override'
+"*.dds" = 'Data\Override'
+"*.txi" = 'Data\Override'
+"*.mtr" = 'Data\Override'
+"*.utc" = 'Data\Override'
+"*.utd" = 'Data\Override'
+"*.ute" = 'Data\Override'
+"*.uti" = 'Data\Override'
+"*.utm" = 'Data\Override'
+"*.utp" = 'Data\Override'
+"*.uts" = 'Data\Override'
+"*.utt" = 'Data\Override'
+"*.utw" = 'Data\Override'
+"*.are" = 'Data\Override'
+"*.git" = 'Data\Override'
+"*.ifo" = 'Data\Override'
+"*.jrl" = 'Data\Override'
+"*.ltr" = 'Data\Override'
+"*.lip" = 'Data\Override'
+"*.wav" = 'Data\Override'
+# The game's dialogue text, packed resources and movies are at Data's top.
+"*.tlk" = 'Data'
+"*.bif" = 'Data'
+"*.key" = 'Data'
+"*.bik" = 'Data'
+# Its programs' DLLs and compiled scripts.
+"*.dll" = 'System'
+"*.luc" = 'System\Scripts'
+
+# Folders at a mod's top that belong in Data (mods are often packed as if Data were their top).
+[mods.top-folders]
+Override = 'Data\Override'
+Modules = 'Data\Modules'
+
+# Where it keeps its saves (a profile can have its own). Its settings are in the registry: they stay shared.
+[profile-folders]
+saves = ['%DOCUMENTS%\The Witcher\saves']

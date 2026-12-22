@@ -18,6 +18,8 @@
 //! folders = ["archive", "bin"]            # the game's folders mods add to
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go
+//! [mods.top-folders]
+//! Override = 'Data\Override'              # a folder at a mod's top that belongs further in (The Witcher's)
 //!
 //! [packed]                                # mods' archives with files packed inside ([`packed`](crate::packed))
 //! folder = 'archive\pc\mod'               # where they are, and their names
@@ -96,6 +98,8 @@ struct ModsTable {
     folders: Vec<String>,
     #[serde(default)]
     loose_files: BTreeMap<String, String>,
+    #[serde(default)]
+    top_folders: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,11 +127,37 @@ pub struct Described {
     arguments: Vec<&'static str>,
     folder_dll: Option<&'static str>,
     folders: Vec<&'static str>,
+    /// What a mod's content can start with: `folders`, and the top folders' names.
+    content: Vec<&'static str>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
+    /// Folders at a mod's top (`Override`), each with the folder it belongs in (`Data\Override`).
+    top_folders: Vec<(String, String)>,
     packed: Option<Archives>,
     rebuilt: Vec<&'static str>,
     profile_folders: ProfileFolders,
+}
+
+/// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
+fn merge_into(from: &Path, to: &Path) -> Result<()> {
+    if !to.exists() {
+        let parent = to.parent().unwrap_or(to);
+        std::fs::create_dir_all(parent).map_err(io("create", parent))?;
+        return std::fs::rename(from, to).map_err(io("move", from));
+    }
+    for entry in std::fs::read_dir(from).map_err(io("read", from))? {
+        let entry = entry.map_err(io("read", from))?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() && target.is_dir() {
+            merge_into(&entry.path(), &target)?;
+        } else {
+            if target.is_file() {
+                std::fs::remove_file(&target).map_err(io("replace", &target))?;
+            }
+            std::fs::rename(entry.path(), &target).map_err(io("move", entry.path()))?;
+        }
+    }
+    std::fs::remove_dir(from).map_err(io("remove", from))
 }
 
 /// `text` for the rest of the run: the plugins are read once, at its start.
@@ -149,7 +179,7 @@ impl Described {
             ok.then_some(()).ok_or_else(|| format!("\"{path}\" isn't a path in the game's folder, like bin\\x64"))
         };
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
-        let paths = paths.chain(file.mods.loose_files.values());
+        let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
         paths.chain(&file.rebuilt.folders).chain(packed).try_for_each(inside)?;
         if let Some(dll) = &file.start.folder_dll {
@@ -164,6 +194,9 @@ impl Described {
             if !folder.eq_ignore_ascii_case(exe_folder) {
                 return Err(format!("\"{dll}\" can't be the folder DLL: it goes beside the exe, which imports it"));
             }
+        }
+        if let Some(name) = file.mods.top_folders.keys().find(|name| inside(name).is_err() || name.contains('\\')) {
+            return Err(format!("\"{name}\" isn't a folder's name, like Override"));
         }
         let profile = &file.profile_folders;
         profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
@@ -195,8 +228,10 @@ impl Described {
             },
             arguments: file.start.arguments.into_iter().map(keep).collect(),
             folder_dll: file.start.folder_dll.map(keep),
+            content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
+            top_folders: file.mods.top_folders.into_iter().collect(),
             packed: file.packed.map(archives).transpose()?,
             rebuilt: file.rebuilt.folders.into_iter().map(keep).collect(),
             profile_folders: ProfileFolders {
@@ -217,11 +252,19 @@ impl GamePlugin for Described {
     }
 
     fn content_folders(&self) -> &[&'static str] {
-        &self.folders
+        &self.content
     }
 
-    /// Puts the loose files at the archive's top into their folders.
+    /// Puts the top folders and the loose files at the archive's top into their folders.
     fn prepare(&self, root: &Path) -> Result<Prepared> {
+        for entry in std::fs::read_dir(root).map_err(io("read", root))? {
+            let entry = entry.map_err(io("read", root))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let place = self.top_folders.iter().find(|(top, _)| top.eq_ignore_ascii_case(&name));
+            if let Some((_, place)) = place.filter(|_| entry.path().is_dir()) {
+                merge_into(&entry.path(), &root.join(place))?;
+            }
+        }
         for entry in std::fs::read_dir(root).map_err(io("read", root))? {
             let entry = entry.map_err(io("read", root))?;
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
@@ -356,6 +399,27 @@ mod tests {
         }
         Described::read(TEXT).unwrap().prepare(tmp.path()).unwrap();
         assert!(tmp.path().join(r"archive\mod\a.archive").is_file() && tmp.path().join("README.txt").is_file());
+    }
+
+    #[test]
+    fn top_folders_go_where_they_belong_and_merge() {
+        let text = format!("{TEXT}\n[mods.top-folders]\noverride = 'Data\\Override'\nModules = 'Data\\Modules'");
+        let game = Described::read(&text).unwrap();
+        assert!(game.content_folders().contains(&"override"), "(not taken for a wrapping folder)");
+        let tmp = tempfile::tempdir().unwrap();
+        for (file, text) in [(r"Override\a.2da", "new"), (r"Override\sub\b.tga", ""), (r"Data\Override\a.2da", "old")] {
+            let path = tmp.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::create_dir_all(tmp.path().join(r"modules\m")).unwrap();
+        game.prepare(tmp.path()).unwrap();
+        let data = tmp.path().join("Data");
+        assert_eq!(std::fs::read_to_string(data.join(r"Override\a.2da")).unwrap(), "new");
+        assert!(data.join(r"Override\sub\b.tga").is_file() && data.join(r"Modules\m").is_dir());
+        assert!(!tmp.path().join("Override").exists() && !tmp.path().join("modules").exists());
+        let wrong = format!("{TEXT}\n[mods.top-folders]\n'a\\b' = 'Data'");
+        assert!(Described::read(&wrong).unwrap_err().contains("isn't a folder's name"));
     }
 
     #[test]
