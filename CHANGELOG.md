@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-22
+
 ### Changed
 
 - New Profile makes an empty profile, every mod off; Duplicate copies one (both copied the current profile)
