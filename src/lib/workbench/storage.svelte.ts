@@ -227,6 +227,7 @@ export class Storage {
       'separator',
       { label: 'Check Game Files', disabled: !one, run: () => void (game() && host.checkGameFiles(game()!)) },
       ...(one && game() ? this.outsideEntry(game()!) : []),
+      ...(one && game() ? this.foundEntry(game()!) : []),
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
@@ -246,6 +247,10 @@ export class Storage {
       ['Downloads', 'downloads'],
       ['Profiles', 'profiles'],
       ['Game Output', 'output'],
+      // (once a clean-up moved files out)
+      ...(this.#host.games.find((g) => g.id === game)?.found.length
+        ? [['Found in Game Folder', 'found'] as [string, Place['kind']]]
+        : []),
     ];
     return {
       label: 'Open Folder',
@@ -257,6 +262,33 @@ export class Storage {
       ],
     };
   };
+
+  /** "Make a Mod from Found Files", in every menu of a game that has some: each clean-up's folder (the newest first). */
+  foundEntry = (game: Game): MenuEntry[] =>
+    game.found.length
+      ? [
+          {
+            label: 'Make a Mod from Found Files',
+            run: () => {},
+            submenu: game.found.map((folder) => ({
+              label: folder,
+              run: () => void this.makeModFromFound(game, folder),
+            })),
+          },
+        ]
+      : [];
+
+  /** A clean-up's folder (`folder`, else the newest) made a mod, turned off at the bottom of the list. */
+  async makeModFromFound(game: Game, folder?: string) {
+    const name = await this.#host.call<string>('make_mod_from_found', { game: game.id, folder });
+    if (!name) return;
+    await this.#host.refresh();
+    this.#host.notify(
+      'info',
+      `The files found in ${game.name}'s folder are the mod '${name}' now.`,
+      'It is turned off at the end of the mod list.',
+    );
+  }
 
   /** "Mods Outside Stroma" (#75), a toggle in every menu of a game: whether a start outside Stroma plays its mods
    *  (none for a game whose plugin has no folder DLL). Off while it runs; the games are read again after. */

@@ -255,10 +255,17 @@ pub async fn clean_up_game_files(
     answer(moved)
 }
 
+/// Make a Mod of a clean-up's folder in `Found in Game Folder` (`folder`, else the newest); answers with the mod's name.
+#[tauri::command]
+pub fn make_mod_from_found(state: State, game: String, folder: Option<String>) -> Answer<String> {
+    let (managed, _) = answer(super::game_check::open_at(&state, &game, None))?;
+    answer(managed.setup.mod_from_found(folder.as_deref()).map(|name| name.to_string()))
+}
+
 /// A new `Found in Game Folder\<date>\` in the game's library folder (` (2)` and on when one exists already).
 fn found_folder(game_dir: &std::path::Path) -> std::path::PathBuf {
     let date = crate::library::install::now().date.map_or_else(|| "found".to_owned(), |d| d.to_string());
-    let base = game_dir.join("Found in Game Folder");
+    let base = game_dir.join(crate::library::FOUND_DIR);
     let mut dir = base.join(&date);
     let mut n = 2;
     while dir.exists() {

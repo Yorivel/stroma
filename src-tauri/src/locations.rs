@@ -36,6 +36,8 @@ pub enum Place {
     Output { game: String },
     /// What Stroma generates for it.
     Generated { game: String },
+    /// What a clean-up of its game folder moved out (`Found in Game Folder`).
+    Found { game: String },
     /// Stroma's settings files.
     Settings,
     /// Stroma's logs.
@@ -127,8 +129,11 @@ fn of_game(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Location {
         profiles,
         at(Place::Downloads { game: id.clone() }, "Downloads"),
         at(Place::Output { game: id.clone() }, "Game Output"),
-        at(Place::Generated { game: id }, "Generated"),
+        at(Place::Generated { game: id.clone() }, "Generated"),
     ];
+    if game.setup.found_dir().is_dir() {
+        location.children.push(at(Place::Found { game: id }, crate::library::FOUND_DIR));
+    }
     location
 }
 
@@ -150,7 +155,8 @@ impl Place {
             | Self::Profile { game, .. }
             | Self::Downloads { game }
             | Self::Output { game }
-            | Self::Generated { game } => self.in_game(data, apps, &ManagedGame::open(data, game)?),
+            | Self::Generated { game }
+            | Self::Found { game } => self.in_game(data, apps, &ManagedGame::open(data, game)?),
         }
     }
 
@@ -169,6 +175,7 @@ impl Place {
             Self::Downloads { .. } => game.downloads_dir(data).0,
             Self::Output { .. } => setup.output_dir(),
             Self::Generated { .. } => setup.generated_dir(),
+            Self::Found { .. } => setup.found_dir(),
             Self::Library { .. } | Self::Settings | Self::Logs | Self::Program => return self.path(data, apps),
         })
     }

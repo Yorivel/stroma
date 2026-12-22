@@ -5,6 +5,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Found in Game Folder (what Check Game Files' Clean Up moved out) in Stroma: Open Folder > Found in Game Folder, the Explorer's locations, Make a Mod from Found Files in the game's menus, and Open Folder and Make a Mod on the card after a clean-up; a mod made of them starts off
+
 ### Changed
 
 - The previous run's session log is kept beside the new one (Generated\Session.previous.log), so a start that went wrong can still be looked into after the next

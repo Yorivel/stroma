@@ -258,6 +258,7 @@ const PLACE_ICONS: Record<Place['kind'], string> = {
   downloads: 'cloud-download',
   output: 'output',
   generated: 'gear',
+  found: 'archive',
   settings: 'settings-gear',
   logs: 'output',
   program: 'folder',

@@ -1586,6 +1586,7 @@
       { label: 'Play Vanilla', disabled: running.includes(game.id), run: () => playVanilla(game) },
       { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       ...storage.outsideEntry(game),
+      ...storage.foundEntry(game),
       'separator',
       {
         label: 'Set as Main Profile',
@@ -3337,6 +3338,11 @@
     oncleanup={() => void cleanUpGameFiles()}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
+    onopenfound={() => gameCheck && void call('reveal_location', { place: { kind: 'found', game: gameCheck.game.id } })}
+    onmakemod={() => {
+      if (gameCheck) void storage.makeModFromFound(gameCheck.game);
+      gameCheck = null;
+    }}
     onlaunch={() => gameCheck && void launchGame(gameCheck.game, true)}
     onvanilla={() => {
       if (gameCheck) playVanilla(gameCheck.game);

@@ -39,6 +39,8 @@ pub mod tools;
 
 /// The mods' folder's name, in a game's library folder.
 pub const MODS_DIR: &str = "Mods";
+/// What a clean-up of the game's folder moved out of it (`games/vanilla.rs`), a dated folder per clean-up.
+pub const FOUND_DIR: &str = "Found in Game Folder";
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -98,6 +100,47 @@ impl GameSetup {
     /// `Generated\`.
     pub fn generated_dir(&self) -> PathBuf {
         self.dir.join("Generated")
+    }
+
+    /// `Found in Game Folder\`.
+    pub fn found_dir(&self) -> PathBuf {
+        self.dir.join(FOUND_DIR)
+    }
+
+    /// The clean-ups' folders in `Found in Game Folder\`, the newest first.
+    pub fn found_folders(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.found_dir()) else { return Vec::new() };
+        let mut found: Vec<(std::time::SystemTime, String)> = entries
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .map(|e| {
+                let when = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                (when, e.file_name().to_string_lossy().into_owned())
+            })
+            .collect();
+        found.sort_by(|a, b| b.cmp(a));
+        found.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// Makes a clean-up's folder (`folder`, else the newest) a mod: moved into `Mods\` as "Found in Game Folder
+    /// <folder>" (its paths are the game folder's, as a mod's are), where the load order takes it in turned off.
+    /// `Found in Game Folder\` goes when it is empty after. Answers with the mod's name.
+    pub fn mod_from_found(&self, folder: Option<&str>) -> Result<FolderName> {
+        let folder = match folder {
+            Some(name) => FolderName::new(name)?.to_string(),
+            None => self.found_folders().into_iter().next().ok_or_else(|| Error::not_found("folder", FOUND_DIR))?,
+        };
+        let from = self.found_dir().join(&folder);
+        if !from.is_dir() {
+            return Err(Error::not_found("folder", format!("{FOUND_DIR}\\{folder}")));
+        }
+        let name = self.free_mod_name(&FolderName::new(&format!("{FOUND_DIR} {folder}"))?)?;
+        let to = self.mods_dir().join(&name);
+        fs::create_dir_all(self.mods_dir()).map_err(io("create", self.mods_dir()))?;
+        fs::rename(&from, &to).map_err(io("move", &from))?;
+        let _ = fs::remove_dir(self.found_dir()); // (only when empty)
+        log::info!("mod made from {}: {name}", from.display());
+        Ok(name)
     }
 
     /// Creates the setup's folders that are missing, and the first profile when there is none.
@@ -399,6 +442,22 @@ mod tests {
         assert_eq!(profile_list(&game), [FIRST_PROFILE]);
         game.create_folders().unwrap(); // (again: nothing changes)
         assert_eq!(profile_list(&game), [FIRST_PROFILE]);
+    }
+
+    #[test]
+    fn found_files_become_a_mod_and_their_folder_goes_when_empty() {
+        let (_tmp, game) = setup();
+        assert_eq!(game.found_folders(), Vec::<String>::new());
+        assert!(game.mod_from_found(None).is_err());
+        let older = game.found_dir().join("2026-12-20").join("bin").join("x64");
+        fs::create_dir_all(&older).unwrap();
+        fs::write(older.join("d3d11.dll"), "x").unwrap();
+        fs::create_dir_all(game.mods_dir().join("Found in Game Folder 2026-12-20")).unwrap(); // (the name is taken)
+        let made = game.mod_from_found(Some("2026-12-20")).unwrap();
+        assert_eq!(made.as_str(), "Found in Game Folder 2026-12-20 (2)");
+        assert!(game.mods_dir().join(&made).join(r"bin\x64\d3d11.dll").is_file());
+        assert!(!game.found_dir().exists());
+        assert!(game.mod_from_found(Some(r"..\Mods")).is_err()); // (a folder name only)
     }
 
     #[test]

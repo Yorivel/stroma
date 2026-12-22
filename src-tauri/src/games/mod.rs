@@ -234,6 +234,8 @@ pub struct Game {
     pub nexus_domain: Option<String>,
     /// Whether a start outside Stroma plays its mods (#75).
     pub outside: Outside,
+    /// The clean-ups' folders in `Found in Game Folder`, the newest first.
+    pub found: Vec<String>,
 }
 
 /// Whether a game plays its mods when it is started outside Stroma (#75; `folder_dll.rs`).
@@ -447,6 +449,7 @@ impl ManagedGame {
             supported: plugin_for(self.file.app_id).is_some(),
             nexus_domain: self.nexus_domain().map(str::to_owned),
             outside: self.outside(),
+            found: self.setup.found_folders(),
         }
     }
 

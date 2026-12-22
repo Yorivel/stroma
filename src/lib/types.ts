@@ -26,6 +26,8 @@ export interface Game {
   nexusDomain: string | null;
   /** Whether a start outside Stroma plays its mods (core: games::Outside; #75). */
   outside: 'unsupported' | 'unasked' | 'on' | 'off';
+  /** The clean-ups' folders in "Found in Game Folder" (what Check Game Files moved out), the newest first. */
+  found: string[];
 }
 
 /** Where a game's mods go unless the user picks a folder of their own (core: commands::GamePlace). */
@@ -150,7 +152,7 @@ export interface StorageGame {
 /** A folder by what it is (core: locations::Place); `game` is a game's id, `library` a library's. */
 export type Place =
   | { kind: 'library'; library: string }
-  | { kind: 'game' | 'gameFolder' | 'mods' | 'profiles' | 'downloads' | 'output' | 'generated'; game: string }
+  | { kind: 'game' | 'gameFolder' | 'mods' | 'profiles' | 'downloads' | 'output' | 'generated' | 'found'; game: string }
   | { kind: 'profile'; game: string; name: string }
   | { kind: 'settings' | 'logs' | 'program' };
 

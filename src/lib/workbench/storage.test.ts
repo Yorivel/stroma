@@ -90,10 +90,10 @@ describe('Storage', () => {
     const calls: unknown[] = [];
     const base = host([], ['l/B']);
     const games = [
-      { id: 'l/A', outside: 'on' },
-      { id: 'l/B', outside: 'off' },
-      { id: 'l/C', outside: 'unsupported' },
-    ] as Game[];
+      { id: 'l/A', outside: 'on', found: [] },
+      { id: 'l/B', outside: 'off', found: [] },
+      { id: 'l/C', outside: 'unsupported', found: [] },
+    ] as unknown as Game[];
     const storage = new Storage({
       ...base,
       games,

@@ -21,6 +21,8 @@
     oncleanup,
     onfull,
     oncheckagain,
+    onopenfound,
+    onmakemod,
     onlaunch,
     onvanilla,
     onclose,
@@ -34,6 +36,10 @@
     onfull: () => void;
     /** Check Again, after a clean-up. */
     oncheckagain: () => void;
+    /** Open Folder, after a clean-up: "Found in Game Folder". */
+    onopenfound: () => void;
+    /** Make a Mod, after a clean-up: what it moved out. */
+    onmakemod: () => void;
     /** Launch, though the game was updated. */
     onlaunch: () => void;
     /** Play Without Mods, as the game was updated. */
@@ -154,8 +160,9 @@
         {:else if check.phase === 'cleaned'}
           <h2 class="onboarding-a-signin-title">Moved {files(check.moved ?? 0)} out of {name}'s Folder</h2>
           <p class="onboarding-a-signin-subtitle wrap">
-            They're in "Found in Game Folder" in its library folder, to put back or make a mod of. If Steam is restoring
-            the game's own files, check again once it has finished.
+            They're in "Found in Game Folder" in its library folder: Make a Mod turns them into a mod (off at first),
+            and the game's menus offer it later too. If Steam is restoring the game's own files, check again once it has
+            finished.
           </p>
         {:else if clean}
           <h2 class="onboarding-a-signin-title">{name}'s Folder Is as Steam Installed It</h2>
@@ -205,6 +212,10 @@
       {/if}
     {:else if check.phase === 'cleaned'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Close</button>
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onopenfound}>
+        Open Folder
+      </button>
+      <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onmakemod}>Make a Mod</button>
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncheckagain}>
         Check Again
       </button>
