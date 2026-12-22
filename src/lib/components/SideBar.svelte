@@ -93,7 +93,7 @@
     /** A profile picked: a click previews its tab, a double-click keeps it open (`preview` false). */
     onswitch: (profile: string, preview: boolean) => void;
     /** A new profile `name`, a copy of `from`. */
-    onnewprofile: (name: string, from: string) => void;
+    onnewprofile: (name: string, from?: string) => void;
     /** A profile renamed. */
     onrenameprofile: (old: string, name: string) => void;
     ondeleteprofile: (profile: string) => void;
@@ -281,8 +281,9 @@
     ontoggle: (open: boolean) => (sections = { ...sections, [title]: open }),
   });
 
-  // --- A profile's name typed in place: renaming `of`, or (`copy`) a new one, a copy of it
-  let naming = $state<{ of: string; copy: boolean } | null>(null);
+  // --- A profile's name typed in place: renaming `of`, or (`copy`) a new one: a copy of `from`, or empty (no `from`),
+  //     its row under `of`
+  let naming = $state<{ of: string; copy: boolean; from?: string } | null>(null);
   let typedName = $state('');
   const nameWrong = $derived(
     nameProblem(
@@ -307,12 +308,12 @@
     typedName = name;
     naming = { of: name, copy: false };
   }
-  /** New Profile... (Duplicate...: a copy of `from`): its row, the section shown first. */
-  export function newProfile(from = activeProfile) {
+  /** New Profile... (an empty one: every mod off), or Duplicate... (a copy of `from`): its row, the section shown first. */
+  export function newProfile(from?: string) {
     if (!shown('Profiles')) toggleSection('Profiles');
     sections = { ...sections, Profiles: true };
     typedName = '';
-    naming = { of: from, copy: true };
+    naming = { of: from ?? activeProfile, copy: true, from };
   }
   async function endNaming(keep: boolean) {
     const at = naming;
@@ -322,7 +323,7 @@
     if (!at) return;
     if (good && (at.copy || name !== at.of)) {
       named = name;
-      if (at.copy) onnewprofile(name, at.of);
+      if (at.copy) onnewprofile(name, at.from);
       else onrenameprofile(at.of, name);
     } else {
       await tick();
@@ -466,7 +467,7 @@
       <button
         class="icon-button small"
         aria-label="New profile"
-        {@attach hover({ text: 'New Profile (a copy of the current one)' })}
+        {@attach hover({ text: 'New Profile' })}
         onclick={() => newProfile()}
       >
         <span class="codicon codicon-add"></span>

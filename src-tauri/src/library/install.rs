@@ -122,7 +122,8 @@ impl Staged {
         };
         self.title = meta.title;
         self.info = self.known.clone();
-        self.info.version = meta.version.or(self.info.version.take());
+        // (the Nexus file's version first: authors often leave an old one in their own files)
+        self.info.version = self.info.version.take().or(meta.version);
         self.info.author = meta.author.or(self.info.author.take());
         self.info.description = meta.description.or(self.info.description.take());
         self.info.set_parts(meta.parts);

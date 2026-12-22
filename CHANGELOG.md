@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- New Profile makes an empty profile, every mod off; Duplicate copies one (both copied the current profile)
+
+### Fixed
+
+- A mod from Nexus shows the version of the file downloaded, not an older one its author left in the mod's own files
+
 ## [0.47.1] - 2026-12-21
 
 ### Changed

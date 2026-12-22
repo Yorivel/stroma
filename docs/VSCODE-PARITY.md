@@ -337,7 +337,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   and "Active" (`.profile-list-item-description`: .9em, opacity .7, 2 px after the name's 5 px margin, the tick
   16 px; measured live 2026-12-15, equal to the pixel). The number after each profile says what it is in its hover:
   "2 of 4 mods on". Rename and New Profile / Duplicate type the name in its row (`RenameBox`, the mod list's box), a
-  new one's in a row after the profile it copies. A tab shown again is read again: another of the game's tabs may have
+  new one's in a row after the profile shown (New Profile: empty, every mod off) or the one it copies (Duplicate). A tab shown again is read again: another of the game's tabs may have
   changed its profiles or mods.
   Restored tabs come back kept (VS Code keeps the preview state; not worth a stored field here).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
