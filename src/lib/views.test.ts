@@ -86,7 +86,7 @@ describe('the view layout', () => {
   it('restores a saved layout, mending what is missing or unknown', () => {
     const l = restoreLayout({
       order: { panel: ['output', 'mods', 'nonsense'], sidebar: ['downloads'] },
-      views: { output: ['output', 'download', 'output'], downloads: ['Installed', 'zzz'] },
+      views: { output: ['output', 'download', 'output'], downloads: ['Installed', 'Tracked', 'zzz'] },
     });
     expect(l.order).toEqual({
       sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves', 'tools', 'collections'],
@@ -94,7 +94,8 @@ describe('the view layout', () => {
       secondary: [],
     });
     expect(l.views.output).toEqual(['output', 'download']);
-    expect(l.views.downloads).toEqual(['Installed', 'Updates', 'Not Installed', 'Tracked']);
+    // (sections of before, as Tracked: gone, #87)
+    expect(l.views.downloads).toEqual(['Installed', 'Not Installed']);
     expect(restoreLayout({ order: {}, views: {} })).toEqual(defaultLayout());
   });
 

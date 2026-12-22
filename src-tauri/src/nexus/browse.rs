@@ -41,9 +41,9 @@ pub struct Card {
     /// The page's version (a label: never compared).
     #[serde(default)]
     pub version: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub endorsements: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub downloads: u64,
     /// Its picture's small copy.
     #[serde(default)]
@@ -56,12 +56,19 @@ pub struct Card {
     /// When the account last downloaded one of its files; none: never.
     #[serde(default, alias = "viewerDownloaded")]
     pub downloaded: Option<String>,
-    #[serde(default, alias = "viewerTracked")]
+    #[serde(default, alias = "viewerTracked", deserialize_with = "or_default")]
     pub tracked: bool,
-    #[serde(default, alias = "viewerEndorsed")]
+    #[serde(default, alias = "viewerEndorsed", deserialize_with = "or_default")]
     pub endorsed: bool,
-    #[serde(default, alias = "adultContent")]
+    #[serde(default, alias = "adultContent", deserialize_with = "or_default")]
     pub adult: bool,
+}
+
+/// A value Nexus may answer `null` for, as its default (`serde(default)` only covers a missing one).
+fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
 /// A game's catalogue as it is kept: the last whole scan's pages, and a scan's under way (or stopped) beside them.
@@ -294,5 +301,12 @@ mod tests {
         .unwrap();
         assert_eq!(card.downloaded.as_deref(), Some("2026-12-22T14:32:58Z"));
         assert!(card.tracked && !card.endorsed && !card.adult);
+        // (Nexus answers null for what it doesn't say: an account's flags on a page it never looked at)
+        let nulls: Card = serde_json::from_value(serde_json::json!({
+            "modId": 1, "name": "X", "endorsements": null, "viewerTracked": null, "viewerEndorsed": null,
+            "adultContent": null, "viewerDownloaded": null
+        }))
+        .unwrap();
+        assert!(!nulls.tracked && !nulls.endorsed && nulls.endorsements == 0 && nulls.downloaded.is_none());
     }
 }

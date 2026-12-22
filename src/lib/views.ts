@@ -22,7 +22,7 @@ export type Location = 'sidebar' | 'panel' | 'secondary';
 const BUILT_IN: Record<string, string[]> = {
   explorer: [],
   mods: ['Profiles'],
-  downloads: ['Updates', 'Not Installed', 'Installed', 'Tracked'],
+  downloads: ['Not Installed', 'Installed'],
   conflicts: [],
   saves: [],
   tools: [],
@@ -33,6 +33,8 @@ const BUILT_IN: Record<string, string[]> = {
 const MOVABLE: Record<string, Location> = { output: 'panel', download: 'secondary' };
 
 export const isBuiltIn = (container: string) => container in BUILT_IN;
+/** A side bar container's own sections (titles, in their first order). */
+export const sectionsOf = (container: string): readonly string[] => BUILT_IN[container] ?? [];
 export const isMovable = (view: string) => view in MOVABLE;
 
 /** The containers of each location in order, and each container's panes in order (a built-in one's sections

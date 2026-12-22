@@ -26,7 +26,7 @@
   import { rove, toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
   import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
-  import { isMovable } from '#lib/views.ts';
+  import { isMovable, sectionsOf } from '#lib/views.ts';
   import { viewDrag } from '#lib/viewdrag.svelte.ts';
   import DownloadList from './DownloadList.svelte';
   import { menuButton } from '#lib/menubutton.ts';
@@ -155,9 +155,7 @@
     children?: Snippet;
   } = $props();
 
-  const SECTIONS = $derived(
-    view === 'downloads' ? ['Not Installed', 'Installed'] : view === 'mods' ? ['Profiles'] : [],
-  );
+  const SECTIONS = $derived(view === 'container' ? [] : sectionsOf(view));
   const order = $derived(panes ?? SECTIONS);
   /** The built-in view's name. */
   const title = $derived(view === 'container' ? (label ?? '') : view === 'downloads' ? 'Downloads' : 'Mods');
