@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.47.4] - 2026-12-22
+
 ### Fixed
 
 - Several downloads at once each have their own notification, named after the mod, instead of one that flickered between them; each one's Cancel stops that download only, and starting a file that is already downloading says so
