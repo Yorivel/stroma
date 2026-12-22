@@ -5,6 +5,14 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Rename Mods to Their Nexus Pages (Mods menu): the mods Stroma named after their files ("Main File", "Triss") listed with their Nexus Mods pages' names, all ticked; Rename gives them the ticked ones. Offered once per game the first time its pages are read. Names you gave are never listed
+
+### Changed
+
+- A mod installed from Nexus Mods is named after its page, not its file: "HD Dryads", not "Naked Light Green Skin". When more files of the same page are installed, each is "Page - File" ("Movie Upscale Project (4K) - 4K Game Movies"), and the mod already there is renamed so as well. The file's new name an update offers (#88) follows the same rule
+
 ## [0.49.0] - 2026-12-22
 
 ### Added

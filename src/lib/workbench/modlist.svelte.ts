@@ -233,6 +233,41 @@ export class ModListActions {
     for (const name of gone) await host.edit('delete_mod', { name });
   }
 
+  /** Rename Mods to Their Nexus Pages: the mods Stroma named after their files (Main File, Triss...) with their
+   *  pages' names, as a multi-select quick pick, all ticked; the ticked ones are renamed. Names the user gave never
+   *  show. `once`: the offer after the pages were first read, silent when there is nothing to rename. Answers whether
+   *  the question was settled (false: the names couldn't be read). */
+  async renameToPages(once = false): Promise<boolean> {
+    const host = this.#host;
+    if (!host.current) return false;
+    const renames = await host.call<[string, string][]>('page_renames', { game: host.current.game.id });
+    if (!renames) return false;
+    if (!renames.length) {
+      if (!once) host.notify('info', "Every mod Stroma named after its file already has its Nexus page's name.");
+      return true;
+    }
+    const picked = await new Promise<PickItem[] | null>((resolve) =>
+      host.ask({
+        title: `Rename Mods to Their Nexus Pages: ${plural(renames.length, 'mod')} named after their files`,
+        placeholder: 'Tick the mods to rename. Names you gave are never offered.',
+        items: renames.map(([old, now]) => ({
+          id: old,
+          label: now,
+          icon: 'package',
+          description: `now ${old}`,
+          picked: true,
+        })),
+        canPickMany: true,
+        matchOnDescription: true,
+        onaccept: resolve,
+        oncancel: () => resolve(null),
+      }),
+    );
+    for (const [old, now] of renames)
+      if (picked?.some((p) => p.id === old)) await host.edit('rename_mod', { old, new: now });
+    return true;
+  }
+
   /** The mods under a separator, up to the next one. */
   #group(label: string): Entry[] {
     const list = this.#host.current?.entries ?? [];

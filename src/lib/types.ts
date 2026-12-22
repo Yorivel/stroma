@@ -588,6 +588,8 @@ export interface UiState {
   recent: string[];
   /** The Home page's games as the user dragged them, by id. */
   'home-order': string[];
+  /** The games whose mods were offered their Nexus pages' names, by id. */
+  'page-names-offered'?: string[];
   /** The version that ran last (a major or minor change opens its release notes). */
   'last-version'?: string;
   /** When the reminder to update an outdated version last showed (ms since 1970): once in 30 days at most. */

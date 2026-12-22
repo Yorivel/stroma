@@ -39,7 +39,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       entries: [{ name: 'Alpha', isSeparator: false, version: '1.2' }],
     } as unknown as GameView,
     ask: () => {},
-    requirementsNoted: (game) => void noted.push(game),
+    pagesRead: (game, changed) => void (changed && noted.push(game)),
     premium,
     nexusDomain: 'alba',
     installing: {

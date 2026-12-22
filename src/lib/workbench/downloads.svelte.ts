@@ -27,8 +27,9 @@ import type { Installing } from './installing.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
-  /** The pages' requirements went into the game's Mod.toml files: the mod list is read again. */
-  requirementsNoted(game: string): void;
+  /** The game's pages were read: their requirements went into its Mod.toml files (`changed`: the mod list is read
+   *  again), and its mods can be offered their pages' names. */
+  pagesRead(game: string, changed: boolean): void;
   /** The account is Premium: files download from here (a free one gets them on their page). */
   readonly premium: boolean;
   /** The shown game's name on Nexus Mods (null: not there, or not known yet). */
@@ -170,8 +171,8 @@ export class Downloads {
       this.updates = Object.fromEntries(updates.map((u) => [u.key, u]));
       this.updatesGame = game;
       // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
-      if ((await invoke<boolean>('note_requirements', { game })) && host.current?.game.id === game)
-        host.requirementsNoted(game);
+      const changed = await invoke<boolean>('note_requirements', { game });
+      if (host.current?.game.id === game) host.pagesRead(game, changed);
     } catch (e) {
       console.warn(`Nexus Mods: ${e}`);
     }

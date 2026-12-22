@@ -58,6 +58,8 @@ pub struct UiState {
     pub mod_list: ModListState,
     /// The Nexus Mods tab's choices (#87), by game id: what it shows, its filters and sort, the mods hidden from it.
     pub nexus_browse: BTreeMap<String, NexusBrowseState>,
+    /// The games whose mods named after their files were offered their Nexus pages' names once, by game id.
+    pub page_names_offered: Vec<String>,
     /// Side bar sections by title: open (true) or folded (false). A section not listed has its own default.
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
@@ -111,6 +113,7 @@ impl Default for UiState {
             activity_bar: ActivityBarState::default(),
             mod_list: ModListState::default(),
             nexus_browse: BTreeMap::new(),
+            page_names_offered: Vec::new(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
             status_bar: StatusBarState::default(),
@@ -467,6 +470,11 @@ history), its filters (only: notInstalled, installed, hasUpdate, required), its 
 endorsements, downloads, updated, created, downloaded, name) and the mods hidden from it
 (hidden: their Nexus Mods page ids).",
         ),
+        (
+            "page-names-offered",
+            "The games whose mods, named after their files, were offered their Nexus Mods pages' names
+(Mods > Rename Mods to Their Nexus Pages offers them again).",
+        ),
         ("sections", "Side bar sections by title: true when open, false when folded."),
         ("hidden-sections", "Side bar sections hidden from their right-click menu, by title."),
         (
@@ -653,6 +661,7 @@ mod tests {
                     hidden: vec![42],
                 },
             )]),
+            page_names_offered: vec!["dev/Game".into()],
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },

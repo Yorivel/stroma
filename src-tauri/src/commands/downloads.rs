@@ -1,6 +1,7 @@
 //! Downloads (#10).
 
 use super::*;
+use std::collections::BTreeMap;
 
 /// The Downloads view's contents: the game's downloads folder and the downloads in it.
 #[derive(Debug, Serialize)]
@@ -113,6 +114,37 @@ pub async fn note_requirements(state: State<'_>, nexus: NexusState<'_>, game: St
                 g.setup.edit_mod_info(&name, |info| info.requirement = requirements)?;
             }
             Ok(true)
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )
+}
+
+/// The installed mods Stroma named after their files, each with the name its Nexus page gives it (its page's name,
+/// and its file's when the page has more installed): for the rename list. Names the user gave are left out.
+#[tauri::command]
+pub async fn page_renames(state: State<'_>, nexus: NexusState<'_>, game: String) -> Answer<Vec<(String, String)>> {
+    let data = answer(state.user_data())?.clone();
+    let name = game.clone();
+    let (domain, mut ids) = answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+            let g = ManagedGame::open(&data, &name)?;
+            let ids: Vec<u64> = g.setup.mod_names()?.iter().filter_map(|n| g.setup.mod_info(n).nexus_id).collect();
+            Ok((g.nexus_domain().map(str::to_owned), ids))
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+    )?;
+    let Some(domain) = domain.filter(|_| !ids.is_empty()) else { return Ok(Vec::new()) };
+    ids.sort_unstable();
+    ids.dedup();
+    let pages: BTreeMap<u64, String> =
+        answer(nexus.pages(&domain, &ids, false).await)?.into_iter().map(|p| (p.mod_id, p.name)).collect();
+    let data = answer(state.user_data())?.clone();
+    answer(
+        tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+            let g = ManagedGame::open(&data, &game)?;
+            Ok(g.setup.page_renames(&pages)?.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect())
         })
         .await
         .map_err(|e| e.to_string())?,
@@ -898,7 +930,8 @@ fn place(
     choice: Option<Choice>,
     changes: &mut Changes,
 ) -> Result<bool> {
-    let mut name = staged.name()?;
+    let named = game.setup.name_for(&staged, None)?;
+    let mut name = named.name;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
     if let Some(old) = taken {
         let other = game.setup.free_mod_name(&name)?;
@@ -920,7 +953,14 @@ fn place(
         }
     }
     crate::games::index_is_current();
-    put(hwnd, game, staged, &name, choice, changes)
+    let placed = put(hwnd, game, staged, &name, choice, changes)?;
+    // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
+    for (old, new) in named.siblings.iter().filter(|_| placed) {
+        if let Err(e) = game.setup.rename_mod(old.as_str(), new.as_str()) {
+            log::warn!("{}: {old} couldn't be named {new}: {e}", game.name);
+        }
+    }
+    Ok(placed)
 }
 
 /// Puts a staged mod into `game` as `name`, in place of the one there. Whether it was (false: Cancel when asked about

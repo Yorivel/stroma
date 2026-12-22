@@ -430,7 +430,122 @@ fn without_version(name: &str, version: Option<&str>) -> String {
     }
 }
 
+/// The name Stroma gives a mod of Nexus page `page`: the page's name; when other files of the page are installed too
+/// (`several`), the file's own name after a dash (`file`: [`mod_name`] without the page), less the words the page's
+/// name starts it with (`DamiElf - Complete Elven Makeover - 01 - Body`, not `... - DamiElf - 01 - Body`).
+pub fn page_mod_name(page: &str, file: &FolderName, several: bool) -> FolderName {
+    let bare = files::to_folder_name(page, file.as_str());
+    if !several {
+        return bare;
+    }
+    let mut rest = file.as_str();
+    for word in page.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        let trimmed = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+        let end = trimmed.find(|c: char| !c.is_alphanumeric()).unwrap_or(trimmed.len());
+        if !trimmed[..end].eq_ignore_ascii_case(word) {
+            break;
+        }
+        rest = &trimmed[end..];
+    }
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '.' | ','));
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    if rest.is_empty() || letters(rest) == letters(page) {
+        return bare;
+    }
+    files::to_folder_name(&format!("{bare} - {rest}"), file.as_str())
+}
+
+/// The names Stroma may have given a mod installed from `source` (of Nexus page `page`), by this or an earlier
+/// rule: a mod still named so was never renamed by the user.
+fn given_names(source: &Path, page: Option<&str>) -> Vec<FolderName> {
+    let Ok(file) = mod_name(source, None) else { return Vec::new() };
+    let mut names = vec![file.clone()];
+    if let Some(page) = page {
+        names.extend(mod_name(source, Some(page)));
+        names.extend([page_mod_name(page, &file, false), page_mod_name(page, &file, true)]);
+    }
+    names
+}
+
+/// The name a staged mod is installed under ([`GameSetup::name_for`]), and the other mods of its page to rename so
+/// that each says which file it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub name: FolderName,
+    /// (old, new) names.
+    pub siblings: Vec<(FolderName, FolderName)>,
+}
+
 impl GameSetup {
+    /// The name `staged` is installed under: its title when its archive gives one (DMM's metadata); else, its Nexus
+    /// page's name known, [`page_mod_name`], the file's after a dash when another file of the page is installed (which
+    /// then says its file too, while it carries the page's bare name); else the file's own name. `replacing`: the mod
+    /// it takes the place of (not another file of the page).
+    ///
+    /// # Errors
+    ///
+    /// When the mods can't be listed, or no name can be made of the archive's.
+    pub fn name_for(&self, staged: &Staged, replacing: Option<&FolderName>) -> Result<Named> {
+        let (Some(id), Some(page), None) = (staged.info.nexus_id, staged.page_name.as_deref(), &staged.title) else {
+            return Ok(Named { name: staged.name()?, siblings: Vec::new() });
+        };
+        let file = mod_name(&staged.archive, None)?;
+        let others: Vec<(FolderName, ModInfo)> = self
+            .mod_names()?
+            .into_iter()
+            .filter(|m| Some(m) != replacing)
+            .map(|m| {
+                let info = self.mod_info(&m);
+                (m, info)
+            })
+            .filter(|(_, info)| info.nexus_id == Some(id) && !staged.same_as(info))
+            .collect();
+        let siblings = others
+            .iter()
+            .filter_map(|(m, info)| {
+                let theirs = mod_name(Path::new(info.source.as_deref()?), None).ok()?;
+                files::same_name(m, &page_mod_name(page, &theirs, false))
+                    .then(|| (m.clone(), page_mod_name(page, &theirs, true)))
+            })
+            .collect();
+        Ok(Named { name: page_mod_name(page, &file, !others.is_empty()), siblings })
+    }
+
+    /// The renames that give the installed mods their Nexus pages' names (`pages`: the names by page id), as new
+    /// installs get them: only mods still named as Stroma named them, and only to names no other mod has.
+    ///
+    /// # Errors
+    ///
+    /// When the mods can't be listed.
+    pub fn page_renames(&self, pages: &BTreeMap<u64, String>) -> Result<Vec<(FolderName, FolderName)>> {
+        let mods: Vec<(FolderName, ModInfo)> = self
+            .mod_names()?
+            .into_iter()
+            .map(|m| {
+                let info = self.mod_info(&m);
+                (m, info)
+            })
+            .collect();
+        let mut renames: Vec<(FolderName, FolderName)> = Vec::new();
+        for (name, info) in &mods {
+            let (Some(id), Some(source)) = (info.nexus_id, info.source.as_deref()) else { continue };
+            let Some(page) = pages.get(&id) else { continue };
+            let source = Path::new(source);
+            if !given_names(source, Some(page)).iter().any(|g| files::same_name(g, name)) {
+                continue;
+            }
+            let Ok(file) = mod_name(source, None) else { continue };
+            let several = mods.iter().any(|(m, i)| m != name && i.nexus_id == Some(id));
+            let wanted = page_mod_name(page, &file, several);
+            let taken = mods.iter().any(|(m, _)| m != name && files::same_name(m, &wanted))
+                || renames.iter().any(|(_, n)| files::same_name(n, &wanted));
+            if !files::same_name(&wanted, name) && !taken {
+                renames.push((name.clone(), wanted));
+            }
+        }
+        Ok(renames)
+    }
+
     /// Whether a mod of that name is installed.
     pub fn has_mod(&self, name: &FolderName) -> bool {
         self.mods_dir().join(name).is_dir()
@@ -449,13 +564,17 @@ impl GameSetup {
         }))
     }
 
-    /// The name `staged` gives the installed mod `name` it replaces, when its file was renamed upstream (#88): only
-    /// while the mod still carries the name its old file gave it, so a name the user chose is never offered away.
+    /// The name `staged` gives the installed mod `name` it replaces, when it differs (#88: its file was renamed
+    /// upstream, or the mod still has a name of an earlier rule): only while the mod still carries a name Stroma gave
+    /// it, so a name the user chose is never offered away.
     pub fn renamed_upstream(&self, staged: &Staged, name: &FolderName) -> Option<String> {
         let old = self.mod_info(name).source?;
-        let was = mod_name(Path::new(&old), staged.page_name.as_deref()).ok()?;
-        let now = staged.name().ok()?;
-        (files::same_name(&was, name) && !files::same_name(&now, name)).then(|| now.to_string())
+        let given = given_names(Path::new(&old), staged.page_name.as_deref());
+        if !given.iter().any(|g| files::same_name(g, name)) {
+            return None;
+        }
+        let now = self.name_for(staged, Some(name)).ok()?.name;
+        (!files::same_name(&now, name)).then(|| now.to_string())
     }
 
     /// `name`, or the first of "<name> (2)", "<name> (3)", ... that no mod has yet (Keep Both).
@@ -775,6 +894,62 @@ mod tests {
         assert_eq!(lib.renamed_upstream(&lib.stage(&same, Judge::default(), None, None).unwrap(), &name), None);
         let own = lib.rename_mod(name.as_str(), "My Shading").unwrap();
         assert_eq!(lib.renamed_upstream(&staged, &own), None);
+    }
+
+    #[test]
+    fn names_a_mod_after_its_page_and_its_file_when_the_page_has_more() {
+        let name = |page, file, several| page_mod_name(page, &FolderName::new(file).unwrap(), several).to_string();
+        assert_eq!(name("HD Dryads", "Main File", false), "HD Dryads");
+        assert_eq!(
+            name("Movie Upscale Project (4K)", "4K Game Movies", true),
+            "Movie Upscale Project (4K) - 4K Game Movies"
+        );
+        // (a file named after its page loses those words; one that is only the page's name stays the page's)
+        assert_eq!(
+            name("DamiElf - Complete Elven Makeover", "DamiElf - Complete Elven Makeover - 01 - Body", true),
+            "DamiElf - Complete Elven Makeover - 01 - Body"
+        );
+        assert_eq!(name("Celina and Julian Fix", "Celina and Julian Fix", true), "Celina and Julian Fix");
+    }
+
+    #[test]
+    fn offers_page_names_only_to_mods_named_after_their_files() {
+        let (dir, lib) = library();
+        let put = |file: &str, id: u64| {
+            let archive = dir.path().join(file);
+            zip_with(&archive, &[("a.txt", file)]);
+            let name = mod_name(&archive, None).unwrap();
+            install(&lib, &archive, &name).unwrap();
+            lib.edit_mod_info(name.as_str(), |info| {
+                info.nexus_id = Some(id);
+                info.source = Some(archive.to_string_lossy().into_owned());
+            })
+            .unwrap();
+            name
+        };
+        put("Main File-999-1-0-1700000000.zip", 999);
+        put("4K Game Movies-989-1-0-1700000000.zip", 989);
+        put("4K Intro and Outro Package-989-1-0-1700000000.zip", 989);
+        let triss = put("Triss-1257-1-0-1700000000.zip", 1257);
+        lib.rename_mod(triss.as_str(), "My Triss").unwrap();
+        let pages = BTreeMap::from([
+            (999, "No More Radioactive Wheat".to_owned()),
+            (989, "Movie Upscale Project (4K)".to_owned()),
+            (1257, "Triss Merigold - Model Port".to_owned()),
+        ]);
+        let renames: Vec<(String, String)> =
+            lib.page_renames(&pages).unwrap().into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        assert_eq!(
+            renames,
+            [
+                ("4K Game Movies".to_owned(), "Movie Upscale Project (4K) - 4K Game Movies".to_owned()),
+                (
+                    "4K Intro and Outro Package".to_owned(),
+                    "Movie Upscale Project (4K) - 4K Intro and Outro Package".to_owned()
+                ),
+                ("Main File".to_owned(), "No More Radioactive Wheat".to_owned()),
+            ]
+        );
     }
 
     #[test]

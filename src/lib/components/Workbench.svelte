@@ -880,9 +880,15 @@
       return current;
     },
     ask: (request) => (quick = request),
-    requirementsNoted: (game) => {
-      if (current?.game.id === game)
+    pagesRead: (game, changed) => {
+      if (changed && current?.game.id === game)
         void showView(call<GameView>('game_view', { game, profile: current.game.profile }));
+      // (the mods named after their files are offered their pages' names once per game)
+      if (pageNamesOffered.includes(game)) return;
+      pageNamesOffered = [...pageNamesOffered, game];
+      void modActions.renameToPages(true).then((settled) => {
+        if (!settled) pageNamesOffered = pageNamesOffered.filter((g) => g !== game);
+      });
     },
     get premium() {
       return !!nexus.account?.account?.premium;
@@ -2300,6 +2306,7 @@
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
       homeOrder = ui['home-order'];
+      pageNamesOffered = ui['page-names-offered'] ?? [];
       listState = ui['mod-list'];
       browse.restore(ui['nexus-browse']);
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
@@ -2359,6 +2366,7 @@
       'find-history': findHistory.values(),
       recent: recentProfiles,
       'home-order': homeOrder,
+      'page-names-offered': pageNamesOffered,
       ...(appVersion ? { 'last-version': appVersion } : {}),
       ...(appUpdate.reminderShown !== undefined ? { 'outdated-build-reminder-shown': appUpdate.reminderShown } : {}),
       notifications: { 'do-not-disturb': notifications.doNotDisturb },
@@ -2546,6 +2554,8 @@
   let candidates = $state<Candidate[]>([]);
   /** The games in the user's own order, by id (ui state `home-order`). */
   let homeOrder = $state<string[]>([]);
+  /** The games whose mods were offered their Nexus pages' names (once each). */
+  let pageNamesOffered = $state<string[]>([]);
   const homeShown = $derived(!loading && (isHome(activeTab) || !tabs.length));
   const homeList = $derived(homeGames && ordered(homeGames, settings['home-order'], homeOrder));
 
@@ -2853,6 +2863,13 @@
       menuLabel: 'Clean Up Unused Mods...',
       enabled: () => hasGame,
       run: () => void modActions.cleanUpUnused(),
+    },
+    {
+      id: 'rename-to-pages',
+      label: 'Mods: Rename Mods to Their Nexus Pages...',
+      menuLabel: 'Rename Mods to Their Nexus Pages...',
+      enabled: () => hasGame,
+      run: () => void modActions.renameToPages(),
     },
     {
       id: 'track-installed',
@@ -3319,6 +3336,7 @@
       'install-mod',
       'track-installed',
       'clean-up-unused',
+      'rename-to-pages',
       '-',
       'refresh',
     ]),
