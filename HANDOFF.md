@@ -6,8 +6,7 @@ written 2026-12-23. Not merged, no pull request, no release. **Delete this file 
 It was made in a Linux container: Stroma itself never ran. The interface was driven in Chromium over a made-up core, so
 everything under "To check on Windows" is still open.
 
-CI passed on `bc26125` (interface, and the core's rustfmt, clippy and tests on Windows); the core is unchanged since.
-See the branch's latest run for the interface.
+CI passed on `fa795f2` (interface, and the core's rustfmt, clippy and tests on Windows); only this file changed since.
 
 ## Done
 
@@ -45,6 +44,46 @@ The user said yes to the first three as defaults; the last two came up while bui
 - The Nexus Mods tab's header with a real catalogue: while scanning, and after a scan that failed.
 - `CONTRIBUTING.md`'s live comparison with VS Code for the new title button and menu entry. No check in
   `tools/parity/checks` was run or added: they need Windows and both apps open.
+
+## Live tests for the UX audit
+
+A second agent is auditing the whole interface against VS Code from the cloud. **Test and report only: change no code
+for these.** The user wants to see the complete audit and its plan first, and decides what gets built.
+
+Run this branch (`npm run dev:parity`), not only the installed Stroma, which may lack what is new here. For each test
+note what you did, what happened, what VS Code does in the same place, and a picture where it helps. Write it to
+`LIVE-TESTS.md` beside this file and push it to this branch, so the cloud session can read it (delete it before merging
+too).
+
+### Safe on the real setup
+
+- `tools/parity/checks` with VS Code open (some take over the mouse and keyboard, 55 seconds at most: tell the user).
+- The list above, except launching: ask before starting a game.
+- The whole app without a mouse, then with Narrator, in a long mod list and a long downloads list.
+- Zoom with Ctrl+= at 100 % and 150 % display scale; both High Contrast themes; whether Storage's title is cut off.
+- Dragging files from Explorer over the window (cancel with Esc): what shows, and where.
+- Maximize: whether Windows 11's snap layouts show on resting on it.
+
+### Only on a throwaway setup
+
+**Never on the user's real library, game, mods or saves.** Use separate user data (`STROMA_USER_DATA`), a new library
+in an empty folder, a copy of a game and made-up mods. Everything here was read in the code and has not been seen
+happening; the point is to find out whether it does.
+
+| Suspected                                                                                | Where                                                                                       | Test                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Uninstalling with Delete Library deletes the user's other files in that folder, for good | `uninstall.rs`, `ask_library`, `delete_keeping`                                             | Don't run the uninstaller on a PC with a real library: it asks about each library it finds, and deletes the sign-in. A test in a temporary folder with a foreign file in it shows it |
+| A failed update leaves the old version in the Recycle Bin and no mod in the list         | `library/install.rs`, recycle, then rename                                                  | Update a mod while a program holds its staging folder                                                                                                                                |
+| Copying a save over one replaces it for good, and a folder save is merged                | `profile_folders.rs`, `copy_save`                                                           | Copy saves over existing ones; look in the Recycle Bin                                                                                                                               |
+| Moving Game Output into a mod replaces its files for good                                | `library/mod_files.rs`, `output_into_mod`                                                   | Move a file the mod already has                                                                                                                                                      |
+| A game being moved to another drive can still be changed; the changes are lost           | `commands/backups.rs`, `games/mod.rs` `move_to`                                             | Switch a mod on during the copy                                                                                                                                                      |
+| Removing a game stops half way and strands its mods                                      | `games/mod.rs`, `remove` with Keep Downloads                                                | Keep a file in `Mods` open meanwhile                                                                                                                                                 |
+| What the Recycle Bin refuses can't be deleted or updated                                 | `files.rs`, `recycle`                                                                       | A mod bigger than the bin                                                                                                                                                            |
+| A 32-bit program that saves by renaming replaces the game's own file                     | `vfs-hook/src/lib.rs` `rename_target`, `maps.rs` `rename_info` (offsets of 64-bit programs) | A 32-bit test program that renames a new file over one of the game copy's                                                                                                            |
+| The card says the mods are in when they aren't                                           | `running.rs`, `GameRunning.svelte`                                                          | Take Stroma's DLL out of the game copy's folder, start it from Steam                                                                                                                 |
+
+Then, on the same setup: undo a move, a delete and Disable All; cancel a big archive while it unpacks (nothing may stay
+in `Mods` or `.installing`); delete ten mods with thousands of files and see whether the window stands still.
 
 ## The menu audit (#77)
 
