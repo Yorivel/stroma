@@ -55,6 +55,8 @@ export interface Operation {
   /** Paused: it stopped and what is there stays, until it is resumed or cancelled. */
   paused: boolean;
   about?: About;
+  /** A step of other work, which is in the list itself. */
+  step?: boolean;
 }
 
 export interface OperationOptions {
@@ -154,7 +156,10 @@ export class Operations {
     if (o.within && this.stopped(o.within.id)) return null;
     this.#running.set(o.id, o);
     this.#drop(o.id); // (a paused one goes on)
-    this.all = [{ id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about }, ...this.all];
+    this.all = [
+      { id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about, step: !!o.within },
+      ...this.all,
+    ];
     let ended = false; // (a channel's last messages can come after the command's answer)
     const shows = () => {
       if (!o.within) notifications.add({ ...this.#notice(o), id: notice, severity: 'info', suggestion: '' });

@@ -142,6 +142,9 @@ All notable changes to Stroma are recorded here. The format follows
 - A double click on a tool's Run started it twice
 - Keyboard shortcuts work while a search box or another text field has the keyboard; only the keys that edit its text stay with it.
 - Hiding the side bar or the panel while the keyboard is in it gives the keyboard to the open tab.
+- Launch Again, offered when a game ran without its mods, starts the profile that ran, not the game's main one.
+- Launching and closing Stroma wait for saves being deleted or copied in the Saves view, as for the other edits.
+- A tool that ends right away with an error and wrote files still tells which files it wrote.
 
 ## [0.50.0] - 2026-12-22
 

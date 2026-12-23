@@ -1305,6 +1305,8 @@
     output_to_mod: (a) => `Moving ${plural((a.paths as string[]).length, 'file')} to ${a.name}`,
     delete_output: (a) => `Deleting ${plural((a.paths as string[]).length, 'file')}`,
     copy_saves: () => 'Copying saves',
+    save_action: (a) =>
+      `${a.action === 'delete' ? 'Deleting' : 'Copying'} ${plural((a.files as unknown[]).length, 'file')}`,
     set_own_folders: () => "Copying the profile's folders",
     create_profile: (a) => `Creating ${a.name}`,
     delete_profile: (a) => `Deleting ${a.profile}`,
@@ -1338,8 +1340,8 @@
   }
   /** How long closing waits without a word (VS Code's 1.7 s). */
   const CLOSES_LATE_MS = 1700;
-  function inTurn(command: string, args: Record<string, unknown>): Promise<GameView | null> {
-    const answer = sent.then(() => call<GameView>(command, args));
+  function inTurn<T = GameView>(command: string, args: Record<string, unknown>): Promise<T | null> {
+    const answer = sent.then(() => call<T>(command, args));
     sent = answer;
     return TAKES_LONG[command] ? progress.during(TAKES_LONG[command](args), answer) : answer;
   }
@@ -1713,7 +1715,7 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, tool, failed, withoutMods, loader, output: files, outputMod }: GameEnded,
+    { game, profile, tool, failed, withoutMods, loader, output: files, outputMod }: GameEnded,
     name: string,
     here: boolean,
   ) {
@@ -1721,11 +1723,13 @@
     if (failed) {
       const index = tool && here ? tools.list.tools.findIndex((t) => t.name === tool) : -1;
       const show = { label: 'Show Tool', run: () => void showTools().then(() => tools.view?.reveal(index)) };
-      return notify('error', `${name} ended right away: ${failed}.`, '', [...(index < 0 ? [] : [show]), showOutput]);
-    }
-    if (withoutMods) {
+      notify('error', `${name} ended right away: ${failed}.`, '', [...(index < 0 ? [] : [show]), showOutput]);
+    } else if (withoutMods) {
       const again = games.find((g) => g.id === game);
-      const launch = { label: 'Launch Again', run: () => again && void launchGame(again) };
+      const launch = {
+        label: 'Launch Again',
+        run: () => again && void launchGame({ ...again, profile: profile ?? again.profile }),
+      };
       notify(
         'warning',
         `${name} ran without its mods: nothing of Stroma's came into it.`,
@@ -2062,7 +2066,8 @@
     reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
     async act(target, files, action, to = null) {
       if (!target) return;
-      await call('save_action', { ...target, files, action, to });
+      const args = { ...target, files, action, to };
+      await (action === 'reveal' ? call('save_action', args) : inTurn<void>('save_action', args));
       if (action !== 'reveal') void loadSaves();
     },
   };
@@ -2680,12 +2685,12 @@
       sections = ui.sections;
       hiddenSections = ui['hidden-sections'];
       statusBarVisible = ui['status-bar'].visible;
+      zoomLevel = ui['zoom-level'] ?? 0;
       hiddenStatusItems = ui['status-bar']['hidden-items'];
       palettePlace = ui.palette ?? null;
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
-      zoomLevel = ui['zoom-level'] ?? 0;
       recentCommands = ui['recent-commands'] ?? [];
       homeOrder = ui['home-order'];
       pageNamesOffered = ui['page-names-offered'] ?? [];
@@ -2740,12 +2745,12 @@
       'nexus-browse': browse.saved(),
       sections,
       'hidden-sections': hiddenSections,
+      'zoom-level': zoomLevel,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
       tabs: tabs.map((t) => t.id),
       'active-tab': activeTab,
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
-      'zoom-level': zoomLevel,
       'find-history': findHistory.values(),
       'recent-commands': recentCommands,
       recent: recentProfiles,
@@ -3208,11 +3213,6 @@
     keybindingsEditor?.search(`@command:${id}`);
   }
 
-  // --- Commands
-  const commands: Command[] = [
-    // (a game is Stroma's workspace: VS Code's Open Folder key)
-    { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
-    // (a new tab is Home, where a game is picked; VS Code's New Text File key)
   // A part hidden with the keyboard in it gives it to the open tab (layout.ts setSideBarHidden, setPanelHidden).
   $effect(() => {
     void [sidebarVisible, panelVisible, secondaryVisible, statusBarVisible, activityBarVisible];
@@ -3237,6 +3237,11 @@
     }
   }
 
+  // --- Commands
+  const commands: Command[] = [
+    // (a game is Stroma's workspace: VS Code's Open Folder key)
+    { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
+    // (a new tab is Home, where a game is picked; VS Code's New Text File key)
     { id: 'new-tab', label: 'New Tab', icon: 'add', keys: ['Ctrl+N'], run: newTab },
     { id: 'open-profile', label: 'Open Profile...', icon: 'layers', run: () => void pickProfile() },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
@@ -3398,11 +3403,6 @@
       run: () => findHere()?.(),
     },
     {
-      id: 'filter-mods',
-      label: 'Mods: Filter Mods...',
-      menuLabel: 'Filter Mods...',
-      enabled: () => hasGame && activeTab === profileTab,
-    {
       id: 'find-next',
       label: 'Find Next', // (editor.action.nextMatchFindAction)
       keys: ['F3'],
@@ -3418,6 +3418,11 @@
       enabled: () => findNextHere(-1) !== null,
       run: () => findNextHere(-1)?.(),
     },
+    {
+      id: 'filter-mods',
+      label: 'Mods: Filter Mods...',
+      menuLabel: 'Filter Mods...',
+      enabled: () => hasGame && activeTab === profileTab,
       run: () => void modList?.openFilters(),
     },
     {
@@ -3543,11 +3548,6 @@
       checked: () => statusBarVisible,
       run: () => (statusBarVisible = !statusBarVisible),
     },
-    {
-      id: 'close-editor',
-      label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
-      menuLabel: 'Close Editor',
-      keys: ['Ctrl+F4', 'Ctrl+W'],
     // (navigationActions.ts)
     { id: 'next-part', label: 'View: Focus Next Part', keys: ['F6'], run: () => focusPart(1) },
     { id: 'previous-part', label: 'View: Focus Previous Part', keys: ['Shift+F6'], run: () => focusPart(-1) },
@@ -3585,6 +3585,11 @@
       inModal: true,
       run: () => (zoomLevel = 0),
     },
+    {
+      id: 'close-editor',
+      label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
+      menuLabel: 'Close Editor',
+      keys: ['Ctrl+F4', 'Ctrl+W'],
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeActive(),
     },
@@ -3962,27 +3967,27 @@
       'command-palette',
       '-',
       submenu('Appearance', [
+        'full-screen',
+        '-',
         'toggle-menu-bar',
         'toggle-sidebar',
         'toggle-secondary-side-bar',
         'toggle-statusbar',
         'toggle-panel',
-        'full-screen',
-        '-',
         '-',
         sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right',
         submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
         submenu('Panel Position', ['move-panel-top', 'move-panel-left', 'move-panel-right', 'move-panel-bottom']),
         submenu('Align Panel', ['align-panel-center', 'align-panel-justify', 'align-panel-left', 'align-panel-right']),
+        '-',
+        'zoom-in',
+        'zoom-out',
+        'zoom-reset',
       ]),
       '-',
       'home',
       'explorer',
       'mods-view',
-        '-',
-        'zoom-in',
-        'zoom-out',
-        'zoom-reset',
       'downloads-view',
       'conflicts-view',
       'saves-view',

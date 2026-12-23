@@ -119,6 +119,8 @@ export interface RunningGame {
 /** What the `game-ended` event carries (core: running::GameEnded). */
 export interface GameEnded {
   game: string;
+  /** The profile whose mods it played, when known. */
+  profile: string | null;
   /** Ending the session failed: why. */
   error: string | null;
   /** What the game plugin's loader couldn't do in this run. */
@@ -639,10 +641,10 @@ export interface UiState {
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
   modal?: ModalPlace;
   'find-history': string[];
-  /** The commands run from the palette, by id, most recent first. */
-  'recent-commands'?: string[];
   /** How far the window is zoomed (VS Code's window.zoomLevel: each level a fifth larger). */
   'zoom-level'?: number;
+  /** The commands run from the palette, by id, most recent first. */
+  'recent-commands'?: string[];
   /** The profiles opened, by tab id, most recent first. */
   recent: string[];
   /** The Home page's games as the user dragged them, by id. */

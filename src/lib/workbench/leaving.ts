@@ -5,9 +5,10 @@
 import { confirm } from '#lib/tauri.ts';
 import type { Operation } from './operations.svelte';
 
-/** Whether Stroma may close with `all` running; one that is paused has stopped already. */
+/** Whether Stroma may close with `all` running; one that is paused has stopped already, a
+ *  step is part of work that is asked about. */
 export async function leaveRunning(all: Operation[]): Promise<boolean> {
-  const running = all.filter((o) => !o.paused);
+  const running = all.filter((o) => !o.paused && !o.step);
   if (!running.length) return true;
   const one = running.length === 1;
   return confirm(

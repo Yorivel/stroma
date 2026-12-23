@@ -95,6 +95,8 @@ struct ToolOrder {
 #[serde(rename_all = "camelCase")]
 struct GameEnded {
     game: String,
+    /// The profile whose mods it played, when known.
+    profile: Option<String>,
     ended: Option<crate::session::Ended>,
     /// Ending the session failed: why (the next launch tries again).
     error: Option<String>,
@@ -115,6 +117,7 @@ struct GameEnded {
 
 /// What is known of a run that is over.
 struct Over {
+    profile: Option<String>,
     since: SystemTime,
     arrived: Option<bool>,
     /// The exit code of a process Stroma started itself, and how long it ran.
@@ -123,7 +126,7 @@ struct Over {
 
 impl RunningGame {
     fn over(&self, ended: Option<(u32, Duration)>) -> Over {
-        Over { since: self.since, arrived: self.arrived.filter(|_| self.modded), ended }
+        Over { profile: self.profile.clone(), since: self.since, arrived: self.arrived.filter(|_| self.modded), ended }
     }
 }
 
@@ -569,6 +572,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, over: Option<Over>
     }
     let ended = GameEnded {
         game: game.to_owned(),
+        profile: over.as_ref().and_then(|over| over.profile.clone()),
         ended,
         error,
         loader,
