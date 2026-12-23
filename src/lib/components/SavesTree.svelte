@@ -52,6 +52,7 @@
     {folded}
     onfold={(next) => (folded = next)}
     label="Saves"
+    first
     {menu}
     onopen={(row) => row.item && onopen(row)}
     {onkey}

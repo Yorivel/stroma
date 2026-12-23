@@ -236,6 +236,7 @@
         folded={foldedFiles}
         onfold={(next) => (foldedFiles = next)}
         label="Files"
+        first
         multiple
         menu={fileMenu}
         onopen={(row) => {

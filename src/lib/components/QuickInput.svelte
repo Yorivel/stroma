@@ -22,6 +22,7 @@
   import Keybinding from './Keybinding.svelte';
   import { tick } from 'svelte';
   import { reveal } from '#lib/dom.ts';
+  import { holdFocus } from '#lib/focus.ts';
   import { matchesFuzzy, type Match } from '#lib/filters.ts';
   import { pieces } from '#lib/find.ts';
   import { navigate } from '#lib/keys.ts';
@@ -68,9 +69,17 @@
   /** A multi-select pick's checked items (their ids). */
   let checked = $state<string[]>([]);
 
+  /** Gives the focus back to what had it before the box opened (one request after another: before the first). */
+  let giveBack: ReturnType<typeof holdFocus> | null = null;
+  function leave() {
+    giveBack?.(widget);
+    giveBack = null;
+  }
+
   // A new request: its starting text (selected), its starting row active (default the first).
   $effect(() => {
-    if (!request) return;
+    if (!request) return leave(); // (closed from outside)
+    giveBack ??= holdFocus();
     value = request.value ?? '';
     checked = request.items?.filter((it) => it.picked).map((it) => it.id) ?? [];
     // (a multi-select pick opens with no row active, as VS Code's: the arrows start at the first)
@@ -117,6 +126,7 @@
   function close(cancelled = true) {
     const { oncancel } = request ?? {};
     request = null;
+    leave(); // (before what was chosen runs: a window it opens gives the focus back to the same place)
     if (cancelled) oncancel?.();
   }
 

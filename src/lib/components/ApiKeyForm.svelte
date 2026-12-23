@@ -33,6 +33,10 @@
   // the focus back to its button).
   let input: HTMLInputElement;
   onMount(() => requestAnimationFrame(() => input?.focus()));
+  // (refused: the next one pasted takes its place)
+  $effect(() => {
+    if (error) input.select();
+  });
 </script>
 
 <div class="api-key-form">
@@ -47,17 +51,18 @@
       aria-label="Nexus Mods Personal API Key"
       autocomplete="off"
       spellcheck="false"
-      disabled={busy}
+      readonly={busy}
       bind:this={input}
       bind:value={key}
       onkeydown={(e) => {
-        if (e.key === 'Enter' && key.trim()) {
+        if (e.key === 'Enter' && key.trim() && !busy) {
           e.preventDefault();
           onsubmit();
         }
       }}
     />
   </div>
+  {#if busy}<div class="checking" role="status">Checking the key...</div>{/if}
   {#if error}<div class="message" role="alert">{error}</div>{/if}
   <a
     class="again"
@@ -92,6 +97,12 @@
     color: var(--fg);
     border: 1px solid var(--validation-error-border);
     background: var(--validation-error-bg);
+  }
+  .checking {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--fg-description);
   }
   .again {
     align-self: flex-start;

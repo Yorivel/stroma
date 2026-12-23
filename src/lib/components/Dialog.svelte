@@ -9,6 +9,7 @@
    * first button has the focus (or the dialog's first input, which dialog.ts focuses when it has one), Left / Right
    * move between the buttons. While it is open the window's shortcuts are held back and its title bar buttons dim.
    */
+  import { holdFocus } from '#lib/focus.ts';
   import { onMount, type Snippet } from 'svelte';
   import Guard from './Guard.svelte';
 
@@ -46,7 +47,7 @@
   let box: HTMLElement;
   let buttonRow: HTMLElement;
   onMount(() => {
-    const before = document.activeElement;
+    const giveBack = holdFocus();
     document.documentElement.dataset.modal = '';
     (
       box.querySelector<HTMLElement>('input') ??
@@ -55,7 +56,7 @@
     )?.focus();
     return () => {
       delete document.documentElement.dataset.modal;
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      giveBack(box);
     };
   });
 

@@ -7,6 +7,7 @@
    * card by card; Enter opens it; the right-click menu is the card's.
    */
   import type { Snippet } from 'svelte';
+  import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { MenuEntry } from '#lib/types.ts';
@@ -116,6 +117,8 @@
     bind:this={scroller}
     onscroll={() => (top = scroller?.scrollTop ?? 0)}
     onkeydown={keydown}
+    {@attach takesFocus()}
+    {@attach keepsFocus()}
     {@attach scrollbar({ smooth: 125 })}
     {@attach contextmenu((target) => {
       const item = itemOf(target);

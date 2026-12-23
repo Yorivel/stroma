@@ -145,6 +145,8 @@ export class NexusAccount {
     ask.error = null;
     try {
       const view = await invoke<AccountView>('nexus_use_api_key', { key: ask.key.trim() });
+      // (closed while the key was checked: cancelled, so nothing stays signed in)
+      if (!this.keyAsk) return void (await this.#host.call('nexus_sign_out'));
       this.keyAsk = null;
       this.#connected(view);
     } catch (e) {

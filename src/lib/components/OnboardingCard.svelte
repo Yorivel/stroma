@@ -13,6 +13,7 @@
    */
   import type { Snippet } from 'svelte';
   import { trapTab } from '#lib/dom.ts';
+  import { holdFocus } from '#lib/focus.ts';
 
   let {
     label,
@@ -44,13 +45,14 @@
   let exiting = $state(false);
 
   // Fades in on the next frame (VS Code: "entering", then "visible"); focus moves back on closing.
-  const before = document.activeElement;
+  const giveBack = holdFocus();
   $effect(() => {
     document.documentElement.dataset.onboarding = '';
+    const own = card;
     requestAnimationFrame(() => (visible = true));
     return () => {
       delete document.documentElement.dataset.onboarding;
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      giveBack(own);
     };
   });
 

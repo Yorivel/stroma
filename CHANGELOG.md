@@ -77,6 +77,11 @@ All notable changes to Stroma are recorded here. The format follows
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it
 - Adding a keyboard shortcut a command already has emptied the window each time Keyboard Shortcuts was opened; it isn't added twice now, and a file with one twice still shows
 - The Output view's filter was wider than its place, which could hide its filter button under the list beside it
+- The keyboard goes back to where it was after the command palette, Go to Mod, any list to pick from, the notifications and a menu: the arrows, F2 and Delete did nothing until the next click. With nothing to go back to it goes to the open tab
+- A click on a profile's tab puts the keyboard in its mod list, not on the path above it; the same after picking from that path, and after dragging a mod or renaming a tool
+- Every view takes the keyboard when it is opened, Downloads its search box; so do a mod's files, the Storage page and the release notes
+- A refused API key can be replaced right away: the box keeps the keyboard and says when a key is being checked. Closing it meanwhile no longer signs in
+- A tab that opens outside the visible part of the tabs is brought into view
 
 ## [0.50.0] - 2026-12-22
 

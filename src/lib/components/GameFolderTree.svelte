@@ -28,6 +28,7 @@
     folded={folder.folded}
     onfold={folder.fold}
     label="Explorer"
+    first
     menu={folder.menu}
     {onopen}
     onkey={folder.key}

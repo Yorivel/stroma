@@ -322,6 +322,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   sides (none on the first tab); the last tab has margin-right 8 (`modernUI/connectedEditorTabs.css`).
 - Close button: overlay 24px at right 4.5, icon 20×20 radius 4; hidden (opacity 0, no pointer events) on clean
   inactive tabs unless hovered or focused; a dot on dirty tabs.
+- The open tab is brought into view when another opens or the strip's width changes, not for a click on a half visible one
+  (`multiEditorTabsControl.ts:2590-2660`).
 - Activate on mouse-down (left button) and focus the editor, never the tab (`multiEditorTabsControl.ts:1087-1130`);
   Enter / Space on a focused tab also focus the editor; middle-click closes; double-click pins a preview tab; Left/Right/Home/End move;
   the wheel scrolls the strip; 3px overlay scrollbar at the top.

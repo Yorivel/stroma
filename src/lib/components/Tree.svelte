@@ -8,6 +8,7 @@
    * Shift with the arrows, Ctrl+A), and the menu acts on them. Rows can have a checkbox (`oncheck`, Space too), be
    * dragged into others (`drop`), and have their name typed in place (`edit`).
    */
+  import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -32,6 +33,7 @@
     oncheck,
     drop,
     edit = null,
+    first = false,
   }: {
     /** The rows showing: those under a key in `folded` left out. */
     rows: Row[];
@@ -58,6 +60,8 @@
     drop?: { takes: (row: Row, to: Row) => boolean; put: (row: Row, to: Row) => void };
     /** The row (by its key) whose name is typed, and the box for it. */
     edit?: { key: string; box: Snippet } | null;
+    /** It takes the focus when the window or view it is in opens (lib/focus.ts). */
+    first?: boolean;
   } = $props();
 
   const id = $props.id();
@@ -151,7 +155,6 @@
 
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
-    tree?.focus();
     if (multiple && e.ctrlKey) {
       if (!selection.delete(row.key)) selection.add(row.key);
       focused = anchor = row.key;
@@ -253,6 +256,8 @@
     tabindex="0"
     bind:this={tree}
     onkeydown={treeKeydown}
+    {@attach keepsFocus()}
+    {@attach first && takesFocus()}
     {@attach contextmenu(rowMenu)}
     onclick={(e) => {
       if (e.target !== tree) return;

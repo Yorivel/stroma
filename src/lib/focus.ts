@@ -1,0 +1,76 @@
+/**
+ * Where the keyboard is. Whatever opens over the window (a dialog, a window, a menu, a quick pick, the notifications)
+ * takes the focus and gives it back through {@link holdFocus}, as VS Code's do (quickInputController.ts
+ * previousFocusElement); with nothing left to give it to, it goes to the open tab's content
+ * (notificationsCenter.ts:370 `activeGroup.focus()`), which says what takes it with {@link takesFocus}.
+ */
+import { tick } from 'svelte';
+import { attachment } from './attach';
+
+/** The mark {@link takesFocus} leaves. */
+const TAKES = 'data-takes-focus';
+/** What holds a view or a window: focused itself while what is in it is still being read. */
+const FRAME = '[aria-modal="true"], [data-view-frame]';
+
+/** Whether no part of the window has the keyboard: what had it is gone or hidden. */
+export function nothingFocused(): boolean {
+  const at = document.activeElement;
+  return !at || at === document.body || !at.checkVisibility();
+}
+
+/** Puts the focus into the open tab: on what its content marked with {@link takesFocus}. A window that is open over it
+ *  (but `closing`, on its way out) keeps the keyboard instead. */
+export function focusContent(closing?: Element | null): void {
+  const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].findLast((m) => m !== closing);
+  if (modal?.contains(document.activeElement)) return;
+  const content = [...(modal ?? document).querySelectorAll<HTMLElement>(`[${TAKES}]`)].find(
+    (e) => e.checkVisibility() && (modal || !e.closest(FRAME)),
+  );
+  (content ?? modal)?.focus({ preventScroll: true });
+}
+
+/** Puts the focus on the view `inside` is in, for what it shows to take as soon as it is there. */
+export function focusFrame(inside: Element | null | undefined): void {
+  inside?.closest<HTMLElement>(FRAME)?.focus({ preventScroll: true });
+}
+
+/**
+ * Remembers what has the focus; the answer gives it back when what opened (`own`) closes. Not when the focus is
+ * elsewhere by then (a click took it, or what a menu's entry opened).
+ */
+export function holdFocus(): (own?: Element | null) => void {
+  const before = document.activeElement;
+  return (own) => {
+    if (!nothingFocused() && !own?.contains(document.activeElement)) return;
+    if (before instanceof HTMLElement && before !== document.body && before.isConnected && before.checkVisibility())
+      before.focus();
+    else focusContent(own);
+  };
+}
+
+/** `{@attach takesFocus()}`: this is what the keyboard uses in what a tab, a window or a view shows (its list, or the page
+ *  to scroll). It takes the focus as it shows: in a window or a view when that has it itself, in a tab when nothing has. */
+export const takesFocus = attachment((node: HTMLElement) => {
+  node.setAttribute(TAKES, '');
+  void tick().then(() => {
+    if (!node.isConnected) return;
+    const frame = node.closest(FRAME);
+    if (!frame) {
+      if (nothingFocused()) focusContent();
+    } else if (document.activeElement === frame) node.focus({ preventScroll: true });
+  });
+});
+
+/**
+ * `{@attach keepsFocus()}` on a list: a press anywhere in it puts the focus on the list itself, not on the row pressed,
+ * so a drag, or a row that goes, leaves the keyboard in the list (listWidget.ts MouseController.onMouseDown: domFocus).
+ */
+export const keepsFocus = attachment((node: HTMLElement) => {
+  const press = (e: MouseEvent) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault();
+    node.focus({ preventScroll: true });
+  };
+  node.addEventListener('mousedown', press);
+  return { destroy: () => node.removeEventListener('mousedown', press) };
+});

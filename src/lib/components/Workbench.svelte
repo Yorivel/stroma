@@ -96,6 +96,7 @@
   import StatusBar from '#lib/components/StatusBar.svelte';
   import TitleBar from '#lib/components/TitleBar.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
+  import { focusContent, nothingFocused } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
@@ -831,7 +832,7 @@
     cleanUpUnusedMods: (outdated, target) => modActions.cleanUpUnused(outdated, target),
   });
 
-  const showCollections = () => showSide('collections', () => collections.view?.focus());
+  const showCollections = () => showSide('collections');
   // (the records read each time the view shows, or shows another game)
   $effect(() => {
     const game = current?.game.id;
@@ -900,7 +901,7 @@
     ];
   }
 
-  const showTools = () => showSide('tools', () => tools.view?.focus());
+  const showTools = () => showSide('tools');
 
   /** Reads the games and the shown profile's view again; the others are read when they show next. A game gone
    *  closes its tabs; with the shown one gone, the first game shows. */
@@ -1668,7 +1669,7 @@
     if (sidebarVisible && sideShown === 'explorer' && current) untrack(() => void gameFolder.load());
   });
 
-  const showExplorer = () => showSide('explorer', () => gameFolderTree?.focus());
+  const showExplorer = () => showSide('explorer');
 
   /** VS Code's Reveal in Explorer View: the Explorer, unfolded down to file `path` of the game's folder, at it. */
   async function revealInExplorer(path: string) {
@@ -2032,7 +2033,9 @@
 
   /** A profile picked in the side bar: its tab. */
   function switchProfile(profile: string, preview = false) {
-    if (current) openProfile(current.game.id, profile, preview);
+    if (!current) return;
+    openProfile(current.game.id, profile, preview);
+    if (!preview) void tick().then(() => focusContent()); // (a preview leaves the focus in the list, as the Explorer's)
   }
 
   async function about() {
@@ -2297,12 +2300,20 @@
     else if (at === 'secondary') secondaryVisible = false;
     else sidebarVisible = false;
   }
-  /** Shows one of the side bar's own containers (they never leave it), then does `then` once it is on screen. */
-  async function showSide(id: string, then?: () => void) {
+  /** Shows one of the side bar's own containers (they never leave it), then does `then` once it is on screen: the
+   *  focus goes into it unless told otherwise, as VS Code's openViewlet(id, focus) does it. */
+  async function showSide(id: string, then = () => focusSide(id)) {
     sideView = id;
     sidebarVisible = true;
     await tick();
-    then?.();
+    then();
+  }
+  function focusSide(id: string) {
+    sideBar?.focus();
+    const view = { explorer: gameFolderTree, conflicts: conflictsTree, saves: savesTree }[id];
+    if (id === 'tools') tools.view?.focus();
+    else if (id === 'collections') collections.view?.focus();
+    else view?.focus();
   }
 
   /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
@@ -2551,12 +2562,16 @@
     return { ...HOME, id: idOf(n) };
   }
   /** New Tab (+, Ctrl+N): Home in a new tab beside the one shown. */
-  const newTab = () => openTab(homeTab());
+  const newTab = () => {
+    openTab(homeTab());
+    void tick().then(() => focusContent());
+  };
   /** View > Home: the Home tab shown, else the first one open, else a new one. */
   function showHome() {
     const open = isHome(activeTab) ? activeTab : tabs.find((t) => isHome(t.id))?.id;
     if (open) activeTab = open;
     else newTab();
+    void tick().then(() => focusContent());
   }
   /** This version's CHANGELOG section (built in), shown in the release notes tab. */
   const releaseNotes = $derived(appVersion ? changelogSection(CHANGELOG, appVersion) : null);
@@ -2587,6 +2602,11 @@
   };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
+  // (what had the focus went with the tab before: the one shown now gets it)
+  $effect(() => {
+    void activeTab;
+    void tick().then(() => nothingFocused() && focusContent());
+  });
   /** The command center's text (VS Code's workspace name there): the active tab's game and profile, or the tab's own
    *  name for one without a game (Home, Release Notes). */
   const commandCenterLabel = $derived.by(() => {
@@ -3274,7 +3294,7 @@
       icon: 'git-compare',
       keys: ['Ctrl+Shift+F'],
       inTextFields: true,
-      run: () => void showSide('conflicts', () => conflictsTree?.focus()),
+      run: () => void showSide('conflicts'),
     },
     {
       id: 'saves-view',
@@ -3282,7 +3302,7 @@
       menuLabel: 'Saves & Settings',
       icon: 'save',
       inTextFields: true,
-      run: () => void showSide('saves', () => savesTree?.focus()),
+      run: () => void showSide('saves'),
     },
     {
       id: 'tools',
@@ -3903,7 +3923,7 @@
         items={activityItems}
         right={sidebarRight}
         active={sideShown}
-        onactive={(id) => (sideView = id)}
+        onactive={(id) => void showSide(id)}
         bind:sidebarVisible
         manage={[
           menuEntry(command('command-palette'), bindings),
@@ -4091,11 +4111,15 @@
                 title={places.title}
                 menu={places.menu}
                 onopen={(row) => {
-                  if (!row.foldable) close();
+                  if (!row.foldable) {
+                    close();
+                    focusContent();
+                  }
                   void places.open(row);
                 }}
                 onpick={(row) => {
                   close();
+                  focusContent();
                   if (row.location.place.kind === 'profile') places.pick(row);
                   else void places.open(row);
                 }}

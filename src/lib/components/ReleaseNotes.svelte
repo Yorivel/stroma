@@ -6,6 +6,7 @@
    * DEFAULT_MARKDOWN_STYLES: 10 px 20 px around, 22 px lines, at most 882 px wide and centred, headings not bold, the
    * first one underlined). The notes are this version's CHANGELOG.md section, built into the app.
    */
+  import { takesFocus } from '#lib/focus.ts';
   import { parse, type Inline, type Item } from '#lib/markdown.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
 
@@ -46,7 +47,8 @@
   </ul>
 {/snippet}
 
-<div class="release-notes" {@attach scrollbar()}>
+<!-- (focusable, so PageDown and Space scroll it) -->
+<div class="release-notes" tabindex="-1" {@attach scrollbar()} {@attach takesFocus()}>
   <article>
     <h1>Stroma {version}</h1>
     {#each blocks as block}
@@ -66,6 +68,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    outline: none;
     background: var(--editor-bg);
     color: var(--editor-fg);
     font-size: 13px;

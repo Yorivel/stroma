@@ -21,6 +21,7 @@
   import Guard from './Guard.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { trapTab } from '#lib/dom.ts';
+  import { holdFocus } from '#lib/focus.ts';
   import { hover } from '#lib/hover.ts';
   import { trackPointer } from '#lib/pointer.ts';
   import { sash } from '#lib/sash.ts';
@@ -243,15 +244,16 @@
 
   // The window's buttons dim while a modal is open (TitleBar reads this). Focus moves in - onto the card, unless the
   // content took it already (Settings: its search box, as VS Code's editor focuses it) - and on closing goes back to
-  // where it was (if that is still there; VS Code then focuses its editor area). Where it was is read before the
+  // where it was (lib/focus.ts). Where it was is read before the
   // content mounts: the content's own focus comes first.
-  const before = document.activeElement;
+  const giveBack = holdFocus();
   $effect(() => {
     document.documentElement.dataset.modal = '';
-    if (!part.contains(document.activeElement)) part.focus();
+    const own = part;
+    if (!own.contains(document.activeElement)) own.focus();
     return () => {
       delete document.documentElement.dataset.modal;
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      giveBack(own);
     };
   });
 

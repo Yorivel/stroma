@@ -24,6 +24,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
+  import { holdFocus } from '#lib/focus.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
   import { easeOut } from '#lib/easing.ts';
@@ -144,8 +145,6 @@
   // --- The centre
   let list = $state<HTMLElement>();
   let centre = $state<HTMLElement>();
-  /** What had the focus before the centre opened: it gets it back when the centre closes with the focus in it. */
-  let before: HTMLElement | null = null;
   const ROWS = '.notification-row';
   /** The row that is the list's one Tab stop (the one focused last), as a list widget's. */
   let current = $state(0);
@@ -159,9 +158,10 @@
   });
   $effect(() => {
     if (model.centreVisible) {
-      before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const giveBack = holdFocus();
+      const own = centre;
       return () => {
-        if (centre?.contains(document.activeElement)) before?.focus();
+        giveBack(own);
         menu = null;
       };
     }

@@ -5,6 +5,7 @@
  * (`Workbench.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
  */
 import { attachment } from './attach';
+import { holdFocus } from './focus';
 import type { MenuEntry } from './types';
 
 /** An open context menu: where, and whether the keyboard opened it. */
@@ -13,22 +14,23 @@ export interface OpenContextMenu {
   x: number;
   y: number;
   keyboard: boolean;
-  /** What had the focus: it gets it back. */
-  from: HTMLElement | null;
+  /** Gives the focus back to what had it. */
+  giveBack: ReturnType<typeof holdFocus>;
 }
 
 class ContextMenuState {
   open = $state<OpenContextMenu | null>(null);
 
   show(entries: MenuEntry[], x: number, y: number, keyboard: boolean) {
-    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    this.open = { entries, x, y, keyboard, from };
+    // (one menu in another's place: what had the focus before the first gets it)
+    const giveBack = this.open?.giveBack ?? holdFocus();
+    this.open = { entries, x, y, keyboard, giveBack };
   }
 
   close() {
-    const from = this.open?.from;
+    const giveBack = this.open?.giveBack;
     this.open = null;
-    if (from?.isConnected) from.focus();
+    giveBack?.(document.activeElement?.closest('.monaco-menu-container'));
   }
 }
 

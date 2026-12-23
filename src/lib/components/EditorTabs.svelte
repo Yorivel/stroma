@@ -18,6 +18,7 @@
    */
   import Logo from './Logo.svelte';
   import Menu from './Menu.svelte';
+  import { focusContent } from '#lib/focus.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { navigate, toolbar } from '#lib/keys.ts';
@@ -75,12 +76,14 @@
     if (active && used[0] !== active) used = [active, ...used.filter((id) => id !== active)];
   });
 
-  /** Opens a tab and, unless `keepFocus`, moves focus into the editor under the strip (its first focusable part). */
+  /** Opens a tab and, unless `keepFocus`, moves the focus into what it shows (lib/focus.ts; a pane's view: its first
+   *  focusable part). */
   async function open(id: string, keepFocus = false) {
     active = id;
     if (keepFocus) return;
     await tick();
-    strip?.parentElement?.querySelector<HTMLElement>(':scope > :not(.title) [tabindex="0"]')?.focus();
+    if (pane) strip?.parentElement?.querySelector<HTMLElement>(':scope > :not(.title) [tabindex="0"]')?.focus();
+    else focusContent();
   }
 
   /** Closes these tabs; if the open one goes, `next` opens (else the one used before it). */
@@ -127,6 +130,7 @@
     if (e.button === 1) e.preventDefault(); // (no autoscroll from the middle button)
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.tab-actions'))) return;
     e.preventDefault(); // (the tab never takes focus from the pointer)
+    pressed = id !== active;
     open(id);
   }
 
@@ -185,6 +189,32 @@
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     moreMenu = { x: r.left, y: r.bottom, keyboard: e.detail === 0 };
   }
+
+  // The open tab is brought into view, the strip moving as little as needed, when another opens or the strip's width
+  // changes; not for a click on a half visible one, which would move from under the pointer
+  // (multiEditorTabsControl.ts:2590-2660, blockRevealActiveTabOnce).
+  let pressed = false;
+  $effect(() => {
+    if (pane || !scroller) return;
+    void tabs.length;
+    const id = active;
+    const byPress = pressed;
+    pressed = false;
+    const show = () =>
+      scroller
+        ?.querySelector(`.tab[data-id="${CSS.escape(id)}"]`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!byPress) void tick().then(show);
+    let width = scroller.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (scroller && scroller.clientWidth !== width) {
+        width = scroller.clientWidth;
+        show();
+      }
+    });
+    watch.observe(scroller);
+    return () => watch.disconnect();
+  });
 
   // The wheel scrolls the strip sideways (scrollYToX).
   let scroller = $state<HTMLElement>();

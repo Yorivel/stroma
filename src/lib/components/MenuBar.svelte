@@ -8,6 +8,7 @@
    * menu closes it and leaves its title focused; Left / Right open the next menu with its first item highlighted.
    * Leaving the menu bar gives the focus back to what had it before (checked live with the parity tool).
    */
+  import { focusContent, holdFocus } from '#lib/focus.ts';
   import type { MenuBarMenu } from '#lib/types.ts';
   import { rove } from '#lib/keys.ts';
   import Menu from './Menu.svelte';
@@ -25,7 +26,7 @@
   let mnemonics = $state(false);
   let bar = $state<HTMLElement>();
   /** What had the focus before the menu bar took it: it gets it back when the menu bar is left (menubar.ts). */
-  let previousFocus: HTMLElement | null = null;
+  let giveBack: ReturnType<typeof holdFocus> | null = null;
 
   const TITLES = '.menu';
   const titles = () => [...(bar?.querySelectorAll<HTMLButtonElement>(TITLES) ?? [])];
@@ -45,7 +46,7 @@
   function focusTitle(button: HTMLButtonElement | undefined) {
     const was = document.activeElement;
     const outside = was instanceof HTMLElement && was !== document.body && !bar?.contains(was);
-    if (outside && !was.closest('.monaco-menu-container')) previousFocus = was;
+    if (outside && !was.closest('.monaco-menu-container')) giveBack = holdFocus();
     button?.focus();
   }
 
@@ -60,12 +61,9 @@
   /** The menu bar gives the focus back (and the access letters go). */
   function leave() {
     mnemonics = false;
-    const back = previousFocus?.isConnected ? previousFocus : null;
-    previousFocus = null;
-    if (back) back.focus();
-    else if (document.activeElement instanceof HTMLElement && bar?.contains(document.activeElement)) {
-      document.activeElement.blur();
-    }
+    if (giveBack) giveBack(bar);
+    else if (bar?.contains(document.activeElement)) focusContent();
+    giveBack = null;
   }
 
   function titleDown(e: PointerEvent, i: number) {

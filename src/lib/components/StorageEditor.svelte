@@ -7,6 +7,7 @@
    * games (a table as the profile's Folders & Workspaces one: 30 px header, 24 px rows). Sizes come per game after
    * the page shows (`sizes`; undefined: still counting). Everything acted on also has its right-click menu.
    */
+  import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes } from '#lib/format.ts';
   import LoadState from './LoadState.svelte';
@@ -171,6 +172,8 @@
       aria-label="Libraries"
       tabindex="0"
       onkeydown={listKeydown}
+      {@attach takesFocus()}
+      {@attach keepsFocus()}
       {@attach contextmenu((target) => {
         const id = target.closest<HTMLElement>('[data-library]')?.dataset.library;
         const l = libraries.find((x) => x.id === id);

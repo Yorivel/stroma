@@ -25,6 +25,7 @@
   import { nameProblem } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { focusFrame } from '#lib/focus.ts';
   import { rove, toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
   import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
@@ -294,8 +295,18 @@
     named = null;
     untrack(() => focusProfile(name));
   });
+  let searchBox = $state<HTMLInputElement>();
+  let viewBox = $state<HTMLElement>();
   const focusProfile = (name: string) =>
     profileList?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(name)}"] .pick`)?.focus();
+
+  /** The focus into the view: its search box (as VS Code's Extensions view), or the profile's row; a container's own
+   *  content takes it from the view as it shows. */
+  export function focus() {
+    if (view === 'container') focusFrame(viewBox);
+    else if (view === 'downloads') searchBox?.focus();
+    else focusProfile(activeProfile);
+  }
 
   export function renameProfile(name: string) {
     showProfiles();
@@ -398,12 +409,18 @@
   </div>
 
   {#if view === 'container'}
-    <div class="panes">{@render children?.()}</div>
+    <div class="panes" data-view-frame tabindex="-1" bind:this={viewBox}>{@render children?.()}</div>
   {:else}
     {#if view === 'downloads'}
       <div class="view-search">
         <div class="monaco-inputbox">
-          <input placeholder="Search Downloads" aria-label="Search Downloads" spellcheck="false" bind:value={query} />
+          <input
+            placeholder="Search Downloads"
+            aria-label="Search Downloads"
+            spellcheck="false"
+            bind:value={query}
+            bind:this={searchBox}
+          />
         </div>
       </div>
     {/if}
@@ -614,6 +631,7 @@
     color: var(--fg-icon);
   }
   .panes {
+    outline: none;
     position: relative;
     flex: 1;
     min-height: 0;

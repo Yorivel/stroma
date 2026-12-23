@@ -7,6 +7,7 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import type { editor } from 'monaco-editor/editor/editor.api.js';
+  import { takesFocus } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import type { MenuEntry, TextView } from '#lib/types.ts';
 
@@ -64,6 +65,7 @@
     model.onDidChangeContent(() => (dirty = model!.getAlternativeVersionId() !== saved));
     made.editor.setModel(model);
     ed = made.editor;
+    if (document.activeElement === box) ed.focus();
   });
   onDestroy(() => {
     gone = true;
@@ -117,7 +119,16 @@
 <div class="file-editor" hidden={!active} {onkeydown}>
   <p class="note"><span class="codicon codicon-info"></span>{note}</p>
   {#if failed}<p class="message">{failed}</p>{/if}
-  <div class="monaco-box" hidden={!!failed} bind:this={box} {@attach contextmenu(menu)}></div>
+  <!-- svelte-ignore a11y_no_static_element_interactions (the focus it gets goes on to the editor) -->
+  <div
+    class="monaco-box"
+    hidden={!!failed}
+    tabindex="-1"
+    bind:this={box}
+    onfocus={() => ed?.focus()}
+    {@attach takesFocus()}
+    {@attach contextmenu(menu)}
+  ></div>
 </div>
 
 <style>

@@ -71,6 +71,7 @@
     {folded}
     onfold={(next) => (folded = next)}
     label="Conflicts"
+    first
     {menu}
     onopen={(row) => row.depth !== 1 && onopen(row)}
     {onkey}

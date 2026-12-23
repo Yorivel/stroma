@@ -117,6 +117,7 @@
   function finishRename(keep: boolean) {
     const index = renaming;
     renaming = null;
+    tree?.focus();
     if (index === null || !keep || problem) return;
     const name = typed.trim();
     if (name !== tools[index].name) onchange(tools.map((t, i) => (i === index ? { ...t, name } : t)));

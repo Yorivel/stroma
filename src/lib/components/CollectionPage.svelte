@@ -14,6 +14,7 @@
   import { markdownToBBCode } from '#lib/bbcode.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { copyText, fadeIn } from '#lib/dom.ts';
+  import { takesFocus } from '#lib/focus.ts';
   import { bytes, plural } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -112,7 +113,7 @@
   const behind = $derived(!progress && installed !== null && !!details && installed < details.revision);
 </script>
 
-<div class="mod-page collection-page" {@attach scrollbar({ smooth: 125 })}>
+<div class="mod-page collection-page" tabindex="-1" {@attach scrollbar({ smooth: 125 })} {@attach takesFocus()}>
   <header>
     {#if shown.picture && !pictureFailed}
       <img

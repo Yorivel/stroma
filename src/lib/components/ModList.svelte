@@ -52,6 +52,7 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
+  import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
@@ -606,7 +607,6 @@
   /** Mouse selection (listWidget.ts MouseController): click, Ctrl+click, Shift+click. */
   function rowClick(e: MouseEvent, row: Row) {
     if (justDragged) return;
-    tree?.focus();
     if (foldable(row) && (e.target as Element).closest('.twistie')) {
       // (the chevron only folds, the selection stays: abstractTree.ts TreeNodeListMouseController.onViewPointer)
       fold(row.entry);
@@ -1297,6 +1297,8 @@
           tabindex="0"
           bind:this={tree}
           onkeydown={treeKeydown}
+          {@attach takesFocus()}
+          {@attach keepsFocus()}
           {@attach contextmenu(rowMenu)}
           onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
         >

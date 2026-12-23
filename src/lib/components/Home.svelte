@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { takesFocus } from '#lib/focus.ts';
   import { plural } from '#lib/format.ts';
   /*
    * The Home page (#52): the games Stroma manages, in a tab of its own and in the editor area while no tab is open
@@ -332,7 +333,14 @@
 
 {#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
 
-<div class={['home', { grabbing: drag }]} {@attach scrollbar()} {@attach contextmenu(pageMenu)} {@attach wheel}>
+<div
+  class={['home', { grabbing: drag }]}
+  tabindex="-1"
+  {@attach takesFocus()}
+  {@attach scrollbar()}
+  {@attach contextmenu(pageMenu)}
+  {@attach wheel}
+>
   <div class="page">
     {#if games?.length}
       <header>
