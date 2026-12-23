@@ -66,9 +66,25 @@ too).
 
 ### Only on a throwaway setup
 
-**Never on the user's real library, game, mods or saves.** Use separate user data (`STROMA_USER_DATA`), a new library
-in an empty folder, a copy of a game and made-up mods. Everything here was read in the code and has not been seen
+**Never on the user's real library, game, mods or saves.** Everything here was read in the code and has not been seen
 happening; the point is to find out whether it does.
+
+**Separate user data alone is not enough.** A Stroma that takes itself for a new install adds the `StromaLibrary` folder
+of every hard drive by itself, the real one included, and Add a Game... recommends that same folder. So, before the
+first start:
+
+1. Set `STROMA_USER_DATA` to an empty folder, and make `User\State.toml` in it with the one line
+   `last-version = "0.50.0"`: then it doesn't search.
+2. In Add a Game..., always pick "Choose a Folder of Your Own..." and an empty folder; never the recommended place, and
+   never the command Find Libraries.
+3. For a game that can play mods outside Stroma, answer "Keep It Off". Don't press Launch, Play Vanilla or Clean Up
+   unless a test needs it, and then ask the user first: Stroma knows games through Steam, so they touch the real game's
+   folder.
+4. **Before each test, look in `User\Libraries.toml` of the test user data: it may name only the test folder.** If a
+   real library is in it, stop; Forget Library... in Storage takes it out and deletes nothing. Then look again.
+5. Never run `Stroma.exe --uninstall`, not with the test user data either.
+
+If a test can't be done without touching the real game or library, skip it and say so in the results.
 
 | Suspected                                                                                | Where                                                                                       | Test                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
