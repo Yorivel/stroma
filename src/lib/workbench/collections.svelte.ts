@@ -56,6 +56,9 @@ export interface CollectionsHost extends Workbench {
   cleanUpUnusedMods(outdated: Record<string, string>, target: Target): Promise<void>;
 }
 
+/** The tab's id for the collection `slug` of `game`. */
+export const tabId = (game: string, slug: string) => `collection:${game}|${slug}`;
+
 /** An opened collection's tab (`collection:<game>|<slug>`): the list's card at once, the details once read. */
 interface OpenCollection {
   game: string;
@@ -95,9 +98,18 @@ export class Collections {
     this.#host = host;
   }
 
+  /** A game moved to another library: its collections' tabs are of its new id. */
+  gameMoved(old: string, id: string) {
+    this.tabs = Object.fromEntries(
+      Object.entries(this.tabs).map(([tab, open]) =>
+        open.game === old ? [tabId(id, open.card.slug), { ...open, game: id }] : [tab, open],
+      ),
+    );
+  }
+
   /** Opens `card` (a collection of `game`) in a preview tab, reading its details the first time. */
   async open(game: string, card: CollectionCard) {
-    const id = `collection:${game}|${card.slug}`;
+    const id = tabId(game, card.slug);
     this.tabs[id] ??= { game, card };
     this.#host.openTab({ id, label: card.name, icon: 'extensions' }, true);
     const downloads = this.#host.downloads;
@@ -115,11 +127,11 @@ export class Collections {
 
   /** Opens the collection `slug` of `game` known only by its slug: its details read first (again when `fresh`). */
   async openSlug(game: string, slug: string, fresh = false) {
-    const known = this.tabs[`collection:${game}|${slug}`];
+    const known = this.tabs[tabId(game, slug)];
     if (known && !fresh) return this.open(game, known.card);
     const details = await this.#host.call<CollectionDetails | null>('collection', { game, slug });
     if (!details) return this.#host.notify('error', 'Nexus Mods has no such collection.');
-    this.tabs[`collection:${game}|${slug}`] = { game, card: details, details };
+    this.tabs[tabId(game, slug)] = { game, card: details, details };
     await this.open(game, details);
   }
 
@@ -301,7 +313,7 @@ export class Collections {
   /** The mods of a collection's revision; null when Nexus couldn't say. */
   async #members(game: string, slug: string, revision: number): Promise<CollectionMember[] | null> {
     const key = oldKey(game, slug, revision);
-    const details = this.tabs[`collection:${game}|${slug}`]?.details;
+    const details = this.tabs[tabId(game, slug)]?.details;
     if (details?.revision === revision) return details.members;
     this.oldRevisions[key] ??= await this.#host.call<CollectionMember[] | null>('collection_revision', {
       game,

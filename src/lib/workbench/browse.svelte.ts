@@ -233,6 +233,21 @@ export class NexusBrowse {
     return Object.fromEntries(Object.entries(this.choices).map(([game, c]) => [game, { ...c, only: [...c.only] }]));
   }
 
+  /** A game moved to another library: its new id in all that is kept for it. */
+  gameMoved(old: string, id: string) {
+    const keys = <T>(record: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(Object.entries(record).map(([game, kept]) => [game === old ? id : game, kept]));
+    this.tabs = Object.fromEntries(
+      Object.entries(this.tabs).map(([tab, game]) => (game === old ? [tabId(id), id] : [tab, game])),
+    );
+    this.catalogues = keys(this.catalogues);
+    this.reads = keys(this.reads);
+    this.choices = keys(this.choices);
+    this.selected = keys(this.selected);
+    this.showHidden = keys(this.showHidden);
+    for (const [domain, game] of Object.entries(this.#domains)) if (game === old) this.#domains[domain] = id;
+  }
+
   choice(game: string): BrowseChoice {
     return this.choices[game] ?? DEFAULT;
   }
@@ -365,8 +380,7 @@ export class NexusBrowse {
   /** Shows a card's page in the right card (its Details, Browse). */
   details(card: BrowseCard) {
     const downloads = this.#host.downloads;
-    downloads.browsed = this.row(card);
-    downloads.selected = downloads.browsed.key;
+    downloads.browse(this.row(card));
     downloads.readPage(card.modId);
     this.#host.showDetails();
   }

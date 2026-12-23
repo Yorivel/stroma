@@ -53,6 +53,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - A mistake in a mod's Mod.toml no longer loses its notes, page and parts at the next change: Stroma leaves the file as it is, flags the mod and has Open Mod.toml in its menu
+- Two games whose mods have the same number on Nexus Mods no longer show, or install, each other's files, names and descriptions
+- Moving a game to another library keeps its open Nexus Mods and collection tabs working
+- A game can't be moved or removed while it is being backed up
 - Views don't say that there is nothing while they are still being read, or after that failed: a line at the top runs while Conflicts, Saves & Settings, Tools, Explorer, Downloads, Collections, the Nexus Mods tab, Storage and the mod window read, and a failure shows its reason there, with Try Again
 - Opening Settings, Keyboard Shortcuts, Storage, a file or another mod's window asks about unsaved text in the mod window first; it was lost
 - Notes that couldn't be saved stay in the window, and closing it asks about them, instead of losing them

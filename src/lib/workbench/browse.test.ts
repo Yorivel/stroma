@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { choiceOf, rows, toggled, withFacts, type BrowseChoice, type BrowseFacts } from './browse.svelte';
+import {
+  NexusBrowse,
+  choiceOf,
+  rows,
+  tabId,
+  toggled,
+  withFacts,
+  type BrowseChoice,
+  type BrowseFacts,
+  type BrowseHost,
+} from './browse.svelte';
 import type { NexusCard } from '#lib/types.ts';
 
 const card = (modId: number, name: string, more: Partial<NexusCard> = {}): NexusCard => ({
@@ -52,6 +62,15 @@ const names = (c: Partial<BrowseChoice>, search = '', showHidden = false) =>
   ).map((r) => r.name);
 
 describe('the Nexus Mods tab', () => {
+  it('goes on with a game that moved to another library, its tab and choices with it', () => {
+    const browse = new NexusBrowse({} as BrowseHost);
+    browse.tabs = { [tabId('a/Alba')]: 'a/Alba', [tabId('a/Brin')]: 'a/Brin' };
+    browse.choose('a/Alba', { sort: 'name' });
+    browse.gameMoved('a/Alba', 'b/Alba');
+    expect(browse.tabs).toEqual({ [tabId('b/Alba')]: 'b/Alba', [tabId('a/Brin')]: 'a/Brin' });
+    expect([browse.choice('b/Alba').sort, browse.choice('a/Alba').sort]).toEqual(['name', 'endorsements']);
+  });
+
   it('shows one source, narrowed by filters that combine, most endorsed first', () => {
     expect(names({})).toEqual(['Beta', 'Alpha', 'Gamma', 'Gone Mod']);
     expect(names({ show: 'history' })).toEqual(['Alpha', 'Gamma']);

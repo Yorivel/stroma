@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 vi.mock('#lib/log.ts', () => ({ log: { error: (m: string) => console.error(m) } }));
 
-import { Collections, type CollectionsHost } from './collections.svelte';
+import { Collections, tabId, type CollectionsHost } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Target } from './context';
 import type {
+  CollectionCard,
   AccountView,
   CollectionDetails,
   CollectionMember,
@@ -102,6 +103,17 @@ const record = (revision: number | null, installing: InstalledCollection['instal
   ({ profile: 'Default', slug: 'abc', name: 'Night City', revision, installing, latest: null }) as InstalledCollection;
 
 describe('Collections', () => {
+  it('goes on with a game that moved to another library: its open pages are of the new id', () => {
+    const c = host().collections;
+    const card = { slug: 'abc' } as CollectionCard;
+    c.tabs = { [tabId('a/Alba', 'abc')]: { game: 'a/Alba', card }, [tabId('a/Brin', 'abc')]: { game: 'a/Brin', card } };
+    c.gameMoved('a/Alba', 'b/Alba');
+    expect(c.tabs).toEqual({
+      [tabId('b/Alba', 'abc')]: { game: 'b/Alba', card },
+      [tabId('a/Brin', 'abc')]: { game: 'a/Brin', card },
+    });
+  });
+
   it("tells each mod's state from the game's downloads", () => {
     const c = host().collections;
     expect(c.memberState(member(1, 10))).toEqual({ kind: 'installed', name: 'One', version: '1' });

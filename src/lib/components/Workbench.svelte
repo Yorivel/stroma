@@ -63,7 +63,7 @@
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
-  import { Collections } from '#lib/workbench/collections.svelte.ts';
+  import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
@@ -1985,12 +1985,15 @@
     renameTabs((tab) => {
       const p = profileOf(tab);
       if (tab === browseTabId(old)) return browseTabId(id);
+      const open = collections.tabs[tab];
+      if (open?.game === old) return collectionTabId(id, open.card.slug);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
     pageNamesOffered = renamed(pageNamesOffered);
-    if (browse.choices[old]) browse.choices[id] = browse.choices[old];
+    browse.gameMoved(old, id);
+    collections.gameMoved(old, id);
     await refresh();
   }
 
