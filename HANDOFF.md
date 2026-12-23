@@ -63,9 +63,10 @@ collection's card, the Storage page, the text editor, the sort window and the mo
 **The user's answers (2026-12-23), all built**: Browse Nexus Mods in View; Storage, backups and Preferences in File;
 Check Game Files and Mods Outside Stroma in Run; Home's game menu without Recount Sizes, with Browse Nexus Mods and Open
 Game Settings; Launch and Play Vanilla off for a game that isn't installed; Open on Nexus Mods in collections; Delete in
-the Game Output window; Import Backup in the command palette.
+the Game Output window; Import Backup in the command palette; Go to Mod and Filter Mods in Edit instead of View (the
+user chose this over VS Code's undo and clipboard groups).
 
-**Still open**: what the Edit menu should hold besides Find, and the Output view's channel list (it stays; the user
+**Still open**: the Output view's channel list (it stays; the user
 would like logs of the game and its tools in it).
 
 ## Next

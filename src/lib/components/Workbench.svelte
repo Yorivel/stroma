@@ -3386,7 +3386,8 @@
       '-',
       'exit',
     ]),
-    menu('Edit', ['find']),
+    // (VS Code's Edit menu from Find on: its undo and clipboard groups are for text, which Stroma has little of)
+    menu('Edit', ['find', '-', 'go-to-mod', 'filter-mods']),
     menu('Mods', [
       'open-mod-list',
       'new-profile',
@@ -3427,8 +3428,6 @@
       'collections',
       'browse-nexus',
       '-',
-      'go-to-mod',
-      'filter-mods',
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
       '-',
       'output',
