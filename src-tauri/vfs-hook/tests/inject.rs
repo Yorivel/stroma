@@ -27,6 +27,25 @@ fn built(manifest: &str, file: &str) -> PathBuf {
     built_with(&["--lib", "--manifest-path", manifest], file)
 }
 
+/// The folder with the DLL for the program at `exe`: the one built for its kind of processor.
+fn dll_dir_for(exe: &Path) -> PathBuf {
+    if stroma_vfs::launch::Machine::of_exe(exe).is_ok_and(|m| m == stroma_vfs::launch::Machine::X86) {
+        return x86(&["--lib"], stroma_vfs::launch::DLL).parent().expect("(in a folder)").to_owned();
+    }
+    dll_dir()
+}
+
+/// The file `file` cargo builds of this crate with `args`, for x86.
+fn x86(args: &[&str], file: &str) -> PathBuf {
+    let of = ["--target", "i686-pc-windows-msvc", "--manifest-path", env!("CARGO_MANIFEST_PATH")];
+    built_with(&[args, &of].concat(), file)
+}
+
+/// The probes to test with: built as the tests are, and for x86.
+fn probes() -> [PathBuf; 2] {
+    [PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe")), x86(&["--bin", "vfs-probe"], "vfs-probe.exe")]
+}
+
 /// The file `file` cargo builds with `args`, built for the test.
 fn built_with(args: &[&str], file: &str) -> PathBuf {
     let out = std::process::Command::new(env!("CARGO"))
@@ -82,7 +101,7 @@ fn probe_with(
     args.extend(paths.iter().map(OsStr::new));
     if let Some(index) = index {
         let (dll_dir, log, output) =
-            (dll_dir(), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
+            (dll_dir_for(exe), index.with_file_name("Access.log"), index.with_file_name("Game Output"));
         let asi_exe = asi_exe.map(OsStr::new);
         let vfs = stroma_vfs::launch::Vfs { dll_dir: &dll_dir, index, game, log: &log, output: &output, asi_exe };
         let child = stroma_vfs::launch::launch(exe, &args, game, vars, &vfs).expect("(it starts)");
@@ -619,6 +638,12 @@ fn a_file_that_exists_is_copied_to_game_output_on_the_first_real_write() {
 
 #[test]
 fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
+    for exe in probes() {
+        deletes_and_renames(&exe);
+    }
+}
+
+fn deletes_and_renames(exe: &Path) {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();
     let game = root.join("Game");
@@ -650,7 +675,7 @@ fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
         "*",
     ];
 
-    let seen = probe(&game, &paths, Some(&index_path));
+    let seen = probe_as(exe, None, &game, &game, &paths, Some(&index_path));
     for (way, path) in paths.iter().filter_map(|p| p.split_once(':')) {
         let expected = if path == "full" { "failed" } else { "ok" };
         assert_eq!(seen[&(way.into(), path.into())], expected, "{way}:{path}");
@@ -685,6 +710,12 @@ fn deletes_and_renames_hide_and_copy_but_never_touch_the_real_files() {
 
 #[test]
 fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
+    for exe in probes() {
+        mapped_folder(&exe);
+    }
+}
+
+fn mapped_folder(exe: &Path) {
     let tmp = tempfile::tempdir().expect("(a temp folder)");
     let root = tmp.path();
     let game = root.join("Game");
@@ -715,10 +746,9 @@ fn a_mapped_folder_is_replaced_by_its_own_and_never_touched() {
         "mkdir:Saves\\Slot 1",
         "Saves\\*",
     ];
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_vfs-probe"));
     let folders = maps.to_string_lossy();
     let vars = [(stroma_vfs::launch::FOLDERS_VAR, folders.as_ref())];
-    let seen = probe_with(&exe, None, &game, root, &paths, Some(&index_path), &vars);
+    let seen = probe_with(exe, None, &game, root, &paths, Some(&index_path), &vars);
     let std = |path: &str| seen[&("std".into(), path.into())].clone();
     assert_eq!(std("Saves\\a.sav"), "own");
     assert_eq!(std("Settings\\game.ini"), "own", "(a mapped file)");

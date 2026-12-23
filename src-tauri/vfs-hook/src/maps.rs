@@ -11,6 +11,7 @@
 
 use std::sync::OnceLock;
 
+use crate::rename::Rename;
 use crate::{names, short, ObjectAttributes, Redirected, NT_PREFIX};
 
 /// Each mapped folder's key (`stroma_vfs::name::key`) and length as spelt, with the folder that takes its place.
@@ -89,20 +90,14 @@ pub(crate) unsafe fn redirect(attributes: *const ObjectAttributes) -> Option<Box
     crate::redirected(caller, mapped(&full)?, None)
 }
 
-/// `FILE_RENAME_INFORMATION(Ex)`'s `bytes` (flags at 0, `RootDirectory` at 8, `FileNameLength` at 16, the name at 20)
-/// written again with the target in the folder that takes its place, when it is a full path in a mapped folder.
+/// A rename's structure (`bytes`) written again with the target in the folder that takes its place, when it is a full
+/// path in a mapped folder.
 pub(crate) fn rename_info(bytes: &[u8]) -> Option<Vec<u8>> {
     maps()?;
-    if bytes.get(8..16)?.iter().any(|&b| b != 0) {
-        return None; // (relative to a handle: that handle's folder is where it goes)
+    let asked = Rename::read(bytes)?;
+    if asked.is_relative() {
+        return None; // (to a handle: that handle's folder is where it goes)
     }
-    let length = u32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?) as usize;
-    let units: Vec<u16> =
-        bytes.get(20..20 + length)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-    let mapped = mapped(units.strip_prefix(&NT_PREFIX[..]).unwrap_or(&units))?;
-    let name: Vec<u16> = NT_PREFIX.iter().copied().chain(mapped).collect();
-    let mut info = bytes.get(..20)?.to_vec();
-    info[16..20].copy_from_slice(&u32::try_from(name.len() * 2).ok()?.to_le_bytes());
-    info.extend(name.iter().flat_map(|u| u.to_le_bytes()));
-    Some(info)
+    let mapped = mapped(asked.name.strip_prefix(&NT_PREFIX[..]).unwrap_or(&asked.name))?;
+    asked.to(NT_PREFIX.iter().copied().chain(mapped))
 }

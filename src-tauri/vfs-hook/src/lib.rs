@@ -36,6 +36,7 @@ mod listing;
 mod maps;
 mod names;
 mod output;
+mod rename;
 mod short;
 
 use std::collections::HashSet;
@@ -1034,7 +1035,8 @@ unsafe fn rename(
 ) -> Option<NTSTATUS> {
     // SAFETY: `length` readable bytes at `info` (this function's promise), only read while the call lasts.
     let bytes = unsafe { std::slice::from_raw_parts(info.cast::<u8>(), length as usize) };
-    let (replace, target) = rename_target(state, &doomed.path, bytes, class)?;
+    let asked = rename::Rename::read(bytes)?;
+    let (replace, target) = (asked.replaces(class), rename_target(state, &doomed.path, &asked));
     let real = cow::handle_for(handle, false).ok().filter(|h| doomed.real || *h != handle);
     let source_made = real.is_some();
     match target {
@@ -1056,7 +1058,7 @@ unsafe fn rename(
             std::fs::create_dir_all(String::from_utf16_lossy(&in_output(state, parent)?)).ok()?;
             let answer = if let Some(real) = real {
                 // SAFETY: `real` is the open handle `handle_for` gave; `status` the caller's IO_STATUS_BLOCK.
-                unsafe { rename_real(real, bytes, &destination, status, class)? }
+                unsafe { rename_real(real, &asked, &destination, status, class)? }
             } else {
                 let source = source_of(state, &doomed.path);
                 match std::fs::copy(String::from_utf16_lossy(&source), String::from_utf16_lossy(&destination)) {
@@ -1099,41 +1101,36 @@ unsafe fn rename(
     }
 }
 
-/// A rename's flag (replace what is there) and target, from `FILE_RENAME_INFORMATION(Ex)`'s `bytes` (`ReplaceIfExists`
-/// or flags at 0, `RootDirectory` at 8, `FileNameLength` at 16, the name at 20). Some(None): a name relative to another
-/// handle is [`Target::Relative`]. None: too short to read.
-fn rename_target(state: &State, from: &str, bytes: &[u8], class: u32) -> Option<(bool, Target)> {
-    let replace = if class == 10 { *bytes.first()? != 0 } else { *bytes.first()? & 1 != 0 };
-    let root = usize::from_le_bytes(bytes.get(8..16)?.try_into().ok()?);
-    let name_length = u32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?) as usize;
-    let units: Vec<u16> =
-        bytes.get(20..20 + name_length)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-    if root != 0 {
-        return Some((replace, Target::Relative));
+/// Where `asked` sends the file at `from` (in the game's folder).
+fn rename_target(state: &State, from: &str, asked: &rename::Rename) -> Target {
+    if asked.is_relative() {
+        return Target::Relative;
     }
-    let target = if units.contains(&u16::from(b'\\')) {
-        let full = units.strip_prefix(&NT_PREFIX[..]).unwrap_or(&units);
+    if asked.name.contains(&u16::from(b'\\')) {
+        let full = asked.name.strip_prefix(&NT_PREFIX[..]).unwrap_or(&asked.name);
         match in_game(state, full) {
             Some(inside) => Target::Inside(inside),
             None => Target::Outside(String::from_utf16_lossy(full)),
         }
     } else {
         let (folder, _) = stroma_vfs::name::split(from);
-        Target::Inside(stroma_vfs::name::join(folder, &String::from_utf16_lossy(&units)))
-    };
-    Some((replace, target))
+        Target::Inside(stroma_vfs::name::join(folder, &String::from_utf16_lossy(&asked.name)))
+    }
 }
 
 /// Renames the file `real` has open (made this session, in `Game Output\`) for real, to `destination`, with the
-/// caller's flags from `bytes`.
+/// caller's flags (`asked`).
 ///
 /// # Safety
 /// `real` is an open file handle; `status` an `IO_STATUS_BLOCK`.
-unsafe fn rename_real(real: HANDLE, bytes: &[u8], destination: &[u16], status: Ptr, class: u32) -> Option<NTSTATUS> {
-    let mut moved = bytes.get(..20)?.to_vec();
-    let name: Vec<u16> = NT_PREFIX.iter().copied().chain(destination.iter().copied()).collect();
-    moved[16..20].copy_from_slice(&u32::try_from(name.len() * 2).ok()?.to_le_bytes());
-    moved.extend(name.iter().flat_map(|u| u.to_le_bytes()));
+unsafe fn rename_real(
+    real: HANDLE,
+    asked: &rename::Rename,
+    destination: &[u16],
+    status: Ptr,
+    class: u32,
+) -> Option<NTSTATUS> {
+    let mut moved = asked.to(NT_PREFIX.iter().chain(destination).copied())?;
     let length = u32::try_from(moved.len()).ok()?;
     // SAFETY: the trampoline is set (a hook on NtSetInformationFile runs); `real` an open handle and `status` an
     // IO_STATUS_BLOCK (this function's promise); `moved` is ours, `length` bytes, alive for the call.

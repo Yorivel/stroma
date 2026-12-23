@@ -42,6 +42,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The mod's files that Game Output's replace go to the Recycle Bin
 - What an install that was cut short left behind can no longer end up in the next mod
 - Renaming a mod could close Stroma when a tool's path has letters like é or я
+- The Witcher, and 32-bit tools started with a game's mods: a file saved by writing a new one and renaming it over the old went into the game's real folder, over the game's own file. It goes to Game Output, or to the profile's own saves, as with 64-bit programs
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it
