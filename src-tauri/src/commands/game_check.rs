@@ -150,6 +150,7 @@ pub async fn download_nxm(
     if managed.nexus_domain() != Some(file.game.as_str()) {
         return Err(format!("The link is for another game on Nexus Mods ({}), not {}.", file.game, managed.name));
     }
+    answer(state.stays_put(&managed))?;
     let (dir, _) = managed.downloads_dir(&data);
     let credential = answer(nexus.credential().await)?;
     let task = Cancellable::start(format!("download:{game}:{}", file.file_id)); // (one per file: several run at once)

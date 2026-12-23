@@ -47,6 +47,8 @@ export interface ModListHost extends Workbench {
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
   /** "Update to ..." of a mod with an update; empty without one. */
   modUpdate(name: string): MenuEntry[];
+  /** The open files of these mods with changes not saved, by name. */
+  unsavedIn(mods: string[]): string[];
   /** A mod's Mod.toml in an editor tab: one with a mistake is corrected there. */
   openRecord(mod: Entry): void;
 }
@@ -411,13 +413,16 @@ export class ModListActions {
 
   /** The question before mods go to the Recycle Bin (`why`: a line on why these, first). */
   #sureToDelete(mods: string[], why = '') {
+    const unsaved = this.#host.unsavedIn(mods);
     return confirm(
       mods.length === 1
         ? `Are you sure you want to delete '${mods[0]}'?`
         : `Are you sure you want to delete the following ${mods.length} mods?`,
       `${why ? why + '\n\n' : ''}${mods.length > 1 ? nameLines(mods, 'mod') + '\n\n' : ''}${
         mods.length === 1 ? 'It leaves' : 'They leave'
-      } every profile. You can restore from the Recycle Bin.`,
+      } every profile. You can restore from the Recycle Bin.${
+        unsaved.length ? `\n\nYour changes to ${unsaved.join(', ')} aren't saved and will be lost.` : ''
+      }`,
       '&Move to Recycle Bin',
     );
   }

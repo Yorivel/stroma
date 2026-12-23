@@ -21,6 +21,8 @@ export interface StorageHost extends Workbench {
   readonly shown: boolean;
   /** Reads the games again (after one moved, came in or went). */
   refresh(): Promise<void>;
+  /** A game goes by another id now (its library is in it): its tabs follow, and the games are read again. */
+  moved(old: string, id: string): Promise<void>;
   launchGame(game: Game): void;
   playVanilla(game: Game): void;
   checkGameFiles(game: Game): void;
@@ -132,12 +134,20 @@ export class Storage {
       size === undefined || !l.drive || l.drive.root === from.drive?.root || l.drive.free > size;
     const others = this.libraries.filter((l) => l.connected && l.id !== from.id);
     const run = async (target: { library?: string; own?: string }, dir: string) => {
-      const id = await host.withProgress(`move:${game.id}`, `Moving ${game.name}`, (progress) =>
-        host.call<string | null>('move_game', { game: game.id, library: target.library, own: target.own, progress }),
+      const moved = await host.withProgress(`move:${game.id}`, `Moving ${game.name}`, (progress) =>
+        host.call<{ id: string; left: string | null } | null>('move_game', {
+          game: game.id,
+          library: target.library,
+          own: target.own,
+          progress,
+        }),
       );
-      if (!id) return;
-      await this.#reread();
-      host.notify('info', `Moved ${game.name} to ${host.games.find((g) => g.id === id)?.library ?? dir}.`);
+      if (!moved) return;
+      await Promise.all([this.load(), host.moved(game.id, moved.id)]);
+      const place = host.games.find((g) => g.id === moved.id)?.library ?? dir;
+      if (moved.left)
+        host.notify('warning', `Moved ${game.name} to ${place}, but its old folder is still there: ${moved.left}.`);
+      else host.notify('info', `Moved ${game.name} to ${place}.`);
     };
     host.ask({
       title: `Move ${game.name}${size === undefined ? '' : ` (${bytes(size)})`} to`,

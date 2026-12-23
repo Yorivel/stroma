@@ -57,6 +57,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     conflictEntries: () => [],
     modUpdate: () => [],
     openRecord: () => {},
+    unsavedIn: () => [],
   };
   return { h, list };
 }

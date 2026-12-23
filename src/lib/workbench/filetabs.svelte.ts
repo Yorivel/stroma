@@ -12,6 +12,8 @@ import { leaveTexts, saveText } from './texts';
 export interface FileTabsHost extends Workbench {
   /** Opens (or shows) an editor tab, the modal closing (the file opens in the editor behind it). */
   openTab(tab: Tab): void;
+  /** Gives open tabs other ids (`to`: a tab's new one, or its own). */
+  renameTabs(to: (id: string) => string): void;
   /** Reads the games again (a Game.toml saved). */
   refresh(): Promise<void>;
 }
@@ -24,12 +26,24 @@ export type EditorFile =
   | { kind: 'mod'; game: string; mod: string; path: string };
 
 export interface FileTab {
+  /** Stays when the file goes by another name: its editor, with what was typed, stays too. */
+  key: number;
   file: EditorFile;
   name: string;
   /** What the file is, over the editor. */
   note: string;
   readOnly: boolean;
 }
+
+/** The id of a file's tab. */
+function tabId(file: EditorFile): string {
+  if (file.kind === 'game') return `file:game:${file.game}`;
+  if (file.kind === 'in-game') return `file:in-game:${file.game}:${file.path}`;
+  if (file.kind === 'mod') return `file:mod:${file.game}:${file.mod}:${file.path}`;
+  return `file:${file.kind}`;
+}
+
+const modNote = (mod: string) => `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`;
 
 /** A file tab's editor, as far as leaving it goes (FileEditor.svelte). */
 interface Editor {
@@ -44,12 +58,15 @@ export class FileTabs {
   /** Their editors, by tab id. */
   editors = $state<Record<string, Editor>>({});
   #host: FileTabsHost;
+  #keys = 0;
 
   constructor(host: FileTabsHost) {
     this.#host = host;
   }
 
-  #open(id: string, tab: FileTab, description?: string) {
+  #open(opened: Omit<FileTab, 'key'>, description?: string) {
+    const id = tabId(opened.file);
+    const tab = { ...opened, key: this.tabs[id]?.key ?? ++this.#keys };
     // (bound to its editor: never undefined, which a prop with a fallback refuses)
     this.dirty[id] ??= false;
     this.tabs = { ...this.tabs, [id]: tab };
@@ -57,7 +74,7 @@ export class FileTabs {
   }
 
   settings = () =>
-    this.#open('file:settings', {
+    this.#open({
       file: { kind: 'settings' },
       name: 'Settings.toml',
       note: "Stroma's settings, as the Settings page writes them: they apply as you save.",
@@ -65,7 +82,7 @@ export class FileTabs {
     });
 
   keybindings = () =>
-    this.#open('file:keybindings', {
+    this.#open({
       file: { kind: 'keybindings' },
       name: 'Keybindings.toml',
       note: 'Your keyboard shortcuts, as the Keyboard Shortcuts page writes them: they apply as you save.',
@@ -75,7 +92,6 @@ export class FileTabs {
   /** A game's Game.toml (VS Code's workspace settings). */
   game = (game: Game) =>
     this.#open(
-      `file:game:${game.id}`,
       {
         file: { kind: 'game', game: game.id },
         name: 'Game.toml',
@@ -88,7 +104,6 @@ export class FileTabs {
   /** A file of the game's folder that is the game's own: read only (mods never change those). */
   inGame = (game: string, path: string, name: string) =>
     this.#open(
-      `file:in-game:${game}:${path}`,
       {
         file: { kind: 'in-game', game, path },
         name,
@@ -101,11 +116,10 @@ export class FileTabs {
   /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
   inMod = (game: string, mod: string, path: string, name: string) =>
     this.#open(
-      `file:mod:${game}:${mod}:${path}`,
       {
         file: { kind: 'mod', game, mod, path },
         name,
-        note: `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`,
+        note: modNote(mod),
         readOnly: false,
       },
       mod,
@@ -156,9 +170,44 @@ export class FileTabs {
     );
   };
 
+  /** The open files go by other names (`to`: a file's new one, or itself): each keeps its editor and what was typed. */
+  follow(to: (file: EditorFile) => EditorFile) {
+    const ids = new Map<string, string>();
+    const tabs: [string, FileTab][] = Object.entries(this.tabs).map(([id, tab]) => {
+      const file = to(tab.file);
+      ids.set(id, tabId(file));
+      return [tabId(file), { ...tab, file, note: file.kind === 'mod' ? modNote(file.mod) : tab.note }];
+    });
+    const renamed = [...ids].filter(([old, id]) => old !== id);
+    if (!renamed.length) return;
+    // (the new ids' first: an editor is bound to one that is there all along)
+    for (const [old, id] of renamed) {
+      this.dirty[id] = this.dirty[old];
+      this.editors[id] = this.editors[old];
+    }
+    this.tabs = Object.fromEntries(tabs);
+    this.#host.renameTabs((id) => ids.get(id) ?? id);
+  }
+
+  /** The files open of a game's mod, by tab id. */
+  ofMod = (game: string, mod: string) =>
+    Object.entries(this.tabs).flatMap(([id, { file }]) =>
+      file.kind === 'mod' && file.game === game && file.mod.toLowerCase() === mod.toLowerCase() ? [id] : [],
+    );
+
+  /** The names of those with changes not saved. */
+  unsavedIn = (game: string, mod: string) =>
+    this.ofMod(game, mod).flatMap((id) => (this.dirty[id] ? [this.tabs[id].name] : []));
+
+  /** A mod renamed: its open files go on under its new name. */
+  renameMod(game: string, old: string, mod: string) {
+    const open = new Set(this.ofMod(game, old));
+    this.follow((file) => (file.kind === 'mod' && open.has(tabId(file)) ? { ...file, mod } : file));
+  }
+
   /** The editor tabs open now: a closed tab's file goes. */
   keep(open: Set<string>) {
-    const gone = Object.keys(this.tabs).filter((id) => !open.has(id));
+    const gone = Object.keys({ ...this.tabs, ...this.dirty }).filter((id) => !open.has(id));
     if (!gone.length) return;
     this.tabs = Object.fromEntries(Object.entries(this.tabs).filter(([id]) => open.has(id)));
     for (const id of gone) {

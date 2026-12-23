@@ -55,6 +55,9 @@ pub struct AppState {
     /// Handing over to the next Stroma (Restart to Update): the locks are let go and none is taken, so the next one
     /// can open the games at once (it found them held by this one before, 0.25.3 -> 0.25.4).
     leaving: std::sync::atomic::AtomicBool,
+    /// The games being moved to another library, by id: nobody changes, plays or downloads for them meanwhile, as what
+    /// comes in after its folder was copied would go with the old one.
+    moving: Mutex<std::collections::HashSet<String>>,
     /// What Stroma was started with for the interface (links, archives), until it takes them (`take_given`).
     given: Mutex<Given>,
 }
@@ -74,11 +77,20 @@ impl AppState {
         }
     }
 
+    /// Refused while `game` is on its way to another library.
+    fn stays_put(&self, game: &ManagedGame) -> Result<()> {
+        if lock(&self.moving).contains(&game.id.to_string()) {
+            return Err(Error::refused("game", game.name.as_str(), "it is being moved to another library"));
+        }
+        Ok(())
+    }
+
     /// Takes `game`'s lock for this Stroma, unless it is handing over to the next one.
     fn take_lock(&self, data: &UserData, game: &ManagedGame) -> Result<crate::games::lock::GameLock> {
         if self.leaving.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(Error::refused("game", game.name.as_str(), "Stroma is restarting to update"));
         }
+        self.stays_put(game)?;
         crate::games::lock::GameLock::take(
             &game.setup.dir,
             game.name.as_str(),
@@ -128,6 +140,7 @@ impl AppState {
             steam: Mutex::default(),
             locks: Mutex::default(),
             leaving: std::sync::atomic::AtomicBool::new(false),
+            moving: Mutex::default(),
             given: Mutex::default(),
         }
     }

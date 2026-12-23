@@ -53,6 +53,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - A mistake in a mod's Mod.toml no longer loses its notes, page and parts at the next change: Stroma leaves the file as it is, flags the mod and has Open Mod.toml in its menu
+- While a game is moved to a library on another drive it can't be changed, launched or downloaded for, and Stroma says why. What changed meanwhile was lost with the old folder. When that folder can't be deleted at the end, the move counts all the same and a notification says so
+- A game moved to another library keeps its tabs, their order and what was open in them, instead of closing them
+- The open files of a renamed mod stay open under its new name, with what was typed; they couldn't be saved any more. Those of a deleted mod close, and the question before says which have unsaved changes
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it

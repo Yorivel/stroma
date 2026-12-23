@@ -1111,6 +1111,7 @@
       ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
     modUpdate: (name) => modUpdate(name),
+    unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
     openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),
   });
 
@@ -1137,13 +1138,17 @@
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
     const answer = call<GameView>(command, { ...target, ...args });
-    if (tab === profileTab) {
-      await showView(answer, tab);
-      return answer;
-    }
+    if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
-    if (view) await takeView(view);
+    if (view && tab !== profileTab) await takeView(view);
+    if (view) followMods(command, args, target.game);
     return view;
+  }
+
+  /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
+  function followMods(command: string, args: Record<string, unknown>, game: string) {
+    if (command === 'rename_mod') fileTabs.renameMod(game, String(args.old), String(args.new).trim());
+    if (command === 'delete_mod') for (const id of fileTabs.ofMod(game, String(args.name))) closeTab(id);
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
@@ -1559,6 +1564,7 @@
     get shown() {
       return modal === 'storage';
     },
+    moved: gameMoved,
     refresh,
     launchGame: (game) => void launchGame(game),
     playVanilla,
@@ -1923,6 +1929,31 @@
     if (running.includes(game)) notify('info', `'${profile}' is played from the game's next start.`);
   }
 
+  /** Tabs whose profile or file goes by another name now (`to`: a tab's new id, or its own): each stays at its place
+   *  with what it keeps, as VS Code's editors do when their file moves (editorService.ts handleMovedFile). */
+  function renameTabs(to: (id: string) => string) {
+    const keys = <T,>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).map(([id, value]) => [to(id), value]));
+    views = keys(views);
+    sorts = keys(sorts);
+    listState.folded = keys(listState.folded);
+    recentProfiles = recentProfiles.map(to);
+    tabs = tabs.map((t) => (to(t.id) === t.id ? t : { ...t, id: to(t.id) }));
+    profileTab = to(profileTab);
+    activeTab = to(activeTab);
+  }
+
+  /** A game moved to another library: its id has the library in it. */
+  async function gameMoved(old: string, id: string) {
+    fileTabs.follow((file) => ('game' in file && file.game === old ? { ...file, game: id } : file));
+    renameTabs((tab) => {
+      const p = profileOf(tab);
+      return p?.game === old ? profileTabId(id, p.profile) : tab;
+    });
+    if (browse.choices[old]) browse.choices[id] = browse.choices[old];
+    await refresh();
+  }
+
   /** A profile created, renamed or deleted (its view; nothing: refused): a change to the game, not to a tab's profile. A new profile opens in its
    *  tab; a renamed one's tab follows it (`old` -> `renamed`); a deleted one's (`old`) closes. */
   async function profileChange(command: string, args: Record<string, unknown>, old?: string, renamed?: string) {
@@ -1932,21 +1963,12 @@
     const view = await call<GameView>(command, { game, ...args });
     if (!view) return;
     const before = old && profileTabId(game, old);
-    if (before && renamed) {
-      const after = profileTabId(game, renamed);
-      // (its view moves along first: the tab never shows without one)
-      if (views[before]) views = { ...views, [after]: views[before] };
-      tabs = tabs.map((t) => (t.id === before ? { ...t, id: after } : t));
-      if (profileTab === before) profileTab = after;
-      if (activeTab === before) activeTab = after;
-    } else if (before) closeTab(before);
-    if (before)
-      recentProfiles = renamed
-        ? recentProfiles.map((r) => (r === before ? profileTabId(game, renamed) : r))
-        : recentProfiles.filter((r) => r !== before);
-    if (before && listState.folded[before]) {
-      const { [before]: names, ...others } = listState.folded;
-      listState.folded = renamed ? { ...others, [profileTabId(game, renamed)]: names } : others;
+    if (before && renamed) renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));
+    else if (before) {
+      closeTab(before);
+      recentProfiles = recentProfiles.filter((r) => r !== before);
+      const { [before]: _, ...others } = listState.folded;
+      listState.folded = others;
     }
     // (the game's other tabs: read again when they show; the shown one's stays until its answer is in)
     views = Object.fromEntries(
@@ -2616,6 +2638,7 @@
       modal = null;
       openTab(tab);
     },
+    renameTabs,
     refresh,
   });
   $effect(() => {
@@ -4135,7 +4158,7 @@
         {/if}
       </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->
-      {#each Object.entries(fileTabs.tabs) as [id, tab] (id)}
+      {#each Object.entries(fileTabs.tabs) as [id, tab] (tab.key)}
         <Guard what="This file" shown={activeTab === id}>
           <FileEditor
             bind:this={fileTabs.editors[id]}

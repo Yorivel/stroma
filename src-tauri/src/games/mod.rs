@@ -605,7 +605,7 @@ impl ManagedGame {
         to: &Library,
         cancel: &std::sync::atomic::AtomicBool,
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Moved>> {
         index_is_current();
         let from = self.setup.dir.clone();
         let target = to.dir.join(self.name.as_str());
@@ -614,6 +614,7 @@ impl ManagedGame {
         }
         let same_drive = name_key(&crate::user_data::placement::drive_of(&from))
             == name_key(&crate::user_data::placement::drive_of(&target));
+        let mut left = None;
         if same_drive {
             std::fs::rename(&from, &target).map_err(crate::error::io("move", &from))?;
         } else {
@@ -629,8 +630,7 @@ impl ManagedGame {
                 let _ = std::fs::remove_dir_all(&partial);
                 return copied.map(|_| None);
             }
-            std::fs::rename(&partial, &target).map_err(crate::error::io("rename", &partial))?;
-            std::fs::remove_dir_all(&from).map_err(crate::error::io("delete", &from))?;
+            files::rename(&partial, &target).map_err(crate::error::io("rename", &partial))?;
         }
         let new_id = GameId { library: to.id.clone(), folder: self.name.clone() }.to_string();
         let mut this_pc = ThisPc::load(data);
@@ -642,8 +642,20 @@ impl ManagedGame {
         if let Some(dll) = self.plugin().and_then(stroma_game_api::GamePlugin::folder_dll) {
             crate::folder_dll::refresh(data, &GameSetup::at(&target), dll, crate::folder_dll::Plays::Default)?;
         }
+        if !same_drive {
+            // (last, when everything has moved over: a file held open in the old folder is only told. Its Game.toml first,
+            // so that it is no game any more)
+            let game_file = from.join(GAME_FILE);
+            let deleted = std::fs::remove_file(&game_file)
+                .map_err(crate::error::io("delete", &game_file))
+                .and_then(|()| files::delete_for_good(&from));
+            if let Err(e) = deleted {
+                log::warn!("games: the old folder of {} stays: {e}", self.name);
+                left = Some(e.to_string());
+            }
+        }
         log::info!("games: moved {} from {} to {}", self.name, from.display(), target.display());
-        Ok(Some(new_id))
+        Ok(Some(Moved { id: new_id, left }))
     }
 
     /// Writes `profile` (which exists) into `Game.toml` as the main one.
@@ -655,6 +667,15 @@ impl ManagedGame {
         }
         Ok(())
     }
+}
+
+/// A game moved to another library ([`ManagedGame::move_to`]).
+#[derive(Debug, Serialize)]
+pub struct Moved {
+    /// Its new id.
+    pub id: String,
+    /// Why its old folder couldn't be deleted, when it couldn't: the game is moved all the same.
+    pub left: Option<String>,
 }
 
 /// The managed games, library by library and in name order in each, each with where it is installed on this PC
@@ -857,7 +878,7 @@ pub(crate) mod tests {
         std::fs::write(game.setup.mods_dir().join("A").join("a.bin"), "mod").unwrap();
         let other = libraries::add(&data, &tmp.path().join("Other")).unwrap();
         let new_id = game.move_to(&data, &other, &std::sync::atomic::AtomicBool::new(false), &mut |_, _| {});
-        let new_id = new_id.unwrap().unwrap();
+        let new_id = new_id.unwrap().unwrap().id;
         assert!(other.dir.join("Game").join("Mods").join("A").join("a.bin").is_file());
         assert!(!library.dir.join("Game").exists());
         assert!(ThisPc::load(&data).games.contains_key(&new_id));

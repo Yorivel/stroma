@@ -24,6 +24,7 @@ function host() {
     current: null,
     ask: () => {},
     openTab: (tab) => void opened.push(tab),
+    renameTabs: (to) => opened.splice(0, opened.length, ...opened.map((t) => ({ ...t, id: to(t.id) }))),
     refresh: async () => void refreshed.push('games'),
   });
   return { files, opened, refreshed };
@@ -48,6 +49,30 @@ describe('the file tabs', () => {
     files.keep(new Set(['file:settings']));
     expect(Object.keys(files.tabs)).toEqual(['file:settings']);
     expect('file:game:l/G' in files.dirty).toBe(false);
+  });
+
+  it('follows a renamed mod and a moved game with the editor and what was typed', () => {
+    const { files, opened } = host();
+    files.inMod('l/G', 'Old', 'a.ini', 'a.ini');
+    files.inMod('l/G', 'Other', 'b.ini', 'b.ini');
+    const id = 'file:mod:l/G:Old:a.ini';
+    const editor = { save: async () => true };
+    files.dirty[id] = true;
+    files.editors[id] = editor;
+    const { key } = files.tabs[id];
+    expect(files.unsavedIn('l/G', 'OLD')).toEqual(['a.ini']);
+    files.renameMod('l/G', 'Old', 'New');
+    const now = 'file:mod:l/G:New:a.ini';
+    expect(opened.map((t) => t.id)).toEqual([now, 'file:mod:l/G:Other:b.ini']);
+    expect([files.tabs[now].key, files.dirty[now], files.tabs[now].note.startsWith("New's")]).toEqual([
+      key,
+      true,
+      true,
+    ]);
+    files.keep(new Set(opened.map((t) => t.id)));
+    expect([id in files.tabs, id in files.dirty]).toEqual([false, false]);
+    files.follow((file) => ('game' in file ? { ...file, game: 'm/G' } : file));
+    expect(opened.map((t) => t.id)).toEqual(['file:mod:m/G:New:a.ini', 'file:mod:m/G:Other:b.ini']);
   });
 
   it('puts the dot on a tab with changes, and gives the same tabs when none changed', () => {
