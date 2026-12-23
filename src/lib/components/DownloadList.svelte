@@ -4,17 +4,19 @@
    * picture, name, summary and author, the version at the right, and the row's action: Install (the prominent text
    * button) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
    */
+  import { bytes, shortDate, sizeOf } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
   import WorkButton from './WorkButton.svelte';
   import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
-  import type { Download, DownloadUpdate, NexusPage, MenuEntry } from '#lib/types.ts';
+  import type { Download, DownloadsSort, DownloadUpdate, NexusPage, MenuEntry } from '#lib/types.ts';
 
   let {
     label,
     rows,
     pages,
     loadingPages = false,
+    sort = 'name',
     selected = $bindable(null),
     place,
     menu,
@@ -33,6 +35,8 @@
     pages: Record<number, NexusPage>;
     /** Nexus pages are being read: a row waiting for its page shows a skeleton until it comes. */
     loadingPages?: boolean;
+    /** What the rows are sorted by: a date or a size shows in the row. */
+    sort?: DownloadsSort;
     /** The key of the download whose page shows. */
     selected?: string | null;
     /** The name the list's place is kept under (lib/place.ts). */
@@ -69,7 +73,14 @@
       name: page?.name ?? d.name,
       version: d.installed[0]?.version ?? d.archives[0]?.version ?? '',
       summary: page?.summary ?? d.archives[0]?.title ?? '',
-      publisher: d.archives.length > 1 ? `${author} · ${d.archives.length} files` : author,
+      publisher: [
+        author,
+        d.archives.length > 1 && `${d.archives.length} files`,
+        d.archives.length && sort === 'newest' && shortDate(d.archives[0].modified),
+        d.archives.length && sort === 'size' && bytes(sizeOf(d)),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       picture: page?.thumbnailUrl,
     };
   };

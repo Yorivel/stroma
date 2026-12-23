@@ -12,8 +12,10 @@ import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
+import { fromBin, TO_BIN } from './texts';
 import type {
   Download,
+  DownloadArchive,
   DownloadUpdate,
   DownloadsView,
   Entry,
@@ -44,6 +46,8 @@ export interface DownloadsHost extends Workbench {
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
   showInModList(name: string): void;
+  /** A mod's page opened in the browser for its download (a free account's way). */
+  pageOpened(): void;
 }
 
 /** How many pages `readPages` asks for at a time: one request of the core's (nexus/pages.rs `BATCH`). */
@@ -463,6 +467,7 @@ export class Downloads {
     }
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
     void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
+    host.pageOpened();
     return null;
   }
 
@@ -473,7 +478,7 @@ export class Downloads {
   doing = (mod: Subject): Work | undefined => {
     const game = this.#host.current?.game.id;
     if (!game) return undefined;
-    if (this.#asking.includes(`${game}|${mod.modId}`)) return { label: 'Installing' };
+    if (this.#asking.includes(`${game}|${mod.modId}`)) return { label: this.#host.premium ? 'Installing' : 'Opening' };
     return this.#host.operations.on(game, mod);
   };
 
@@ -486,10 +491,10 @@ export class Downloads {
     return { modId: mod.modId, fileId: mod.archives.find((a) => a.file === file)?.fileId ?? null, name };
   }
 
-  /** A mod not downloaded yet: its main file, asked which when its page has several. */
+  /** A mod not downloaded yet: its main file, asked which when its page has several. A free account gets that file's
+   *  own page. */
   async getMod(modId: number) {
     const host = this.#host;
-    if (!host.premium) return void (await this.getFile(modId));
     const into = this.openPlace();
     if (!into) return;
     const asking = `${into.game.id}|${modId}`;
@@ -501,13 +506,16 @@ export class Downloads {
       this.#asking = this.#asking.filter((a) => a !== asking);
     }
     const files = this.#of(into.game.id).files[modId];
-    if (!files) return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");
+    if (!files) {
+      if (!host.premium) return void (await this.getFile(modId)); // (the page lists them)
+      return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");
+    }
     const main = files.filter((f) => f.category === 'MAIN');
     const offered = main.length ? main : currentFiles(files);
     if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
     if (offered.length === 1) return void (await this.getFile(modId, offered[0].fileId, { into }));
     host.ask({
-      placeholder: 'Which file should be installed?',
+      placeholder: `Which file should be ${host.premium ? 'installed' : 'downloaded'}?`,
       items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
       onpick: (item) => void this.getFile(modId, Number(item.id), { into }),
     });
@@ -695,13 +703,38 @@ export class Downloads {
         ? [
             {
               label: 'Reveal in File Explorer',
-              run: () => void host.call('reveal_download', { game: host.current?.game.id, file: d.archives[0].file }),
+              run: () => this.#reveal(d.archives[0].file),
             },
             'separator' as const,
             { label: 'Delete', keybinding: 'Del', run: () => void this.remove([d]) },
           ]
         : []),
     ];
+  }
+
+  /** One archive's menu on its mod's page: Update or Install, its files, where it is, and deleting only it. */
+  archiveMenu = (archive: DownloadArchive, first: MenuEntry): MenuEntry[] => [
+    first,
+    {
+      label: 'Choose Files...',
+      run: () => void this.#host.installing.sortFiles({ archive: this.archive(archive.file) }),
+    },
+    'separator',
+    { label: 'Reveal in File Explorer', run: () => this.#reveal(archive.file) },
+    'separator',
+    { label: 'Delete', run: () => void this.#removeArchive(archive) },
+  ];
+
+  #reveal = (file: string) => void this.#host.call('reveal_download', { game: this.#host.current?.game.id, file });
+
+  /** Deletes one archive, asked first; the mod installed from it stays. */
+  async #removeArchive({ file, installed }: DownloadArchive) {
+    const game = this.#host.current?.game.id;
+    if (!game) return;
+    const stays = installed.length ? 'The mod installed from it stays. ' : '';
+    if (!(await confirm(`Are you sure you want to delete '${file}'?`, stays + fromBin(1), TO_BIN))) return;
+    await this.#host.call('delete_download', { game, files: [file] });
+    await this.changed(game);
   }
 
   /** The menu of several rows: what can be done to all of them at once. */
@@ -747,15 +780,19 @@ export class Downloads {
     if (!game || !gone.length) return;
     const nameOf = (d: Download) => (d.modId === null ? undefined : this.pages[d.modId])?.name ?? d.name;
     const files = gone.flatMap((d) => d.archives.map((a) => a.file));
-    const where = `${files.length === 1 ? 'The archive goes' : `The ${files.length} archives go`} to the Recycle Bin${
-      gone.some((d) => d.installed.length) ? '; the mods installed from them stay' : ''
-    }.`;
+    const where = [
+      ...(files.length > gone.length
+        ? [`${gone.length === 1 ? 'It has' : 'They have'} ${files.length} archives.`]
+        : []),
+      ...(gone.some((d) => d.installed.length) ? ['The mods installed from them stay.'] : []),
+      fromBin(files.length),
+    ].join(' ');
     const sure = await confirm(
       gone.length === 1
         ? `Are you sure you want to delete '${nameOf(gone[0])}'?`
         : `Are you sure you want to delete the following ${gone.length} downloads?`,
       gone.length === 1 ? where : `${nameLines(gone.map(nameOf), 'download')}\n\n${where}`,
-      '&Move to Recycle Bin',
+      TO_BIN,
     );
     if (!sure) return;
     await this.#host.call('delete_download', { game, files });

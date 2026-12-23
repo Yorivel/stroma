@@ -214,6 +214,8 @@ export class NexusBrowse {
   choices = $state<Record<string, BrowseChoice>>({});
   /** The selected card's page id, by game. */
   selected = $state<Record<string, number | null>>({});
+  /** What is searched in the tab, by game (kept while another tab shows). */
+  searches = $state<Record<string, string>>({});
   /** Show the hidden mods too (the tab's Show Hidden), by game. */
   showHidden = $state<Record<string, boolean>>({});
   /** The domain of each game a scan step is for (steps name the domain). */
@@ -244,6 +246,7 @@ export class NexusBrowse {
     this.catalogues = keys(this.catalogues);
     this.reads = keys(this.reads);
     this.choices = keys(this.choices);
+    this.searches = keys(this.searches);
     this.selected = keys(this.selected);
     this.showHidden = keys(this.showHidden);
     for (const [domain, game] of Object.entries(this.#domains)) if (game === old) this.#domains[domain] = id;
@@ -394,6 +397,9 @@ export class NexusBrowse {
     const files = this.#host.downloads.files[card.modId];
     return files && files.filter((f) => f.category === 'MAIN').length === 1 ? 'install' : 'browse';
   }
+
+  /** What the button of a mod that isn't downloaded says (as on its page). */
+  getLabel = $derived.by(() => this.#host.downloads.getLabel);
 
   /** What runs on a card's mod now. */
   doing = (card: BrowseCard) => this.#host.downloads.doing({ modId: card.modId });

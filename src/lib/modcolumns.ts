@@ -30,8 +30,10 @@ export const ON_WIDTH = 62;
 const NAME_WIDTH = 360;
 /** The narrowest a column can be dragged; Flags stays as wide as its five icons, also in a narrow list. */
 const MIN_WIDTH = 50;
+/** Name keeps enough to tell mods apart in a narrow window: the others give way first. */
+const LEAST_NAME_WIDTH = 140;
 const FLAGS_WIDTH = 110;
-const minOf = (id: 'name' | ColumnId) => (id === 'flags' ? FLAGS_WIDTH : MIN_WIDTH);
+const minOf = (id: 'name' | ColumnId) => (id === 'flags' ? FLAGS_WIDTH : id === 'name' ? LEAST_NAME_WIDTH : MIN_WIDTH);
 
 const isColumn = (id: string): id is ColumnId => Object.hasOwn(COLUMNS, id);
 export const COLUMN_IDS = Object.keys(COLUMNS).filter(isColumn);
@@ -54,7 +56,7 @@ export const gridOf = (shown: ColumnId[], widths: Record<string, number>): strin
   [
     `${ON_WIDTH}px`,
     ...(['name', ...shown] as const).map(
-      (id) => `minmax(${id === 'flags' ? `${FLAGS_WIDTH}px` : 0}, ${widthOf(id, widths)}fr)`,
+      (id) => `minmax(${id === 'flags' || id === 'name' ? `${minOf(id)}px` : 0}, ${widthOf(id, widths)}fr)`,
     ),
   ].join(' ');
 

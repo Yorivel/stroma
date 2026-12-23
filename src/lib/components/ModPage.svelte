@@ -22,6 +22,7 @@
   import type {
     Download,
     DownloadArchive,
+    MenuEntry,
     DownloadUpdate,
     ModFile,
     NexusPage,
@@ -45,6 +46,7 @@
     onget,
     requirements,
     onrequirement,
+    archiveMenu,
   }: {
     download: Download;
     page?: NexusPage;
@@ -72,6 +74,8 @@
     /** What its page lists as required, as it stands in the open profile (PageFiles). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
+    /** A downloaded file's right-click menu, `first` being its button. */
+    archiveMenu: (archive: DownloadArchive, first: MenuEntry) => MenuEntry[];
   } = $props();
 
   const work = $derived(doing({ modId: download.modId, files: download.archives.map((a) => a.file) }));
@@ -191,6 +195,7 @@
           {onupdate}
           {requirements}
           {onrequirement}
+          {archiveMenu}
         />
       {/if}
     </div>

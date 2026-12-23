@@ -65,3 +65,7 @@ export function nameProblem(kind: string, typed: string, taken: string[], folder
 
 /** A day as the user's Windows writes it; `seconds` since 1970. */
 export const shortDate = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
+
+/** How much room a download's archives take. */
+export const sizeOf = (download: { archives: { size: number }[] }): number =>
+  download.archives.reduce((sum, a) => sum + a.size, 0);

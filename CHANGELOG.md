@@ -32,6 +32,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Ctrl+C in a list copies the names of the selected rows.
 - Names that are cut off show whole in a tooltip, tabs and their close buttons have tooltips, and tooltips show for the keyboard as well.
 - Notifications can be reached with the keyboard: Notifications: Focus Notification Toast, and Ctrl+Shift+A for the newest one's first button.
+- Downloads and the mod list have Sort By in a menu: Downloads by name, newest or size (the row shows the date or size), the mod list also in View > Sort Mod List By, with Load Order to go back.
+- A downloaded file has its own right-click menu on its mod's page: Choose Files..., Reveal in File Explorer, and Delete for that one archive.
+- The sections of Collections can be hidden and stay folded, and the searches in Nexus Mods and Collections stay while another tab or view shows.
 
 ### Changed
 
@@ -63,6 +66,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Escape on a right-click menu in Storage and in a mod's window closes the window too, as it does in Settings and Keyboard Shortcuts.
 - Every question before files go to the Recycle Bin has the same button, Move to Recycle Bin, and says that they can be restored; Delete is left for what is gone for good.
 - Help > About Stroma is a window with the versions of Stroma, WebView2 and Windows, and Copy puts them on the clipboard for a report.
+- With a free Nexus Mods account the button says Download everywhere, opens the page of the very file, and the first time says how the file comes back to Stroma.
+- An empty Nexus Mods tab says why: all mods are up to date, no mods match the filters, or nothing tracked, endorsed or downloaded yet.
+- In a narrow window the mod list keeps room for the names; the other columns give way first.
 
 ### Fixed
 

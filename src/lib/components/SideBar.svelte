@@ -23,7 +23,7 @@
   import { type Loaded } from '#lib/loaded.ts';
   import { tick, untrack } from 'svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import { byName, nameProblem } from '#lib/format.ts';
+  import { byName, nameProblem, sizeOf } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu, isBlank } from '#lib/contextmenu.svelte.ts';
   import { reveal } from '#lib/dom.ts';
@@ -33,7 +33,15 @@
   import { ListState } from '#lib/list.svelte.ts';
   import { toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
-  import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
+  import type {
+    Download,
+    DownloadsSort,
+    DownloadUpdate,
+    DownloadsView,
+    MenuEntry,
+    NexusPage,
+    Profile,
+  } from '#lib/types.ts';
   import { isMovable, sectionsOf } from '#lib/views.ts';
   import { viewDrag } from '#lib/viewdrag.svelte.ts';
   import { keepsScroll } from '#lib/place.ts';
@@ -77,6 +85,7 @@
     downloadKey = () => false,
     game = '',
     downloadsMore = [],
+    downloadsSort = 'name',
     onopendownloads,
     onbrowse,
     onopendownload,
@@ -153,6 +162,8 @@
     game?: string;
     /** The Downloads view's "..." menu. */
     downloadsMore?: MenuEntry[];
+    /** What the Downloads view is sorted by. */
+    downloadsSort?: DownloadsSort;
     /** Open Downloads Folder. */
     onopendownloads?: () => void;
     /** Browse Nexus Mods: the game's Nexus Mods tab (#87). */
@@ -219,7 +230,10 @@
         return words.every((w) => text.includes(w));
       })
       .map((d) => ({ d, name: pageOf(d)?.name ?? d.name }));
-    const rows = named.sort((a, b) => byName(a.name, b.name)).map((n) => n.d);
+    // (a tracked mod without a file goes after those with one)
+    const weight = (d: Download) =>
+      downloadsSort === 'newest' ? (d.archives[0]?.modified ?? 0) : downloadsSort === 'size' ? sizeOf(d) : 0;
+    const rows = named.sort((a, b) => weight(b.d) - weight(a.d) || byName(a.name, b.name)).map((n) => n.d);
     return {
       'Not Installed': rows.filter((d) => !d.installed.length),
       Installed: rows.filter((d) => d.installed.length),
@@ -512,6 +526,7 @@
                 rows={sectionRows[id] ?? []}
                 {pages}
                 {loadingPages}
+                sort={downloadsSort}
                 {updates}
                 onupdate={(d) => onupdate?.(d)}
                 bind:selected={selectedDownload}

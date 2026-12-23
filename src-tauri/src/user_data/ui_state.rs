@@ -70,6 +70,10 @@ pub struct UiState {
     pub sections: BTreeMap<String, bool>,
     /// Side bar sections hidden by title (their context menu's Hide), as VS Code keeps hidden views.
     pub hidden_sections: Vec<String>,
+    /// What the Downloads view is sorted by (the interface owns the names).
+    pub downloads_sort: String,
+    /// What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma).
+    pub explained: Vec<String>,
     /// The status bar: shown, and its items hidden.
     pub status_bar: StatusBarState,
     /// The open editor tabs, by id, and the active one. None: the app's default tabs.
@@ -126,6 +130,8 @@ impl Default for UiState {
             page_names_offered: Vec::new(),
             sections: BTreeMap::new(),
             hidden_sections: Vec::new(),
+            downloads_sort: String::new(),
+            explained: Vec::new(),
             status_bar: StatusBarState::default(),
             tabs: None,
             active_tab: None,
@@ -684,6 +690,8 @@ mod tests {
             page_names_offered: vec!["dev/Game".into()],
             sections: BTreeMap::from([("Output".to_owned(), true)]),
             hidden_sections: vec!["Saves".into()],
+            downloads_sort: "newest".into(),
+            explained: vec!["nexus-page".into()],
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),

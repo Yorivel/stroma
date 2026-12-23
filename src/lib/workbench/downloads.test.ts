@@ -61,11 +61,34 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
+    pageOpened: () => void log.push('page opened'),
   };
 }
 const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
 
 describe('Downloads', () => {
+  it('deletes one archive of several, and only it', async () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log));
+    const archive = { file: 'a-1.0.zip', installed: [] } as unknown as Download['archives'][number];
+    const menu = d.archiveMenu(archive, { label: 'Install', run: () => {} });
+    expect(labels(menu)).toEqual(['Install', 'Choose Files...', '-', 'Reveal in File Explorer', '-', 'Delete']);
+    sure.answer = true;
+    const entry = menu.at(-1);
+    if (typeof entry === 'object') entry.run();
+    await vi.waitFor(() => expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a-1.0.zip"]}']));
+  });
+
+  it("opens the file's own page for a free account", async () => {
+    const log: string[] = [];
+    core.answers.nexus_files = null;
+    const d = new Downloads(host([], log));
+    d.learn('lib/Alba', { files: { 7: [{ fileId: 70, category: 'MAIN', name: 'A' } as ModFile] } });
+    await d.getMod(7);
+    expect(log[0]).toContain('/mods/7?tab=files&file_id=70');
+    expect(log[1]).toBe('page opened');
+  });
+
   it("shows a tracked mod as its download's row where it is downloaded, and offers the rest", () => {
     const d = new Downloads(host());
     d.learn('lib/Alba', {
@@ -204,7 +227,7 @@ describe('Downloads', () => {
         premium
           ? 'download nxm://alba/mods/1/files/9'
           : 'open_link {"url":"https://www.nexusmods.com/alba/mods/1?tab=files&file_id=9"}',
-        ...(premium ? ['install D:\\dl\\got.zip over Alpha'] : []),
+        premium ? 'install D:\\dl\\got.zip over Alpha' : 'page opened',
       ]);
     }
   });

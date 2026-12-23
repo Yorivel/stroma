@@ -596,6 +596,9 @@ export interface ModListState {
   'show-ignored-conflicts': boolean;
 }
 
+/** What the Downloads view is sorted by (its "..." menu). */
+export type DownloadsSort = 'name' | 'newest' | 'size';
+
 export interface UiState {
   'side-bar-width': number;
   'side-bar-visible': boolean;
@@ -631,6 +634,10 @@ export interface UiState {
   sections: Record<string, boolean>;
   /** Side bar sections hidden (their context menu), by title. */
   'hidden-sections': string[];
+  /** What the Downloads view is sorted by. */
+  'downloads-sort'?: DownloadsSort;
+  /** What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma). */
+  explained?: string[];
   /** The status bar: shown, and its items hidden by id (its context menu). */
   'status-bar': { visible: boolean; 'hidden-items': string[] };
   /** The open tabs' ids and the active one; missing: the default tabs. */

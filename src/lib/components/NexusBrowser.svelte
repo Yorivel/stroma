@@ -7,6 +7,7 @@
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show in Mod List), Details, and its menu (also its right-click menu).
    */
+  import { untrack } from 'svelte';
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import WorkButton from './WorkButton.svelte';
@@ -19,7 +20,16 @@
   import { hover } from '#lib/hover.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import { ONLYS, SHOWS, SORTS, toggled, type BrowseCard, type NexusBrowse } from '#lib/workbench/browse.svelte.ts';
-  import type { MenuEntry } from '#lib/types.ts';
+  import type { BrowseShow, MenuEntry } from '#lib/types.ts';
+
+  /** What each choice of Show says when it has no mods. */
+  const NONE: Record<BrowseShow, string> = {
+    all: 'No mods found.',
+    updates: 'All mods are up to date.',
+    tracked: "You don't track any mods of this game.",
+    endorsed: "You haven't endorsed any mods of this game.",
+    history: 'Nothing downloaded for this game yet.',
+  };
 
   let {
     browse,
@@ -35,9 +45,9 @@
     onshown: (cards: BrowseCard[]) => void;
   } = $props();
 
-  let search = $state('');
+  const search = $derived(browse.searches[game] ?? '');
   /** The search as typed, a moment after the typing stops (filtering thousands of cards per key is felt). */
-  let searched = $state('');
+  let searched = $state(untrack(() => search));
   $effect(() => {
     const typed = search;
     const timer = window.setTimeout(() => (searched = typed), typed ? 150 : 0);
@@ -113,7 +123,19 @@
     }));
   const clearFilters = () => browse.choose(game, { only: [] });
 
-  const BUTTON = { install: 'Install', browse: 'Browse', update: 'Update', show: 'Show in Mod List' };
+  const BUTTON = $derived({
+    install: browse.getLabel,
+    browse: 'Browse',
+    update: 'Update',
+    show: 'Show in Mod List',
+  });
+  /** Why there are no cards: what was asked for hides them all, or there are none. */
+  const none = $derived.by(() => {
+    if (catalogue?.scanning && !catalogue.cards.length) return 'Reading the mods from Nexus Mods...';
+    if (searched) return 'No mods match.';
+    if (choice.only.length) return 'No mods match the filters.';
+    return NONE[choice.show];
+  });
   const count = new Intl.NumberFormat();
   let grid = $state<{ focus(): void }>();
   let searchBox = $state<SearchBox>();
@@ -150,7 +172,12 @@
     </div>
     <div class="tools">
       <div class="search">
-        <SearchBox bind:this={searchBox} label="Search Mods" bind:value={search} ondown={() => grid?.focus()} />
+        <SearchBox
+          bind:this={searchBox}
+          label="Search Mods"
+          bind:value={() => search, (typed) => (browse.searches[game] = typed)}
+          ondown={() => grid?.focus()}
+        />
       </div>
       {@render tool('show', 'globe', 'Show', showEntries)}
       {@render tool(
@@ -175,7 +202,7 @@
     <LoadState of={browse.reads[game] ?? READING} what="the mods" />
   {:else if !cards.length}
     <p class="view-message">
-      {catalogue.scanning && !catalogue.cards.length ? 'Reading the mods from Nexus Mods...' : 'No mods match.'}
+      {none}
       {#if choice.only.length}<button class="link" onclick={clearFilters}>Clear Filters</button>{/if}
     </p>
   {:else}

@@ -57,13 +57,13 @@ describe('columns', () => {
     });
     expect(resizeColumns(['version', 'priority'], widths, 'name', 400, 500).version).toBe(50);
     expect(resizeColumns(['version', 'priority'], widths, 'version', -400, 500).version).toBe(50);
-    expect(gridOf(['version'], widths)).toBe('62px minmax(0, 300fr) minmax(0, 100fr)');
+    expect(gridOf(['version'], widths)).toBe('62px minmax(140px, 300fr) minmax(0, 100fr)');
   });
 
   it('never crop the flags', () => {
     const widths = { name: 300, flags: 200 };
     expect(resizeColumns(['flags'], widths, 'name', 400, 500)).toEqual({ name: 390, flags: 110 });
-    expect(gridOf(['flags'], widths)).toBe('62px minmax(0, 300fr) minmax(110px, 200fr)');
+    expect(gridOf(['flags'], widths)).toBe('62px minmax(140px, 300fr) minmax(110px, 200fr)');
   });
 });
 

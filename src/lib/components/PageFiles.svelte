@@ -15,6 +15,7 @@
     Download,
     DownloadArchive,
     DownloadUpdate,
+    MenuEntry,
     ModFile,
     Requirement,
     RequirementAction,
@@ -31,6 +32,7 @@
     onupdate,
     requirements = [],
     onrequirement,
+    archiveMenu,
   }: {
     download: Download;
     /** Its page's files, newest first. */
@@ -48,6 +50,8 @@
     /** What its page lists as required, as it stands in the open profile (its installed mod's). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
+    /** A downloaded file's right-click menu, `first` being its button. */
+    archiveMenu: (archive: DownloadArchive, first: MenuEntry) => MenuEntry[];
   } = $props();
 
   const files = $derived(valueOf(read));
@@ -143,6 +147,7 @@
         newer,
         () => (newer ? onupdate() : oninstall(archive)),
         doing({ modId: download.modId, fileId: archive.fileId, files: [archive.file] }),
+        archive,
       )}
     {/each}
   </section>
@@ -178,9 +183,16 @@
   prominent: boolean,
   run: () => void,
   work: Work | undefined,
+  archive?: DownloadArchive,
 )}
   <!-- (its button also in its right-click menu) -->
-  <div class="file" {@attach contextmenu(() => [{ label: action, disabled: !!work, run }])}>
+  <div
+    class="file"
+    {@attach contextmenu(() => {
+      const button = { label: action, disabled: !!work, run };
+      return archive ? archiveMenu(archive, button) : [button];
+    })}
+  >
     <div class="file-text">
       <div class="file-name">
         {title}{#if version && !title.includes(version)}<span class="label-description">{version}</span>{/if}

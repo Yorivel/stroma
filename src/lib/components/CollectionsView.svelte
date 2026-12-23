@@ -6,6 +6,7 @@
    * a profile was installed from a collection, the list is two sections as the Extensions view's Installed and
    * Popular: the profiles' collections (each with its revision, and Update when a newer one is out) above Nexus's.
    */
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import { load, type Loaded } from '#lib/loaded.ts';
@@ -27,6 +28,9 @@
     onopeninstalled,
     onupdate,
     installedMenu,
+    query = $bindable(''),
+    folded = $bindable({}),
+    hidden = $bindable([]),
   }: {
     /** The game whose collections show (a new one reads them again). */
     game: string;
@@ -41,9 +45,13 @@
     /** Its Update: the latest revision's page, to see what it changes and apply it, in its profile. */
     onupdate: (c: InstalledCollection) => void;
     installedMenu: (c: InstalledCollection) => MenuEntry[];
+    /** What is searched (kept while the view is away). */
+    query?: string;
+    /** Its sections open or folded, and those hidden, with the side bar's (State.toml): `collections:<title>`. */
+    folded?: Record<string, boolean>;
+    hidden?: string[];
   } = $props();
 
-  let query = $state('');
   let cards = $state<CollectionCard[]>([]);
   /** Where the next page starts (null: every one is read). */
   let next = $state<number | null>(null);
@@ -58,7 +66,8 @@
   let installedList = $state<{ focus(): void }>();
   let list = $state<{ focus(): void }>();
   /** Down in the search box: the first section that is open. */
-  const focusResults = () => (sections && installedOpen ? installedList : list)?.focus();
+  const focusResults = () =>
+    (sections && isShown('Installed') && isOpen('Installed') ? installedList : (list ?? installedList))?.focus();
   /** Each new search counts up: an older answer coming late is dropped. */
   let asked = 0;
 
@@ -130,44 +139,64 @@
     icon: 'extensions',
   });
   const sections = $derived(!query && installed.length > 0);
-  let installedOpen = $state(true);
-  let popularOpen = $state(true);
+  const TITLES = ['Installed', 'Nexus Mods'];
+  const keyOf = (title: string) => `collections:${title}`;
+  const isOpen = (title: string) => folded[keyOf(title)] ?? true;
+  const isShown = (title: string) => !hidden.includes(keyOf(title));
+  const section = (title: string) => ({
+    title,
+    open: isOpen(title),
+    ontoggle: (open: boolean) => (folded = { ...folded, [keyOf(title)]: open }),
+  });
+  /** A section header's menu: which of them show (the last one stays), as the Downloads view's. */
+  function headerMenu(target: Element): MenuEntry[] | null {
+    if (!target.closest('.pane-header')) return null;
+    return TITLES.map((title) => ({
+      label: title,
+      checked: isShown(title),
+      disabled: isShown(title) && TITLES.filter(isShown).length === 1,
+      run: () => {
+        const key = keyOf(title);
+        hidden = isShown(title) ? [...hidden, key] : hidden.filter((h) => h !== key);
+      },
+    }));
+  }
 
   export function focus() {
     input?.focus();
   }
 </script>
 
-<div class="collections" {@attach finds(() => input?.focus())}>
+<div class="collections" {@attach finds(() => input?.focus())} {@attach contextmenu(headerMenu)}>
   <div class="view-search">
     <SearchBox label="Search Collections" bind:value={query} bind:this={input} ondown={focusResults} />
   </div>
   <div class="list-scroll" {@attach scrollbar({ smooth: 125 })} {@attach keepsScroll(`collections|${game}`)}>
     {#if sections}
-      <SideSection title="Installed" bind:open={installedOpen} badge={installed.length}>
-        <ExtensionList
-          bind:this={installedList}
-          place={`collections|${game}|installed`}
-          menu={installedMenu}
-          label="Installed"
-          rows={installed}
-          key={installedKey}
-          look={installedLook}
-          bind:selected
-          onopen={onopeninstalled}
-        >
-          {#snippet actions(c, active)}
-            {#if newerRevision(c)}
-              <button class="extension-action update" tabindex={active ? 0 : -1} onclick={() => onupdate(c)}>
-                Update
-              </button>
-            {/if}
-          {/snippet}
-        </ExtensionList>
-      </SideSection>
-      <SideSection title="Nexus Mods" bind:open={popularOpen}>
-        {@render all()}
-      </SideSection>
+      {#if isShown('Installed')}<SideSection {...section('Installed')} badge={installed.length}>
+          <ExtensionList
+            bind:this={installedList}
+            place={`collections|${game}|installed`}
+            menu={installedMenu}
+            label="Installed"
+            rows={installed}
+            key={installedKey}
+            look={installedLook}
+            bind:selected
+            onopen={onopeninstalled}
+          >
+            {#snippet actions(c, active)}
+              {#if newerRevision(c)}
+                <button class="extension-action update" tabindex={active ? 0 : -1} onclick={() => onupdate(c)}>
+                  Update
+                </button>
+              {/if}
+            {/snippet}
+          </ExtensionList>
+        </SideSection>{/if}
+      {#if isShown('Nexus Mods')}<SideSection {...section('Nexus Mods')}>
+          {@render all()}
+        </SideSection>{/if}
     {:else}
       {@render all()}
     {/if}

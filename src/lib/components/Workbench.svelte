@@ -112,6 +112,7 @@
   import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '#lib/home.ts';
   import {
     BY_PRIORITY,
+    inLoadOrder,
     COLUMN_IDS,
     COLUMNS,
     DEFAULT_COLUMNS,
@@ -147,6 +148,7 @@
     GamePlace,
     ColorTheme,
     Download,
+    DownloadsSort,
     DownloadUpdate,
     Entry,
     ModWindowTab,
@@ -549,6 +551,25 @@
     'separator',
     { label: 'Reset Columns', run: () => (listState = { ...listState, ...DEFAULT_COLUMNS }) },
   ];
+  /** Sort By: the headings' right-click menu and View > Sort Mod List By (Priority ascending: the load order). */
+  const sortEntries = (): MenuEntry[] => {
+    const set = (sort: Sort) => (sorts[profileTab] = sort);
+    const { by, descending } = listSort;
+    return [
+      { label: 'On', checked: by === 'on', run: () => set({ by: 'on', descending }) },
+      { label: 'Name', checked: by === 'name', run: () => set({ by: 'name', descending }) },
+      ...listColumns.map((id) => ({
+        label: COLUMNS[id].label,
+        checked: by === id,
+        run: () => set({ by: id, descending }),
+      })),
+      'separator',
+      { label: 'Ascending', checked: !descending, run: () => set({ by, descending: false }) },
+      { label: 'Descending', checked: descending, run: () => set({ by, descending: true }) },
+      'separator',
+      { label: 'Load Order', disabled: inLoadOrder(listSort), run: () => set(BY_PRIORITY) },
+    ];
+  };
   /** What each mod's flags say, by name: its update on Nexus Mods (unless its updates are ignored), what to check,
    *  its conflicts, and the account's marks. */
   const modFlags = $derived.by(() => {
@@ -1128,6 +1149,15 @@
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
+    pageOpened: () => {
+      if (explained.includes('nexus-page')) return;
+      explained = [...explained, 'nexus-page'];
+      notify(
+        'info',
+        "Press 'Mod Manager Download' on the page that opened: the file comes to Stroma by itself.",
+        'Nexus Mods lets only Premium accounts download without the page.',
+      );
+    },
   });
 
   // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)
@@ -2636,6 +2666,14 @@
   // --- How the app was left (State.toml, issue #20): read at start, written shortly after any of it changes
   let sections = $state<Record<string, boolean>>({});
   let hiddenSections = $state<string[]>([]);
+  const DOWNLOAD_SORTS: { id: DownloadsSort; label: string }[] = [
+    { id: 'name', label: 'Name' },
+    { id: 'newest', label: 'Newest First' },
+    { id: 'size', label: 'Size' },
+  ];
+  let downloadsSort = $state<DownloadsSort>('name');
+  /** What was explained once, by name. */
+  let explained = $state.raw<string[]>([]);
   let statusBarVisible = $state(true);
   let hiddenStatusItems = $state<string[]>([]);
   let titleBar = $state<TitleBarShown>({
@@ -2692,6 +2730,8 @@
       activityBarVisible = ui['activity-bar'].visible;
       sections = ui.sections;
       hiddenSections = ui['hidden-sections'];
+      downloadsSort = DOWNLOAD_SORTS.find((s) => s.id === ui['downloads-sort'])?.id ?? 'name';
+      explained = ui.explained ?? [];
       statusBarVisible = ui['status-bar'].visible;
       zoomLevel = ui['zoom-level'] ?? 0;
       hiddenStatusItems = ui['status-bar']['hidden-items'];
@@ -2753,6 +2793,8 @@
       'nexus-browse': browse.saved(),
       sections,
       'hidden-sections': hiddenSections,
+      'downloads-sort': downloadsSort,
+      explained,
       'zoom-level': zoomLevel,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
       tabs: tabs.map((t) => t.id),
@@ -4065,6 +4107,12 @@
       'collections',
       'browse-nexus',
       '-',
+      {
+        label: 'Sort Mod List By',
+        run: () => {},
+        disabled: !hasGame || activeTab !== profileTab,
+        submenu: sortEntries(),
+      },
       { label: 'Mod List Columns', run: () => {}, submenu: columnsMenu() },
       '-',
       'output',
@@ -4314,6 +4362,7 @@
         bind:subTab={nexusTab.subTab}
         getLabel={downloads.getLabel}
         doing={downloads.doing}
+        archiveMenu={downloads.archiveMenu}
         onback={nexusTab.back}
         onlink={nexusTab.follow}
         onbrowser={openLink}
@@ -4474,7 +4523,18 @@
         downloadMenu={(d, picked) => downloads.menu(d, picked)}
         downloadKey={downloads.key}
         game={current?.game.id}
+        {downloadsSort}
         downloadsMore={[
+          {
+            label: 'Sort By',
+            run: () => {},
+            submenu: DOWNLOAD_SORTS.map(({ id, label }) => ({
+              label,
+              checked: downloadsSort === id,
+              run: () => (downloadsSort = id),
+            })),
+          },
+          'separator',
           menuEntry(command('change-downloads-folder'), bindings),
           menuEntry(command('reset-downloads-folder'), bindings),
           'separator',
@@ -4668,7 +4728,11 @@
             widths={listState.widths}
             oncolumns={(columns) => (listState.columns = columns)}
             onwidths={(widths) => (listState.widths = widths)}
-            {columnsMenu}
+            columnsMenu={() => [
+              { label: 'Sort By', run: () => {}, submenu: sortEntries() },
+              'separator',
+              ...columnsMenu(),
+            ]}
             sort={listSort}
             onsort={(sort) => (sorts[profileTab] = sort)}
             collapsed={listFolded}
@@ -4947,6 +5011,9 @@
         {#if current}{const game = $derived(current.game.id)}<CollectionsView
             bind:this={collections.view}
             {game}
+            bind:query={() => collections.searches[game] ?? '', (typed) => (collections.searches[game] = typed)}
+            bind:folded={sections}
+            bind:hidden={hiddenSections}
             browse={(search, offset) => invoke<CollectionsFound | null>('collections', { game, search, offset })}
             onopen={(card) => void collections.open(game, card)}
             menu={(card) => collections.menu(game, card.slug, () => void collections.open(game, card))}
@@ -5036,6 +5103,7 @@
         update={downloads.rowUpdates[openDownload.key]}
         getLabel={downloads.getLabel}
         doing={downloads.doing}
+        archiveMenu={downloads.archiveMenu}
         onget={(file) => {
           const id = openDownload?.modId;
           if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));

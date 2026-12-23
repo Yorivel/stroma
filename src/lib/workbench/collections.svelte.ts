@@ -83,6 +83,8 @@ export class Collections {
   /** The view, once shown (focus). */
   view = $state<CollectionsView>();
   tabs = $state<Record<string, OpenCollection>>({});
+  /** What is searched in the view, by game (kept while another view shows). */
+  searches = $state<Record<string, string>>({});
   /** The open game's records: which revision each profile was installed from. */
   installed = $state<InstalledCollection[]>([]);
   /** Earlier revisions' mods, read when a page needs them; null when Nexus couldn't say. */

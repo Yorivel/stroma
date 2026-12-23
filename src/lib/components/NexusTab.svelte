@@ -18,6 +18,7 @@
   import type {
     Download,
     DownloadArchive,
+    MenuEntry,
     DownloadUpdate,
     ModFile,
     NexusPage,
@@ -45,6 +46,7 @@
     onupdate,
     requirements,
     onrequirement,
+    archiveMenu,
   }: {
     /** The mod whose page shows, as the Downloads view has it. */
     download: Download;
@@ -71,6 +73,8 @@
     /** What its page lists as required, as it stands in the open profile (PageFiles). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
+    /** A downloaded file's right-click menu, `first` being its button. */
+    archiveMenu: (archive: DownloadArchive, first: MenuEntry) => MenuEntry[];
   } = $props();
 
   const SUB_TABS: [NexusSubTab, string][] = [
@@ -151,6 +155,7 @@
           {onupdate}
           {requirements}
           {onrequirement}
+          {archiveMenu}
         />
       </div>
     {:else if description.state !== 'there'}
