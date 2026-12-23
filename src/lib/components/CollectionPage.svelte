@@ -86,7 +86,7 @@
         ? { label: 'Show in Mod List', disabled: !canInstall || !onshow, run: () => onshow?.(s.name) }
         : { label: getButton(s), run: () => onget(m) },
       'separator',
-      { label: 'Open Mod Page', disabled: !url, run: () => url && onlink(url) },
+      { label: 'Open on Nexus Mods', disabled: !url, run: () => url && onlink(url) },
       { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },
     ];
   }

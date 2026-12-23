@@ -187,7 +187,7 @@ export class ModWindowArea {
       'separator',
       {
         label: paths.length ? 'Delete' : 'Delete All Files...',
-        keybinding: paths.length ? undefined : 'Del',
+        keybinding: 'Del',
         disabled: running,
         run: () => void this.deleteOutput(paths),
       },
@@ -219,6 +219,11 @@ export class ModWindowArea {
       })),
       onpick: (item) => void host.edit('output_to_mod', { paths, name: item.id, new: false }),
     });
+  }
+
+  /** Deletes Game Output's files in `rows`: none is nothing here, not all of them; not while the game runs. */
+  async deleteRows(rows: FileRow[]) {
+    if (rows.length && !this.#host.running) await this.deleteOutput(rows.map((r) => r.file.path));
   }
 
   async deleteOutput(paths: string[]) {

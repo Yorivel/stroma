@@ -39,6 +39,7 @@
     fileMenu,
     conflictMenu,
     onreveal,
+    ondelete,
     nexus,
   }: {
     /** The mod; null: Game Output. */
@@ -75,6 +76,8 @@
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
     /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
     onreveal: (row: FileRow | ConflictRow) => void;
+    /** Delete on files of Game Output. */
+    ondelete: (rows: FileRow[]) => void;
   } = $props();
 
   let foldedFiles = $state<Record<string, boolean>>({});
@@ -105,6 +108,11 @@
   const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
     if (!(e.shiftKey && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'r')) return false;
     onreveal(row);
+    return true;
+  };
+  const fileKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[]) => {
+    if (mod || e.key !== 'Delete' || e.ctrlKey || e.shiftKey || e.altKey) return revealKey(e, row);
+    ondelete(selected);
     return true;
   };
 </script>
@@ -216,7 +224,7 @@
             tab = 'text';
           } else onreveal(row);
         }}
-        onkey={revealKey}
+        onkey={fileKey}
         onaction={(row) => onhide(row.file)}
       />
     {:else}

@@ -86,6 +86,17 @@ describe('Storage', () => {
     expect(two.filter(([, off]) => !off).map(([label]) => label)).toEqual(['Recount Sizes', 'Back Up...']);
   });
 
+  it("doesn't offer to start a game that isn't installed", () => {
+    const games = [
+      { id: 'l/A', install: 'C:\\A', outside: 'unsupported', found: [] },
+      { id: 'l/B', install: null, outside: 'unsupported', found: [] },
+    ] as unknown as Game[];
+    const storage = new Storage({ ...host(), games });
+    const start = (id: string) => labels(storage.gameMenu(library('l', []), [game(id)])).slice(0, 2);
+    expect(start('l/A').map(([, off]) => off)).toEqual([false, false]);
+    expect(start('l/B').map(([, off]) => off)).toEqual([true, true]);
+  });
+
   it('ticks Mods Outside Stroma as the game has it, and switches it through the core (#75)', async () => {
     const calls: unknown[] = [];
     const base = host([], ['l/B']);

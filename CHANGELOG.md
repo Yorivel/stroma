@@ -8,9 +8,13 @@ All notable changes to Stroma are recorded here. The format follows
 ### Added
 
 - Ignore Conflict (#84), in the right-click menu of a file in the Conflicts view and a mod's window: that file between those mods no longer shows there, nor in the mod list's arrows and separator counts. The game still gets the same mod's copy. Show Ignored Conflicts (the eye in the view's title, there once something is ignored) shows them dimmed, to look at or to stop ignoring them. Kept per profile, in its load order file
+- Menus: Browse Nexus Mods in View; Storage, Back Up All Games, Import Backup and Preferences in File; Check Game Files and Mods Outside Stroma in Run; Browse Nexus Mods and Open Game Settings in a game's right-click menu on Home. Import Backup is in the command palette too
+- Delete deletes the selected files in the Game Output window, asking first as its menu does
 
 ### Changed
 
+- Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
+- A collection's mods say Open on Nexus Mods in their menu, as everywhere else
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
 
 ### Fixed
@@ -18,6 +22,8 @@ All notable changes to Stroma are recorded here. The format follows
 - The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now
 - Keyboard Shortcuts: a command without a shortcut had Add Keybinding... twice in its right-click menu
 - Reveal in File Explorer is off for a mod whose folder is gone
+- Launch and Play Vanilla are off in the menus of a game that isn't installed
+- The Output view's filter was wider than its place, which could hide its filter button under the list beside it
 
 ## [0.50.0] - 2026-12-22
 

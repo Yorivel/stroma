@@ -216,7 +216,7 @@ export class Storage {
     const host = this.#host;
     const one = picked.length === 1;
     const game = () => host.games.find((g) => g.id === picked[0]?.id);
-    const off = !one || host.running.includes(picked[0].id);
+    const off = !one || host.running.includes(picked[0].id) || !game()?.install;
     return [
       { label: 'Launch', disabled: off, run: () => void (game() && host.launchGame(game()!)) },
       { label: 'Play Vanilla', disabled: off, run: () => void (game() && host.playVanilla(game()!)) },

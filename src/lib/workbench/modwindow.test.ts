@@ -60,6 +60,19 @@ describe('ModWindowArea', () => {
     expect(labels(area.fileMenu(exe, [exe]))).not.toContain('Run');
   });
 
+  it('deletes the rows picked in Game Output, never everything for none, and nothing while the game runs', async () => {
+    const edits: [string, Record<string, unknown>][] = [];
+    const { h } = host([], edits);
+    const area = new ModWindowArea(h);
+    area.show(null);
+    await area.deleteRows([]);
+    expect(edits).toEqual([]);
+    await area.deleteRows([row('cache.bin'), row('logs', true)]);
+    expect(edits).toEqual([['delete_output', { paths: ['cache.bin', 'logs'] }]]);
+    await new ModWindowArea({ ...h, running: true }).deleteRows([row('cache.bin')]);
+    expect(edits).toHaveLength(1);
+  });
+
   it('closes when its mod is gone from the list', () => {
     const { h, state } = host([]);
     const area = new ModWindowArea(h);

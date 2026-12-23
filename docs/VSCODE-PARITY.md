@@ -208,7 +208,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Every item has its "View: Show ..." command, in the View menu in the bar's order (VS Code's View menu lists its
   views so): Explorer Ctrl+Shift+E, Conflicts Ctrl+Shift+F (the Search view's key: it is laid out as Search), Tools
   Ctrl+Shift+D, Collections Ctrl+Shift+X; Mods, Downloads and Saves & Settings without a key (VS Code's views beyond
-  its five have none), bindable on the Keyboard Shortcuts page.
+  its five have none), bindable on the Keyboard Shortcuts page. After them the Nexus Mods tab, Browse Nexus Mods.
 
 ## Side bar and sections
 
@@ -503,7 +503,8 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Edit; Add to Tools says so in a notification with Show Tools.
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
   launch the game), Launch Profile (Run Without Debugging, Ctrl+F5: the profile shown), Tools: Select and Run... (Select and Start
-  Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them.
+  Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them, with Check Game Files
+  and Mods Outside Stroma after them.
 
 ## Conflicts view (M4, #9)
 
@@ -1156,7 +1157,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   thing): the same card, over the window while a game starts or runs.
 - Libraries in the File menu, where VS Code has Add Folder to Workspace...: Add Library... (Windows' folder picker:
   the library picked, or the `Stroma` folder in it, or, asked first, a new library there) and Find Libraries (the
-  first start's search on demand). Opening a `Library.stromalibrary` in Explorer adds its library too.
+  first start's search on demand), then Storage, Back Up All Games... and Import Backup..., and VS Code's Preferences
+  submenu with what Stroma has of it (Settings, Keyboard Shortcuts, Color Theme). Opening a `Library.stromalibrary` in Explorer adds its library too.
 - Updates from `abstractUpdateService.ts` / `updateService.win32.ts`: `update.mode` none / manual / start / default,
   first check 30 s after start (Stroma: 3 s, the check takes under a second), then hourly (default); Windows
   downloads at once in the background. States Idle,

@@ -47,7 +47,7 @@
     /** A click on a row that doesn't fold. */
     onpick?: (row: Row) => void;
     /** A key the tree has no use for, on the focused row: whether it was used. */
-    onkey?: (e: KeyboardEvent, row: Row) => boolean;
+    onkey?: (e: KeyboardEvent, row: Row, selected: Row[]) => boolean;
     /** Several rows can be selected. */
     multiple?: boolean;
     /** A row's button was pressed. */
@@ -171,7 +171,9 @@
     if (e.target !== tree) return;
     const at = rows.findIndex((r) => r.key === focused);
     const row = rows[at];
-    if (row && onkey?.(e, row)) return e.preventDefault();
+    // (as the menu: the selection when the row is in it, else the row alone)
+    const picked = row && !selection.has(row.key) ? [row] : rows.filter((r) => selection.has(r.key));
+    if (row && onkey?.(e, row, picked)) return e.preventDefault();
     if (multiple && e.ctrlKey && e.key === 'a') {
       select(rows.map((r) => r.key));
       return e.preventDefault();

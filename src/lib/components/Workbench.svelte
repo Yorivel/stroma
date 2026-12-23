@@ -837,6 +837,17 @@
     }
     await browse.open();
   }
+  /** "Browse Nexus Mods" and "Open Game Settings (TOML)", in a game's menus (its tab's, Home's). */
+  const browseEntry = (game: Game, profile: string): MenuEntry => ({
+    label: 'Browse Nexus Mods',
+    keybinding: game.id === current?.game.id ? keyOf('browse-nexus') : undefined,
+    disabled: !game.nexusDomain,
+    run: () => void browseNexus(game.id, profile),
+  });
+  const gameSettingsEntry = (game: Game): MenuEntry => ({
+    label: 'Open Game Settings (TOML)',
+    run: () => fileTabs.game(game),
+  });
   /** A card's menu: its details, the Downloads area's entries for it, and hiding it from the tab. */
   function cardMenu(game: string, card: BrowseCard): MenuEntry[] {
     const hidden = browse.choice(game).hidden.includes(card.modId);
@@ -1656,17 +1667,16 @@
       {
         label: `Launch '${profile}'`,
         keybinding: game.id === current?.game.id ? keyOf('launch-game') : undefined,
-        disabled: running.includes(game.id),
+        disabled: running.includes(game.id) || !game.install,
         run: () => void launchGame(game),
       },
-      { label: 'Play Vanilla', disabled: running.includes(game.id), run: () => playVanilla(game) },
-      { label: 'Check Game Files', run: () => void checkGameFiles(game) },
       {
-        label: 'Browse Nexus Mods',
-        keybinding: game.id === current?.game.id ? keyOf('browse-nexus') : undefined,
-        disabled: !game.nexusDomain,
-        run: () => void browseNexus(game.id, profile),
+        label: 'Play Vanilla',
+        disabled: running.includes(game.id) || !game.install,
+        run: () => playVanilla(game),
       },
+      { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      browseEntry(game, profile),
       ...storage.outsideEntry(game),
       ...storage.foundEntry(game),
       'separator',
@@ -1685,7 +1695,7 @@
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       storage.openFolderEntry(game.id),
-      { label: 'Open Game Settings (TOML)', run: () => fileTabs.game(game) },
+      gameSettingsEntry(game),
     ];
   }
 
@@ -2691,13 +2701,17 @@
       { label: 'Play Vanilla', disabled: cannot, run: () => playVanilla(game) },
       'separator',
       { label: 'Check Game Files', disabled: !game.install, run: () => void checkGameFiles(game) },
-      {
-        label: 'Browse Nexus Mods',
-        disabled: !game.nexusDomain,
-        run: () => void browseNexus(game.id, profiles.find((p) => p.main)?.name ?? game.profile),
-      },
+      browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
     ];
   };
+  /** A game's right-click menu on Home: the Storage page's, but for the sizes Home doesn't show; and what the game's
+   *  tab offers of the game. */
+  const homeMenu = ({ game, profiles }: HomeGame): MenuEntry[] =>
+    (places.menu(homeRow(game)) ?? []).flatMap((e) =>
+      typeof e === 'object' && e.label === 'Recount Sizes'
+        ? [browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile), gameSettingsEntry(game)]
+        : [e],
+    );
   const setHomeView = (view: SettingValues['home-view']) => void changeSetting('home-view', view);
   /** Custom starts from the order the games have now. */
   function setHomeOrder(order: SettingValues['home-order']) {
@@ -2775,6 +2789,7 @@
     { id: 'find-libraries', label: 'Find Libraries', icon: 'search', run: () => findLibraries() },
     { id: 'storage', label: 'Open Storage', icon: 'database', inModal: true, run: openStorage },
     { id: 'back-up-all', label: 'Back Up All Games...', icon: 'archive', run: () => void storage.backUpAll() },
+    { id: 'import-backup', label: 'Import Backup...', icon: 'archive', run: () => void storage.importBackup() },
     {
       // (VS Code's Run Without Debugging, Ctrl+F5)
       id: 'launch-game',
@@ -3347,8 +3362,30 @@
     run: () => {},
     submenu: entries(ids),
   });
+  /** VS Code's Preferences, in File and the Manage gear's menu. */
+  const preferences = $derived([
+    menuEntry(command('settings'), bindings, 'Settings'),
+    menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
+    menuEntry(command('color-theme'), bindings, 'Color Theme'),
+  ]);
   const menus = $derived([
-    menu('File', ['new-tab', 'open-profile', '-', 'add-game', '-', 'add-library', 'find-libraries', '-', 'exit']),
+    menu('File', [
+      'new-tab',
+      'open-profile',
+      '-',
+      'add-game',
+      '-',
+      'add-library',
+      'find-libraries',
+      menuEntry(command('storage'), bindings, 'Storage'),
+      '-',
+      'back-up-all',
+      'import-backup',
+      '-',
+      submenu('Preferences', preferences),
+      '-',
+      'exit',
+    ]),
     menu('Edit', ['find']),
     menu('Mods', [
       'open-mod-list',
@@ -3388,6 +3425,7 @@
       'saves-view',
       'tools',
       'collections',
+      'browse-nexus',
       '-',
       'go-to-mod',
       'filter-mods',
@@ -3396,7 +3434,18 @@
       'output',
     ]),
     // (VS Code's Run menu: Start Debugging, Run Without Debugging, ..., Add Configuration...)
-    menu('Run', ['run-tool', 'launch-game', 'play-vanilla', '-', 'select-and-run-tool', '-', 'add-tool']),
+    menu('Run', [
+      'run-tool',
+      'launch-game',
+      'play-vanilla',
+      '-',
+      'select-and-run-tool',
+      '-',
+      'add-tool',
+      '-',
+      'check-game-files',
+      ...(current ? storage.outsideEntry(current.game) : []),
+    ]),
     menu('Help', ['release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
   ]);
 
@@ -3658,6 +3707,7 @@
       fileMenu={modWindow.fileMenu}
       {conflictMenu}
       onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
+      ondelete={(rows) => void modWindow.deleteRows(rows)}
       nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
     />
     {#if windowGear && mod}
@@ -3735,9 +3785,7 @@
           menuEntry(command('command-palette'), bindings),
           'separator',
           menuEntry(command('storage'), bindings, 'Storage'), // (where VS Code's Profiles is)
-          menuEntry(command('settings'), bindings, 'Settings'),
-          menuEntry(command('keyboard-shortcuts'), bindings, 'Keyboard Shortcuts'),
-          menuEntry(command('color-theme'), bindings, 'Color Theme'),
+          ...preferences,
           ...(appUpdate.entry ? (['separator', appUpdate.entry] as MenuEntry[]) : []),
         ]}
         badge={appUpdate.badge}
@@ -3986,7 +4034,7 @@
           onattention={({ game }, what) => void attend(game, what)}
           onoutside={({ game }) => void storage.toggleOutside(game)}
           onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
-          menu={({ game }) => places.menu(homeRow(game)) ?? []}
+          menu={homeMenu}
           launchMenu={homeLaunchMenu}
           onkey={(e, { game }) => places.key(e, homeRow(game))}
         />
