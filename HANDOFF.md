@@ -6,7 +6,8 @@ written 2026-12-23. Not merged, no pull request, no release. **Delete this file 
 It was made in a Linux container: Stroma itself never ran. The interface was driven in Chromium over a made-up core, so
 everything under "To check on Windows" is still open.
 
-CI passed on `bc26125` (interface, and the core's rustfmt, clippy and tests on Windows); only documents changed after it.
+CI passed on `bc26125` (interface, and the core's rustfmt, clippy and tests on Windows); the core is unchanged since.
+See the branch's latest run for the interface.
 
 ## Done
 
@@ -20,6 +21,8 @@ CI passed on `bc26125` (interface, and the core's rustfmt, clippy and tests on W
 2. **Menu defects**, `60c9ec3`, from the audit below.
 3. **Tests** for `filters.ts`, `output.svelte.ts` and `slowclick.ts`, `bc26125`. (The downloads, mod list, browse and
    storage files, which the user was first told had none, already have theirs.)
+4. **The Nexus Mods tab's header** (`NexusBrowser.svelte`), as Home's: the user picked it from six mockups. It replaces
+   the Show and Only chips #87 had decided on.
 
 The commits are authored `Claude <noreply@anthropic.com>`, not the project's own address `CONTRIBUTING.md` asks for.
 
@@ -39,6 +42,7 @@ The user said yes to the first three as defaults; the last two came up while bui
 - Ignore a conflict on a real setup: it leaves the view and the arrows, survives a restart, and follows a mod's rename.
   Launch the game once: the same mod must still win the file.
 - The same for a file inside an archive (Cyberpunk 2077): it should disappear from both mods' sides.
+- The Nexus Mods tab's header with a real catalogue: while scanning, and after a scan that failed.
 - `CONTRIBUTING.md`'s live comparison with VS Code for the new title button and menu entry. No check in
   `tools/parity/checks` was run or added: they need Windows and both apps open.
 
