@@ -135,7 +135,16 @@ pub fn edit(path: &Path, remove: &[Keybinding], add: &[Keybinding]) -> Result<()
             list.remove(at);
         }
     }
+    let there = |list: &toml_edit::ArrayOfTables, entry: &Keybinding| {
+        list.iter().any(|t| {
+            let field = |name: &str| t.get(name).and_then(toml_edit::Item::as_str).unwrap_or_default();
+            entry.same(&Keybinding { key: field("key").to_owned(), command: field("command").to_owned() })
+        })
+    };
     for new in add {
+        if there(list, new) {
+            continue; // (one of it is enough: a second would only show as a second row)
+        }
         let mut table = toml_edit::Table::new();
         table.insert("key", toml_edit::value(normal(&new.key)));
         table.insert("command", toml_edit::value(new.command.trim()));
@@ -172,6 +181,10 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# Your keyboard shortcuts"));
         assert_eq!(load(&path).0, vec![kb("ctrl+shift+m", "open-mod-list"), kb("ctrl+b", "-toggle-sidebar")]);
+
+        // (one that is there already isn't written again)
+        edit(&path, &[], &[kb("CTRL+shift+m", "open-mod-list")]).unwrap();
+        assert_eq!(load(&path).0.len(), 2);
 
         // (a comment of the user's stays through an edit)
         std::fs::write(

@@ -29,6 +29,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Install on a "Downloaded" notification puts the mod into the game it was downloaded for, whichever is open by then
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it
+- Adding a keyboard shortcut a command already has emptied the window each time Keyboard Shortcuts was opened; it isn't added twice now, and a file with one twice still shows
 - The Output view's filter was wider than its place, which could hide its filter button under the list beside it
 
 ## [0.50.0] - 2026-12-22
