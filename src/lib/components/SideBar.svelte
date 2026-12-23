@@ -25,7 +25,7 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import { byName, nameProblem } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
-  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { contextmenu, isBlank } from '#lib/contextmenu.svelte.ts';
   import { reveal } from '#lib/dom.ts';
   import { finds } from '#lib/finds.ts';
   import { focusFrame, keepsFocus } from '#lib/focus.ts';
@@ -89,6 +89,7 @@
     paneBody,
     paneActions,
     titleActions,
+    blankMenu,
     children,
   }: {
     /** The view it shows: a built-in one, or a container of moved views. */
@@ -174,6 +175,8 @@
     paneActions?: Snippet<[string]>;
     /** A container of moved views: its title's actions (its one view's), and its content. */
     titleActions?: Snippet;
+    /** The menu of its empty space: what the view can do itself. */
+    blankMenu?: () => MenuEntry[];
     children?: Snippet;
   } = $props();
 
@@ -278,6 +281,7 @@
         ...layoutMenu,
         { label: 'Hide Primary Side Bar', keybinding: hideKey, run: onhide },
       ];
+    if (isBlank(target)) return blankMenu?.() ?? null;
     return null;
   }
 

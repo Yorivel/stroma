@@ -8,6 +8,9 @@
    * log only; Ctrl+F goes to the filter box. Under 600 px wide (and over 100 px tall) the filter is at its top rather
    * than in its title (viewPane.ts FilterViewPane): `narrow` says so.
    */
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { copyText } from '#lib/dom.ts';
+  import type { MenuEntry } from '#lib/types.ts';
   import { finds } from '#lib/finds.ts';
   import OutputFilter from './OutputFilter.svelte';
   import { formatLine, parseFilter, type OutputState } from '#lib/output.svelte.ts';
@@ -84,10 +87,22 @@
     if (line) output.autoScroll = line === view?.lastElementChild;
   }
 
+  const selectAll = () => view && getSelection()?.selectAllChildren(view);
+  /** The log's menu (output.contribution.ts: the read-only editor's Copy, then Clear Output). */
+  function menu(): MenuEntry[] {
+    const chosen = getSelection()?.toString() ?? '';
+    return [
+      { label: 'Copy', keybinding: 'Ctrl+C', disabled: !chosen, run: () => void copyText(chosen) },
+      { label: 'Select All', keybinding: 'Ctrl+A', run: selectAll },
+      'separator',
+      { label: 'Clear Output', run: () => output.clear() },
+    ];
+  }
+
   function keydown(e: KeyboardEvent) {
     if (!e.ctrlKey || e.shiftKey || e.altKey) return;
     const key = e.key.toLowerCase();
-    if (key === 'a' && view) getSelection()?.selectAllChildren(view);
+    if (key === 'a' && view) selectAll();
     else return;
     e.preventDefault();
     e.stopPropagation(); // (not the mod list's Find)
@@ -108,6 +123,7 @@
       bind:this={view}
       onmousedown={mousedown}
       onkeydown={keydown}
+      {@attach contextmenu(menu)}
       {@attach scrollbar({ size: 14 })}
     >
       {#each output.shown as line, i (i)}

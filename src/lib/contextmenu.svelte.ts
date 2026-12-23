@@ -5,7 +5,9 @@
  * (`Workbench.svelte` renders {@link contextMenu}'s `open`), and the focus goes back where it was when it closes.
  */
 import { attachment } from './attach';
+import { copyText } from './dom';
 import { holdFocus } from './focus';
+import { log } from './log';
 import type { MenuEntry } from './types';
 
 /** An open context menu: where, and whether the keyboard opened it. */
@@ -82,3 +84,70 @@ function contextmenuAction(node: HTMLElement, entries: Entries) {
 
 /** The attachment: `{@attach contextmenu((target) => entries)}` (lib/attach.ts). */
 export const contextmenu = attachment(contextmenuAction);
+
+/** Whether `target` is a view's empty space: no row, header or control. */
+export const isBlank = (target: Element): boolean =>
+  !target.closest('[role="treeitem"], [role="option"], .pane-header, .title, button, a, input, textarea, .log-place');
+
+type TextBox = HTMLInputElement | HTMLTextAreaElement;
+/** The text box `target` is, but for the code editor's own (Monaco has its menu). */
+function textBoxOf(target: EventTarget | null): TextBox | null {
+  if (!(target instanceof Element) || target.closest('.monaco-editor')) return null;
+  return target.closest<TextBox>(
+    'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"])',
+  );
+}
+
+/** A text box's menu (textInputActions.ts): Undo, Redo, Cut, Copy, Paste, Select All. */
+function textEntries(box: TextBox): MenuEntry[] {
+  const [from, to] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
+  const fixed = box.readOnly || box.disabled;
+  // (a hidden key can't be taken out)
+  const none = from === to || box.type === 'password';
+  // (execCommand: the one way that keeps the box's own undo history)
+  const act = (command: string, text?: string) => () => {
+    box.focus();
+    document.execCommand(command, false, text);
+  };
+  const paste = async () => {
+    try {
+      act('insertText', await navigator.clipboard.readText())();
+    } catch (e) {
+      log.warn(`pasting failed: ${e}`);
+    }
+  };
+  const copy = () => void copyText(box.value.slice(from, to));
+  return [
+    { label: 'Undo', keybinding: 'Ctrl+Z', disabled: fixed, run: act('undo') },
+    { label: 'Redo', keybinding: 'Ctrl+Y', disabled: fixed, run: act('redo') },
+    'separator',
+    { label: 'Cut', keybinding: 'Ctrl+X', disabled: none || fixed, run: () => (copy(), act('delete')()) },
+    { label: 'Copy', keybinding: 'Ctrl+C', disabled: none, run: copy },
+    { label: 'Paste', keybinding: 'Ctrl+V', disabled: fixed, run: () => void paste() },
+    'separator',
+    { label: 'Select All', keybinding: 'Ctrl+A', disabled: !box.value, run: () => (box.focus(), box.select()) },
+  ];
+}
+
+/** Every text box's menu, for the whole window (its events before their targets': the part around a box has a menu of
+ *  its own). The cleanup. */
+export function textBoxMenus(): () => void {
+  const show = (e: Event, at: (box: TextBox) => [number, number], keyboard: boolean) => {
+    const box = textBoxOf(e.target);
+    if (!box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    contextMenu.show(textEntries(box), ...at(box), keyboard);
+  };
+  const pointer = (e: MouseEvent) => show(e, () => [e.clientX, e.clientY], false);
+  const key = (e: KeyboardEvent) => {
+    if (!isMenuKey(e)) return;
+    show(e, (box) => [box.getBoundingClientRect().left, box.getBoundingClientRect().bottom], true);
+  };
+  window.addEventListener('contextmenu', pointer, true);
+  window.addEventListener('keydown', key, true);
+  return () => {
+    window.removeEventListener('contextmenu', pointer, true);
+    window.removeEventListener('keydown', key, true);
+  };
+}

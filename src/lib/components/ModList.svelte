@@ -948,7 +948,7 @@
 </script>
 
 {#snippet label(entry: Entry, found: Match[] | undefined)}
-  <span class="name">
+  <span class="name" {@attach hover({ text: entry.name, whenCut: true })}>
     {#if found}
       {const isCurrent = $derived(hitNames[current] === entry.name)}
       {#each pieces(entry.name, found) as piece}
@@ -1047,7 +1047,7 @@
     >
       {#if chosen && !radio}<span class="codicon codicon-check"></span>{/if}
     </button>
-    <span class="name">{part.folder}</span>
+    <span class="name" {@attach hover({ text: part.folder, whenCut: true })}>{part.folder}</span>
     {#if part.required}<span class="label-description">always on</span>{/if}
   </div>
 {/snippet}

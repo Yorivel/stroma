@@ -171,6 +171,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::game_folder,
         commands::reveal_game_file,
         commands::editor_file,
+        commands::editor_file_path,
+        commands::reveal_editor_file,
         commands::save_editor_file,
         commands::let_mod_win,
         commands::ignore_conflicts,

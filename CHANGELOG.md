@@ -28,6 +28,10 @@ All notable changes to Stroma are recorded here. The format follows
 - A game or tool that ends right after its start with an error says which, with Show Tool and Show Output
 - Tab keys, as in VS Code: Ctrl+Tab lists the tabs used last until Ctrl is let go, Ctrl+PageDown and Ctrl+PageUp go to the next and the previous tab (a mod window's own there), Alt+1 to Alt+9 and Alt+0 to a tab by its place, Alt+Left and Alt+Right back and forward, and Ctrl+Shift+T opens the tab closed last again.
 - F6 and Shift+F6 move the keyboard through the parts of the window, F11 fills the screen, Ctrl+= and Ctrl+- zoom the window (Ctrl+NumPad0 resets it; the zoom is kept), and F3 and Shift+F3 go through the matches of Find from anywhere in the list or the page.
+- Right-click menus where there were none: in a view's empty space (New Profile..., Add Tool..., Install Mod from File..., Refresh), in every text box (Cut, Copy, Paste), on notifications (Copy Text), in the Output, and on a file's tab (Copy Path, Copy Relative Path, Reveal in File Explorer).
+- Ctrl+C in a list copies the names of the selected rows.
+- Names that are cut off show whole in a tooltip, tabs and their close buttons have tooltips, and tooltips show for the keyboard as well.
+- Notifications can be reached with the keyboard: Notifications: Focus Notification Toast, and Ctrl+Shift+A for the newest one's first button.
 
 ### Changed
 
@@ -55,6 +59,8 @@ All notable changes to Stroma are recorded here. The format follows
 - A failed action's notification has Show Output
 - Closing Stroma waits for a delete or a copy at work, and has Close Anyway when that takes long
 - The box in the title bar searches the mods first, and the commands after a `>`; it says so on top, with the keys of both. The command palette lists the commands used last first, the others by name, and a gear beside each opens its keyboard shortcut.
+- The status bar's items do something: the profile opens another one, the enabled mods the mod list, the game Home, and the plug turns Mods Outside Stroma on or off. The game's version, which only shows, no longer looks like a button.
+- Escape on a right-click menu in Storage and in a mod's window closes the window too, as it does in Settings and Keyboard Shortcuts.
 
 ### Fixed
 

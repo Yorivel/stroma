@@ -101,6 +101,7 @@ describe('ModListActions', () => {
       'filter-mods',
       'Move To',
       '-',
+      'Copy',
       'Reveal in File Explorer',
       '-',
       'Rename...',

@@ -10,7 +10,7 @@
    * same tabs (`name` "Secondary Side Bar"); with no view it shows VS Code's empty message (paneCompositePart.ts).
    */
   import EditorTabs from './EditorTabs.svelte';
-  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { contextmenu, isBlank } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
@@ -28,6 +28,7 @@
     actions,
     children,
     menu,
+    blankMenu,
     part,
   }: {
     /** The part, for its labels: "Panel", or "Secondary Side Bar". */
@@ -49,6 +50,8 @@
     children?: Snippet;
     /** The title strip's right-click menu (VS Code's panel title: Panel Position, Align Panel, Hide Panel). */
     menu?: MenuEntry[];
+    /** The menu of its view's empty space. */
+    blankMenu?: () => MenuEntry[];
     /** Which part it is, for dragging views' tabs to and from it (lib/viewdrag.svelte.ts). */
     part?: ViewPart;
   } = $props();
@@ -64,7 +67,9 @@
   class="panel"
   data-part={part === 'secondary' ? 'secondary' : 'panel'}
   aria-label={name}
-  {@attach contextmenu((target) => (target.closest('.title') ? (menu ?? null) : null))}
+  {@attach contextmenu((target) =>
+    target.closest('.title') ? (menu ?? null) : isBlank(target) ? (blankMenu?.() ?? null) : null,
+  )}
 >
   <EditorTabs pane tabs={views} bind:active dropPart={part} {dropping}>
     {#snippet actions()}

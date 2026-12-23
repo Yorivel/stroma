@@ -20,6 +20,8 @@ export type Placement = 'right' | 'top' | 'bottom';
 export interface HoverOptions {
   text: string;
   placement?: Placement;
+  /** Only while its text, or some in it, is cut off by the room it has (the three dots). */
+  whenCut?: boolean;
   /** No pointer: the box touches the element, aligned to its start (VS Code's plain delayed hover, as on the empty
    * editor's shortcuts: checked live, 0 px above, left edges aligned). */
   plain?: boolean;
@@ -63,10 +65,16 @@ function element(): HTMLDivElement {
   return container;
 }
 
+const isCut = (target: HTMLElement): boolean =>
+  [target, ...target.querySelectorAll('*')].some(
+    (e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis',
+  );
+
 function show(target: HTMLElement, options: HoverOptions, warm: boolean) {
   if (!target.isConnected) return; // (gone while its delay ran)
   if (document.documentElement.classList.contains('dragging-view')) return; // (none mid-drag)
   if (!options.text) return; // (nothing to say, for now)
+  if (options.whenCut && !isCut(target)) return;
   const el = element();
   const placement = options.placement ?? 'bottom';
   box.textContent = options.text;
@@ -146,6 +154,15 @@ const hoverAction: Action<HTMLElement, HoverOptions> = (node, initial) => {
     }
     if (owner === node) leaveTimer = window.setTimeout(hide, LEAVE_GRACE);
   };
+  // (the keyboard's focus shows it as the pointer does, but in a text box: hoverService.ts setupManagedHover onFocus)
+  const focused = () => {
+    if (node.matches(':focus-visible') && !node.matches('input, textarea')) enter();
+  };
+  const blurred = () => {
+    if (owner === node || pending === node) hide();
+  };
+  node.addEventListener('focus', focused);
+  node.addEventListener('blur', blurred);
   node.addEventListener('pointerenter', enter);
   node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerdown', hide);
@@ -156,6 +173,8 @@ const hoverAction: Action<HTMLElement, HoverOptions> = (node, initial) => {
       if (owner === node) box.textContent = next.text;
     },
     destroy() {
+      node.removeEventListener('focus', focused);
+      node.removeEventListener('blur', blurred);
       node.removeEventListener('pointerenter', enter);
       node.removeEventListener('pointerleave', leave);
       node.removeEventListener('pointerdown', hide);

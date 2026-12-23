@@ -4,7 +4,8 @@
  * (FileEditor.svelte; core: commands/explorer.rs `editor_file`, a mod's through the mod window's `mod_text`). Which are open, their changes, saving them and leaving them.
  */
 import { invoke } from '@tauri-apps/api/core';
-import type { Game, Tab, TextView } from '#lib/types.ts';
+import { copyText } from '#lib/dom.ts';
+import type { Game, MenuEntry, Tab, TextView } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { leaveTexts, saveText, type UnsavedTexts } from './texts';
 
@@ -72,7 +73,15 @@ export class FileTabs {
     // (bound to its editor: never undefined, which a prop with a fallback refuses)
     this.dirty[id] ??= false;
     this.tabs = { ...this.tabs, [id]: tab };
-    this.#host.openTab({ id, label: tab.name, icon: tab.readOnly ? 'lock' : 'file', description });
+    const title = 'path' in tab.file ? [description, tab.file.path] : [description, tab.name];
+    if (tab.file.kind === 'in-game') title.shift(); // (its path has the folder)
+    this.#host.openTab({
+      id,
+      label: tab.name,
+      icon: tab.readOnly ? 'lock' : 'file',
+      description,
+      title: title.filter(Boolean).join(' · '),
+    });
   }
 
   settings = () =>
@@ -126,6 +135,24 @@ export class FileTabs {
       },
       mod,
     );
+
+  /** What a file tab's menu offers beside closing it (editor.contribution.ts EditorTitleContext). */
+  menu(id: string): MenuEntry[] {
+    const tab = this.tabs[id];
+    if (!tab) return [];
+    const { file } = tab;
+    const path = 'path' in file ? file.path : tab.name;
+    const copy = async () => {
+      const at = await this.#host.call<string>('editor_file_path', { file });
+      if (at) void copyText(at);
+    };
+    return [
+      { label: 'Copy Path', keybinding: 'Shift+Alt+C', run: () => void copy() },
+      { label: 'Copy Relative Path', run: () => void copyText(path) },
+      'separator',
+      { label: 'Reveal in File Explorer', run: () => void this.#host.call('reveal_editor_file', { file }) },
+    ];
+  }
 
   read = (tab: FileTab) =>
     tab.file.kind === 'mod'

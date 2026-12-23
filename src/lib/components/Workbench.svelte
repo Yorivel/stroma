@@ -107,7 +107,7 @@
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
   import CHANGELOG from '../../../CHANGELOG.md?raw';
   import Menu from '#lib/components/Menu.svelte';
-  import { contextMenu } from '#lib/contextmenu.svelte.ts';
+  import { contextMenu, textBoxMenus } from '#lib/contextmenu.svelte.ts';
   import Home from '#lib/components/Home.svelte';
   import { HOME_ORDERS, HOME_VIEWS, launchProblem, ordered } from '#lib/home.ts';
   import {
@@ -479,10 +479,15 @@
       if (!p) return t;
       const label = views[t.id]?.game.name ?? games.find((g) => g.id === p.game)?.name ?? t.label;
       const twin = tabs.some((o) => o !== t && profileOf(o.id)?.game === p.game);
-      return { ...t, label, description: twin ? p.profile : undefined };
+      return { ...t, label, description: twin ? p.profile : undefined, title: `${label} · ${p.profile}` };
     });
     untrack(() => {
-      if (titled.some((t, i) => t.label !== tabs[i].label || t.description !== tabs[i].description)) tabs = titled;
+      if (
+        titled.some(
+          (t, i) => t.label !== tabs[i].label || t.title !== tabs[i].title || t.description !== tabs[i].description,
+        )
+      )
+        tabs = titled;
     });
   });
 
@@ -1905,6 +1910,7 @@
    *  game's check, and its folder in the library, as a file's tab offers Reveal in File Explorer. Removing the game is
    *  the game's menus' (Home, Storage): the tab is a profile. */
   function tabActions(id: string): MenuEntry[] {
+    if (fileTabs.tabs[id]) return fileTabs.menu(id);
     const view = views[id];
     const game = view?.game;
     if (!game) return [];
@@ -3219,6 +3225,49 @@
     if (untrack(() => !loading) && nothingFocused()) focusContent();
   });
 
+  let notificationsView = $state<Notifications>();
+  /** The newest notification whose toast shows with a button. */
+  const newestWithAction = () =>
+    notifications.all.findLast((n) => notifications.toasts.includes(n.id) && n.actions?.length);
+
+  $effect(textBoxMenus);
+
+  /** The menu of a view's empty space: what the view itself can do (its title's buttons, and what makes a new row). */
+  function blankMenu(view: string): MenuEntry[] {
+    const of = (...ids: string[]) => ids.map((id) => menuEntry(command(id), bindings));
+    if (!current) return [];
+    const { game } = current;
+    if (view === 'mods') return [...of('new-profile'), 'separator', ...of('refresh')];
+    if (view === 'downloads')
+      return [...of('install-mod'), 'separator', ...of('open-downloads-folder'), 'separator', ...of('refresh')];
+    if (view === 'tools') return of('add-tool');
+    if (view === 'saves') return [{ label: 'Refresh', run: () => void loadSaves() }];
+    if (view === 'conflicts')
+      return [
+        {
+          label: 'Show Ignored Conflicts',
+          checked: listState['show-ignored-conflicts'],
+          run: () => (listState['show-ignored-conflicts'] = !listState['show-ignored-conflicts']),
+        },
+      ];
+    if (view !== 'explorer') return [];
+    return [
+      {
+        label: 'Reveal in File Explorer',
+        disabled: !game.install,
+        run: () => void call('reveal_location', { place: { kind: 'gameFolder', game: game.id } }),
+      },
+      {
+        label: 'Copy Path',
+        disabled: !game.install,
+        run: () => game.install && void copyText(game.install),
+      },
+      'separator',
+      { label: 'Refresh Explorer', run: () => void gameFolder.load() },
+      { label: 'Collapse Folders in Explorer', run: () => gameFolder.collapseAll() },
+    ];
+  }
+
   // --- Zoom and full screen (VS Code's: a level is a fifth larger, -8 to 8; window.zoomLevel)
   const MAX_ZOOM = 8;
   let zoomLevel = $state(0);
@@ -3851,6 +3900,25 @@
       enabled: () => notifications.centreVisible,
       run: () => notifications.hide(),
     },
+    {
+      id: 'focus-toasts',
+      label: 'Notifications: Focus Notification Toast',
+      enabled: () => notifications.toasts.length > 0,
+      run: () => notificationsView?.focusToasts(),
+    },
+    {
+      // (notification.acceptPrimaryAction)
+      id: 'accept-notification',
+      label: 'Notifications: Accept Notification Primary Action',
+      keys: ['Ctrl+Shift+A'],
+      enabled: () => !!newestWithAction(),
+      run: () => {
+        const n = newestWithAction();
+        if (!n) return;
+        notifications.clear(n.id);
+        n.actions?.[0].run();
+      },
+    },
     { id: 'clear-notifications', label: 'Notifications: Clear All Notifications', run: () => notifications.clearAll() },
     {
       id: 'toggle-do-not-disturb',
@@ -4029,6 +4097,7 @@
 />
 
 <Notifications
+  bind:this={notificationsView}
   model={notifications}
   position={settings['notifications-position']}
   statusBar={statusBarVisible}
@@ -4043,6 +4112,12 @@
     atPointer={!contextMenu.open.keyboard}
     selectFirst={contextMenu.open.keyboard}
     onclose={() => contextMenu.close()}
+    oncancel={() => {
+      contextMenu.close();
+      // (Escape goes on to an open window, as in VS Code)
+      if (modal === 'mod') void closeMod();
+      else modal = null;
+    }}
   />
 {/if}
 {#if lockedBy && !gameCheck}
@@ -4371,6 +4446,7 @@
     {#if sidebarVisible}
       <SideBar
         bind:this={sideBar}
+        blankMenu={() => blankMenu(sideShown)}
         view={sideShown === 'downloads'
           ? 'downloads'
           : isBuiltIn(sideShown) && !TREES.includes(sideShown)
@@ -4721,6 +4797,7 @@
       >
         <Panel
           part="panel"
+          blankMenu={() => blankMenu(shownView('panel'))}
           views={partViews('panel')}
           bind:active={viewActive.panel}
           maximized={panelMaximized}
@@ -4760,6 +4837,7 @@
         <Panel
           name="Secondary Side Bar"
           part="secondary"
+          blankMenu={() => blankMenu(shownView('secondary'))}
           views={partViews('secondary')}
           bind:active={viewActive.secondary}
           onclose={() => (secondaryVisible = false)}
@@ -5000,6 +5078,10 @@
       total={mods.length}
       updates={(current && updatesOf[current.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
+      ongame={showHome}
+      onoutside={command('mods-outside').run}
+      onprofile={command('open-profile').run}
+      onenabled={command('open-mod-list').run}
       message={statusMessage}
       progress={operations.hidden ?? progress.text}
       onprogress={() => notifications.show()}

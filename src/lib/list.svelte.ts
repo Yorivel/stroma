@@ -7,6 +7,7 @@
  */
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import { copyText } from './dom';
 import { navigate } from './keys';
 import { foldsOf, keepFolds, keepListPlace, listPlace } from './place';
 import { TypeAhead } from './tree';
@@ -135,6 +136,12 @@ export class ListState {
     return this.selection.has(key) ? this.#options.keys().filter((k) => this.selection.has(k)) : [key];
   }
 
+  /** What the rows an action on `key` is for are called (Copy). */
+  names(key: string): string[] {
+    const [keys, labels] = [this.#options.keys(), this.#options.labels?.() ?? []];
+    return this.picked(key).flatMap((k) => labels[keys.indexOf(k)] ?? []);
+  }
+
   /** A click on row `key` (listWidget.ts MouseController); whether it was a plain one, which does what the part's rows
    *  do on a click. */
   click(e: MouseEvent, key: string): boolean {
@@ -176,6 +183,11 @@ export class ListState {
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
       if (multiple) this.select(keys);
       return true; // (never the browser's: it takes the whole window's text)
+    }
+    // (listCommands has no copy of its own: Search's and Problems' take the rows' text, searchActionsCopy.ts)
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c' && labels && this.focused !== null) {
+      void copyText(this.names(this.focused).join('\r\n'));
+      return true;
     }
     if (e.ctrlKey && e.shiftKey && !e.altKey && e.key === 'Enter' && multiple && at >= 0) {
       this.toggle(keys[at]);

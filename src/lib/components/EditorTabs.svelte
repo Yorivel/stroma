@@ -142,6 +142,13 @@
     return entries;
   }
 
+  /** What a tab's tooltip says; a pane's says only what has more to say than its label. */
+  const tabTip = (t: Tab) => t.title ?? (pane ? '' : [t.label, t.description].filter(Boolean).join(' · '));
+  const closeTip = $derived.by(() => {
+    const key = keyOf('close-editor');
+    return key ? `Close (${key})` : 'Close';
+  });
+
   function mousedown(e: MouseEvent, id: string) {
     if (e.button === 1) e.preventDefault(); // (no autoscroll from the middle button)
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest('.tab-actions'))) return;
@@ -269,6 +276,7 @@
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
           onkeydown={(e) => keydown(e, i)}
+          {@attach hover({ text: tabTip(t) })}
         >
           {#if dropEdge(t.id, i)}<span class={[`drop-line ${dropEdge(t.id, i)}`, { first: i === 0 }]} data-drop-line
             ></span>{/if}
@@ -281,7 +289,12 @@
           {#if t.description}<span class="label-description">{t.description}</span>{/if}
           {#if !pane}
             <span class="tab-actions">
-              <button class="icon-button small" aria-label="Close {t.label}" onclick={() => close(t.id)}>
+              <button
+                class="icon-button small"
+                aria-label="Close {t.label}"
+                {@attach hover({ text: closeTip })}
+                onclick={() => close(t.id)}
+              >
                 <span class="codicon codicon-close-small"></span><!-- (CloseEditorTabAction uses closeSmall) -->
                 {#if t.dirty}<span class="codicon codicon-circle-filled"></span>{/if}
               </button>

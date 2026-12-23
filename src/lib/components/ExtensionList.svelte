@@ -8,6 +8,7 @@
    * spacers stand for the rest, so a list of hundreds costs as much as one of a dozen. Used by the Downloads view's
    * sections and the Collections view.
    */
+  import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { fadeIn, inView } from '#lib/dom.ts';
   import { keepsFocus } from '#lib/focus.ts';
@@ -231,7 +232,13 @@
           />
         {/if}
       </div>
-      <div class="details">
+      <div
+        class="details"
+        {@attach hover({
+          text: loading ? '' : [`${l.name} ${l.version ?? ''}`, l.summary].filter(Boolean).join('\n'),
+          whenCut: true,
+        })}
+      >
         <div class="header">
           {#if loading}
             <span class="skeleton bar" style:width="{bars[0]}%"></span>

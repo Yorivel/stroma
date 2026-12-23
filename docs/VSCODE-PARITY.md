@@ -157,9 +157,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   4px above the item's; left of it / bottom-aligned when it doesn't fit (`calculateSubmenuMenuLayout`). The item whose
   submenu is open stays highlighted. Submenus nest (View > Appearance > Activity Bar Position): a press anywhere in
   the open menus is inside them.
-- View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Menu Bar, Primary Side Bar, Secondary Side Bar,
-  Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden). VS Code's
-  Full Screen, Zen Mode, Centered Layout, its editor items and zoom aren't there yet. After Panel: Move Primary Side
+- View > Appearance (`layoutActions.ts`, checked live 2026-12-12): Full Screen, Menu Bar, Primary Side Bar, Secondary
+  Side Bar, Status Bar, Panel (ticked while shown, with their keys), then Activity Bar Position (Default / Hidden), and
+  last Zoom In, Zoom Out and Reset Zoom (a level is a fifth larger, `window.zoomLevel`; kept in State.toml). VS Code's
+  Zen Mode, Centered Layout and its editor items aren't there. After Panel: Move Primary Side
   Bar Right (Left while it is right), then Activity Bar Position, Panel Position (Top, Left, Right, Bottom) and Align
   Panel (Center, Justify, Left, Right).
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
@@ -1045,6 +1046,13 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Bar Right.
 - Hidden sections, status bar items and the status bar itself are kept in State.toml, as VS Code keeps them in its
   storage.
+- A view's empty space has a menu too (`blankMenu` in Workbench.svelte; the Explorer's root menu there,
+  `explorerView.ts` onContextMenu), and so has every text box (`textInputActions.ts`: Undo, Redo, Cut, Copy, Paste,
+  Select All; `textBoxMenus`), a notification (Copy Text, `notificationsList.ts`) and the Output (Copy, Select All,
+  Clear Output). Ctrl+C in a list copies the names of its selected rows. Escape on a menu closes an open window with
+  it, in all four windows.
+- Tooltips show on the keyboard's focus too (`hoverService.ts` onFocus), and names that are cut off have one
+  (`whenCut`).
 - Stroma's own rows (#42): every action also sits in the right-click menu of what it acts on, in VS Code's groups
   (actions | new | move | reveal | Rename / Delete) and with the keys that work there. Checked live 2026-12-14 against
   the Explorer (1.150):

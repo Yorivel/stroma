@@ -3,6 +3,7 @@
  * off, tools (#65), Nexus Mods entries (#47) and updates (#46), requirements, separators, moving, renaming, deleting
  * and Clean Up Unused Mods. Moved out of Workbench.svelte in #66.
  */
+import { copyText } from '#lib/dom.ts';
 import { nameLines, plural } from '#lib/format.ts';
 import { confirm } from '#lib/tauri.ts';
 import {
@@ -130,6 +131,11 @@ export class ModListActions {
             ...(at.updateNote && one
               ? [{ label: 'Dismiss Update Note', run: () => void host.edit('dismiss_update_note', { name: at.name }) }]
               : []),
+            {
+              label: 'Copy',
+              keybinding: 'Ctrl+C',
+              run: () => void copyText(selected.map((e) => e.name).join('\r\n')),
+            },
             {
               label: 'Reveal in File Explorer',
               keybinding: 'Shift+Alt+R',

@@ -82,6 +82,13 @@ pub enum EditorFile {
         game: String,
         path: String,
     },
+    /// A mod's text file (`path` in its folder).
+    Mod {
+        game: String,
+        #[serde(rename = "mod")]
+        name: String,
+        path: String,
+    },
 }
 
 impl EditorFile {
@@ -96,8 +103,34 @@ impl EditorFile {
             Self::InGame { game, path } => {
                 folders.listed(game, path)?.real.ok_or_else(|| Error::not_found("file", path.as_str()))
             }
+            Self::Mod { game, name, path } => {
+                let setup = ManagedGame::open(state.user_data()?, game)?.setup;
+                let inside = crate::library::mod_files::inside(path)?;
+                Ok(setup.mods_dir().join(setup.existing_mod(name)?).join(inside))
+            }
         }
     }
+}
+
+/// Where a file of Stroma's editor is (Copy Path in its tab's menu).
+#[tauri::command]
+pub fn editor_file_path(
+    state: State,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    file: EditorFile,
+) -> Answer<String> {
+    Ok(answer(file.path(&state, &folders))?.to_string_lossy().into_owned())
+}
+
+/// Shows a file of Stroma's editor in File Explorer, selected.
+#[tauri::command]
+pub async fn reveal_editor_file(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    file: EditorFile,
+) -> Answer<()> {
+    let path = answer(file.path(&state, &folders))?;
+    reveal_in_windows(path).await
 }
 
 /// Reads a file for Stroma's editor.
@@ -130,6 +163,10 @@ pub fn save_editor_file(
         match &file {
             EditorFile::InGame { path: shown, .. } => {
                 Err(Error::refused("File", shown.as_str(), "the game's own files are only read"))
+            }
+            // (its own command keeps what was changed: save_mod_text)
+            EditorFile::Mod { path: shown, .. } => {
+                Err(Error::refused("File", shown.as_str(), "it is saved with its mod"))
             }
             EditorFile::Game { game } => {
                 toml::from_str::<crate::games::GameFile>(&text)

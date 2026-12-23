@@ -10,6 +10,7 @@
    */
   import { OUTSIDE_TIP } from '#lib/home.ts';
   import { hover, type HoverOptions } from '#lib/hover.ts';
+  import { focusContent } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { roveItems } from '#lib/keys.ts';
   import type { MenuEntry } from '#lib/types.ts';
@@ -28,6 +29,10 @@
     bell,
     api = null,
     onupdates,
+    ongame,
+    onoutside,
+    onprofile,
+    onenabled,
     onhide,
   }: {
     /** The active profile's name. */
@@ -58,6 +63,11 @@
     api?: { text: string; tip: string; run: () => void } | null;
     /** The updates item's click: the Downloads view, which lists them. */
     onupdates?: () => void;
+    /** The other items' clicks: Home, the switch of Mods Outside Stroma, Open Profile..., the mod list. */
+    ongame: () => void;
+    onoutside: () => void;
+    onprofile: () => void;
+    onenabled: () => void;
     /** Hide Status Bar. */
     onhide: () => void;
   } = $props();
@@ -72,7 +82,7 @@
     text?: string;
     label?: string;
     tip: string;
-    /** What a click does (the bell); the others only show. */
+    /** What a click does; one without only shows (statusbarItem.ts: no hand, no hover fill). */
     run?: () => void;
   }
   const bellItem = $derived<Item>({
@@ -85,7 +95,7 @@
   });
   const left = $derived<Item[]>([
     ...(bell.side === 'left' ? [bellItem] : []),
-    { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game },
+    { id: 'game', name: 'Game', icon: 'game', label: `Game: ${game}`, tip: game, run: ongame },
     ...(outside
       ? [
           {
@@ -94,10 +104,11 @@
             icon: 'plug',
             label: 'Mods Outside Stroma',
             tip: OUTSIDE_TIP,
+            run: onoutside,
           },
         ]
       : []),
-    { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}` },
+    { id: 'profile', name: 'Profile', icon: 'layers', text: profile, tip: `Profile: ${profile}`, run: onprofile },
     ...(updates
       ? [
           {
@@ -131,6 +142,7 @@
       icon: 'check-all',
       text: `${enabled}/${total}`,
       tip: `${enabled} of ${total} mods enabled`,
+      run: onenabled,
     },
     { id: 'version', name: 'Game Version', text: game, tip: 'Game version' },
     ...(api
@@ -162,12 +174,13 @@
   let bar = $state<HTMLElement>();
 
   /** VS Code's keys (statusbarPart.ts): the bar is one Tab stop; Left / Right move through its items, wrapping (from
-   *  the bar itself: Right to the first, Left to the last), Home / End to the ends, Escape back to the bar. Checked
-   *  live. */
+   *  the bar itself: Right to the first, Left to the last), Home / End to the ends, Escape back to the bar, and
+   *  from it into the open tab (statusbarActions.ts). Checked live. */
   function keydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && e.target !== bar) {
+    if (e.key === 'Escape') {
       e.preventDefault();
-      bar?.focus();
+      if (e.target === bar) focusContent();
+      else bar?.focus();
     } else roveItems(e, [...(bar?.querySelectorAll<HTMLElement>('button.item') ?? [])], { orientation: 'horizontal' });
   }
 </script>
@@ -175,7 +188,7 @@
 {#snippet item(it: Item)}
   <button
     tabindex="-1"
-    class="item"
+    class={['item', { still: !it.run }]}
     data-id={it.id}
     aria-label={it.label}
     {@attach hover(tip(it.tip))}
@@ -239,10 +252,13 @@
     margin: 0;
     padding: 0 6px;
   }
-  .item:not(.message):hover {
+  .item.still {
+    cursor: default;
+  }
+  .item:not(.message, .still):hover {
     background: var(--status-item-hover);
   }
-  .item:not(.message):active {
+  .item:not(.message, .still):active {
     background: var(--status-item-active);
   }
   .spacer {

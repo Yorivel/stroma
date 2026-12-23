@@ -24,7 +24,9 @@
   import { invoke } from '@tauri-apps/api/core';
   import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { holdFocus } from '#lib/focus.ts';
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { copyText } from '#lib/dom.ts';
+  import { focusContent, holdFocus } from '#lib/focus.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
   import { easeOut } from '#lib/easing.ts';
@@ -176,8 +178,47 @@
     left[Math.min(at, left.length - 1)]?.focus();
   }
 
+  const textOf = (n: Notice) => (n.suggestion ? `${n.message} ${n.suggestion}` : n.message);
+  /** Right-click, and Ctrl+C on a row (notificationsList.ts: Copy Text). */
+  const noticeMenu = (n: Notice) => (): MenuEntry[] => [
+    { label: 'Copy Text', keybinding: 'Ctrl+C', run: () => void copyText(textOf(n)) },
+    ...(n.progress === undefined
+      ? [{ label: 'Clear Notification', keybinding: 'Del', run: () => model.clear(n.id) }]
+      : []),
+  ];
+  /** Ctrl+C on a row or a toast, unless text in it is selected; whether it was that. */
+  function copyKey(e: KeyboardEvent, n: Notice): boolean {
+    if (!e.ctrlKey || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c' || getSelection()?.toString()) return false;
+    e.preventDefault();
+    void copyText(textOf(n));
+    return true;
+  }
+
+  // --- The toasts with the keyboard (notificationsCommands.ts focusToasts, focusNextToast...)
+  let toasts = $state<HTMLElement>();
+  const TOASTS = '.notification-toast';
+  /** Focuses the newest toast; whether one shows. */
+  export function focusToasts(): boolean {
+    const first = toasts?.querySelector<HTMLElement>(TOASTS);
+    first?.focus();
+    return !!first;
+  }
+  function toastKeydown(e: KeyboardEvent, n: Notice) {
+    if (e.target === e.currentTarget && copyKey(e, n)) return;
+    if (e.key === 'Delete' || e.key === 'Escape') {
+      e.preventDefault();
+      if (e.key === 'Delete') model.clear(n.id);
+      else model.hideToasts();
+      focusContent(); // (now: the toast keeps the focus while it fades out, and then it is gone)
+    } else if (e.target !== e.currentTarget) return;
+    else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggle(n);
+    } else rove(e, toasts, TOASTS, { orientation: 'vertical', wrap: false, start: 'first' });
+  }
+
   function rowKeydown(e: KeyboardEvent, n: Notice) {
-    if (e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget || copyKey(e, n)) return;
     if (e.key === 'Delete') clearRow(n.id);
     else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -302,9 +343,10 @@
   class="notifications-toasts {position}"
   style:--notifications-inset={statusBar ? '36px' : '32px'}
   aria-live="polite"
+  bind:this={toasts}
 >
   {#each shown as n (n.id)}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
     <div
       class={['notification-toast', { glass: faded[n.id] }]}
       transition:toastIn
@@ -313,7 +355,9 @@
       onpointerleave={() => (held[n.id] = false)}
       onfocusin={() => (held[n.id] = true)}
       onfocusout={() => (held[n.id] = false)}
-      onkeydown={(e) => (e.key === 'Delete' ? model.clear(n.id) : e.key === 'Escape' && model.hideToasts())}
+      onkeydown={(e) => toastKeydown(e, n)}
+      tabindex="0"
+      {@attach contextmenu(noticeMenu(n))}
     >
       {@render item(n, () => model.clear(n.id))}
     </div>
@@ -378,6 +422,7 @@
             tabindex={i === Math.min(current, rows.length - 1) ? 0 : -1}
             onfocus={() => (current = i)}
             onkeydown={(e) => rowKeydown(e, n)}
+            {@attach contextmenu(noticeMenu(n))}
           >
             {@render item(n, () => model.clear(n.id))}
           </div>
