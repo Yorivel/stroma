@@ -7,6 +7,7 @@
  * always agree.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { byName } from '#lib/format.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type {
   BrowseOnly,
@@ -180,12 +181,12 @@ export function rows(
 
 /** How `sort` orders cards: most first, newest first (no date last), names A to Z. */
 function order(sort: BrowseSort): (a: BrowseCard, b: BrowseCard) => number {
-  const byName = (a: BrowseCard, b: BrowseCard) => a.name.localeCompare(b.name);
+  const names = (a: BrowseCard, b: BrowseCard) => byName(a.name, b.name);
   const date = (key: 'updatedAt' | 'createdAt' | 'downloaded') => (a: BrowseCard, b: BrowseCard) =>
-    (b[key] ?? '').localeCompare(a[key] ?? '') || byName(a, b);
+    (b[key] ?? '').localeCompare(a[key] ?? '') || names(a, b);
   switch (sort) {
     case 'downloads':
-      return (a, b) => b.downloads - a.downloads || byName(a, b);
+      return (a, b) => b.downloads - a.downloads || names(a, b);
     case 'updated':
       return date('updatedAt');
     case 'created':
@@ -193,9 +194,9 @@ function order(sort: BrowseSort): (a: BrowseCard, b: BrowseCard) => number {
     case 'downloaded':
       return date('downloaded');
     case 'name':
-      return byName;
+      return names;
     default:
-      return (a, b) => b.endorsements - a.endorsements || byName(a, b);
+      return (a, b) => b.endorsements - a.endorsements || names(a, b);
   }
 }
 

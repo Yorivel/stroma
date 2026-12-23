@@ -4,11 +4,11 @@
  * tab, its buttons and its Manage menu stay in Workbench.svelte for now: they are the downloads' and the mod list's.
  * Moved out of Workbench.svelte in #66.
  */
-import { load, READING, type Loaded } from '#lib/loaded.ts';
+import { load, READING, there, type Loaded } from '#lib/loaded.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
-import { nameLines, nameProblem } from '#lib/format.ts';
+import { byPath, nameLines, nameProblem } from '#lib/format.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
@@ -99,7 +99,7 @@ export class ModWindowArea {
       this.#again += 1;
     };
     void load(`files of ${name}`, () => invoke<FileView[]>('mod_files', { game, name }), again).then((files) => {
-      if (!gone) this.files = files;
+      if (!gone) this.files = files.state === 'there' ? there(files.value.sort(byPath)) : files;
     });
     return () => (gone = true);
   }

@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+import { byName } from '#lib/format.ts';
 import { copyText } from '#lib/dom.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { isTextFile } from '#lib/textfiles.ts';
@@ -71,7 +72,7 @@ export class GameFolder {
     this.read = found;
     const root = valueOf(found);
     if (!root) return void (this.listed = {});
-    const listed: Record<string, FolderEntry[]> = { '': root };
+    const listed: Record<string, FolderEntry[]> = { '': root.sort(inOrder) };
     for (const path of Object.keys(this.unfolded).filter((p) => this.unfolded[p])) {
       const found = await this.#list(path, false);
       if (found) listed[path] = found;
@@ -79,10 +80,11 @@ export class GameFolder {
     if (of === this.#of) this.listed = listed;
   }
 
-  #list(path: string, fresh: boolean) {
+  async #list(path: string, fresh: boolean) {
     const game = this.#host.current?.game;
-    if (!game) return Promise.resolve(null);
-    return this.#host.call<FolderEntry[]>('game_folder', { game: game.id, profile: game.profile, path, fresh });
+    if (!game) return null;
+    const args = { game: game.id, profile: game.profile, path, fresh };
+    return (await this.#host.call<FolderEntry[]>('game_folder', args))?.sort(inOrder);
   }
 
   /** The rows showing: the unfolded folders' entries under them. */
@@ -215,6 +217,9 @@ export class GameFolder {
     return true;
   };
 }
+
+/** The Explorer's order: folders first, then by name. */
+const inOrder = (a: FolderEntry, b: FolderEntry) => Number(b.dir) - Number(a.dir) || byName(a.name, b.name);
 
 /** An entry's row: its mod at its end (and those it wins over in its tooltip), the game's own files dimmed. */
 function row(entry: FolderEntry, depth: number): FolderRow {

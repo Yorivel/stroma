@@ -3,7 +3,7 @@
  * what is put elsewhere. Pure functions, tested without a window (sortfiles.test.ts). The core lays the mod out of the
  * {@link Layout} that comes of it (library/layout.rs) and says what the game gets from it.
  */
-import { bytes } from './format';
+import { byName, bytes } from './format';
 import { baseName, folderOf, type TreeRow } from './tree';
 import type { FileView, Layout } from './types';
 
@@ -45,8 +45,7 @@ function contents(items: Iterable<Item>): Map<string, Item[]> {
     if (list) list.push(item);
     else inside.set(item.parent, [item]);
   }
-  const order = (a: Item, b: Item) =>
-    Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  const order = (a: Item, b: Item) => Number(b.dir) - Number(a.dir) || byName(a.name, b.name);
   for (const list of inside.values()) list.sort(order);
   return inside;
 }

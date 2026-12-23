@@ -14,6 +14,22 @@ export function bytes(n: number): string {
 /** A count with its noun: "1 file", "3 files" (regular plurals only). */
 export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+// (one collator: `localeCompare` with options makes one per comparison)
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** How every list orders names: letter case aside, numbers as numbers ("Mod 3" before "Mod 13"), as VS Code's
+ *  (base/common/comparers.ts). */
+export const byName = (a: string, b: string) => collator.compare(a, b);
+
+/** The same for files by their path: each folder's own together, folders first, a folder before what is in it. */
+export function byPath(a: { path: string; dir: boolean }, b: { path: string; dir: boolean }): number {
+  const [x, y] = [a.path.split('\\'), b.path.split('\\')];
+  const at = x.findIndex((name, i) => name !== y[i]);
+  if (at < 0) return x.length - y.length;
+  if (at >= y.length) return 1;
+  const isDir = (parts: string[], dir: boolean) => Number(at < parts.length - 1 || dir);
+  return isDir(y, b.dir) - isDir(x, a.dir) || byName(x[at], y[at]);
+}
+
 /** Names under a question, one on each line: ten, then how many more, as VS Code's (dialogs.ts getFileNamesMessage). A
  *  box with a line for each of hundreds is taller than the screen, its buttons with it. */
 export function nameLines(names: string[], noun: string): string {

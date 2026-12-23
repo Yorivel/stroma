@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, currentFiles, nameProblem, plural, nameLines } from './format';
+import { byName, byPath, bytes, currentFiles, nameProblem, plural, nameLines } from './format';
 import type { ModFile } from './types';
 
 describe('bytes', () => {
@@ -49,5 +49,34 @@ describe('nameProblem', () => {
     expect(nameProblem('separator', 'a: b', [], false)).toBeNull();
     expect(nameProblem('profile', ' test ', ['Test'])?.[0]).toBe('A profile ');
     expect(nameProblem('profile', 'Other', ['Test'])).toBeNull();
+  });
+});
+
+describe('order', () => {
+  it('counts numbers in names as numbers, letter case aside', () => {
+    expect(['Mod 13', 'mod 3', 'Mod 1', 'Áb', 'Ac'].sort(byName)).toEqual(['Áb', 'Ac', 'Mod 1', 'mod 3', 'Mod 13']);
+  });
+
+  it('keeps each folder with what is in it, folders before files', () => {
+    const file = (path: string) => ({ path, dir: false });
+    const dir = (path: string) => ({ path, dir: true });
+    const sorted = [
+      file('a.txt'),
+      file('b10\\x'),
+      dir('b10'),
+      dir('b2'),
+      file('b2\\z'),
+      dir('b2\\in'),
+      file('b2\\in\\q'),
+    ];
+    expect(sorted.sort(byPath).map((f) => f.path)).toEqual([
+      'b2',
+      'b2\\in',
+      'b2\\in\\q',
+      'b2\\z',
+      'b10',
+      'b10\\x',
+      'a.txt',
+    ]);
   });
 });

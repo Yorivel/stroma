@@ -23,6 +23,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The questions before a game or a library goes name the profiles with their own saves, and say when files in Game Output go too
 - Copying saves, and moving Game Output's files into a mod, ask only when something there would be replaced, and name it
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
+- Every list orders names the same way, numbers as numbers: "Mod 3" comes before "Mod 13" in Downloads, on Home, on the Nexus Mods tab, in the Explorer and among a mod's files too.
 
 ### Fixed
 

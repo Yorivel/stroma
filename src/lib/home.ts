@@ -3,6 +3,7 @@
  * from Steam's own cache.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { byName } from './format';
 import type { Game, HomeGame, SettingValues } from './types';
 
 /** The View menu's looks: the setting's value, its name and its icon. */
@@ -30,12 +31,12 @@ export function stepView(view: SettingValues['home-view'], steps: number): Setti
 
 /** The games in `order`; `custom` is the user's own (ids; games it doesn't know come after it, by name). */
 export function ordered(games: HomeGame[], order: SettingValues['home-order'], custom: string[]): HomeGame[] {
-  const byName = (a: HomeGame, b: HomeGame) => a.game.name.localeCompare(b.game.name);
+  const names = (a: HomeGame, b: HomeGame) => byName(a.game.name, b.game.name);
   const place = (g: HomeGame) => (custom.includes(g.game.id) ? custom.indexOf(g.game.id) : custom.length);
   const by = {
-    recent: (a: HomeGame, b: HomeGame) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byName(a, b),
-    alphabetical: byName,
-    custom: (a: HomeGame, b: HomeGame) => place(a) - place(b) || byName(a, b),
+    recent: (a: HomeGame, b: HomeGame) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || names(a, b),
+    alphabetical: names,
+    custom: (a: HomeGame, b: HomeGame) => place(a) - place(b) || names(a, b),
   };
   return [...games].sort(by[order]);
 }

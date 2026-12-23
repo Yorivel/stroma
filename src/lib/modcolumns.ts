@@ -6,6 +6,7 @@
  * a column sorts the mods inside each separator's group; separators stay where they are. Without a sort, and by
  * Priority ascending, the list is the load order.
  */
+import { byName } from './format';
 import type { Contest, Entry, ModConflicts, ModListState, Requirement } from './types';
 
 /** The columns the user can show, hide and reorder. */
@@ -149,8 +150,6 @@ export const inLoadOrder = (s: Sort): boolean => s.by === 'priority' && !s.desce
 /** A click on a header: sorts by it, again turns it around. */
 export const sortBy = (now: Sort, by: SortKey): Sort => ({ by, descending: now.by === by && !now.descending });
 
-const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-
 /** Compares two mods for a sort: enabled first, the most telling flags first, those with notes first; a mod without a value goes last either
  *  way; equal ones go by name. */
 export function compareMods(
@@ -179,8 +178,8 @@ export function compareMods(
   };
   return (a, b) => {
     const [x, y] = [value(a), value(b)];
-    if (x == null || y == null) return Number(x == null) - Number(y == null) || text(a.name, b.name);
-    return turn * (typeof x === 'number' ? x - Number(y) : text(x, `${y}`)) || text(a.name, b.name);
+    if (x == null || y == null) return Number(x == null) - Number(y == null) || byName(a.name, b.name);
+    return turn * (typeof x === 'number' ? x - Number(y) : byName(x, `${y}`)) || byName(a.name, b.name);
   };
 }
 
