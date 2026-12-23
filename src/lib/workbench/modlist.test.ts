@@ -142,7 +142,7 @@ describe('ModListActions', () => {
     await actions.delete([separator('Group')]);
     sure.answer = true;
     await actions.delete([mod('Alpha')]);
-    expect(log).toEqual(['remove_separator {"label":"Group"}', 'delete_mod {"name":"Alpha"}']);
+    expect(log).toEqual(['remove_separator {"label":"Group"}', 'delete_mods {"names":["Alpha"]}']);
   });
 
   it('goes on deleting in the profile it was asked in, whatever is opened meanwhile', async () => {
@@ -154,7 +154,7 @@ describe('ModListActions', () => {
       return null;
     };
     sure.answer = true;
-    await new ModListActions(h).delete([mod('Alpha'), mod('Gamma')]);
+    await new ModListActions(h).delete([mod('Group', { isSeparator: true }), mod('Alpha'), mod('Gamma')]);
     expect(targets).toEqual([
       { game: 'Alba', profile: 'Default' },
       { game: 'Alba', profile: 'Default' },
@@ -175,7 +175,7 @@ describe('ModListActions', () => {
     await actions.cleanUpUnused({ Old: 'Outdated: Night City revision 3 no longer uses it' });
     expect(items).toEqual(['Old: Outdated: Night City revision 3 no longer uses it', 'Spare: Not on in any profile']);
     expect(sure.asked).toEqual(["Are you sure you want to delete 'Old'?"]);
-    expect(log).toEqual(['delete_mod {"name":"Old"}']);
+    expect(log).toEqual(['delete_mods {"names":["Old"]}']);
   });
 
   it("switches a required mod on, and offers it in the mod's menu", () => {

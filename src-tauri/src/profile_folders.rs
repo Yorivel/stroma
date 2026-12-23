@@ -145,16 +145,23 @@ pub fn said_to_go(setup: &crate::library::GameSetup) -> String {
     }
 }
 
+/// Whether a profile of the game plays with its own saves or settings now.
+pub fn in_use(setup: &crate::library::GameSetup) -> bool {
+    let profiles = setup.profile_names().unwrap_or_default();
+    profiles.iter().any(|name| Kind::ALL.into_iter().any(|kind| has(&setup.profile_dir(name), kind)))
+}
+
 /// What the game opens in place of the real ones while the profile at `profile` plays: each kind it has its own of.
 /// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one.
 pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>> {
+    let text = |p: &Path| p.to_string_lossy().into_owned();
     let mut maps = Vec::new();
+    let mut whole = Vec::new();
     for kind in Kind::ALL.into_iter().filter(|&kind| has(profile, kind)) {
         for Pair { real, own, file } in pairs(plugin, kind, profile) {
             if !file {
                 std::fs::create_dir_all(&own).map_err(io("create", &own))?;
             }
-            let text = |p: &Path| p.to_string_lossy().into_owned();
             maps.push(Mapping { from: text(&real), to: text(&own), file });
         }
         // (a game that hasn't run on this PC has no account's folder yet: the one it makes is made in the profile)
@@ -162,11 +169,22 @@ pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>>
         for path in kind.paths(plugin.profile_folders()) {
             let Some(parents) = path.strip_suffix(r"\*") else { continue };
             if named(path, &own).is_empty() {
-                let text = |p: &Path| p.to_string_lossy().into_owned();
-                maps.extend(real(parents).iter().map(|from| Mapping { from: text(from), to: text(&own), file: false }));
+                whole.extend(real(parents).iter().map(|from| Mapping {
+                    from: text(from),
+                    to: text(&own),
+                    file: false,
+                }));
             }
         }
     }
+    // (last, as the first that fits counts: a settings file in there is the profile's own above, or stays the shared one)
+    if !whole.is_empty() {
+        for kind in Kind::ALL.into_iter().filter(|&kind| !has(profile, kind)) {
+            let shared = pairs(plugin, kind, profile).into_iter().filter(|pair| pair.file);
+            maps.extend(shared.map(|p| Mapping { from: text(&p.real), to: text(&p.real), file: true }));
+        }
+    }
+    maps.extend(whole);
     Ok(maps)
 }
 
@@ -511,7 +529,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let Ok(under_local) = tmp.path().strip_prefix(&local) else { return }; // (a temp folder elsewhere: nothing to test)
         let saves: &str = Box::leak(format!(r"%LOCALAPPDATA%\{}\save\*", under_local.display()).into_boxed_str());
-        let game = Keeps(ProfileFolders { saves: Box::leak(Box::new([saves])), settings: &[] });
+        let options: &str = Box::leak(saves.replace('*', "options.xml").into_boxed_str());
+        let game =
+            Keeps(ProfileFolders { saves: Box::leak(Box::new([saves])), settings: Box::leak(Box::new([options])) });
         let (shared, p) = (tmp.path().join("save"), tmp.path().join("P"));
         std::fs::create_dir_all(&p).unwrap();
 
@@ -519,7 +539,12 @@ mod tests {
         turn_on(&game, &p, Kind::Saves, Start::Copy).unwrap();
         let text = |path: &Path| path.to_string_lossy().into_owned();
         let whole = Mapping { from: text(&shared), to: text(&p.join("Saves")), file: false };
-        assert_eq!(mappings(&game, &p).unwrap(), [whole]);
+        // (but its settings file in there: the shared one, or the profile's own; before the folder, as the first counts)
+        let settings = |to: &Path| Mapping { from: text(&shared.join("options.xml")), to: text(to), file: true };
+        assert_eq!(mappings(&game, &p).unwrap(), [settings(&shared.join("options.xml")), whole.clone()]);
+        turn_on(&game, &p, Kind::Settings, Start::Copy).unwrap();
+        assert_eq!(mappings(&game, &p).unwrap(), [settings(&p.join(r"Settings\options.xml")), whole]);
+        turn_off(&game, &p, Kind::Settings, Off::Merge).unwrap();
 
         crate::testing::files(&p.join("Saves"), &[("1\\a.sav", "first"), ("2\\a.sav", "second")]);
         crate::testing::files(&shared, &[("2\\a.sav", "shared")]);

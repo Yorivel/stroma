@@ -152,15 +152,16 @@ impl GameSetup {
     /// has (which go to the Recycle Bin).
     pub fn output_into_mod(&self, paths: &[String], name: &FolderName) -> Result<()> {
         let (output, target) = (self.output_dir(), self.mods_dir().join(name));
-        for path in self.output_paths(paths)? {
+        let paths_in = self.output_paths(paths)?;
+        let replaced = paths_in.iter().map(|path| (output.join(path), target.join(path)));
+        let replaced = replaced.filter(|(from, to)| from.is_file() && to.is_file() && !files::same_file(from, to));
+        files::recycle_all(&replaced.map(|(_, to)| to).collect::<Vec<_>>())?;
+        for path in paths_in {
             let from = output.join(&path);
             let to = target.join(&path);
             if from.is_dir() {
                 std::fs::create_dir_all(&to).map_err(io("create", &to))?;
             } else {
-                if to.is_file() && !files::same_file(&from, &to) {
-                    files::recycle(&to)?;
-                }
                 crate::session::move_file(&from, &to)?;
             }
         }
@@ -191,13 +192,9 @@ impl GameSetup {
         } else {
             paths.to_vec()
         };
-        for path in &top {
-            let path = output.join(inside(path)?);
-            // (one in a folder deleted just before it is gone with it)
-            if path.exists() {
-                files::recycle(&path)?;
-            }
-        }
+        // (one in a folder deleted just before it is gone with it)
+        let top = top.iter().map(|path| Ok(output.join(inside(path)?))).collect::<Result<Vec<_>>>()?;
+        files::recycle_all(&top)?;
         log::info!("Game Output: {} deleted", said(paths));
         Ok(())
     }

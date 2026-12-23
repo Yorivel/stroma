@@ -171,8 +171,11 @@ var
   ResultCode: Integer;
 begin
   if CurUninstallStep <> usUninstall then exit;
+  // (first, as Cancel there stops the uninstall with nothing removed: uninstall.rs CANCELLED)
+  if not UninstallSilent() then
+    if Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--uninstall', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+      if ResultCode = 10 then
+        Abort;
   // (always, silent too: the links go back to the program that had them, the archive menu goes)
   Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--shell off', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  if not UninstallSilent() then
-    Exec(ExpandConstant('{app}\{#ExeBasename}.exe'), '--uninstall', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
 end;

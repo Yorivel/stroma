@@ -766,11 +766,26 @@ pub(crate) fn remove_folder(
     if !keep_downloads || !setup.downloads_dir().is_dir() {
         return delete(&setup.dir);
     }
+    let mut paths = in_order(setup)?;
+    paths.retain(|path| !libraries::same_dir(path, &setup.downloads_dir()));
+    paths.iter().try_for_each(|path| delete(path))
+}
+
+/// What is in a game's folder, the mods first and `Game.toml` last ([`remove_folder`]).
+fn in_order(setup: &GameSetup) -> Result<Vec<PathBuf>> {
     let entries = std::fs::read_dir(&setup.dir).map_err(crate::error::io("read", &setup.dir))?;
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.retain(|path| !libraries::same_dir(path, &setup.downloads_dir()));
     paths.sort_by_key(|path| (path.ends_with(GAME_FILE), !libraries::same_dir(path, &setup.mods_dir())));
-    paths.iter().try_for_each(|path| delete(path))
+    Ok(paths)
+}
+
+/// [`files::delete_for_good`] for [`remove_folder`]: a game's whole folder goes piece by piece in its order, where the
+/// Recycle Bin takes it whole or not at all.
+pub(crate) fn delete_for_good(path: &Path) -> Result<()> {
+    if path.join(GAME_FILE).is_file() {
+        in_order(&GameSetup::at(path))?.iter().try_for_each(|path| files::delete_for_good(path))?;
+    }
+    files::delete_for_good(path)
 }
 
 /// Whether the folder `dir` holds nothing but the downloads kept when its game was removed ([`remove_folder`]): the game
@@ -896,7 +911,7 @@ pub(crate) mod tests {
             std::fs::create_dir_all(game.setup.downloads_dir()).unwrap();
             std::fs::write(game.setup.downloads_dir().join("a.zip"), "zip").unwrap();
             let dir = game.setup.dir.clone();
-            game.remove(&data, keep, &files::recycle).unwrap();
+            game.remove(&data, keep, &delete_for_good).unwrap();
             assert_eq!(dir.join("Downloads").join("a.zip").is_file(), keep);
             assert!(!dir.join(GAME_FILE).exists());
             assert!(!ThisPc::load(&data).games.contains_key(&added.id));

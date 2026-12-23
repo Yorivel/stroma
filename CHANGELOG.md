@@ -53,6 +53,10 @@ All notable changes to Stroma are recorded here. The format follows
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - A mistake in a mod's Mod.toml no longer loses its notes, page and parts at the next change: Stroma leaves the file as it is, flags the mod and has Open Mod.toml in its menu
+- Deleting several mods, downloads or files of Game Output where there is no Recycle Bin asks once for all of them, as VS Code does, not once each; Cancel stops the rest
+- Cancel in the uninstaller's question about your data stops the uninstall, with nothing removed yet
+- Crimson Desert: the settings made on a profile's first evening with its own saves stay the shared ones (or the profile's, with Own Settings), instead of landing among its saves
+- An old version of a mod that couldn't be deleted when it was replaced is listed under its game in Storage's folders (Replaced)
 - While a game is moved to a library on another drive it can't be changed, launched or downloaded for, and Stroma says why. What changed meanwhile was lost with the old folder. When that folder can't be deleted at the end, the move counts all the same and a notification says so
 - A game moved to another library keeps its tabs, their order and what was open in them, instead of closing them
 - The open files of a renamed mod stay open under its new name, with what was typed; they couldn't be saved any more. Those of a deleted mod close, and the question before says which have unsaved changes

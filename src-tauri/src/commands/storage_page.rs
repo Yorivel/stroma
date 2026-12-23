@@ -127,7 +127,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
         match removed {
             Err(e @ Error::BinRefused { .. }) if crate::desktop::ask_for_good(hwnd, &e.to_string()) => {
-                managed.remove(&data, choice == 1, &crate::files::delete_for_good)
+                managed.remove(&data, choice == 1, &crate::games::delete_for_good)
             }
             removed => removed,
         }

@@ -26,13 +26,17 @@ enum Extra {
     SettingsAndLibraries,
 }
 
-/// Asks and removes. Every failure is told and skipped: the uninstaller goes on either way. (No user data folder:
-/// nothing to ask about.)
-pub fn run(data: Option<&UserData>) {
-    let Some(data) = data.filter(|d| d.dir.exists()) else { return };
-    remove_folder_dlls(data);
+/// The exit code for Cancel: the uninstaller stops, with nothing removed yet (`StromaSetup.iss`).
+pub const CANCELLED: i32 = 10;
+
+/// Asks and removes; false when the user cancelled. Every failure is told and skipped: the uninstaller goes on. (No user
+/// data folder: nothing to ask about.)
+pub fn run(data: Option<&UserData>) -> bool {
+    let Some(data) = data.filter(|d| d.dir.exists()) else { return true };
     // (with a profile's own saves, the games can't reach them without Stroma: said while there is a way back)
-    let own = own_saves(libraries::available(data).iter().flat_map(games).collect::<Vec<_>>().iter());
+    let playing: Vec<GameSetup> = libraries::available(data).iter().flat_map(games).collect();
+    let playing: Vec<&GameSetup> = playing.iter().filter(|game| crate::profile_folders::in_use(game)).collect();
+    let own = own_saves(playing.into_iter());
     let own = if own.is_empty() {
         own
     } else {
@@ -57,8 +61,10 @@ pub fn run(data: Option<&UserData>) {
     let extra = match chosen {
         Some(1) => Extra::Settings,
         Some(2) => Extra::SettingsAndLibraries,
-        _ => Extra::Nothing,
+        Some(_) => Extra::Nothing,
+        None => return false,
     };
+    remove_folder_dlls(data);
     if extra == Extra::SettingsAndLibraries {
         for library in libraries::available(data) {
             ask_library(&library);
@@ -67,6 +73,7 @@ pub fn run(data: Option<&UserData>) {
     if extra != Extra::Nothing {
         remove_settings(data);
     }
+    true
 }
 
 /// Takes Stroma's folder DLL out of every game's folder that has one (#44): without Stroma, the games start as
@@ -110,7 +117,7 @@ fn ask_library(library: &Library) {
     if !desktop::ask_for_good(0, &e.to_string()) {
         return;
     }
-    if let Err(e) = delete(library, keep, &crate::files::delete_for_good) {
+    if let Err(e) = delete(library, keep, &crate::games::delete_for_good) {
         desktop::tell(
             0,
             DialogKind::Warning,

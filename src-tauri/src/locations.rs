@@ -38,6 +38,8 @@ pub enum Place {
     Generated { game: String },
     /// What a clean-up of its game folder moved out (`Found in Game Folder`).
     Found { game: String },
+    /// Old versions of replaced mods that couldn't be deleted (`Replaced`).
+    Replaced { game: String },
     /// Stroma's settings files.
     Settings,
     /// Stroma's logs.
@@ -132,7 +134,10 @@ fn of_game(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Location {
         at(Place::Generated { game: id.clone() }, "Generated"),
     ];
     if game.setup.found_dir().is_dir() {
-        location.children.push(at(Place::Found { game: id }, crate::library::FOUND_DIR));
+        location.children.push(at(Place::Found { game: id.clone() }, crate::library::FOUND_DIR));
+    }
+    if std::fs::read_dir(game.setup.replaced_dir()).is_ok_and(|mut entries| entries.next().is_some()) {
+        location.children.push(at(Place::Replaced { game: id }, crate::library::REPLACED_DIR));
     }
     location
 }
@@ -156,7 +161,8 @@ impl Place {
             | Self::Downloads { game }
             | Self::Output { game }
             | Self::Generated { game }
-            | Self::Found { game } => self.in_game(data, apps, &ManagedGame::open(data, game)?),
+            | Self::Found { game }
+            | Self::Replaced { game } => self.in_game(data, apps, &ManagedGame::open(data, game)?),
         }
     }
 
@@ -176,6 +182,7 @@ impl Place {
             Self::Output { .. } => setup.output_dir(),
             Self::Generated { .. } => setup.generated_dir(),
             Self::Found { .. } => setup.found_dir(),
+            Self::Replaced { .. } => setup.replaced_dir(),
             Self::Library { .. } | Self::Settings | Self::Logs | Self::Program => return self.path(data, apps),
         })
     }

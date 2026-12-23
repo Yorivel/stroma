@@ -375,10 +375,6 @@ static RUN: LazyLock<u64> = LazyLock::new(crate::clock::now);
 /// The games' staging folders cleared of an earlier run's leftovers in this one.
 static CLEARED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Where a mod being replaced waits until the new one is in its place; there only meanwhile, or for one the Recycle Bin
-/// refuses.
-const REPLACED: &str = "Replaced";
-
 /// Whether Stroma can install `path` (by its extension).
 pub fn is_archive(path: &Path) -> bool {
     extension(path).is_some_and(|e| ARCHIVES.contains(&e.as_str()))
@@ -727,7 +723,7 @@ impl GameSetup {
             std::fs::copy(target.join(&picture), root.join(&picture)).map_err(io("copy", target.join(&picture)))?;
         }
         let gone = if target.exists() { super::mod_files::hide_again(&target, &root)? } else { Vec::new() };
-        let moved = files::replace_dir(&root, &target, &self.dir.join(REPLACED));
+        let moved = files::replace_dir(&root, &target, &self.replaced_dir());
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
         moved.map(|()| gone)
     }

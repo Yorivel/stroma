@@ -152,23 +152,19 @@ pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
 /// Deletes archives from the downloads folder `dir` (each to the Recycle Bin, with its `.meta` notes). Only files
 /// that are there and are archives: a name can't reach out of the folder.
 pub fn delete(dir: &Path, files: &[String]) -> Result<()> {
+    let mut paths = Vec::new();
     for file in files {
         let path = dir.join(FolderName::new(file)?);
-        if !path.exists() {
-            continue; // (gone already: asked again after the Recycle Bin refused another of them)
-        }
-        if !path.is_file() || !is_archive(&path) {
+        // (one that is gone already is left out: asked again after the Recycle Bin refused another)
+        if (path.exists() && !path.is_file()) || !is_archive(&path) {
             return Err(crate::error::Error::not_found("download", file.as_str()));
         }
         let mut notes = path.as_os_str().to_owned();
         notes.push(".meta");
-        let notes = std::path::PathBuf::from(notes);
-        files::recycle(&path)?;
-        if notes.is_file() {
-            files::recycle(&notes)?;
-        }
-        log::info!("download deleted (to the Recycle Bin): {file}");
+        paths.extend([path, std::path::PathBuf::from(notes)]);
     }
+    files::recycle_all(&paths)?;
+    log::info!("downloads deleted: {}", files.join(", "));
     Ok(())
 }
 

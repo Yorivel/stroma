@@ -41,6 +41,8 @@ pub mod tools;
 pub const MODS_DIR: &str = "Mods";
 /// What a clean-up of the game's folder moved out of it (`games/vanilla.rs`), a dated folder per clean-up.
 pub const FOUND_DIR: &str = "Found in Game Folder";
+/// Where the old version of a mod being replaced waits until the new one is in its place.
+pub const REPLACED_DIR: &str = "Replaced";
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -105,6 +107,12 @@ impl GameSetup {
     /// `Found in Game Folder\`.
     pub fn found_dir(&self) -> PathBuf {
         self.dir.join(FOUND_DIR)
+    }
+
+    /// Where the old versions of replaced mods wait to be deleted; one stays when neither the Recycle Bin took it nor the
+    /// user let it go for good.
+    pub fn replaced_dir(&self) -> PathBuf {
+        self.dir.join(REPLACED_DIR)
     }
 
     /// The clean-ups' folders in `Found in Game Folder\`, the newest first.
@@ -225,14 +233,30 @@ impl GameSetup {
         Ok(new)
     }
 
-    /// Deletes a mod: its folder goes to the Recycle Bin, whole (as a profile does), and its entry leaves every
-    /// profile.
-    pub fn delete_mod(&self, name: &str) -> Result<()> {
-        let name = self.existing_mod(name)?;
-        files::recycle(&self.mods_dir().join(&name))?;
-        self.each_load_order(|o| o.remove_mod(&name))?;
-        log::info!("mod deleted (to the Recycle Bin): {name}");
-        Ok(())
+    /// Deletes mods: their folders go to the Recycle Bin, whole (as a profile does), and their entries leave every
+    /// profile. Those gone already are left out (asked again after the bin refused one), unless all are.
+    pub fn delete_mods(&self, names: &[String]) -> Result<()> {
+        let mut mods = Vec::new();
+        let mut missing = None;
+        for name in names {
+            match self.existing_mod(name) {
+                Ok(name) => mods.push(name),
+                Err(e @ Error::NotFound { .. }) => missing = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(e) = missing.filter(|_| mods.is_empty()) {
+            return Err(e);
+        }
+        let folders: Vec<PathBuf> = mods.iter().map(|name| self.mods_dir().join(name)).collect();
+        let deleted = files::recycle_all(&folders);
+        // (the entries of those that went, also when another couldn't)
+        mods.retain(|name| !self.mods_dir().join(name).exists());
+        self.each_load_order(|o| mods.iter().for_each(|name| o.remove_mod(name)))?;
+        for name in &mods {
+            log::info!("mod deleted: {name}");
+        }
+        deleted
     }
 
     /// Changes every profile's saved load order with `change` (not brought in step with the mod folders first:
@@ -533,13 +557,13 @@ mod tests {
         );
         assert_eq!(game.saved_load_order(&testing).unwrap().entries[1].name(), "Outfits");
 
-        game.delete_mod("BARBER UNLOCKED").unwrap();
+        game.delete_mods(&["BARBER UNLOCKED".into(), "Nope".into()]).unwrap();
         assert!(!game.mods_dir().join("Barber Unlocked").exists());
         for p in [&first, &testing] {
             let names: Vec<_> = game.saved_load_order(p).unwrap().entries.iter().map(|e| e.name().to_owned()).collect();
             assert_eq!(names, ["Outfits"]);
         }
-        assert!(matches!(game.delete_mod("Nope"), Err(Error::NotFound { .. })));
+        assert!(matches!(game.delete_mods(&["Nope".into()]), Err(Error::NotFound { .. })));
     }
 
     #[test]

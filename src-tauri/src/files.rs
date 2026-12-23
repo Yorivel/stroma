@@ -366,8 +366,9 @@ fn free(path: &Path) -> PathBuf {
 /// What the Recycle Bin didn't take in this run.
 #[derive(Default)]
 struct Bin {
-    /// What was to be deleted, with the error's text the user got.
-    refused: Vec<(String, PathBuf)>,
+    /// What was to be deleted, with the error's text the user got: the path refused and, of several deleted together
+    /// ([`recycle_all`]), those after it.
+    refused: Vec<(String, Vec<PathBuf>)>,
     /// Of these, what the user allowed to be deleted for good.
     allowed: Vec<PathBuf>,
     /// Old versions whose new one is in place.
@@ -382,18 +383,18 @@ pub fn is_bin_refusal(message: &str) -> bool {
 }
 
 /// The user agreed to delete for good what the Recycle Bin refused with `message`: [`recycle`] does so the next time it
-/// is asked to delete that.
+/// is asked to delete that, and [`recycle_all`] with everything that was still to go: one question for all.
 pub fn allow_for_good(message: &str) {
     let mut bin = lock(&BIN);
     if let Some(at) = bin.refused.iter().position(|(said, _)| said == message) {
-        let (_, path) = bin.refused.remove(at);
-        bin.allowed.push(path);
+        let (_, paths) = bin.refused.remove(at);
+        bin.allowed.extend(paths);
     }
 }
 
-/// The old versions the Recycle Bin didn't take, by name.
+/// The old versions the Recycle Bin didn't take.
 pub fn left_over() -> Vec<String> {
-    lock(&BIN).left.iter().filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned())).collect()
+    lock(&BIN).left.iter().map(|path| path.display().to_string()).collect()
 }
 
 /// Deletes [`left_over`] for good (`delete`), or leaves them where they are; asked about once.
@@ -402,11 +403,13 @@ pub fn settle_left_over(delete: bool) -> Result<()> {
     if !delete {
         return Ok(());
     }
-    left.iter().try_for_each(|path| {
+    // (each is tried: one that is held open doesn't keep the others)
+    let deleted = left.iter().map(|path| {
         delete_for_good(path)?;
         let _ = path.parent().map(fs::remove_dir); // (the folder replaced mods wait in, once it is empty)
         Ok(())
-    })
+    });
+    deleted.fold(Ok(()), Result::and)
 }
 
 /// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete); deleted for good
@@ -430,6 +433,27 @@ pub fn recycle(path: &Path) -> Result<()> {
     trash::delete(path).map_err(|e| refuse(path, e.to_string()))
 }
 
+/// Moves several files and folders to the Recycle Bin as one deletion ([`recycle`]); what is gone already is left out.
+/// When the bin refuses one, the user's answer counts for it and all after it, as in VS Code (fileActions.ts).
+pub fn recycle_all(paths: &[PathBuf]) -> Result<()> {
+    for (at, path) in paths.iter().enumerate() {
+        if fs::symlink_metadata(path).is_err() {
+            continue;
+        }
+        if let Err(e) = recycle(path) {
+            let mut bin = lock(&BIN);
+            // (what was allowed was for this deletion, not a later one)
+            bin.allowed.retain(|allowed| !paths.contains(allowed));
+            let message = e.to_string();
+            if let Some((_, group)) = bin.refused.iter_mut().find(|(said, _)| *said == message) {
+                *group = paths[at..].to_vec();
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 /// The error for `path`, which the Recycle Bin doesn't take, kept for [`allow_for_good`].
 #[cfg_attr(test, allow(dead_code, reason = "the tests delete without the Recycle Bin"))]
 fn refuse(path: &Path, reason: String) -> Error {
@@ -437,7 +461,7 @@ fn refuse(path: &Path, reason: String) -> Error {
     let mut bin = lock(&BIN);
     let message = error.to_string();
     bin.refused.retain(|(said, _)| *said != message);
-    bin.refused.push((message, path.to_owned()));
+    bin.refused.push((message, vec![path.to_owned()]));
     error
 }
 
@@ -656,6 +680,19 @@ mod tests {
         fs::write(&one, "").unwrap();
         recycle(&one).unwrap();
         assert!(!one.exists() && !lock(&BIN).allowed.contains(&one), "(allowed once)");
+    }
+
+    #[test]
+    fn one_answer_counts_for_all_that_is_deleted_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = ["a", "b", "c"].map(|name| dir.path().join(name)).into();
+        paths[1..].iter().for_each(|path| fs::write(path, "").unwrap());
+        let message = refuse(&paths[1], "no bin".into()).to_string();
+        lock(&BIN).refused.iter_mut().find(|(said, _)| *said == message).unwrap().1 = paths[1..].to_vec();
+        allow_for_good(&message);
+        recycle_all(&paths).unwrap(); // ("a" is gone already)
+        assert!(paths.iter().all(|path| !path.exists()));
+        assert!(!lock(&BIN).allowed.iter().any(|allowed| paths.contains(allowed)), "(allowed once)");
     }
 
     #[test]

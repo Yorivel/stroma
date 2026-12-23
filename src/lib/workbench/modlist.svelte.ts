@@ -205,12 +205,9 @@ export class ModListActions {
     if (!target) return;
     const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
     if (mods.length && !(await this.#sureToDelete(mods))) return;
-    for (const e of list)
-      await this.#host.edit(
-        e.isSeparator ? 'remove_separator' : 'delete_mod',
-        e.isSeparator ? { label: e.name } : { name: e.name },
-        target,
-      );
+    for (const e of list.filter((e) => e.isSeparator))
+      await this.#host.edit('remove_separator', { label: e.name }, target);
+    if (mods.length) await this.#host.edit('delete_mods', { names: mods }, target);
   }
 
   /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick. A tick deletes: those an
@@ -245,7 +242,7 @@ export class ModListActions {
     );
     const gone = ticked?.map((t) => t.id) ?? [];
     if (!gone.length || !(await this.#sureToDelete(gone, 'No profile has these mods on.'))) return;
-    for (const name of gone) await host.edit('delete_mod', { name }, target);
+    await host.edit('delete_mods', { names: gone }, target);
   }
 
   /** Rename Mods to Their Nexus Pages: the mods Stroma named after their files (Main File, Triss...) with their

@@ -642,12 +642,12 @@ pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
     Ok(names.into_iter().map(String::from).collect())
 }
 
-/// Deletes a mod (to the Recycle Bin) and its entry in every profile. The interface asks first.
+/// Deletes mods (to the Recycle Bin) and their entries in every profile. The interface asks first.
 #[tauri::command]
-pub fn delete_mod(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
+pub fn delete_mods(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
         crate::games::index_is_current();
-        g.setup.delete_mod(&name)
+        g.setup.delete_mods(&names)
     })
 }
 

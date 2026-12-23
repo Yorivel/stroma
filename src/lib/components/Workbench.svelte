@@ -241,7 +241,8 @@
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     try {
       const answer = await invoke<T>(command, args);
-      if (REPLACING.has(command)) await invoke('settle_replaced');
+      // (an old version that stays is told, but the work is done all the same)
+      if (REPLACING.has(command)) await invoke('settle_replaced').catch((e) => notify('error', String(e)));
       return answer;
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
@@ -1142,13 +1143,15 @@
     const view = await answer;
     if (view && tab !== profileTab) await takeView(view);
     if (view) followMods(command, args, target.game);
+    else if (command === 'delete_mods') await refresh(); // (some may be gone before the one that couldn't)
     return view;
   }
 
   /** The open files of a mod that was renamed go on under its new name; those of a deleted one close (asked before). */
   function followMods(command: string, args: Record<string, unknown>, game: string) {
     if (command === 'rename_mod') fileTabs.renameMod(game, String(args.old), String(args.new).trim());
-    if (command === 'delete_mod') for (const id of fileTabs.ofMod(game, String(args.name))) closeTab(id);
+    if (command === 'delete_mods')
+      for (const name of args.names as string[]) for (const id of fileTabs.ofMod(game, name)) closeTab(id);
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.

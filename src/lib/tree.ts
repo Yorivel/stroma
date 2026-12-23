@@ -284,6 +284,7 @@ const PLACE_ICONS: Record<Place['kind'], string> = {
   output: 'output',
   generated: 'gear',
   found: 'archive',
+  replaced: 'archive',
   settings: 'settings-gear',
   logs: 'output',
   program: 'folder',

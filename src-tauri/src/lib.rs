@@ -67,7 +67,11 @@ use user_data::UserData;
 pub fn run() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == uninstall::ARG) {
-        return uninstall::run(UserData::locate().ok().as_ref()); // (the uninstaller's question: no window, nothing made)
+        // (the uninstaller's question: no window, nothing made)
+        if !uninstall::run(UserData::locate().ok().as_ref()) {
+            std::process::exit(uninstall::CANCELLED);
+        }
+        return;
     }
     if args.iter().any(|a| a == notice::ARG) {
         return notice::run(&args); // (a game started outside Stroma: its notice, no window of Stroma's)
@@ -180,7 +184,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_mod_enabled,
         commands::move_entry,
         commands::rename_mod,
-        commands::delete_mod,
+        commands::delete_mods,
         commands::unused_mods,
         commands::mod_files,
         commands::hide_mod_files,
