@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const core = vi.hoisted(() => ({
   lines: Promise.resolve([] as unknown[]),
   send: (_: unknown) => {},
+  game: async (_: unknown): Promise<unknown> => null,
 }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: () => core.lines }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string, args: unknown) => (command === 'game_log' ? core.game(args) : core.lines),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: async (_: string, handler: (e: { payload: unknown }) => void) => {
     core.send = (payload) => handler({ payload });
@@ -12,7 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }));
 
-import { formatLine, OutputState, parseFilter, type LogLevel, type LogLine } from './output.svelte';
+import { formatLine, OutputState, parseFilter, STROMA, type LogLevel, type LogLine } from './output.svelte';
 
 const line = (time: number, message: string, level: LogLevel = 'info'): LogLine => ({ time, level, message });
 const shown = (output: OutputState) => output.shown.map((l) => l.message);
@@ -51,6 +54,60 @@ describe('OutputState', () => {
     expect(shown(state)).toEqual(['mod installed', 'mod from Nexus']);
     state.clearedAt = 1;
     expect(shown(state)).toEqual(['mod from Nexus']);
+  });
+
+  describe("a game's log", () => {
+    const part = (messages: string[], end: number, afresh = false) => ({
+      lines: messages.map((message) => ({ level: 'info', message })),
+      end,
+      afresh,
+    });
+    const reading = () => {
+      const state = output();
+      state.channel = 'lib/Alba';
+      return state;
+    };
+    afterEach(() => void (core.game = async () => null));
+
+    it('reads on where it was, without times, apart from the log of Stroma', async () => {
+      const asked: unknown[] = [];
+      const answers = [part(['Loaded a.asi'], 10), part(['Opened b.txt'], 20), part([], 20)];
+      core.game = async (args) => (asked.push(args), answers.shift());
+      const state = reading();
+      for (let i = 0; i < 3; i++) await state.readGame('lib/Alba');
+      expect(asked).toEqual([0, 10, 20].map((from) => ({ game: 'lib/Alba', from })));
+      expect(state.shown.map(formatLine)).toEqual(['[info] Loaded a.asi', '[info] Opened b.txt']);
+      state.channel = STROMA;
+      expect(shown(state)).toContain('mod installed');
+    });
+    it("clears what is there, and starts over with the game's next run", async () => {
+      const state = reading();
+      core.game = async () => part(['first run'], 10);
+      await state.readGame('lib/Alba');
+      state.clear();
+      expect(shown(state)).toEqual([]);
+      core.game = async () => part(['more'], 15);
+      await state.readGame('lib/Alba');
+      expect(shown(state)).toEqual(['more']);
+      core.game = async () => part(['another run'], 5, true);
+      await state.readGame('lib/Alba');
+      expect(shown(state)).toEqual(['another run']);
+      state.started('lib/Alba');
+      expect(shown(state)).toEqual([]);
+    });
+    it('takes no answer from before the game started again', async () => {
+      const state = reading();
+      core.game = async () => part(['old'], 10);
+      await state.readGame('lib/Alba');
+      let answer = (_: unknown) => {};
+      core.game = () => new Promise((resolve) => (answer = resolve));
+      const read = state.readGame('lib/Alba');
+      state.started('lib/Alba');
+      core.game = async () => part(['new'], 5);
+      answer(part(['old too'], 20));
+      await read;
+      expect(shown(state)).toEqual(['new']);
+    });
   });
 
   describe('follow', () => {

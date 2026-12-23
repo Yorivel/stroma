@@ -1,7 +1,7 @@
 /**
  * The Output view's state (VS Code's output channel model, outputChannelModel.ts, and its view's filters,
  * outputView.ts): this run's log lines from the core, the filter text and levels, auto scrolling, and where Clear
- * Output left off. One instance, shared by the view and its actions in the panel's strip.
+ * Output left off; and, picked in the channel list, a game's log of its last run (game_log.rs). One instance, shared by the view and its actions in the panel's strip.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -9,8 +9,8 @@ import { unlisten } from './tauri';
 
 /** A log line as the core sends it (logging.rs `LogLine`). */
 export interface LogLine {
-  /** Milliseconds since 1970. */
-  time: number;
+  /** Milliseconds since 1970; null in a game's log, which has no times. */
+  time: number | null;
   level: LogLevel;
   message: string;
 }
@@ -18,6 +18,16 @@ export interface LogLine {
 /** The levels, in the filter menu's order (VS Code's). */
 export const LOG_LEVELS = ['trace', 'debug', 'info', 'warning', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** The channel of Stroma's own log; every other is a game's id. */
+export const STROMA = 'stroma';
+
+/** What the core answers of a game's log (game_log.rs `Part`). */
+interface GameLogPart {
+  lines: Omit<LogLine, 'time'>[];
+  end: number;
+  afresh: boolean;
+}
 
 /** How many lines are kept (the core's KEEP_LINES): the oldest go first. */
 const KEEP = 10_000;
@@ -27,14 +37,18 @@ const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 /** Lines already written out: each new line filters the whole log again, which wrote every date out each time. */
 const formatted = new WeakMap<LogLine, string>();
 
-/** A line as VS Code's log channels write it: "2026-12-12 04:15:05.699 [info] message", in local time. */
+/** A line as VS Code's log channels write it: "2026-12-12 04:15:05.699 [info] message", in local time;
+ *  without one, from the level on. */
 export function formatLine(line: LogLine): string {
   let text = formatted.get(line);
   if (text === undefined) {
-    const d = new Date(line.time);
-    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
-    text = `${date} ${time} [${line.level}] ${line.message}`;
+    text = `[${line.level}] ${line.message}`;
+    if (line.time !== null) {
+      const d = new Date(line.time);
+      const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+      text = `${date} ${time} ${text}`;
+    }
     formatted.set(line, text);
   }
   return text;
@@ -69,6 +83,12 @@ function passes(text: string, filter: ReturnType<typeof parseFilter>): boolean {
 
 /** The Output view's state. */
 export class OutputState {
+  /** What is shown: {@link STROMA}, or a game's id. */
+  channel = $state(STROMA);
+  /** The games with a log, by id. */
+  games = $state.raw<string[]>([]);
+  /** The games' logs read so far, by id, and where each goes on. */
+  private logs = $state.raw<Record<string, { lines: LogLine[]; end: number }>>({});
   lines = $state.raw<LogLine[]>([]);
   /** The filter box's text. */
   filter = $state('');
@@ -92,11 +112,42 @@ export class OutputState {
       .then((lines) => {
         const last = lines.at(-1)?.time ?? 0;
         this.lines = lines;
-        this.add((pending ?? []).filter((l) => l.time > last));
+        this.add((pending ?? []).filter((l) => (l.time ?? 0) > last));
       })
       .catch(() => {})
       .finally(() => (pending = null));
     return stop;
+  }
+
+  /** Clear Output: what the channel shows now goes, what comes next stays. */
+  clear() {
+    const log = this.logs[this.channel];
+    if (this.channel === STROMA) this.clearedAt = this.lines.at(-1)?.time ?? this.clearedAt;
+    else if (log) this.logs = { ...this.logs, [this.channel]: { ...log, lines: [] } };
+  }
+
+  /** Asks which games have a log. */
+  async findGames() {
+    this.games = await invoke<string[]>('game_logs').catch(() => this.games);
+  }
+
+  /** `game` starts: its log is a new one, read from its start. */
+  started(game: string) {
+    const { [game]: _, ...others } = this.logs;
+    this.logs = others;
+  }
+
+  /** Reads on in `game`'s log. */
+  async readGame(game: string): Promise<void> {
+    const before = this.logs[game];
+    const part = await invoke<GameLogPart>('game_log', { game, from: before?.end ?? 0 }).catch(() => null);
+    if (!part) return;
+    // (cleared, started again or read further meanwhile: this answer is out of date)
+    if (this.logs[game] !== before) return this.readGame(game);
+    if (before && !part.afresh && part.end === before.end) return;
+    const lines = part.lines.map((l) => ({ ...l, time: null }));
+    const all = part.afresh || !before ? lines : [...before.lines, ...lines];
+    this.logs = { ...this.logs, [game]: { lines: all.slice(-KEEP), end: part.end } };
   }
 
   private add(lines: LogLine[]) {
@@ -108,6 +159,9 @@ export class OutputState {
   /** The lines the view shows: after Clear Output, of the levels shown, passing the filter. */
   shown = $derived.by(() => {
     const filter = parseFilter(this.filter);
-    return this.lines.filter((l) => l.time > this.clearedAt && this.levels[l.level] && passes(formatLine(l), filter));
+    const lines = this.channel === STROMA ? this.lines : (this.logs[this.channel]?.lines ?? []);
+    return lines.filter(
+      (l) => (l.time ?? Infinity) > this.clearedAt && this.levels[l.level] && passes(formatLine(l), filter),
+    );
   });
 }

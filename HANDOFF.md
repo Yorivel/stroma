@@ -66,8 +66,11 @@ Game Settings; Launch and Play Vanilla off for a game that isn't installed; Open
 the Game Output window; Import Backup in the command palette; Go to Mod and Filter Mods in Edit instead of View (the
 user chose this over VS Code's undo and clipboard groups).
 
-**Still open**: the Output view's channel list (it stays; the user
-would like logs of the game and its tools in it).
+**Logs in the Output view** (the user chose "game log first"): the channel list has each game with a session log
+(`src-tauri/src/game_log.rs`, `src/lib/output.svelte.ts`). To try on Windows: play a game with mods and look at its
+log during the run (Unlock first) and after it, started from Stroma and from Steam. Still open, for later: log files
+mods write into Game Output, and what tools print (that changes how tools are started; ones with a console window need
+care).
 
 ## Next
 

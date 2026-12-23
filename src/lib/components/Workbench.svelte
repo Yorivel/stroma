@@ -117,7 +117,7 @@
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
   import { log } from '#lib/log.ts';
-  import { OutputState } from '#lib/output.svelte.ts';
+  import { OutputState, STROMA } from '#lib/output.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
@@ -1428,6 +1428,7 @@
     document.documentElement.classList.toggle('game-running', isRunning);
   });
   function takeRuns(now: RunningGame[]) {
+    for (const r of now) if (!running.includes(r.game)) output.started(r.game);
     runs = now;
     unlocked = unlocked.filter((id) => now.some((r) => r.game === id));
   }
@@ -2086,6 +2087,22 @@
   };
   const output = new OutputState();
   onMount(() => output.follow());
+  /** The games in the Output view's channel list: those with a log, and those running, which get one. */
+  const loggedGames = $derived(games.filter((g) => [...output.games, ...running, output.channel].includes(g.id)));
+  $effect(() => {
+    void [games, runs];
+    void output.findGames();
+    if (!games.some((g) => g.id === untrack(() => output.channel))) output.channel = STROMA;
+  });
+  // The log of the game picked there is read while it shows, on and on while the game runs, and once more at its end.
+  $effect(() => {
+    const game = output.channel;
+    if (game === STROMA || !viewShowing('output')) return;
+    void untrack(() => output.readGame(game));
+    if (!running.includes(game)) return;
+    const reading = setInterval(() => void output.readGame(game), 1000);
+    return () => clearInterval(reading);
+  });
   let outputView = $state<OutputView>();
   let outputFilter = $state<HTMLInputElement>();
   /** The Output view is narrow: its filter is at its top, not in its title (OutputView.svelte). */
@@ -4310,6 +4327,7 @@
   {#snippet viewActions(id: string)}
     {#if id === 'output'}<OutputActions
         {output}
+        games={loggedGames}
         bind:filterBox={outputFilter}
         filterInHeader={!outputNarrow}
         defaultLevel={settings['log-level']}

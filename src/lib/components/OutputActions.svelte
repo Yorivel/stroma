@@ -3,10 +3,10 @@
    * The Output view's actions in the panel's strip (contrib/output/browser/output.contribution.ts, outputView.ts, the
    * view filter: browser/parts/views/viewFilter.ts, views.css; measured live, 1.150): the filter box (200 px, 150 to
    * 400 when focused, 24 px, 12 px text, "More Filters..." inside it: the levels shown), the channel picker
-   * (Stroma's own log is its only channel), Clear Output, Turn Auto Scrolling Off / On, Set Log Level... (the gear:
+   * (Stroma's own log, and each game's of its last run), Clear Output, Turn Auto Scrolling Off / On, Set Log Level... (the gear:
    * the levels, the current one ticked, and Set As Default, the `log-level` setting) and the "..." menu. VS Code's
    * "..." holds Open Output in Editor and the like; Stroma's opens the log file and its folder, which is what those
-   * are for here. Left out: the filter's categories (one source).
+   * are for here. As in VS Code, a channel whose level can't be set has no gear: a game's. Left out: the filter's categories (one source).
    */
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
@@ -14,7 +14,7 @@
   import Select from './Select.svelte';
   import { hover } from '#lib/hover.ts';
   import { toolbar } from '#lib/keys.ts';
-  import type { OutputState } from '#lib/output.svelte.ts';
+  import { STROMA, type OutputState } from '#lib/output.svelte.ts';
   import { invoke } from '@tauri-apps/api/core';
   import type { MenuEntry, SettingValues } from '#lib/types.ts';
 
@@ -22,12 +22,15 @@
 
   let {
     output,
+    games,
     filterBox = $bindable(),
     filterInHeader = true,
     defaultLevel,
     onsetdefault,
   }: {
     output: OutputState;
+    /** The games with a log, for the channel picker. */
+    games: { id: string; name: string }[];
     filterBox?: HTMLInputElement;
     /** The filter is in the title (else the view shows it: OutputFilter.svelte). */
     filterInHeader?: boolean;
@@ -72,9 +75,11 @@
     { label: 'Set As Default', disabled: level === defaultLevel, run: () => onsetdefault(level) },
   ];
 
+  /** The game whose log is shown (null: Stroma's). */
+  const game = $derived(output.channel === STROMA ? null : output.channel);
   const moreEntries = (): MenuEntry[] => [
-    { label: 'Open Log File', run: () => invoke('open_log_file') },
-    { label: 'Open Logs Folder', run: () => invoke('open_logs_folder') },
+    { label: 'Open Log File', run: () => invoke('open_log_file', { game }) },
+    { label: 'Open Logs Folder', run: () => invoke('open_logs_folder', { game }) },
   ];
 </script>
 
@@ -85,16 +90,16 @@
       compact
       width="fill"
       label="Output Channels"
-      options={[{ value: 'stroma', label: 'Stroma' }]}
-      value="stroma"
-      onchange={() => {}}
+      options={[{ value: STROMA, label: 'Stroma' }, ...games.map((g) => ({ value: g.id, label: g.name }))]}
+      value={output.channel}
+      onchange={(channel) => (output.channel = channel)}
     />
   </div>
   <button
     class="icon-button"
     aria-label="Clear Output"
     {@attach hover({ text: 'Clear Output' })}
-    onclick={() => (output.clearedAt = output.lines.at(-1)?.time ?? output.clearedAt)}
+    onclick={() => output.clear()}
   >
     <span class="codicon codicon-clear-all"></span>
   </button>
@@ -107,15 +112,17 @@
   >
     <span class="codicon codicon-{output.autoScroll ? 'lock' : 'unlock'}"></span>
   </button>
-  <button
-    class={['icon-button', { active: menu?.of === 'gear' }]}
-    aria-label="Set Log Level..."
-    aria-haspopup="menu"
-    {@attach hover({ text: 'Set Log Level...' })}
-    {@attach menuButton((b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries()))}
-  >
-    <span class="codicon codicon-gear"></span>
-  </button>
+  {#if !game}
+    <button
+      class={['icon-button', { active: menu?.of === 'gear' }]}
+      aria-label="Set Log Level..."
+      aria-haspopup="menu"
+      {@attach hover({ text: 'Set Log Level...' })}
+      {@attach menuButton((b, keyboard) => openMenu(b, keyboard, 'gear', levelEntries()))}
+    >
+      <span class="codicon codicon-gear"></span>
+    </button>
+  {/if}
   <button
     class={['icon-button', { active: menu?.of === 'more' }]}
     aria-label="Views and More Actions..."

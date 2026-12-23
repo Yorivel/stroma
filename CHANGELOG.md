@@ -9,6 +9,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Ignore Conflict (#84), in the right-click menu of a file in the Conflicts view and a mod's window: that file between those mods no longer shows there, nor in the mod list's arrows and separator counts. The game still gets the same mod's copy. Show Ignored Conflicts (the eye in the view's title, there once something is ignored) shows them dimmed, to look at or to stop ignoring them. Kept per profile, in its load order file
 - Menus: Browse Nexus Mods in View; Storage, Back Up All Games, Import Backup and Preferences in File; Check Game Files and Mods Outside Stroma in Run; Browse Nexus Mods and Open Game Settings in a game's right-click menu on Home. Import Backup is in the command palette too
+- The Output view's list has a log of each game besides Stroma's: what its last run did with the mods (what loaded and what didn't, which mod's files it opened), as it happens while it runs. A tool that sees the mods writes there too
 - Delete deletes the selected files in the Game Output window, asking first as its menu does
 
 ### Changed

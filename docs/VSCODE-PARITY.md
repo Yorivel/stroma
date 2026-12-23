@@ -933,7 +933,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   ellipsis glyph, VS Code's toolbar-more) opening from its right edge. Set Log Level... (codicon gear, between the
   lock and "..."): Trace / Debug / Info / Warning / Error / Off, the current one checked, then Set As Default (disabled
   while the current is the default), opening from its right edge, 194.6px as VS Code's; the level holds until Stroma
-  closes, Set As Default writes the `log-level` setting (VS Code keeps its default in argv.json). Everything in the
+  closes, Set As Default writes the `log-level` setting (VS Code keeps its default in argv.json). The channels:
+  Stroma's log and each game's (its last run, without times); a game's has no gear, as VS Code shows it only where the
+  level can be set (`output.contribution.ts`, `CONTEXT_ACTIVE_OUTPUT_LEVEL_SETTABLE`). Everything in the
   strip centres on its 32px: the tab label 5px down, the filter 5, the select 5.5, the buttons 6, as VS Code's
   (measured live 1.150; each was half a pixel off before 0.1.36). Left out: the filter's categories (one source), Open
   Output in Editor / New Window, Save Output As, Export / Import Logs, Add Compound Log: the "..." menu opens the log

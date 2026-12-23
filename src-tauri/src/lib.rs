@@ -26,6 +26,7 @@ mod desktop;
 mod error;
 mod files;
 mod folder_dll;
+mod game_log;
 mod games;
 mod handoff;
 mod libraries;
@@ -276,6 +277,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::keybindings,
         commands::edit_keybindings,
         commands::log_lines,
+        commands::game_logs,
+        commands::game_log,
         commands::open_log_file,
         commands::log_level,
         commands::set_log_level,
