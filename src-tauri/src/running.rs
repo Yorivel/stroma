@@ -487,9 +487,9 @@ fn loader_said(game: &ManagedGame) -> Vec<String> {
     failed
 }
 
-/// After a run, the game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player
+/// After a run, or a launch that failed on its way, the game's next start outside Stroma plays its default profile, or nothing of Stroma's when the player
 /// wants that (`folder_dll::follow`).
-fn play_default(data: &UserData, game: &ManagedGame) {
+pub fn play_default(data: &UserData, game: &ManagedGame) {
     if let Err(e) = folder_dll::follow(data, game, None) {
         log::warn!("{}: its next start may not play its default profile: {e}", game.name);
     }

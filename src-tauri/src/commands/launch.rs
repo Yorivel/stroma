@@ -113,7 +113,12 @@ pub async fn launch_game(
     })
     .await
     .map_err(|e| e.to_string())?;
-    let notes = match answer(prepared)? {
+    // (the folder DLL may be set to this launch already: with nothing started, it goes back to what the player wants)
+    let put_back = |e| {
+        crate::running::play_default(&data, &managed);
+        e
+    };
+    let notes = match answer(prepared.map_err(put_back))? {
         Ok(notes) => notes,
         Err(instead) => return Ok(instead),
     };
@@ -123,7 +128,7 @@ pub async fn launch_game(
             crate::folder_dll::start_exe(&data, &managed.setup, &steam_app.folder, plugin, arguments)
         }),
     };
-    answer(started)?;
+    answer(started.map_err(put_back))?;
     Ok(Launch::Started { notes })
 }
 
@@ -183,7 +188,11 @@ pub async fn play_vanilla(app: tauri::AppHandle, state: State<'_>, game: String)
         log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
     }
     answer(crate::folder_dll::take_out(&managed.setup))?;
-    answer(launching.start(&app, None))
+    let started = launching.start(&app, None);
+    if started.is_err() {
+        crate::running::play_default(&data, &managed);
+    }
+    answer(started)
 }
 
 /// The games starting or running now (`games-running` tells each change).
