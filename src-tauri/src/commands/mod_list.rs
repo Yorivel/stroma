@@ -390,21 +390,30 @@ pub fn let_mod_win(
     edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
 }
 
-/// Hides the conflict over `file` between mod `name` and each of `others`, or shows it again (`ignore` off; #84).
-#[tauri::command]
-pub fn ignore_conflict(
-    state: State,
-    game: String,
-    profile: Option<String>,
+/// A conflict: mod `name` and each of `others` share `file`.
+#[derive(Debug, serde::Deserialize)]
+pub struct Conflict {
     name: String,
     file: String,
     others: Vec<String>,
+}
+
+/// Hides conflicts, or shows them again (`ignore` off; #84).
+#[tauri::command]
+pub fn ignore_conflicts(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    conflicts: Vec<Conflict>,
     ignore: bool,
 ) -> Answer<GameView> {
     let verb = if ignore { "ignored" } else { "shown again" };
-    let what = format!("conflict over {file} {verb}: {name} and {}", others.join(", "));
-    edit_order(&state, &game, profile.as_deref(), &what, |o| {
-        o.ignore_conflict(&file, &name, &others, ignore);
+    let said: Vec<String> =
+        conflicts.iter().map(|c| format!("{} ({} and {})", c.file, c.name, c.others.join(", "))).collect();
+    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |o| {
+        for c in &conflicts {
+            o.ignore_conflict(&c.file, &c.name, &c.others, ignore);
+        }
         Ok(())
     })
 }
@@ -829,7 +838,7 @@ pub fn copy_saves(
     })
 }
 
-/// The names of what copying a profile's saves or settings (`from`; `path`: this one alone) to the profile `to` (none: the
+/// The names of what copying a profile's saves or settings (`from`; `paths`: these alone) to the profile `to` (none: the
 /// shared ones) would replace: asked before it does.
 #[tauri::command]
 pub async fn replaced_saves(
@@ -838,7 +847,7 @@ pub async fn replaced_saves(
     kind: crate::profile_folders::Kind,
     from: String,
     to: Option<String>,
-    path: Option<std::path::PathBuf>,
+    paths: Option<Vec<std::path::PathBuf>>,
 ) -> Answer<Vec<String>> {
     let data = answer(state.user_data())?.clone();
     // (off the window's thread: files of the same size are read whole to compare them)
@@ -846,7 +855,7 @@ pub async fn replaced_saves(
         let g = ManagedGame::open(&data, &game)?;
         let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
         let (from, to) = (dir(&from)?, to.as_deref().map(dir).transpose()?);
-        crate::profile_folders::replaced(own_folders_plugin(&g)?, kind, &from, to.as_deref(), path.as_deref())
+        crate::profile_folders::replaced(own_folders_plugin(&g)?, kind, &from, to.as_deref(), paths.as_deref())
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
@@ -898,56 +907,71 @@ pub async fn saves_view(state: State<'_>, game: String, profile: Option<String>)
         let kinds =
             crate::profile_folders::Kind::ALL.into_iter().filter(|&k| crate::profile_folders::offered(plugin, k));
         let kinds = kinds
-            .map(|kind| KindItems {
-                kind,
-                own: crate::profile_folders::has(&dir, kind),
-                items: crate::profile_folders::items(plugin, &dir, kind),
+            .map(|kind| {
+                Ok(KindItems {
+                    kind,
+                    own: crate::profile_folders::has(&dir, kind),
+                    items: crate::profile_folders::items(plugin, &dir, kind)?,
+                })
             })
-            .collect();
+            .collect::<Result<_>>()?;
         Ok(Some(SavesView { profile: name.to_string(), kinds }))
     });
     answer(read.await.map_err(|e| e.to_string())?)
 }
 
-/// What the Saves view does with one save or settings file (`path`, one it listed for `profile`): Explorer shows it,
-/// it goes to the Recycle Bin (a settings file: the game writes its defaults anew), or a save is copied to another
-/// profile's saves (`to`; none: the shared ones). Refused while the game runs, but showing it.
+/// What the Saves view does with save or settings files (`files`, ones it listed for `profile`): Explorer shows them,
+/// they go to the Recycle Bin (a settings file: the game writes its defaults anew), or saves are copied to another
+/// profile's (`to`; none: the shared ones). Refused while the game runs, but showing them; nothing is touched when one of
+/// them isn't `profile`'s.
 #[tauri::command]
 pub async fn save_action(
     state: State<'_>,
     game: String,
     profile: String,
-    kind: crate::profile_folders::Kind,
-    path: std::path::PathBuf,
+    files: Vec<SaveFile>,
     action: SaveAction,
     to: Option<String>,
 ) -> Answer<()> {
     let data = answer(state.user_data())?.clone();
     let g = answer(ManagedGame::open(&data, &game))?;
-    let item = answer((|| {
+    let items = answer((|| {
         let plugin = own_folders_plugin(&g)?;
         let dir = g.setup.profile_dir(&g.setup.existing_profile(&profile)?);
-        crate::profile_folders::listed(plugin, &dir, kind, &path)
+        crate::profile_folders::listed(plugin, &dir, files.iter().map(|f| (f.kind, f.path.as_path())))
     })())?;
     if action == SaveAction::Reveal {
-        return super::launch::reveal_in_windows(item.path).await;
+        for item in items {
+            super::launch::reveal_in_windows(item.path).await?;
+        }
+        return Ok(());
     }
     answer(state.hold(&data, &g))?;
     answer(
         tauri::async_runtime::spawn_blocking(move || -> Result<()> {
-            match action {
-                SaveAction::Delete => crate::files::recycle(&item.path),
-                SaveAction::CopyTo => {
-                    let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
-                    let to = to.as_deref().map(dir).transpose()?;
-                    crate::profile_folders::copy_save(own_folders_plugin(&g)?, &dir(&profile)?, &item, to.as_deref())
+            let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
+            let (from, to) = (dir(&profile)?, to.as_deref().map(dir).transpose()?);
+            for item in &items {
+                match action {
+                    SaveAction::Delete => crate::files::recycle(&item.path)?,
+                    SaveAction::CopyTo => {
+                        crate::profile_folders::copy_save(own_folders_plugin(&g)?, &from, item, to.as_deref())?;
+                    }
+                    SaveAction::Reveal => {}
                 }
-                SaveAction::Reveal => Ok(()),
             }
+            Ok(())
         })
         .await
         .map_err(|e| e.to_string())?,
     )
+}
+
+/// A file [`save_action`] is for.
+#[derive(Debug, serde::Deserialize)]
+pub struct SaveFile {
+    kind: crate::profile_folders::Kind,
+    path: std::path::PathBuf,
 }
 
 /// An action of [`save_action`].

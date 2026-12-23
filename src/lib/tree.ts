@@ -468,6 +468,31 @@ export const movedEnd = (entries: Entry[], from: number): number =>
   entries[from]?.isSeparator ? groupEnd(entries, entries[from].name) : from + 1;
 
 /**
+ * Where Alt+Up (`by` -1) and Alt+Down (1) put the entries at `at`: before which one, one row on as the list shows it;
+ * null: they are at its end. A separator takes its mods along, so it steps over whole groups; to a mod a folded group is
+ * one row (in it, the mod would be out of sight).
+ */
+export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: Set<string>): number | null {
+  const [first, last] = [Math.min(...at), Math.max(...at)];
+  const separatorAbove = (i: number) => entries.findLastIndex((e, n) => n < i && e.isSeparator);
+  const separatorBelow = (i: number) => entries.findIndex((e, n) => n > i && e.isSeparator);
+  const isFolded = (i: number) => i >= 0 && folded.has(entries[i].name);
+  if (at.some((i) => entries[i].isSeparator)) {
+    const next = by < 0 ? separatorAbove(first) : separatorBelow(last);
+    return next < 0 ? null : by < 0 ? next : movedEnd(entries, next);
+  }
+  if (by < 0) {
+    if (first === 0) return null;
+    let to = first - 1;
+    if (entries[to].isSeparator) for (let group; isFolded((group = separatorAbove(to)));) to = group;
+    return to;
+  }
+  let next = last + 1;
+  while (entries[next]?.isSeparator && isFolded(next)) next = movedEnd(entries, next);
+  return next < entries.length ? next + 1 : null;
+}
+
+/**
  * Whether dropping what starts at `from` and ends before `end` at position `to` moves it at all (just above itself,
  * or anywhere inside or just below it, doesn't).
  */

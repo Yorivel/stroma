@@ -305,6 +305,8 @@
     }
     await show(name, true);
   }
+  /** Whether separator `name` is folded. */
+  export const isFolded = (name: string) => !filtering && !!collapsed[name];
   /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). */
   export async function showMoved(moved: Entry[]) {
     await tick();

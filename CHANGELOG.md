@@ -103,6 +103,7 @@ All notable changes to Stroma are recorded here. The format follows
 - After deleting a mod, a profile, a save or a download the next row is the active one, so Del can be pressed again; the list used to start over at the top.
 - Mods moved from the menu are selected and scrolled to; they used to go out of sight.
 - Profiles: letters find a profile, Page Up, Page Down and Escape work, and Tab reaches the row's buttons.
+- Saves & Settings says when a save folder can't be read; it used to show no saves.
 
 ## [0.50.0] - 2026-12-22
 

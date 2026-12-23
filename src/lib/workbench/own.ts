@@ -7,6 +7,7 @@
  */
 import { bytes, nameLines, shortDate } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
+import type { Target } from './context';
 import type { MenuEntry, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
@@ -18,16 +19,35 @@ export interface OwnHost {
   ask(request: QuickRequest): void;
   /** Windows' dialog; whether the user went on. */
   confirm(message: string, detail: string, button: string): Promise<boolean>;
-  /** A change to the shown game, answered with its view (Workbench's `edit`). */
-  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
-  /** The names of what copying `from`'s `kind` (`path`: this one alone) to another profile (`to`; null: the shared ones)
+  /** The open profile: taken when something is asked for, and kept until it is done. */
+  readonly target: Target | null;
+  /** A change to a game, answered with its view (Workbench's `edit`). */
+  edit(command: string, args: Record<string, unknown>, target: Target | null): Promise<unknown>;
+  /** The names of what copying `from`'s `kind` (`paths`: these alone) to another profile (`to`; null: the shared ones)
    *  would replace (core: commands::replaced_saves); null when that can't be told, which was said. */
-  replaced(kind: OwnKind, from: string, to: string | null, path?: string): Promise<string[] | null>;
+  replaced(
+    target: Target | null,
+    kind: OwnKind,
+    from: string,
+    to: string | null,
+    paths?: string[],
+  ): Promise<string[] | null>;
   /** Shows a folder in Explorer. */
   reveal(name: string, kind: OwnKind): void;
-  /** A Saves view action on one of its files (core: commands::save_action): shown in Explorer, to the Recycle Bin, or
-   *  copied to another profile (`to`; null: the shared saves). */
-  act(kind: OwnKind, path: string, action: 'reveal' | 'delete' | 'copy-to', to?: string | null): Promise<void>;
+  /** A Saves view action on files of the profile `target` (core: commands::save_action): shown in Explorer, to the
+   *  Recycle Bin, or copied to another profile (`to`; null: the shared saves). */
+  act(
+    target: Target | null,
+    files: SaveFile[],
+    action: 'reveal' | 'delete' | 'copy-to',
+    to?: string | null,
+  ): Promise<void>;
+}
+
+/** A save or settings file, as the core takes it. */
+export interface SaveFile {
+  kind: OwnKind;
+  path: string;
 }
 
 const WORDS: Record<OwnKind, { title: string; word: string }> = {
@@ -77,6 +97,7 @@ function copyTo(host: OwnHost, profile: Profile, label: string, run: (to: string
 
 /** Own Saves / Own Settings turned on: how they start (the kept ones offered when there are some). */
 function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
+  const { target } = host;
   const { title, word } = WORDS[kind];
   host.ask({
     placeholder: `How should ${name}'s own ${word} start?`,
@@ -87,12 +108,13 @@ function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
       { id: 'copy', label: `Copy the Current ${title}`, description: `the shared ${word}, as they are now` },
       ...(kept ? [{ id: 'kept', label: `Use the Kept ${title}`, description: `the ${word} it had before` }] : []),
     ],
-    onpick: (item) => void host.edit('set_own_folders', { name, kind, on: true, start: item.id }),
+    onpick: (item) => void host.edit('set_own_folders', { name, kind, on: true, start: item.id }, target),
   });
 }
 
 /** Own Saves / Own Settings turned off: kept aside, moved into the shared ones, or deleted. */
 function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
+  const { target } = host;
   const { title, word } = WORDS[kind];
   host.ask({
     placeholder: `${name} shares the game's ${word} again: what happens to its own?`,
@@ -110,14 +132,21 @@ function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
       },
       { id: 'delete', label: 'Delete Them', description: 'to the Recycle Bin' },
     ],
-    onpick: (item) => void off(host, name, kind, item.id),
+    onpick: (item) => void off(host, target, name, kind, item.id),
   });
 }
 
 /** Asks before a copy replaces what is there by the same name, naming it; goes on unasked when there is nothing. */
-async function mayReplace(host: OwnHost, kind: OwnKind, from: string, to: string | null, path?: string) {
+async function mayReplace(
+  host: OwnHost,
+  target: Target | null,
+  kind: OwnKind,
+  from: string,
+  to: string | null,
+  paths?: string[],
+) {
   const { word } = WORDS[kind];
-  const there = await host.replaced(kind, from, to, path);
+  const there = await host.replaced(target, kind, from, to, paths);
   if (!there?.length) return !!there;
   const where = to === null ? `The shared ${word}` : `${to}'s ${word}`;
   return host.confirm(
@@ -131,20 +160,21 @@ async function mayReplace(host: OwnHost, kind: OwnKind, from: string, to: string
 }
 
 /** Turns them off as picked (a delete once confirmed, a move when it replaces some). */
-async function off(host: OwnHost, name: string, kind: OwnKind, how: string) {
+async function off(host: OwnHost, target: Target | null, name: string, kind: OwnKind, how: string) {
   const { word } = WORDS[kind];
   if (
     how === 'delete' &&
     !(await host.confirm(`Delete ${name}'s own ${word}?`, 'They go to the Recycle Bin.', '&Delete'))
   )
     return;
-  if (how === 'merge' && !(await mayReplace(host, kind, name, null))) return;
-  await host.edit('set_own_folders', { name, kind, on: false, off: how });
+  if (how === 'merge' && !(await mayReplace(host, target, kind, name, null))) return;
+  await host.edit('set_own_folders', { name, kind, on: false, off: how }, target);
 }
 
 /** Copy Saves To another profile (`to`), or into the shared saves (null). */
 async function copySaves(host: OwnHost, from: string, to: string | null) {
-  if (await mayReplace(host, 'saves', from, to)) await host.edit('copy_saves', { from, to });
+  const { target } = host;
+  if (await mayReplace(host, target, 'saves', from, to)) await host.edit('copy_saves', { from, to }, target);
 }
 
 /** The profile's own kinds that are on, as a picker names them ("own saves · own settings"). */
@@ -208,22 +238,22 @@ export function saveMenu(
     {
       label: 'Reveal in File Explorer',
       keybinding: 'Shift+Alt+R',
-      run: () => void host.act(kind, item.path, 'reveal'),
+      run: () => void host.act(host.target, [{ kind, path: item.path }], 'reveal'),
     },
     ...(saves.length === files.length
-      ? [copyTo(host, profile, 'Copy To', (to) => void copyEach(host, profile.name, saves, to))]
+      ? [copyTo(host, profile, 'Copy To', (to) => void copySome(host, profile.name, saves, to))]
       : []),
     'separator',
     { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSaves(host, files) },
   ];
 }
 
-/** One save copied to another profile (`to`), or into the shared saves (null). */
-async function copySave(host: OwnHost, from: string, item: SaveItem, to: string | null) {
-  if (await mayReplace(host, 'saves', from, to, item.path)) await host.act('saves', item.path, 'copy-to', to);
-}
-async function copyEach(host: OwnHost, from: string, items: SaveItem[], to: string | null) {
-  for (const item of items) await copySave(host, from, item, to);
+/** Some saves copied to another profile (`to`), or into the shared saves (null), asked once for all of them. */
+async function copySome(host: OwnHost, from: string, items: SaveItem[], to: string | null) {
+  const { target } = host;
+  const files = items.map(({ path }) => ({ kind: 'saves' as const, path }));
+  const paths = files.map((f) => f.path);
+  if (await mayReplace(host, target, 'saves', from, to, paths)) await host.act(target, files, 'copy-to', to);
 }
 
 /** Save and settings files to the Recycle Bin, asked once for all of them (the game writes a settings file's defaults
@@ -231,6 +261,7 @@ async function copyEach(host: OwnHost, from: string, items: SaveItem[], to: stri
 export async function deleteSaves(host: OwnHost, rows: SaveRow[]) {
   const files = rows.flatMap((r) => (r.item ? [{ kind: r.kind, item: r.item }] : []));
   if (!files.length) return;
+  const { target } = host; // (another profile may be open by the time it is answered)
   const one = files.length === 1;
   const where = [
     `${one ? 'It goes' : 'They go'} to the Recycle Bin`,
@@ -243,5 +274,9 @@ export async function deleteSaves(host: OwnHost, rows: SaveRow[]) {
     '&Delete',
   );
   if (!sure) return;
-  for (const { kind, item } of files) await host.act(kind, item.path, 'delete');
+  await host.act(
+    target,
+    files.map(({ kind, item }) => ({ kind, path: item.path })),
+    'delete',
+  );
 }

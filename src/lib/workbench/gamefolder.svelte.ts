@@ -11,7 +11,7 @@ import { pressOf } from '#lib/keybindings.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { FolderEntry, MenuEntry } from '#lib/types.ts';
-import type { Workbench } from './context';
+import { targetOf, type Target, type Workbench } from './context';
 
 /** What the Explorer needs of the workbench besides the shared context. */
 export interface GameFolderHost extends Workbench {
@@ -25,7 +25,7 @@ export interface GameFolderHost extends Workbench {
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
   viewText(path: string, name: string): void;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
-  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
+  edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
 }
 
 /** A row of the Explorer: a file or folder of the game's folder. */
@@ -243,9 +243,10 @@ export class GameFolder {
 
   /** The file hidden in its mod (as the mod window's Files tab hides it): the next mod down, or the game's, wins. */
   async #hide(...entries: FolderEntry[]) {
+    const target = targetOf(this.#host.current); // (kept for all of them, whatever is opened meanwhile)
     for (const name of new Set(entries.map((e) => e.mod))) {
       const paths = entries.flatMap((e) => (e.mod === name && e.inMod !== null ? [e.inMod] : []));
-      await this.#host.edit('hide_mod_files', { name, paths, hidden: true });
+      await this.#host.edit('hide_mod_files', { name, paths, hidden: true }, target);
     }
   }
 

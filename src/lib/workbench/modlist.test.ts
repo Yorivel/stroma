@@ -5,6 +5,7 @@ vi.mock('#lib/tauri.ts', () => ({
   confirm: async (message: string) => (sure.asked.push(message), sure.answer),
 }));
 
+import { movedEnd } from '#lib/tree.ts';
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -48,8 +49,9 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
         const { entry, above } = args as Record<'entry' | 'above', { name: string; separator: boolean } | null>;
         const at = (ref: typeof entry) =>
           list.findIndex((e) => e.name === ref?.name && e.isSeparator === ref.separator);
-        const [moved] = list.splice(at(entry), 1);
-        list.splice(above ? at(above) : list.length, 0, moved);
+        // (a separator takes its mods along)
+        const moved = list.splice(at(entry), movedEnd(list, at(entry)) - at(entry));
+        list.splice(above ? at(above) : list.length, 0, ...moved);
       }
       return current;
     },
@@ -138,7 +140,12 @@ describe('ModListActions', () => {
   it('moves the selected ones up and down a row together, each move after the one before', async () => {
     const { h, list } = host();
     const shown: string[][] = [];
-    Object.assign(h, { modList: { showMoved: async (moved: Entry[]) => void shown.push(moved.map((e) => e.name)) } });
+    Object.assign(h, {
+      modList: {
+        isFolded: () => false,
+        showMoved: async (moved: Entry[]) => void shown.push(moved.map((e) => e.name)),
+      },
+    });
     const actions = new ModListActions(h);
     const names = () => list.map((e) => e.name).join(' ');
     const [alpha, group] = list;
@@ -146,11 +153,32 @@ describe('ModListActions', () => {
     void actions.nudge([alpha], 1);
     await actions.nudge([alpha], 1);
     expect(names()).toBe('Group Beta Alpha Gamma');
-    await actions.nudge([group, list[1]], 1);
-    expect(names()).toBe('Alpha Group Beta Gamma');
+    await actions.nudge([list[1], alpha], 1);
+    expect(names()).toBe('Group Gamma Beta Alpha');
+    await actions.nudge([group], 1); // (the last group: it stays)
+    expect(names()).toBe('Group Gamma Beta Alpha');
     await actions.nudge([alpha], -1);
-    expect(names()).toBe('Alpha Group Beta Gamma');
+    expect(names()).toBe('Group Gamma Alpha Beta');
     expect(shown.at(-1)).toEqual(['Alpha']);
+  });
+
+  it('goes on moving in the profile the key was pressed in, whatever is opened meanwhile', async () => {
+    const { h, list } = host();
+    const targets: unknown[] = [];
+    const first = h.current!;
+    const { edit } = h;
+    h.edit = async (command, args, target) => {
+      targets.push(target);
+      await edit(command, args);
+      const other = [mod('Beta'), mod('Alpha'), mod('Gamma')];
+      Object.assign(h, { current: { game: { id: 'Alba', profile: 'Testing' }, entries: other } });
+      return { ...first, entries: [...list] };
+    };
+    const actions = new ModListActions(h);
+    const [alpha] = list;
+    await Promise.all([1, 2, 3].map(() => actions.nudge([alpha], 1)));
+    expect(targets).toEqual([1, 2, 3].map(() => ({ game: 'Alba', profile: 'Default' })));
+    expect(list.map((e) => e.name)).toEqual(['Group', 'Beta', 'Gamma', 'Alpha']);
   });
 
   it('deletes separators at once and mods only when the user says so', async () => {

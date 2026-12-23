@@ -320,11 +320,11 @@ pub fn replaced(
     kind: Kind,
     from: &Path,
     to: Option<&Path>,
-    item: Option<&Path>,
+    items: Option<&[PathBuf]>,
 ) -> Result<Vec<String>> {
     let mut copies = copies(plugin, kind, from, to)?;
     copies.retain(|(from, to)| {
-        item.is_none_or(|item| item == from) && from != to && to.exists() && !files::same_file(from, to)
+        items.is_none_or(|items| items.contains(from)) && from != to && to.exists() && !files::same_file(from, to)
     });
     Ok(copies.iter().filter_map(|(_, to)| Some(to.file_name()?.to_string_lossy().into_owned())).collect())
 }
@@ -387,26 +387,33 @@ impl Item {
 }
 
 /// What the profile at `profile` plays of `kind` now, its own or the shared ones: each save in the save folders, or
-/// each settings file; the newest first.
-pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Vec<Item> {
+/// each settings file; the newest first. A folder that can't be read is an error: taken for empty, the saves look lost.
+pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Result<Vec<Item>> {
     let own = has(profile, kind);
-    let mut items: Vec<Item> = pairs(plugin, kind, profile)
-        .into_iter()
-        .flat_map(|pair| {
-            let at = if own { pair.own } else { pair.real };
-            saves_in(&at, pair.file).unwrap_or_default().into_iter().filter_map(Item::of)
-        })
-        .collect();
+    let mut items = Vec::new();
+    for pair in pairs(plugin, kind, profile) {
+        let at = if own { pair.own } else { pair.real };
+        items.extend(saves_in(&at, pair.file)?.into_iter().filter_map(Item::of));
+    }
     items.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
-    items
+    Ok(items)
 }
 
-/// `path` when it is one of [`items`]: what the Saves view's actions take, so they never reach another file.
-pub fn listed(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, path: &Path) -> Result<Item> {
-    items(plugin, profile, kind)
-        .into_iter()
-        .find(|item| item.path == path)
-        .ok_or_else(|| crate::error::Error::not_found(kind.dir(), path.display().to_string()))
+/// `files` as [`items`] lists them, each of them one of those: what the Saves view's actions take, so they never reach
+/// another file.
+pub fn listed<'a>(
+    plugin: &dyn GamePlugin,
+    profile: &Path,
+    files: impl Iterator<Item = (Kind, &'a Path)>,
+) -> Result<Vec<Item>> {
+    let of = |kind| Ok::<_, crate::error::Error>((kind, items(plugin, profile, kind)?));
+    let all = Kind::ALL.into_iter().map(of).collect::<Result<Vec<_>>>()?;
+    let one = |(kind, path): (Kind, &Path)| {
+        let items = all.iter().filter(|(k, _)| *k == kind).flat_map(|(_, items)| items);
+        let found = items.into_iter().find(|item| item.path == path).cloned();
+        found.ok_or_else(|| crate::error::Error::not_found(kind.dir(), path.display().to_string()))
+    };
+    files.map(one).collect()
 }
 
 /// Copies one save of the profile at `from` (`item`, one of its [`items`]) into the profile at `to`'s saves (its own,
@@ -513,14 +520,17 @@ mod tests {
         assert_eq!(said_to_go(&setup), " 'P' has its own settings.");
 
         // (the Saves view: the shared ones while it has none, its own after; only those reach its actions)
-        let names = |kind| items(&game, &p, kind).into_iter().map(|item| item.name).collect::<Vec<_>>();
+        let names = |kind| items(&game, &p, kind).unwrap().into_iter().map(|item| item.name).collect::<Vec<_>>();
         assert_eq!(names(Kind::Saves), ["1.sav"]);
         assert_eq!(names(Kind::Settings), Vec::<String>::new(), "(its own: none yet)");
-        assert!(listed(&game, &q, Kind::Settings, &real.join(r"Settings\b.ini")).is_err(), "(not one the game names)");
+        let one = |profile: &Path, kind, path: &Path| {
+            listed(&game, profile, [(kind, path)].into_iter()).map(|mut items| items.remove(0))
+        };
+        assert!(one(&q, Kind::Settings, &real.join(r"Settings\b.ini")).is_err(), "(not one the game names)");
         turn_on(&game, &p, Kind::Saves, Start::Empty).unwrap();
         mappings(&game, &p).unwrap(); // (makes its folders, as a start does)
         std::fs::write(p.join(r"Saves\Saves\2.sav"), "P's second").unwrap();
-        let second = listed(&game, &p, Kind::Saves, &p.join(r"Saves\Saves\2.sav")).unwrap();
+        let second = one(&p, Kind::Saves, &p.join(r"Saves\Saves\2.sav")).unwrap();
         assert_eq!((second.size, second.folder), (10, false));
         assert!(copy_save(&game, &p, &second, Some(&p)).is_err(), "(onto itself)");
         copy_save(&game, &p, &second, Some(&q)).unwrap();

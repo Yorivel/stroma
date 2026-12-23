@@ -458,19 +458,30 @@ export class Downloads {
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
    *  installed in the mod's place; a free account gets its file on Nexus Mods, where Mod Manager Download brings it
    *  back (Nexus gives free accounts no download without its page's key). `auto`: Auto Update's (no page to open). */
-  async update(d: Download, auto = false) {
+  update(d: Download, auto = false): Promise<void> {
+    return this.#updater(d, auto)();
+  }
+  /** The same, made now and done when its turn comes: in the profile open now, whatever is opened meanwhile. */
+  #updater(d: Download, auto = false): () => Promise<void> {
+    const host = this.#host;
     const checked = this.rowUpdates[d.key];
     const file = checked?.file;
-    if (!file || this.#updating.has(d.key)) return;
-    this.#updating.add(d.key);
-    try {
-      const archive = d.archives.find((a) => a.fileId === file.fileId);
-      if (archive) await this.#host.installing.install([this.archive(archive.file)], checked.modName);
-      else if (d.modId !== null && (!auto || this.#host.premium))
-        await this.getFile(d.modId, file.fileId, checked.modName);
-    } finally {
-      this.#updating.delete(d.key);
-    }
+    if (!file) return async () => {};
+    const into = this.openPlace();
+    const target = targetOf(host.current);
+    const archive = d.archives.find((a) => a.fileId === file.fileId);
+    const path = archive && this.archive(archive.file);
+    return async () => {
+      if (this.#updating.has(d.key)) return;
+      this.#updating.add(d.key);
+      try {
+        if (path) await host.installing.install([path], checked.modName, undefined, target);
+        else if (d.modId !== null && (!auto || host.premium))
+          await this.getFile(d.modId, file.fileId, checked.modName, undefined, into);
+      } finally {
+        this.#updating.delete(d.key);
+      }
+    };
   }
 
   /** Each file Auto Update took this run. */
@@ -652,7 +663,7 @@ export class Downloads {
             {
               label: 'Update',
               run: async () => {
-                for (const d of updates) await this.update(d);
+                for (const update of updates.map((d) => this.#updater(d))) await update();
               },
             },
           ]

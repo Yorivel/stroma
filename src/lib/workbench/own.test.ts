@@ -19,6 +19,7 @@ function host(profiles: Profile[], sure = true, there: string[] = []) {
   const questions: string[] = [];
   const h: OwnHost = {
     profiles,
+    target: { game: 'l/G', profile: 'P' },
     running: false,
     ask: (r) => void asked.push(r),
     confirm: async (message, detail) => {
@@ -28,7 +29,7 @@ function host(profiles: Profile[], sure = true, there: string[] = []) {
     replaced: async () => there,
     edit: async (command, args) => void edits.push([command, args]),
     reveal: () => {},
-    act: async (kind, path, action, to) => void edits.push([action, { kind, path, to }]),
+    act: async (target, files, action, to) => void edits.push([action, { ...target, files, to }]),
   };
   return { h, asked, edits, questions };
 }
@@ -122,8 +123,8 @@ describe('a profile’s own saves and settings', () => {
     item(menu, 'Delete').run();
     await new Promise((done) => setTimeout(done));
     expect(edits.toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
-      ['copy-to', { kind: 'saves', path: 'C:\\s\\Save1', to: null }],
-      ['delete', { kind: 'saves', path: 'C:\\s\\Save1', to: undefined }],
+      ['copy-to', { game: 'l/G', profile: 'P', files: [{ kind: 'saves', path: 'C:\\s\\Save1' }], to: null }],
+      ['delete', { game: 'l/G', profile: 'P', files: [{ kind: 'saves', path: 'C:\\s\\Save1' }], to: undefined }],
     ]);
     expect(
       item(
@@ -149,10 +150,9 @@ describe('a profile’s own saves and settings', () => {
     const both = saveMenu(h, p, rows[1], () => {}, [rows[1], rows[2]]);
     item(item(both, 'Copy To').submenu!, 'Q').run();
     await new Promise((done) => setTimeout(done));
-    expect(edits.splice(0).map(([a, { path }]) => [a, path])).toEqual([
-      ['copy-to', 'C:\\s\\Save1'],
-      ['copy-to', 'C:\\s\\Save2'],
-    ]);
+    const files = ['Save1', 'Save2'].map((name) => ({ kind: 'saves', path: `C:\\s\\${name}` }));
+    const of = { game: 'l/G', profile: 'P' };
+    expect(edits.splice(0)).toEqual([['copy-to', { ...of, files, to: 'Q' }]]);
     // (a settings file among them: nothing to copy it to)
     expect(
       item(
@@ -160,13 +160,16 @@ describe('a profile’s own saves and settings', () => {
         'Copy To',
       ),
     ).toBeUndefined();
+    // (another profile opened while it asks: they are still P's)
+    h.confirm = async (message, detail) => {
+      questions.push(`${message} ${detail}`);
+      Object.assign(h, { target: { game: 'l/G', profile: 'Q' } });
+      return true;
+    };
     await deleteSaves(h, rows);
     expect(questions).toHaveLength(1);
     expect(questions[0]).toContain('Delete the following 3 files?');
-    expect(edits.map(([a, { kind }]) => [a, kind])).toEqual([
-      ['delete', 'saves'],
-      ['delete', 'saves'],
-      ['delete', 'settings'],
-    ]);
+    const all = [...files, { kind: 'settings', path: file.path }];
+    expect(edits).toEqual([['delete', { ...of, files: all, to: undefined }]]);
   });
 });

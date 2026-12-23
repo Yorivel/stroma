@@ -18,7 +18,7 @@ import {
   type RequirementAction,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
-import { entryRef } from '#lib/tree.ts';
+import { entryRef, movedEnd, movesAnything, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -57,6 +57,13 @@ export interface ModListHost extends Workbench {
 /** Where an entry is in `list`: by its kind and name. */
 const indexOf = (list: Entry[], of: Entry) =>
   list.findIndex((e) => e.isSeparator === of.isSeparator && e.name === of.name);
+
+/** A profile's list as a move left it. */
+interface Moved {
+  target: Target;
+  entries: Entry[];
+}
+const sameTarget = (a: Target, b: Target) => a.game === b.game && a.profile === b.profile;
 
 export class ModListActions {
   #host: ModListHost;
@@ -358,40 +365,64 @@ export class ModListActions {
   }
 
   /** The moves by key so far: each starts from the list the one before it left. */
-  #nudges: Promise<void> = Promise.resolve();
+  #nudges: Promise<Moved | null> = Promise.resolve(null);
   /** Alt+Up and Alt+Down: the entries one row up (`by` -1) or down (1), together; at the list's end they stay. */
-  nudge(entries: Entry[], by: -1 | 1): Promise<void> {
-    this.#nudges = this.#nudges.then(() =>
-      this.#moveMods(entries, (list) => {
-        const at = entries.map((e) => indexOf(list, e)).filter((i) => i >= 0);
-        return by < 0 ? Math.max(0, Math.min(...at) - 1) : Math.min(list.length, Math.max(...at) + 2);
-      }),
+  async nudge(entries: Entry[], by: -1 | 1): Promise<void> {
+    const { current, modList } = this.#host;
+    const target = targetOf(current);
+    if (!current || !target) return;
+    const folded = new Set(
+      current.entries.flatMap((e) => (e.isSeparator && modList?.isFolded(e.name) ? [e.name] : [])),
     );
-    return this.#nudges;
+    const place = (list: Entry[]) => {
+      const at = entries.map((e) => indexOf(list, e)).filter((i) => i >= 0);
+      return at.length ? nudgeTarget(list, at, by, folded) : null;
+    };
+    // (its turn may come with another profile open: it goes on in its own, from what the move before it left)
+    this.#nudges = this.#nudges.then((before) => {
+      const left = before && sameTarget(before.target, target) ? before.entries : current.entries;
+      const open = this.#isOpen(target) ? this.#host.current?.entries : undefined;
+      return this.#moveMods(entries, place, target, open ?? left);
+    });
+    await this.#nudges;
   }
 
-  /** Moves entries, in their order, to where `place` says in the list as it is (the index they go before); the mods
-   *  moved are selected and shown. */
-  async #moveMods(mods: Entry[], place: (list: Entry[]) => number) {
-    const target = targetOf(this.#host.current);
-    if (!target) return;
-    let now = this.#host.current?.entries ?? [];
+  #isOpen(target: Target): boolean {
+    const open = targetOf(this.#host.current);
+    return !!open && sameTarget(open, target);
+  }
+
+  /** Moves entries, in their order, to where `place` says in the list as it is (the index they go before; null: they
+   *  stay); the mods moved are selected and shown. Answers the list as it is then. */
+  async #moveMods(
+    mods: Entry[],
+    place: (list: Entry[]) => number | null,
+    target = targetOf(this.#host.current),
+    now = this.#host.current?.entries ?? [],
+  ): Promise<Moved | null> {
+    if (!target) return null;
+    // (a separator takes its mods along: they aren't moved again by themselves)
+    const groups = new Set(mods.flatMap((e) => (e.isSeparator ? [e.name] : [])));
+    const groupOf = (mod: Entry) => now.slice(0, indexOf(now, mod)).findLast((e) => e.isSeparator)?.name ?? '';
+    const moving = mods.filter((e) => e.isSeparator || !groups.has(groupOf(e)));
     let after: Entry | null = null;
-    for (const mod of mods) {
+    for (const mod of moving) {
       const from = indexOf(now, mod);
-      const to = after === null ? place(now) : indexOf(now, after) + 1;
-      if (from >= 0 && from !== to && from !== to - 1) {
+      const to = after === null ? place(now) : movedEnd(now, indexOf(now, after));
+      if (to === null) break;
+      if (from >= 0 && movesAnything(from, to, movedEnd(now, from))) {
         const view = await this.#host.edit(
           'move_entry',
           { entry: entryRef(now[from]), above: now[to] ? entryRef(now[to]) : null },
           target,
         );
-        if (!view) return;
+        if (!view) return null;
         now = view.entries;
       }
       after = mod;
     }
-    await this.#host.modList?.showMoved(mods);
+    if (this.#isOpen(target)) await this.#host.modList?.showMoved(mods);
+    return { target, entries: now };
   }
 
   /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. */

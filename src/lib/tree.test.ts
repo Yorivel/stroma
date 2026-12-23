@@ -12,6 +12,7 @@ import {
   locationRows,
   movedEnd,
   movesAnything,
+  nudgeTarget,
   ownConflictRows,
   revealTop,
   shownRange,
@@ -125,6 +126,16 @@ describe('dropping', () => {
     for (const to of [1, 2, 3, 4]) expect(movesAnything(1, to, 4)).toBe(false);
     expect(movesAnything(1, 6, 4)).toBe(true);
     expect(movesAnything(4, 1, 6)).toBe(true);
+  });
+
+  it('moves by key one row on as the list shows it: a separator over whole groups, a mod over folded ones', () => {
+    const to = (at: number[], by: -1 | 1, ...folded: string[]) => nudgeTarget(entries, at, by, new Set(folded));
+    expect([to([2], 1), to([3], 1), to([5], 1)]).toEqual([4, 5, null]); // (A below B, B into Extras, C is last)
+    expect([to([3], -1), to([2], -1), to([0], -1)]).toEqual([2, 1, null]);
+    expect([to([1], 1), to([4], 1), to([4], -1), to([1], -1)]).toEqual([6, null, 1, null]);
+    expect([to([0], 1, 'Core'), to([0], 1, 'Core', 'Extras')]).toEqual([5, null]); // Loose: into Extras, or nowhere
+    expect(to([5], -1, 'Core')).toBe(1); // C: above Core's group, not into it
+    expect(to([2, 3], 1)).toBe(5);
   });
 
   it('finds where a group ends', () => {

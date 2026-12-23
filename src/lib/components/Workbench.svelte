@@ -775,10 +775,10 @@
     const found = rows.flatMap(({ mod, conflict }) => (conflict ? [{ mod, ...conflict }] : []));
     if (!found.length) return [];
     const ignored = found.every((c) => c.ignored);
-    const run = async () => {
-      for (const { mod, file, others } of found.filter((c) => c.ignored === ignored))
-        await edit('ignore_conflict', { name: mod, file, others, ignore: !ignored });
-    };
+    const conflicts = found
+      .filter((c) => c.ignored === ignored)
+      .map(({ mod, file, others }) => ({ name: mod, file, others }));
+    const run = () => void edit('ignore_conflicts', { conflicts, ignore: !ignored });
     return [{ label: found.length > 1 ? 'Ignore Conflicts' : 'Ignore Conflict', checked: ignored, run }, 'separator'];
   }
 
@@ -1905,16 +1905,18 @@
     get running() {
       return isRunning;
     },
+    get target() {
+      return targetOf(current);
+    },
     ask: (request) => (quick = request),
     confirm,
     edit,
-    replaced: async (kind, from, to, path) =>
-      current && (await call<string[]>('replaced_saves', { game: current.game.id, kind, from, to, path })),
+    replaced: async (target, kind, from, to, paths) =>
+      target && (await call<string[]>('replaced_saves', { game: target.game, kind, from, to, paths })),
     reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
-    async act(kind, path, action, to = null) {
-      const game = current?.game;
-      if (!game) return;
-      await call('save_action', { game: game.id, profile: game.profile, kind, path, action, to });
+    async act(target, files, action, to = null) {
+      if (!target) return;
+      await call('save_action', { ...target, files, action, to });
       if (action !== 'reveal') void loadSaves();
     },
   };
@@ -1945,11 +1947,13 @@
     const profile = savesProfile();
     return profile ? saveMenu(ownHost, profile, row, () => void loadSaves(), picked) : null;
   }
+  const revealSave = ({ kind, item }: SaveRow) =>
+    item && void ownHost.act(ownHost.target, [{ kind, path: item.path }], 'reveal');
   function savesKey(e: KeyboardEvent, row: SaveRow, picked: SaveRow[]): boolean {
     const press = pressOf(e);
     if (!row.item || (press !== 'delete' && press !== 'shift+alt+r')) return false;
     if (press === 'delete') void deleteSaves(ownHost, picked);
-    else void ownHost.act(row.kind, row.item.path, 'reveal');
+    else revealSave(row);
     return true;
   }
   /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
@@ -4487,7 +4491,7 @@
             menu={savesMenu}
             place={`saves|${profileTab}`}
             onkey={savesKey}
-            onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
+            onopen={revealSave}
           />{/if}
       {/if}
       {#if c === 'collections'}
