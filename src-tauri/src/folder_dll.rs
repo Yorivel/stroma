@@ -107,7 +107,8 @@ launch. For a run without mods: Play Vanilla in Stroma, or remove both files.";
 }
 
 /// Puts the folder DLL and its note into the game's `folder`, or brings them up to date. Refused when a file that
-/// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out).
+/// isn't Stroma's is at the DLL's place (the vanilla check finds it first, and its Clean Up moves it out). One an earlier
+/// library left there (it has no record here, but Stroma's note is beside it) is taken over.
 pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll, plays: Plays) -> Result<Note> {
     let at = folder.join(dll.path);
     let machine = machine_of(folder, dll);
@@ -116,25 +117,30 @@ pub fn install(data: &UserData, setup: &GameSetup, folder: &Path, dll: FolderDll
     })?;
     let record_path = setup.generated_dir().join(RECORD);
     let record = Record::read(&record_path)?;
-    match std::fs::read(&at) {
-        Ok(there) if there == bytes => {}
-        Ok(there) if record.as_ref().is_none_or(|r| r.sha256 != sha256(&there)) => {
-            return Err(Error::refused(
-                "Game folder",
-                at.display().to_string(),
-                "Stroma's folder DLL goes there, but a file that isn't Stroma's is in the way: Check Game Files \
-                 offers to move it out",
-            ));
-        }
-        _ => {
-            if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
-                remove(setup)?; // (an earlier version's, under another name)
-            }
-            let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(bytes) };
-            new.write(&record_path)?; // (first: what follows is taken out again from it)
-            files::write_atomic(&at, bytes)?;
-            log::info!("folder DLL: written to {}", at.display());
-        }
+    let there = std::fs::read(&at).ok();
+    let current = there.as_deref() == Some(bytes);
+    let ours = |there: &[u8]| match &record {
+        Some(record) => record.sha256 == sha256(there),
+        None => at.parent().and_then(Note::read).is_some_and(|note| !kept_by_another(&note)),
+    };
+    if !current && there.as_deref().is_some_and(|there| !ours(there)) {
+        return Err(Error::refused(
+            "Game folder",
+            at.display().to_string(),
+            "Stroma's folder DLL goes there, but a file that isn't Stroma's is in the way: Check Game Files \
+             offers to move it out",
+        ));
+    }
+    if record.as_ref().is_some_and(|r| !r.dll.eq_ignore_ascii_case(dll.path)) {
+        remove(setup)?; // (an earlier version's, under another name)
+    }
+    let new = Record { game: folder.to_owned(), dll: dll.path.to_owned(), sha256: sha256(bytes) };
+    if record.as_ref() != Some(&new) {
+        new.write(&record_path)?; // (first: what follows is taken out again from it)
+    }
+    if !current {
+        files::write_atomic(&at, bytes)?;
+        log::info!("folder DLL: written to {}", at.display());
     }
     let index = setup.generated_dir().join(if plays == Plays::Launched { LAUNCH_INDEX } else { crate::session::INDEX });
     let note = Note {
@@ -522,6 +528,27 @@ mod tests {
         assert!(remove(&setup).expect("removes"));
         assert!(!game.join(DLL_AT.path).exists() && !game.join(r"bin64\StromaVFS.toml").exists());
         assert!(!remove(&setup).expect("nothing left"));
+    }
+
+    #[test]
+    fn a_folder_dll_an_earlier_library_left_is_taken_over() {
+        let (dir, data, setup, game) = setup();
+        install(&data, &setup, &game, DLL_AT, Plays::Default).expect("installs");
+        let at = game.join(DLL_AT.path);
+        // (that library is gone; the same version's DLL, then another's)
+        for (left, name) in [(FOLDER_DLL[0][0], "Second"), (b"an older one".as_slice(), "Third")] {
+            std::fs::write(&at, left).expect("(written)");
+            let new = GameSetup::at(dir.path().join(name).join("Game"));
+            install(&data, &new, &game, DLL_AT, Plays::Default).expect("installs");
+            assert_eq!(std::fs::read(&at).expect("(there)"), FOLDER_DLL[0][0]);
+            assert!(new.generated_dir().join(RECORD).is_file(), "{name}: so that it can be taken out again");
+        }
+        // (a file without Stroma's note isn't Stroma's)
+        std::fs::remove_file(game.join("bin64").join(NOTE)).expect("(there)");
+        std::fs::write(&at, b"the game's own").expect("(written)");
+        let fourth = GameSetup::at(dir.path().join("Fourth").join("Game"));
+        assert!(install(&data, &fourth, &game, DLL_AT, Plays::Default).is_err());
+        assert_eq!(std::fs::read(&at).expect("(there)"), b"the game's own");
     }
 
     #[test]

@@ -32,6 +32,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Installing or updating a collection stays with the profile it was started in; opening another one meanwhile had the mods turned on there
 - Updating a collection keeps each old file on until its new one is in, and records the revision only once all of it is. With a free account, or when a download failed, all its changed mods went off and the update counted as done
 - A collection's mods downloaded with a free account go in as they arrive, with the collection's choices, turned on and in its order. Its page says how many are in ("12 of 100 mods in this profile"), with Continue and Finish Without the Rest
+- A game set up again in a new library can be launched when its earlier library, now gone, left Stroma's DLL in the game's folder. Stroma took it for a stranger's file, which Check Game Files then didn't find
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it
