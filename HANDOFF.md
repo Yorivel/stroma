@@ -10,7 +10,10 @@ everything under "To check on Windows" is still open.
 Desert, don't use Own Saves > "Move Them into the Shared Saves": it can delete those saves for good. Cyberpunk 2077 and
 The Witcher aren't affected. This branch has the fix.
 
-CI passed on `b16ad9d` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
+**Don't run a build of `a797a6c` to `01ad445`:** offline or over the hourly limit, they ask Nexus Mods for a mod's files
+again and again without end. `4e2cc56` fixed it. Go by the newest commit.
+
+CI passed on `01ad445` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
 ## Phase 1 of the UX audit: built (2026-12-23)
 
