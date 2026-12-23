@@ -251,6 +251,14 @@ export class Downloads {
     }
   }
 
+  /** Reads the folder again, quietly; what else is read of the downloads only when there are others now. */
+  async readAgain() {
+    const { game, view } = this;
+    if (!view || game !== this.#host.current?.game.id) return;
+    const now = await invoke<DownloadsView>('downloads', { game }).catch(() => null);
+    if (now && JSON.stringify(now) !== JSON.stringify(view)) await this.load();
+  }
+
   /** The mods or downloads of `game` changed: read again when it shows, else once it is opened again. */
   async changed(game: string) {
     if (this.#host.current?.game.id === game) await this.load();

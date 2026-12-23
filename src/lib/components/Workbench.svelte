@@ -958,6 +958,30 @@
     loading = false;
   }
 
+  /** What shows of the disk read again, without a sign of it: the window has the focus again, or a game or a tool ended
+   *  (explorerService.ts:161-197 "Refresh explorer when window gets focus"). The views follow the profile's. */
+  let readingAgain = false;
+  async function readAgain() {
+    const shown = profileOf(profileTab);
+    if (loading || !current || !shown || readingAgain) return;
+    readingAgain = true;
+    try {
+      const asked = viewsAsked;
+      const view = await invoke<GameView>('game_view', shown).catch((e) => (log.warn(`read again: ${e}`), null));
+      // (closing a question gives the window the focus too: what its answer does shows its own, newer view)
+      if (asked === viewsAsked) await showView(Promise.resolve(view));
+      await downloads.readAgain();
+    } finally {
+      readingAgain = false;
+    }
+  }
+  $effect(() => {
+    // (not beside a game: the disk is its own then, and it is read as the game ends)
+    const back = () => void (isRunning || readAgain());
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  });
+
   // --- Installing mods (#5) and the questions archives wait for: lib/workbench/installing.svelte.ts
   const installing: Installing = new Installing({
     call,
@@ -1551,7 +1575,7 @@
         const name = payload.tool ?? games.find((g) => g.id === payload.game)?.name ?? 'The game';
         const written = payload.ended?.output.length ?? 0;
         const here = current?.game.id === payload.game;
-        if (here && written) void showView(viewOf(profileTab)); // (Game Output's row)
+        if (here) readAgain(); // (Game Output's row, the new saves, what a tool wrote)
         if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
         else if (written)
           notify(
@@ -1964,6 +1988,7 @@
     return separated && entries.length ? ['separator', ...entries] : entries;
   }
 
+  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
   async function deleteProfile(profile: string) {
     const found = current?.profiles.find((p) => p.name === profile);
     const others = (current?.profiles ?? []).filter((p) => p !== found);
