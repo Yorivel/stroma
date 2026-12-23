@@ -11,7 +11,7 @@
 //! [`Installer`] holds an archive's installer; the answers ([`Answer`]) go into `Mod.toml`, so an update can take them
 //! again ([`Installer::fits`]) and Change Options... starts from them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -222,6 +222,29 @@ fn ordered<T>(node: roxmltree::Node, mut list: Vec<T>, name: impl Fn(&T) -> Stri
     list
 }
 
+/// Numbers the names used twice among `list` ("Options", "Options (2)"), as Windows compares names: a step, group or
+/// option is told from the others by its name, in the dialog, the answers and `Mod.toml`, and the format lets an author
+/// use one twice.
+fn tell_apart<T>(list: &mut [T], name: impl Fn(&mut T) -> &mut String) {
+    let mut taken: HashSet<String> = list.iter_mut().map(|item| name_key(name(item))).collect();
+    let mut seen = HashSet::new();
+    for item in list {
+        let name = name(item);
+        if seen.insert(name_key(name)) {
+            continue;
+        }
+        let mut n = 2;
+        let numbered = loop {
+            let numbered = format!("{name} ({n})").trim_start().to_owned();
+            if taken.insert(name_key(&numbered)) {
+                break numbered;
+            }
+            n += 1;
+        };
+        *name = numbered;
+    }
+}
+
 fn yes(node: roxmltree::Node, name: &str) -> bool {
     attr(node, name).is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1")
 }
@@ -388,7 +411,7 @@ impl Installer {
         if !is(config, "config") {
             return Err("it isn't a FOMOD installer".into());
         }
-        let steps = child(config, "installSteps").map_or_default(|steps| {
+        let mut steps = child(config, "installSteps").map_or_default(|steps| {
             let list = children(steps, "installStep")
                 .map(|step| {
                     let groups = child(step, "optionalFileGroups").map_or_default(|groups| {
@@ -416,6 +439,13 @@ impl Installer {
                 .collect();
             ordered(steps, list, |s: &Step| s.name.clone())
         });
+        tell_apart(&mut steps, |step| &mut step.name);
+        for step in &mut steps {
+            tell_apart(&mut step.groups, |group| &mut group.name);
+            for group in &mut step.groups {
+                tell_apart(&mut group.options, |option| &mut option.name);
+            }
+        }
         let conditional =
             child(config, "conditionalFileInstalls").and_then(|c| child(c, "patterns")).map_or_default(|p| {
                 children(p, "pattern")
@@ -754,5 +784,54 @@ mod tests {
         let mut gone = kept.clone();
         gone[0].chosen = vec!["Silver".into()];
         assert!(!it.fits(&gone), "an option that isn't there any more");
+    }
+
+    #[test]
+    fn steps_groups_and_options_of_one_name_are_told_apart() {
+        let option = |name: &str, file: &str| {
+            format!(
+                "<plugin name=\"{name}\"><files><file source=\"{file}\" destination=\"{file}\"/></files>\
+                 <typeDescriptor><type name=\"Optional\"/></typeDescriptor></plugin>"
+            )
+        };
+        let group = |options: &str| {
+            format!(
+                "<group name=\"Options\" type=\"SelectExactlyOne\"><plugins order=\"Explicit\">{options}</plugins></group>"
+            )
+        };
+        let step = |groups: &str| {
+            format!(
+                "<installStep name=\"Page\"><optionalFileGroups order=\"Explicit\">{groups}</optionalFileGroups>\
+                 </installStep>"
+            )
+        };
+        let colours =
+            group(&(option("Armor", "red.txt") + &option("armor", "blue.txt") + &option("Armor (2)", "x.txt")));
+        let sizes = group(&(option("Big", "big.txt") + &option("Small", "small.txt")));
+        let config = format!(
+            "<config><installSteps order=\"Explicit\">{}{}</installSteps></config>",
+            step(&(colours + &sizes)),
+            step(&sizes)
+        );
+        let it = Installer::parse(&config, String::new()).unwrap();
+        let shown = it.state(&[]).steps;
+        let names: Vec<&str> = shown.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Page", "Page (2)"]);
+        let groups: Vec<&str> = shown[0].groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(groups, ["Options", "Options (2)"]);
+        let options: Vec<&str> = shown[0].groups[0].options.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(options, ["Armor", "armor (3)", "Armor (2)"], "a name the author gave stays free of the number");
+        // (each answer is found where it was given)
+        let answers = [
+            answer("Page", "Options", &["armor (3)"]),
+            answer("Page", "Options (2)", &["Small"]),
+            answer("Page (2)", "Options", &["Small"]),
+        ];
+        assert_eq!(it.state(&answers).answers, answers);
+        let paths = ["red.txt", "blue.txt", "x.txt", "big.txt", "small.txt"].map(str::to_owned);
+        let mut planned: Vec<String> = it.plan(&answers, &paths).into_iter().map(|(_, to)| to).collect();
+        planned.sort();
+        planned.dedup();
+        assert_eq!(planned, ["blue.txt", "small.txt"]);
     }
 }
