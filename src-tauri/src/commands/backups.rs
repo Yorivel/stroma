@@ -62,6 +62,7 @@ pub async fn back_up_game(
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
+    let _at_work = answer(state.work_on(&managed))?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
@@ -98,6 +99,7 @@ pub async fn back_up_games(
     for game in &managed {
         answer(state.hold(&data, game))?;
     }
+    let _at_work = answer(managed.iter().map(|g| state.work_on(g)).collect::<Result<Vec<_>>>())?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<Vec<String>>> {

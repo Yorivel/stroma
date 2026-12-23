@@ -122,8 +122,9 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .await
     .map_err(|e| e.to_string())?;
     let Some(choice) = asked else { return Ok(false) };
-    let _going = answer(state.take_away(&managed))?; // (it may have been started while the question was open)
-                                                     // (its lock file is in the folder: given up first)
+    // (it may have been started while the question was open)
+    let _going = answer(state.take_away(&managed))?;
+    // (its lock file is in the folder: given up first)
     lock(&state.locks).remove(&managed.id.to_string());
     let removed = tauri::async_runtime::spawn_blocking(move || {
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
