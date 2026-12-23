@@ -141,12 +141,12 @@
   <div class="view-search">
     <SearchBox label="Search Collections" bind:value={query} bind:this={input} ondown={focusResults} />
   </div>
-  <div class="list-scroll" {@attach scrollbar({ smooth: 125 })} {@attach keepsScroll(`collections:${game}`)}>
+  <div class="list-scroll" {@attach scrollbar({ smooth: 125 })} {@attach keepsScroll(`collections|${game}`)}>
     {#if sections}
       <SideSection title="Installed" bind:open={installedOpen} badge={installed.length}>
         <ExtensionList
           bind:this={installedList}
-          place={`collections:${game}:installed`}
+          place={`collections|${game}|installed`}
           menu={installedMenu}
           label="Installed"
           rows={installed}
@@ -181,7 +181,7 @@
   {/if}
   <ExtensionList
     bind:this={list}
-    place={`collections:${game}:all`}
+    place={`collections|${game}|all`}
     menu={(r) => (typeof r === 'number' ? null : menu(r))}
     label="Collections"
     {rows}

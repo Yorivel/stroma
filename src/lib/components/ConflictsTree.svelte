@@ -6,6 +6,7 @@
    */
   import LoadState from './LoadState.svelte';
   import type { Loaded } from '#lib/loaded.ts';
+  import { Folds } from '#lib/list.svelte.ts';
   import Tree from '#lib/components/Tree.svelte';
   import { conflictRows, type ConflictRow } from '#lib/tree.ts';
   import type { MenuEntry, ModConflicts } from '#lib/types.ts';
@@ -17,6 +18,7 @@
     menu,
     onopen,
     onkey,
+    place,
   }: {
     /** How the reading of them stands. */
     read: Loaded<unknown>;
@@ -25,21 +27,23 @@
     /** Conflicts the user ignores are left out of them (#84). */
     ignored: boolean;
     /** The right-click menu of a row. */
-    menu: (row: ConflictRow) => MenuEntry[] | null;
+    menu: (row: ConflictRow, picked: ConflictRow[]) => MenuEntry[] | null;
     /** Enter or a double click on a mod's or a file's row. */
     onopen: (row: ConflictRow) => void;
     /** Another key on a row: whether it was used. */
-    onkey: (e: KeyboardEvent, row: ConflictRow) => boolean;
+    onkey: (e: KeyboardEvent, row: ConflictRow, picked: ConflictRow[]) => boolean;
+    /** The name its place is kept under (lib/place.ts). */
+    place: string;
   } = $props();
 
-  let folded = $state<Record<string, boolean>>({});
+  const folds = new Folds(() => place);
   let tree = $state<Tree<ConflictRow>>();
-  const rows = $derived(conflictRows(conflicts, folded));
+  const rows = $derived(conflictRows(conflicts, folds.now));
 
   /** Focuses mod `name`'s row, unfolded (the mod list's Show Conflicts). */
   export function reveal(name: string) {
     const key = `m:${name}`;
-    if (folded[key]) folded = { ...folded, [key]: false };
+    if (folds.now[key]) folds.now = { ...folds.now, [key]: false };
     tree?.focus(key);
   }
 
@@ -50,7 +54,7 @@
 
   /** Folds every mod (the view's Collapse All, as the Search view's). */
   export function collapseAll() {
-    folded = Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true]));
+    folds.now = Object.fromEntries(conflicts.map((m) => [`m:${m.name}`, true]));
   }
 </script>
 
@@ -68,10 +72,12 @@
   <Tree
     bind:this={tree}
     {rows}
-    {folded}
-    onfold={(next) => (folded = next)}
+    folded={folds.now}
+    onfold={(next) => (folds.now = next)}
     label="Conflicts"
     first
+    multiple
+    {place}
     {menu}
     onopen={(row) => row.depth !== 1 && onopen(row)}
     {onkey}

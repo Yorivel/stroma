@@ -1,8 +1,8 @@
 /**
  * Where each view and tab was left, for when it shows again: how far it was scrolled, and its list's active and selected
  * rows. VS Code keeps the same for every editor (editorWithViewState.ts) and leaves its hidden views alive; Stroma's are
- * taken out of the page, so their place is kept here, for as long as Stroma runs. The name is the tab's id or the
- * view's, with the game in it where the view shows one's.
+ * taken out of the page, so their place is kept here, for as long as Stroma runs. A place's name is the view and what it
+ * shows, with `|` between them ("saves|<the profile's tab>", "downloads|<game>|Installed").
  */
 import { attachment } from './attach';
 
@@ -14,18 +14,24 @@ export interface ListPlace {
 }
 
 const lists = new Map<string, ListPlace>();
+const folds = new Map<string, Record<string, boolean>>();
 const scrolled = new Map<string, number>();
 
 export const listPlace = (name: string): ListPlace | undefined => lists.get(name);
 export const keepListPlace = (name: string, place: ListPlace) => void lists.set(name, place);
 
-/** A place goes by another name (a profile renamed, a game moved to another library), as its tab does. */
-export function renamePlaces(to: (name: string) => string) {
-  for (const places of [lists, scrolled] as Map<string, unknown>[])
+export const foldsOf = (name: string): Record<string, boolean> => folds.get(name) ?? {};
+export const keepFolds = (name: string, folded: Record<string, boolean>) => void folds.set(name, folded);
+
+/** What a place shows goes by another name (a profile renamed, a game moved to another library); `to`: a tab's or a
+ *  game's new id, or its own. */
+export function renamePlaces(to: (id: string) => string) {
+  for (const places of [lists, folds, scrolled] as Map<string, unknown>[])
     for (const [name, place] of [...places]) {
-      if (to(name) === name) continue;
+      const now = name.split('|').map(to).join('|');
+      if (now === name) continue;
       places.delete(name);
-      places.set(to(name), place);
+      places.set(now, place);
     }
 }
 
@@ -37,17 +43,24 @@ export const keepsScroll = attachment((node: HTMLElement, name: string) => {
   let current = name;
   /** Where to go once the content is long enough; null: there, or the user went elsewhere. */
   let wanted: number | null = null;
+  /** Where it put it itself: a scroll to anywhere else (a row shown) means the place isn't wanted any more. */
+  let put = -1;
 
   function restore() {
     if (wanted === null) return;
     node.scrollTop = wanted;
+    put = node.scrollTop;
     if (node.scrollTop >= wanted - 1) wanted = null;
   }
   const start = () => {
     wanted = scrolled.get(current) ?? 0;
     restore();
   };
-  const scroll = () => wanted === null && scrolled.set(current, node.scrollTop);
+  const scroll = () => {
+    if (wanted !== null && node.scrollTop === put) return;
+    wanted = null;
+    scrolled.set(current, node.scrollTop);
+  };
   const taken = () => (wanted = null);
 
   // (the content grows as it is read: its elements come and change size)

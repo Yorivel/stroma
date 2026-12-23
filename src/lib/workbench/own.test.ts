@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ownEntries, ownText, saveMenu, saveRows, type OwnHost } from './own';
-import type { MenuEntry, Profile, QuickRequest } from '#lib/types.ts';
+import { deleteSaves, ownEntries, ownText, saveMenu, saveRows, type OwnHost } from './own';
+import type { MenuEntry, Profile, QuickRequest, SavesView } from '#lib/types.ts';
 
 const profile = (name: string, saves: boolean, kept = false): Profile => ({
   name,
@@ -131,5 +131,42 @@ describe('a profile’s own saves and settings', () => {
         'Own Saves',
       ).checked,
     ).toBe(true);
+  });
+
+  it('acts on several files at once: one question, each deleted or copied', async () => {
+    const save = (name: string) => ({ name, path: `C:\\s\\${name}`, folder: false, size: 1, modified: null });
+    const file = { name: 'Settings.xml', path: 'C:\\s\\Settings.xml', folder: false, size: 1, modified: null };
+    const view: SavesView = {
+      profile: 'P',
+      kinds: [
+        { kind: 'saves', own: true, items: [save('Save1'), save('Save2')] },
+        { kind: 'settings', own: true, items: [file] },
+      ],
+    };
+    const rows = saveRows(view, {});
+    const p = profile('P', true);
+    const { h, edits, questions } = host([p, profile('Q', true)]);
+    const both = saveMenu(h, p, rows[1], () => {}, [rows[1], rows[2]]);
+    item(item(both, 'Copy To').submenu!, 'Q').run();
+    await new Promise((done) => setTimeout(done));
+    expect(edits.splice(0).map(([a, { path }]) => [a, path])).toEqual([
+      ['copy-to', 'C:\\s\\Save1'],
+      ['copy-to', 'C:\\s\\Save2'],
+    ]);
+    // (a settings file among them: nothing to copy it to)
+    expect(
+      item(
+        saveMenu(h, p, rows[1], () => {}, [rows[1], rows[4]]),
+        'Copy To',
+      ),
+    ).toBeUndefined();
+    await deleteSaves(h, rows);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain('Delete the following 3 files?');
+    expect(edits.map(([a, { kind }]) => [a, kind])).toEqual([
+      ['delete', 'saves'],
+      ['delete', 'saves'],
+      ['delete', 'settings'],
+    ]);
   });
 });

@@ -68,6 +68,7 @@
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
+  import { renamePlaces } from '#lib/place.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
   import { Links } from '#lib/workbench/links.svelte.ts';
   import { AppUpdate } from '#lib/workbench/appupdate.svelte.ts';
@@ -128,7 +129,7 @@
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
-  import { deleteSave, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
+  import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
     SavesView,
@@ -720,7 +721,8 @@
   /** A Conflicts row's right-click menu, as the Explorer's for a file (#42): its mod in the mod list; the file (or the
    *  mod's folder) in Explorer, and a file in the Explorer view; a file's path in the game's folder to copy (VS Code's
    *  Copy Relative Path). */
-  function conflictMenu(row: ConflictRow): MenuEntry[] | null {
+  function conflictMenu(row: ConflictRow, picked: ConflictRow[] = [row]): MenuEntry[] | null {
+    if (picked.length > 1) return conflictsMenu(row, picked);
     const output = row.mod === OUTPUT;
     const path = row.path;
     const entries: MenuEntry[] = [
@@ -732,6 +734,21 @@
         : []),
       ...(path ? [{ label: 'Reveal in Explorer View', run: () => void revealInExplorer(path) }] : []),
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
+    ];
+    return entries.length ? entries : null;
+  }
+
+  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
+  function conflictsMenu(row: ConflictRow, picked: ConflictRow[]): MenuEntry[] | null {
+    const paths = picked.flatMap((r) => r.path ?? []);
+    const entries: MenuEntry[] = [
+      ...ignoreEntries(...picked),
+      ...(row.path || row.mod !== OUTPUT
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
+        : []),
+      ...(paths.length
+        ? ['separator' as const, { label: 'Copy Relative Paths', run: () => void copyText(paths.join('\r\n')) }]
+        : []),
     ];
     return entries.length ? entries : null;
   }
@@ -754,11 +771,15 @@
 
   /** Ignore Conflict (#84), ticked on one that is: that file between this mod and the row's others isn't shown any
    *  more, here or in the mod list's flags. The game gets the same mod's copy as before. */
-  function ignoreEntries({ mod, conflict }: ConflictRow): MenuEntry[] {
-    if (!conflict) return [];
-    const { file, others, ignored } = conflict;
-    const run = () => void edit('ignore_conflict', { name: mod, file, others, ignore: !ignored });
-    return [{ label: 'Ignore Conflict', checked: ignored, run }, 'separator'];
+  function ignoreEntries(...rows: ConflictRow[]): MenuEntry[] {
+    const found = rows.flatMap(({ mod, conflict }) => (conflict ? [{ mod, ...conflict }] : []));
+    if (!found.length) return [];
+    const ignored = found.every((c) => c.ignored);
+    const run = async () => {
+      for (const { mod, file, others } of found.filter((c) => c.ignored === ignored))
+        await edit('ignore_conflict', { name: mod, file, others, ignore: !ignored });
+    };
+    return [{ label: found.length > 1 ? 'Ignore Conflicts' : 'Ignore Conflict', checked: ignored, run }, 'separator'];
   }
 
   /** A Conflicts row in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
@@ -1920,14 +1941,14 @@
     if (current?.game.id === game.id && current.game.profile === game.profile) saves = found;
   }
   const savesProfile = () => current?.profiles.find((p) => p.name === current?.game.profile);
-  function savesMenu(row: SaveRow): MenuEntry[] | null {
+  function savesMenu(row: SaveRow, picked: SaveRow[]): MenuEntry[] | null {
     const profile = savesProfile();
-    return profile ? saveMenu(ownHost, profile, row, () => void loadSaves()) : null;
+    return profile ? saveMenu(ownHost, profile, row, () => void loadSaves(), picked) : null;
   }
-  function savesKey(e: KeyboardEvent, row: SaveRow): boolean {
+  function savesKey(e: KeyboardEvent, row: SaveRow, picked: SaveRow[]): boolean {
     const press = pressOf(e);
     if (!row.item || (press !== 'delete' && press !== 'shift+alt+r')) return false;
-    if (press === 'delete') void deleteSave(ownHost, row.kind, row.item);
+    if (press === 'delete') void deleteSaves(ownHost, picked);
     else void ownHost.act(row.kind, row.item.path, 'reveal');
     return true;
   }
@@ -1990,6 +2011,7 @@
     sorts = keys(sorts);
     listState.folded = keys(listState.folded);
     recentProfiles = recentProfiles.map(to);
+    renamePlaces(to);
     tabs = tabs.map((t) => {
       const id = to(t.id);
       return id === t.id ? t : { ...t, id, description: describe?.(id) ?? t.description };
@@ -2011,6 +2033,7 @@
     const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
     homeOrder = renamed(homeOrder);
     pageNamesOffered = renamed(pageNamesOffered);
+    renamePlaces((of) => (of === old ? id : of));
     browse.gameMoved(old, id);
     collections.gameMoved(old, id);
     await refresh();
@@ -2720,6 +2743,23 @@
     renameTabs,
     refresh,
   });
+
+  // (the open tab's file is selected and in view in the Explorer, whatever has the focus: explorer.autoReveal,
+  // explorerView.ts:497-509)
+  const openFile = $derived(fileTabs.tabs[activeTab]?.file);
+  // (values of their own: a mod switched reads the folder again, and mustn't take the selection back)
+  const explorerShows = $derived(sidebarVisible && sideShown === 'explorer' && gameFolder.read?.state === 'there');
+  const openGame = $derived(current?.game.id);
+  $effect(() => {
+    const file = openFile;
+    if (!file || !explorerShows || !('path' in file) || file.game !== openGame) return;
+    void untrack(async () => {
+      const key = await gameFolder.rowOf(file.kind === 'mod' ? file.mod : null, file.path);
+      await tick();
+      if (key && openFile === file) gameFolderTree?.show(key);
+    });
+  });
+
   $effect(() => {
     const open = new Set(tabs.map((t) => t.id));
     untrack(() => fileTabs.keep(open));
@@ -4156,6 +4196,8 @@
             bind:this={modList}
             entries={current.entries}
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
+            place={`mods|${profileTab}`}
+            onnudge={(entries, by) => void modActions.nudge(entries, by)}
             onmove={(entry, above) => edit('move_entry', { entry: entryRef(entry), above: above && entryRef(above) })}
             onparts={(name, choice) => edit('choose_parts', { name, choice })}
             onconfigure={(e) => installing.configureParts(e)}
@@ -4425,6 +4467,7 @@
       {#if c === 'explorer'}<GameFolderTree
           bind:this={gameFolderTree}
           folder={gameFolder}
+          place={`explorer|${profileTab}`}
           onopen={gameFolder.open}
         />{/if}
       {#if c === 'conflicts'}<ConflictsTree
@@ -4433,6 +4476,7 @@
           {conflicts}
           ignored={someIgnored}
           menu={conflictMenu}
+          place={`conflicts|${profileTab}`}
           onkey={conflictKey}
           onopen={(row) => void showInModList(row.mod)}
         />{/if}
@@ -4441,6 +4485,7 @@
             bind:this={savesTree}
             read={saves}
             menu={savesMenu}
+            place={`saves|${profileTab}`}
             onkey={savesKey}
             onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
           />{/if}

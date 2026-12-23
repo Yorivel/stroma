@@ -179,7 +179,7 @@
       bind:this={grid}
       key={(c) => c.modId}
       name={(c) => c.name}
-      place={`nexus:${game}`}
+      place={`nexus|${game}`}
       height={250}
       label="Mods"
       bind:selected={

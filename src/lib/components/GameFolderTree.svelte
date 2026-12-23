@@ -7,7 +7,16 @@
   import Tree from '#lib/components/Tree.svelte';
   import type { FolderRow, GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
 
-  let { folder, onopen }: { folder: GameFolder; onopen: (row: FolderRow) => void } = $props();
+  let {
+    folder,
+    onopen,
+    place,
+  }: {
+    folder: GameFolder;
+    onopen: (row: FolderRow) => void;
+    /** The name its place is kept under (lib/place.ts). */
+    place: string;
+  } = $props();
 
   let tree = $state<Tree<FolderRow>>();
 
@@ -15,6 +24,8 @@
   export function focus(key?: string) {
     tree?.focus(key);
   }
+  /** Selects row `key` and scrolls it into view, the focus staying where it is. */
+  export const show = (key: string) => tree?.show(key);
 </script>
 
 {#if folder.read && folder.read.state !== 'there'}
@@ -29,6 +40,8 @@
     onfold={folder.fold}
     label="Explorer"
     first
+    multiple
+    {place}
     menu={folder.menu}
     {onopen}
     onkey={folder.key}

@@ -117,8 +117,8 @@ export class GameFolder {
   };
 
   /** Unfolds the folders down to `path` (a path in the game's folder; those not read yet are read) and gives its row's
-   *  key, null when the folder doesn't have it (VS Code's Reveal in Explorer View). */
-  async unfoldTo(path: string): Promise<string | null> {
+   *  key, null when the folder doesn't have it, or it isn't the one wanted (`is`; VS Code's Reveal in Explorer View). */
+  async unfoldTo(path: string, is = (_: FolderEntry) => true): Promise<string | null> {
     if (!this.listed['']) await this.load(false);
     const names = path.split('\\').filter(Boolean);
     const unfolded = { ...this.unfolded };
@@ -130,6 +130,7 @@ export class GameFolder {
       const found = entries.find((e) => e.name.toLowerCase() === name.toLowerCase());
       if (!found || (i < names.length - 1 && !found.dir)) return null;
       if (i === names.length - 1) {
+        if (!is(found)) return null;
         this.unfolded = unfolded;
         return found.path;
       }
@@ -137,6 +138,16 @@ export class GameFolder {
       at = found.path;
     }
     return null;
+  }
+
+  /** The row of the file an editor tab shows, unfolded to (null: the game doesn't get it): the game's own at `path`, or
+   *  `mod`'s at `path` in its folder (where the game gets it is known once its row was read; else it is tried at the
+   *  same path). */
+  async rowOf(mod: string | null, path: string): Promise<string | null> {
+    if (mod === null) return this.unfoldTo(path);
+    const is = (e: FolderEntry) => e.mod === mod && e.inMod?.toLowerCase() === path.toLowerCase();
+    const read = Object.values(this.listed).flat().find(is);
+    return this.unfoldTo(read?.path ?? path, is);
   }
 
   /** Folds every folder (Collapse Folders in Explorer). */
@@ -166,7 +177,9 @@ export class GameFolder {
   }
 
   /** A row's right-click menu: VS Code's Explorer's Reveal and Copy Path entries, with the file's mod's. */
-  menu = ({ entry }: FolderRow): MenuEntry[] => {
+  menu = (row: FolderRow, picked: FolderRow[] = [row]): MenuEntry[] => {
+    const { entry } = row;
+    if (picked.length > 1) return this.#menuOfSeveral(row, picked);
     const mod = entry.mod;
     const modEntries: MenuEntry[] = mod
       ? [
@@ -200,19 +213,49 @@ export class GameFolder {
     ];
   };
 
+  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
+  #menuOfSeveral({ entry }: FolderRow, picked: FolderRow[]): MenuEntry[] {
+    const hideable = picked.map((r) => r.entry).filter((e) => e.mod !== null && e.inMod !== null && e.mod !== OUTPUT);
+    return [
+      ...(hideable.length
+        ? [{ label: 'Hide in Mods', run: () => void this.#hide(...hideable) }, 'separator' as const]
+        : []),
+      {
+        label: 'Reveal in File Explorer',
+        keybinding: 'Shift+Alt+R',
+        disabled: !entry.real,
+        run: () => this.#reveal(entry),
+      },
+      'separator',
+      {
+        label: 'Copy Paths',
+        keybinding: 'Shift+Alt+C',
+        disabled: !picked.some((r) => r.entry.real),
+        run: () => void this.#copy(picked, 'real'),
+      },
+      { label: 'Copy Relative Paths', keybinding: 'Ctrl+Shift+Alt+C', run: () => void this.#copy(picked, 'path') },
+    ];
+  }
+
+  /** The rows' paths, one on each line (fileActions.ts copyPathCommand). */
+  #copy = (picked: FolderRow[], which: 'real' | 'path') =>
+    copyText(picked.flatMap(({ entry }) => entry[which] ?? []).join('\r\n'));
+
   /** The file hidden in its mod (as the mod window's Files tab hides it): the next mod down, or the game's, wins. */
-  async #hide(entry: FolderEntry) {
-    if (!entry.mod || entry.inMod === null) return;
-    await this.#host.edit('hide_mod_files', { name: entry.mod, paths: [entry.inMod], hidden: true });
+  async #hide(...entries: FolderEntry[]) {
+    for (const name of new Set(entries.map((e) => e.mod))) {
+      const paths = entries.flatMap((e) => (e.mod === name && e.inMod !== null ? [e.inMod] : []));
+      await this.#host.edit('hide_mod_files', { name, paths, hidden: true });
+    }
   }
 
   /** Keys on a row, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C copies its path (with Ctrl: the path
    *  in the game's folder). */
-  key = (e: KeyboardEvent, { entry }: FolderRow): boolean => {
+  key = (e: KeyboardEvent, { entry }: FolderRow, picked: FolderRow[]): boolean => {
     const press = pressOf(e);
     if (press === 'shift+alt+r') this.#reveal(entry);
-    else if (press === 'shift+alt+c' && entry.real) void copyText(entry.real);
-    else if (press === 'ctrl+shift+alt+c') void copyText(entry.path);
+    else if (press === 'shift+alt+c' && picked.some((r) => r.entry.real)) void this.#copy(picked, 'real');
+    else if (press === 'ctrl+shift+alt+c') void this.#copy(picked, 'path');
     else return false;
     return true;
   };

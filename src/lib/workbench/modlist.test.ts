@@ -135,6 +135,24 @@ describe('ModListActions', () => {
     expect(list.map((e) => e.name)).toEqual(['Group', 'Beta', 'Gamma', 'Alpha']);
   });
 
+  it('moves the selected ones up and down a row together, each move after the one before', async () => {
+    const { h, list } = host();
+    const shown: string[][] = [];
+    Object.assign(h, { modList: { showMoved: async (moved: Entry[]) => void shown.push(moved.map((e) => e.name)) } });
+    const actions = new ModListActions(h);
+    const names = () => list.map((e) => e.name).join(' ');
+    const [alpha, group] = list;
+    expect(names()).toBe('Alpha Group Beta Gamma');
+    void actions.nudge([alpha], 1);
+    await actions.nudge([alpha], 1);
+    expect(names()).toBe('Group Beta Alpha Gamma');
+    await actions.nudge([group, list[1]], 1);
+    expect(names()).toBe('Alpha Group Beta Gamma');
+    await actions.nudge([alpha], -1);
+    expect(names()).toBe('Alpha Group Beta Gamma');
+    expect(shown.at(-1)).toEqual(['Alpha']);
+  });
+
   it('deletes separators at once and mods only when the user says so', async () => {
     const log: string[] = [];
     const actions = new ModListActions(host(log).h);

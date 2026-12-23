@@ -122,4 +122,25 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(item(folder.menu(ini), 'Open')).toBeDefined();
     expect(item(folder.menu(folder.rows.at(-1)!), 'Show in Mod List')).toBeUndefined();
   });
+
+  it('finds the row of a mod’s file, and none for another mod’s at that place', async () => {
+    const { folder } = host();
+    await folder.load();
+    expect(await folder.rowOf('A', 'data\\a.ini')).toBeNull();
+    expect(folder.folded).toEqual({ data: true });
+    expect(await folder.rowOf('B', 'data\\A.ini')).toBe('data\\a.ini');
+    expect(folder.folded).toEqual({ data: false });
+    expect(await folder.rowOf(null, 'game.exe')).toBe('game.exe');
+  });
+
+  it('hides the files selected, each in its mod', async () => {
+    const { folder, edits } = host();
+    await folder.load();
+    await folder.unfoldTo('data\\a.ini');
+    const menu = folder.menu(folder.rows[1], folder.rows);
+    expect(item(menu, 'Copy Paths')).toBeDefined();
+    item(menu, 'Hide in Mods')!.run();
+    await Promise.resolve();
+    expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
+  });
 });

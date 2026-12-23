@@ -78,7 +78,9 @@
     type Sort,
     type Standing,
   } from '#lib/modcolumns.ts';
-  import { navigate } from '#lib/keys.ts';
+  import { pressOf } from '#lib/keybindings.ts';
+  import { ListState } from '#lib/list.svelte.ts';
+  import { keepsScroll } from '#lib/place.ts';
   import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
   import {
     buildRows,
@@ -93,7 +95,6 @@
     revealTop,
     shownRange as shownRangeOf,
     TABLE_ROW_HEIGHT as ROW_HEIGHT,
-    TypeAhead,
     type DropTarget,
     type Row,
   } from '#lib/tree.ts';
@@ -109,6 +110,8 @@
     entries,
     ontoggle,
     onmove,
+    onnudge,
+    place,
     onparts,
     onconfigure,
     menu,
@@ -142,6 +145,10 @@
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
+    /** Move entries one row up (-1) or down (1). */
+    onnudge: (entries: Entry[], by: -1 | 1) => void;
+    /** The name the list's place is kept under (lib/place.ts). */
+    place: string;
     /** Move an entry so it lands above another (null: at the end). */
     onmove: (entry: Entry, above: Entry | null) => void;
     /** A mod's parts chosen anew in this profile. */
@@ -156,7 +163,7 @@
     onnotes: (entry: Entry, notes: string) => void;
     /** A separator named in its new row (New Separator...), to go in above `above` (null: at the end). */
     onnewseparator: (name: string, above: Entry | null) => void;
-    /** Delete on the selection (or the focused row). */
+    /** Delete on the active row, or on the selection it is in. */
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
     onreveal: (entry: Entry) => void;
@@ -209,9 +216,6 @@
 
   /** Mods with parts that are open (closed at first). */
   let openParts = $state<Record<string, boolean>>({});
-  let focused = $state<string | null>(null);
-  let selection = $state<Set<string>>(new Set());
-  let anchor: string | null = null;
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let areaWidth = $state(0);
@@ -290,7 +294,7 @@
     unfoldGroup(name);
     await tick();
     const row = rows.find((r) => !r.part && !r.entry.isSeparator && r.entry.name === name);
-    if (row) setFocus(row.key, true);
+    if (row) list.focus(row.key, 'alone');
     if (focus) tree?.focus({ preventScroll: true });
   }
   /** The Conflicts view's Show in Mod List: the mod shows whatever was filtered. */
@@ -300,6 +304,14 @@
       onlyMatches = false;
     }
     await show(name, true);
+  }
+  /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). */
+  export async function showMoved(moved: Entry[]) {
+    await tick();
+    const keys = moved.map(keyOf);
+    const first = keys.find((k) => rowOf(k));
+    if (first) list.focus(first, 'alone');
+    list.select(keys);
   }
   function unfoldGroup(name: string) {
     const group = groupOf(entries, name);
@@ -372,24 +384,27 @@
     return list;
   });
 
-  // Selection and the anchor forget entries that are gone, but keep the ones a folded group or a filter hides (they
-  // show again with it, as in VS Code's trees). The focus must be a shown row (the screen reader's active row): a
-  // hidden mod passes it to its separator.
-  $effect(() => {
-    const shown = new Set(rows.map((r) => r.key));
-    const keys = showsAvailable ? shown : new Set([...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]);
-    untrack(() => {
-      if (focused && !shown.has(focused)) {
-        // (a hidden part passes the focus to its mod, a hidden mod to its separator)
-        const mod = focused.startsWith('p:') ? rows.find((r) => r.part && r.key === focused)?.entry.name : undefined;
-        const name = mod ?? (keys.has(focused) && focused.startsWith('m:') ? focused.slice(2) : null);
-        const group = name ? groupOf(entries, name) : null;
-        focused = name && shown.has('m:' + name) ? 'm:' + name : group && shown.has('s:' + group) ? 's:' + group : null;
-      }
-      if (anchor && !keys.has(anchor)) anchor = null;
-      if ([...selection].some((k) => !keys.has(k))) selection = new Set([...selection].filter((k) => keys.has(k)));
-    });
+  /** Which row is active, which are selected (lib/list.svelte.ts). Those a folded group or a filter hides stay selected
+   *  (they show again with it, as in VS Code's trees); the active row must be one that shows. */
+  const list = new ListState({
+    keys: () => rows.map((r) => r.key),
+    labels: () => rows.map((r) => r.entry.name),
+    hidden: () => (showsAvailable ? [] : [...entries.map(keyOf), ...(output ? [OUTPUT_KEY] : [])]),
+    // (a hidden part passes the focus to its mod, a hidden mod to its separator)
+    heir(gone) {
+      const mod = gone.startsWith('p:') ? entries.find((e) => gone.startsWith(`p:${e.name}/`))?.name : undefined;
+      if (mod !== undefined && rows.some((r) => r.key === `m:${mod}`)) return `m:${mod}`;
+      const name = mod ?? (gone.startsWith('m:') ? gone.slice(2) : undefined);
+      const group = name === undefined ? null : groupOf(entries, name);
+      return group && collapsed[group] ? `s:${group}` : null;
+    },
+    multiple: () => true,
+    page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
+    reveal: revealRow,
+    onopen: (key) => open(rowOf(key)!),
+    place: () => place,
   });
+  const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
 
   /** The rows in the page (virtual: tree.ts shownRange). */
   const room = $derived(findOpen ? FIND_ROOM : 0);
@@ -413,8 +428,8 @@
 
   /** The mods that win over the selected ones or lose to them, by name: their rows are tinted (#57). */
   const marks = $derived.by(() => {
-    const names = entries.filter((e) => !e.isSeparator && selection.has(keyOf(e))).map((e) => e.name);
-    if (selection.has(OUTPUT_KEY)) names.push(OUTPUT.name);
+    const names = entries.filter((e) => !e.isSeparator && list.selection.has(keyOf(e))).map((e) => e.name);
+    if (list.selection.has(OUTPUT_KEY)) names.push(OUTPUT.name);
     return standings(conflicts, new Set(names));
   });
   /** How many of a separator's mods stand so to the selected ones. */
@@ -440,54 +455,36 @@
     scrollTop = scroller.scrollTop;
   }
 
-  /** Focuses a row, scrolling it into view: `select` makes it the only selected row (and the anchor), `extend` selects
-   *  from the anchor to it. */
-  function setFocus(key: string, select: boolean, extend = false) {
-    focused = key;
-    if (extend && anchor) {
-      const a = rows.findIndex((r) => r.key === anchor);
-      const b = rows.findIndex((r) => r.key === key);
-      const [lo, hi] = a < b ? [a, b] : [b, a];
-      selection = new Set(rows.slice(lo, hi + 1).map((r) => r.key));
-    } else if (select) {
-      selection = new Set([key]);
-      anchor = key;
-    }
-    revealRow(rows.findIndex((r) => r.key === key));
-  }
-
   function toggleEntry(entry: Entry) {
     ontoggle(entry.name, !entry.enabled);
   }
 
   /** The entries selected, in list order. */
-  const selectedEntries = () => entries.filter((e) => selection.has(keyOf(e)));
+  const selectedEntries = () => entries.filter((e) => list.selection.has(keyOf(e)));
   /** The row the focus is on, as an entry (a part: its mod). */
-  const focusedEntry = () => rows.find((r) => r.key === focused)?.entry ?? null;
+  const focusedEntry = () => rowOf(list.focused)?.entry ?? null;
 
   /** The right-click menu: the row under the pointer (or the focused one, from the keyboard) and the selection, as
    *  VS Code's Explorer makes them (explorerView.ts onContextMenu, checked live). */
   function rowMenu(target: Element): MenuEntry[] | null {
     if (renaming || noting) return null;
-    const key = target === tree ? focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const key = target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
     const row = key ? rows.find((r) => r.key === key) : undefined;
     if (!row) {
-      selection = new Set();
-      focused = null;
+      list.clear();
       return menu(null, []);
     }
     const own = row.part ? rows.find((r) => !r.part && r.entry === row.entry) : row;
     if (!own) return null;
     if (showsAvailable) {
-      setFocus(own.key, true);
+      list.focus(own.key, 'alone');
       return availableMenu(own.entry);
     }
     if (own.entry === OUTPUT) {
-      setFocus(own.key, true);
+      list.focus(own.key, 'alone');
       return outputMenu();
     }
-    if (!selection.has(own.key)) setFocus(own.key, true);
-    else focused = own.key;
+    list.aim(own.key);
     return menu(own.entry, selectedEntries());
   }
 
@@ -511,7 +508,7 @@
   export function rename(entry: Entry) {
     const key = keyOf(entry);
     if (!entry.isSeparator) unfoldGroup(entry.name);
-    setFocus(key, !selection.has(key));
+    list.aim(key);
     newName = entry.name;
     renaming = key;
   }
@@ -520,7 +517,7 @@
   let made: string | null = null;
   $effect(() => {
     const row = rows.find((r) => r.key === made); // (rows read first: the effect follows them)
-    if (row) untrack(() => ((made = null), setFocus(row.key, true)));
+    if (row) untrack(() => ((made = null), list.focus(row.key, 'alone')));
   });
 
   /** New Separator...: a new separator row above `above` (null: at the end), its name typed in place
@@ -554,9 +551,7 @@
     if (!keep || !entry || renameProblem || name === entry.name) return;
     // (the row keeps the focus and the selection under its new name, as the Explorer's does)
     const key = keyOf({ ...entry, name });
-    focused = key;
-    selection = new Set([key]);
-    anchor = key;
+    list.focus(key, 'alone');
     if (entry.isSeparator && collapsed[entry.name]) oncollapsed({ ...collapsed, [name]: true });
     onrename(entry, name);
   }
@@ -615,25 +610,10 @@
     const renames = !foldable(row) && !showsAvailable && row.entry !== OUTPUT;
     if (pressedAgain && e.detail === 1 && renames && (e.target as Element).closest('.name'))
       slowClick(() => rename(row.entry));
-    if (row.part) {
-      focused = row.key;
-      return;
-    }
-    if (e.shiftKey && anchor) {
-      setFocus(row.key, false, true);
-    } else if (e.ctrlKey) {
-      const next = new Set(selection);
-      if (next.has(row.key)) next.delete(row.key);
-      else next.add(row.key);
-      selection = next;
-      focused = row.key;
-      anchor = row.key;
-    } else {
-      setFocus(row.key, true);
-      // (a separator or a mod with parts folds with a single click, as folders do with workbench.tree.expandMode
-      // "singleClick")
-      if (foldable(row)) fold(row.entry);
-    }
+    if (row.part) list.focus(row.key);
+    // (a separator or a mod with parts folds with a single click, as folders do with workbench.tree.expandMode
+    // "singleClick")
+    else if (list.click(e, row.key) && foldable(row)) fold(row.entry);
   }
 
   /** Opens a mod's window, or Game Output's. */
@@ -654,7 +634,7 @@
   let noting = $state<string | null>(null);
   let newNote = $state('');
   function startNote(row: Row) {
-    setFocus(row.key, !selection.has(row.key));
+    list.aim(row.key);
     newNote = row.entry.notes ?? '';
     noting = row.key;
   }
@@ -728,89 +708,57 @@
     return on === group.length ? `${on}` : `${on} of ${group.length} on`;
   }
 
-  // Type to jump (tree.ts TypeAhead).
-  const typeAhead = new TypeAhead();
-
-  /** Keys while the list has focus (listCommands.ts). */
+  /** Keys while the list has the focus: a mod's own, the tree's folding, then every list's (lib/list.svelte.ts). */
   function treeKeydown(e: KeyboardEvent) {
     if (e.target !== tree) return;
-    const at = rows.findIndex((r) => r.key === focused);
+    const at = rows.findIndex((r) => r.key === list.focused);
     const row = rows[at];
-    const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
-    const move = (to: number) => {
-      const r = rows[Math.max(0, Math.min(rows.length - 1, to))];
-      if (r) setFocus(r.key, false);
-    };
-    const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    const isOutput = row?.entry === OUTPUT;
-    const own = row?.part || showsAvailable || isOutput ? null : row?.entry;
-    if (e.key === 'F2' && own && !e.shiftKey && !e.ctrlKey && !e.altKey) void rename(own);
-    else if (
-      e.key === 'Delete' &&
-      !e.shiftKey &&
-      !e.ctrlKey &&
-      !e.altKey &&
-      (selectedEntries().length || own) &&
-      !showsAvailable
-    )
-      ondelete(selectedEntries().length || !own ? selectedEntries() : [own]);
-    else if (e.key === 'Delete' && !e.shiftKey && !e.ctrlKey && !e.altKey && isOutput) ondeleteoutput();
-    else if (e.key.toLowerCase() === 'r' && e.shiftKey && e.altKey && !e.ctrlKey && own && !own.isSeparator)
-      onreveal(own);
-    else if (e.shiftKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && step !== null) {
-      // (list.expandSelectionUp / Down: listCommands.ts:221-257)
-      const from = focused;
-      move(step);
-      if (from !== focused && focused) {
-        const next = new Set(selection);
-        if (next.has(focused)) next.delete(from ?? '');
-        else next.add(focused);
-        selection = next;
-      }
-    } else if (e.shiftKey && !(e.ctrlKey && e.key === 'Enter')) return;
-    else if (step !== null) move(step);
-    else if (e.key === 'PageDown') move(at + page);
-    else if (e.key === 'PageUp') move(at - page);
-    else if (e.key === 'ArrowLeft' && e.ctrlKey) {
-      if (!filtering) oncollapsed(Object.fromEntries(entries.filter((s) => s.isSeparator).map((s) => [s.name, true])));
-      if (row && row.depth > 0) setFocus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key, false);
-    } else if (e.key === 'ArrowLeft' && row) {
-      if (foldable(row) && !folded(row)) fold(row.entry, false);
-      else if (row.depth > 0) {
-        const parent = rows.slice(0, at).findLast((r) => r.depth < row.depth);
-        if (parent) setFocus(parent.key, false);
-      }
-    } else if (e.key === 'ArrowRight' && row) {
-      if (foldable(row) && folded(row)) fold(row.entry, true);
-      else if (foldable(row) && rows[at + 1]?.depth === row.depth + 1) setFocus(rows[at + 1].key, false);
-    } else if (e.key === 'Enter' && e.ctrlKey && e.shiftKey && row) {
-      const next = new Set(selection);
-      if (next.has(row.key)) next.delete(row.key);
-      else next.add(row.key);
-      selection = next;
-    } else if (e.key === 'Enter' && row) {
-      setFocus(row.key, true);
-      open(row);
-    } else if (e.key === ' ' && row && !showsAvailable && !isOutput) {
+    if ((row && modKey(e, row)) || foldKey(e, row, at)) e.preventDefault();
+    else list.keydown(e);
+  }
+
+  /** The keys that act on the row's mod, or on those selected. */
+  function modKey(e: KeyboardEvent, row: Row): boolean {
+    const press = pressOf(e);
+    const isOutput = row.entry === OUTPUT;
+    const own = row.part || showsAvailable || isOutput ? null : row.entry;
+    // (the selection when the row is in it, else the row alone: files.ts getContext. What is selected out of sight isn't
+    // deleted by a key pressed on another row)
+    const picked = own && (list.selection.has(row.key) ? selectedEntries() : [own]);
+    if (press === 'f2' && own) void rename(own);
+    else if (press === 'delete' && picked) ondelete(picked);
+    else if (press === 'delete' && isOutput) ondeleteoutput();
+    else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
+    else if ((press === 'alt+up' || press === 'alt+down') && picked) {
+      if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);
+    } else if (press === 'space' && !showsAvailable && !isOutput) {
       if (row.part) choosePart(row.entry, row.part);
       else if (row.entry.isSeparator) fold(row.entry);
       else toggleEntry(row.entry);
-    } else if (e.key === 'a' && e.ctrlKey) {
-      selection = new Set(rows.map((r) => r.key));
-    } else if (e.key === 'Escape') {
-      // (list.clear: listCommands.ts:793-818)
-      if (selection.size <= 1) focused = null;
-      selection = new Set();
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && e.key !== ' ') {
-      const to = typeAhead.find(
-        e.key,
-        at,
-        rows.map((r) => r.entry.name),
-      );
-      if (to >= 0) setFocus(rows[to].key, false);
-      return;
-    } else return;
-    e.preventDefault();
+    } else return false;
+    return true;
+  }
+
+  /** Left and Right fold and go between a group and its rows; with Ctrl, Left folds every separator. */
+  function foldKey(e: KeyboardEvent, row: Row | undefined, at: number): boolean {
+    const press = pressOf(e);
+    if (press === 'ctrl+left') {
+      if (!filtering) oncollapsed(Object.fromEntries(entries.filter((s) => s.isSeparator).map((s) => [s.name, true])));
+      if (row && row.depth > 0) list.focus(rows.slice(0, at).findLast((r) => r.entry.isSeparator)!.key);
+      return true;
+    }
+    if (!row || (press !== 'left' && press !== 'right')) return false;
+    if (press === 'left') {
+      if (foldable(row) && !folded(row)) fold(row.entry, false);
+      else {
+        const parent = rows.slice(0, at).findLast((r) => r.depth < row.depth);
+        if (parent) list.focus(parent.key);
+      }
+    } else if (foldable(row)) {
+      if (folded(row)) fold(row.entry, true);
+      else if (rows[at + 1]?.depth === row.depth + 1) list.focus(rows[at + 1].key);
+    }
+    return true;
   }
 
   // --- Drag to reorder
@@ -836,8 +784,8 @@
       !row.part &&
       !(e.ctrlKey || e.shiftKey || e.altKey) &&
       document.activeElement === tree &&
-      selection.size === 1 &&
-      selection.has(row.key);
+      list.selection.size === 1 &&
+      list.selection.has(row.key);
     if (
       adding ||
       row.entry === OUTPUT ||
@@ -1198,8 +1146,8 @@
       {
         separator: entry.isSeparator,
         output: entry === OUTPUT,
-        selected: selection.has(row.key),
-        focused: focused === row.key,
+        selected: list.selection.has(row.key),
+        focused: list.focused === row.key,
         'wins-over': !part && marks[entry.name] === 'wins',
         'loses-to': !part && marks[entry.name] === 'loses',
         'wins-and-loses': !part && marks[entry.name] === 'both',
@@ -1217,7 +1165,7 @@
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
-    aria-selected={part ? undefined : selection.has(row.key)}
+    aria-selected={part ? undefined : list.selection.has(row.key)}
     aria-expanded={foldable(row) ? !folded(row) : undefined}
     aria-level={row.depth + 1}
     aria-setsize={rows.length}
@@ -1286,21 +1234,22 @@
         bind:clientHeight={viewHeight}
         onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
         {@attach scrollbar()}
+        {@attach keepsScroll(place)}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class={['monaco-list tree-list', { dragging: drag?.moving, 'element-focused': focused !== null }]}
+          class={['monaco-list tree-list', { dragging: drag?.moving, 'element-focused': list.focused !== null }]}
           role="tree"
           aria-label="Mod list"
           aria-multiselectable="true"
-          aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `row-${focused}` : undefined}
+          aria-activedescendant={shownRows.some((r) => r.key === list.focused) ? `row-${list.focused}` : undefined}
           tabindex="0"
           bind:this={tree}
           onkeydown={treeKeydown}
           {@attach takesFocus()}
           {@attach keepsFocus()}
           {@attach contextmenu(rowMenu)}
-          onclick={(e) => e.target === tree && !justDragged && ((selection = new Set()), (focused = null))}
+          onclick={(e) => e.target === tree && !justDragged && list.clear()}
         >
           {#if sticky}
             <div class="sticky">

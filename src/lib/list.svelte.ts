@@ -8,7 +8,7 @@
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { navigate } from './keys';
-import { keepListPlace, listPlace } from './place';
+import { foldsOf, keepFolds, keepListPlace, listPlace } from './place';
 import { TypeAhead } from './tree';
 
 /** What a list is made of. Functions are read when they are needed: what they answer may change. */
@@ -29,6 +29,10 @@ export interface ListOptions {
   reveal?: (index: number) => void;
   /** Enter on a row. */
   onopen?: (key: string) => void;
+  /** Rows that don't show now but are still there (in a folded group, left out by a filter): they stay selected. */
+  hidden?: () => Iterable<string>;
+  /** The row that is active in place of `gone`, which doesn't show any more (its group's, when that folds). */
+  heir?: (gone: string) => string | null;
   /** The name its place is kept under (lib/place.ts). */
   place?: () => string | undefined;
 }
@@ -42,8 +46,8 @@ export class ListState {
   anchor: string | null = null;
   #options: ListOptions;
   #typed = new TypeAhead();
-  /** Where the active row was: its neighbour takes over when it goes. */
-  #at = -1;
+  /** The rows as they were: when the active one goes, the next of them takes over. */
+  #before: string[] = [];
 
   /** Made while its component is (its effects are the component's). */
   constructor(options: ListOptions) {
@@ -65,22 +69,30 @@ export class ListState {
     this.focused = focused;
     this.anchor = anchor;
     this.select(selected);
-    this.#at = focused === null ? -1 : this.#options.keys().indexOf(focused);
   }
 
-  /** The rows are now `keys`: those gone are no longer selected, and the active one's place goes to the row that took it
-   *  (explorerService.ts:633: after a deletion the next). No rows at all: they are being read, so nothing is forgotten. */
+  /** The rows are now `keys`: those gone are no longer selected, and the active one's place goes to the next that is
+   *  left (explorerService.ts:633). No rows at all: they are being read, so nothing is forgotten. */
   follow(keys: string[]) {
     if (!keys.length) return;
-    const there = new Set(keys);
+    const shown = new Set(keys);
+    const there = new Set([...keys, ...(this.#options.hidden?.() ?? [])]);
     for (const key of this.selection) if (!there.has(key)) this.selection.delete(key);
     if (this.anchor !== null && !there.has(this.anchor)) this.anchor = null;
-    if (this.focused === null) return;
-    if (!there.has(this.focused)) {
-      this.focused = this.#at < 0 ? null : keys[Math.min(this.#at, keys.length - 1)];
+    if (this.focused !== null && !shown.has(this.focused)) {
+      this.focused = this.#heir(this.focused, shown);
       if (this.#options.selectsOnMove && this.focused !== null) this.select([this.focused]);
     }
-    this.#at = this.focused === null ? -1 : keys.indexOf(this.focused);
+    this.#before = keys;
+  }
+
+  #heir(gone: string, shown: Set<string>): string | null {
+    const named = this.#options.heir?.(gone);
+    if (named != null && shown.has(named)) return named;
+    const at = this.#before.indexOf(gone);
+    if (at < 0) return null;
+    const left = (key: string) => shown.has(key);
+    return this.#before.slice(at).find(left) ?? this.#before.slice(0, at).findLast(left) ?? null;
   }
 
   /** Makes `keys` the only rows selected. */
@@ -96,7 +108,7 @@ export class ListState {
     const keys = this.#options.keys();
     const at = keys.indexOf(key);
     this.focused = key;
-    this.#at = at;
+    this.#before = keys;
     const from = selected === 'extend' && this.anchor !== null ? keys.indexOf(this.anchor) : -1;
     if (from >= 0) this.select(keys.slice(Math.min(from, at), Math.max(from, at) + 1));
     else if (selected || this.#options.selectsOnMove) {
@@ -116,7 +128,6 @@ export class ListState {
   clear() {
     this.selection.clear();
     this.focused = null;
-    this.#at = -1;
   }
 
   /** The rows an action on `key` is for: the selection when it is in it, else it alone; in the list's order. */
@@ -229,5 +240,19 @@ export class ListState {
     this.selection.clear();
     if (!several) this.clear();
     return true;
+  }
+}
+
+/** Which groups of a tree are folded, kept under a name while the tree doesn't show (lib/place.ts). */
+export class Folds {
+  now = $state.raw<Record<string, boolean>>({});
+
+  constructor(place: () => string) {
+    this.now = foldsOf(place());
+    $effect(() => {
+      const name = place();
+      untrack(() => (this.now = foldsOf(name)));
+      return () => keepFolds(name, this.now);
+    });
   }
 }

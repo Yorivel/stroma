@@ -193,8 +193,16 @@ export function saveRows(view: SavesView, folded: Record<string, boolean>): Save
 }
 
 /** A Saves view row's right-click menu: a group's own-folder entries, a file's Reveal, Copy To (a save) and Delete. */
-export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh: () => void): MenuEntry[] {
+export function saveMenu(
+  host: OwnHost,
+  profile: Profile,
+  row: SaveRow,
+  refresh: () => void,
+  picked: SaveRow[] = [row],
+): MenuEntry[] {
   const { item, kind } = row;
+  const files = picked.filter((r) => r.item);
+  const saves = files.flatMap((r) => (r.kind === 'saves' && r.item ? [r.item] : []));
   if (!item) return [...ownEntries(host, profile), 'separator', { label: 'Refresh', run: refresh }];
   return [
     {
@@ -202,11 +210,11 @@ export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh:
       keybinding: 'Shift+Alt+R',
       run: () => void host.act(kind, item.path, 'reveal'),
     },
-    ...(kind === 'saves'
-      ? [copyTo(host, profile, 'Copy To', (to) => void copySave(host, profile.name, item, to))]
+    ...(saves.length === files.length
+      ? [copyTo(host, profile, 'Copy To', (to) => void copyEach(host, profile.name, saves, to))]
       : []),
     'separator',
-    { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSave(host, kind, item) },
+    { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSaves(host, files) },
   ];
 }
 
@@ -214,13 +222,26 @@ export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh:
 async function copySave(host: OwnHost, from: string, item: SaveItem, to: string | null) {
   if (await mayReplace(host, 'saves', from, to, item.path)) await host.act('saves', item.path, 'copy-to', to);
 }
+async function copyEach(host: OwnHost, from: string, items: SaveItem[], to: string | null) {
+  for (const item of items) await copySave(host, from, item, to);
+}
 
-/** A save or settings file to the Recycle Bin, once confirmed (the game writes a settings file's defaults anew). */
-export async function deleteSave(host: OwnHost, kind: OwnKind, item: SaveItem) {
-  const detail =
-    kind === 'settings'
-      ? 'It goes to the Recycle Bin; the game writes its defaults anew.'
-      : 'It goes to the Recycle Bin.';
-  if (!(await host.confirm(`Delete '${item.name}'?`, detail, '&Delete'))) return;
-  await host.act(kind, item.path, 'delete');
+/** Save and settings files to the Recycle Bin, asked once for all of them (the game writes a settings file's defaults
+ *  anew). */
+export async function deleteSaves(host: OwnHost, rows: SaveRow[]) {
+  const files = rows.flatMap((r) => (r.item ? [{ kind: r.kind, item: r.item }] : []));
+  if (!files.length) return;
+  const one = files.length === 1;
+  const where = [
+    `${one ? 'It goes' : 'They go'} to the Recycle Bin`,
+    ...(files.some((f) => f.kind === 'settings') ? ["the game writes its settings' defaults anew"] : []),
+  ].join('; ');
+  const names = files.map((f) => f.item.name);
+  const sure = await host.confirm(
+    one ? `Delete '${names[0]}'?` : `Delete the following ${files.length} files?`,
+    one ? `${where}.` : `${nameLines(names, 'file')}\n\n${where}.`,
+    '&Delete',
+  );
+  if (!sure) return;
+  for (const { kind, item } of files) await host.act(kind, item.path, 'delete');
 }

@@ -25,8 +25,11 @@
   import { byName, nameProblem } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
-  import { focusFrame } from '#lib/focus.ts';
-  import { rove, toolbar } from '#lib/keys.ts';
+  import { reveal } from '#lib/dom.ts';
+  import { focusFrame, keepsFocus } from '#lib/focus.ts';
+  import { pressOf } from '#lib/keybindings.ts';
+  import { ListState } from '#lib/list.svelte.ts';
+  import { toolbar } from '#lib/keys.ts';
   import type { Snippet } from 'svelte';
   import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
   import { isMovable, sectionsOf } from '#lib/views.ts';
@@ -232,8 +235,10 @@
     }));
 
   function menu(target: Element): MenuEntry[] | null {
-    const profile = (target.closest('.row') as HTMLElement | null)?.dataset.profile;
-    if (profile !== undefined)
+    const profile =
+      target === profileList ? list.focused : target.closest<HTMLElement>('[data-profile]')?.dataset.profile;
+    if (profile != null) {
+      list.focus(profile);
       return [
         { label: 'New Profile...', run: () => newProfile() },
         { label: 'Duplicate...', run: () => newProfile(profile) },
@@ -247,6 +252,7 @@
         { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
         ...(profileEntries(profile).length ? ['separator' as const, ...profileEntries(profile)] : []),
       ];
+    }
     const pane = target.closest('.pane-header')?.closest('.pane') as HTMLElement | null;
     const section = pane && !isMovable(pane.dataset.dropPane ?? '') ? pane.dataset.section : undefined;
     if (section && SECTIONS.includes(section))
@@ -303,8 +309,23 @@
     if (id) downloadLists[id]?.focus();
   }
   let viewBox = $state<HTMLElement>();
-  const focusProfile = (name: string) =>
-    profileList?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(name)}"] .pick`)?.focus();
+  /** The Profiles list: the open profile's row is the selected one, whatever is active. */
+  const list = new ListState({
+    keys: () => profiles.map((p) => p.name),
+    labels: () => profiles.map((p) => p.name),
+    onopen: (name) => onswitch(name, true),
+    reveal: (index) => reveal(profileList, `[data-profile="${CSS.escape(profiles[index].name)}"]`),
+    place: () => `profiles|${game}`,
+  });
+  // (it follows the open tab, as the Explorer the open file; the focus stays where it is)
+  $effect(() => {
+    const name = activeProfile;
+    if (profileList) untrack(() => list.focus(name, 'alone'));
+  });
+  function focusProfile(name: string) {
+    profileList?.focus({ preventScroll: true });
+    list.focus(name);
+  }
 
   /** The focus into the view: its search box (as VS Code's Extensions view), or the profile's row; a container's own
    *  content takes it from the view as it shows. */
@@ -346,18 +367,16 @@
     }
   }
 
-  /** The Profiles list's keys, as VS Code's lists and trees: one Tab stop (the active profile), Up / Down / Home / End
-   *  move, F2 renames and Delete deletes the focused one (the explorer's keys); the row buttons stay the pointer's. */
-  function listKeydown(e: KeyboardEvent, name: string) {
-    if (e.key === 'F2' || (e.key === 'Delete' && profiles.length > 1)) {
-      e.preventDefault();
-      (e.key === 'F2' ? renameProfile : ondeleteprofile)(name);
-    } else
-      rove(e, e.currentTarget instanceof Element ? e.currentTarget.closest('.list') : null, '.pick', {
-        orientation: 'vertical',
-        wrap: false,
-        start: 'first',
-      });
+  /** The Profiles list's keys: the Explorer's F2 and Delete, Space (opens, as Enter), then every list's. */
+  function listKeydown(e: KeyboardEvent) {
+    if (e.target !== profileList) return;
+    const press = pressOf(e);
+    const name = list.focused;
+    if (name === null || (press !== 'f2' && press !== 'delete' && press !== 'space')) return void list.keydown(e);
+    e.preventDefault();
+    if (press === 'f2') renameProfile(name);
+    else if (press === 'space') onswitch(name, true);
+    else if (profiles.length > 1) ondeleteprofile(name);
   }
 </script>
 
@@ -428,7 +447,7 @@
       data-orientation="vertical"
       data-location="sidebar"
       {@attach scrollbar({ smooth: 125 })}
-      {@attach keepsScroll(`${view}:${game}`)}
+      {@attach keepsScroll(`${view}|${game}`)}
     >
       {#if view === 'downloads' && downloadsRead}<LoadState of={downloadsRead} what="the downloads" />{/if}
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
@@ -458,7 +477,7 @@
             >
               <DownloadList
                 bind:this={downloadLists[id]}
-                place={`downloads:${game}:${id}`}
+                place={`downloads|${game}|${id}`}
                 menu={(d, picked) => downloadMenu?.(d, picked) ?? null}
                 onkey={downloadKey}
                 label={id}
@@ -493,24 +512,38 @@
         <span class="codicon codicon-add"></span>
       </button>
     {/snippet}
-    <div class="list list-rows" role="list" aria-label="Profiles" bind:this={profileList}>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      class={['list list-rows', { 'element-focused': list.focused !== null }]}
+      role="listbox"
+      aria-label="Profiles"
+      aria-activedescendant={list.focused === null ? undefined : `profile-${list.focused}`}
+      tabindex="0"
+      bind:this={profileList}
+      onkeydown={listKeydown}
+      {@attach keepsFocus()}
+    >
       {#each profiles as p (p.name)}
         <!-- A row with inline buttons on hover, as VS Code's trees have. -->
         <div
-          class={['row list-row', { selected: p.name === activeProfile }]}
-          role="listitem"
+          id="profile-{p.name}"
+          class={['row list-row', { selected: p.name === activeProfile, focused: p.name === list.focused }]}
+          role="option"
+          aria-selected={p.name === activeProfile}
           data-profile={p.name}
-          aria-current={p.name === activeProfile ? 'true' : undefined}
         >
           {#if naming?.of === p.name && !naming.copy}
             {@render nameBox('Type the new name.')}
           {:else}
-            <button
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the list takes the
+                 keys) -->
+            <div
               class="pick"
-              tabindex={p.name === activeProfile ? 0 : -1}
-              onclick={() => onswitch(p.name, true)}
+              onclick={() => {
+                list.focus(p.name);
+                onswitch(p.name, true);
+              }}
               ondblclick={() => onswitch(p.name, false)}
-              onkeydown={(e) => listKeydown(e, p.name)}
             >
               <span class="name">{p.name}</span>
               <!-- (its own saves and settings, #74: an icon each) -->
@@ -530,11 +563,11 @@
                 >
                   <span class="codicon codicon-check"></span>Main
                 </span>{/if}
-            </button>
+            </div>
             <span class="inline">
               <button
                 class="icon-button small"
-                tabindex="-1"
+                tabindex={p.name === list.focused ? 0 : -1}
                 aria-label="Rename {p.name}"
                 {@attach hover({ text: 'Rename...' })}
                 onclick={() => renameProfile(p.name)}
@@ -543,7 +576,7 @@
               </button>
               <button
                 class="icon-button small"
-                tabindex="-1"
+                tabindex={p.name === list.focused ? 0 : -1}
                 aria-label="Delete {p.name}"
                 {@attach hover({ text: profiles.length > 1 ? 'Delete' : "The only profile can't be deleted" })}
                 disabled={profiles.length <= 1}
@@ -564,7 +597,7 @@
           {/if}
         </div>
         {#if naming?.of === p.name && naming.copy}
-          <div class="row" role="listitem">{@render nameBox('Type the profile name.', `A copy of ${p.name}`)}</div>
+          <div class="row" role="presentation">{@render nameBox('Type the profile name.', `A copy of ${p.name}`)}</div>
         {/if}
       {/each}
     </div>
@@ -701,7 +734,8 @@
     color: var(--fg-icon);
   }
   .row:hover .inline,
-  .row:focus-within .inline {
+  .row:focus-within .inline,
+  .list:focus-within .row.focused .inline {
     display: flex;
   }
   .count {

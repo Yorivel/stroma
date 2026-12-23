@@ -12,6 +12,8 @@ All notable changes to Stroma are recorded here. The format follows
 - The Output view's list has a log of each game besides Stroma's: what its last run did with the mods (what loaded and what didn't, which mod's files it opened), as it happens while it runs. A tool that sees the mods writes there too
 - Delete deletes the selected files in the Game Output window, asking first as its menu does
 - Downloads: several rows can be selected (Ctrl, Shift, Ctrl+A), and installed, updated or deleted at once; Del deletes.
+- Alt+Up and Alt+Down move the selected mods up and down the load order (also in the menu's Move To), and a tool in Tools.
+- Explorer, Conflicts and Saves & Settings: several rows can be selected (Ctrl, Shift, Ctrl+A); their menus and Del act on all of them, with one question.
 
 ### Changed
 
@@ -27,6 +29,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Every list orders names the same way, numbers as numbers: "Mod 3" comes before "Mod 13" in Downloads, on Home, on the Nexus Mods tab, in the Explorer and among a mod's files too.
 - Downloads, Collections and the Nexus Mods tab's cards work with the keyboard as every other list: the arrows, Page Up and Page Down move, typing finds a name, Enter opens, and Tab reaches only the active row's buttons.
 - The search boxes of Downloads, Collections, the Nexus Mods tab and Settings: Escape clears them, Down goes to the results, and a button clears them.
+- The Explorer selects and shows the file of the open tab, and Profiles the open profile's row, as VS Code's Explorer does.
+- Mod list: Del acts on the selection only when the active row is in it, else on the active row, as in VS Code's Explorer. It used to delete what was selected, even far out of sight.
 
 ### Fixed
 
@@ -95,6 +99,10 @@ All notable changes to Stroma are recorded here. The format follows
 - The notes a game update leaves on mods are written before the update counts as seen, so a failure no longer loses them
 - Downloads, Collections and the Nexus Mods tab come back where they were left: scrolled as far, the same row active and selected.
 - Ctrl+Shift+N, Ctrl+F5 and three other shortcuts did nothing while the cursor was in a search box.
+- The mod list, the Explorer, Conflicts, Saves & Settings and Profiles come back where they were left: scrolled as far, folded the same, the same rows active and selected.
+- After deleting a mod, a profile, a save or a download the next row is the active one, so Del can be pressed again; the list used to start over at the top.
+- Mods moved from the menu are selected and scrolled to; they used to go out of sight.
+- Profiles: letters find a profile, Page Up, Page Down and Escape work, and Tab reaches the row's buttons.
 
 ## [0.50.0] - 2026-12-22
 

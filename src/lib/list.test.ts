@@ -97,12 +97,22 @@ describe('ListState', () => {
     l.click({} as MouseEvent, 'Beta');
     set(NAMES.filter((n) => n !== 'Beta'));
     expect([l.focused, selected()]).toEqual(['Gamma', []]);
+    l.focus('Gamma');
+    set(['Alpha', 'Echo', 'Bravo']); // (several at once: the next that is left)
+    expect(l.focused).toBe('Echo');
     l.focus('Bravo');
     set(['Alpha', 'Gamma']);
-    expect(l.focused).toBe('Gamma');
+    expect(l.focused).toBe('Alpha');
     set([]); // (being read)
     set(['Alpha', 'Gamma']);
-    expect(l.focused).toBe('Gamma');
+    expect(l.focused).toBe('Alpha');
+  });
+
+  it('keeps hidden rows selected, their group active in their place', () => {
+    const { l, set, selected } = list({ hidden: () => NAMES, heir: (gone) => (gone === 'Delta' ? 'Alpha' : null) });
+    l.click({} as MouseEvent, 'Delta');
+    set(['Alpha', 'Beta']);
+    expect([l.focused, selected()]).toEqual(['Alpha', ['Delta']]);
   });
 
   it('moves by rows and columns in a grid', () => {

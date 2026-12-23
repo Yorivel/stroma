@@ -6,6 +6,7 @@
    */
   import LoadState from './LoadState.svelte';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
+  import { Folds } from '#lib/list.svelte.ts';
   import Tree from '#lib/components/Tree.svelte';
   import { saveRows, type SaveRow } from '#lib/workbench/own.ts';
   import type { MenuEntry, SavesView } from '#lib/types.ts';
@@ -15,19 +16,22 @@
     menu,
     onopen,
     onkey,
+    place,
   }: {
     /** The core's answer; null: the game names no saves or settings folders. */
     read: Loaded<SavesView | null>;
-    menu: (row: SaveRow) => MenuEntry[] | null;
+    menu: (row: SaveRow, picked: SaveRow[]) => MenuEntry[] | null;
     /** Enter or a double click on a file's row. */
     onopen: (row: SaveRow) => void;
     /** Another key on a row: whether it was used. */
-    onkey: (e: KeyboardEvent, row: SaveRow) => boolean;
+    onkey: (e: KeyboardEvent, row: SaveRow, picked: SaveRow[]) => boolean;
+    /** The name its place is kept under (lib/place.ts). */
+    place: string;
   } = $props();
 
   const view = $derived(valueOf(read));
-  let folded = $state<Record<string, boolean>>({});
-  const rows = $derived(view ? saveRows(view, folded) : []);
+  const folds = new Folds(() => place);
+  const rows = $derived(view ? saveRows(view, folds.now) : []);
   let tree = $state<Tree<SaveRow>>();
 
   /** Focuses the tree (View: Show Saves & Settings). */
@@ -37,7 +41,7 @@
 
   /** Folds every group (the view's Collapse All). */
   export function collapseAll() {
-    folded = Object.fromEntries((view?.kinds ?? []).map((k) => [`k:${k.kind}`, true]));
+    folds.now = Object.fromEntries((view?.kinds ?? []).map((k) => [`k:${k.kind}`, true]));
   }
 </script>
 
@@ -49,10 +53,12 @@
   <Tree
     bind:this={tree}
     {rows}
-    {folded}
-    onfold={(next) => (folded = next)}
+    folded={folds.now}
+    onfold={(next) => (folds.now = next)}
     label="Saves"
     first
+    multiple
+    {place}
     {menu}
     onopen={(row) => row.item && onopen(row)}
     {onkey}

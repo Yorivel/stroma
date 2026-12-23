@@ -130,6 +130,12 @@
     return next;
   };
 
+  /** Moves a tool, the active row going with it. */
+  function move(index: number, to: number) {
+    onchange(moved(index, to));
+    tree?.focus(`t:${to}`);
+  }
+
   function menu(row: ToolRow): MenuEntry[] {
     const i = row.index;
     const cannot = canRun(i);
@@ -157,8 +163,13 @@
       { label: 'Choose Output Mod...', disabled: !t.seesMods, run: () => onoutput(i) },
       ...(t.output ? [{ label: 'Show Output Mod in Mod List', run: () => onshowmod(t.output!) }] : []),
       'separator',
-      { label: 'Move Up', disabled: i === 0, run: () => onchange(moved(i, i - 1)) },
-      { label: 'Move Down', disabled: i === tools.length - 1, run: () => onchange(moved(i, i + 1)) },
+      { label: 'Move Up', keybinding: 'Alt+UpArrow', disabled: i === 0, run: () => move(i, i - 1) },
+      {
+        label: 'Move Down',
+        keybinding: 'Alt+DownArrow',
+        disabled: i === tools.length - 1,
+        run: () => move(i, i + 1),
+      },
       'separator',
       { label: 'Reveal in File Explorer', run: () => onreveal(i) },
       { label: 'Rename...', keybinding: 'F2', run: () => rename(i) },
@@ -168,7 +179,11 @@
 
   function key(e: KeyboardEvent, row: ToolRow): boolean {
     if (row.index < 0) return false;
-    if (e.key === 'F2') rename(row.index);
+    const by = e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (by) {
+      const to = row.index + by;
+      if (to >= 0 && to < tools.length) move(row.index, to);
+    } else if (e.key === 'F2') rename(row.index);
     else if (e.key === 'Delete') onchange(without(row.index));
     else return false;
     return true;

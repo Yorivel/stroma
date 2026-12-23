@@ -858,6 +858,9 @@ html.dragging-view.drop-here * {
 .list-rows .list-row.selected {
   background: var(--list-selected-inactive);
 }
+.list-rows:focus {
+  outline: none;
+}
 .list-rows:focus .list-row.focused {
   outline: 1px solid var(--focus);
   outline-offset: -1px;

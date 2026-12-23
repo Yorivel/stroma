@@ -54,6 +54,10 @@ export interface ModListHost extends Workbench {
   openRecord(mod: Entry): void;
 }
 
+/** Where an entry is in `list`: by its kind and name. */
+const indexOf = (list: Entry[], of: Entry) =>
+  list.findIndex((e) => e.isSeparator === of.isSeparator && e.name === of.name);
+
 export class ModListActions {
   #host: ModListHost;
 
@@ -353,16 +357,29 @@ export class ModListActions {
     if (this.#host.current) void this.#host.modList?.newSeparator(above);
   }
 
-  /** Moves mods, in their order, to where `place` says in the list as it is (the index they go before). */
+  /** The moves by key so far: each starts from the list the one before it left. */
+  #nudges: Promise<void> = Promise.resolve();
+  /** Alt+Up and Alt+Down: the entries one row up (`by` -1) or down (1), together; at the list's end they stay. */
+  nudge(entries: Entry[], by: -1 | 1): Promise<void> {
+    this.#nudges = this.#nudges.then(() =>
+      this.#moveMods(entries, (list) => {
+        const at = entries.map((e) => indexOf(list, e)).filter((i) => i >= 0);
+        return by < 0 ? Math.max(0, Math.min(...at) - 1) : Math.min(list.length, Math.max(...at) + 2);
+      }),
+    );
+    return this.#nudges;
+  }
+
+  /** Moves entries, in their order, to where `place` says in the list as it is (the index they go before); the mods
+   *  moved are selected and shown. */
   async #moveMods(mods: Entry[], place: (list: Entry[]) => number) {
-    const at = (list: Entry[], name: string) => list.findIndex((e) => !e.isSeparator && e.name === name);
     const target = targetOf(this.#host.current);
     if (!target) return;
     let now = this.#host.current?.entries ?? [];
-    let after: string | null = null;
+    let after: Entry | null = null;
     for (const mod of mods) {
-      const from = at(now, mod.name);
-      const to = after === null ? place(now) : at(now, after) + 1;
+      const from = indexOf(now, mod);
+      const to = after === null ? place(now) : indexOf(now, after) + 1;
       if (from >= 0 && from !== to && from !== to - 1) {
         const view = await this.#host.edit(
           'move_entry',
@@ -372,13 +389,17 @@ export class ModListActions {
         if (!view) return;
         now = view.entries;
       }
-      after = mod.name;
+      after = mod;
     }
+    await this.#host.modList?.showMoved(mods);
   }
 
   /** Move To's submenu: the top (first in the first separator's group), the bottom, or after a mod or separator. */
   #moveToEntries(mods: Entry[]): MenuEntry[] {
     return [
+      { label: 'Up', keybinding: 'Alt+UpArrow', run: () => void this.nudge(mods, -1) },
+      { label: 'Down', keybinding: 'Alt+DownArrow', run: () => void this.nudge(mods, 1) },
+      'separator',
       { label: 'Top', run: () => void this.#moveMods(mods, (list) => (list[0]?.isSeparator ? 1 : 0)) },
       { label: 'Bottom', run: () => void this.#moveMods(mods, (list) => list.length) },
       'separator',
