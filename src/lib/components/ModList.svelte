@@ -52,6 +52,7 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
+  import { say } from '#lib/aria.ts';
   import { finds } from '#lib/finds.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -315,6 +316,8 @@
     const first = keys.find((k) => rowOf(k));
     if (first) list.focus(first, 'alone');
     list.select(keys);
+    const at = entries.filter((e) => !e.isSeparator).findIndex((e) => keyOf(e) === first) + 1;
+    say(moved.length > 1 ? `${moved.length} moved` : at ? `${moved[0].name} moved to ${at}` : `${moved[0].name} moved`);
   }
   function unfoldGroup(name: string) {
     const group = groupOf(entries, name);

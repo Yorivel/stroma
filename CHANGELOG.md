@@ -17,6 +17,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Home and Storage work with the keyboard: arrows, Home, End, Page Up and Down and letters go to a game, Enter opens it, Tab goes on into the active one's buttons only. A double click in Storage opens the game, Del removes it.
 - Find (Ctrl+F) works in every tab and view, not only the mod list: in the search box of Downloads, Collections, the Nexus Mods tab, Settings, Keyboard Shortcuts and Output, and with a find box in a mod's page, a collection's and the release notes
 - A crash of Stroma's core leaves what went wrong in the log
+- A screen reader is told where a moved mod went
 
 ### Changed
 

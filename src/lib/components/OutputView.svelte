@@ -154,7 +154,8 @@
     cursor: text;
     user-select: text;
   }
-  .output:focus {
+  /* (reached with the keyboard it has the frame everything has; VS Code's shows its text cursor) */
+  .output:focus:not(:focus-visible) {
     outline: none;
   }
   .line {

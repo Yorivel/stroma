@@ -63,7 +63,8 @@ mods are in when they aren't") now checks a repair: the failure should no longer
 
 **None of it was seen on Windows.** To try:
 
-- The whole app without a mouse, then with Narrator: does it name the active row in every list?
+- The whole app without a mouse, then with Narrator: does it name the active row in every list, and say where a mod
+  went when it is moved?
 - 300 mods and 200 downloads: scrolling, holding an arrow down, Ctrl+A, Ctrl+F in the mod list.
 - With those 300 mods, Alt+Tab away and back: the window mustn't stutter (the conflicts are read again each time).
 - Delete a file from a mod's folder in Windows Explorer and put an archive into the downloads folder, come back to

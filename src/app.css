@@ -896,6 +896,11 @@ html.dragging-view.drop-here * {
   outline-offset: -1px;
   pointer-events: none;
 }
+/* Only for screen readers (lib/aria.ts; aria.css). */
+.aria-container {
+  position: absolute;
+  left: -999em;
+}
 /* What Find found in a page (lib/pagefind.ts), as a list's `mark`s. */
 ::highlight(find-match) {
   background: var(--match-bg);
