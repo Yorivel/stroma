@@ -17,6 +17,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Go to Mod and Filter Mods are in the Edit menu, beside Find, instead of View
 - Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else
+- Clean Up Unused Mods: a tick means delete, no longer keep. What an update left behind starts ticked, the rest doesn't
+- The question before mods are deleted names ten and says how many more there are; with a long list its buttons were off the screen
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
 
 ### Fixed

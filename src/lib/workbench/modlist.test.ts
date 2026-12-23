@@ -157,12 +157,12 @@ describe('ModListActions', () => {
     ]);
   });
 
-  it('cleans up the unused mods not kept, outdated ones first; after an update only when one is unused', async () => {
+  it('cleans up the ticked unused mods, outdated ones first and ticked; after an update only when one is unused', async () => {
     const log: string[] = [];
     let items: string[] = [];
     const { h } = host(log, (request) => {
       items = request.items?.map((i) => `${i.id}: ${i.description}`) ?? [];
-      request.onaccept?.([{ id: 'Spare' } as PickItem]);
+      request.onaccept?.(request.items!.filter((i) => i.picked) as PickItem[]);
     });
     const actions = new ModListActions(h);
     await actions.cleanUpUnused({ Gone: 'Outdated' });

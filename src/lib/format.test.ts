@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, currentFiles, nameProblem, plural } from './format';
+import { bytes, currentFiles, nameProblem, plural, nameLines } from './format';
 import type { ModFile } from './types';
 
 describe('bytes', () => {
@@ -15,6 +15,15 @@ describe('bytes', () => {
 describe('plural', () => {
   it('adds s unless there is one', () => {
     expect([0, 1, 2].map((n) => plural(n, 'game'))).toEqual(['0 games', '1 game', '2 games']);
+  });
+});
+
+describe('nameLines', () => {
+  it('names ten, then how many more', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `m${i}`);
+    expect(nameLines(names.slice(0, 10), 'mod').split('\n')).toHaveLength(10);
+    expect(nameLines(names.slice(0, 11), 'mod').split('\n').at(-1)).toBe('...1 additional mod not shown');
+    expect(nameLines(names, 'mod').split('\n').at(-1)).toBe('...2 additional mods not shown');
   });
 });
 

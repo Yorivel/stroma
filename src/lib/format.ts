@@ -14,6 +14,14 @@ export function bytes(n: number): string {
 /** A count with its noun: "1 file", "3 files" (regular plurals only). */
 export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+/** Names under a question, one on each line: ten, then how many more, as VS Code's (dialogs.ts getFileNamesMessage). A
+ *  box with a line for each of hundreds is taller than the screen, its buttons with it. */
+export function nameLines(names: string[], noun: string): string {
+  const more = names.length - 10;
+  const rest = more > 0 ? [`...${more} additional ${noun}${more === 1 ? '' : 's'} not shown`] : [];
+  return [...names.slice(0, 10), ...rest].join('\n');
+}
+
 /** Characters Windows refuses in a folder name (the core checks names fully; this answers while typing). */
 const BAD_NAME = /[<>:"/\\|?*]/;
 

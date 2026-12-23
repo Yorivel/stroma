@@ -3,7 +3,7 @@
  * off, tools (#65), Nexus Mods entries (#47) and updates (#46), requirements, separators, moving, renaming, deleting
  * and Clean Up Unused Mods. Moved out of Workbench.svelte in #66.
  */
-import { plural } from '#lib/format.ts';
+import { nameLines, plural } from '#lib/format.ts';
 import { confirm } from '#lib/tauri.ts';
 import {
   unmet,
@@ -208,9 +208,9 @@ export class ModListActions {
       );
   }
 
-  /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick, each with its Keep box
-   *  unticked; those an update left behind (`outdated`: name, why) first and said so. What isn't kept goes to the
-   *  Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
+  /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick. A tick deletes: those an
+   *  update left behind (`outdated`: name, why) come first, ticked and said so, the others aren't ticked. The ticked go
+   *  to the Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
    *  is unused. */
   async cleanUpUnused(outdated?: Record<string, string>, target = targetOf(this.#host.current)) {
     const host = this.#host;
@@ -221,15 +221,16 @@ export class ModListActions {
     if (outdated && !names.some(old)) return;
     if (!names.length) return host.notify('info', 'Every mod is on in a profile: none to clean up.');
     const sorted = [...names.filter(old), ...names.filter((n) => !old(n))];
-    const kept = await new Promise<PickItem[] | null>((resolve) =>
+    const ticked = await new Promise<PickItem[] | null>((resolve) =>
       host.ask({
         title: `Clean Up Unused Mods: ${plural(names.length, 'mod')} not used in any profile`,
-        placeholder: 'Tick the mods to keep. The rest go to the Recycle Bin.',
+        placeholder: 'Tick the mods to delete',
         items: sorted.map((n) => ({
           id: n,
           label: n,
           icon: old(n) ? 'history' : 'package',
           description: old(n) ?? 'Not on in any profile',
+          picked: !!old(n),
         })),
         canPickMany: true,
         matchOnDescription: true,
@@ -237,8 +238,7 @@ export class ModListActions {
         oncancel: () => resolve(null),
       }),
     );
-    if (!kept) return;
-    const gone = sorted.filter((n) => !kept.some((k) => k.id === n));
+    const gone = ticked?.map((t) => t.id) ?? [];
     if (!gone.length || !(await this.#sureToDelete(gone, 'No profile has these mods on.'))) return;
     for (const name of gone) await host.edit('delete_mod', { name }, target);
   }
@@ -412,7 +412,7 @@ export class ModListActions {
       mods.length === 1
         ? `Are you sure you want to delete '${mods[0]}'?`
         : `Are you sure you want to delete the following ${mods.length} mods?`,
-      `${why ? why + '\n\n' : ''}${mods.length > 1 ? mods.join('\n') + '\n\n' : ''}${
+      `${why ? why + '\n\n' : ''}${mods.length > 1 ? nameLines(mods, 'mod') + '\n\n' : ''}${
         mods.length === 1 ? 'It leaves' : 'They leave'
       } every profile. You can restore from the Recycle Bin.`,
       '&Move to Recycle Bin',
