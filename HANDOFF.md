@@ -60,7 +60,7 @@ too).
 - `tools/parity/checks` with VS Code open (some take over the mouse and keyboard, 55 seconds at most: tell the user).
 - The list above, except launching: ask before starting a game.
 - The whole app without a mouse, then with Narrator, in a long mod list and a long downloads list.
-- Zoom with Ctrl+= at 100 % and 150 % display scale; both High Contrast themes; whether Storage's title is cut off.
+- Windows' display scale at 100 % and 150 % (Stroma has no zoom keys yet); both High Contrast themes; whether Storage's title is cut off.
 - Dragging files from Explorer over the window (cancel with Esc): what shows, and where.
 - Maximize: whether Windows 11's snap layouts show on resting on it.
 
@@ -111,7 +111,7 @@ If a test can't be done without touching the real game or library, skip it and s
 | A 32-bit program that saves by renaming replaces the game's own file                     | `vfs-hook/src/lib.rs` `rename_target`, `maps.rs` `rename_info` (offsets of 64-bit programs) | A 32-bit test program that renames a new file over one of the game copy's                                                                                                            |
 | The card says the mods are in when they aren't                                           | `running.rs`, `GameRunning.svelte`                                                          | Take Stroma's DLL out of the game copy's folder, start it from Steam                                                                                                                 |
 
-Then, on the same setup: undo a move, a delete and Disable All; cancel a big archive while it unpacks (nothing may stay
+Then, on the same setup: cancel a big archive while it unpacks (nothing may stay
 in `Mods` or `.installing`); delete ten mods with thousands of files and see whether the window stands still.
 
 ## The user's answers to the UX audit (2026-12-23)
