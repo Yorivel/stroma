@@ -4,6 +4,7 @@ import {
   anyIgnored,
   conflictRows,
   dropTarget,
+  landingEdge,
   fileRows,
   groupDropTarget,
   groupEnd,
@@ -321,5 +322,28 @@ describe('ownConflictRows', () => {
   it('has the groups at the top', () => {
     const own = { name: 'A', wins: [{ path: 'x\\y', mods: ['B'] }], loses: [], overridden: false };
     expect(ownConflictRows(own, {}).map((r) => `${r.depth} ${r.label}`)).toEqual(['0 Winning', '1 y']);
+  });
+});
+
+describe('landingEdge', () => {
+  const edges = (indexes: number[], to: number) =>
+    indexes.map((_, i) =>
+      landingEdge(
+        indexes.map((index) => ({ index })),
+        i,
+        to,
+      ),
+    );
+  it('draws one line, the end of the list above Game Output', () => {
+    expect(edges([0, 1, 2, -1], 1)).toEqual([null, 'before', null, null]);
+    expect(edges([0, 1, 2, -1], 3)).toEqual([null, null, 'after', null]);
+    expect(edges([0, 3, -1], 2)).toEqual(['after', null, null]);
+    expect(edges([0, 1], 2)).toEqual([null, 'after']);
+    expect(edges([0, 1], -1)).toEqual([null, null]);
+  });
+  it("leaves a mod's parts out", () => {
+    const rows = [{ index: 0 }, { index: 1 }, { index: 1, part: {} }];
+    expect(rows.map((_, i) => landingEdge(rows, i, 1))).toEqual([null, 'before', null]);
+    expect(rows.map((_, i) => landingEdge(rows, i, 2))).toEqual([null, null, 'after']);
   });
 });

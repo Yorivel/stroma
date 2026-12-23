@@ -74,6 +74,7 @@
   --list-selected-inactive: #37373d; /* list.inactiveSelectionBackground */
   --list-drop: #383b3d; /* list.dropBackground (Dark+) */
   --list-drop-between: #c5c5c5; /* list.dropBetweenBackground = icon.foreground */
+  --drop-line: var(--list-drop-between); /* (a list's landing line) */
   --editor-drop: rgba(83, 89, 93, 0.5); /* editorGroup.dropBackground: files dragged over the window */
   --list-highlight: #2aaaff; /* list.highlightForeground: matched letters */
   --list-focus-highlight: #2aaaff; /* list.focusHighlightForeground: matched letters in the focused row (Light+: light) */
@@ -872,6 +873,14 @@ html.dragging-view.drop-here * {
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
 .tree-list .monaco-list-row.drop-target {
   background: var(--list-drop) !important;
+}
+/* (the High Contrast themes have no colours for a drop in a list: their active border, as their tabs' landing line) */
+:root[data-theme$='-hc'] {
+  --drop-line: var(--contrast-active-border);
+}
+:root[data-theme$='-hc'] .tree-list .monaco-list-row.drop-target {
+  outline: 1px dashed var(--contrast-active-border);
+  outline-offset: -1px;
 }
 /* Indent guides: a layer 16 px into the row, a line at the start of each level (tree.css:16-38, abstractTree.ts:493,
    550), shown while the pointer is over the list (workbench.tree.renderIndentGuides "onHover", 3083). */

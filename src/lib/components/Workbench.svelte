@@ -49,6 +49,7 @@
   import {
     anyIgnored,
     baseName,
+    entryRef,
     fileCount,
     packedWinners,
     shownPath,
@@ -4064,13 +4065,13 @@
             bind:this={modList}
             entries={current.entries}
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
-            onmove={(from, to) => edit('move_entry', { from, to })}
+            onmove={(entry, above) => edit('move_entry', { entry: entryRef(entry), above: above && entryRef(above) })}
             onparts={(name, choice) => edit('choose_parts', { name, choice })}
             onconfigure={(e) => installing.configureParts(e)}
             menu={(at, selected) => modActions.menu(at, selected)}
             onrename={(entry, name) => modActions.rename(entry, name)}
             onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
-            onnewseparator={(label, at) => void edit('add_separator', { label, at })}
+            onnewseparator={(label, above) => void edit('add_separator', { label, above: above && entryRef(above) })}
             ondelete={(list) => void modActions.delete(list)}
             onreveal={(entry) => modActions.reveal(entry)}
             onconflicts={(e) => void showConflicts(e.name)}

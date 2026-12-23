@@ -189,7 +189,7 @@
     top: 0;
     bottom: 0;
     width: 2px;
-    background: var(--list-drop-between);
+    background: var(--drop-line);
   }
   .drop-before::before {
     left: 0;

@@ -45,9 +45,11 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
         list[at] = { ...list[at], tool: tool ?? undefined } as Entry;
       }
       if (command === 'move_entry') {
-        const { from, to } = args as { from: number; to: number };
-        const [moved] = list.splice(from, 1);
-        list.splice(to > from ? to - 1 : to, 0, moved);
+        const { entry, above } = args as Record<'entry' | 'above', { name: string; separator: boolean } | null>;
+        const at = (ref: typeof entry) =>
+          list.findIndex((e) => e.name === ref?.name && e.isSeparator === ref.separator);
+        const [moved] = list.splice(at(entry), 1);
+        list.splice(above ? at(above) : list.length, 0, moved);
       }
       return current;
     },

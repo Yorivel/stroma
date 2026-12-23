@@ -415,6 +415,26 @@ export function groupEnd(entries: Entry[], separator: string | null): number {
   return next < 0 ? entries.length : next;
 }
 
+/** An entry as the core finds it (load_order.rs EntryRef): by what it is, never by its place, which may have changed. */
+export const entryRef = (entry: Entry) => ({ name: entry.name, separator: entry.isSeparator });
+
+/**
+ * The edge of row `i` where a drag to `to` draws its line: an "after" on one row is drawn as a "before" on the next
+ * (listView.ts:1478-1485). A place the rows don't show (in a folded group, the end past one) is "after" the last row
+ * before it. Game Output's row (`index` -1) is no place in the order: the list's end is above it.
+ */
+export function landingEdge(
+  rows: { index: number; part?: unknown }[],
+  i: number,
+  to: number,
+): 'before' | 'after' | null {
+  const row = rows[i];
+  if (to < 0 || row.index < 0) return null;
+  if (to === row.index) return row.part ? null : 'before';
+  const next = rows[i + 1];
+  return row.index < to && (!next || next.index < 0 || next.index > to) ? 'after' : null;
+}
+
 /** Where a drag would land: a position in the load order, and the separator it goes into (dropped on its middle). */
 export interface DropTarget {
   to: number;

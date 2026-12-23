@@ -86,6 +86,7 @@
     groupEnd,
     groupOf,
     keyOf,
+    landingEdge,
     movedEnd,
     movesAnything,
     revealTop,
@@ -140,8 +141,8 @@
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
-    /** Move the entry at `from` so it lands at `to` (positions in `entries`; `to` may be its length). */
-    onmove: (from: number, to: number) => void;
+    /** Move an entry so it lands above another (null: at the end). */
+    onmove: (entry: Entry, above: Entry | null) => void;
     /** A mod's parts chosen anew in this profile. */
     onparts: (name: string, choice: Choice) => void;
     /** The ⚙ of a mod with parts: the install dialog again. */
@@ -152,8 +153,8 @@
     onrename: (entry: Entry, name: string) => void;
     /** A mod's note typed in its cell. */
     onnotes: (entry: Entry, notes: string) => void;
-    /** A separator named in its new row (New Separator...), to go in at `at` (a position in `entries`). */
-    onnewseparator: (name: string, at: number) => void;
+    /** A separator named in its new row (New Separator...), to go in above `above` (null: at the end). */
+    onnewseparator: (name: string, above: Entry | null) => void;
     /** Delete on the selection (or the focused row). */
     ondelete: (entries: Entry[]) => void;
     /** Shift+Alt+R on a mod. */
@@ -329,7 +330,13 @@
 
   // --- Rows
   /** New Separator...: where its row goes while its name is typed (the mods below it already shown under it). */
-  let adding = $state<{ at: number } | null>(null);
+  let adding = $state.raw<{ above: Entry | null } | null>(null);
+  /** An entry's place in the list as it is now (none, or gone: the end). */
+  function placeOf(entry: Entry | null): number {
+    const at = entry ? entries.findIndex((e) => keyOf(e) === keyOf(entry)) : -1;
+    return at < 0 ? entries.length : at;
+  }
+  const addingAt = $derived(placeOf(adding?.above ?? null));
   const placeholder: Entry = {
     name: '',
     isSeparator: true,
@@ -343,7 +350,7 @@
   const OUTPUT: Entry = { ...placeholder, name: 'Game Output', isSeparator: false };
   const OUTPUT_KEY = 'o:';
   const shownEntries = $derived(
-    adding ? [...entries.slice(0, adding.at), placeholder, ...entries.slice(adding.at)] : entries,
+    adding ? [...entries.slice(0, addingAt), placeholder, ...entries.slice(addingAt)] : entries,
   );
   const searching = $derived(onlyMatches && search.kind === 'ok');
   /** Only some of the mods show: every group is open. */
@@ -515,12 +522,12 @@
     if (row) untrack(() => ((made = null), setFocus(row.key, true)));
   });
 
-  /** New Separator...: a new separator row above position `at` (the end: the list's length), its name typed in place
+  /** New Separator...: a new separator row above `above` (null: at the end), its name typed in place
    *  as VS Code's New Folder does (explorerView.ts setEditable, checked live). */
-  export async function newSeparator(at: number) {
+  export async function newSeparator(above: Entry | null) {
     filters = []; // (its group is empty: a filter would leave it out)
     onlyMatches = false;
-    adding = { at };
+    adding = { above };
     newName = '';
     renaming = keyOf(placeholder);
     await tick();
@@ -531,16 +538,16 @@
   function endRename(keep: boolean) {
     const entry = renamed;
     const name = newName.trim();
-    const at = adding?.at;
+    const place = adding;
     const valid = keep && !!entry && !renameProblem && !!name;
     renaming = null;
     adding = null;
     tree?.focus();
     if (entry === placeholder) {
       // (the new separator takes the focus and the selection, as a new folder does)
-      if (!valid || at === undefined) return;
+      if (!valid || !place) return;
       made = 's:' + name;
-      onnewseparator(name, at);
+      onnewseparator(name, place.above && (entries[placeOf(place.above)] ?? null));
       return;
     }
     if (!keep || !entry || renameProblem || name === entry.name) return;
@@ -808,6 +815,8 @@
 
   // --- Drag to reorder
   interface Drag extends DropTarget {
+    /** The entry's key, and where it is in the list as it is now. */
+    key: string;
     from: number;
     label: string;
     startX: number;
@@ -839,6 +848,7 @@
     )
       return;
     drag = {
+      key: keyOf(row.entry),
       from: row.index,
       label: row.entry.name,
       startX: e.clientX,
@@ -860,11 +870,10 @@
       drag.moving = true;
     }
     if (!drag.moving) return;
-    aim(drag, e);
+    aim(drag);
     edgeFrame ||= requestAnimationFrame(scrollNearEdge);
     // (Windows' drag cursors, as a dragged view's: app.css)
     document.documentElement.classList.add('dragging-view');
-    document.documentElement.classList.toggle('drop-here', drag.to >= 0);
   }
 
   // While dragging, the list scrolls by itself with the pointer near its top or bottom, as VS Code's lists do
@@ -885,14 +894,31 @@
           : 0;
     if (by) {
       scroller.scrollTop += by;
-      aim(drag, { clientX: drag.x, clientY: drag.y });
+      aim(drag);
     }
     edgeFrame = requestAnimationFrame(scrollNearEdge);
   }
 
-  /** Where the drag would land with the pointer here. */
-  function aim(drag: Drag, e: { clientX: number; clientY: number }) {
-    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-index]');
+  // The list moved under the pointer (the wheel) or changed (an install finished, Steam updated the game): the drag goes
+  // on with its own entry, aimed again; an entry that is gone ends it.
+  $effect(() => {
+    void [rows, scrollTop];
+    untrack(() => {
+      if (!drag) return;
+      const { key } = drag;
+      drag.from = entries.findIndex((e) => keyOf(e) === key);
+      if (drag.from < 0) endDrag(false);
+      else if (drag.moving) aim(drag);
+    });
+  });
+
+  /** Where the drag would land with the pointer where it is. */
+  function aim(drag: Drag) {
+    land(drag);
+    document.documentElement.classList.toggle('drop-here', drag.to >= 0);
+  }
+  function land(drag: Drag) {
+    const over = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>('[data-index]');
     if (!over || !tree?.contains(over)) {
       drag.to = -1;
       drag.into = null;
@@ -908,7 +934,7 @@
     }
     const r = over.getBoundingClientRect();
     const index = Number(over.dataset.index);
-    const fraction = (e.clientY - r.top) / r.height;
+    const fraction = (drag.y - r.top) / r.height;
     const target = entries[drag.from]?.isSeparator
       ? groupDropTarget(entries, index, fraction)
       : dropTarget({ index, separator: over.dataset.separator === 'true', name: over.dataset.name ?? '' }, fraction);
@@ -925,7 +951,8 @@
     if (drag?.moving) {
       justDragged = true;
       setTimeout(() => (justDragged = false));
-      if (drop && movesAnything(drag.from, drag.to, movedEnd(entries, drag.from))) onmove(drag.from, drag.to);
+      if (drop && movesAnything(drag.from, drag.to, movedEnd(entries, drag.from)))
+        onmove(entries[drag.from], entries[drag.to] ?? null);
     }
     drag = null;
   }
@@ -933,17 +960,8 @@
   // A drag in progress ends with the list.
   $effect(() => () => endDrag(false));
 
-  /**
-   * The landing line: an "after" on one row is drawn as a "before" on the next (listView.ts:1478-1485). A place the
-   * rows don't show (in a folded group, the end past one) is "after" the last row before it.
-   */
-  function dropEdge(row: Row, i: number): 'before' | 'after' | null {
-    if (!drag?.moving || drag.to < 0 || drag.into) return null;
-    if (drag.to === row.index) return 'before';
-    const next = rows[i + 1];
-    if (row.index < drag.to && (!next || next.index > drag.to)) return 'after';
-    return null;
-  }
+  /** The landing line at row `i` ({@link landingEdge}); none while the drag goes into a group. */
+  const dropEdge = (i: number) => (drag?.moving && !drag.into ? landingEdge(rows, i, drag.to) : null);
 </script>
 
 <svelte:window onkeydown={(e) => drag && e.key === 'Escape' && endDrag(false)} />
@@ -1170,7 +1188,7 @@
 <!-- `pinned`: the sticky separator (its own row may be in the page too). -->
 {#snippet rowAt(row: Row, i: number, pinned: boolean)}
   {const entry = $derived(row.entry)}
-  {const edge = $derived(pinned ? null : dropEdge(row, i))}
+  {const edge = $derived(pinned ? null : dropEdge(i))}
   {const part = $derived(row.part)}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
@@ -1546,7 +1564,7 @@
     left: 0;
     width: 100%;
     height: 1px;
-    background: var(--list-drop-between);
+    background: var(--drop-line);
   }
   .monaco-list-row.drop-target-before::before {
     top: 0;

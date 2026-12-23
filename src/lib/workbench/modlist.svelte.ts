@@ -18,6 +18,7 @@ import {
   type RequirementAction,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
+import { entryRef } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -349,9 +350,7 @@ export class ModListActions {
   /** New Separator...: a new row above the row it was asked on (the end of the list from the empty area), named in
    *  place (#42). */
   #newSeparator(above: Entry | null) {
-    const list = this.#host.current?.entries;
-    if (!list) return;
-    void this.#host.modList?.newSeparator(above ? list.indexOf(above) : list.length);
+    if (this.#host.current) void this.#host.modList?.newSeparator(above);
   }
 
   /** Moves mods, in their order, to where `place` says in the list as it is (the index they go before). */
@@ -365,7 +364,11 @@ export class ModListActions {
       const from = at(now, mod.name);
       const to = after === null ? place(now) : at(now, after) + 1;
       if (from >= 0 && from !== to && from !== to - 1) {
-        const view = await this.#host.edit('move_entry', { from, to }, target);
+        const view = await this.#host.edit(
+          'move_entry',
+          { entry: entryRef(now[from]), above: now[to] ? entryRef(now[to]) : null },
+          target,
+        );
         if (!view) return;
         now = view.entries;
       }

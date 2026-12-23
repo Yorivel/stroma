@@ -39,6 +39,15 @@ pub enum Entry {
     },
 }
 
+/// An entry as the interface names it: never by its position, which may have changed since it was shown.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EntryRef {
+    /// Its name or label.
+    pub name: String,
+    /// Whether it is a separator (one may be named like a mod).
+    pub separator: bool,
+}
+
 /// Which parts of a mod with parts a profile uses (their folder names).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -327,6 +336,24 @@ impl LoadOrder {
         self.ignored.retain(|i| !i.mods.iter().any(|n| same_name(n, name)));
     }
 
+    /// Where `entry` is.
+    fn position(&self, entry: &EntryRef) -> Result<usize> {
+        let found = |e: &Entry| e.separator().is_some() == entry.separator && same_name(e.name(), &entry.name);
+        let what = if entry.separator { "separator" } else { "mod" };
+        self.entries.iter().position(found).ok_or_else(|| Error::not_found(what, entry.name.as_str()))
+    }
+
+    /// The position above the entry `above`, or the end.
+    pub fn place_above(&self, above: Option<&EntryRef>) -> Result<usize> {
+        above.map_or(Ok(self.entries.len()), |entry| self.position(entry))
+    }
+
+    /// Moves `entry` above `above` (none: to the end), as [`Self::move_entry`] does.
+    pub fn move_above(&mut self, entry: &EntryRef, above: Option<&EntryRef>) -> Result<()> {
+        let to = self.place_above(above)?;
+        self.move_entry(self.position(entry)?, to)
+    }
+
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
     /// length, meaning the end). A separator takes its mods along (up to the next separator), and goes only to a
     /// group's edge (a separator's place or the end): anywhere else it would take over the mods below it there.
@@ -604,6 +631,15 @@ mod tests {
     fn a_separator_moves_with_its_mods() {
         let mut order = LoadOrder::default();
         order.sync(&folders(&["A", "B", "C", "D", "E"]));
+        let at = |name: &str, separator| EntryRef { name: name.into(), separator };
+        let mut named = order.clone();
+        named.move_above(&at("a", false), Some(&at("C", false))).unwrap();
+        assert_eq!(named.entries.iter().map(Entry::name).collect::<Vec<_>>(), ["B", "A", "C", "D", "E"]);
+        named.move_above(&at("A", false), None).unwrap();
+        assert_eq!(named.entries.last().unwrap().name(), "A");
+        assert!(matches!(named.move_above(&at("A", true), None), Err(Error::NotFound { .. })), "(no separator)");
+        assert!(matches!(named.move_above(&at("A", false), Some(&at("Z", false))), Err(Error::NotFound { .. })));
+
         order.add_separator("X", 1).unwrap(); // A [X] B C D E
         order.add_separator("Y", 4).unwrap(); // A [X] B C [Y] D E
         assert_eq!(names(&order), ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"]);

@@ -1,6 +1,7 @@
 //! A game's mod list.
 
 use super::*;
+use crate::library::load_order::EntryRef;
 
 /// A profile, for the side bar.
 #[derive(Debug, Serialize)]
@@ -701,23 +702,32 @@ pub fn put_mods_before(
     })
 }
 
-/// Moves an entry (positions in the list as it is).
+/// Moves an entry above another (none: to the end).
 #[tauri::command]
-pub fn move_entry(state: State, game: String, profile: Option<String>, from: usize, to: usize) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("entry {from} moved to {to}"), |o| o.move_entry(from, to))
+pub fn move_entry(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    entry: EntryRef,
+    above: Option<EntryRef>,
+) -> Answer<GameView> {
+    let place = above.as_ref().map_or("to the end".to_owned(), |above| format!("above {}", above.name));
+    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", entry.name), |o| {
+        o.move_above(&entry, above.as_ref())
+    })
 }
 
-/// Adds a separator at a position.
+/// Adds a separator above an entry (none: at the end).
 #[tauri::command]
 pub fn add_separator(
     state: State,
     game: String,
     profile: Option<String>,
     label: String,
-    at: usize,
+    above: Option<EntryRef>,
 ) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added at {at}"), |o| {
-        o.add_separator(&label, at)
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added"), |o| {
+        o.add_separator(&label, o.place_above(above.as_ref())?)
     })
 }
 
