@@ -80,7 +80,7 @@ pub fn notes_file(setup: &GameSetup) -> PathBuf {
 }
 
 /// Leaves a note on each mod `update` touches (replacing an older note: the newest update is the one to look at).
-pub fn note(setup: &GameSetup, update: &Update) -> Result<()> {
+fn note(setup: &GameSetup, update: &Update) -> Result<()> {
     let path = notes_file(setup);
     let mut notes = Notes::read_or_default(&path);
     for m in &update.mods {
@@ -194,7 +194,8 @@ pub struct Update {
     pub mods: Vec<ModFiles>,
 }
 
-/// Compares the installed `build` (its files: `expected`) with the record at `record`, and moves the record on to it.
+/// Compares the installed `build` (its files: `expected`) with the record at `record`, leaves the notes on the mods it
+/// touches ([`note`]), and moves the record on to it: only then, so that notes that couldn't be written are the next time.
 /// None: the same build, or none seen before (the record starts here).
 pub fn check(
     record: &Path,
@@ -214,6 +215,9 @@ pub fn check(
         Some(from) if !seen.files.is_empty() => Some(compare(from, &seen, &now, setup)?),
         _ => None,
     };
+    if let Some(update) = &update {
+        note(setup, update)?;
+    }
     now.write(record)?;
     Ok(update)
 }

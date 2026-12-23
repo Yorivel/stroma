@@ -183,7 +183,6 @@ pub async fn game_update(state: State<'_>, game: String) -> Answer<Option<crate:
         let update = crate::games::update::check(&record, steam_app.build_id.as_deref(), &expected, &managed.setup)?;
         if let Some(u) = &update {
             log::info!("update check, {name}: build {} -> {}, {} files changed or removed", u.from, u.to, u.files);
-            crate::games::update::note(&managed.setup, u)?;
             for m in &u.mods {
                 for path in &m.changed {
                     log::info!("update check, {name}: {} replaces {path}, which the update changed", m.name);
