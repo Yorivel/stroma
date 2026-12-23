@@ -15,7 +15,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
   const downloads = {
     view: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
     updates: { x: { modName: 'Old Name', file: { fileId: 7 } } },
-    game: 'Alba',
+    updatesGame: 'Alba',
     changed: async (game: string) => void log.push(`downloads ${game}`),
   } as unknown as Downloads;
   const h: InstallingHost = {
@@ -59,6 +59,17 @@ describe('Installing', () => {
     const target = { game: 'Brin', profile: 'Main' };
     await new Installing(h).install(['D:\\dl\\brin.zip'], undefined, undefined, target);
     expect(calls.find(([c]) => c === 'install_mods')?.[1]).toMatchObject({ ...target, replace: 'Of Brin' });
+  });
+
+  it("asks the core for the updates while the shown game's aren't known", async () => {
+    const { h, calls } = host({
+      install_mods: report(1),
+      downloads: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
+      download_updates: [{ modName: 'Old Name', file: { fileId: 7 } }],
+    });
+    Object.assign(h.downloads, { view: null, updates: {}, updatesGame: null });
+    await new Installing(h).install(['D:\\dl\\new.zip']);
+    expect(calls.find(([c]) => c === 'install_mods')?.[1]).toMatchObject({ game: 'Alba', replace: 'Old Name' });
   });
 
   it("offers the new name of an update's renamed file, in its notification and the mod's menu, until taken", async () => {

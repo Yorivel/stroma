@@ -217,11 +217,11 @@ export class Installing {
     if (choice) await this.#host.edit('choose_parts', { name: entry.name, choice }, target);
   }
 
-  /** The installed mod of `game` that the archive at `path` is the update of (a game that isn't the one shown: asked
-   *  of the core). */
+  /** The installed mod of `game` that the archive at `path` is the update of (asked of the core unless that game is
+   *  the one shown and its updates are known). */
   async #updatedBy(path: string, game: string): Promise<string | undefined> {
     const { downloads } = this.#host;
-    const shown = downloads.game === game;
+    const shown = downloads.updatesGame === game;
     const view = shown ? downloads.view : await this.#host.call<DownloadsView>('downloads', { game });
     const file = baseName(path);
     const id = view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
