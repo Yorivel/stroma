@@ -67,14 +67,21 @@
 
   let gear = $state<HTMLButtonElement>();
   let person = $state<HTMLButtonElement>();
-  /** The open menu of the bottom group: which, and where (beside its item, its bottom on the item's). */
-  let globalMenu = $state<{ of: 'accounts' | 'manage'; x: number; y: number; keyboard: boolean } | null>(null);
+  /** The open menu of the bottom group: which, its item, and where (beside the item, its bottom on the item's). */
+  let globalMenu = $state<{
+    of: 'accounts' | 'manage';
+    item: HTMLElement;
+    x: number;
+    y: number;
+    keyboard: boolean;
+  } | null>(null);
   function openMenu(of: 'accounts' | 'manage', keyboard: boolean) {
     const wasOpen = globalMenu?.of;
+    const item = of === 'manage' ? gear : person;
     globalMenu = null;
-    if (wasOpen === of) return;
-    const r = (of === 'manage' ? gear : person)?.getBoundingClientRect();
-    if (r) globalMenu = { of, x: right ? r.left : r.right, y: r.bottom, keyboard };
+    if (wasOpen === of) return item?.focus();
+    const r = item?.getBoundingClientRect();
+    if (item && r) globalMenu = { of, item, x: right ? r.left : r.right, y: r.bottom, keyboard };
   }
 
   /** A second click this soon after the first is ignored (paneCompositeBar.ts). */
@@ -209,7 +216,6 @@
 {/snippet}
 
 {#if globalMenu}
-  {const item = $derived(globalMenu.of === 'manage' ? gear : person)}
   <Menu
     entries={globalMenu.of === 'manage' ? manage : accounts}
     x={globalMenu.x}
@@ -217,10 +223,10 @@
     alignBottom
     alignRight={right}
     selectFirst={globalMenu.keyboard}
-    keep={item}
+    keep={globalMenu?.item}
     onclose={() => {
-      // (the item read before the menu is gone: `item` is worked out from `globalMenu`)
-      const back = item;
+      // (read first: the menu asks `keep` as the focus moves, when it is closed already)
+      const back = globalMenu?.item;
       globalMenu = null;
       back?.focus();
     }}
