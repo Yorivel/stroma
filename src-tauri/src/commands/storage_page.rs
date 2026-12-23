@@ -1,5 +1,7 @@
 //! The Storage page (#39, storage.rs).
 
+use std::fmt::Write as _;
+
 use super::*;
 
 /// The libraries this PC knows, with their drives and games counted.
@@ -43,9 +45,21 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
     }
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
     let message = format!("Forget the library {}?", dir.display());
-    let detail = "Stroma stops listing it and its games. Nothing is deleted: Add Library... or opening its \
-                  Library.stromalibrary brings it back."
+    // (their DLL would go on loading this library's mods at each start outside Stroma, with nothing left to stop it)
+    let games = |found: crate::libraries::Library| -> Vec<ManagedGame> {
+        let names = found.games().unwrap_or_default();
+        names.into_iter().filter_map(|name| ManagedGame::open_in(&found, name).ok()).collect()
+    };
+    let loading = crate::libraries::find(&data, &library).map_or_default(games);
+    let loading: Vec<ManagedGame> =
+        loading.into_iter().filter(|game| crate::folder_dll::is_set_up(&game.setup)).collect();
+    let mut detail = "Stroma stops listing it and its games. Nothing is deleted: Add Library... or opening its \
+                      Library.stromalibrary brings it back."
         .to_owned();
+    if !loading.is_empty() {
+        let names: Vec<String> = loading.iter().map(|game| game.name.to_string()).collect();
+        let _ = write!(detail, " Started outside Stroma, these play without mods from then on: {}.", names.join(", "));
+    }
     let asked = tauri::async_runtime::spawn_blocking(move || {
         crate::desktop::ask(hwnd, crate::desktop::DialogKind::Info, &message, &detail, &["&Forget"], 0)
     })
@@ -53,6 +67,9 @@ pub async fn forget_library(window: tauri::WebviewWindow, state: State<'_>, libr
     .map_err(|e| e.to_string())?;
     if asked.is_none() {
         return Ok(false);
+    }
+    for game in loading {
+        answer(crate::folder_dll::remove(&game.setup))?;
     }
     answer(crate::libraries::forget(&data, &library))?;
     Ok(true)
@@ -72,13 +89,25 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let (mods, profiles) =
         (crate::storage::count(&managed.setup.mods_dir()), crate::storage::count(&managed.setup.profiles_dir()));
     let name = managed.name.to_string();
+    let own = crate::profile_folders::said_to_go(&managed.setup);
     let message = format!("Remove {name} from Stroma?");
     let detail = format!(
-        "Its {mods} {} and {profiles} {} in {} go to the Recycle Bin{}. The game itself stays installed.",
+        "Its {mods} {} and {profiles} {} in {} go to the Recycle Bin{}.{}{} The game itself stays installed.",
         if mods == 1 { "mod" } else { "mods" },
         if profiles == 1 { "profile" } else { "profiles" },
         library.display(),
         if has_downloads { ", and its downloads too unless you keep them" } else { "" },
+        if own.is_empty() {
+            String::new()
+        } else {
+            format!("{own} They go too: to keep playing with them, untick Own Saves in the profile's menu first.")
+        },
+        match (managed.setup.output_files().map_or(0, |files| files.len()), managed.setup.found_folders().len()) {
+            (0, 0) => "",
+            (_, 0) => " The files in Game Output go too.",
+            (0, _) => " The files Check Game Files moved out of the game's folder go too.",
+            _ => " The files in Game Output and those Check Game Files moved out of the game's folder go too.",
+        },
     );
     let buttons: &[&str] =
         if has_downloads { &["&Remove Mods and Downloads", "Remove Mods, &Keep Downloads"] } else { &["&Remove"] };

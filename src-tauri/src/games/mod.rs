@@ -584,17 +584,7 @@ impl ManagedGame {
     pub fn remove(self, data: &UserData, keep_downloads: bool) -> Result<()> {
         index_is_current();
         crate::folder_dll::remove(&self.setup)?;
-        let downloads = self.setup.downloads_dir();
-        if keep_downloads && downloads.is_dir() {
-            for entry in std::fs::read_dir(&self.setup.dir).map_err(crate::error::io("read", &self.setup.dir))? {
-                let path = entry.map_err(crate::error::io("read", &self.setup.dir))?.path();
-                if !libraries::same_dir(&path, &downloads) {
-                    files::recycle(&path)?;
-                }
-            }
-        } else {
-            files::recycle(&self.setup.dir)?;
-        }
+        remove_folder(&self.setup, keep_downloads, &files::recycle)?;
         let mut this_pc = ThisPc::load(data);
         if this_pc.games.remove(&self.id.to_string()).is_some() {
             this_pc.changed = true;
@@ -744,6 +734,33 @@ pub fn add_steam_game(data: &UserData, apps: &[SteamApp], app_id: u32, own: Opti
     add_steam_game_to(data, &library, apps, app_id)
 }
 
+/// Deletes a game's folder in its library with `delete`, but for its `Downloads\` when `keep_downloads`. A failure half way
+/// leaves a game that can be opened, or removed again: the mods, which are the likeliest to fail, go first, and
+/// `Game.toml`, which makes the folder a game, last.
+pub(crate) fn remove_folder(
+    setup: &GameSetup,
+    keep_downloads: bool,
+    delete: &dyn Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    if !keep_downloads || !setup.downloads_dir().is_dir() {
+        return delete(&setup.dir);
+    }
+    let entries = std::fs::read_dir(&setup.dir).map_err(crate::error::io("read", &setup.dir))?;
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.retain(|path| !libraries::same_dir(path, &setup.downloads_dir()));
+    paths.sort_by_key(|path| (path.ends_with(GAME_FILE), !libraries::same_dir(path, &setup.mods_dir())));
+    paths.iter().try_for_each(|path| delete(path))
+}
+
+/// Whether the folder `dir` holds nothing but the downloads kept when its game was removed ([`remove_folder`]): the game
+/// added again takes it over.
+fn is_left_behind(dir: &Path) -> bool {
+    let setup = GameSetup::at(dir);
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.into_iter().all(|e| e.is_ok_and(|e| libraries::same_dir(&e.path(), &setup.downloads_dir())))
+    })
+}
+
 /// The installed Steam game `app_id`.
 pub fn find_app(apps: &[SteamApp], app_id: u32) -> Result<&SteamApp> {
     apps.iter().find(|a| a.app_id == app_id).ok_or_else(|| Error::not_found("installed Steam game", app_id.to_string()))
@@ -755,7 +772,7 @@ pub(crate) fn add_steam_game_to(data: &UserData, library: &Library, apps: &[Stea
     let base = name_for(app);
     let mut name = base.clone();
     let mut n = 2;
-    while library.dir.join(&name).exists() {
+    while library.dir.join(&name).exists() && !is_left_behind(&library.dir.join(&name)) {
         name = FolderName::new(&format!("{base} ({n})"))?;
         n += 1;
     }
@@ -864,6 +881,30 @@ pub(crate) mod tests {
             assert!(!ThisPc::load(&data).games.contains_key(&added.id));
         }
         assert!(managed(&data, &apps).unwrap().is_empty());
+        let again = add_steam_game_to(&data, &library, &apps, 7).unwrap();
+        assert_eq!(again.name, "Game", "(its downloads are found again)");
+        assert!(ManagedGame::open(&data, &again.id).unwrap().setup.downloads_dir().join("a.zip").is_file());
+    }
+
+    #[test]
+    fn a_game_stays_one_until_the_rest_of_it_is_gone() {
+        let (tmp, data, library) = setup();
+        let added = add_steam_game_to(&data, &library, &[steam_app(&tmp, 7, "Game")], 7).unwrap();
+        let setup = ManagedGame::open(&data, &added.id).unwrap().setup;
+        let refused = |path: &Path| Err(Error::refused("folder", path.display().to_string(), "too large"));
+        assert!(remove_folder(&setup, true, &refused).is_err());
+        let gone = std::cell::RefCell::new(Vec::new());
+        remove_folder(&setup, true, &|path| {
+            gone.borrow_mut().push(path.file_name().unwrap().to_string_lossy().into_owned());
+            Ok(())
+        })
+        .unwrap();
+        let gone = gone.into_inner();
+        assert_eq!((gone[0].as_str(), gone.last().unwrap().as_str()), ("Mods", GAME_FILE));
+        assert!(!gone.contains(&"Downloads".to_owned()));
+        std::fs::remove_file(setup.dir.join(GAME_FILE)).unwrap();
+        let other = add_steam_game_to(&data, &library, &[steam_app(&tmp, 7, "Game")], 7).unwrap();
+        assert_eq!(other.name, "Game (2)", "(a folder with more in it isn't taken over)");
     }
 
     #[test]

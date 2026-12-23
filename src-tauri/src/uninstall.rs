@@ -7,10 +7,12 @@
 //! and profiles, with the downloads inside it kept or deleted separately). The games themselves are never touched,
 //! but Stroma's folder DLL leaves their folders either way (`folder_dll.rs`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::desktop::{self, DialogKind};
+use crate::error::{io, Result};
 use crate::libraries::{self, Library};
+use crate::library::GameSetup;
 use crate::user_data::{UserData, OVERRIDE_VAR};
 
 /// The argument the uninstaller starts Stroma with.
@@ -29,13 +31,26 @@ enum Extra {
 pub fn run(data: Option<&UserData>) {
     let Some(data) = data.filter(|d| d.dir.exists()) else { return };
     remove_folder_dlls(data);
+    // (with a profile's own saves, the games can't reach them without Stroma: said while there is a way back)
+    let own = own_saves(libraries::available(data).iter().flat_map(games).collect::<Vec<_>>().iter());
+    let own = if own.is_empty() {
+        own
+    } else {
+        format!(
+            "\n\n{} Without Stroma the games don't look there: to keep playing with them, cancel, and untick Own Saves in \
+             the profile's menu first (Move Them into the Shared Saves).",
+            own.trim_start()
+        )
+    };
     let chosen = desktop::ask(
         0,
         DialogKind::Info,
         "Remove your Stroma data too?",
-        "Your settings, your Nexus Mods sign-in and your libraries (the games' mods, profiles and downloads) stay on \
-         this PC unless you remove them here, so installing Stroma again finds them. The games themselves are never \
-         touched.",
+        &format!(
+            "Your settings, your Nexus Mods sign-in and your libraries (the games' mods, profiles and downloads) stay \
+             on this PC unless you remove them here, so installing Stroma again finds them. The games themselves are \
+             never touched.{own}"
+        ),
         &["&Keep Them", "Remove &Settings and Sign-In", "Remove Settings, Sign-In and &Libraries..."],
         0,
     );
@@ -58,8 +73,7 @@ pub fn run(data: Option<&UserData>) {
 /// Steam installed them.
 fn remove_folder_dlls(data: &UserData) {
     for library in libraries::available(data) {
-        for game in library.games().unwrap_or_default() {
-            let setup = crate::library::GameSetup::at(library.dir.join(game.as_str()));
+        for setup in games(&library) {
             if let Err(e) = crate::folder_dll::remove(&setup) {
                 desktop::tell(
                     0,
@@ -72,31 +86,40 @@ fn remove_folder_dlls(data: &UserData) {
     }
 }
 
-/// Asks whether to delete `library` (and its downloads) and does what was chosen.
+/// Asks whether to delete `library`'s games (and their downloads) and does what was chosen.
 fn ask_library(library: &Library) {
-    let games = library.games().unwrap_or_default();
-    let downloads: Vec<PathBuf> =
-        games.iter().map(|g| library.dir.join(g.as_str()).join("Downloads")).filter(|d| d.is_dir()).collect();
-    let downloads_size: u64 = downloads.iter().map(|d| crate::files::size_of(d)).sum();
-    let total = crate::files::size_of(&library.dir);
+    let games = games(library);
+    let downloads_size: u64 = games.iter().map(|g| crate::files::size_of(&g.downloads_dir())).sum();
+    let total: u64 = games.iter().map(|g| crate::files::size_of(&g.dir)).sum();
     let detail = format!(
-        "Its {} ({}) are deleted for good. The games themselves stay.",
+        "Its {} ({}) go to the Recycle Bin.{} The games themselves and any other files in this folder stay.",
         match games.len() {
             1 => "game's mods and profiles".to_owned(),
             n => format!("{n} games' mods and profiles"),
         },
         size_text(total.saturating_sub(downloads_size)),
+        own_saves(games.iter()),
     );
     let keep_label = format!("Delete It, &Keep Downloads ({})", size_text(downloads_size));
     let buttons: Vec<&str> =
-        if downloads.is_empty() { vec!["&Delete Library"] } else { vec!["&Delete Library and Downloads", &keep_label] };
+        if downloads_size == 0 { vec!["&Delete Library"] } else { vec!["&Delete Library and Downloads", &keep_label] };
     let message = format!("Delete the library {}?", library.dir.display());
-    let result = match desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) {
-        Some(0) => std::fs::remove_dir_all(&library.dir),
-        Some(1) => delete_keeping(&library.dir, &downloads),
-        _ => return,
-    };
-    if let Err(e) = result {
+    let Some(chosen) = desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) else { return };
+    let keep = chosen == 1;
+    let Err(e) = delete(library, keep, &crate::files::recycle) else { return };
+    // (VS Code's question when the Recycle Bin refuses: fileActions.ts)
+    let sure = desktop::ask(
+        0,
+        DialogKind::Warning,
+        "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?",
+        &format!("{e}\n\nThis action is irreversible!"),
+        &["&Delete Permanently"],
+        0,
+    );
+    if sure.is_none() {
+        return;
+    }
+    if let Err(e) = delete(library, keep, &crate::files::delete_for_good) {
         desktop::tell(
             0,
             DialogKind::Warning,
@@ -106,22 +129,26 @@ fn ask_library(library: &Library) {
     }
 }
 
-/// Deletes everything in `dir` but the folders in `keep` (and the folders holding them); the library's marker goes
-/// too, so what is left is a plain folder.
-fn delete_keeping(dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if keep.iter().any(|k| k == &path) {
-            continue;
-        }
-        if keep.iter().any(|k| k.starts_with(&path)) {
-            delete_keeping(&path, keep)?;
-        } else if path.is_dir() {
-            std::fs::remove_dir_all(&path)?;
-        } else {
-            std::fs::remove_file(&path)?;
-        }
+/// The profiles of `games` that have their own saves or settings, each with its game: sentences with a space before.
+fn own_saves<'a>(games: impl Iterator<Item = &'a GameSetup>) -> String {
+    let said = |game: &GameSetup| Some(crate::profile_folders::said_to_go(game)).filter(|said| !said.is_empty());
+    games.filter_map(|g| Some(format!(" {}:{}", g.dir.file_name()?.to_string_lossy(), said(g)?))).collect()
+}
+
+/// The games in `library`.
+fn games(library: &Library) -> Vec<GameSetup> {
+    library.games().unwrap_or_default().iter().map(|name| GameSetup::at(library.dir.join(name.as_str()))).collect()
+}
+
+/// Deletes what is Stroma's in `library` with `delete`: its games' folders (but the downloads in them when
+/// `keep_downloads`), then its marker, so that what is left is a plain folder; the folder itself when nothing is.
+fn delete(library: &Library, keep_downloads: bool, delete: &dyn Fn(&Path) -> Result<()>) -> Result<()> {
+    for game in games(library) {
+        crate::games::remove_folder(&game, keep_downloads, delete)?;
     }
+    let marker = library.dir.join(libraries::MARKER);
+    crate::files::missing_ok(std::fs::remove_file(&marker)).map_err(io("delete", &marker))?;
+    let _ = std::fs::remove_dir(&library.dir); // (refused while there is anything in it)
     Ok(())
 }
 
@@ -180,18 +207,25 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_library_can_keep_its_downloads() {
+    fn deleting_a_library_takes_only_what_is_stromas() {
         let tmp = tempfile::tempdir().unwrap();
-        let library = Library::create(&tmp.path().join("Stroma")).unwrap();
-        let game = library.dir.join("Some Game");
-        std::fs::create_dir_all(game.join("Downloads")).unwrap();
-        std::fs::create_dir_all(game.join("Mods").join("A Mod")).unwrap();
-        std::fs::write(game.join("Downloads").join("a.zip"), b"zip").unwrap();
-        std::fs::write(game.join("Game.toml"), b"").unwrap();
-        delete_keeping(&library.dir, &[game.join("Downloads")]).unwrap();
-        assert!(game.join("Downloads").join("a.zip").is_file());
-        assert!(!game.join("Mods").exists() && !game.join("Game.toml").exists());
-        assert!(!library.dir.join(libraries::MARKER).exists(), "(no longer a library)");
-        assert_eq!(crate::files::size_of(&library.dir), 3);
+        for (keep, others) in [(true, true), (false, true), (false, false)] {
+            let library = Library::create(&tmp.path().join("Stroma")).unwrap();
+            let game = library.dir.join("Some Game");
+            let photo = library.dir.join("Photos").join("cat.jpg");
+            crate::testing::touch(&game, &["Downloads\\a.zip", "Mods\\A Mod\\a.txt", crate::games::GAME_FILE]);
+            if others {
+                crate::testing::touch(&library.dir, &["Photos\\cat.jpg"]);
+            }
+            delete(&library, keep, &crate::files::recycle).unwrap();
+            assert_eq!(game.join("Downloads").join("a.zip").is_file(), keep);
+            assert!(!game.join("Mods").exists() && !game.join(crate::games::GAME_FILE).exists());
+            assert!(!library.dir.join(libraries::MARKER).exists(), "(no longer a library)");
+            assert_eq!(photo.is_file(), others, "(the user's own files stay)");
+            assert_eq!(library.dir.exists(), others, "(an empty folder goes)");
+            if others {
+                std::fs::remove_dir_all(&library.dir).unwrap();
+            }
+        }
     }
 }

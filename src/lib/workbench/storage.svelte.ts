@@ -316,7 +316,8 @@ export class Storage {
   /** "Remove from Stroma...": the core asks first; then the games are read again, and the page while it shows. */
   remove = async (game: { id: string }) => {
     const host = this.#host;
-    if (!(await host.call<boolean>('remove_game', { game: game.id }))) return;
+    // (null: it failed, maybe half way: read again as well, so that what is left shows)
+    if ((await host.call<boolean>('remove_game', { game: game.id })) === false) return;
     await Promise.all([host.shown ? this.load() : undefined, host.refresh()]);
   };
 }

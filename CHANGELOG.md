@@ -19,6 +19,8 @@ All notable changes to Stroma are recorded here. The format follows
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else
 - Clean Up Unused Mods: a tick means delete, no longer keep. What an update left behind starts ticked, the rest doesn't
 - The question before mods are deleted names ten and says how many more there are; with a long list its buttons were off the screen
+- A folder of your own picked for a game's mods that already has files in it gets a StromaLibrary folder inside, as a whole drive does
+- The questions before a game or a library goes name the profiles with their own saves, and say when files in Game Output go too
 - Copying saves, and moving Game Output's files into a mod, ask only when something there would be replaced, and name it
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
 
@@ -43,6 +45,10 @@ All notable changes to Stroma are recorded here. The format follows
 - What an install that was cut short left behind can no longer end up in the next mod
 - Renaming a mod could close Stroma when a tool's path has letters like é or я
 - The Witcher, and 32-bit tools started with a game's mods: a file saved by writing a new one and renaming it over the old went into the game's real folder, over the game's own file. It goes to Game Output, or to the profile's own saves, as with 64-bit programs
+- Uninstalling with Delete Library deletes only what is Stroma's, to the Recycle Bin. It deleted everything in that folder for good, your own files too
+- Removing a game that fails half way leaves it in Stroma, to be opened or removed again; its mods could stay on the disk where nothing showed them
+- A game added again finds the downloads that were kept when it was removed, instead of coming back as "Cyberpunk 2077 (2)" without them
+- Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it

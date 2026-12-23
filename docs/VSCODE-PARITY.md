@@ -1124,8 +1124,9 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   all of its components?", the program, the shortcuts, the file type and the Apps list entry removed). VS Code keeps
   its user data and asks nothing more; Stroma keeps everything by default too and then asks once (`Stroma.exe
 --uninstall`, Windows' task dialogs, Keep Them as the default): remove the settings and the Nexus Mods sign-in, or
-  those and libraries, each library asked for on its own with its downloads deleted or kept. The games are never
-  touched. Silent uninstalls ask nothing.
+  those and libraries, each library asked for on its own with its downloads deleted or kept: its games' folders go to
+  the Recycle Bin (for good only after VS Code's "Failed to delete using the Recycle Bin" question), any other file in
+  it stays. The games are never touched. Silent uninstalls ask nothing.
 - A second start (`launchMainService.ts`: the running main process takes the new start's arguments): VS Code's
   `window.openWithoutArgumentsInNewWindow` decides, `on` by default on Windows (a new empty window), `off` focusing
   the last active window (`windowsMainService.openExistingWindow`). Stroma has one window, so it does what `off` does

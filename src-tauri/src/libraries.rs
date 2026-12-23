@@ -348,12 +348,15 @@ pub fn set_drive_default(data: &UserData, id: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// A folder of the user's own picked for a game's mods: the library it is, or a new one made there.
+/// A folder of the user's own picked for a game's mods: the library it is or holds, or a new one: made of the folder when
+/// it is empty, else as a `StromaLibrary` in it, so the games never lie among other files.
 pub fn own_folder(data: &UserData, dir: &Path) -> Result<Library> {
     match picked(dir) {
         Some(library) => add(data, &library),
-        // (a whole drive picked: its `StromaLibrary`, never the drive's root itself)
-        None if dir.parent().is_none() => add(data, &dir.join(FOLDER)),
+        // (a whole drive picked: never the drive's root itself)
+        None if dir.parent().is_none() || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some()) => {
+            add(data, &dir.join(FOLDER))
+        }
         None => add(data, dir),
     }
 }
@@ -503,6 +506,14 @@ mod tests {
         let holder = tmp.path().join("E");
         let inner = Library::create(&holder.join(FOLDER)).unwrap();
         assert_eq!(own_folder(&data, &holder).unwrap(), inner, "(a folder holding a StromaLibrary: that one)");
-        assert_eq!(available(&data).len(), 2);
+        let used = tmp.path().join("Pictures");
+        std::fs::create_dir_all(&used).unwrap();
+        std::fs::write(used.join("cat.jpg"), "").unwrap();
+        assert_eq!(
+            own_folder(&data, &used).unwrap().dir,
+            used.join(FOLDER),
+            "(files in it: a folder of its own there)"
+        );
+        assert_eq!(available(&data).len(), 3);
     }
 }

@@ -107,6 +107,29 @@ pub fn kept(profile: &Path, kind: Kind) -> bool {
     profile.join(kind.kept_dir()).is_dir()
 }
 
+/// What a question before a game goes says of its profiles' own saves and settings, which go with it: a sentence with a
+/// space before it, or nothing.
+pub fn said_to_go(setup: &crate::library::GameSetup) -> String {
+    let profiles = setup.profile_names().unwrap_or_default();
+    let owners: Vec<String> = profiles
+        .iter()
+        .filter_map(|name| {
+            let dir = setup.profile_dir(name);
+            let kinds: Vec<&str> = Kind::ALL
+                .into_iter()
+                .filter(|&kind| has(&dir, kind) || kept(&dir, kind))
+                .map(|kind| if kind == Kind::Saves { "saves" } else { "settings" })
+                .collect();
+            (!kinds.is_empty()).then(|| format!("'{name}' has its own {}", kinds.join(" and ")))
+        })
+        .collect();
+    if owners.is_empty() {
+        String::new()
+    } else {
+        format!(" {}.", owners.join(", "))
+    }
+}
+
 /// What the game opens in place of the real ones while the profile at `profile` plays: each kind it has its own of.
 /// A folder copy that isn't there yet is made (empty), so the game finds its own place, never the shared one.
 pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>> {
@@ -434,6 +457,9 @@ mod tests {
         assert!(!has(&p, Kind::Saves));
         assert_eq!(std::fs::read_to_string(real.join(r"Saves\1.sav")).unwrap(), "P's", "(merged into the shared ones)");
         assert_eq!(std::fs::read_to_string(real.join(r"Settings\b.ini")).unwrap(), "not named");
+
+        let setup = crate::library::GameSetup::at(&real);
+        assert_eq!(said_to_go(&setup), " 'P' has its own settings.");
 
         // (the Saves view: the shared ones while it has none, its own after; only those reach its actions)
         let names = |kind| items(&game, &p, kind).into_iter().map(|item| item.name).collect::<Vec<_>>();

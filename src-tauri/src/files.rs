@@ -360,6 +360,17 @@ pub fn recycle(path: &Path) -> Result<()> {
     })
 }
 
+/// Deletes a file or folder for good: only once the user was told that the Recycle Bin refuses it.
+pub fn delete_for_good(path: &Path) -> Result<()> {
+    if path.is_dir() {
+        name_devices_plainly(path)?;
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+    .map_err(io("delete", path))
+}
+
 /// Renames what is in `dir` (and its folders) and named like a device: `nul` becomes `_nul`.
 fn name_devices_plainly(dir: &Path) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(io("read", dir))? {
