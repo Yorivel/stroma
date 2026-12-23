@@ -131,8 +131,8 @@ pub fn rename_mod(setup: &GameSetup, old: &str, new: &str) -> Result<()> {
     let mut list = tools(setup)?;
     let (from, to) = (format!("{}\\{old}", super::MODS_DIR), format!("{}\\{new}", super::MODS_DIR));
     let moved = |path: &mut String| {
-        let inside = path.len() >= from.len()
-            && path[..from.len()].eq_ignore_ascii_case(&from)
+        // (`get`: the cut may fall inside a letter of more than one byte, in another path)
+        let inside = path.get(..from.len()).is_some_and(|head| head.eq_ignore_ascii_case(&from))
             && matches!(path.as_bytes().get(from.len()), None | Some(b'\\' | b'/'));
         if inside {
             *path = format!("{to}{}", &path[from.len()..]);
@@ -246,14 +246,17 @@ mod tests {
         let mut editor = tool("Editor", "Mods\\CyberCAT\\CyberCAT.exe");
         editor.start_in = "mods\\cybercat".into();
         editor.output = "CyberCAT".into();
-        let list = vec![editor, tool("Other", "Mods\\CyberCAT Extra\\x.exe")];
+        // (the length of "Mods\\CyberCAT" ends inside a letter of this one)
+        let abroad = tool("Abroad", "D:\\aПрограммы\\x.exe");
+        assert!(!abroad.exe.is_char_boundary("Mods\\CyberCAT".len()));
+        let list = vec![editor, tool("Other", "Mods\\CyberCAT Extra\\x.exe"), abroad];
         save(&setup, &list).unwrap();
         rename_mod(&setup, "CyberCAT", "Save Editor").unwrap();
         let now = tools(&setup).unwrap();
         assert_eq!(now[0].exe, "Mods\\Save Editor\\CyberCAT.exe");
         assert_eq!(now[0].start_in, "Mods\\Save Editor");
         assert_eq!(now[0].output, "Save Editor");
-        assert_eq!(now[1], list[1], "another mod whose name starts the same stays");
+        assert_eq!(now[1..], list[1..], "another mod whose name starts the same stays");
     }
 
     #[test]
