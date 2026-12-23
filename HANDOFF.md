@@ -84,13 +84,26 @@ first start:
    real library is in it, stop; Forget Library... in Storage takes it out and deletes nothing. Then look again.
 5. Never run `Stroma.exe --uninstall`, not with the test user data either.
 
+6. **Saves and settings: the shared ones are the user's real ones**, in their Windows folders, whatever library the test
+   uses. Before any test with saves, copy the real saves folder somewhere else, and compare the two at the end. Give two
+   test profiles Own Saves with "Start Empty", put made-up files in with Open Saves Folder, and copy only between those
+   two. Never "Shared Saves", never "Move Them into the Shared Saves", never to a profile without Own Saves, and delete
+   nothing in a group that says "shared". The same goes for Own Settings.
+7. When Stroma asks for a folder, pick an empty folder, never a whole drive: for a drive it takes the `StromaLibrary` on
+   it.
+8. Don't sign in or out of Nexus Mods, and leave the settings Nexus Mods Links and Archive Menu alone: the installed
+   Stroma shares them.
+9. Don't make the Recycle Bin smaller to test a mod bigger than it: what the user has in it can be dropped. Use a small
+   virtual disk for the test library.
+10. After a test that started a game the user mods for real, start the installed Stroma once: it puts its own DLL back.
+
 If a test can't be done without touching the real game or library, skip it and say so in the results.
 
 | Suspected                                                                                | Where                                                                                       | Test                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Uninstalling with Delete Library deletes the user's other files in that folder, for good | `uninstall.rs`, `ask_library`, `delete_keeping`                                             | Don't run the uninstaller on a PC with a real library: it asks about each library it finds, and deletes the sign-in. A test in a temporary folder with a foreign file in it shows it |
 | A failed update leaves the old version in the Recycle Bin and no mod in the list         | `library/install.rs`, recycle, then rename                                                  | Update a mod while a program holds its staging folder                                                                                                                                |
-| Copying a save over one replaces it for good, and a folder save is merged                | `profile_folders.rs`, `copy_save`                                                           | Copy saves over existing ones; look in the Recycle Bin                                                                                                                               |
+| Copying a save over one replaces it for good, and a folder save is merged                | `profile_folders.rs`, `copy_save`                                                           | Between two test profiles with Own Saves only (rule 6); look in the Recycle Bin                                                                                                      |
 | Moving Game Output into a mod replaces its files for good                                | `library/mod_files.rs`, `output_into_mod`                                                   | Move a file the mod already has                                                                                                                                                      |
 | A game being moved to another drive can still be changed; the changes are lost           | `commands/backups.rs`, `games/mod.rs` `move_to`                                             | Switch a mod on during the copy                                                                                                                                                      |
 | Removing a game stops half way and strands its mods                                      | `games/mod.rs`, `remove` with Keep Downloads                                                | Keep a file in `Mods` open meanwhile                                                                                                                                                 |
