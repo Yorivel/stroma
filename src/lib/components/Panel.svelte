@@ -62,6 +62,7 @@
 
 <section
   class="panel"
+  data-part={part === 'secondary' ? 'secondary' : 'panel'}
   aria-label={name}
   {@attach contextmenu((target) => (target.closest('.title') ? (menu ?? null) : null))}
 >

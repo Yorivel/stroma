@@ -396,6 +396,7 @@
 </script>
 
 <aside
+  data-part="sidebar"
   class={['sidebar', { right, alone }]}
   aria-label={title}
   style:width="{width}px"

@@ -57,6 +57,12 @@
     await tick();
     finder?.focus();
   }
+  /** F3 with the keyboard in the page: the box opens (its text as it was) and the keyboard stays (findController.ts). */
+  function next(by: -1 | 1) {
+    if (!query) void show();
+    else if (open) go(current + by);
+    else open = true;
+  }
   function close() {
     open = false;
     if (before instanceof HTMLElement && before.isConnected && box?.contains(before)) before.focus();
@@ -64,7 +70,7 @@
   }
 </script>
 
-<div class="page-find" bind:this={box} bind:clientWidth={width} {@attach finds(show)}>
+<div class="page-find" bind:this={box} bind:clientWidth={width} {@attach finds({ open: show, next })}>
   <FindWidget
     bind:this={finder}
     {open}

@@ -27,6 +27,7 @@ All notable changes to Stroma are recorded here. The format follows
 - While a game runs, its card says whether its mods really came in; when they didn't, it says so, and a notification at the end has Launch Again and Show Output
 - A game or tool that ends right after its start with an error says which, with Show Tool and Show Output
 - Tab keys, as in VS Code: Ctrl+Tab lists the tabs used last until Ctrl is let go, Ctrl+PageDown and Ctrl+PageUp go to the next and the previous tab (a mod window's own there), Alt+1 to Alt+9 and Alt+0 to a tab by its place, Alt+Left and Alt+Right back and forward, and Ctrl+Shift+T opens the tab closed last again.
+- F6 and Shift+F6 move the keyboard through the parts of the window, F11 fills the screen, Ctrl+= and Ctrl+- zoom the window (Ctrl+NumPad0 resets it; the zoom is kept), and F3 and Shift+F3 go through the matches of Find from anywhere in the list or the page.
 
 ### Changed
 
@@ -140,6 +141,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Remove from Stroma... on Home named a key that did nothing there
 - A double click on a tool's Run started it twice
 - Keyboard shortcuts work while a search box or another text field has the keyboard; only the keys that edit its text stay with it.
+- Hiding the side bar or the panel while the keyboard is in it gives the keyboard to the open tab.
 
 ## [0.50.0] - 2026-12-22
 

@@ -188,7 +188,15 @@
 
 <!-- (a live region as VS Code's: what changes in it is read out) -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<footer class="status" role="status" tabindex="0" bind:this={bar} onkeydown={keydown} {@attach contextmenu(menu)}>
+<footer
+  class="status"
+  role="status"
+  tabindex="0"
+  data-part="status"
+  bind:this={bar}
+  onkeydown={keydown}
+  {@attach contextmenu(menu)}
+>
   {#each left.filter((it) => !hidden.includes(it.id)) as it (it.id)}{@render item(it)}{/each}
   {#if message}<span class="item message">{message}</span>{/if}
   <span class="spacer"></span>

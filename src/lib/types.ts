@@ -641,6 +641,8 @@ export interface UiState {
   'find-history': string[];
   /** The commands run from the palette, by id, most recent first. */
   'recent-commands'?: string[];
+  /** How far the window is zoomed (VS Code's window.zoomLevel: each level a fifth larger). */
+  'zoom-level'?: number;
   /** The profiles opened, by tab id, most recent first. */
   recent: string[];
   /** The Home page's games as the user dragged them, by id. */

@@ -142,7 +142,13 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class={['activity', { alone: !sidebarVisible, right }]} aria-label="Views" bind:this={bar} onkeydown={keydown}>
+<nav
+  class={['activity', { alone: !sidebarVisible, right }]}
+  aria-label="Views"
+  data-part="activity"
+  bind:this={bar}
+  onkeydown={keydown}
+>
   <div class="items views" role="tablist" aria-label="Active View Switcher" data-view-part="activity">
     {#each items as it, i (it.id)}
       <!-- (with the side bar hidden no view is open, so none is checked: checked live) -->

@@ -345,6 +345,13 @@
     finder?.focus();
   }
 
+  /** F3 in the list: the next match, or the one before; the box opens with its text as it was when it is closed. */
+  function findNext(by: -1 | 1) {
+    if (!query) void openFind();
+    else if (findOpen) void go(current + by);
+    else findOpen = true;
+  }
+
   /** Filter Mods...: the find box with its filters open. */
   export async function openFilters() {
     await openFind();
@@ -1233,7 +1240,7 @@
       onresize={onwidths}
       menu={columnsMenu}
     />
-    <div class="body list-frame" {@attach finds(openFind)}>
+    <div class="body list-frame" {@attach finds({ open: openFind, next: findNext })}>
       <FindWidget
         bind:this={finder}
         open={findOpen}

@@ -42,6 +42,8 @@ const NAMED: Record<string, string> = {
   left: 'LeftArrow',
   right: 'RightArrow',
   contextmenu: 'ContextMenu',
+  numpad_add: 'NumPad_Add',
+  numpad_subtract: 'NumPad_Subtract',
 };
 const PUNCTUATION = ";=,-./`[\\]'";
 
@@ -69,6 +71,8 @@ function codeName(code: string): string | null {
     ArrowLeft: 'left',
     ArrowRight: 'right',
     ContextMenu: 'contextmenu',
+    NumpadAdd: 'numpad_add',
+    NumpadSubtract: 'numpad_subtract',
   };
   if (code in byCode) return byCode[code];
   const lower = code.toLowerCase();

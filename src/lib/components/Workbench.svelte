@@ -65,7 +65,8 @@
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
-  import { findHere } from '#lib/finds.ts';
+  import { findHere, findNextHere } from '#lib/finds.ts';
+  import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
@@ -2684,6 +2685,7 @@
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
+      zoomLevel = ui['zoom-level'] ?? 0;
       recentCommands = ui['recent-commands'] ?? [];
       homeOrder = ui['home-order'];
       pageNamesOffered = ui['page-names-offered'] ?? [];
@@ -2743,6 +2745,7 @@
       'active-tab': activeTab,
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
+      'zoom-level': zoomLevel,
       'find-history': findHistory.values(),
       'recent-commands': recentCommands,
       recent: recentProfiles,
@@ -3210,6 +3213,30 @@
     // (a game is Stroma's workspace: VS Code's Open Folder key)
     { id: 'add-game', label: 'Add a Game...', icon: 'add', keys: ['Ctrl+K Ctrl+O'], run: addGame },
     // (a new tab is Home, where a game is picked; VS Code's New Text File key)
+  // A part hidden with the keyboard in it gives it to the open tab (layout.ts setSideBarHidden, setPanelHidden).
+  $effect(() => {
+    void [sidebarVisible, panelVisible, secondaryVisible, statusBarVisible, activityBarVisible];
+    if (untrack(() => !loading) && nothingFocused()) focusContent();
+  });
+
+  // --- Zoom and full screen (VS Code's: a level is a fifth larger, -8 to 8; window.zoomLevel)
+  const MAX_ZOOM = 8;
+  let zoomLevel = $state(0);
+  $effect(() => {
+    getCurrentWebview()
+      .setZoom(1.2 ** zoomLevel)
+      .catch((e) => log.warn(`zoom: ${e}`));
+  });
+  let fullScreen = $state(false);
+  async function setFullScreen(on: boolean) {
+    try {
+      await getCurrentWindow().setFullscreen(on);
+      fullScreen = on;
+    } catch (e) {
+      notify('error', `Couldn't change to full screen: ${e}`);
+    }
+  }
+
     { id: 'new-tab', label: 'New Tab', icon: 'add', keys: ['Ctrl+N'], run: newTab },
     { id: 'open-profile', label: 'Open Profile...', icon: 'layers', run: () => void pickProfile() },
     { id: 'add-library', label: 'Add Library...', icon: 'library', run: addLibrary },
@@ -3375,6 +3402,22 @@
       label: 'Mods: Filter Mods...',
       menuLabel: 'Filter Mods...',
       enabled: () => hasGame && activeTab === profileTab,
+    {
+      id: 'find-next',
+      label: 'Find Next', // (editor.action.nextMatchFindAction)
+      keys: ['F3'],
+      inModal: true,
+      enabled: () => findNextHere(1) !== null,
+      run: () => findNextHere(1)?.(),
+    },
+    {
+      id: 'find-previous',
+      label: 'Find Previous',
+      keys: ['Shift+F3'],
+      inModal: true,
+      enabled: () => findNextHere(-1) !== null,
+      run: () => findNextHere(-1)?.(),
+    },
       run: () => void modList?.openFilters(),
     },
     {
@@ -3505,6 +3548,43 @@
       label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
       menuLabel: 'Close Editor',
       keys: ['Ctrl+F4', 'Ctrl+W'],
+    // (navigationActions.ts)
+    { id: 'next-part', label: 'View: Focus Next Part', keys: ['F6'], run: () => focusPart(1) },
+    { id: 'previous-part', label: 'View: Focus Previous Part', keys: ['Shift+F6'], run: () => focusPart(-1) },
+    {
+      id: 'full-screen',
+      label: 'View: Toggle Full Screen', // (workbench.action.toggleFullScreen)
+      menuLabel: 'Full Screen',
+      keys: ['F11'],
+      inModal: true,
+      checked: () => fullScreen,
+      run: () => void setFullScreen(!fullScreen),
+    },
+    // (windowActions.ts)
+    {
+      id: 'zoom-in',
+      label: 'View: Zoom In',
+      menuLabel: 'Zoom In',
+      keys: ['Ctrl+=', 'Ctrl+Shift+=', 'Ctrl+NumPad_Add'],
+      inModal: true,
+      run: () => (zoomLevel = Math.min(MAX_ZOOM, zoomLevel + 1)),
+    },
+    {
+      id: 'zoom-out',
+      label: 'View: Zoom Out',
+      menuLabel: 'Zoom Out',
+      keys: ['Ctrl+-', 'Ctrl+Shift+-', 'Ctrl+NumPad_Subtract'],
+      inModal: true,
+      run: () => (zoomLevel = Math.max(-MAX_ZOOM, zoomLevel - 1)),
+    },
+    {
+      id: 'zoom-reset',
+      label: 'View: Reset Zoom',
+      menuLabel: 'Reset Zoom',
+      keys: ['Ctrl+NumPad0'],
+      inModal: true,
+      run: () => (zoomLevel = 0),
+    },
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeActive(),
     },
@@ -3876,8 +3956,8 @@
       '-',
       'refresh',
     ]),
-    // (VS Code's View > Appearance, with what Stroma has of it: its Full Screen, Zen Mode, Centered Layout, editor
-    // and zoom items are left out)
+    // (VS Code's View > Appearance, with what Stroma has of it: its Zen Mode, Centered Layout and editor items
+    // are left out)
     menu('View', [
       'command-palette',
       '-',
@@ -3887,6 +3967,8 @@
         'toggle-secondary-side-bar',
         'toggle-statusbar',
         'toggle-panel',
+        'full-screen',
+        '-',
         '-',
         sidebarRight ? 'move-sidebar-left' : 'move-sidebar-right',
         submenu('Activity Bar Position', ['activity-bar-default', 'activity-bar-hide']),
@@ -3897,6 +3979,10 @@
       'home',
       'explorer',
       'mods-view',
+        '-',
+        'zoom-in',
+        'zoom-out',
+        'zoom-reset',
       'downloads-view',
       'conflicts-view',
       'saves-view',
@@ -4367,7 +4453,7 @@
       start={crossing('s1', 'start')}
       end={crossing('s1', 'end')}
     />
-    <main class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
+    <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
       <div class={['drop-overlay', { dropping }]}></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
       {#if tabs.length}<Guard what="The tabs">

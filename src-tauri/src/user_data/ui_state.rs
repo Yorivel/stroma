@@ -17,6 +17,9 @@ use crate::files::Document;
 /// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
 pub const FIND_HISTORY_LIMIT: usize = 100;
 
+/// The farthest the window zooms in or out (VS Code's `MAX_ZOOM_LEVEL`).
+const MAX_ZOOM_LEVEL: i32 = 8;
+
 /// How many commands the palette remembers as used last (VS Code's 50).
 pub const RECENT_COMMANDS_LIMIT: usize = 50;
 
@@ -82,6 +85,8 @@ pub struct UiState {
     pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
+    /// How far the window is zoomed (VS Code's `window.zoomLevel`): each level a fifth larger, 0 as it is.
+    pub zoom_level: i32,
     /// The commands run from the palette, by id, most recent first.
     pub recent_commands: Vec<String>,
     /// The profiles opened, by tab id, most recent first: a game opened from Home opens the one shown last.
@@ -127,6 +132,7 @@ impl Default for UiState {
             palette: None,
             modal: None,
             find_history: Vec::new(),
+            zoom_level: 0,
             recent_commands: Vec::new(),
             recent: Vec::new(),
             home_order: Vec::new(),
@@ -383,6 +389,7 @@ impl UiState {
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
         self.recent.truncate(RECENT_LIMIT);
+        self.zoom_level = self.zoom_level.clamp(-MAX_ZOOM_LEVEL, MAX_ZOOM_LEVEL);
         self.recent_commands.truncate(RECENT_COMMANDS_LIMIT);
         // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
         let fraction = |v: f64| (v.clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
@@ -502,6 +509,7 @@ to the notification centre (the bell).",
             "outdated-build-reminder-shown",
             "When the reminder to update an outdated Stroma last showed (milliseconds since 1970): once a month at most.",
         ),
+        ("zoom-level", "How far the window is zoomed: each level a fifth larger, 0 as it is (-8 to 8)."),
         ("recent-commands", "The commands run from the command palette, the last one first: they show on top there."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
@@ -688,6 +696,7 @@ mod tests {
                 maximized: true,
             }),
             find_history: vec!["walk".into()],
+            zoom_level: -1,
             recent_commands: vec!["refresh".into()],
             recent: vec!["profile:dev/Game|Default".into()],
             home_order: vec!["dev/Game".into()],
