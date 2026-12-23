@@ -220,10 +220,10 @@ fn start() {
         if let Some(matcher) = GetProcAddress(ntdll, s!("RtlIsNameInExpression")) {
             let _ = listing::IS_NAME_IN_EXPRESSION.set(matcher as usize);
         }
+        say_in(); // (before the next, which may say already that all is in: who follows the log stops there)
         asi::hook_first_call(game);
         let _ = minhook::MinHook::enable_all_hooks();
     }
-    say_in();
     // (through the hooks: the folder may be there only through the mods)
     if let Some(dir) = own.and_then(|(_, dir)| dir) {
         let _ = std::env::set_current_dir(dir);

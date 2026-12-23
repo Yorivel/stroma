@@ -304,14 +304,15 @@ fn follow_mounting(app: &tauri::AppHandle, game: &str, path: &Path) {
             }
             let Ok(text) = std::fs::read_to_string(&log) else { return };
             let now = Mounting::read(&text);
-            let arrived = !stroma_vfs::access::read(&text).is_empty();
+            let arrived = stroma_vfs::access::arrived(&text);
             let over = now.as_ref().is_some_and(|m| m.over);
             let changed = games().iter_mut().find(|g| g.game == id).is_some_and(|g| {
-                let came = arrived && g.arrived != Some(true);
-                if came {
-                    g.arrived = Some(true);
+                // (nothing said: what is known already stays)
+                let news = arrived.is_some() && g.arrived != arrived;
+                if news {
+                    g.arrived = arrived;
                 }
-                std::mem::replace(&mut g.mounting, now.clone()) != now || came
+                std::mem::replace(&mut g.mounting, now.clone()) != now || news
             });
             if changed {
                 tell(&app);

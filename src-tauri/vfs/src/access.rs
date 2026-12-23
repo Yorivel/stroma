@@ -79,6 +79,15 @@ pub fn tell(path: &std::path::Path, line: &str) {
     }
 }
 
+/// Whether the mods came into a program, by its log's text: not known yet (None), or it said that they stay out.
+pub fn arrived(text: &str) -> Option<bool> {
+    let events = read(text);
+    if events.iter().any(|e| matches!(e, Event::Began(_))) {
+        return Some(true);
+    }
+    events.iter().any(|e| matches!(e, Event::Loader { ok: false, .. })).then_some(false)
+}
+
 /// The log's line for the file system being in `program`.
 pub fn began(program: &str) -> String {
     format!("began\t{program}\n")
@@ -215,6 +224,15 @@ pub fn read(text: &str) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mods_came_in_once_a_program_says_so() {
+        let gave_up = loader(false, "no list") + &step(0, 0, "");
+        assert_eq!([arrived(""), arrived(&step(0, 0, ""))], [None, None]);
+        assert_eq!(arrived(&gave_up), Some(false));
+        assert_eq!(arrived(&(gave_up + &began("Alba.exe"))), Some(true)); // (its launcher only stayed without)
+        assert_eq!(arrived(&(began("Alba.exe") + &loader(false, "one of them"))), Some(true));
+    }
 
     #[test]
     fn a_log_reads_back_without_a_line_cut_short() {
