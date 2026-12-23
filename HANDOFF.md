@@ -13,7 +13,11 @@ The Witcher aren't affected. This branch has the fix.
 **Don't run a build of `a797a6c` to `01ad445`:** offline or over the hourly limit, they ask Nexus Mods for a mod's files
 again and again without end. `4e2cc56` fixed it. Go by the newest commit.
 
-CI passed on `f6a13ee` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
+**Two more builds not to use:** up to `ce34590` (from `8d4a217`) an update could install beside the old mod (fixed in
+`0f99548`), and in `cbed076` what is done to several rows at once could change the wrong profile when another one was
+opened meanwhile (fixed in `4c0523c`).
+
+CI passed on `10088ae` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
 ## Phase 1 of the UX audit: built (2026-12-23)
 
@@ -40,12 +44,36 @@ mods are in when they aren't") now checks a repair: the failure should no longer
 - Pull a library's drive while Conflicts, Explorer or Downloads show: they say why they can't be
   read, and Try Again works once it is back.
 
+## Phase 2 of the UX audit: built (2026-12-23)
+
+"Every list, key and place behaves the same, as in VS Code." In short:
+
+- Every list is one kind (`lib/list.svelte.ts`): the arrows move the active row only, Shift and Ctrl select, Ctrl+A takes
+  the list, letters find a row, Tab goes on into the active row's buttons. Several rows can be picked in Downloads,
+  Explorer, Conflicts and Saves & Settings.
+- A view or tab comes back as it was left: scroll place, active row, selection, folds (`lib/place.ts`).
+- The Explorer follows the open file's tab. Alt+Up and Alt+Down move mods and tools.
+- Ctrl+F works in every tab and view (`lib/finds.ts`); the pages have a find box.
+- What changed on the disk shows once the window has the focus again, and after every game or tool.
+- Escape in a drag cancels the drag and nothing else.
+- A crash of the core is in the log ("crash in ..."). Send that line with any crash.
+
+**None of it was seen on Windows.** To try:
+
+- The whole app without a mouse, then with Narrator: does it name the active row in every list?
+- 300 mods and 200 downloads: scrolling, holding an arrow down, Ctrl+A, Ctrl+F in the mod list.
+- With those 300 mods, Alt+Tab away and back: the window mustn't stutter (the conflicts are read again each time).
+- Delete a file from a mod's folder in Windows Explorer and put an archive into the downloads folder, come back to
+  Stroma: both show without Refresh. The scroll place and selection must stay.
+- Rename a mod, and leave the box open while you switch to another window and back: what you typed must stay.
+- Save in a game with Saves & Settings open: the new save is there once the game ends.
+
 ## Done
 
 1. **Ignore Conflict (#84)**, `8d93dc5`. A file in the Conflicts view (and in a mod window's Conflicts tab) has Ignore
    Conflict in its menu; the eye in the view's title, Show Ignored Conflicts, shows the ignored ones dimmed.
    - Core: `LoadOrder::ignored` (`library/load_order.rs`), written as `[[ignored-conflict]]` with `file` and two `mods`;
-     `conflicts.rs` marks each `Contest` with the mods it is `ignored` with; the command is `ignore_conflict`.
+     `conflicts.rs` marks each `Contest` with the mods it is `ignored` with; the command is `ignore_conflicts`.
    - Interface: `withoutIgnored` and `anyIgnored` in `lib/tree.ts`. `Workbench.svelte` has `allConflicts` (everything)
      and `conflicts` (what shows), and the mod list's flags, counts and row colours come from the second.
    - The toggle is `show-ignored-conflicts` under `mod-list` in `State.toml`.
@@ -211,6 +239,6 @@ care).
 
 ## Next
 
-1. The checks above, then phases 2 to 6 of the UX audit.
+1. The checks above, then phases 3 to 6 of the UX audit.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.
