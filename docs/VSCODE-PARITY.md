@@ -519,6 +519,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   in Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
   the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
+- Ignore Conflict (#84, Stroma's own), after the winners' entries: hides that file between the row's mod and the mods at
+  its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
+  profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`, as the Nexus Mods
+  tab's Show Hidden Mods), there once something is ignored, off by default and remembered (`State.toml`): they show
+  dimmed, Ignore Conflict ticked. Not offered for packed files without a name: nothing would tell them apart.
 - No status bar item (unlike VS Code's problems item): conflicts aren't problems to resolve, and the mod list's flags
   show them already (the user's call, 2026-12-20).
 - The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,

@@ -156,6 +156,8 @@ pub struct ModListState {
     pub widths: BTreeMap<String, f64>,
     /// The folded separators, by the profile's tab id.
     pub folded: BTreeMap<String, Vec<String>>,
+    /// Whether ignored conflicts show too, in the Conflicts view and the flags (#84).
+    pub show_ignored_conflicts: bool,
 }
 
 impl Default for ModListState {
@@ -164,6 +166,7 @@ impl Default for ModListState {
             columns: ["flags", "notes", "version", "priority"].map(String::from).to_vec(),
             widths: BTreeMap::new(),
             folded: BTreeMap::new(),
+            show_ignored_conflicts: false,
         }
     }
 }
@@ -460,8 +463,8 @@ hidden one by one (hidden-layout-controls), by label.",
         (
             "mod-list",
             "The mod list: the columns after On and Name, in order (flags, version, priority, nexus-id, author,
-installed, size); the widths they were given, as shares of the list's; and each profile's
-folded separators.",
+installed, size); the widths they were given, as shares of the list's; each profile's
+folded separators; and whether conflicts the user ignores show too (show-ignored-conflicts).",
         ),
         (
             "nexus-browse",
@@ -651,6 +654,7 @@ mod tests {
                 columns: vec!["size".into(), "flags".into()],
                 widths: BTreeMap::from([("name".to_owned(), 410.5)]),
                 folded: BTreeMap::from([("profile:dev/Game|Default".to_owned(), vec!["Armor".to_owned()])]),
+                show_ignored_conflicts: true,
             },
             nexus_browse: BTreeMap::from([(
                 "dev/Game".to_owned(),

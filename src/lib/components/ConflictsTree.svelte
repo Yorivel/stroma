@@ -10,12 +10,15 @@
 
   let {
     conflicts,
+    ignored,
     menu,
     onopen,
     onkey,
   }: {
     /** The core's answer (core: conflicts.rs). */
     conflicts: ModConflicts[];
+    /** Conflicts the user ignores are left out of them (#84). */
+    ignored: boolean;
     /** The right-click menu of a row. */
     menu: (row: ConflictRow) => MenuEntry[] | null;
     /** Enter or a double click on a mod's or a file's row. */
@@ -48,7 +51,11 @@
 
 {#if !conflicts.length}
   <p class="view-message">
-    No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.
+    {#if ignored}
+      Every conflict of the enabled mods is ignored. Show Ignored Conflicts, in this view's title, shows them.
+    {:else}
+      No enabled mods get in each other's way: each file the game gets comes from one mod, or is merged from several.
+    {/if}
   </p>
 {:else}
   <Tree

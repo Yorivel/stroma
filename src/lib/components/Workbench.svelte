@@ -45,7 +45,15 @@
   import CollectionsView from '#lib/components/CollectionsView.svelte';
   import CollectionPage from '#lib/components/CollectionPage.svelte';
   import LocationTree from '#lib/components/LocationTree.svelte';
-  import { baseName, fileCount, packedWinners, shownPath, type ConflictRow } from '#lib/tree.ts';
+  import {
+    anyIgnored,
+    baseName,
+    fileCount,
+    packedWinners,
+    shownPath,
+    withoutIgnored,
+    type ConflictRow,
+  } from '#lib/tree.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { bytes, plural } from '#lib/format.ts';
@@ -394,9 +402,15 @@
     });
   });
 
+  /** The mod list's columns (once for every game), each profile's folded separators by tab id, and whether ignored
+   *  conflicts show (State.toml's mod-list). */
+  let listState = $state<ModListState>({ ...DEFAULT_COLUMNS, folded: {}, 'show-ignored-conflicts': false });
   /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; none known while a
    *  game isn't installed (only logged: the mod list works without it). */
-  let conflicts = $state<ModConflicts[]>([]);
+  let allConflicts = $state<ModConflicts[]>([]);
+  /** Those that show: without the ones the user ignores, unless Show Ignored Conflicts is on (#84). */
+  const conflicts = $derived(listState['show-ignored-conflicts'] ? allConflicts : withoutIgnored(allConflicts));
+  const someIgnored = $derived(anyIgnored(allConflicts));
   /** What the core calls the files the game and its mods wrote, as if they were a mod after all others. */
   const OUTPUT = 'Game Output';
   let conflictsTree = $state<ConflictsTree>();
@@ -409,8 +423,6 @@
   );
 
   // --- The mod list's table (#53, lib/modcolumns.ts)
-  /** Its columns (once for every game) and each profile's folded separators, by tab id (State.toml's mod-list). */
-  let listState = $state<ModListState>({ ...DEFAULT_COLUMNS, folded: {} });
   const listColumns = $derived(shownColumns(listState.columns));
   /** Each tab's sorting, until it closes. */
   let sorts = $state<Record<string, Sort>>({});
@@ -664,6 +676,7 @@
     const entries: MenuEntry[] = [
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
       ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
+      ...ignoreEntries(row),
       ...(path || !output
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => revealConflict(row) }]
         : []),
@@ -687,6 +700,15 @@
         : []),
     ];
     return entries.length ? [...entries, 'separator'] : [];
+  }
+
+  /** Ignore Conflict (#84), ticked on one that is: that file between this mod and the row's others isn't shown any
+   *  more, here or in the mod list's flags. The game gets the same mod's copy as before. */
+  function ignoreEntries({ mod, conflict }: ConflictRow): MenuEntry[] {
+    if (!conflict) return [];
+    const { file, others, ignored } = conflict;
+    const run = () => void edit('ignore_conflict', { name: mod, file, others, ignore: !ignored });
+    return [{ label: 'Ignore Conflict', checked: ignored, run }, 'separator'];
   }
 
   /** A Conflicts row in Explorer: a file as its mod has it (the part it comes from), else the mod's folder. */
@@ -716,10 +738,10 @@
   async function loadConflicts(game: string, profile: string, asked: number) {
     try {
       const found = await invoke<ModConflicts[]>('conflicts', { game, profile });
-      if (asked === viewsAsked) conflicts = found;
+      if (asked === viewsAsked) allConflicts = found;
     } catch (e) {
       log.warn(`conflicts of ${game}: ${e}`);
-      if (asked === viewsAsked) conflicts = [];
+      if (asked === viewsAsked) allConflicts = [];
     }
   }
 
@@ -1054,7 +1076,7 @@
     openModWindow: (mod, tab) => openModWindow(mod, tab),
     conflictEntries: (mod, one) => [
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
-      ...(one ? winEntries(mod.name, packedWinners(conflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
+      ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
     modUpdate: (name) => modUpdate(name),
   });
@@ -4131,6 +4153,17 @@
         </button>
       {/each}
     {/if}
+    {#if c === 'conflicts' && (someIgnored || listState['show-ignored-conflicts'])}
+      <button
+        class={['icon-button', { checked: listState['show-ignored-conflicts'] }]}
+        aria-label="Show Ignored Conflicts"
+        aria-pressed={listState['show-ignored-conflicts']}
+        {@attach hover({ text: 'Show Ignored Conflicts' })}
+        onclick={() => (listState['show-ignored-conflicts'] = !listState['show-ignored-conflicts'])}
+      >
+        <span class="codicon codicon-eye"></span>
+      </button>
+    {/if}
     {#if c === 'conflicts' && conflicts.length}
       <button
         class="icon-button"
@@ -4164,6 +4197,7 @@
     {#if c === 'conflicts'}<ConflictsTree
         bind:this={conflictsTree}
         {conflicts}
+        ignored={someIgnored}
         menu={conflictMenu}
         onkey={conflictKey}
         onopen={(row) => void showInModList(row.mod)}

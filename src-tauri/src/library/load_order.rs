@@ -152,6 +152,37 @@ pub struct LoadOrder {
     /// The lines, top to bottom.
     #[serde(default, rename = "entry")]
     pub entries: Vec<Entry>,
+    /// The conflicts the user doesn't want to see (#84).
+    #[serde(default, rename = "ignored-conflict", skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<IgnoredConflict>,
+}
+
+/// A conflict over one file between two mods that isn't shown (#84). Which mod wins stays as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredConflict {
+    /// The file's path in the game's folder, or inside the mods' archives.
+    pub file: String,
+    /// The two mods (or a mod and `Game Output`).
+    pub mods: [String; 2],
+}
+
+/// What a conflict is told apart by, without regard to case or to which mod is named first: its file and its mods.
+type ConflictKey = (String, String, String);
+
+fn conflict_key(file: &str, one: &str, other: &str) -> ConflictKey {
+    let (one, other) = (name_key(one), name_key(other));
+    let (first, second) = if one <= other { (one, other) } else { (other, one) };
+    (name_key(file), first, second)
+}
+
+/// A load order's ignored conflicts, to look many up in.
+pub struct IgnoredConflicts(HashSet<ConflictKey>);
+
+impl IgnoredConflicts {
+    /// Whether the conflict over `file` between the two mods is ignored.
+    pub fn has(&self, file: &str, one: &str, other: &str) -> bool {
+        !self.0.is_empty() && self.0.contains(&conflict_key(file, one, other))
+    }
 }
 
 impl Document for LoadOrder {
@@ -161,7 +192,8 @@ Each [[entry]] is a separator (a heading for the mods below it) or a mod: the na
 and whether the game gets it (enabled = true or false; a mod without it is off). You can edit this while
 Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.
 A mod's wins-over names mods it wins over inside packed files (archives), where the game's own order decides instead of
-this one.";
+this one. Each [[ignored-conflict]] is a file two mods share that the Conflicts view and the mod list don't show; the
+game still gets the winner's.";
 }
 
 impl LoadOrder {
@@ -247,6 +279,22 @@ impl LoadOrder {
         Ok(())
     }
 
+    /// Hides the conflicts over `file` between mod `name` and each of `others`, or with `ignore` off shows them again
+    /// (#84). Only what is shown changes: the same mod wins.
+    pub fn ignore_conflict(&mut self, file: &str, name: &str, others: &[String], ignore: bool) {
+        let keys: HashSet<ConflictKey> = others.iter().map(|other| conflict_key(file, name, other)).collect();
+        self.ignored.retain(|i| !keys.contains(&conflict_key(&i.file, &i.mods[0], &i.mods[1])));
+        if ignore {
+            let ignored = |other: &String| IgnoredConflict { file: file.into(), mods: [name.into(), other.clone()] };
+            self.ignored.extend(others.iter().map(ignored));
+        }
+    }
+
+    /// The ignored conflicts, to look many up in.
+    pub fn ignored_conflicts(&self) -> IgnoredConflicts {
+        IgnoredConflicts(self.ignored.iter().map(|i| conflict_key(&i.file, &i.mods[0], &i.mods[1])).collect())
+    }
+
     /// Each mod with the mods it wins over.
     fn choices_of_winners(&mut self) -> impl Iterator<Item = (&mut FolderName, &mut Vec<String>)> {
         self.entries.iter_mut().filter_map(|e| match e {
@@ -265,6 +313,9 @@ impl LoadOrder {
                 *other = new.to_string();
             }
         }
+        for name in self.ignored.iter_mut().flat_map(|i| &mut i.mods).filter(|n| same_name(n, old)) {
+            *name = new.to_string();
+        }
     }
 
     /// Drops a mod's entry (its mod deleted).
@@ -273,6 +324,7 @@ impl LoadOrder {
         for (_, over) in self.choices_of_winners() {
             over.retain(|o| !same_name(o, name));
         }
+        self.ignored.retain(|i| !i.mods.iter().any(|n| same_name(n, name)));
     }
 
     /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
@@ -431,6 +483,7 @@ mod tests {
                 a_mod("Double Jump", true),
                 a_mod("Body", true),
             ],
+            ..LoadOrder::default()
         };
         order.set_choice("double jump", Choice::Modules(vec!["Main".into(), "Kliff".into()])).unwrap();
         order.set_choice("Body", Choice::Variant("02 - Human".into())).unwrap();
@@ -467,6 +520,31 @@ mod tests {
         order.set_wins_over("B", &["new".into()], false).unwrap();
         assert_eq!(over(&mut order), ["", ""]);
         assert!(order.set_wins_over("Nope", &[], true).is_err());
+    }
+
+    #[test]
+    fn an_ignored_conflict_is_one_files_between_two_mods() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C"]));
+        assert!(!toml::to_string(&order).unwrap().contains("ignored"), "nothing to say, nothing written");
+        order.ignore_conflict("Docs\\readme.txt", "A", &["B".into(), "C".into()], true);
+        order.ignore_conflict("docs\\README.txt", "b", &["a".into()], true);
+        assert_eq!(order.ignored.len(), 2, "the same one from the other mod's side isn't added twice");
+        let text = toml::to_string(&order).unwrap();
+        assert!(text.contains("[[ignored-conflict]]"), "{text}");
+        assert_eq!(toml::from_str::<LoadOrder>(&text).unwrap(), order);
+
+        let has =
+            |order: &LoadOrder, file: &str, one: &str, other: &str| order.ignored_conflicts().has(file, one, other);
+        assert!(has(&order, "docs\\readme.txt", "B", "A") && has(&order, "docs\\readme.txt", "A", "C"));
+        assert!(!has(&order, "docs\\readme.txt", "B", "C"), "not between the other two");
+        assert!(!has(&order, "docs\\other.txt", "A", "B"), "nor another file");
+        order.rename_mod("B", &folder("New"));
+        assert!(has(&order, "docs\\readme.txt", "new", "A"), "it follows a rename");
+        order.remove_mod("C");
+        assert_eq!(order.ignored.len(), 1, "and goes with its mod");
+        order.ignore_conflict("docs\\readme.txt", "New", &["A".into()], false);
+        assert_eq!(order.ignored, []);
     }
 
     #[test]
@@ -553,6 +631,7 @@ mod tests {
                 a_mod("kept", false),
                 separator("s"),
             ],
+            ..LoadOrder::default()
         };
         let report = order.sync(&folders(&["kept", "New"]));
         assert_eq!(report.added, ["New"]);

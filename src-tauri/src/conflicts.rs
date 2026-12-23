@@ -29,6 +29,20 @@ pub struct Contest {
     pub inside: Option<Inside>,
     /// Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it.
     pub mods: Vec<String>,
+    /// Those of `mods` with which this conflict is ignored (#84): hidden, and won or lost as before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<String>,
+}
+
+impl Contest {
+    fn new(path: &str, inside: Option<Inside>, mods: Vec<String>) -> Self {
+        Self { path: path.to_owned(), inside, mods, ignored: Vec::new() }
+    }
+
+    /// The path that names the file: its own, or the one inside its archive. None: the archive has none for it.
+    fn file(&self) -> Option<&str> {
+        self.inside.as_ref().map_or(Some(&self.path), |inside| inside.name.as_deref())
+    }
 }
 
 /// Files packed inside an archive: one by its path, or how many the archive has no paths of.
@@ -101,10 +115,10 @@ pub fn find(
             continue;
         }
         for loser in &losers {
-            let contest = Contest { path: provided.path.clone(), inside: None, mods: vec![winner.clone()] };
+            let contest = Contest::new(&provided.path, None, vec![winner.clone()]);
             entry(loser, |m| &mut m.loses, contest);
         }
-        entry(&winner, |m| &mut m.wins, Contest { path: provided.path.clone(), inside: None, mods: losers });
+        entry(&winner, |m| &mut m.wins, Contest::new(&provided.path, None, losers));
     }
     let over = session::wins_over(order, &layers);
     let files = session::mod_files(&index, &layers, &over);
@@ -125,17 +139,23 @@ pub fn find(
         for holder in others {
             let name = owner(holder.order);
             if name != winner && !losers.contains(&name) {
-                let contest = Contest { path: holder.path.clone(), inside: inside.clone(), mods: vec![winner.clone()] };
+                let contest = Contest::new(&holder.path, inside.clone(), vec![winner.clone()]);
                 entry(&name, |m| &mut m.loses, contest);
                 losers.push(name);
             }
         }
         if !losers.is_empty() {
-            entry(&winner, |m| &mut m.wins, Contest { path: first.path.clone(), inside, mods: losers });
+            entry(&winner, |m| &mut m.wins, Contest::new(&first.path, inside, losers));
         }
     }
     let kept = kept_files(&files, &packed, owner, |path| plugin.is_some_and(|p| p.shares(path)));
+    let ignored = order.ignored_conflicts();
     for mods in found.values_mut() {
+        for contest in mods.wins.iter_mut().chain(&mut mods.loses) {
+            let Some(file) = contest.file() else { continue };
+            contest.ignored =
+                contest.mods.iter().filter(|other| ignored.has(file, &mods.name, other)).cloned().collect();
+        }
         mods.overridden = !mods.loses.is_empty() && kept.get(&mods.name).is_some_and(|&kept| !kept);
     }
     Ok(found.into_values().collect())
@@ -203,11 +223,8 @@ mod tests {
         let found = find(&setup, &order, &tmp.path().join("Game"), None, None).unwrap();
         let names: Vec<_> = found.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C", "Game Output"], "load order, an unused mod left out");
-        let contest = |path: &str, mods: &[&str]| Contest {
-            path: path.to_owned(),
-            inside: None,
-            mods: mods.iter().map(|&m| m.to_owned()).collect(),
-        };
+        let contest =
+            |path: &str, mods: &[&str]| Contest::new(path, None, mods.iter().map(|&m| m.to_owned()).collect());
         let [a, b, c, output] = found.as_slice() else { panic!() };
         assert_eq!(a.wins, []);
         assert_eq!(a.loses, [contest("bin64\\x.ini", &["Game Output"]), contest("data\\shared.xml", &["C"])]);
@@ -219,6 +236,13 @@ mod tests {
             [false, true, false, false],
             "B loses all it has, A keeps a.xml"
         );
+
+        order.ignore_conflict("Data\\SHARED.xml", "A", &["C".into()], true);
+        let found = find(&setup, &order, &tmp.path().join("Game"), None, None).unwrap();
+        let [a, b, c, _] = found.as_slice() else { panic!() };
+        assert_eq!((&a.loses[0].ignored, &a.loses[1].ignored), (&vec![], &vec!["C".to_owned()]), "that file only");
+        assert_eq!(b.loses[1].ignored, [""; 0], "still a conflict with B");
+        assert_eq!((&c.wins[0].mods, &c.wins[0].ignored), (&vec!["A".into(), "B".into()], &vec!["A".to_owned()]));
 
         let merging =
             find(&setup, &order, &tmp.path().join("Game"), Some(&stroma_crimson_desert::PLUGIN), None).unwrap();
@@ -259,10 +283,8 @@ mod tests {
         }
         let game = tmp.path().join("Game");
         let found = find(&setup, &order, &game, Some(&Packs(3)), None).unwrap();
-        let contest = |path: &str, name: Option<&str>, files, other: &str| Contest {
-            path: path.into(),
-            inside: Some(Inside { name: name.map(Into::into), files }),
-            mods: vec![other.into()],
+        let contest = |path: &str, name: Option<&str>, files, other: &str| {
+            Contest::new(path, Some(Inside { name: name.map(Into::into), files }), vec![other.into()])
         };
         assert_eq!(found[0].wins, [contest("a.pak", Some("cat.mesh"), 1, "B"), contest("a.pak", None, 2, "B")]);
         assert_eq!(found[1].loses, [contest("b.pak", Some("cat.mesh"), 1, "A"), contest("b.pak", None, 2, "A")]);
@@ -273,6 +295,12 @@ mod tests {
         let turned = find(&setup, &order, &game, Some(&Packs(3)), None).unwrap();
         assert_eq!(turned[1].wins.len(), 2, "B was let win");
         assert_eq!((turned[0].overridden, turned[1].overridden), (true, false));
+        order.ignore_conflict("Cat.mesh", "A", &["B".into()], true);
+        let ignored = find(&setup, &order, &game, Some(&Packs(3)), None).unwrap();
+        for contests in [&ignored[0].loses, &ignored[1].wins] {
+            assert_eq!(contests.iter().map(|c| c.ignored.len()).collect::<Vec<_>>(), [1, 0], "by its path inside");
+        }
+        order.ignore_conflict("cat.mesh", "A", &["B".into()], false);
         // (the game's list of its paths names one of the two the archives don't)
         let list = tmp.path().join("names.zip");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&list).unwrap());

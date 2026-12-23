@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRows,
+  anyIgnored,
   conflictRows,
   dropTarget,
   fileRows,
@@ -14,6 +15,7 @@ import {
   revealTop,
   shownRange,
   TypeAhead,
+  withoutIgnored,
 } from './tree';
 import type { Entry, LocatedFolder, ModConflicts, Place } from './types';
 
@@ -199,6 +201,38 @@ describe('conflict rows', () => {
       ['102 files', 'inside a.archive', ['C']],
       ['x.ini', undefined, []],
     ]);
+  });
+  it('hides ignored conflicts, and marks them when they show', () => {
+    const contest = (path: string, mods: string[], ignored?: string[]) => ({ path, mods, ignored });
+    const all: ModConflicts[] = [
+      { name: 'A', wins: [], loses: [contest('readme.txt', ['C'], ['C'])], overridden: true },
+      { name: 'B', wins: [], loses: [contest('readme.txt', ['C']), contest('x.ini', ['C'])], overridden: false },
+      {
+        name: 'C',
+        wins: [contest('readme.txt', ['A', 'B'], ['A']), contest('x.ini', ['B'])],
+        loses: [],
+        overridden: false,
+      },
+    ];
+    expect(anyIgnored(all)).toBe(true);
+    const shown = withoutIgnored(all);
+    expect(shown.map((m) => m.name)).toEqual(['B', 'C']);
+    expect(shown[1].wins.map((c) => c.mods)).toEqual([['B'], ['B']]);
+    const files = conflictRows(all, {}).filter((r) => r.depth === 2);
+    expect(files.map((r) => [r.mod, r.conflict?.file, r.conflict?.ignored, r.dim])).toEqual([
+      ['A', 'readme.txt', true, true],
+      ['B', 'readme.txt', false, false],
+      ['B', 'x.ini', false, false],
+      ['C', 'readme.txt', false, false],
+      ['C', 'x.ini', false, false],
+    ]);
+    expect(withoutIgnored(shown)).toBe(shown);
+  });
+  it('tells a packed file by its path inside, and offers no ignoring of those without one', () => {
+    const inside = (name: string | null) => ({ path: 'a.archive', inside: { name, files: 1 }, mods: ['B'] });
+    const loses = [inside('base\\cat.mesh'), inside(null)];
+    const rows = conflictRows([{ name: 'A', wins: [], loses, overridden: false }], {}).slice(2);
+    expect(rows.map((r) => r.conflict?.file)).toEqual(['base\\cat.mesh', undefined]);
   });
   it('leaves out what is folded', () => {
     expect(conflictRows(mods, { 'm:A': true, 'm:C/Winning': true }).map((r) => r.label)).toEqual(['A', 'C', 'Winning']);

@@ -500,6 +500,8 @@ export interface Contest {
   inside?: { name: string | null; files: number };
   /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
   mods: string[];
+  /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
+  ignored?: string[];
 }
 
 /** A mod's conflicts (core: conflicts::ModConflicts): the files it shares with other enabled mods. */
@@ -537,6 +539,8 @@ export interface ModListState {
   widths: Record<string, number>;
   /** The folded separators, by the profile's tab id. */
   folded: Record<string, string[]>;
+  /** Whether ignored conflicts show too (#84). */
+  'show-ignored-conflicts': boolean;
 }
 
 export interface UiState {

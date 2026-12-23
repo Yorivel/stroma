@@ -377,6 +377,25 @@ pub fn let_mod_win(
     edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
 }
 
+/// Hides the conflict over `file` between mod `name` and each of `others`, or shows it again (`ignore` off; #84).
+#[tauri::command]
+pub fn ignore_conflict(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    file: String,
+    others: Vec<String>,
+    ignore: bool,
+) -> Answer<GameView> {
+    let verb = if ignore { "ignored" } else { "shown again" };
+    let what = format!("conflict over {file} {verb}: {name} and {}", others.join(", "));
+    edit_order(&state, &game, profile.as_deref(), &what, |o| {
+        o.ignore_conflict(&file, &name, &others, ignore);
+        Ok(())
+    })
+}
+
 /// Use This Order: the winners inside packed files that an order a tool wrote comes down to (#56).
 #[tauri::command]
 pub fn use_tool_order(

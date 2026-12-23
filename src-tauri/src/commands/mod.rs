@@ -347,6 +347,7 @@ mod tests {
                 Entry::Mod { name: name("Gone"), enabled: false, choice: None, wins_over: Vec::new() },
                 Entry::Mod { name: name("B"), enabled: false, choice: None, wins_over: Vec::new() },
             ],
+            ..LoadOrder::default()
         };
         let report = SyncReport { missing: vec!["Gone".into()], ..SyncReport::default() };
         let notes = std::collections::BTreeMap::new();

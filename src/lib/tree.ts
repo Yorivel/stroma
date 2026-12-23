@@ -103,6 +103,28 @@ export interface ConflictRow extends TreeRow {
   path?: string;
   /** The mods that win over the row's files inside their archive: they can be told to lose them (#58). */
   winners?: string[];
+  /** A file's conflict, to ignore (#84): the path that names it (its own, or the one inside its archive), the mods it
+   *  is with, and whether it is ignored with all of them. None for files the archive doesn't name. */
+  conflict?: { file: string; others: string[]; ignored: boolean };
+}
+
+/** Whether any conflict is ignored (#84). */
+export const anyIgnored = (mods: ModConflicts[]): boolean =>
+  mods.some((m) => [...m.wins, ...m.loses].some((c) => c.ignored?.length));
+
+/** The conflicts without the ignored ones (#84): a file ignored with some of its mods stays for the others, and a mod
+ *  with none left goes. */
+export function withoutIgnored(mods: ModConflicts[]): ModConflicts[] {
+  if (!anyIgnored(mods)) return mods;
+  const kept = (contests: Contest[]) =>
+    contests.flatMap((c) => {
+      if (!c.ignored?.length) return [c];
+      const left = c.mods.filter((name) => !c.ignored?.includes(name));
+      return left.length ? [{ ...c, mods: left, ignored: [] }] : [];
+    });
+  return mods
+    .map((m) => ({ ...m, wins: kept(m.wins), loses: kept(m.loses) }))
+    .filter((m) => m.wins.length || m.loses.length);
 }
 
 /** How many files `contests` are about. */
@@ -143,6 +165,7 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
         const unnamed = f.inside && f.inside.name === null;
         const path = f.inside?.name ?? f.path;
         const cut = path.lastIndexOf('\\');
+        const ignored = f.mods.every((name) => f.ignored?.includes(name));
         out.push({
           key: `${group}/${f.path}/${f.inside?.name ?? ''}/${unnamed ? f.mods.join('/') : ''}`,
           depth: 2,
@@ -152,6 +175,8 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           mod: m.name,
           path: f.path,
           winners: label === 'Losing' ? packedWinners([f]) : [],
+          conflict: unnamed ? undefined : { file: path, others: f.mods, ignored },
+          dim: ignored,
           title: unnamed
             ? `${f.path}\nThe archive doesn't say what its files are called`
             : f.inside
