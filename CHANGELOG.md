@@ -35,6 +35,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Mod list: Del acts on the selection only when the active row is in it, else on the active row, as in VS Code's Explorer. It used to delete what was selected, even far out of sight.
 - Escape hides the notifications once nothing else uses it, as in VS Code.
 - The mod list, Explorer, Downloads and Saves & Settings show what changed on the disk when Stroma's window gets the focus again, and after every game or tool, not only one that wrote files into Game Output
+- Escape clears the Output view's filter
 
 ### Fixed
 

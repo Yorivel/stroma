@@ -60,6 +60,11 @@
       spellcheck="false"
       bind:value={output.filter}
       bind:this={filterBox}
+      onkeydown={(e) => {
+        if (e.key !== 'Escape' || !output.filter) return;
+        output.filter = ''; // (as VS Code's: Escape clears the filter, the focus stays)
+        e.preventDefault();
+      }}
     />
     <div class="viewpane-filter-controls" {@attach toolbar()}>
       <button
