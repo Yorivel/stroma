@@ -101,7 +101,7 @@ describe('Installing', () => {
     let retry = () => {};
     h.notify = (severity, message, _suggestion, action) => {
       log.push(`${severity}: ${message}`);
-      if (action?.label === 'Retry') retry = action.run;
+      for (const a of [action ?? []].flat()) if (a.label === 'Retry') retry = a.run;
     };
     const installing = new Installing(h);
     const done = installing.install(['a.zip', 'b.zip']);

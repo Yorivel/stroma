@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import type { AccountView, ActivityBadge, MenuEntry, NexusLimits } from '#lib/types.ts';
 import type { Workbench } from './context';
+import type { Operations } from './operations.svelte';
 
 /** What the account needs of the workbench besides the shared context. */
 export interface NexusAccountHost extends Workbench {
@@ -18,8 +19,7 @@ export interface NexusAccountHost extends Workbench {
   readonly onboarding: boolean;
   /** Offers to open Nexus Mods' links with Stroma (#46). */
   offerLinks(): void;
-  /** A task's notification with a Cancel (the workbench's withProgress look); gives what takes it away. */
-  busy(id: string, message: string, cancel: () => void): () => void;
+  readonly operations: Operations;
 }
 
 /** Nexus's API Access page, where a personal API key is made and copied. */
@@ -123,14 +123,17 @@ export class NexusAccount {
   async signIn() {
     if (this.account?.available) {
       // (VS Code's "Signing in to github.com...": the browser has the sign-in; Cancel ends the wait)
-      const done = this.#host.busy('nexus-sign-in', 'Signing in to Nexus Mods...', () => {
-        void this.#host.call('nexus_cancel_sign_in');
-      });
-      try {
-        this.#connected(await this.#host.call<AccountView>('nexus_sign_in'));
-      } finally {
-        done();
-      }
+      const view = await this.#host.operations.run(
+        {
+          id: 'nexus-sign-in',
+          title: 'Signing in to Nexus Mods',
+          failed: "Couldn't sign in to Nexus Mods",
+          again: () => void this.signIn(),
+          cancel: () => void this.#host.call('nexus_cancel_sign_in'),
+        },
+        () => invoke<AccountView>('nexus_sign_in'),
+      );
+      this.#connected(view);
       return;
     }
     this.keyAsk = { key: '', error: null, busy: false };

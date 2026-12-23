@@ -96,7 +96,7 @@ export class Links {
     if (!game) return;
     const collection = /^nxm:\/\/[^/]+\/collections\/([^/?#]+)/i.exec(link)?.[1];
     if (collection) return void host.collections.openLink(game, collection);
-    const path = await host.downloads.downloadFile(game, link);
+    const path = await host.downloads.downloadFile(game, link, () => void this.download(link));
     if (!path) return;
     const file = /\/files\/(\d+)/i.exec(link)?.[1];
     if (file && (await host.collections.arrived(game, Number(file), path))) return;

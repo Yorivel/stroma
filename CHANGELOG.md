@@ -18,6 +18,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Find (Ctrl+F) works in every tab and view, not only the mod list: in the search box of Downloads, Collections, the Nexus Mods tab, Settings, Keyboard Shortcuts and Output, and with a find box in a mod's page, a collection's and the release notes
 - A crash of Stroma's core leaves what went wrong in the log
 - A screen reader is told where a moved mod went
+- A download can be paused and resumed, and goes on from where it stopped
+- What fails says which mod or game it was, with Retry and Show Output: downloads, backups, moving a game, importing a backup and signing in
 
 ### Changed
 
@@ -38,6 +40,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Escape hides the notifications once nothing else uses it, as in VS Code.
 - The mod list, Explorer, Downloads and Saves & Settings show what changed on the disk when Stroma's window gets the focus again, and after every game or tool, not only one that wrote files into Game Output
 - Escape clears the Output view's filter
+- Running work whose notification is hidden shows in the status bar, and with Do Not Disturb too; a click on it opens the notifications
+- The same notification again takes the older one's place, as in VS Code
 
 ### Fixed
 
@@ -115,6 +119,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A right-click on the empty part of a list no longer opens the active row's menu.
 - Escape while dragging only ends the drag; the selection stays.
 - Nexus Mods and Downloads: another search, filter or order shows its first results; the list used to stay scrolled.
+- Clear All Notifications took away running downloads, which then popped up again
 
 ## [0.50.0] - 2026-12-22
 

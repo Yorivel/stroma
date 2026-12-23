@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /** The core's answers, by command. */
-const core = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, asked: [] as string[], fails: '' }));
+const core = vi.hoisted(() => ({
+  answers: {} as Record<string, unknown>,
+  asked: [] as string[],
+  log: [] as string[],
+  fails: '',
+}));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string) => {
+  Channel: class {},
+  invoke: async (command: string, args?: { link?: string }) => {
     core.asked.push(command);
+    if (command === 'download_nxm') return (core.log.push(`download ${args?.link}`), 'D:\\dl\\got.zip');
     if (core.fails) throw core.fails;
     return core.answers[command];
   },
@@ -28,10 +35,10 @@ const download = (key: string, modId: number, installed: string[] = []): Downloa
 
 /** `log` gathers what the actions do; `premium`: the account's. */
 function host(noted: string[] = [], log: string[] = [], premium = false): DownloadsHost {
+  core.log = log;
   return {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       if (command === 'open_link' || command === 'delete_download') log.push(`${command} ${JSON.stringify(args)}`);
-      if (command === 'download_nxm') return (log.push(`download ${args?.link}`), 'D:\\dl\\got.zip') as T;
       return core.answers[command] as T;
     },
     notify: () => {},
@@ -47,7 +54,10 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       install: async (files: string[], replace?: string) => void log.push(`install ${files} over ${replace}`),
       sortFiles: async () => {},
     } as unknown as Installing,
-    withProgress: (_id, _title, run) => run({} as never),
+    operations: {
+      run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
+      runs: () => false,
+    } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
   };

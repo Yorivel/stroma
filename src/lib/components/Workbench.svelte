@@ -5,7 +5,7 @@
    * Every action is a command (lib/commands.ts), defined once below: the menus, the command palette and the keyboard
    * all take it from there.
    */
-  import { Channel, invoke } from '@tauri-apps/api/core';
+  import { invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -127,6 +127,7 @@
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
   import { log } from '#lib/log.ts';
   import { OutputState, STROMA } from '#lib/output.svelte.ts';
+  import { Operations } from '#lib/workbench/operations.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
@@ -155,6 +156,7 @@
     MenuEntry,
     ModalPlace,
     Notice,
+    NoticeAction,
     Profile,
     FomodState,
     PanelAlignment,
@@ -185,9 +187,22 @@
 
   /** Shows a notification of the interface's own. The core's errors are phrases in lower case (they also go into
    *  log lines): shown, they start with a capital, as every notification does. */
-  function notify(severity: Severity, message: string, suggestion = '', action?: Notice['action'], mods?: string[]) {
+  function notify(
+    severity: Severity,
+    message: string,
+    suggestion = '',
+    action?: NoticeAction | NoticeAction[],
+    mods?: string[],
+  ) {
     message = message.charAt(0).toUpperCase() + message.slice(1);
-    notifications.add({ id: `ui-${++noticeCount}`, message, suggestion, severity, action, mods });
+    notifications.add({
+      id: `ui-${++noticeCount}`,
+      message,
+      suggestion,
+      severity,
+      actions: action && [action].flat(),
+      mods,
+    });
   }
 
   // --- Stroma's own updates and the outdated-version reminder: lib/workbench/appupdate.svelte.ts; its listeners
@@ -210,6 +225,9 @@
     void appUpdate.load();
     return unlisten(listen<UpdateState>('update-state', (e) => appUpdate.take(e.payload)));
   });
+
+  // --- The work running now (downloads, installs, backups, ...): lib/workbench/operations.svelte.ts
+  const operations = new Operations({ notifications, notify, showOutput: () => void openView('output') });
 
   // --- Work in the background (the core's progress.rs: 7-Zip being set up): the status bar's progress item.
   const progress = new WindowProgress();
@@ -1032,7 +1050,7 @@
     get installing(): Installing {
       return installing;
     },
-    withProgress: (id, title, run) => withProgress(id, title, run),
+    operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
   });
@@ -1444,7 +1462,7 @@
       return onboarding;
     },
     offerLinks: () => void links.offer(),
-    busy,
+    operations,
   });
   void nexus.load();
   $effect(() => unlisten(listen<boolean>('nexus-refused', (e) => nexus.refused(e.payload))));
@@ -1659,7 +1677,7 @@
     playVanilla,
     checkGameFiles: (game) => void checkGameFiles(game),
     confirmOutside: (game) => confirmOutside(game),
-    withProgress,
+    operations,
   });
 
   // --- Mods Outside Stroma (#75): the card that asks before it goes on, with its warning about online games; for a
@@ -1738,42 +1756,6 @@
     const key = await gameFolder.unfoldTo(path);
     await tick();
     gameFolderTree?.focus(key ?? undefined);
-  }
-
-  /** A long task in a notification, as VS Code's withProgress with a Cancel (the core's task `id`, cancel_task): it
-   *  shows once the core reports (after its own dialogs), says "<title>: <done> of <total>" with the bar, and goes
-   *  when the task ends. */
-  async function withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>) {
-    const notice = `progress-${id}`;
-    const progress = new Channel<[number, number]>();
-    let ended = false; // (the channel's last messages can come after the command's answer)
-    progress.onmessage = ([done, total]) => {
-      if (ended) return;
-      const change = { message: `${title}: ${bytes(done)} of ${bytes(total)}`, progress: total ? done / total : null };
-      if (notifications.all.some((n) => n.id === notice)) notifications.update(notice, change);
-      else busy(id, change.message, () => void call('cancel_task', { id }), change.progress);
-    };
-    try {
-      return await run(progress);
-    } finally {
-      ended = true;
-      notifications.clear(notice);
-    }
-  }
-
-  /** A task's notification (VS Code's withProgress in one): its message, the bar (null: it doesn't say how far) and
-   *  its Cancel; no close button. Gives what takes it away, for when the task ends. */
-  function busy(id: string, message: string, cancel: () => void, progress: number | null = null) {
-    const notice = `progress-${id}`;
-    notifications.add({
-      id: notice,
-      severity: 'info',
-      suggestion: '',
-      message,
-      progress,
-      action: { label: 'Cancel', run: cancel },
-    });
-    return () => notifications.clear(notice);
   }
 
   /** A profile tab's menu (#42): its profile's launch and the side bar's profile actions (on the tab, shown first), its
@@ -4668,7 +4650,8 @@
       updates={(current && updatesOf[current.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       message={statusMessage}
-      progress={progress.text}
+      progress={operations.hidden ?? progress.text}
+      onprogress={() => notifications.show()}
       bell={{
         icon: notifications.bellIcon,
         tip: notifications.bellTip,

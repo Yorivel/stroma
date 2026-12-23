@@ -42,15 +42,7 @@
   }
   .bit.busy {
     width: 2% !important;
-    animation: running 4s linear infinite;
-  }
-  @keyframes running {
-    from {
-      transform: translateX(0) scaleX(1);
-    }
-    to {
-      transform: translateX(4950%) scaleX(3);
-    }
+    animation: progress-running 4s linear infinite;
   }
   .detail {
     overflow: hidden;

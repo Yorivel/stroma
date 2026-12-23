@@ -652,14 +652,19 @@ export interface Notice {
   suggestion: string;
   /** Missing means a warning, as the core's notices are. A warning without an action offers "Don't Show Again". */
   severity?: Severity;
-  /** The interface's own notices: a button that does what fixes it ("Open Settings (TOML)"), instead of "Don't Show
-   *  Again". */
-  action?: { label: string; run: () => void };
+  /** The interface's own notices: buttons that do what fixes it ("Open Settings (TOML)"), instead of "Don't Show
+   *  Again"; the first is the primary one. */
+  actions?: NoticeAction[];
   /** The mods it is about: expanded (a click, or its chevron), it lists them, each to its row in the mod list. */
   mods?: string[];
   /** A task running (VS Code's withProgress in a notification): how far, 0-1 (null while it doesn't say). Its toast
-   *  stays until the task ends and has no close button; the action is its Cancel. */
+   *  stays until the task ends and has no close button; the actions stop it. */
   progress?: number | null;
+}
+
+export interface NoticeAction {
+  label: string;
+  run: () => void;
 }
 
 // --- The interface's own

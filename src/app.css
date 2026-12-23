@@ -896,6 +896,15 @@ html.dragging-view.drop-here * {
   outline-offset: -1px;
   pointer-events: none;
 }
+/* A progress bar whose length isn't known (progressbar.css). */
+@keyframes progress-running {
+  from {
+    transform: translateX(0) scaleX(1);
+  }
+  to {
+    transform: translateX(4950%) scaleX(3);
+  }
+}
 /* Only for screen readers (lib/aria.ts; aria.css). */
 .aria-container {
   position: absolute;

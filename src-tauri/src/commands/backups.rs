@@ -25,14 +25,54 @@ impl Drop for Cancellable {
     fn drop(&mut self) {
         // (its own flag only: a task by the same id still running keeps its own)
         lock(&CANCELS).retain(|(id, flag)| *id != self.0 || !Arc::ptr_eq(flag, &self.1));
+        lock(&KEEP).retain(|id| *id != self.0); // (paused just as it ended: nothing to keep)
     }
 }
 
-/// Cancels the task `id` (its notification's Cancel).
+/// The downloads that were paused, by task id: what came of each file, to go on from or to let go of.
+static PAUSED: Mutex<Vec<(String, std::path::PathBuf)>> = Mutex::new(Vec::new());
+
+/// Cancels the task `id` (its notification's Cancel); `keep`: pauses it, a download keeping what has come. A paused one
+/// that is cancelled loses that too.
 #[tauri::command]
-pub fn cancel_task(id: String) {
+pub fn cancel_task(id: String, keep: Option<bool>) -> Answer<()> {
     if let Some((_, flag)) = lock(&CANCELS).iter().find(|(t, _)| *t == id) {
+        if keep == Some(true) {
+            lock(&KEEP).push(id);
+        }
         flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        return Ok(());
+    }
+    let part = {
+        let mut paused = lock(&PAUSED);
+        let at = paused.iter().position(|(t, _)| *t == id);
+        at.map(|at| paused.remove(at).1)
+    };
+    match part.map(|part| (std::fs::remove_file(&part), part)) {
+        Some((Err(e), part)) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{} couldn't be deleted: {e}", part.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The tasks told to stop that are to keep what has come.
+static KEEP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The download `id` stopped with `part` there: kept when it was paused, else let go of.
+pub(super) fn stopped(id: &str, part: std::path::PathBuf) {
+    let kept = {
+        let mut keep = lock(&KEEP);
+        let before = keep.len();
+        keep.retain(|t| t != id);
+        keep.len() < before
+    };
+    if kept {
+        let mut paused = lock(&PAUSED);
+        paused.retain(|(t, _)| t != id);
+        paused.push((id.to_owned(), part));
+    } else {
+        let _ = std::fs::remove_file(&part);
     }
 }
 

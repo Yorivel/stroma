@@ -5,7 +5,7 @@
  * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
 import { untrack } from 'svelte';
-import { invoke, type Channel } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { currentFiles, nameLines } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
@@ -27,6 +27,7 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Installing } from './installing.svelte';
+import { bytesTold, type Operations } from './operations.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
@@ -39,7 +40,7 @@ export interface DownloadsHost extends Workbench {
   readonly nexusDomain: string | null;
   readonly installing: Installing;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
-  withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>): Promise<T>;
+  readonly operations: Operations;
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
   showInModList(name: string): void;
@@ -111,8 +112,6 @@ export class Downloads {
   game = '';
   /** How many reads of pages for the view are under way (its rows show skeletons meanwhile). */
   pageReads = $state(0);
-  /** The files downloading, by task id (`downloadFile`). */
-  #downloading = new Set<string>();
   /** The selected row's key (its page shows in the Secondary Side Bar). */
   selected = $state<string | null>(null);
   #host: DownloadsHost;
@@ -433,7 +432,9 @@ export class Downloads {
     if (!into) return;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
-      const path = await this.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`);
+      const path = await this.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`, () =>
+        this.getFile(modId, fileId, replace, answers, into),
+      );
       if (path) await host.installing.install([path], replace, answers && { [path]: answers }, target);
       return;
     }
@@ -710,24 +711,33 @@ export class Downloads {
     await this.changed(game);
   }
 
-  /** Downloads a link's file into the game's downloads, its progress in a notification of its own (the core's task
-   *  `download:<game>:<file id>`: several run at once); the file's path (null when cancelled, refused or already
-   *  downloading: said already). */
-  async downloadFile(game: Game, link: string): Promise<string | null> {
+  /** Downloads a link's file into the game's downloads (the core's task `download:<game>:<file id>`: several run at
+   *  once); the file's path (null when cancelled, paused, refused or already downloading: said already). `again`: all
+   *  of what the file is wanted for, for Retry and Resume. */
+  async downloadFile(game: Game, link: string, again: () => void): Promise<string | null> {
     const host = this.#host;
     const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
     const task = `download:${game.id}:${fileId}`;
     const name = this.#of(game.id).pages[Number(modId)]?.name;
-    if (this.#downloading.has(task)) {
+    const { operations } = host;
+    if (operations.runs(task)) {
       host.notify('info', `${name ? `'${name}'` : 'That file'} is downloading already.`);
       return null;
     }
-    this.#downloading.add(task);
-    const path = await host
-      .withProgress(task, name ? `Downloading '${name}'` : 'Downloading', (progress) =>
-        host.call<string | null>('download_nxm', { game: game.id, link, progress }),
-      )
-      .finally(() => this.#downloading.delete(task));
+    const what = name ? `'${name}'` : 'a file';
+    const cancel = (keep: boolean) => () => void host.call('cancel_task', { id: task, keep });
+    const path = await operations.run(
+      {
+        id: task,
+        title: `Downloading ${what}`,
+        about: { game: game.id, modId: Number(modId) },
+        failed: `Couldn't download ${what}`,
+        again,
+        cancel: cancel(false),
+        pause: cancel(true),
+      },
+      (tell) => invoke<string | null>('download_nxm', { game: game.id, link, progress: bytesTold(tell) }),
+    );
     if (path) void this.changed(game.id);
     return path ?? null;
   }

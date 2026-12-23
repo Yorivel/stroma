@@ -1,0 +1,210 @@
+/*
+ * The work that is running, in one place (as VS Code's progress service, services/progress/browser/progressService.ts):
+ * downloads, installs, backups, moves, a collection. Each is named, says how far it is, can be stopped where the core
+ * can stop it, and when it fails says what failed and offers to do it again. Whoever shows running work reads this
+ * list: the notifications, the status bar (for one whose notification is hidden), a mod's button, the question before
+ * Stroma closes. The core's small tasks (7-Zip being set up) are the status bar's own (lib/progress.svelte.ts).
+ */
+import { Channel } from '@tauri-apps/api/core';
+import { bytes } from '#lib/format.ts';
+import { log } from '#lib/log.ts';
+import type { NotificationsModel } from '#lib/notifications.svelte.ts';
+import type { Notice, NoticeAction } from '#lib/types.ts';
+
+/** How far it is: words ("3.8 MB of 9.5 MB"), and 0 to 1 when it can say. */
+export type Tell = (detail: string, progress?: number | null) => void;
+
+/** What it is done to, for the rows and cards that show it. */
+export interface About {
+  game: string;
+  modId?: number;
+  /** The archive's file name. */
+  file?: string;
+}
+
+export interface Operation {
+  /** One of each at a time; the core's task id where it has one (`cancel_task`). */
+  id: string;
+  /** "Downloading 'Alpha'". */
+  title: string;
+  detail: string;
+  progress: number | null;
+  /** Paused: it stopped and what is there stays, until it is resumed or cancelled. */
+  paused: boolean;
+  about?: About;
+}
+
+export interface OperationOptions {
+  id: string;
+  title: string;
+  about?: About;
+  /** What is said when it fails, before the reason: "Couldn't download 'Alpha'". */
+  failed: string;
+  /** Does it again: Retry, and Resume of one that can be paused. */
+  again?: () => void;
+  /** Stops it; missing: it can't be stopped. */
+  cancel?: () => void;
+  /** Stops it and keeps what is there. */
+  pause?: () => void;
+  /** It has a question of its own first (a file picker): shown from its first word on. */
+  asksFirst?: boolean;
+  /** A step of other work: its progress is told there, with no notification of its own. */
+  within?: Tell;
+}
+
+/** What the operations need of the workbench. */
+export interface OperationsHost {
+  readonly notifications: NotificationsModel;
+  notify(severity: 'error', message: string, suggestion: string, actions: NoticeAction[]): void;
+  showOutput(): void;
+}
+
+/** A core command's `progress` channel of bytes done and in all, told as words. */
+export function bytesTold(tell: Tell): Channel<[number, number]> {
+  const channel = new Channel<[number, number]>();
+  channel.onmessage = ([done, total]) => tell(`${bytes(done)} of ${bytes(total)}`, total ? done / total : null);
+  return channel;
+}
+
+const noticeOf = (id: string) => `task-${id}`;
+
+export class Operations {
+  /** What is running or paused, newest first. */
+  all = $state.raw<Operation[]>([]);
+  #host: OperationsHost;
+  /** Those told to stop or pause, until their work has ended. */
+  #stopping = new Set<string>();
+  /** What goes on with each paused one. */
+  #again = new Map<string, () => void>();
+
+  constructor(host: OperationsHost) {
+    this.#host = host;
+  }
+
+  find = (id: string): Operation | undefined => this.all.find((o) => o.id === id);
+
+  /** Whether `id` runs (a paused one doesn't, once it has stopped). */
+  runs = (id: string): boolean => this.find(id)?.paused === false || this.#stopping.has(id);
+
+  /** The work on a mod or an archive of a game. */
+  on(game: string, mod: { modId: number | null; files: string[] }): Operation | undefined {
+    return this.all.find(
+      ({ about }) =>
+        about?.game === game &&
+        ((about.modId !== undefined && about.modId === mod.modId) ||
+          (about.file !== undefined && mod.files.includes(about.file))),
+    );
+  }
+
+  /** The status bar's words for the newest running work whose notification doesn't show: hidden, or Do Not Disturb
+   *  (progressService.ts: a notification progress that is hidden goes on in the status bar). */
+  get hidden(): string | null {
+    const { toasts, centreVisible } = this.#host.notifications;
+    const one = centreVisible ? undefined : this.all.find((o) => !o.paused && !toasts.includes(noticeOf(o.id)));
+    if (!one || !this.#host.notifications.all.some((n) => n.id === noticeOf(one.id))) return null;
+    return words(one);
+  }
+
+  /** Runs `work`, shown until it ends. Null when it failed (told), was cancelled or paused. */
+  async run<T>(o: OperationOptions, work: (tell: Tell) => Promise<T>): Promise<T | null> {
+    const { notifications } = this.#host;
+    const notice = noticeOf(o.id);
+    this.#drop(o.id); // (a paused one goes on)
+    this.all = [{ id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about }, ...this.all];
+    let ended = false; // (a channel's last messages can come after the command's answer)
+    const shows = () => {
+      if (!o.within) notifications.add({ ...this.#notice(o), id: notice, severity: 'info', suggestion: '' });
+    };
+    const tell: Tell = (detail, progress = null) => {
+      if (ended || this.#stopping.has(o.id)) return;
+      if (!notifications.all.some((n) => n.id === notice)) shows();
+      this.#change(o.id, { detail, progress });
+      o.within?.(detail, progress);
+    };
+    if (!o.asksFirst) shows();
+    let paused = false;
+    try {
+      const done = await work(tell);
+      paused = done === null && this.#stopping.has(o.id) && !!this.find(o.id)?.paused;
+      return done;
+    } catch (e) {
+      this.#change(o.id, { paused: false });
+      if (this.#stopping.has(o.id)) log.info(`${o.title}, stopped: ${e}`);
+      else this.#fail(o, String(e));
+      return null;
+    } finally {
+      ended = true;
+      this.#stopping.delete(o.id);
+      if (paused) this.#paused(o);
+      else this.#drop(o.id);
+    }
+  }
+
+  /** The buttons of one running. */
+  #notice(o: OperationOptions): Pick<Notice, 'message' | 'progress' | 'actions'> {
+    const stop = (how: (() => void) | undefined, paused: boolean) => () => {
+      this.#stopping.add(o.id);
+      this.#change(o.id, { paused });
+      how?.();
+    };
+    return {
+      message: `${o.title}...`,
+      progress: null,
+      actions: [
+        ...(o.pause && o.again ? [{ label: 'Pause', run: stop(o.pause, true) }] : []),
+        ...(o.cancel ? [{ label: 'Cancel', run: stop(o.cancel, false) }] : []),
+      ],
+    };
+  }
+
+  /** It stopped with what is there kept: Resume goes on, Cancel lets go of it (the core drops what it kept). */
+  #paused(o: OperationOptions) {
+    const { notifications } = this.#host;
+    notifications.clear(noticeOf(o.id));
+    const detail = this.find(o.id)?.detail;
+    if (o.again) this.#again.set(o.id, o.again);
+    notifications.add({
+      id: noticeOf(o.id),
+      severity: 'info',
+      message: `Paused: ${o.title}${detail ? ` (${detail})` : ''}`,
+      suggestion: '',
+      actions: [
+        { label: 'Resume', run: () => this.resume(o.id) },
+        {
+          label: 'Cancel',
+          run: () => {
+            o.cancel?.();
+            this.#drop(o.id);
+          },
+        },
+      ],
+    });
+  }
+
+  /** Resumes the paused `id`. */
+  resume(id: string) {
+    if (this.find(id)?.paused) this.#again.get(id)?.();
+  }
+
+  #fail(o: OperationOptions, reason: string) {
+    if (o.within) throw reason; // (the work it is a step of says it)
+    this.#host.notify('error', `${o.failed}: ${reason}`, '', [
+      ...(o.again ? [{ label: 'Retry', run: o.again }] : []),
+      { label: 'Show Output', run: this.#host.showOutput },
+    ]);
+  }
+
+  #change(id: string, change: Partial<Operation>) {
+    this.all = this.all.map((o) => (o.id === id ? { ...o, ...change } : o));
+    const now = this.find(id);
+    if (now) this.#host.notifications.update(noticeOf(id), { message: words(now), progress: now.progress });
+  }
+
+  #drop(id: string) {
+    this.#again.delete(id);
+    this.all = this.all.filter((o) => o.id !== id);
+    this.#host.notifications.clear(noticeOf(id));
+  }
+}
+
+const words = (o: Operation) => (o.detail ? `${o.title}: ${o.detail}` : `${o.title}...`);

@@ -132,7 +132,8 @@ pub fn nexus_links() -> crate::shell::Links {
 }
 
 /// Downloads the file a "Mod Manager Download" link names (#10, `nexus/download.rs`) into game `game`'s downloads
-/// folder (task id `download:<game>`, its progress on `progress`). The file's path; None when cancelled.
+/// folder (task id `download:<game>`, its progress on `progress`). The file's path; None when cancelled or
+/// paused (`cancel_task`).
 #[tauri::command]
 pub async fn download_nxm(
     state: State<'_>,
@@ -153,14 +154,18 @@ pub async fn download_nxm(
     answer(state.stays_put(&managed))?;
     let (dir, _) = managed.downloads_dir(&data);
     let credential = answer(nexus.credential().await)?;
-    let task = Cancellable::start(format!("download:{game}:{}", file.file_id)); // (one per file: several run at once)
+    let id = format!("download:{game}:{}", file.file_id); // (one per file: several run at once)
+    let task = Cancellable::start(id.clone());
     log::info!("downloading file {} of mod {} for {}", file.file_id, file.mod_id, managed.name);
     match answer(download::file(nexus.client(), &credential, &file, &dir, &task.1, progress_to(progress)).await)? {
         download::Done::Saved(path) => {
             log::info!("downloaded {}", path.display());
             Ok(Some(path.display().to_string()))
         }
-        download::Done::Cancelled => Ok(None),
+        download::Done::Stopped(part) => {
+            backups::stopped(&id, part);
+            Ok(None)
+        }
     }
 }
 

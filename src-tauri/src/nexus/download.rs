@@ -48,8 +48,8 @@ struct Mirror {
 pub enum Done {
     /// The file, whole, in the folder.
     Saved(PathBuf),
-    /// Cancelled: nothing kept.
-    Cancelled,
+    /// Told to stop: what has come of it, for the caller to keep or delete.
+    Stopped(PathBuf),
 }
 
 /// How one try ended.
@@ -71,8 +71,8 @@ enum Check {
     Wrong(String),
 }
 
-/// Downloads the file of `link` into `dir`, telling `progress` the bytes so far and in all; `cancel` stops it (the
-/// part written is removed). A part an earlier download left goes on.
+/// Downloads the file of `link` into `dir`, telling `progress` the bytes so far and in all; `cancel` stops it
+/// (what has come stays, named in the answer). A part an earlier download left goes on.
 ///
 /// # Errors
 ///
@@ -119,10 +119,7 @@ pub async fn file(
             fetch(client, url.as_deref().unwrap_or_default(), &part, &mut have, expected, cancel, &mut progress).await?
         };
         match step {
-            Step::Cancelled => {
-                let _ = std::fs::remove_file(&part);
-                return Ok(Done::Cancelled);
-            }
+            Step::Cancelled => return Ok(Done::Stopped(part)),
             Step::CutShort(why) => {
                 fruitless = if have > before { 0 } else { fruitless + 1 };
                 if fruitless >= TRIES {
@@ -159,8 +156,7 @@ pub async fn file(
             },
         }
         if cancel.load(Ordering::Relaxed) {
-            let _ = std::fs::remove_file(&part);
-            return Ok(Done::Cancelled);
+            return Ok(Done::Stopped(part));
         }
     }
     std::fs::rename(&part, &to).map_err(io("save", &to))?;

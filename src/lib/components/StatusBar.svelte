@@ -22,6 +22,7 @@
     updates = 0,
     message = '',
     progress = null,
+    onprogress,
     outside = false,
     hidden = $bindable([]),
     bell,
@@ -43,6 +44,8 @@
     /** Work in the background, as VS Code's window progress shows it (progressService.ts: "<title>: <message>"
      *  behind a spinning icon, the last item on the left but for the status message); null when there is none. */
     progress?: string | null;
+    /** A click on it: the notifications, where running work can be stopped (createWindowProgress, showList). */
+    onprogress: () => void;
     /** The game plays its mods when started outside Stroma (#75): an item after the game's. */
     outside?: boolean;
     /** The items hidden from its context menu, by id (State.toml). */
@@ -108,7 +111,17 @@
         ]
       : []),
     ...(progress
-      ? [{ id: 'progress', name: 'Progress Message', icon: 'loading', spin: true, text: progress, tip: progress }]
+      ? [
+          {
+            id: 'progress',
+            name: 'Progress Message',
+            icon: 'loading',
+            spin: true,
+            text: progress,
+            tip: progress,
+            run: onprogress,
+          },
+        ]
       : []),
   ]);
   const right = $derived<Item[]>([

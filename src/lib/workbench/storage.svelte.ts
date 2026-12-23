@@ -6,12 +6,12 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
-import type { Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
 import type { Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
+import { bytesTold, type Operations } from './operations.svelte';
 
 /** What the libraries need of the workbench besides the shared context. */
 export interface StorageHost extends Workbench {
@@ -31,7 +31,7 @@ export interface StorageHost extends Workbench {
   /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
   confirmOutside(game: Game): Promise<boolean | null>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
-  withProgress<T>(id: string, title: string, run: (progress: Channel<[number, number]>) => Promise<T>): Promise<T>;
+  readonly operations: Operations;
 }
 
 /** A library as the move and import picks list it: its folder, and what is known of its drive. */
@@ -100,28 +100,42 @@ export class Storage {
         { id: 'profiles', label: 'Profiles', description: plural(profiles, 'profile'), picked: true },
         { id: 'downloads', label: 'Downloads', description: downloads === undefined ? undefined : bytes(downloads) },
       ],
-      onaccept: async (picked) => {
+      onaccept: (picked) => {
         const include = {
           profiles: picked.some((p) => p.id === 'profiles'),
           downloads: picked.some((p) => p.id === 'downloads'),
         };
-        if (one) {
-          const file = await host.withProgress(`backup:${game.id}`, `Backing up ${game.name}`, (progress) =>
-            host.call<string | null>('back_up_game', { game: game.id, ...include, progress }),
-          );
-          if (file) host.notify('info', `Backed up ${game.name} to ${file}.`);
-          return;
-        }
-        const files = await host.withProgress('backup:all', `Backing up ${list.length} games`, (progress) =>
-          host.call<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress }),
-        );
-        if (files?.length) {
-          const folder = folderOf(files[0]);
-          host.notify('info', `Backed up ${plural(files.length, 'game')} to ${folder}.`);
-        }
+        void this.#backUp(list, include);
       },
     });
   };
+
+  async #backUp(list: StorageGame[], include: { profiles: boolean; downloads: boolean }) {
+    const host = this.#host;
+    const [game] = list;
+    const one = list.length === 1;
+    const id = one ? `backup:${game.id}` : 'backup:all';
+    const what = one ? game.name : `${list.length} games`;
+    const task = {
+      id,
+      title: `Backing up ${what}`,
+      failed: `Couldn't back up ${what}`,
+      again: () => void this.#backUp(list, include),
+      cancel: () => void host.call('cancel_task', { id }),
+      asksFirst: true,
+    };
+    if (one) {
+      const file = await host.operations.run(task, (tell) =>
+        invoke<string | null>('back_up_game', { game: game.id, ...include, progress: bytesTold(tell) }),
+      );
+      if (file) host.notify('info', `Backed up ${game.name} to ${file}.`);
+      return;
+    }
+    const files = await host.operations.run(task, (tell) =>
+      invoke<string[] | null>('back_up_games', { games: list.map((g) => g.id), ...include, progress: bytesTold(tell) }),
+    );
+    if (files?.length) host.notify('info', `Backed up ${plural(files.length, 'game')} to ${folderOf(files[0])}.`);
+  }
 
   /** "Back Up All Games...": every game of every connected library (the page's list, read first if needed). */
   async backUpAll() {
@@ -144,13 +158,22 @@ export class Storage {
       size === undefined || !l.drive || l.drive.root === from.drive?.root || l.drive.free > size;
     const others = this.libraries.filter((l) => l.connected && l.id !== from.id);
     const run = async (target: { library?: string; own?: string }, dir: string) => {
-      const moved = await host.withProgress(`move:${game.id}`, `Moving ${game.name}`, (progress) =>
-        host.call<{ id: string; left: string | null } | null>('move_game', {
-          game: game.id,
-          library: target.library,
-          own: target.own,
-          progress,
-        }),
+      const id = `move:${game.id}`;
+      const moved = await host.operations.run(
+        {
+          id,
+          title: `Moving ${game.name}`,
+          failed: `Couldn't move ${game.name}`,
+          again: () => void run(target, dir),
+          cancel: () => void host.call('cancel_task', { id }),
+        },
+        (tell) =>
+          invoke<{ id: string; left: string | null } | null>('move_game', {
+            game: game.id,
+            library: target.library,
+            own: target.own,
+            progress: bytesTold(tell),
+          }),
       );
       if (!moved) return;
       await Promise.all([this.load(), host.moved(game.id, moved.id)]);
@@ -181,8 +204,16 @@ export class Storage {
     if (!picked) return;
     const [file, name] = picked;
     const run = async (library: LibraryView) => {
-      const id = await host.withProgress(`import:${file}`, `Importing ${name}`, (progress) =>
-        host.call<string | null>('import_backup', { file, library: library.id, progress }),
+      const task = `import:${file}`;
+      const id = await host.operations.run(
+        {
+          id: task,
+          title: `Importing ${name}`,
+          failed: `Couldn't import ${name}`,
+          again: () => void run(library),
+          cancel: () => void host.call('cancel_task', { id: task }),
+        },
+        (tell) => invoke<string | null>('import_backup', { file, library: library.id, progress: bytesTold(tell) }),
       );
       if (!id) return;
       await this.#reread();

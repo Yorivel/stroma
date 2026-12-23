@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const { invoke, confirm } = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 vi.mock('#lib/tauri.ts', () => ({ confirm }));
 
 import { API_ACCESS_PAGE, NexusAccount, resetAt, type NexusAccountHost } from './nexusaccount.svelte';
+import type { OperationOptions, Operations } from './operations.svelte';
 import type { AccountView, MenuEntry, NexusLimits } from '#lib/types.ts';
 
 const signedOut = { available: false, account: null, signingIn: false, apiKey: false, refused: false } as AccountView;
@@ -18,6 +20,7 @@ const labels = (entries: MenuEntry[]): string[] =>
 
 function host(answers: Record<string, unknown> = {}, onboarding = false) {
   const [calls, log, cancels] = [[] as [string, unknown][], [] as string[], [] as (() => void)[]];
+  invoke.mockImplementation(async (command: string) => answers[command] ?? null);
   const h: NexusAccountHost = {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
@@ -28,23 +31,25 @@ function host(answers: Record<string, unknown> = {}, onboarding = false) {
     ask: () => {},
     onboarding,
     offerLinks: () => void log.push('offer links'),
-    busy: (id, message, cancel) => {
-      log.push(`busy ${id}: ${message}`);
-      cancels.push(cancel);
-      return () => void log.push(`done ${id}`);
-    },
+    operations: {
+      run: async (o: OperationOptions, work: () => Promise<unknown>) => {
+        log.push(`run ${o.id}: ${o.title}`);
+        cancels.push(o.cancel!);
+        return work();
+      },
+    } as unknown as Operations,
   };
   return { h, calls, log, cancels };
 }
 
 describe('NexusAccount', () => {
-  it("shows the browser sign-in's wait with a Cancel that ends it, and takes it away after", async () => {
+  it("shows the browser sign-in's wait with a Cancel that ends it, as running work", async () => {
     const available = { ...signedOut, available: true };
     const { h, calls, log, cancels } = host({ nexus_account: available, nexus_sign_in: available });
     const nexus = new NexusAccount(h);
     await nexus.load();
     await nexus.signIn();
-    expect(log).toEqual(['busy nexus-sign-in: Signing in to Nexus Mods...', 'done nexus-sign-in']);
+    expect(log).toEqual(['run nexus-sign-in: Signing in to Nexus Mods']);
     cancels[0]();
     expect(calls.at(-1)?.[0]).toBe('nexus_cancel_sign_in');
     expect(nexus.shown).toBe(false); // (not signed in: no account dialog, no links offered)

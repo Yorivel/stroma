@@ -77,8 +77,8 @@
   );
   /** The centre's rows: newest first (the model adds at the top). */
   const rows = $derived(model.all.toReversed());
-  /** A toast's own action is its button; else warnings offer "Don't Show Again"; no other toast has buttons. */
-  const hasButtons = (n: Notice) => !!n.action || severityOf(n) === 'warning';
+  /** A toast's own actions are its buttons; else warnings offer "Don't Show Again"; no other toast has buttons. */
+  const hasButtons = (n: Notice) => !!n.actions?.length || severityOf(n) === 'warning';
   /** The notifications expanded to the mods they are about (notificationsViewItem `toggle`). */
   let expanded = $state<Record<string, boolean>>({});
   /** A click on the message expands it (VS Code: a double-click), unless it ended a text selection. */
@@ -265,10 +265,9 @@
       <div class="details-row">
         <span class="source">Source: Stroma</span>
         <div class="buttons">
-          {#if n.action}
-            {const action = $derived(n.action)}
+          {#each n.actions ?? [] as action, i (action.label)}
             <button
-              class="monaco-button primary"
+              class={['monaco-button', i ? 'secondary' : 'primary']}
               onclick={() => {
                 model.clear(n.id);
                 action.run();
@@ -278,7 +277,7 @@
             </button>
           {:else}
             <button class="monaco-button primary" onclick={() => dontShowAgain(n.id)}>Don't Show Again</button>
-          {/if}
+          {/each}
         </div>
       </div>
     {/if}
@@ -292,7 +291,7 @@
         aria-valuemax="100"
         aria-valuenow={n.progress === null ? undefined : Math.round(n.progress * 100)}
       >
-        <div class="progress-bit" style:width="{(n.progress ?? 0) * 100}%"></div>
+        <div class={['progress-bit', { busy: n.progress === null }]} style:width="{(n.progress ?? 0) * 100}%"></div>
       </div>
     {/if}
   </div>
@@ -336,7 +335,7 @@
           class="icon-button"
           aria-label="Clear All Notifications"
           {@attach hover({ text: 'Clear All Notifications' })}
-          disabled={!model.all.length}
+          disabled={!model.clearable}
           onclick={() => model.clearAll()}
         >
           <span class="codicon codicon-clear-all"></span>
@@ -464,6 +463,11 @@
   .progress-bit {
     height: 100%;
     background: var(--progress);
+  }
+  /* (how far isn't known: VS Code's infinite bar, app.css) */
+  .progress-bit.busy {
+    width: 2% !important;
+    animation: progress-running 4s linear infinite;
   }
   .main-row {
     display: flex;
@@ -621,5 +625,10 @@
   .notification-row:focus .notification-list-item {
     outline: 1px solid var(--focus);
     outline-offset: -1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-bit.busy {
+      animation: none;
+    }
   }
 </style>

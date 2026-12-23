@@ -17,7 +17,7 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
   const h: LinksHost = {
     call: async <T>() => (options.links ?? null) as T,
     notify: (severity, message, _suggestion, action) =>
-      void log.push(`${severity}: ${message}${action ? ` [${action.label}]` : ''}`),
+      void log.push(`${severity}: ${message}${action ? ` [${[action].flat().map((a) => a.label)}]` : ''}`),
     current: options.open === false ? null : ({ game: { id: 'Alba' } } as unknown as GameView),
     ask: (request) => {
       log.push(`asked: ${request.items?.map((i) => i.id).join(',')}`);
@@ -63,7 +63,7 @@ describe('Links', () => {
     const later: string[] = [];
     const h = host(later);
     let install = () => {};
-    h.notify = (_severity, _message, _suggestion, action) => void (install = action!.run);
+    h.notify = (_severity, _message, _suggestion, action) => void (install = [action!].flat()[0].run);
     await new Links(h).download('nxm://cyra/mods/1/files/2');
     install();
     expect(later.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');

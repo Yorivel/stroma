@@ -70,4 +70,24 @@ describe('NotificationsModel (VS Code notificationsStatus.ts, notificationsCente
     expect(m.all).toHaveLength(1);
     expect(m.unseen).toBe(1);
   });
+
+  it('puts one that says the same in the place of the older (notifications.ts addNotification)', () => {
+    const m = new NotificationsModel();
+    const failed = (id: string, label = 'Retry'): Notice => ({
+      ...notice(id, 'error'),
+      message: 'No connection',
+      actions: [{ label, run: () => {} }],
+    });
+    m.add(failed('a'), notice('b'), failed('c'), failed('d', 'Continue'));
+    expect(m.all.map((n) => n.id)).toEqual(['b', 'c', 'd']);
+    expect(m.unseen).toBe(3);
+  });
+
+  it('leaves running work alone on Clear All', () => {
+    const m = new NotificationsModel();
+    m.add(notice('a'), { ...notice('task'), progress: null });
+    m.clearAll();
+    expect(m.all.map((n) => n.id)).toEqual(['task']);
+    expect([m.toasts, m.clearable]).toEqual([['task'], false]);
+  });
 });

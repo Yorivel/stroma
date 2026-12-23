@@ -13,6 +13,18 @@ export type NotificationsPosition = SettingValues['notifications-position'];
 /** Missing means a warning, as the core's notices are. */
 export const severityOf = (n: Notice): Severity => n.severity ?? 'warning';
 
+/** It tells of work that is running. */
+const runs = (n: Notice) => n.progress !== undefined;
+
+/** The same words and buttons (notifications.ts NotificationViewItem equals; one of running work is always its own). */
+const saysTheSame = (a: Notice, b: Notice) =>
+  !runs(a) &&
+  !runs(b) &&
+  severityOf(a) === severityOf(b) &&
+  a.message === b.message &&
+  a.suggestion === b.suggestion &&
+  `${a.actions?.map((x) => x.label)}` === `${b.actions?.map((x) => x.label)}`;
+
 export class NotificationsModel {
   /** Every notification not yet cleared, oldest first. */
   all = $state<Notice[]>([]);
@@ -29,10 +41,13 @@ export class NotificationsModel {
   /** Do Not Disturb: only errors show as toasts (notificationsModel: the others come in silent). Saved in State.toml. */
   doNotDisturb = $state(false);
 
-  /** Adds notifications (one already there by id is left as it is). */
+  /** Adds notifications (one already there by id is left as it is; one that says the same as another takes its
+   *  place: notifications.ts addNotification). */
   add(...notices: Notice[]) {
     for (const n of notices) {
       if (this.all.some((m) => m.id === n.id)) continue;
+      const same = this.all.find((m) => saysTheSame(m, n));
+      if (same) this.#take(same.id);
       this.all.push(n);
       if (this.centreVisible) continue;
       this.unseen++;
@@ -57,19 +72,28 @@ export class NotificationsModel {
 
   /** Clears a notification: gone from the toasts and the centre; the centre closes once it is empty. */
   clear(id: string) {
+    this.#take(id);
+    if (this.centreVisible && !this.all.length) this.hide();
+  }
+
+  #take(id: string) {
     if (!this.all.some((n) => n.id === id)) return;
     this.all = this.all.filter((n) => n.id !== id);
     this.hideToast(id);
     if (!this.centreVisible) this.unseen = Math.max(0, this.unseen - 1);
-    else if (!this.all.length) this.hide();
   }
 
-  /** Clear All Notifications: the centre closes first (notificationsCenter.ts clearAll). */
+  /** Clear All Notifications: the centre closes first; running work stays (notificationsCenter.ts clearAll). */
   clearAll() {
     this.hide();
-    this.all = [];
-    this.toasts = [];
+    this.all = this.all.filter(runs);
+    this.toasts = this.toasts.filter((id) => this.all.some((n) => n.id === id));
     this.unseen = 0;
+  }
+
+  /** Whether Clear All has something to clear. */
+  get clearable() {
+    return this.all.some((n) => !runs(n));
   }
 
   /** Show Notifications: the toasts hide, the centre shows. */

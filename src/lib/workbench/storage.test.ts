@@ -33,7 +33,10 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     playVanilla: () => {},
     checkGameFiles: () => {},
     confirmOutside: async () => true,
-    withProgress: (_id, _title, run) => run({} as never),
+    operations: {
+      run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
+      runs: () => false,
+    } as never,
   };
 }
 
