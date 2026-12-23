@@ -180,8 +180,13 @@ pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>>
     // (last, as the first that fits counts: a settings file in there is the profile's own above, or stays the shared one)
     if !whole.is_empty() {
         for kind in Kind::ALL.into_iter().filter(|&kind| !has(profile, kind)) {
-            let shared = pairs(plugin, kind, profile).into_iter().filter(|pair| pair.file);
-            maps.extend(shared.map(|p| Mapping { from: text(&p.real), to: text(&p.real), file: true }));
+            for Pair { real, .. } in pairs(plugin, kind, profile).into_iter().filter(|pair| pair.file) {
+                // (its folder made: the one the game makes is made in the profile, and nothing could be written here)
+                if let Some(folder) = real.parent() {
+                    std::fs::create_dir_all(folder).map_err(io("create", folder))?;
+                }
+                maps.push(Mapping { from: text(&real), to: text(&real), file: true });
+            }
         }
     }
     maps.extend(whole);
@@ -542,6 +547,7 @@ mod tests {
         // (but its settings file in there: the shared one, or the profile's own; before the folder, as the first counts)
         let settings = |to: &Path| Mapping { from: text(&shared.join("options.xml")), to: text(to), file: true };
         assert_eq!(mappings(&game, &p).unwrap(), [settings(&shared.join("options.xml")), whole.clone()]);
+        assert!(shared.is_dir(), "(the shared settings can be written)");
         turn_on(&game, &p, Kind::Settings, Start::Copy).unwrap();
         assert_eq!(mappings(&game, &p).unwrap(), [settings(&p.join(r"Settings\options.xml")), whole]);
         turn_off(&game, &p, Kind::Settings, Off::Merge).unwrap();

@@ -20,6 +20,7 @@
     addMenu,
     libraryMenu,
     gameMenu,
+    running,
     onremove,
     onbackup,
     onmove,
@@ -34,6 +35,8 @@
     libraryMenu: (library: LibraryView) => MenuEntry[];
     /** A game's right-click menu (with the games selected with it). */
     gameMenu: (library: LibraryView, games: StorageGame[]) => MenuEntry[];
+    /** The ids of the games running now. */
+    running: string[];
     /** "Remove from Stroma..." for the game selected. */
     onremove: (game: StorageGame) => void;
     /** "Back Up..." for the game selected. */
@@ -48,6 +51,8 @@
   let picked = $state<string[]>([]);
   let anchor = '';
   const pickedGames = $derived(library?.games.filter((g) => picked.includes(g.id)) ?? []);
+  /** The game selected can be moved or removed: it isn't running. */
+  const movable = $derived(pickedGames.length === 1 && !running.includes(pickedGames[0].id));
   $effect(() => {
     void library?.id;
     picked = [];
@@ -276,16 +281,12 @@
                 </button>
                 <button
                   class="monaco-button secondary"
-                  disabled={pickedGames.length !== 1}
+                  disabled={!movable}
                   onclick={() => onmove(pickedGames[0], library)}
                 >
                   Move to Library...
                 </button>
-                <button
-                  class="monaco-button secondary"
-                  disabled={pickedGames.length !== 1}
-                  onclick={() => onremove(pickedGames[0])}
-                >
+                <button class="monaco-button secondary" disabled={!movable} onclick={() => onremove(pickedGames[0])}>
                   Remove from Stroma...
                 </button>
               </div>

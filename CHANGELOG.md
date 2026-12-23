@@ -65,7 +65,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Cancel in the uninstaller's question about your data stops the uninstall, with nothing removed yet
 - Crimson Desert: the settings made on a profile's first evening with its own saves stay the shared ones (or the profile's, with Own Settings), instead of landing among its saves
 - An old version of a mod that couldn't be deleted when it was replaced is listed under its game in Storage's folders (Replaced)
-- While a game is moved to a library on another drive it can't be changed, launched or downloaded for, and Stroma says why. What changed meanwhile was lost with the old folder. When that folder can't be deleted at the end, the move counts all the same and a notification says so
+- While a game is moved to a library on another drive it can't be changed, launched or downloaded for, and Stroma says why. It isn't moved or removed while it runs, or while a mod is installed or downloaded for it. What changed meanwhile was lost with the old folder. When that folder can't be deleted at the end, the move counts all the same and a notification says so
 - A game moved to another library keeps its tabs, their order and what was open in them, instead of closing them
 - The open files of a renamed mod stay open under its new name, with what was typed; they couldn't be saved any more. Those of a deleted mod close, and the question before says which have unsaved changes
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output

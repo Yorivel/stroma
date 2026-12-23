@@ -55,11 +55,37 @@ pub struct AppState {
     /// Handing over to the next Stroma (Restart to Update): the locks are let go and none is taken, so the next one
     /// can open the games at once (it found them held by this one before, 0.25.3 -> 0.25.4).
     leaving: std::sync::atomic::AtomicBool,
-    /// The games being moved to another library, by id: nobody changes, plays or downloads for them meanwhile, as what
-    /// comes in after its folder was copied would go with the old one.
-    moving: Mutex<std::collections::HashSet<String>>,
+    /// What is being done to games' folders now, by the games' ids ([`AppState::work_on`], [`AppState::take_away`]).
+    uses: Mutex<HashMap<String, Use>>,
     /// What Stroma was started with for the interface (links, archives), until it takes them (`take_given`).
     given: Mutex<Given>,
+}
+
+/// What is being done to a game's folder.
+enum Use {
+    /// So many changes are at work in it.
+    Changing(usize),
+    /// It is being moved or removed.
+    Going,
+}
+
+/// Why nothing else is done to a game meanwhile.
+const GOING: &str = "it is being moved or removed";
+
+/// A [`Use`] of a game's folder, over once dropped.
+struct InUse<'a> {
+    state: &'a AppState,
+    id: String,
+}
+
+impl Drop for InUse<'_> {
+    fn drop(&mut self) {
+        let mut uses = lock(&self.state.uses);
+        match uses.get_mut(&self.id) {
+            Some(Use::Changing(n)) if *n > 1 => *n -= 1,
+            _ => drop(uses.remove(&self.id)),
+        }
+    }
 }
 
 impl AppState {
@@ -79,10 +105,50 @@ impl AppState {
 
     /// Refused while `game` is on its way to another library.
     fn stays_put(&self, game: &ManagedGame) -> Result<()> {
-        if lock(&self.moving).contains(&game.id.to_string()) {
-            return Err(Error::refused("game", game.name.as_str(), "it is being moved to another library"));
+        if matches!(lock(&self.uses).get(&game.id.to_string()), Some(Use::Going)) {
+            return Err(Error::refused("game", game.name.as_str(), GOING));
         }
         Ok(())
+    }
+
+    /// Says that a change to `game` is at work until the answer is dropped, however long it takes (an install unpacks a
+    /// big archive): its folder stays where it is.
+    ///
+    /// # Errors
+    ///
+    /// Refused while the folder is on its way ([`Self::take_away`]).
+    fn work_on(&self, game: &ManagedGame) -> Result<InUse<'_>> {
+        let id = game.id.to_string();
+        match lock(&self.uses).entry(id.clone()).or_insert(Use::Changing(0)) {
+            Use::Changing(n) => *n += 1,
+            Use::Going => return Err(Error::refused("game", game.name.as_str(), GOING)),
+        }
+        Ok(InUse { state: self, id })
+    }
+
+    /// Says that `game`'s folder is being moved or removed until the answer is dropped: nobody changes, plays or
+    /// downloads for it meanwhile, as what comes in after the folder was copied would go with the old one.
+    ///
+    /// # Errors
+    ///
+    /// Refused while the game (or a tool with its mods) runs, a change to it is at work or a mod is being downloaded for it.
+    fn take_away(&self, game: &ManagedGame) -> Result<InUse<'_>> {
+        let id = game.id.to_string();
+        let refused = |why: &str| Err(Error::refused("game", game.name.as_str(), why));
+        let mut uses = lock(&self.uses);
+        match uses.get(&id) {
+            Some(Use::Changing(_)) => return refused("its mods are being changed"),
+            Some(Use::Going) => return refused(GOING),
+            None => {}
+        }
+        if Cancellable::any(&format!("download:{id}:")) {
+            return refused("a mod is being downloaded for it");
+        }
+        if let Some(busy) = crate::running::busy(&id, game.name.as_str()) {
+            return refused(&busy);
+        }
+        uses.insert(id.clone(), Use::Going);
+        Ok(InUse { state: self, id })
     }
 
     /// Takes `game`'s lock for this Stroma, unless it is handing over to the next one.
@@ -140,7 +206,7 @@ impl AppState {
             steam: Mutex::default(),
             locks: Mutex::default(),
             leaving: std::sync::atomic::AtomicBool::new(false),
-            moving: Mutex::default(),
+            uses: Mutex::default(),
             given: Mutex::default(),
         }
     }
@@ -338,6 +404,32 @@ mod tests {
         next.let_go();
         old.hand_over(false); // (the next one quit before taking over)
         old.hold(&data, &game).expect("the old one takes it again");
+    }
+
+    #[test]
+    fn a_games_folder_goes_only_while_nothing_is_done_to_it() {
+        use crate::games::tests::{id, setup, steam_app};
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 1, "Test Game")];
+        crate::games::add_steam_game_to(&data, &library, &apps, 1).unwrap();
+        let game = ManagedGame::open(&data, &id(&library, "Test Game")).unwrap();
+        let state = AppState::new(Ok(data.clone()));
+
+        let (one, two) = (state.work_on(&game).unwrap(), state.work_on(&game).unwrap());
+        drop(one);
+        assert!(state.take_away(&game).is_err(), "(a change is still at work)");
+        drop(two);
+
+        let going = state.take_away(&game).unwrap();
+        assert!(state.work_on(&game).is_err() && state.take_away(&game).is_err() && state.hold(&data, &game).is_err());
+        drop(going);
+        state.hold(&data, &game).unwrap();
+        drop(state.work_on(&game).unwrap());
+
+        let task = Cancellable::start(format!("download:{}:1", game.id));
+        assert!(state.take_away(&game).is_err(), "(a mod is on its way)");
+        drop(task);
+        assert!(state.take_away(&game).is_ok());
     }
 
     #[test]

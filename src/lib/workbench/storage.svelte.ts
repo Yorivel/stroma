@@ -226,6 +226,7 @@ export class Storage {
     const host = this.#host;
     const one = picked.length === 1;
     const game = () => host.games.find((g) => g.id === picked[0]?.id);
+    const runs = one && host.running.includes(picked[0].id);
     const off = !one || host.running.includes(picked[0].id) || !game()?.install;
     return [
       { label: 'Launch', disabled: off, run: () => void (game() && host.launchGame(game()!)) },
@@ -241,8 +242,8 @@ export class Storage {
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
-      { label: 'Move to Library...', disabled: !one, run: () => this.move(picked[0], library) },
-      { label: 'Remove from Stroma...', disabled: !one, run: () => void this.remove(picked[0]) },
+      { label: 'Move to Library...', disabled: !one || runs, run: () => this.move(picked[0], library) },
+      { label: 'Remove from Stroma...', disabled: !one || runs, run: () => void this.remove(picked[0]) },
     ];
   };
 

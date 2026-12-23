@@ -332,6 +332,7 @@ pub(super) fn change_game(
         if let Some(profile) = profile {
             game.show_profile(profile)?;
         }
+        let _at_work = state.work_on(&game)?;
         state.hold(data, &game)?;
         change(&mut game)?;
         game.keep_index_current();

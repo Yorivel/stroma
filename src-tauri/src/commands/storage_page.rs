@@ -83,6 +83,7 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let managed = answer(ManagedGame::open(&data, &game))?;
     answer(state.hold(&data, &managed))?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    drop(answer(state.take_away(&managed))?); // (refused before anything is asked)
     let downloads = managed.setup.downloads_dir();
     let has_downloads = crate::files::size_of(&downloads) > 0;
     let library = managed.setup.dir.parent().map_or_default(std::path::Path::to_path_buf);
@@ -121,7 +122,8 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     .await
     .map_err(|e| e.to_string())?;
     let Some(choice) = asked else { return Ok(false) };
-    // (its lock file is in the folder: given up first)
+    let _going = answer(state.take_away(&managed))?; // (it may have been started while the question was open)
+                                                     // (its lock file is in the folder: given up first)
     lock(&state.locks).remove(&managed.id.to_string());
     let removed = tauri::async_runtime::spawn_blocking(move || {
         let removed = managed.remove(&data, choice == 1, &crate::files::recycle);

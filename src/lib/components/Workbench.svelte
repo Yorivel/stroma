@@ -64,7 +64,7 @@
   import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections } from '#lib/workbench/collections.svelte.ts';
-  import { NexusBrowse, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
+  import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
@@ -1967,8 +1967,12 @@
     fileTabs.follow((file) => ('game' in file && file.game === old ? { ...file, game: id } : file));
     renameTabs((tab) => {
       const p = profileOf(tab);
+      if (tab === browseTabId(old)) return browseTabId(id);
       return p?.game === old ? profileTabId(id, p.profile) : tab;
     });
+    const renamed = (ids: string[]) => ids.map((game) => (game === old ? id : game));
+    homeOrder = renamed(homeOrder);
+    pageNamesOffered = renamed(pageNamesOffered);
     if (browse.choices[old]) browse.choices[id] = browse.choices[old];
     await refresh();
   }
@@ -3729,6 +3733,7 @@
   <Modal title="Storage" icon="database" bind:place={modalPlace} onclose={() => (modal = null)}>
     <StorageEditor
       libraries={storage.libraries}
+      {running}
       sizes={storage.sizes}
       onaddgame={addGame}
       addMenu={() => [

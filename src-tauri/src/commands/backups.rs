@@ -117,8 +117,8 @@ pub async fn back_up_games(
 
 /// "Move to Library...": moves the game into the library `library`, or a folder of the user's own `own` (made a
 /// library first, as Add Game's own folder), as `ManagedGame::move_to` (task id `move:<game>`, its progress on
-/// `progress`). The game's new id, or None if cancelled. Refused while a mod
-/// is being downloaded for it.
+/// `progress`). The game's new id, or None if cancelled. Refused while it runs or
+/// something is done to it ([`AppState::take_away`]).
 #[tauri::command]
 pub async fn move_game(
     state: State<'_>,
@@ -129,9 +129,6 @@ pub async fn move_game(
 ) -> Answer<Option<crate::games::Moved>> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
-    if Cancellable::any(&format!("download:{game}:")) {
-        return answer(Err(Error::refused("game", managed.name.as_str(), "a mod is being downloaded for it")));
-    }
     answer(state.hold(&data, &managed))?; // (refused when another Stroma has it)
     let to = answer(match (library, own) {
         (Some(id), _) => crate::libraries::find(&data, &id),
@@ -139,9 +136,8 @@ pub async fn move_game(
         (None, None) => Err(Error::not_found("library", "to move to")),
     })?;
     // (its lock file is in the folder: given up for the move, and not taken again until it is over)
-    lock(&state.moving).insert(game.clone());
+    let _going = answer(state.take_away(&managed))?;
     lock(&state.locks).remove(&game);
-    let id = game.clone();
     let moved = tauri::async_runtime::spawn_blocking(move || -> Result<Option<crate::games::Moved>> {
         let task = Cancellable::start(format!("move:{game}"));
         let mut report = progress_to(progress);
@@ -153,7 +149,6 @@ pub async fn move_game(
         Ok(moved)
     })
     .await;
-    lock(&state.moving).remove(&id);
     moved.map_err(|e| e.to_string()).and_then(answer)
 }
 
