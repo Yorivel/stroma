@@ -60,24 +60,16 @@ collection's card, the Storage page, the text editor, the sort window and the mo
 - The Delete key was written both `Del` and `Delete` in menus; now `Del`, as most had it.
 - `State.toml`'s comments named a status bar item that doesn't exist and left out views and a column.
 
-**For the user to decide** (each changes what they see, so none was done)
+**The user's answers (2026-12-23), all built**: Browse Nexus Mods in View; Storage, backups and Preferences in File;
+Check Game Files and Mods Outside Stroma in Run; Home's game menu without Recount Sizes, with Browse Nexus Mods and Open
+Game Settings; Launch and Play Vanilla off for a game that isn't installed; Open on Nexus Mods in collections; Delete in
+the Game Output window; Import Backup in the command palette.
 
-| Where                     | Found                                                                                    | Suggestion                                              |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| View menu                 | No Browse Nexus Mods, though it has a command and a key (Ctrl+Shift+N)                   | Add it after Collections                                |
-| File menu                 | No Storage, Back Up All Games or Settings: only the gear or the command palette has them | Add Storage, Back Up and a Preferences submenu          |
-| Edit menu                 | Holds only Find                                                                          | Move Go to Mod... and Filter Mods... there, or drop it  |
-| Run menu                  | No Check Game Files or Mods Outside Stroma                                               | Add both                                                |
-| Home, a game's menu       | Recount Sizes, though Home shows no sizes                                                | Leave it to the Storage page and the breadcrumb pickers |
-| Home, a game's menu       | No Browse Nexus Mods or Open Game Settings, which its tab's menu has                     | Add both                                                |
-| Home, Storage, tab menus  | Launch and Play Vanilla stay on for a game that isn't installed                          | Turn them off, as Home's launch button's menu does      |
-| Output view               | The channel list has one channel, Stroma, and picking it does nothing                    | Hide it until there are more                            |
-| Collections, a mod's menu | "Open Mod Page", where every other menu says "Open on Nexus Mods"                        | Use the same words                                      |
-| Mod window, Game Output   | Del does nothing on selected files, though the menu has Delete                           | Make the key work and show it                           |
-| Command palette           | No Import Backup (only on the Storage page)                                              | Add a command                                           |
+**Still open**: what the Edit menu should hold besides Find, and the Output view's channel list (it stays; the user
+would like logs of the game and its tools in it).
 
 ## Next
 
-1. The checks above, then the user's answers to the table.
+1. The checks above, then what is still open in the audit.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.
