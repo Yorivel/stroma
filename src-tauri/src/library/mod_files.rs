@@ -33,6 +33,19 @@ pub struct FileView {
     pub size: u64,
 }
 
+/// The files in `dir` (paths in it) made or changed since `since`.
+pub fn written_since(dir: &Path, since: std::time::SystemTime) -> Result<Vec<String>> {
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let new = |file: &FileView| {
+        let Ok(there) = std::fs::metadata(dir.join(&file.path)) else { return false };
+        // (a file copied there keeps the date it was changed)
+        [there.modified(), there.created()].into_iter().flatten().any(|at| at >= since)
+    };
+    Ok(list(dir, &[])?.into_iter().filter(|f| !f.dir && new(f)).map(|f| f.path).collect())
+}
+
 /// Everything in `dir` but its top-level names in `skip`: folders before what is in them, sorted as Windows sorts.
 pub(super) fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
     let mut found = Vec::new();
@@ -279,6 +292,17 @@ mod tests {
         let list = list(&new, &[]).unwrap();
         let hidden: Vec<_> = list.iter().filter(|f| f.hidden).map(|f| f.path.as_str()).collect();
         assert_eq!(hidden, ["whole.stromahidden", "whole.stromahidden\\in.txt.stromahidden", "x\\a.txt.stromahidden"]);
+    }
+
+    #[test]
+    fn what_a_run_wrote_is_told_from_what_was_there() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::testing::touch(dir.path(), &["old.txt"]);
+        let since = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let file = std::fs::File::create(dir.path().join("new.txt")).unwrap();
+        file.set_modified(since + std::time::Duration::from_secs(1)).unwrap();
+        assert_eq!(written_since(dir.path(), since).unwrap(), ["new.txt"]);
+        assert_eq!(written_since(&dir.path().join("none"), since).unwrap(), Vec::<String>::new());
     }
 
     #[test]

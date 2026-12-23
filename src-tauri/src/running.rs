@@ -10,12 +10,14 @@
 //! the game can't start under it, the window locks, and its process is followed until it has ended.
 //!
 //! While its mods are being mounted, the session log says how far that is ([`Mounting`]): it is watched until they are in
-//! ([`follow_mounting`]), so nothing is read while the game is played.
+//! ([`follow_mounting`]), so nothing is read while the game is played. Its first line says that they came in at all: a game
+//! or tool that runs for a while without one plays without them ([`watch_arrival`]).
 //!
 //! The interface follows `games-running` (the whole list, at each change) and `game-ended`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use stroma_vfs::access::{Event, Mounting};
@@ -56,6 +58,11 @@ pub struct RunningGame {
     mounting: Option<Mounting>,
     /// Not the game but a tool seeing its mods runs (#56): the tool's name.
     tool: Option<String>,
+    /// Whether the mods came into it: not known yet, or it runs and there is no sign of them.
+    arrived: Option<bool>,
+    /// When it was started, or found running: what is older isn't this run's.
+    #[serde(skip)]
+    since: SystemTime,
     #[serde(skip)]
     app_id: u32,
     /// Stroma started its process, and follows that.
@@ -69,6 +76,8 @@ pub struct Tool {
     pub name: String,
     /// The game's folder.
     pub folder: PathBuf,
+    /// The mod its output goes into, when not Game Output.
+    pub output: Option<FolderName>,
     /// The archives' order file as it was before it started, for a game that has one.
     pub order_file: Option<crate::tool_order::Before>,
 }
@@ -93,8 +102,29 @@ struct GameEnded {
     loader: Vec<String>,
     /// What ended was a tool seeing the mods: its name.
     tool: Option<String>,
+    /// It played its mods, and they never came in.
+    without_mods: bool,
+    /// It ended right after its start, with an error: which, in words.
+    failed: Option<String>,
+    /// The files it wrote to Game Output, or into the mod `output_mod` (game paths).
+    output: Vec<String>,
+    output_mod: Option<String>,
     /// The tool wrote an order for the mods' archives that changes who wins (it was taken out again).
     order: Option<ToolOrder>,
+}
+
+/// What is known of a run that is over.
+struct Over {
+    since: SystemTime,
+    arrived: Option<bool>,
+    /// The exit code of a process Stroma started itself, and how long it ran.
+    ended: Option<(u32, Duration)>,
+}
+
+impl RunningGame {
+    fn over(&self, ended: Option<(u32, Duration)>) -> Over {
+        Over { since: self.since, arrived: self.arrived.filter(|_| self.modded), ended }
+    }
 }
 
 static GAMES: Mutex<Vec<RunningGame>> = Mutex::new(Vec::new());
@@ -158,6 +188,8 @@ impl Launching {
             modded: false,
             mounting: None,
             tool: None,
+            arrived: None,
+            since: SystemTime::now(),
             app_id,
             own: false,
         });
@@ -187,13 +219,22 @@ impl Launching {
         log::info!("{what}: started (process {})", process.pid);
         tell(app);
         let (app, game, profile) = (app.clone(), self.game.clone(), profile.to_owned());
+        let started = Instant::now();
+        watch_arrival(&app, &game, None);
         std::thread::spawn(move || {
-            match process.wait() {
-                Ok(code) => log::info!("{what}: ended (exit code {code:#x})"),
-                Err(e) => log::warn!("{what}: its process can't be followed: {e}"),
-            }
+            let code = match process.wait() {
+                Ok(code) => {
+                    log::info!("{what}: ended (exit code {code:#x})");
+                    Some((code, started.elapsed()))
+                }
+                Err(e) => {
+                    log::warn!("{what}: its process can't be followed: {e}");
+                    None
+                }
+            };
+            let over = games().iter().find(|g| g.game == game).map(|g| g.over(code));
             games().retain(|g| g.game != game);
-            ended(&app, &data, &game, true, tool.map(|t| (t, profile)));
+            ended(&app, &data, &game, over, tool.map(|t| (t, profile)));
             tell(&app);
         });
         Ok(())
@@ -219,7 +260,6 @@ impl Launching {
         if profile.is_some() {
             // (the last run's, a start outside Stroma's too, kept once: what went wrong in it can still be read)
             let _ = std::fs::rename(&self.log, self.log.with_file_name(folder_dll::PREVIOUS_LOG));
-            follow_mounting(app, &self.game, &self.log);
         }
         // (in the list first: Steam may say it runs at once)
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
@@ -230,6 +270,10 @@ impl Launching {
             g.own = own;
             g.profile = profile.map(str::to_owned);
             g.modded = profile.is_some();
+            g.since = SystemTime::now();
+        }
+        if profile.is_some() {
+            follow_mounting(app, &self.game, &self.log);
         }
         Ok(())
     }
@@ -253,11 +297,21 @@ fn follow_mounting(app: &tauri::AppHandle, game: &str, path: &Path) {
     let look = {
         let (app, id, log) = (app.clone(), game.to_owned(), path.to_owned());
         move || {
-            let Some(now) = std::fs::read_to_string(&log).ok().and_then(|text| Mounting::read(&text)) else { return };
-            let over = now.over;
+            let Some(since) = games().iter().find(|g| g.game == id).map(|g| g.since) else { return };
+            // (an earlier run's log is still there when nothing of Stroma's was in this one to clear it)
+            if !std::fs::metadata(&log).and_then(|m| m.modified()).is_ok_and(|at| at >= since) {
+                return;
+            }
+            let Ok(text) = std::fs::read_to_string(&log) else { return };
+            let now = Mounting::read(&text);
+            let arrived = !stroma_vfs::access::read(&text).is_empty();
+            let over = now.as_ref().is_some_and(|m| m.over);
             let changed = games().iter_mut().find(|g| g.game == id).is_some_and(|g| {
-                let now = Some(now);
-                std::mem::replace(&mut g.mounting, now.clone()) != now
+                let came = arrived && g.arrived != Some(true);
+                if came {
+                    g.arrived = Some(true);
+                }
+                std::mem::replace(&mut g.mounting, now.clone()) != now || came
             });
             if changed {
                 tell(&app);
@@ -273,6 +327,42 @@ fn follow_mounting(app: &tauri::AppHandle, game: &str, path: &Path) {
     };
     watches().push((game.to_owned(), watch));
     look(); // (what it said before the watch was on)
+}
+
+/// Looks whether the mods come into `game` once it runs: Stroma's file system writes its first line before the program's
+/// own code runs, so one that goes on without it plays without its mods. `exe`: the game's, which a launcher of its own
+/// may start much later (None: what runs is the program itself).
+fn watch_arrival(app: &tauri::AppHandle, game: &str, exe: Option<PathBuf>) {
+    const LOOK: Duration = Duration::from_secs(2);
+    /// So many looks in a row at a running program without a line of the log.
+    const ENOUGH: usize = 5;
+    let (app, game) = (app.clone(), game.to_owned());
+    let Some(since) = games().iter().find(|g| g.game == game && g.modded).map(|g| g.since) else { return };
+    std::thread::spawn(move || {
+        let mut runs = 0;
+        while runs < ENOUGH {
+            std::thread::sleep(LOOK);
+            let waits = games().iter().any(|g| g.game == game && g.since == since && g.arrived.is_none());
+            if !waits {
+                return;
+            }
+            runs = if exe.as_deref().is_none_or(crate::desktop::exe_runs) { runs + 1 } else { 0 };
+        }
+        let mut games = games();
+        let Some(g) = games.iter_mut().find(|g| g.game == game && g.since == since && g.arrived.is_none()) else {
+            return;
+        };
+        g.arrived = Some(false);
+        drop(games);
+        log::warn!("{game}: it runs, but its mods didn't come in: nothing of Stroma's is in it");
+        tell(&app);
+    });
+}
+
+/// The exe of the installed game `managed`.
+fn exe_of(managed: &ManagedGame, app_id: u32) -> Option<PathBuf> {
+    let folder = crate::games::steam::installed_apps().into_iter().find(|a| a.app_id == app_id)?.folder;
+    Some(folder.join(managed.plugin()?.game().exe))
 }
 
 fn stop_following(game: &str) {
@@ -301,7 +391,7 @@ pub fn stop_waiting(app: &tauri::AppHandle, data: &UserData, game: &str) -> bool
     };
     if waiting {
         log::info!("{game}: no longer waiting for Steam to start it");
-        ended(app, data, game, false, None);
+        ended(app, data, game, None, None);
         tell(app);
     }
     waiting
@@ -315,9 +405,8 @@ pub fn watch(app: &tauri::AppHandle, data: UserData) {
         let watched = steam::each_change(steam::APPS, |running| {
             if first {
                 settle(&data, running);
-                first = false;
             }
-            follow(&app, &data, running);
+            follow(&app, &data, running, std::mem::take(&mut first));
         });
         if let Err(e) = watched {
             log::warn!("Steam's running games can't be followed: {e}");
@@ -347,12 +436,16 @@ fn settle(data: &UserData, running: &mut Vec<u32>) {
     }
 }
 
-/// Brings the list in line with the apps Steam says are `running`.
-fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
+/// Brings the list in line with the apps Steam says are `running`. `before`: they ran before Stroma was started, nobody
+/// knows since when.
+fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool) {
+    /// Steam says it a moment after the game's own first steps.
+    const LATE: Duration = Duration::from_secs(30);
     let mut changed = false;
     let mut over = Vec::new();
     let mut known = Vec::new();
     let mut mounting = Vec::new();
+    let mut arriving = Vec::new();
     games().retain_mut(|g| {
         known.push(g.app_id);
         match (g.phase, running.contains(&g.app_id)) {
@@ -360,10 +453,11 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
                 log::info!("{}: running", g.game);
                 g.phase = Phase::Running;
                 changed = true;
+                arriving.push((g.game.clone(), g.app_id));
                 true
             }
             (Phase::Running, false) if !g.own => {
-                over.push(g.game.clone());
+                over.push((g.game.clone(), g.over(None)));
                 changed = true;
                 false
             }
@@ -377,26 +471,36 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
             };
             let plays = folder_dll::plays(&game.setup, game.plugin());
             let profile = (plays == Some(Plays::Default)).then(|| game.default_profile().to_owned());
+            let modded = plays.is_some_and(|p| p != Plays::Vanilla);
+            let gone = modded && !folder_dll::in_place(&game.setup);
+            if gone {
+                log::warn!("{}: Stroma's file is gone from its folder, so it runs without its mods", game.name);
+            }
             log::info!("{}: started outside Stroma, plays {plays:?} (profile {profile:?})", game.name);
             games().push(RunningGame {
                 game: game.id.to_string(),
                 phase: Phase::Running,
                 profile,
-                modded: plays.is_some_and(|p| p != Plays::Vanilla),
+                modded,
                 mounting: None,
                 tool: None,
+                arrived: gone.then_some(false),
+                since: if before { SystemTime::UNIX_EPOCH } else { SystemTime::now() - LATE },
                 app_id,
                 own: false,
             });
-            if plays.is_some_and(|p| p != Plays::Vanilla) {
+            if modded && !gone {
                 mounting.push((game.id.to_string(), session_log(&game)));
+                if !before {
+                    arriving.push((game.id.to_string(), app_id));
+                }
             }
             changed = true;
         }
     }
-    for game in over {
+    for (game, over) in over {
         log::info!("{game}: ended");
-        ended(app, data, &game, true, None);
+        ended(app, data, &game, Some(over), None);
     }
     if changed {
         tell(app);
@@ -404,15 +508,23 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32]) {
     for (game, log) in mounting {
         follow_mounting(app, &game, &log);
     }
+    for (game, app_id) in arriving {
+        let exe = ManagedGame::open(data, &game).ok().and_then(|managed| exe_of(&managed, app_id));
+        // (which file it is isn't known: nothing is said then)
+        if let Some(exe) = exe {
+            watch_arrival(app, &game, Some(exe));
+        }
+    }
 }
 
-/// A game's run, or a `tool`'s, is over (`ran`; or Stroma stopped waiting for it): its session (files put into its
+/// A game's run, or a `tool`'s, is over (none: Stroma stopped waiting for it): its session (files put into its
 /// folder) ends, and its next start is the default profile's.
 ///
 /// `tool` comes with the profile it ran with.
-fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: Option<(Tool, String)>) {
+fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, over: Option<Over>, tool: Option<(Tool, String)>) {
     stop_following(game);
     // (first: nothing may be made ready for the game with it)
+    let output_mod = tool.as_ref().and_then(|(tool, _)| tool.output.clone());
     let (tool, written) = match tool {
         Some((mut tool, profile)) => {
             let list = tool.order_file.take().and_then(|before| {
@@ -431,7 +543,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: O
     };
     play_default(data, &managed);
     managed.keep_index_current(); // (its changes during the run waited)
-    let loader = if ran { loader_said(&managed) } else { Vec::new() };
+    let loader = if over.is_some() { loader_said(&managed) } else { Vec::new() };
     let (ended, error) = match crate::session::end(&managed.setup) {
         Ok(ended) => (ended, None),
         Err(e) => {
@@ -440,9 +552,54 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, ran: bool, tool: O
         }
     };
     let order = written.and_then(|(tool, profile, list)| tool_order(&managed, &tool, profile, &list));
-    if let Err(e) = app.emit("game-ended", GameEnded { game: game.to_owned(), ended, error, loader, tool, order }) {
+    // (what the session took out of the game's folder is this run's too, whatever its date)
+    let mut output = ended.as_ref().map_or_default(|e| e.output.clone());
+    if let Some(over) = over.as_ref().filter(|over| over.since > SystemTime::UNIX_EPOCH) {
+        let into = output_mod.as_ref().map_or_else(|| managed.setup.output_dir(), |m| managed.setup.mods_dir().join(m));
+        match crate::library::mod_files::written_since(&into, over.since) {
+            Ok(written) => output.extend(written),
+            Err(e) => log::warn!("{}: what it wrote can't be listed: {e}", managed.name),
+        }
+        output.sort_unstable();
+        output.dedup();
+        for path in &output {
+            log::info!("{}: written: {path}", managed.name);
+        }
+    }
+    let ended = GameEnded {
+        game: game.to_owned(),
+        ended,
+        error,
+        loader,
+        tool,
+        without_mods: over.as_ref().is_some_and(|over| over.arrived == Some(false)),
+        failed: over.and_then(|over| over.ended).and_then(|(code, after)| failed_at_once(code, after)),
+        output,
+        output_mod: output_mod.map(|m| m.to_string()),
+        order,
+    };
+    if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");
     }
+}
+
+/// What is wrong with a program that ended with `code` right after its start; None for one that ran a while (many games
+/// end with an odd code after a normal evening) or ended well.
+fn failed_at_once(code: u32, after: Duration) -> Option<String> {
+    const AT_ONCE: Duration = Duration::from_secs(10);
+    if code == 0 || after > AT_ONCE {
+        return None;
+    }
+    let why = match code {
+        0xC000_0135 => "a file it needs is missing",
+        0xC000_0139 => "a file it needs is of another version",
+        0xC000_007B => "a file it needs is damaged, or for another kind of Windows",
+        0xC000_0142 => "a file it needs couldn't start",
+        0xC000_0005 | 0xC000_0409 => "it crashed",
+        ..0x1_0000 => return Some(format!("exit code {code}")),
+        _ => return Some(format!("{code:#X}").replace("0X", "0x")),
+    };
+    Some(format!("{why}, 0x{code:X}"))
 }
 
 /// What the archives' order `tool` wrote (`list`) would change; None when nothing, or it can't be told.
@@ -585,6 +742,8 @@ mod tests {
             modded: true,
             mounting: None,
             tool: tool.map(Into::into),
+            arrived: None,
+            since: std::time::SystemTime::UNIX_EPOCH,
             app_id: 1,
             own: true,
         };
@@ -593,6 +752,15 @@ mod tests {
         let tool = super::busy_in(&[run(Some("xEdit"))], "lib/Alba", "Alba");
         assert_eq!(tool.as_deref(), Some("xEdit is running with its mods"));
         assert_eq!(super::busy_in(&[run(None)], "lib/Other", "Other"), None);
+    }
+
+    #[test]
+    fn an_error_right_after_the_start_is_said_and_no_other() {
+        let said = |code, seconds| super::failed_at_once(code, Duration::from_secs(seconds));
+        assert_eq!(said(0xC000_0135, 1).as_deref(), Some("a file it needs is missing, 0xC0000135"));
+        assert_eq!(said(1, 1).as_deref(), Some("exit code 1"));
+        assert_eq!(said(0xDEAD_BEEF, 1).as_deref(), Some("0xDEADBEEF"));
+        assert_eq!((said(0, 1), said(1, 3600)), (None, None));
     }
 
     #[test]

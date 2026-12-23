@@ -154,7 +154,7 @@ pub async fn page_renames(state: State<'_>, nexus: NexusState<'_>, game: String)
 
 /// Ignores a requirement of a mod's (or warns about it again): its Nexus page goes into, or out of, the mod's
 /// `ignored-requirements`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ignore_requirement(
     state: State,
     game: String,
@@ -474,7 +474,7 @@ pub async fn reveal_download(state: State<'_>, game: String, file: String) -> An
 }
 
 /// Deletes one download's archives (to the Recycle Bin, with their notes). The interface asks first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_download(state: State, game: String, files: Vec<String>) -> Answer<()> {
     answer(state.user_data().and_then(|data| {
         let (dir, _) = ManagedGame::open(data, &game)?.downloads_dir(data);
@@ -559,7 +559,7 @@ pub async fn install_mods(
         let mut changes = Changes::default();
         let waiting = app.state::<PendingInstalls>();
         let apps = app.state::<AppState>().steam_apps(false);
-        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
+        let view = change_at_length(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             for (n, archive) in archives.iter().enumerate() {
                 if task.stopped() {
                     break;
@@ -736,7 +736,7 @@ pub async fn finish_install(
         let old = replaces.as_ref().map(ToString::to_string);
         let mut placed = Ok(());
         let mut changes = Changes::default();
-        let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
+        let view = change_at_length(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             placed = answer((|| {
                 if let Some(answers) = &answers {
                     staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
@@ -850,13 +850,13 @@ pub async fn change_options(
 }
 
 /// Drops an archive that waited for the install dialog (Cancel): its unpacked files are removed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cancel_install(pending: tauri::State<PendingInstalls>, id: u64) {
     drop(pending.take(id));
 }
 
 /// Sets which parts of a mod the active profile uses (the mod list's checkboxes and radios, the dialog's Save).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn choose_parts(
     state: State,
     game: String,
@@ -912,6 +912,7 @@ fn enable_new(state: &AppState, game: &ManagedGame, changes: &Changes) -> Result
     if new.peek().is_none() || !state.settings().enable_new_mods {
         return Ok(());
     }
+    let _alone = alone(&game.id.to_string());
     let (mut order, _) = game.load_order()?;
     new.try_for_each(|m| order.set_enabled(&m.name, true))?;
     game.save_load_order(&order)
@@ -1041,6 +1042,7 @@ fn put(
 ) -> Result<()> {
     let archive = staged.archive().to_owned();
     let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(()) };
+    let _alone = alone(&game.id.to_string());
     let new = !game.setup.has_mod(name);
     let renamed = game.setup.renamed_upstream(&staged, name);
     let gone = game.setup.finish(staged, name, &drop)?;

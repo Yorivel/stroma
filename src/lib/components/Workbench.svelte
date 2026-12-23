@@ -177,6 +177,7 @@
     VersionUpdate,
     RunningGame,
     LocatedFolder,
+    GameEnded,
   } from '#lib/types.ts';
   import { unmet } from '#lib/types.ts';
 
@@ -905,6 +906,18 @@
     operations,
     installMods: (files, options) => installing.install(files, options),
     getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
+    tellLeft: (of, message, first) => {
+      const id = `left:${of}`;
+      if (!message) notifications.clear(id);
+      else if (!first) notifications.update(id, { message });
+      else {
+        notifications.clear(id);
+        const suggestion =
+          "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
+          'Download button for each. Mod Manager Download installs it here, turned on and in its place.';
+        notifications.add({ id, message, suggestion, severity: 'info' });
+      }
+    },
     cleanUpUnusedMods: (outdated, target) => modActions.cleanUpUnused(outdated, target),
   });
 
@@ -1253,13 +1266,33 @@
     ),
   );
 
+  /** What the status bar says while an edit takes a while (150 ms on: VS Code's "Deleting 3 files", fileActions.ts). */
+  const TAKES_LONG: Record<string, (args: Record<string, unknown>) => string> = {
+    delete_mods: (a) => `Deleting ${plural((a.names as string[]).length, 'mod')}`,
+    rename_mod: (a) => `Renaming ${a.old}`,
+    output_to_mod: (a) => `Moving ${plural((a.paths as string[]).length, 'file')} to ${a.name}`,
+    delete_output: (a) => `Deleting ${plural((a.paths as string[]).length, 'file')}`,
+    copy_saves: () => 'Copying saves',
+    set_own_folders: () => "Copying the profile's folders",
+    create_profile: (a) => `Creating ${a.name}`,
+    delete_profile: (a) => `Deleting ${a.profile}`,
+  };
+  /** The edits sent so far. The core works on several at once: each waits for the one before it, so that none
+   *  overtakes another. */
+  let sent: Promise<unknown> = Promise.resolve();
+  function inTurn(command: string, args: Record<string, unknown>): Promise<GameView | null> {
+    const answer = sent.then(() => call<GameView>(command, args));
+    sent = answer;
+    return TAKES_LONG[command] ? progress.during(TAKES_LONG[command](args), answer) : answer;
+  }
+
   /** A change to `target`, the open profile unless given: the core saves it and answers with the new view (null: it
    *  couldn't, said already). */
   async function edit(command: string, args: Record<string, unknown>, target: Target | null = targetOf(current)) {
     if (!target) return null;
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
-    const answer = call<GameView>(command, { ...target, ...args });
+    const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
     if (view && tab !== profileTab) await takeView(view);
@@ -1608,31 +1641,51 @@
   });
   $effect(() =>
     unlisten(
-      listen<{
-        game: string;
-        ended: { removed: number; output: string[] } | null;
-        error: string | null;
-        loader: string[];
-        tool: string | null;
-        order: ToolOrder | null;
-      }>('game-ended', ({ payload }) => {
+      listen<GameEnded>('game-ended', ({ payload }) => {
         const name = payload.tool ?? games.find((g) => g.id === payload.game)?.name ?? 'The game';
-        const written = payload.ended?.output.length ?? 0;
         const here = current?.game.id === payload.game;
         if (here) readAgain(); // (Game Output's row, the new saves, what a tool wrote)
         if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
-        else if (written)
-          notify(
-            'info',
-            `${name} ended. ${plural(written, 'file')} it wrote ${written === 1 ? 'is' : 'are'} in Game Output.`,
-            'The log lists them.',
-            here ? { label: 'Show Files', run: () => openModWindow(null) } : undefined,
-          );
+        else runEnded(payload, name, here);
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
       }),
     ),
   );
+
+  /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
+  function runEnded(
+    { game, tool, failed, withoutMods, output: files, outputMod }: GameEnded,
+    name: string,
+    here: boolean,
+  ) {
+    const showOutput = { label: 'Show Output', run: () => void openView('output') };
+    if (failed) {
+      const index = tool && here ? tools.list.tools.findIndex((t) => t.name === tool) : -1;
+      const show = { label: 'Show Tool', run: () => void showTools().then(() => tools.view?.reveal(index)) };
+      return notify('error', `${name} ended right away: ${failed}.`, '', [...(index < 0 ? [] : [show]), showOutput]);
+    }
+    if (withoutMods) {
+      const again = games.find((g) => g.id === game);
+      const launch = { label: 'Launch Again', run: () => again && void launchGame(again) };
+      notify(
+        'warning',
+        `${name} ran without its mods: nothing of Stroma's came into it.`,
+        "A virus scanner may have taken Stroma's files away. Launching from Stroma puts them back.",
+        [...(tool || !again ? [] : [launch]), showOutput],
+      );
+    }
+    if (!files.length) return;
+    const place = outputMod ? `the mod '${outputMod}'` : 'Game Output';
+    const mod = outputMod && current?.entries.find((e) => !e.isSeparator && e.name === outputMod);
+    const show = { label: 'Show Files', run: () => openModWindow(mod || null) };
+    notify(
+      'info',
+      `${name} ended. ${plural(files.length, 'file')} it wrote ${files.length === 1 ? 'is' : 'are'} in ${place}.`,
+      'The log lists them.',
+      here && (mod || !outputMod) ? show : undefined,
+    );
+  }
 
   /** A tool wrote an order for the mods' archives that changes who wins (taken out again by the core): the winners it
    *  comes down to are picked if the user says so (#56). */
@@ -2081,7 +2134,7 @@
     if (!current) return;
     const game = current.game.id;
     const main = current.profiles.find((p) => p.main)?.name;
-    const view = await call<GameView>(command, { game, ...args });
+    const view = await inTurn(command, { game, ...args });
     if (!view) return;
     const before = old && profileTabId(game, old);
     if (before && renamed) renameTabs((id) => (id === before ? profileTabId(game, renamed) : id));

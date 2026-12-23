@@ -482,7 +482,7 @@ export class Downloads {
     const { view, pages } = this.#of(game);
     const mod = view?.downloads.find((d) => d.archives.some((a) => a.file === file));
     if (!mod) return undefined;
-    const name = mod.modId === null ? undefined : pages[mod.modId]?.name;
+    const name = (mod.modId === null ? undefined : pages[mod.modId]?.name) ?? mod.name;
     return { modId: mod.modId, fileId: mod.archives.find((a) => a.file === file)?.fileId ?? null, name };
   }
 

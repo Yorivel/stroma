@@ -156,6 +156,7 @@ fn a_program_started_through_the_vfs_sees_the_mods_files() {
     assert_eq!(
         stroma_vfs::access::read(&log),
         [
+            Event::Began("vfs-probe.exe".into()),
             Event::Step { part: false, done: [0, 0], doing: String::new() },
             opened(0, "data\\replaced.txt"),
             opened(0, "DATA\\NEW.TXT")

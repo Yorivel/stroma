@@ -46,6 +46,7 @@ const running = (tool: string | null): RunningGame => ({
   profile: null,
   modded: true,
   mounting: null,
+  arrived: true,
   tool,
 });
 

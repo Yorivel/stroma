@@ -24,6 +24,8 @@ All notable changes to Stroma are recorded here. The format follows
 - An install names the mod, shows how far it is, can be cancelled, and has Show in Mod List; the mod is selected in the list
 - Installing a collection is one progress ("Installing Night City: Cool Mod (12 of 87)") that Cancel ends; what couldn't be installed is named, with the reason and Retry
 - Closing Stroma while something still runs asks first
+- While a game runs, its card says whether its mods really came in; when they didn't, it says so, and a notification at the end has Launch Again and Show Output
+- A game or tool that ends right after its start with an error says which, with Show Tool and Show Output
 
 ### Changed
 
@@ -47,6 +49,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Running work whose notification is hidden shows in the status bar, and with Do Not Disturb too; a click on it opens the notifications
 - The same notification again takes the older one's place, as in VS Code
 - A mod's Install, Download and Update buttons say Downloading or Installing while that runs, and Resume when it is paused
+- Deleting, renaming and copying no longer hold the window still, and the status bar says what goes on
 
 ### Fixed
 
@@ -126,6 +129,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Nexus Mods and Downloads: another search, filter or order shows its first results; the list used to stay scrolled.
 - Clear All Notifications took away running downloads, which then popped up again
 - Clicking Install twice installed the mod twice
+- What a game or tool wrote to Game Output, or into its output mod, was never told when it ended
+- The message about a collection's mods left to download now counts down as they come in
 
 ## [0.50.0] - 2026-12-22
 

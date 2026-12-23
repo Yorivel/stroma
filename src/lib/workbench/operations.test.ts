@@ -150,14 +150,20 @@ describe('Operations (progressService.ts)', () => {
     const started = vi.fn(async () => 'more');
     const within = { id: 'all', tell: () => {} };
     let second: string | null = 'not run';
+    let hidden: string | null = null;
     const whole = operations.run({ id: 'all', title: 'Installing X', failed: 'x', cancel: () => {} }, async () => {
+      setTimeout(() => {
+        notifications.hideToasts();
+        hidden = operations.hidden; // (the step runs by now, and is the newer one)
+        press(notifications, 'Cancel');
+      });
       const first = await operations.run(options({ within, cancel: () => w.fail('cancelled') }), w.started);
       expect([first, operations.stopped('all')]).toEqual([null, true]);
       second = await operations.run(options({ id: 'b', within }), started);
       return true;
     });
-    press(notifications, 'Cancel');
     await whole;
+    expect(hidden).toBe('Installing X...');
     expect(second).toBeNull();
     expect(started).not.toHaveBeenCalled();
     expect([notifications.all, said, operations.all]).toEqual([[], [], []]);

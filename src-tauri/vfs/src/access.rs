@@ -6,6 +6,7 @@
 //! to that moment:
 //!
 //! ```text
+//! began\t<program>     the file system is in that program: always the first line
 //! <layer>\t<path>      a mod's file opened, the first time (layer: its position in the list given to
 //!                      Index::compile)
 //! deleted\t<path>      deleted (it is on the session's deleted list: hidden, nothing on disk changed)
@@ -29,6 +30,8 @@ use serde::Serialize;
 /// One thing the log records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
+    /// The file system is in a program (its file name).
+    Began(String),
     /// A mod's file opened, the first time: the winning layer and the path.
     Opened {
         /// The winning layer.
@@ -74,6 +77,11 @@ pub fn tell(path: &std::path::Path, line: &str) {
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = file.write_all(line.as_bytes());
     }
+}
+
+/// The log's line for the file system being in `program`.
+pub fn began(program: &str) -> String {
+    format!("began\t{program}\n")
 }
 
 /// The log's line for a mod's file at `path`, opened from `layer` (with its line end).
@@ -141,9 +149,11 @@ impl Mounting {
         let mille = |[done, of]: [u32; 2], all: u32| (all * done.min(of)).checked_div(of).unwrap_or(0);
         for event in read(text) {
             let m: &mut Self = match event {
-                Event::Opened { .. } | Event::Deleted(_) | Event::Restored(_) | Event::Loader { ok: true, .. } => {
-                    continue
-                }
+                Event::Began(_)
+                | Event::Opened { .. }
+                | Event::Deleted(_)
+                | Event::Restored(_)
+                | Event::Loader { ok: true, .. } => continue,
                 _ => mounting.get_or_insert_default(),
             };
             match event {
@@ -182,6 +192,7 @@ pub fn read(text: &str) -> Vec<Event> {
             let (kind, path) = line.strip_suffix('\n')?.split_once('\t')?;
             let path = path.trim_end_matches('\r').to_owned();
             Some(match kind {
+                "began" => Event::Began(path),
                 "deleted" => Event::Deleted(path),
                 "restored" => Event::Restored(path),
                 "asi" => Event::Asi { name: path, loaded: true },
@@ -208,6 +219,7 @@ mod tests {
     #[test]
     fn a_log_reads_back_without_a_line_cut_short() {
         let text = [
+            began("Alba.exe"),
             opened(0, "data\\a.txt"),
             deleted("Bin64\\x.asi"),
             restored("bin64\\X.asi"),
@@ -219,6 +231,7 @@ mod tests {
         assert_eq!(
             read(&text),
             [
+                Event::Began("Alba.exe".into()),
                 Event::Opened { layer: 0, path: "data\\a.txt".into() },
                 Event::Deleted("Bin64\\x.asi".into()),
                 Event::Restored("bin64\\X.asi".into()),
@@ -231,7 +244,7 @@ mod tests {
 
     #[test]
     fn mounting_is_followed_through_the_log() {
-        let mut log = opened(0, "a.txt");
+        let mut log = began("Alba.exe") + &opened(0, "a.txt");
         let mut now = |line: String| {
             log.push_str(&line);
             Mounting::read(&log)

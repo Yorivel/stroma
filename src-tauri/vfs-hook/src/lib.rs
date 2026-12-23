@@ -107,12 +107,31 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
     BOOL(1)
 }
 
+/// Tells the session log that the mods stay out of this program, and why.
+fn give_up(why: &str) {
+    if let Some(log) = std::env::var_os(LOG_VAR) {
+        let lines = stroma_vfs::access::loader(false, why) + &stroma_vfs::access::step(0, 0, "");
+        stroma_vfs::access::tell(std::path::Path::new(&log), &lines);
+    }
+}
+
+/// Tells the session log that the file system is in this program, and which it is.
+fn say_in() {
+    let Some(state) = STATE.get() else { return };
+    let program = std::env::current_exe().ok();
+    let program = program.as_deref().and_then(std::path::Path::file_name).map(std::ffi::OsStr::to_string_lossy);
+    state.log(&stroma_vfs::access::began(&program.unwrap_or_default()));
+}
+
 /// Reads the index and hooks the file calls (nothing when the variables aren't set or the index can't be read).
 fn start() {
     let (Some(index), Some(game)) = (std::env::var_os(INDEX_VAR), std::env::var_os(GAME_VAR)) else { return };
-    let Ok(bytes) = std::fs::read(&index) else { return };
+    let bytes = match std::fs::read(&index) {
+        Ok(bytes) => bytes,
+        Err(e) => return give_up(&format!("the list of its mods' files can't be read, so it ran without them: {e}")),
+    };
     if Stored::new(&bytes).is_err() {
-        return;
+        return give_up("the list of its mods' files is damaged, so it ran without them: launch it from Stroma once");
     }
     let game = game.to_string_lossy();
     let game = game.trim_end_matches('\\');
@@ -120,18 +139,13 @@ fn start() {
     let wide: Vec<u16> = game.encode_utf16().collect();
     let written_long = short::long_form(&wide).map(|long| String::from_utf16_lossy(&long));
     let game = written_long.as_deref().unwrap_or(game);
-    let mut log = std::env::var_os(LOG_VAR)
+    let log = std::env::var_os(LOG_VAR)
         .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
     if let Some(file) = stroma_vfs::made::changed(std::path::Path::new(&index), std::path::Path::new(game)) {
-        if let Some(log) = &mut log {
-            let text = format!(
-                "the game was updated since Stroma prepared its mods ({file} changed), so it ran without them: launch \
-                 it from Stroma once"
-            );
-            let lines = stroma_vfs::access::loader(false, &text) + &stroma_vfs::access::step(0, 0, "");
-            let _ = log.write_all(lines.as_bytes());
-        }
-        return;
+        return give_up(&format!(
+            "the game was updated since Stroma prepared its mods ({file} changed), so it ran without them: launch it \
+             from Stroma once"
+        ));
     }
     let log = log.map(|file| Mutex::new(Log { file, seen: HashSet::new() }));
     let output = std::env::var_os(OUTPUT_VAR)
@@ -209,6 +223,7 @@ fn start() {
         asi::hook_first_call(game);
         let _ = minhook::MinHook::enable_all_hooks();
     }
+    say_in();
     // (through the hooks: the folder may be there only through the mods)
     if let Some(dir) = own.and_then(|(_, dir)| dir) {
         let _ = std::env::set_current_dir(dir);

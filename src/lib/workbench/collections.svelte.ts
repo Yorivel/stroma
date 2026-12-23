@@ -45,6 +45,9 @@ export interface CollectionsHost extends Workbench {
   readonly operations: Operations;
   installMods(files: string[], options: InstallOptions): Promise<Installed | null>;
   getFile(modId: number, fileId: number, options: GetOptions): Promise<Installed | null>;
+  /** Says how many of a collection's mods (`of`: the run's id) are left to download from Nexus Mods; not `first`: only
+   *  where that is still said. Null: none any more. */
+  tellLeft(of: string, message: string | null, first: boolean): void;
   cleanUpUnusedMods(outdated: Record<string, string>, target: Target): Promise<void>;
 }
 
@@ -69,6 +72,9 @@ interface Run {
 
 /** How many of the mods that couldn't be installed are named in the notification. */
 const TOLD = 3;
+
+const runId = (t: Target, slug: string) => `collection:${t.game}|${t.profile}|${slug}`;
+const toDownload = (left: number, name: string) => `${plural(left, 'mod')} of ${name} to download from Nexus Mods.`;
 
 /** Where earlier revisions' mods are kept: `game|slug|revision`. */
 const oldKey = (game: string, slug: string, revision: number) => `${game}|${slug}|${revision}`;
@@ -369,7 +375,7 @@ export class Collections {
   async #fetch({ into, slug, name }: Run, members: CollectionMember[]) {
     const host = this.#host;
     const { target } = into;
-    if (host.operations.runs(`collection:${target.game}|${target.profile}|${slug}`)) return;
+    if (host.operations.runs(runId(target, slug))) return;
     await this.settle(target); // (those installed already)
     const waiting = await this.#waiting(target, slug);
     const view = waiting.length ? await host.call<DownloadsView>('downloads', { game: target.game }) : null;
@@ -381,7 +387,7 @@ export class Collections {
     const premium = !!host.account?.account?.premium;
     const missing = premium ? wanted.filter((m) => !archives.has(m.fileId)) : [];
     const steps = [...here, ...missing];
-    const id = `collection:${target.game}|${target.profile}|${slug}`;
+    const id = runId(target, slug);
     /** Why a mod isn't in, by its name. */
     const reasons = new Map<string, string>();
     let stopped = false;
@@ -434,13 +440,7 @@ export class Collections {
       host.notify('warning', `${plural(left, 'mod')} of ${name} couldn't be installed. ${told.join(' ')}`, '', [
         { label: 'Retry', run: again },
       ]);
-    } else
-      host.notify(
-        'info',
-        `${plural(left, 'mod')} of ${name} to download from Nexus Mods.`,
-        "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
-          'Download button for each. Mod Manager Download installs it here, turned on and in its place.',
-      );
+    } else host.tellLeft(id, toDownload(left, name), true);
   }
 
   /** A file that came from Nexus Mods (a link's, `path`): installed into the profile whose collection waits for it.
@@ -479,7 +479,11 @@ export class Collections {
     const view = await this.#host.call<DownloadsView>('downloads', { game: target.game });
     if (!view) return;
     const names = new Map(view.downloads.flatMap((d) => d.installed.map((i) => [i.fileId, i.name])));
-    for (const record of mine) await this.#settleOne(target, record, names, record.slug === finish);
+    for (const record of mine) {
+      await this.#settleOne(target, record, names, record.slug === finish);
+      const left = (await this.#waiting(target, record.slug)).length;
+      this.#host.tellLeft(runId(target, record.slug), left ? toDownload(left, record.name) : null, false);
+    }
     await this.#showRecords(target.game);
   }
 

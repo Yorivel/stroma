@@ -98,6 +98,7 @@ fn from_whom(setup: &GameSetup, indexes: &[Vec<u8>], layer: usize, path: &str) -
 /// `event` in words.
 fn line(event: Event, from_whom: impl Fn(usize, &str) -> Option<String>) -> Line {
     let (level, message) = match event {
+        Event::Began(program) => ("info", format!("{program} started with the mods")),
         Event::Opened { layer, path } => match from_whom(layer, &path) {
             Some(name) => ("info", format!("Opened {path} from {name}")),
             None => ("info", format!("Opened {path}")),

@@ -96,6 +96,11 @@
     tree?.focus();
   }
 
+  /** Shows tool `index`: its row active, with the keyboard. */
+  export function reveal(index: number) {
+    tree?.focus(`t:${index}`);
+  }
+
   /** Starts typing tool `index`'s name in its row (F2, Rename). */
   export function rename(index: number) {
     typed = tools[index]?.name ?? '';

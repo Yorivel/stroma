@@ -321,23 +321,65 @@ pub(super) fn profile_views(game: &ManagedGame) -> Result<Vec<ProfileView>> {
 
 /// Opens a game on `profile` (a tab's, #29; none: the one in use), lets `change` work on it, and answers with its view
 /// afterwards. Every command answering with a game's view takes that `profile`.
+///
+/// One change to a game at a time: several run beside each other, off the window's thread, and each reads what it changes.
 pub(super) fn change_game(
     state: &AppState,
     name: &str,
     profile: Option<&str>,
     change: impl FnOnce(&mut ManagedGame) -> Result<()>,
 ) -> Answer<GameView> {
+    let _alone = alone(name);
     answer(state.user_data().and_then(|data| {
-        let mut game = ManagedGame::open(data, name)?;
-        if let Some(profile) = profile {
-            game.show_profile(profile)?;
-        }
-        let _at_work = state.work_on(&game)?;
-        state.hold(data, &game)?;
-        change(&mut game)?;
-        game.keep_index_current();
+        let (game, _at_work) = change_open(state, name, profile, change)?;
         view(data, &state.steam_apps(false), &game)
     }))
+}
+
+/// [`change_game`] for a change that takes a while or asks the user something (an install): it takes its turn
+/// ([`alone`]) itself, for what it writes.
+pub(super) fn change_at_length(
+    state: &AppState,
+    name: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Answer<GameView> {
+    answer(change_open(state, name, profile, change))?;
+    change_game(state, name, profile, |_| Ok(()))
+}
+
+/// Opens a game on `profile` and lets `change` work on it; its folder stays where it is while the answer is held.
+fn change_open<'a>(
+    state: &'a AppState,
+    name: &str,
+    profile: Option<&str>,
+    change: impl FnOnce(&mut ManagedGame) -> Result<()>,
+) -> Result<(ManagedGame, super::InUse<'a>)> {
+    let data = state.user_data()?;
+    let mut game = ManagedGame::open(data, name)?;
+    if let Some(profile) = profile {
+        game.show_profile(profile)?;
+    }
+    let at_work = state.work_on(&game)?;
+    state.hold(data, &game)?;
+    change(&mut game)?;
+    game.keep_index_current();
+    Ok((game, at_work))
+}
+
+/// The turn to change `game`, until the answer is dropped.
+pub(super) fn alone(game: &str) -> std::sync::MutexGuard<'static, ()> {
+    static TURNS: Mutex<Vec<(String, &'static Mutex<()>)>> = Mutex::new(Vec::new());
+    let mut turns = lock(&TURNS);
+    let known = turns.iter().find(|(of, _)| of == game).map(|(_, turn)| *turn);
+    let turn = known.unwrap_or_else(|| {
+        // (kept for the run: one for each game changed in it)
+        let turn: &'static Mutex<()> = Box::leak(Box::default());
+        turns.push((game.to_owned(), turn));
+        turn
+    });
+    drop(turns);
+    lock(turn)
 }
 
 /// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view.
@@ -358,13 +400,13 @@ fn edit_order(
 }
 
 /// The mod list of a game's profile: `profile` (a tab's, #29), else the one in use.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_view(state: State, game: String, profile: Option<String>) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |_| Ok(()))
 }
 
 /// Turns mods on or off (one, the ones selected, or a separator's), saved once.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_mod_enabled(
     state: State,
     game: String,
@@ -377,7 +419,7 @@ pub fn set_mod_enabled(
 }
 
 /// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn let_mod_win(
     state: State,
     game: String,
@@ -399,7 +441,7 @@ pub struct Conflict {
 }
 
 /// Hides conflicts, or shows them again (`ignore` off; #84).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ignore_conflicts(
     state: State,
     game: String,
@@ -419,7 +461,7 @@ pub fn ignore_conflicts(
 }
 
 /// Use This Order: the winners inside packed files that an order a tool wrote comes down to (#56).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn use_tool_order(
     state: State,
     game: String,
@@ -432,7 +474,7 @@ pub fn use_tool_order(
 }
 
 /// Renames a mod: its folder and its entry in every profile.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_mod(state: State, game: String, profile: Option<String>, old: String, new: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
         crate::games::index_is_current();
@@ -442,13 +484,13 @@ pub fn rename_mod(state: State, game: String, profile: Option<String>, old: Stri
 }
 
 /// Dismisses the game update's note on a mod (#11; its menu's Dismiss Update Note).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dismiss_update_note(state: State, game: String, profile: Option<String>, name: String) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| crate::games::update::dismiss(&g.setup, &name))
 }
 
 /// Sets what Stroma does with a mod's updates (its menu's Auto Update and Ignore Updates; none: shows them).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_mod_updates(
     state: State,
     game: String,
@@ -460,7 +502,7 @@ pub fn set_mod_updates(
 }
 
 /// Marks a mod as a tool, with where its files go, or (None) as an ordinary mod again (#65).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_mod_tool(
     state: State,
     game: String,
@@ -501,7 +543,7 @@ fn change_files(
 }
 
 /// Hides files or folders of a mod from the game, or shows them again (the mod window's eyes).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn hide_mod_files(
     state: State,
     game: String,
@@ -514,7 +556,7 @@ pub fn hide_mod_files(
 }
 
 /// Keeps the user's notes on a mod.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_mod_notes(
     state: State,
     game: String,
@@ -526,7 +568,7 @@ pub fn set_mod_notes(
 }
 
 /// Moves files of `Game Output` (none: all) into a mod: an installed one, or a new one called `name` (`new`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn output_to_mod(
     state: State,
     game: String,
@@ -608,7 +650,7 @@ pub async fn mod_text(
 }
 
 /// Saves a mod's text file. Answers with its new stamp; none: it changed on the disk since `stamp`, and wasn't saved.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_mod_text(
     state: State,
     game: String,
@@ -627,7 +669,7 @@ pub fn save_mod_text(
 }
 
 /// Deletes files of `Game Output` (none: all), to the Recycle Bin. The interface asks first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_output(state: State, game: String, profile: Option<String>, paths: Vec<String>) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_output(&paths))
 }
@@ -654,7 +696,7 @@ pub fn unused_mods(state: State, game: String) -> Answer<Vec<String>> {
 }
 
 /// Deletes mods (to the Recycle Bin) and their entries in every profile. The interface asks first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_mods(state: State, game: String, profile: Option<String>, names: Vec<String>) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
         crate::games::index_is_current();
@@ -698,7 +740,7 @@ pub async fn reveal_conflict(
 }
 
 /// Puts the first mod of each pair above the second, which then wins (a collection's rules, #64).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn put_mods_before(
     state: State,
     game: String,
@@ -713,7 +755,7 @@ pub fn put_mods_before(
 }
 
 /// Moves an entry above another (none: to the end).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_entry(
     state: State,
     game: String,
@@ -728,7 +770,7 @@ pub fn move_entry(
 }
 
 /// Adds a separator above an entry (none: at the end).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_separator(
     state: State,
     game: String,
@@ -742,7 +784,7 @@ pub fn add_separator(
 }
 
 /// Renames a separator.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_separator(
     state: State,
     game: String,
@@ -756,19 +798,19 @@ pub fn rename_separator(
 }
 
 /// Removes a separator (its mods stay where they are).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_separator(state: State, game: String, profile: Option<String>, label: String) -> Answer<GameView> {
     edit_order(&state, &game, profile.as_deref(), &format!("separator {label} removed"), |o| o.remove_separator(&label))
 }
 
 /// Makes a profile the game's main one: what Launch on Home and a start outside Stroma play.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn switch_profile(state: State, game: String, profile: String) -> Answer<GameView> {
     change_game(&state, &game, None, |g| g.switch_profile(&profile))
 }
 
 /// Creates a profile (empty, or a copy of another) and shows it; the main one stays.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_profile(
     state: State,
     game: String,
@@ -780,7 +822,7 @@ pub fn create_profile(
 }
 
 /// Renames a profile (and keeps it active if it was).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_profile(
     state: State,
     game: String,
@@ -794,7 +836,7 @@ pub fn rename_profile(
 /// Gives the profile `name` its own saves or settings (#74), started as `start` says, or has it share the game's again:
 /// its own kept aside, copied over the shared ones or to the Recycle Bin (`off`). Refused while the game runs. The view
 /// of `profile`.
-#[tauri::command]
+#[tauri::command(async)]
 #[expect(clippy::too_many_arguments, reason = "a command's arguments are what the interface sends")]
 pub fn set_own_folders(
     state: State,
@@ -820,7 +862,7 @@ pub fn set_own_folders(
 
 /// Copy Saves To (#74): the saves of the profile `from` (its own, or the shared ones when it has none) into the profile
 /// `to`'s (or into the shared ones: `to` None), the same names replaced. Refused while the game runs.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_saves(
     state: State,
     game: String,
@@ -993,7 +1035,7 @@ fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::G
 }
 
 /// Deletes a profile; the main one with the one the user picked to take over (`main`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_profile(state: State, game: String, profile: String, main: Option<String>) -> Answer<GameView> {
     change_game(&state, &game, None, |g| g.delete_profile(&profile, main.as_deref()))
 }

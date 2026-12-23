@@ -271,6 +271,13 @@ pub fn plays(setup: &GameSetup, plugin: Option<&dyn GamePlugin>) -> Option<Plays
     })
 }
 
+/// Whether the folder DLL is still where it was put (a virus scanner takes such files away): without it the game starts
+/// without its mods.
+pub fn in_place(setup: &GameSetup) -> bool {
+    let record = Record::read(&setup.generated_dir().join(RECORD));
+    record.is_ok_and(|record| record.is_some_and(|r| r.game.join(&r.dll).is_file()))
+}
+
 /// Brings what an earlier version of Stroma left up to date: the folder DLL under another name (`winmm.dll` until 0.3.6)
 /// goes where the plugin says now, and the note names this version's DLLs. What can't be yet (the game runs, a file is
 /// in the way) stays as it is, and so does a note another Stroma still there wrote (see [`kept_by_another`]).

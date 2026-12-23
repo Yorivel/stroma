@@ -166,12 +166,14 @@ pub async fn run_program(
         let reason = format!("{busy}: a tool that sees the mods starts once it has ended (or turn off Sees the Mods)");
         return Err(Error::refused("Tool", &tool.name, reason).to_string());
     }
+    let mut output_mod = None;
     let output = if tool.output.is_empty() {
         managed.setup.output_dir()
     } else {
         let folder = answer(managed.setup.existing_mod(&tool.output).map_err(|_| {
             Error::refused("Tool", &tool.name, format!("its output mod {} isn't there any more", tool.output))
         }))?;
+        output_mod = Some(folder.clone());
         managed.setup.mods_dir().join(folder)
     };
     answer(state.hold(&data, &managed))?;
@@ -196,7 +198,8 @@ pub async fn run_program(
             _ => start_in,
         };
         let order_file = crate::tool_order::Before::note(plugin, &output)?;
-        let followed = crate::running::Tool { name: tool.name, folder: steam_app.folder.clone(), order_file };
+        let followed =
+            crate::running::Tool { name: tool.name, folder: steam_app.folder.clone(), output: output_mod, order_file };
         launching.start_exe(&app, data.clone(), &profile, Some(followed), || {
             let run = crate::folder_dll::ToolRun {
                 exe: &exe,

@@ -24,8 +24,31 @@ export class WindowProgress {
   private since = new Map<string, { at: number; task: ProgressTask }>();
   private waiting = new Set<string>();
 
+  /** The core's tasks as last told, and the interface's own ({@link during}). */
+  private core: ProgressTask[] = [];
+  private own: ProgressTask[] = [];
+
   /** The core's tasks changed. */
   set(tasks: ProgressTask[]) {
+    this.core = tasks;
+    this.follow([...this.own, ...tasks]);
+  }
+
+  /** Shows `title` while `work` goes on. */
+  async during<T>(title: string, work: Promise<T>): Promise<T> {
+    const task = { id: `own-${++this.count}`, title, message: null };
+    this.own = [task, ...this.own];
+    this.follow([...this.own, ...this.core]);
+    try {
+      return await work;
+    } finally {
+      this.own = this.own.filter((t) => t !== task);
+      this.follow([...this.own, ...this.core]);
+    }
+  }
+  private count = 0;
+
+  private follow(tasks: ProgressTask[]) {
     this.tasks = tasks;
     for (const t of tasks) {
       if (this.since.has(t.id)) this.since.set(t.id, { at: this.since.get(t.id)!.at, task: t });

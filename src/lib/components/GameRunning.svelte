@@ -37,6 +37,8 @@
   const plays = $derived(
     !run.modded ? 'without mods' : run.profile ? `with the mods of its ${run.profile} profile` : 'with its mods',
   );
+  /** What is known of its mods by now: they are in it, or it was started with them. */
+  const stands = $derived(run.modded && !run.arrived ? `was started ${plays}` : `runs ${plays}`);
   /** What runs: the game, or a tool seeing its mods. */
   const what = $derived(run.tool ?? name);
 
@@ -81,13 +83,21 @@
           <h2 class="onboarding-a-signin-title">{what} Is Running</h2>
           <p class="onboarding-a-signin-subtitle wrap">
             {#if run.tool}
-              It sees {name}'s files {plays}. Stroma is locked until it ends: a running tool takes changes only at its
-              next start, and can fail when a mod it is using is removed or updated. {name} starts once it has ended.
+              {run.arrived ? `It sees ${name}'s files ${plays}` : `It was started ${plays}`}. Stroma is locked until it
+              ends: a running tool takes changes only at its next start, and can fail when a mod it is using is removed
+              or updated. {name} starts once it has ended.
             {:else}
-              It runs {plays}. Stroma is locked until it ends: a running game takes changes only at its next start, and
-              can fail when a mod it is using is removed or updated.
+              It {stands}. Stroma is locked until it ends: a running game takes changes only at its next start, and can
+              fail when a mod it is using is removed or updated.
             {/if}
           </p>
+          {#if run.modded && run.arrived === false}
+            <p class="onboarding-a-signin-subtitle wrap failed" role="alert">
+              <span class="codicon codicon-warning" aria-hidden="true"></span>The mods didn't come in: nothing of
+              Stroma's is in {what}. A virus scanner may have taken Stroma's files away. Close it and launch it from
+              Stroma again.
+            </p>
+          {/if}
           {#if mods?.mounted.length}
             <p class="onboarding-a-signin-subtitle wrap mounted">
               <span class="codicon codicon-check" aria-hidden="true"></span>Loaded: {mods.mounted.join(', ')}

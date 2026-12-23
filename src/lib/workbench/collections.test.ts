@@ -103,6 +103,7 @@ function host({
       if (account?.premium) await put(fileId, target);
       return null;
     },
+    tellLeft: (_, message, first) => void (first && log.push(`info: ${message}`)),
     cleanUpUnusedMods: async (outdated, target) =>
       void log.push(`${at(target)} clean ${Object.keys(outdated).join(',')}`),
   };

@@ -1,5 +1,7 @@
 // The shapes the core sends (src-tauri/src/commands/ and games/mod.rs, camelCase), and the interface's own types.
 
+import type { ToolOrder } from './toolorder.ts';
+
 // --- From the core
 
 /** A managed game (core: games::Game). */
@@ -108,8 +110,29 @@ export interface RunningGame {
   modded: boolean;
   /** How far its mods are in it, once it says. */
   mounting: Mounting | null;
+  /** Whether its mods came into it: null while that isn't known yet, false once it runs without a sign of them. */
+  arrived: boolean | null;
   /** Not the game but a tool seeing its mods runs (#56): the tool's name. */
   tool: string | null;
+}
+
+/** What the `game-ended` event carries (core: running::GameEnded). */
+export interface GameEnded {
+  game: string;
+  /** Ending the session failed: why. */
+  error: string | null;
+  /** What the game plugin's loader couldn't do in this run. */
+  loader: string[];
+  /** What ended was a tool seeing the mods: its name. */
+  tool: string | null;
+  /** It played its mods, and they never came in. */
+  withoutMods: boolean;
+  /** It ended right after its start, with an error: which. */
+  failed: string | null;
+  /** The files it wrote to Game Output, or into the mod `outputMod`. */
+  output: string[];
+  outputMod: string | null;
+  order: ToolOrder | null;
 }
 
 /** How far the mods are in a game that is starting (core: stroma_vfs::access::Mounting). */

@@ -137,9 +137,14 @@ export class Operations {
    *  (progressService.ts: a notification progress that is hidden goes on in the status bar). */
   get hidden(): string | null {
     const { toasts, centreVisible } = this.#host.notifications;
-    const one = centreVisible ? undefined : this.all.find((o) => !o.paused && !toasts.includes(noticeOf(o.id)));
-    if (!one || !this.#host.notifications.all.some((n) => n.id === noticeOf(one.id))) return null;
-    return words(one);
+    if (centreVisible) return null;
+    // (a step of other work has no notification: the whole's words name it)
+    const told = new Set(this.#host.notifications.all.map((n) => n.id));
+    const one = this.all.find((o) => {
+      const notice = noticeOf(o.id);
+      return !o.paused && told.has(notice) && !toasts.includes(notice);
+    });
+    return one ? words(one) : null;
   }
 
   /** Runs `work`, shown until it ends. Null when it failed (told), was cancelled or paused. */
