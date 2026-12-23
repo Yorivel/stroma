@@ -50,6 +50,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The same notification again takes the older one's place, as in VS Code
 - A mod's Install, Download and Update buttons say Downloading or Installing while that runs, and Resume when it is paused
 - Deleting, renaming and copying no longer hold the window still, and the status bar says what goes on
+- A failed action's notification has Show Output
 
 ### Fixed
 
@@ -131,6 +132,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Clicking Install twice installed the mod twice
 - What a game or tool wrote to Game Output, or into its output mod, was never told when it ended
 - The message about a collection's mods left to download now counts down as they come in
+- A menu or the Command Palette stayed open when a shortcut moved the keyboard elsewhere
+- A game's Nexus Mods tab, collection or file showed, and launched, the game shown before it
+- Remove from Stroma... on Home named a key that did nothing there
 
 ## [0.50.0] - 2026-12-22
 

@@ -269,7 +269,8 @@
     try {
       return await core<T>(command, args);
     } catch (e) {
-      notify('error', String(e));
+      // (the core logs what fails, with more of why)
+      notify('error', String(e), '', { label: 'Show Output', run: () => void openView('output') });
       return null;
     }
   }
@@ -443,12 +444,24 @@
     openTab({ id, label: views[id]?.game.name ?? '', icon: 'layers' }, preview);
   }
 
-  // The active tab a profile's: it is the one shown. As it was last until it is read again: what changed meanwhile
-  // in another of the game's tabs (a new profile, an installed mod) is in it too.
+  /** The profile that comes along with a tab of another game than the shown one (its Nexus Mods tab, a collection, a
+   *  mod's file), as the active editor's repository does in VS Code (scmViewService.ts): the game's last one shown. The
+   *  others (Home, Release Notes) leave the shown one. */
+  function profileFor(tab: string): string | null {
+    const file = fileTabs.tabs[tab]?.file;
+    const of = collections.tabs[tab]?.game ?? (file && 'game' in file ? file.game : null);
+    const game = games.find((g) => g.id === of || tab === browseTabId(g.id));
+    if (!game || profileOf(profileTab)?.game === game.id) return null;
+    return recentProfiles.find((id) => profileOf(id)?.game === game.id) ?? profileTabId(game.id, game.profile);
+  }
+
+  // The active tab a profile's, or another of a game's: that game is the one shown. As it was last until it is read
+  // again: what changed meanwhile in another of the game's tabs (a new profile, an installed mod) is in it too.
   $effect(() => {
-    const id = activeTab;
+    const tab = activeTab;
     untrack(() => {
-      if (!profileOf(id) || id === profileTab) return;
+      const id = profileOf(tab) ? tab : profileFor(tab);
+      if (!id || id === profileTab) return;
       if (views[id]) profileTab = id;
       void showView(viewOf(id), id);
     });
@@ -1646,7 +1659,7 @@
         const here = current?.game.id === payload.game;
         if (here) readAgain(); // (Game Output's row, the new saves, what a tool wrote)
         if (payload.error) notify('error', `${name} ended, but its session couldn't be ended: ${payload.error}`);
-        else runEnded(payload, name, here);
+        else runEnded(payload, payload.tool ? `'${name}'` : name, here);
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
       }),

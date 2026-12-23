@@ -449,9 +449,14 @@ pub fn ignore_conflicts(
     conflicts: Vec<Conflict>,
     ignore: bool,
 ) -> Answer<GameView> {
+    // (thousands at once would be one endless line of the log)
+    const NAMED: usize = 20;
     let verb = if ignore { "ignored" } else { "shown again" };
-    let said: Vec<String> =
-        conflicts.iter().map(|c| format!("{} ({} and {})", c.file, c.name, c.others.join(", "))).collect();
+    let mut said: Vec<String> =
+        conflicts.iter().take(NAMED).map(|c| format!("{} ({} and {})", c.file, c.name, c.others.join(", "))).collect();
+    if conflicts.len() > NAMED {
+        said.push(format!("{} more", conflicts.len() - NAMED));
+    }
     edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |o| {
         for c in &conflicts {
             o.ignore_conflict(&c.file, &c.name, &c.others, ignore);

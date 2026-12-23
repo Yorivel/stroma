@@ -177,6 +177,15 @@
     if (target instanceof Node && !inTree && !keep?.contains(target)) onclose();
   }
 
+  /** The focus went elsewhere (a shortcut opened something): it closes, as VS Code's (contextMenuHandler.ts, the menu's
+   *  onDidBlur). Escape wouldn't reach it any more. */
+  function focusOutside(e: FocusEvent) {
+    const [from, to] = [e.relatedTarget, e.target];
+    const inTree = (el: EventTarget | null) =>
+      el instanceof Element && el.closest(`[data-menu-tree="${tree}"]`) !== null;
+    if (inTree(from) && !inTree(to) && !(to instanceof Node && keep?.contains(to))) onclose();
+  }
+
   function keydown(e: KeyboardEvent) {
     if (rove(e, menu, ITEMS, { orientation: 'vertical' })) {
       e.stopPropagation();
@@ -210,7 +219,7 @@
 
 <!-- The window losing focus closes it too. -->
 <!-- (the press outside on the document: a menu's button sees it first, on the window: lib/menubutton.ts) -->
-<svelte:document onpointerdowncapture={pressOutside} />
+<svelte:document onpointerdowncapture={pressOutside} onfocusin={focusOutside} />
 <svelte:window onblur={onclose} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

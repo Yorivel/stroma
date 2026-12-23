@@ -113,9 +113,12 @@ export class Places {
       if (place.kind === 'game' && !game) return null;
       const entries = game ? storage.gameMenu(library, [game]) : storage.libraryMenu(library);
       const reveal = entries.findIndex((e) => typeof e === 'object' && e.label === 'Reveal in File Explorer');
-      return entries
-        .toSpliced(reveal + 1, 0, terminal)
-        .map((e) => (typeof e === 'object' && KEYS[e.label] ? { ...e, keybinding: KEYS[e.label] } : e));
+      return (
+        entries
+          .toSpliced(reveal + 1, 0, terminal)
+          // (Storage's own keys, as its Del, aren't these lists')
+          .map((e) => (typeof e === 'object' ? { ...e, keybinding: KEYS[e.label] } : e))
+      );
     }
     const open = OPENS[place.kind];
     return [

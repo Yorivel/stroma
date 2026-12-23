@@ -251,6 +251,14 @@
 
 <!-- Escape closes it with the focus elsewhere too (VS Code's closeQuickOpen while inQuickOpen): only an input box that
      ignores focus out is open without the focus. -->
+<!-- It closes as the focus leaves it (quickInputController.ts:373-377), unless it ignores that. -->
+<svelte:document
+  onfocusin={(e) => {
+    const [from, to] = [e.relatedTarget, e.target];
+    const inside = (el: EventTarget | null) => el instanceof Node && !!widget?.contains(el);
+    if (request && !request.ignoreFocusOut && inside(from) && !inside(to)) close();
+  }}
+/>
 <svelte:window
   bind:innerWidth={windowWidth}
   bind:innerHeight={windowHeight}
