@@ -7,6 +7,7 @@ import { baseName } from '#lib/tree.ts';
 import type {
   Choice,
   Entry,
+  FailedInstall,
   FomodAnswer,
   FomodQuestion,
   GameView,
@@ -57,6 +58,24 @@ function asked<Q extends object, A>(show: (q: (Q & { answer: (a: A) => void }) |
   );
 }
 
+/** Lets one piece of work go at a time, the others waiting in the order they came. */
+class Turns {
+  #busy = false;
+  #waiting: (() => void)[] = [];
+
+  async take<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#busy) await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    this.#busy = true;
+    try {
+      return await work();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#busy = false;
+    }
+  }
+}
+
 export class Installing {
   /** The install dialog's question, while it is open. */
   dialog = $state<(DialogQuestion & { answer: (c: Choice | null) => void }) | null>(null);
@@ -74,7 +93,8 @@ export class Installing {
     asked: boolean;
     answer: (laid: { parts: PartsView | null } | null) => void;
   } | null>(null);
-  #sortAsked = false;
+  /** The questions, one window at a time (VS Code's dialogs wait their turn too: common/dialogs.ts). */
+  #questions = new Turns();
   /** The new names offered for mods whose files were renamed upstream (#88), by game and mod, until taken. */
   renames = $state<Record<string, string>>({});
   #host: InstallingHost;
@@ -84,8 +104,8 @@ export class Installing {
   }
 
   /** Installs archives into `target`, the open profile unless given (no archives given: Windows' file picker), then
-   *  says so as VS Code's Install from VSIX... does. A failure is notified and the view read again (the archives
-   *  before it may be in). One archive that is a mod's update takes that mod's place, whatever its name. */
+   *  says so as VS Code's Install from VSIX... does. Every archive is tried; those that failed are told together at
+   *  the end. One archive that is a mod's update takes that mod's place, whatever its name. */
   async install(
     files?: string[],
     replace?: string,
@@ -101,13 +121,14 @@ export class Installing {
     if (!done) return host.refresh();
     await host.takeView(done.view);
     let installed = done.installed;
+    const failed = [...done.failed];
     const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames } };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
       const placed = await this.#answer(target, pending);
-      if (placed === null) return host.refresh();
       if (!placed) continue;
       installed += placed.installed;
+      failed.push(...placed.failed);
       Object.assign(changes.unhidden, placed.unhidden);
       Object.assign(changes.renames, placed.renames);
     }
@@ -115,7 +136,26 @@ export class Installing {
     const into = host.current?.game.id === game ? '' : ` into ${done.view.game.name}`;
     if (installed) host.notify('info', `Completed installing mod${installed > 1 ? 's' : ''}${into}.`);
     this.#tell(target, changes);
+    this.#tellFailed(failed, async () => {
+      const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
+      if (fresh.length) await this.install(fresh, undefined, answers, target);
+      for (const f of failed) if (f.replaces) await this.install([f.file], f.replaces, answers, target);
+    });
     await host.downloads.changed(game);
+  }
+
+  /** Says which archives couldn't be installed and why, with `retry`. */
+  #tellFailed(failed: FailedInstall[], retry: () => Promise<void>) {
+    if (!failed.length) return;
+    const each = failed.map((f) => `${baseName(f.file)}: ${f.reason}`);
+    this.#host.notify(
+      'error',
+      failed.length === 1
+        ? `Couldn't install ${each[0]}`
+        : `${failed.length} mods couldn't be installed. ${each.join(' ')}`,
+      '',
+      { label: 'Retry', run: () => void retry() },
+    );
   }
 
   /** Change Options... (#61): a mod's installer asks again, from the answers it was given; the mod is installed anew. */
@@ -126,8 +166,9 @@ export class Installing {
     const pending = await host.call<PendingInstall>('change_options', { game: target.game, name: mod.name });
     if (!pending) return;
     const placed = await this.#answer(target, pending);
-    if (placed === null) return host.refresh();
-    if (!placed || !placed.installed) return;
+    if (!placed) return;
+    this.#tellFailed(placed.failed, () => this.changeOptions(mod));
+    if (!placed.installed) return;
     host.notify('info', `The options of ${mod.name} are changed.`);
     this.#tell(target, placed);
   }
@@ -151,10 +192,10 @@ export class Installing {
     if (!target) return;
     const pending = await host.call<PendingInstall>('sort_files', { game: target.game, ...of });
     if (!pending) return;
-    this.#sortAsked = true;
-    const placed = await this.#answer(target, pending).finally(() => (this.#sortAsked = false));
-    if (placed === null) return host.refresh();
-    if (!placed || !placed.installed) return;
+    const placed = await this.#answer(target, pending, true);
+    if (!placed) return;
+    this.#tellFailed(placed.failed, () => this.sortFiles(of));
+    if (!placed.installed) return;
     host.notify('info', 'name' in of ? `The files of ${of.name} are sorted.` : 'Completed installing mod.');
     this.#tell(target, placed);
     await host.downloads.changed(target.game);
@@ -164,14 +205,10 @@ export class Installing {
   async configureParts(entry: Entry) {
     const target = targetOf(this.#host.current);
     if (!entry.parts || !target) return;
-    const choice = await this.#ask({
-      title: entry.name,
-      version: entry.version,
-      author: null,
-      description: null,
-      parts: entry.parts,
-      verb: 'Save',
-    });
+    const { name: title, version, parts } = entry;
+    const choice = await this.#questions.take(() =>
+      this.#ask({ title, version, author: null, description: null, parts, verb: 'Save' }),
+    );
     if (choice) await this.#host.edit('choose_parts', { name: entry.name, choice }, target);
   }
 
@@ -218,8 +255,28 @@ export class Installing {
   }
 
   /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from
-   *  them (#55), and which parts to use. False: cancelled (its unpacked files are dropped); null: it failed. */
-  async #answer({ game, profile }: Target, pending: PendingInstall): Promise<InstallReport | false | null> {
+   *  them (#55), and which parts to use. `sortAsked`: the user asked to sort them. Null: cancelled (its unpacked files
+   *  are dropped), or the game or profile is gone (told). */
+  async #answer(target: Target, pending: PendingInstall, sortAsked = false): Promise<InstallReport | null> {
+    const host = this.#host;
+    const { id } = pending;
+    const answered = await this.#questions.take(() => this.#question(target.game, pending, sortAsked));
+    if (!answered) {
+      await host.call('cancel_install', { id });
+      return null;
+    }
+    const placed = await host.call<InstallReport>('finish_install', { ...target, id, ...answered });
+    if (placed) await host.takeView(placed.view);
+    else await host.refresh();
+    return placed;
+  }
+
+  /** The windows an archive needs, one after the other, and what they were answered; null: cancelled. */
+  async #question(
+    game: string,
+    pending: PendingInstall,
+    sortAsked: boolean,
+  ): Promise<{ choice: Choice | null; answers?: FomodAnswer[] } | null> {
     const host = this.#host;
     const { id, title, replaces } = pending;
     // (a dialog opens at once; Nexus answers into it while it is open. A mod installed already is known)
@@ -227,36 +284,26 @@ export class Installing {
       void host.call<NexusFound | null>('nexus_lookup', { game, id }).then((found) => {
         if (this.dialog?.title === title) this.dialog.nexus = found ?? null;
       });
-    const answered = await (async (): Promise<{ choice: Choice | null; answers?: FomodAnswer[] } | null> => {
-      if (pending.fomod) {
-        const answers = await asked<{ pending: PendingInstall; question: FomodQuestion }, FomodAnswer[] | null>(
-          (q) => (this.fomod = q),
-          { pending, question: pending.fomod },
-        );
-        return answers && { choice: null, answers };
-      }
-      let parts = pending.parts;
-      if (pending.sort) {
-        const sorted = await asked<
-          { game: string; pending: PendingInstall; asked: boolean },
-          { parts: PartsView | null } | null
-        >((q) => (this.sorting = q), { game, pending, asked: this.#sortAsked });
-        if (!sorted) return null;
-        parts = sorted.parts;
-      }
-      // (a mod that is replaced keeps its profiles' choices)
-      if (!parts || replaces) return { choice: null };
-      const choice = await this.#ask({ ...pending, parts, verb: 'Install', nexus: 'busy' });
-      return choice && { choice };
-    })();
-    if (!answered) {
-      await host.call('cancel_install', { id });
-      return false;
+    if (pending.fomod) {
+      const answers = await asked<{ pending: PendingInstall; question: FomodQuestion }, FomodAnswer[] | null>(
+        (q) => (this.fomod = q),
+        { pending, question: pending.fomod },
+      );
+      return answers && { choice: null, answers };
     }
-    const { choice, answers } = answered;
-    const placed = await host.call<InstallReport>('finish_install', { game, profile, id, choice, answers });
-    if (placed) await host.takeView(placed.view);
-    return placed;
+    let parts = pending.parts;
+    if (pending.sort) {
+      const sorted = await asked<
+        { game: string; pending: PendingInstall; asked: boolean },
+        { parts: PartsView | null } | null
+      >((q) => (this.sorting = q), { game, pending, asked: sortAsked });
+      if (!sorted) return null;
+      parts = sorted.parts;
+    }
+    // (a mod that is replaced keeps its profiles' choices)
+    if (!parts || replaces) return { choice: null };
+    const choice = await this.#ask({ ...pending, parts, verb: 'Install', nexus: 'busy' });
+    return choice && { choice };
   }
 
   /** Opens the install dialog and waits for its answer. */

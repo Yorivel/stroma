@@ -545,43 +545,63 @@ pub async fn install_mods(
         .await
         .map_err(|e| e.to_string())?,
     };
-    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await?;
+    // (without it only the archives that need it fail)
+    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await;
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut installed, mut pending) = (0, Vec::new());
+        let (mut installed, mut pending, mut failed) = (0, Vec::new(), Vec::new());
         let mut changes = Changes::default();
         let waiting = app.state::<PendingInstalls>();
         let apps = app.state::<AppState>().steam_apps(false);
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
-            // (ended once all are in, or one failed: the progress shows for the whole run)
+            // (ended once all were tried: the progress shows for the whole run)
             let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             for (n, archive) in archives.iter().enumerate() {
                 report_install(&app, archive, (n + 1, archives.len()));
-                let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
                 let given = answers.as_ref().and_then(|a| a.get(&*archive.to_string_lossy())).map(Vec::as_slice);
-                let mut staged = stage_one(g, &apps, archive, seven_zip.as_deref(), old.as_ref(), given)?;
-                let page = g.nexus_domain().zip(staged.info.nexus_id);
-                let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
-                staged.page_name = known.or(staged.page_name.take());
-                crate::games::index_is_current();
-                if staged.question().is_some() {
-                    pending.push(waiting.add(staged, old, false)?);
-                } else if staged.look().trouble.is_some() {
-                    pending.push(waiting.add(staged, old, true)?);
-                } else if let Some(name) = old {
-                    // (an update: it takes the mod's place, its parts as each profile chose them)
-                    installed += usize::from(put(hwnd, g, staged, &name, None, &mut changes)?);
-                } else if staged.info.parts().is_some() {
-                    pending.push(waiting.add(staged, None, false)?);
-                } else if place(hwnd, g, staged, None, &mut changes)? {
-                    installed += 1;
+                let seven_zip = match &seven_zip {
+                    Ok(exe) => exe.as_deref(),
+                    Err(reason) if crate::library::install::needs_seven_zip(archive) => {
+                        failed.push(failure(archive, reason.clone(), replace.clone()));
+                        continue;
+                    }
+                    Err(_) => None,
+                };
+                let outcome = answer((|| {
+                    let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
+                    let mut staged = stage_one(g, &apps, archive, seven_zip, old.as_ref(), given)?;
+                    let page = g.nexus_domain().zip(staged.info.nexus_id);
+                    let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
+                    staged.page_name = known.or(staged.page_name.take());
+                    crate::games::index_is_current();
+                    if staged.question().is_some() {
+                        pending.push(waiting.add(staged, old, false)?);
+                    } else if staged.look().trouble.is_some() {
+                        pending.push(waiting.add(staged, old, true)?);
+                    } else if let Some(name) = old {
+                        // (an update: it takes the mod's place, its parts as each profile chose them)
+                        installed += usize::from(put(hwnd, g, staged, &name, None, &mut changes)?);
+                    } else if staged.info.parts().is_some() {
+                        pending.push(waiting.add(staged, None, false)?);
+                    } else if place(hwnd, g, staged, None, &mut changes)? {
+                        installed += 1;
+                    }
+                    Ok(())
+                })());
+                if let Err(reason) = outcome {
+                    failed.push(failure(archive, reason, replace.clone()));
                 }
             }
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending, changes })
+        Ok(InstallReport { view, installed, pending, failed, changes })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What an install says of an `archive` that couldn't be installed.
+fn failure(archive: &std::path::Path, reason: String, replaces: Option<String>) -> Failed {
+    Failed { file: archive.display().to_string(), reason, replaces }
 }
 
 /// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it.
@@ -695,39 +715,45 @@ pub async fn finish_install(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let taken = app.state::<PendingInstalls>().take(id).ok_or_else(|| Error::not_found("install", id.to_string()));
-        let mut installed = 0;
+        let ((mut staged, replaces), found) = answer(taken)?;
+        let archive = staged.archive().to_owned();
+        let old = replaces.as_ref().map(ToString::to_string);
+        let mut placed = Ok(false);
         let mut changes = Changes::default();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
-            let ((mut staged, replaces), found) = taken?;
-            if let Some(answers) = &answers {
-                staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
-            }
-            report_install(&app, staged.archive(), (1, 1));
-            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
-            if let Some(found) = found {
-                staged.info.nexus_id = Some(found.mod_id);
-                staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
-                staged.info.version = staged.info.version.take().or(found.file_version);
-                staged.page_name = found.mod_name.or(staged.page_name.take());
-            }
-            if let Some((name, bytes)) = picture {
-                staged.add_file(&name, &bytes)?;
-                staged.info.picture = Some(name);
-            }
-            let placed = match replaces {
-                Some(name) if g.setup.has_mod(&name) => {
-                    if crate::running::is_running(&game) {
-                        return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
-                    }
-                    crate::games::index_is_current();
-                    put(hwnd, g, staged, &name, choice, &mut changes)?
+            placed = answer((|| {
+                if let Some(answers) = &answers {
+                    staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
                 }
-                _ => place(hwnd, g, staged, choice, &mut changes)?,
-            };
-            installed = usize::from(placed);
+                report_install(&app, staged.archive(), (1, 1));
+                let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
+                if let Some(found) = found {
+                    staged.info.nexus_id = Some(found.mod_id);
+                    staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
+                    staged.info.version = staged.info.version.take().or(found.file_version);
+                    staged.page_name = found.mod_name.or(staged.page_name.take());
+                }
+                if let Some((name, bytes)) = picture {
+                    staged.add_file(&name, &bytes)?;
+                    staged.info.picture = Some(name);
+                }
+                match replaces {
+                    Some(name) if g.setup.has_mod(&name) => {
+                        if crate::running::is_running(&game) {
+                            return Err(Error::refused("Game", g.name.as_str(), "it is running: close it first"));
+                        }
+                        crate::games::index_is_current();
+                        put(hwnd, g, staged, &name, choice, &mut changes)
+                    }
+                    _ => place(hwnd, g, staged, choice, &mut changes),
+                }
+            })());
             Ok(())
         })?;
-        Ok(InstallReport { view, installed, pending: Vec::new(), changes })
+        let installed = usize::from(placed == Ok(true));
+        let failed = placed.err().map(|reason| failure(&archive, reason, old));
+        let failed = failed.into_iter().collect();
+        Ok(InstallReport { view, installed, pending: Vec::new(), failed, changes })
     })
     .await
     .map_err(|e| e.to_string())?

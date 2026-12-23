@@ -6,7 +6,7 @@ import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '
 
 const view = { game: { id: 'Alba', name: 'Alba', profile: 'Default' } } as GameView;
 const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
-  ({ view, installed, pending, unhidden, renames }) as InstallReport;
+  ({ view, installed, pending, failed: [], unhidden, renames }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
 /** Alba's Default profile open; `answers` gives each core command's answer (a function of its args, or a value). */
@@ -59,6 +59,66 @@ describe('Installing', () => {
     await installing.takeRename('Old Name');
     expect(log.at(-1)).toBe('Alba|Default rename_mod {"old":"Old Name","new":"New Name"}');
     expect(installing.renameEntries({ name: 'Old Name' } as Entry)).toEqual([]);
+  });
+
+  it('tries every archive, says at the end which failed and why, and Retry installs those', async () => {
+    const pending = [1, 2, 3].map((id) => ({ id, title: `Mod ${id}`, parts })) as unknown as PendingInstall[];
+    const first = {
+      ...report(1, pending),
+      failed: [{ file: 'D:\\broken.zip', reason: "it isn't a zip archive.", replaces: null }],
+    };
+    let asked = 0;
+    const { h, calls, log } = host({
+      install_mods: () => (asked++ ? report(2) : first),
+      finish_install: (args: { id: number }) =>
+        args.id === 1
+          ? { ...report(0), failed: [{ file: 'D:\\one.zip', reason: 'the disk is full.', replaces: 'One' }] }
+          : report(1),
+    });
+    let retry = () => {};
+    h.notify = (severity, message, _suggestion, action) => {
+      log.push(`${severity}: ${message}`);
+      if (action?.label === 'Retry') retry = action.run;
+    };
+    const installing = new Installing(h);
+    const done = installing.install(['a.zip', 'b.zip']);
+    for (const p of pending) {
+      while (installing.dialog?.title !== p.title) await tick();
+      installing.dialog.answer({ chosen: [] } as never);
+    }
+    await done;
+    expect(log).toContain('info: Completed installing mods.');
+    expect(log).toContain(
+      "error: 2 mods couldn't be installed. broken.zip: it isn't a zip archive. one.zip: the disk is full.",
+    );
+    calls.length = 0;
+    retry();
+    while (calls.length < 2) await tick();
+    expect(calls.map(([, args]) => [args?.files, args?.replace])).toEqual([
+      [['D:\\broken.zip'], undefined],
+      [['D:\\one.zip'], 'One'],
+    ]);
+  });
+
+  it('asks one question at a time: a second install waits until the first is answered', async () => {
+    const { h, calls } = host({
+      install_mods: ({ files }: { files: string[] }) =>
+        report(0, [{ id: files[0], title: files[0], parts } as unknown as PendingInstall]),
+      finish_install: report(1),
+    });
+    const installing = new Installing(h);
+    const [first, second] = [installing.install(['four.zip']), installing.install(['five.zip'])];
+    while (!installing.dialog) await tick();
+    await tick();
+    expect(installing.dialog.title).toBe('four.zip');
+    installing.dialog.answer({ chosen: [] } as never);
+    await first;
+    while (!installing.dialog) await tick();
+    expect(installing.dialog.title).toBe('five.zip');
+    installing.dialog.answer(null);
+    await second;
+    const ids = (command: string) => calls.filter(([c]) => c === command).map(([, args]) => args?.id);
+    expect([ids('finish_install'), ids('cancel_install')]).toEqual([['four.zip'], ['five.zip']]);
   });
 
   it('stays with the game it was started for when another is opened meanwhile', async () => {

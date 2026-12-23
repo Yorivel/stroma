@@ -460,11 +460,20 @@ export interface NexusFound {
   gameDomain: string | null;
 }
 
+/** An archive that couldn't be installed (core: commands::Failed). */
+export interface FailedInstall {
+  file: string;
+  reason: string;
+  replaces: string | null;
+}
+
 /** What an install did (core: commands::InstallReport). */
 export interface InstallReport {
   view: GameView;
   installed: number;
   pending: PendingInstall[];
+  /** The archives that couldn't be installed (their paths), why, and the installed mod each was to replace. */
+  failed: FailedInstall[];
   /** Files hidden from the game in the mods replaced that the new ones don't have, by mod. */
   unhidden: Record<string, string[]>;
   /** The name an update's renamed file gives a mod still carrying the old file's name (#88), by mod: offered only. */

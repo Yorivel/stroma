@@ -891,8 +891,20 @@ pub struct InstallReport {
     pub(super) view: GameView,
     pub(super) installed: usize,
     pub(super) pending: Vec<PendingView>,
+    /// The archives that couldn't be installed: one that fails doesn't keep the others out.
+    pub(super) failed: Vec<Failed>,
     #[serde(flatten)]
     pub(super) changes: Changes,
+}
+
+/// An archive that couldn't be installed, and why.
+#[derive(Debug, Serialize)]
+pub struct Failed {
+    /// Its full path.
+    pub(super) file: String,
+    pub(super) reason: String,
+    /// The installed mod it was to replace, when that is known.
+    pub(super) replaces: Option<String>,
 }
 
 /// What installing changed in the mods it replaced.
