@@ -759,18 +759,32 @@
 
   /** VS Code's Go to File (Ctrl+P; quickaccess's file picker) for a mod list: the open profile's mods, each with its
    *  separator, the pick shown in the mod list. */
-  function goToMod() {
-    if (!current) return;
+  function modPicks(modes: boolean): QuickRequest {
     let group = '';
-    const items: PickItem[] = [];
+    const items: PickItem[] = modes
+      ? (['go-to-mod', 'command-palette'] as const).map((id) => ({
+          id: `mode:${id}`,
+          label: id === 'go-to-mod' ? 'Go to Mod' : 'Show and Run Commands >',
+          keybinding: keyOf(id),
+          whileEmpty: true,
+        }))
+      : [];
+    const first = items.length;
+    if (!current) return { placeholder: '', items };
     for (const e of current.entries) {
       if (e.isSeparator) group = e.name;
       else items.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
     }
-    quick = {
-      placeholder: `Search ${current.game.name}'s mods by name`,
+    if (modes && items[first]) items[first].separator = 'mods';
+    return {
+      placeholder: `Search ${current.game.name}'s mods by name (type > for commands)`,
+      noMatches: 'No matching mods',
       items,
-      onpick: (item) => void showInModList(item.id),
+      onpick: ({ id }) => {
+        if (id === 'mode:go-to-mod') quickAccess('');
+        else if (id === 'mode:command-palette') openPalette();
+        else void showInModList(id);
+      },
     };
   }
 
@@ -2219,12 +2233,37 @@
     notify('info', `Stroma ${version}`, 'Mod manager.');
   }
 
-  /** The command center opens the command palette: Stroma's commands in the quick pick. */
-  function openPalette() {
-    quick = {
+  /** The commands run from the palette, by id, newest first (commandsQuickAccess.ts: VS Code keeps 50). */
+  let recentCommands = $state.raw<string[]>([]);
+  const COMMANDS_KEPT = 50;
+  const COMMANDS = '>';
+
+  /** The box at the top by what is typed (VS Code's quick access: files, and commands after ">"): the mods of the
+   *  open profile, or the commands. `modes`: the title bar's box, which says on top what it can do
+   *  (workbench.action.quickOpenWithModes). Without a game there are only commands. */
+  function quickAccess(value: string, modes = false) {
+    const inCommands = value.startsWith(COMMANDS) || !current;
+    const ontype = (typed: string) => {
+      if (typed.startsWith(COMMANDS) !== inCommands && current) quickAccess(typed, modes);
+    };
+    quick = inCommands ? { ...commandPicks(), value, ontype } : { ...modPicks(modes), value, prefix: '', ontype };
+  }
+  const openPalette = () => quickAccess(COMMANDS);
+
+  function commandPicks(): QuickRequest {
+    return {
       placeholder: 'Type the name of a command to run.',
-      items: paletteItems(commands, bindings),
-      onpick: (item) => command(item.id).run(),
+      prefix: COMMANDS,
+      noMatches: 'No matching commands',
+      items: paletteItems(commands, bindings, recentCommands),
+      onpick: ({ id }) => {
+        recentCommands = [id, ...recentCommands.filter((c) => c !== id)].slice(0, COMMANDS_KEPT);
+        command(id).run();
+      },
+      onbutton: ({ id }) => {
+        quick = null;
+        openKeyboardShortcuts(id);
+      },
     };
   }
 
@@ -2645,6 +2684,7 @@
       modalPlace = ui.modal;
       findHistory.restore(ui['find-history']);
       recentProfiles = ui.recent;
+      recentCommands = ui['recent-commands'] ?? [];
       homeOrder = ui['home-order'];
       pageNamesOffered = ui['page-names-offered'] ?? [];
       listState = ui['mod-list'];
@@ -2704,6 +2744,7 @@
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
+      'recent-commands': recentCommands,
       recent: recentProfiles,
       'home-order': homeOrder,
       'page-names-offered': pageNamesOffered,
@@ -2726,6 +2767,7 @@
 
   // --- Editor tabs
   let editorTabs = $state<ReturnType<typeof EditorTabs>>();
+  let quickInput = $state<QuickInput>();
   const HOME: Tab = { id: 'home', label: 'Home', logo: true }; // (as VS Code's Welcome carries its product logo)
   /** Home is a browser's new tab page: any number of tabs show it (the first "home", the others "home:2", ...). */
   const isHome = (id: string) => id === HOME.id || id.startsWith(HOME.id + ':');
@@ -2854,6 +2896,44 @@
       tabs = preview ? next.filter((t) => !t.preview || t.id === tab.id) : next;
     }
     activeTab = tab.id;
+  }
+
+  /** The tabs the user closed, the last one last (historyService.ts recentlyClosedEditors: at most 20). */
+  let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
+  /** Whether a closed tab still has something to show: its game is still in Stroma. */
+  const hasGameStill = ({ id }: Tab) => {
+    const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id];
+    return game === undefined || games.some((g) => g.id === game);
+  };
+  /** Reopen Closed Editor (Ctrl+Shift+T): the last tab closed, at its place. */
+  function reopenTab() {
+    const last = closedTabs.findLast(({ tab }) => !isOpen(tab.id) && hasGameStill(tab));
+    if (!last) return;
+    closedTabs = closedTabs.slice(Math.max(0, closedTabs.length - 20)).filter((c) => c !== last);
+    const { tab, at } = last;
+    if (tab.id.startsWith('file:') && !fileTabs.reopen(tab.id)) return reopenTab();
+    tabs = [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+    activeTab = tab.id;
+    void tick().then(() => focusContent());
+  }
+  /** Ctrl+Tab: the tabs in a list, the one shown before active, until Ctrl is let go; pressed again it moves on
+   *  (editorActions.ts QuickAccessLeastRecentlyUsedEditorInGroupAction). */
+  function recentTabs(by: -1 | 1) {
+    if (quick?.whileCtrl) return quickInput?.step(by);
+    const recent = editorTabs?.recent() ?? [];
+    if (!recent.length) return;
+    quick = {
+      placeholder: '',
+      title: 'Recent Tabs',
+      hideInput: true,
+      whileCtrl: true,
+      items: recent.map((t) => ({ id: t.id, label: t.label, description: t.description, icon: t.icon ?? 'home' })),
+      active: (by > 0 ? recent[1] : recent.at(-1))?.id,
+      onpick: (item) => {
+        activeTab = item.id;
+        void tick().then(() => focusContent());
+      },
+    };
   }
 
   function closeTab(id: string) {
@@ -3118,6 +3198,13 @@
     if (ms) statusTimer = window.setTimeout(() => (statusMessage = ''), ms);
   });
 
+  /** Keyboard Shortcuts, at command `id` when one is asked for (the palette's gear). */
+  async function openKeyboardShortcuts(id?: string) {
+    if (!(await showModal('keybindings')) || !id) return;
+    await tick();
+    keybindingsEditor?.search(`@command:${id}`);
+  }
+
   // --- Commands
   const commands: Command[] = [
     // (a game is Stroma's workspace: VS Code's Open Folder key)
@@ -3136,7 +3223,6 @@
       label: 'Launch Profile',
       icon: 'play',
       keys: ['Ctrl+F5'],
-      inTextFields: true,
       enabled: () => hasGame && !isRunning,
       run: () => current && void launchGame(current.game),
     },
@@ -3280,7 +3366,6 @@
       id: 'find',
       label: 'Find',
       keys: ['Ctrl+F'],
-      inTextFields: true,
       inModal: true,
       enabled: () => findHere() !== null, // (each part says what it does: lib/finds.ts)
       run: () => findHere()?.(),
@@ -3297,9 +3382,8 @@
       label: 'Go to Mod...', // (VS Code's workbench.action.quickOpen, Go to File...)
       icon: 'go-to-file',
       keys: ['Ctrl+P', 'Ctrl+E'],
-      inTextFields: true,
       enabled: () => !!current,
-      run: goToMod,
+      run: () => quickAccess(''),
     },
     {
       id: 'command-palette',
@@ -3307,7 +3391,6 @@
       menuLabel: 'Command Palette...',
       icon: 'list-selection', // (the watermark's Show All Commands, editorGroupWatermark.ts)
       keys: ['Ctrl+Shift+P', 'F1'],
-      inTextFields: true, // (as VS Code's: its key has no "when", so a search box doesn't swallow it)
       run: openPalette,
     },
     {
@@ -3316,7 +3399,6 @@
       menuLabel: 'Primary Side Bar',
       icon: 'layout-sidebar-left',
       keys: ['Ctrl+B'],
-      inTextFields: true,
       checked: () => sidebarVisible,
       run: () => (sidebarVisible = !sidebarVisible),
     },
@@ -3326,7 +3408,6 @@
       menuLabel: 'Panel',
       icon: 'layout-panel',
       keys: ['Ctrl+J'],
-      inTextFields: true,
       checked: () => panelVisible,
       run: () => setPanel(!panelVisible),
     },
@@ -3336,7 +3417,6 @@
       menuLabel: 'Secondary Side Bar',
       icon: 'layout-sidebar-right',
       keys: ['Ctrl+Alt+B'],
-      inTextFields: true,
       checked: () => secondaryVisible,
       run: () => (secondaryVisible = !secondaryVisible),
     },
@@ -3417,7 +3497,6 @@
       id: 'toggle-statusbar',
       label: 'View: Toggle Status Bar Visibility', // (workbench.action.toggleStatusbarVisibility)
       menuLabel: 'Status Bar',
-      inTextFields: true,
       checked: () => statusBarVisible,
       run: () => (statusBarVisible = !statusBarVisible),
     },
@@ -3426,9 +3505,76 @@
       label: 'View: Close Editor', // (workbench.action.closeActiveEditor)
       menuLabel: 'Close Editor',
       keys: ['Ctrl+F4', 'Ctrl+W'],
-      inTextFields: true,
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeActive(),
+    },
+    {
+      id: 'reopen-closed-editor',
+      label: 'View: Reopen Closed Editor', // (workbench.action.reopenClosedEditor)
+      menuLabel: 'Reopen Closed Editor',
+      keys: ['Ctrl+Shift+T'],
+      enabled: () => closedTabs.some(({ tab }) => !isOpen(tab.id) && hasGameStill(tab)),
+      run: reopenTab,
+    },
+    // (editorActions.ts: Open Next / Previous Editor; in a mod's window its own tabs)
+    {
+      id: 'next-editor',
+      label: 'View: Open Next Editor',
+      keys: ['Ctrl+PageDown'],
+      inModal: true,
+      enabled: () => (modal === null ? tabs.length > 1 : modal === 'mod'),
+      run: () => (modal === 'mod' ? modWindow.view?.openNext(1) : editorTabs?.openNext(1)),
+    },
+    {
+      id: 'previous-editor',
+      label: 'View: Open Previous Editor',
+      keys: ['Ctrl+PageUp'],
+      inModal: true,
+      enabled: () => (modal === null ? tabs.length > 1 : modal === 'mod'),
+      run: () => (modal === 'mod' ? modWindow.view?.openNext(-1) : editorTabs?.openNext(-1)),
+    },
+    {
+      id: 'recent-editor',
+      label: 'View: Quick Open Previous Recently Used Editor',
+      keys: ['Ctrl+Tab'],
+      enabled: () => tabs.length > 0,
+      run: () => recentTabs(1),
+    },
+    {
+      id: 'least-recent-editor',
+      label: 'View: Quick Open Least Recently Used Editor',
+      keys: ['Ctrl+Shift+Tab'],
+      enabled: () => tabs.length > 0,
+      run: () => recentTabs(-1),
+    },
+    ...Array.from({ length: 9 }, (_, i): Command => ({
+      id: `open-editor-${i + 1}`, // (workbench.action.openEditorAtIndex1 to 9)
+      label: `View: Open Editor ${i + 1}`,
+      keys: [`Alt+${i + 1}`],
+      hidden: true,
+      enabled: () => tabs.length > i,
+      run: () => editorTabs?.openAt(i),
+    })),
+    {
+      id: 'last-editor',
+      label: 'View: Open Last Editor in Group', // (workbench.action.lastEditorInGroup)
+      keys: ['Alt+0', 'Ctrl+9'],
+      enabled: () => tabs.length > 0,
+      run: () => editorTabs?.openAt(tabs.length - 1),
+    },
+    {
+      id: 'go-back',
+      label: 'Go Back', // (workbench.action.navigateBack)
+      keys: ['Alt+Left'],
+      enabled: () => canGoBack,
+      run: () => step(-1),
+    },
+    {
+      id: 'go-forward',
+      label: 'Go Forward', // (workbench.action.navigateForward)
+      keys: ['Alt+Right'],
+      enabled: () => canGoForward,
+      run: () => step(1),
     },
     // (auxiliaryBarActions.ts; Restore's Ctrl+F4 / Ctrl+W outweigh Close Editor's while maximized: the last in force)
     {
@@ -3441,7 +3587,6 @@
       id: 'restore-secondary-side-bar',
       label: 'View: Restore Secondary Side Bar', // (workbench.action.restoreAuxiliaryBar)
       keys: ['Ctrl+F4', 'Ctrl+W'],
-      inTextFields: true,
       enabled: () => !!secondaryMaximized,
       run: () => maximizeSecondary(false),
     },
@@ -3454,7 +3599,6 @@
       id: 'keep-editor',
       label: 'View: Keep Editor', // (workbench.action.keepEditor; the tab menu's "Keep Open")
       keys: ['Ctrl+K Enter'],
-      inTextFields: true,
       enabled: () => tabs.some((t) => t.id === activeTab && t.preview),
       run: () => editorTabs?.keep(),
     },
@@ -3462,7 +3606,6 @@
       id: 'close-all-editors',
       label: 'View: Close All Editors', // (workbench.action.closeAllEditors)
       keys: ['Ctrl+K Ctrl+W'],
-      inTextFields: true,
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeAll(),
     },
@@ -3472,7 +3615,6 @@
       menuLabel: 'Explorer',
       icon: 'files',
       keys: ['Ctrl+Shift+E'],
-      inTextFields: true,
       run: () => void showExplorer(),
     },
     {
@@ -3480,7 +3622,6 @@
       label: 'View: Show Mods', // (the profiles; the mod list itself is the profile's editor tab)
       menuLabel: 'Mods',
       icon: 'layers',
-      inTextFields: true,
       run: () => void showSide('mods'),
     },
     {
@@ -3488,7 +3629,6 @@
       label: 'View: Show Downloads',
       menuLabel: 'Downloads',
       icon: 'cloud-download',
-      inTextFields: true,
       run: () => void showSide('downloads'),
     },
     {
@@ -3497,7 +3637,6 @@
       menuLabel: 'Conflicts',
       icon: 'git-compare',
       keys: ['Ctrl+Shift+F'],
-      inTextFields: true,
       run: () => void showSide('conflicts'),
     },
     {
@@ -3505,7 +3644,6 @@
       label: 'View: Show Saves & Settings',
       menuLabel: 'Saves & Settings',
       icon: 'save',
-      inTextFields: true,
       run: () => void showSide('saves'),
     },
     {
@@ -3514,7 +3652,6 @@
       menuLabel: 'Tools',
       icon: 'debug-alt',
       keys: ['Ctrl+Shift+D'],
-      inTextFields: true,
       run: () => void showTools(),
     },
     {
@@ -3523,7 +3660,6 @@
       menuLabel: 'Collections',
       icon: 'extensions',
       keys: ['Ctrl+Shift+X'],
-      inTextFields: true,
       run: () => void showCollections(),
     },
     {
@@ -3532,7 +3668,6 @@
       menuLabel: 'Browse Nexus Mods',
       icon: 'globe',
       keys: ['Ctrl+Shift+N'],
-      inTextFields: true,
       enabled: () => hasGame && !!nexusDomain,
       run: () => void browse.open(),
     },
@@ -3542,7 +3677,6 @@
       menuLabel: 'Output',
       icon: 'output',
       keys: ['Ctrl+Shift+U'],
-      inTextFields: true,
       run: () => (viewShowing('output') ? hidePart(partOf('output')) : openView('output', true)),
     },
     {
@@ -3554,7 +3688,6 @@
       id: 'settings',
       label: 'Preferences: Open Settings', // (VS Code's workbench.action.openSettings)
       keys: ['Ctrl+,'],
-      inTextFields: true,
       inModal: true,
       run: () => void showModal('settings'),
     },
@@ -3562,7 +3695,6 @@
       id: 'keyboard-shortcuts',
       label: 'Preferences: Open Keyboard Shortcuts', // (VS Code's workbench.action.openGlobalKeybindings)
       keys: ['Ctrl+K Ctrl+S'],
-      inTextFields: true,
       inModal: true,
       run: () => void showModal('keybindings'),
     },
@@ -3595,7 +3727,6 @@
       id: 'color-theme',
       label: 'Preferences: Color Theme', // (VS Code's workbench.action.selectTheme)
       keys: ['Ctrl+K Ctrl+T'],
-      inTextFields: true,
       run: pickColorTheme,
     },
     {
@@ -3618,7 +3749,6 @@
       id: 'developer-tools',
       label: 'Toggle Developer Tools',
       keys: ['F12', 'Ctrl+Shift+I'],
-      inTextFields: true,
       inModal: true, // (VS Code holds it back there; kept for looking into a modal while building it)
       enabled: () => import.meta.env.DEV,
       run: () => invoke('open_devtools'),
@@ -3628,7 +3758,6 @@
       id: 'show-notifications',
       label: 'Notifications: Show Notifications',
       keys: ['Ctrl+K Ctrl+Shift+N'],
-      inTextFields: true,
       run: () => notifications.show(),
     },
     {
@@ -3872,7 +4001,7 @@
     }}
   />
 {/if}
-<QuickInput bind:request={quick} bind:place={palettePlace} />
+<QuickInput bind:this={quickInput} bind:request={quick} bind:place={palettePlace} />
 {#if nexus.shown && nexus.account?.account}
   <Dialog
     title="Nexus Mods Account"
@@ -4103,7 +4232,7 @@
     label={commandCenterLabel}
     onback={() => step(-1)}
     onforward={() => step(1)}
-    onsearch={openPalette}
+    onsearch={() => quickAccess('', true)}
     {menus}
     update={settings['update-title-bar'] ? appUpdate.title : { state: 'none' }}
     onupdate={() => appUpdate.press()}
@@ -4251,6 +4380,8 @@
             {tabActions}
             onnew={newTab}
             canClose={(ids) => fileTabs.canClose(ids)}
+            onclosed={(gone) =>
+              (closedTabs = [...closedTabs, ...gone.map((g) => ({ ...g, tab: { ...g.tab, dirty: false } }))])}
           >
             {#snippet actions()}
               {#if current && activeTab === profileTab}

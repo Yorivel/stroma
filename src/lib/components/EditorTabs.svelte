@@ -38,6 +38,7 @@
     tabActions,
     onnew,
     canClose,
+    onclosed,
   }: {
     tabs: Tab[];
     active: string;
@@ -57,6 +58,8 @@
     tabActions?: (id: string) => MenuEntry[];
     /** Before tabs close: whether they may (a tab with unsaved changes asks first, as VS Code's editors do). */
     canClose?: (ids: string[]) => Promise<boolean>;
+    /** Tabs were closed, each with its place (for Reopen Closed Editor). */
+    onclosed?: (closed: { tab: Tab; at: number }[]) => void;
     /** The + after the tabs: a new tab (Stroma's own; VS Code opens one on a double-click there). None while there
      *  is one. */
     onnew?: () => void;
@@ -89,6 +92,7 @@
   /** Closes these tabs; if the open one goes, `next` opens (else the one used before it). */
   async function closeTabs(ids: string[], next?: string) {
     if (canClose && !(await canClose(ids))) return;
+    onclosed?.(tabs.flatMap((tab, at) => (ids.includes(tab.id) ? [{ tab, at }] : [])));
     tabs = tabs.filter((t) => !ids.includes(t.id));
     used = used.filter((u) => !ids.includes(u));
     if (ids.includes(active)) active = next ?? used.find((u) => tabs.some((t) => t.id === u)) ?? tabs[0]?.id ?? '';
@@ -104,6 +108,18 @@
   /** Close Editor (Ctrl+F4) and Close All Editors (Ctrl+K Ctrl+W), the window's commands. */
   export const closeActive = () => active && close(active);
   export const closeAll = () => void closeTabs(tabs.map((t) => t.id));
+
+  /** The tabs, the one shown last first (Ctrl+Tab). */
+  export const recent = (): Tab[] => {
+    const at = (t: Tab) => (used.indexOf(t.id) + tabs.length + 1) % (tabs.length + used.length + 1);
+    return [...tabs].sort((a, b) => at(a) - at(b));
+  };
+  /** Opens the tab at place `i`, or the next (1) or previous (-1) one, going round. */
+  export const openAt = (i: number) => tabs[i] && void open(tabs[i].id);
+  export function openNext(by: -1 | 1) {
+    const at = tabs.findIndex((t) => t.id === active);
+    if (at >= 0) openAt((at + by + tabs.length) % tabs.length);
+  }
 
   /** A tab's context menu (VS Code's: the group's tab menu, editorCommands.ts). */
   function tabMenu(target: Element): MenuEntry[] | null {

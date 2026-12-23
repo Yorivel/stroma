@@ -100,6 +100,34 @@ describe('commands in menus and the palette', () => {
   });
 
   it("leave the ones that can't run out of the palette", () => {
-    expect(paletteItems(commands, bindings).map((i) => i.id)).toEqual(['a', 'exit']);
+    expect(paletteItems(commands, bindings).map((i) => i.id)).toEqual(['exit', 'a']); // (by name)
+  });
+
+  it('puts the commands used last on top of the palette, the others by name', () => {
+    const commands: Command[] = ['Beta', 'Alpha', 'Gamma'].map((label) => ({ id: label, label, run: () => {} }));
+    commands.push({ id: 'index', label: 'By Index', hidden: true, run: () => {} });
+    const items = paletteItems(commands, [], ['Gamma', 'gone']);
+    expect(items.map((i) => [i.id, i.separator])).toEqual([
+      ['Gamma', 'recently used'],
+      ['Alpha', 'other commands'],
+      ['Beta', undefined],
+    ]);
+  });
+
+  it('works while typing, but for the keys that edit the text', () => {
+    const run = vi.fn();
+    const keys = ['Ctrl+N', 'F6', 'Alt+Left', 'Ctrl+A', 'Delete', 'Ctrl+Left', 'N'];
+    const commands: Command[] = [{ id: 'a', label: 'A', keys, run }];
+    const field = document.createElement('input');
+    const typed = (code: string, mods = {}) => {
+      const e = Object.assign(press(code, mods), {});
+      Object.defineProperty(e, 'target', { value: field });
+      return new ShortcutDispatcher(() => {}).dispatch(e, commands, bindingsOf(commands));
+    };
+    const ctrl = { ctrlKey: true };
+    expect([typed('KeyN', ctrl), typed('F6'), typed('ArrowLeft', { altKey: true })]).toEqual([true, true, true]);
+    expect([typed('KeyA', ctrl), typed('Delete'), typed('ArrowLeft', ctrl), typed('KeyN')]).toEqual(
+      Array(4).fill(false),
+    );
   });
 });

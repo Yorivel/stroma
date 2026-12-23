@@ -59,6 +59,8 @@ export class FileTabs {
   editors = $state<Record<string, Editor>>({});
   #host: FileTabsHost;
   #keys = 0;
+  /** The files of the tabs closed, to open them again. */
+  #closed = new Map<string, FileTab>();
 
   constructor(host: FileTabsHost) {
     this.#host = host;
@@ -217,11 +219,22 @@ export class FileTabs {
   keep(open: Set<string>) {
     const gone = Object.keys({ ...this.tabs, ...this.dirty }).filter((id) => !open.has(id));
     if (!gone.length) return;
+    for (const id of gone) if (this.tabs[id]) this.#closed.set(id, this.tabs[id]);
     this.tabs = Object.fromEntries(Object.entries(this.tabs).filter(([id]) => open.has(id)));
     for (const id of gone) {
       delete this.dirty[id];
       delete this.editors[id];
     }
+  }
+
+  /** A closed tab's file again, before its tab opens (Reopen Closed Editor); whether it is a file's. */
+  reopen(id: string): boolean {
+    const tab = this.#closed.get(id);
+    if (!tab) return false;
+    this.#closed.delete(id);
+    this.dirty[id] ??= false;
+    this.tabs = { ...this.tabs, [id]: { ...tab, key: ++this.#keys } };
+    return true;
   }
 
   /** `tabs` with each file tab's dot following its changes; the same array when none changed. */

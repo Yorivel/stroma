@@ -50,7 +50,11 @@ export class ModWindowArea {
   /** How often a text file was saved: its size in the list is read again. */
   saved = $state(0);
   /** The window itself (saving all its texts). */
-  view = $state<{ saveAll: () => Promise<boolean>; saveNotes: () => Promise<boolean> }>();
+  view = $state<{
+    saveAll: () => Promise<boolean>;
+    saveNotes: () => Promise<boolean>;
+    openNext: (by: -1 | 1) => void;
+  }>();
   #host: ModWindowHost;
 
   constructor(host: ModWindowHost) {

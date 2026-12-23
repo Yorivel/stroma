@@ -17,6 +17,9 @@ use crate::files::Document;
 /// How many searches the find history keeps (VS Code's `HistoryInputBox`: 100).
 pub const FIND_HISTORY_LIMIT: usize = 100;
 
+/// How many commands the palette remembers as used last (VS Code's 50).
+pub const RECENT_COMMANDS_LIMIT: usize = 50;
+
 /// How many profiles Recent remembers.
 pub const RECENT_LIMIT: usize = 20;
 
@@ -79,6 +82,8 @@ pub struct UiState {
     pub modal: Option<ModalPlace>,
     /// What was searched in the find box, oldest first.
     pub find_history: Vec<String>,
+    /// The commands run from the palette, by id, most recent first.
+    pub recent_commands: Vec<String>,
     /// The profiles opened, by tab id, most recent first: a game opened from Home opens the one shown last.
     pub recent: Vec<String>,
     /// The Home page's games in the order they were dragged into, by id (Settings.toml `home-order` = custom).
@@ -122,6 +127,7 @@ impl Default for UiState {
             palette: None,
             modal: None,
             find_history: Vec::new(),
+            recent_commands: Vec::new(),
             recent: Vec::new(),
             home_order: Vec::new(),
             last_version: None,
@@ -377,6 +383,7 @@ impl UiState {
         let excess = self.find_history.len().saturating_sub(FIND_HISTORY_LIMIT);
         self.find_history.drain(..excess);
         self.recent.truncate(RECENT_LIMIT);
+        self.recent_commands.truncate(RECENT_COMMANDS_LIMIT);
         // (4 decimals: under a tenth of a pixel on any screen, and readable in the file)
         let fraction = |v: f64| (v.clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
         if let Some(p) = &mut self.palette {
@@ -495,6 +502,7 @@ to the notification centre (the bell).",
             "outdated-build-reminder-shown",
             "When the reminder to update an outdated Stroma last showed (milliseconds since 1970): once a month at most.",
         ),
+        ("recent-commands", "The commands run from the command palette, the last one first: they show on top there."),
         ("palette", "Where the command palette was dragged, as fractions of the window (top, centre)."),
         (
             "modal",
@@ -680,6 +688,7 @@ mod tests {
                 maximized: true,
             }),
             find_history: vec!["walk".into()],
+            recent_commands: vec!["refresh".into()],
             recent: vec!["profile:dev/Game|Default".into()],
             home_order: vec!["dev/Game".into()],
             last_version: Some("0.1.0".into()),

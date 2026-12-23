@@ -639,6 +639,8 @@ export interface UiState {
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */
   modal?: ModalPlace;
   'find-history': string[];
+  /** The commands run from the palette, by id, most recent first. */
+  'recent-commands'?: string[];
   /** The profiles opened, by tab id, most recent first. */
   recent: string[];
   /** The Home page's games as the user dragged them, by id. */
@@ -762,6 +764,8 @@ export interface PickItem {
   ariaLabel?: string;
   /** A button at the row's right end, shown on the active or hovered row (VS Code's item buttons). */
   button?: { icon: string; tooltip: string };
+  /** Only while nothing is typed (the title bar box's modes: Go to Mod, Show and Run Commands). */
+  whileEmpty?: boolean;
   /** In a multi-select pick: checked when it opens (VS Code's `picked`). */
   picked?: boolean;
 }
@@ -783,6 +787,14 @@ export interface QuickRequest {
   items?: PickItem[];
   /** The text the box starts with (selected). */
   value?: string;
+  /** What the typed text starts with in this mode (VS Code's quick access providers: ">" for commands): not matched. */
+  prefix?: string;
+  /** The text changed: another mode may take over, with the text and the caret as they are. */
+  ontype?: (value: string) => void;
+  /** The one row while nothing matches ("No matching commands"). */
+  noMatches?: string;
+  /** Opened by a key held with Ctrl (Ctrl+Tab): letting go of Ctrl picks the active row (quickNavigate). */
+  whileCtrl?: boolean;
   /** For a typed value: what to type, shown under the field (VS Code's prompt). */
   prompt?: string;
   /** For a typed value: shown as dots (VS Code's `password`: tokens, keys). */

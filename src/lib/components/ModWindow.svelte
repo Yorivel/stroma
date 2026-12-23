@@ -115,6 +115,11 @@
     ...(nexus ? [['nexus', 'Nexus Mods'] as [ModWindowTab, string]] : []),
     ...(mod ? [['notes', 'Notes'] as [ModWindowTab, string]] : []),
   ]);
+  /** The next tab, or the one before, going round (Ctrl+PageDown, Ctrl+PageUp). */
+  export function openNext(by: -1 | 1) {
+    const at = tabs.findIndex(([id]) => id === tab);
+    tab = tabs[(at + by + tabs.length) % tabs.length][0];
+  }
   const revealKey = (e: KeyboardEvent, row: FileRow | ConflictRow) => {
     if (!(e.shiftKey && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'r')) return false;
     onreveal(row);

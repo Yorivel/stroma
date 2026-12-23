@@ -20,7 +20,7 @@
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import Keybinding from './Keybinding.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { reveal } from '#lib/dom.ts';
   import { holdFocus } from '#lib/focus.ts';
   import { matchesFuzzy, type Match } from '#lib/filters.ts';
@@ -79,6 +79,8 @@
   // A new request: its starting text (selected), its starting row active (default the first).
   $effect(() => {
     if (!request) return leave(); // (closed from outside)
+    // (another mode of the box as something was typed: the text and the caret stay)
+    const typed = giveBack !== null && request.prefix !== undefined && untrack(() => value) === request.value;
     giveBack ??= holdFocus();
     value = request.value ?? '';
     checked = request.items?.filter((it) => it.picked).map((it) => it.id) ?? [];
@@ -89,18 +91,24 @@
       if (hidden) list?.focus();
       else {
         input?.focus();
-        input?.select();
+        const prefix = request?.prefix?.length ?? 0;
+        // (what stands after the prefix is selected, as VS Code's quickAccess.ts adjustValueSelection)
+        if (!typed) input?.setSelectionRange(Math.min(prefix, value.length), value.length);
       }
     });
   });
+
+  /** What is typed, without the mode's prefix. */
+  const sought = $derived((request?.prefix ? value.replace(request.prefix, '') : value).trim());
 
   /** The items that match, best first (an earlier match first, then the list's own order), with their ranges. */
   const matches = $derived.by(() => {
     const items = request?.items;
     if (!items) return [];
-    const q = value.trim();
+    const q = sought;
     const out: { item: PickItem; hits: Match[]; descriptionHits: Match[]; order: number }[] = [];
     items.forEach((item, order) => {
+      if (q && item.whileEmpty) return;
       const hits = q ? matchesFuzzy(q, item.label) : [];
       // (VS Code's matchOnDescription: the description is searched too, its matches highlighted)
       const inDescription =
@@ -143,6 +151,11 @@
       request?.onactive?.(item);
     }
   });
+
+  /** Moves the active row on by one, wrapping (Ctrl+Tab pressed again). */
+  export function step(by: -1 | 1) {
+    if (matches.length) moveTo((active + by + matches.length) % matches.length);
+  }
 
   function moveTo(i: number) {
     wanted = i;
@@ -262,6 +275,8 @@
 <svelte:window
   bind:innerWidth={windowWidth}
   bind:innerHeight={windowHeight}
+  onkeyup={(e) => request?.whileCtrl && e.key === 'Control' && choose(active)}
+  onblur={() => request?.whileCtrl && close()}
   onkeydowncapture={(e) => {
     if (!request || e.key !== 'Escape' || widget?.contains(document.activeElement)) return;
     e.preventDefault();
@@ -327,6 +342,7 @@
             {placeholder}
             aria-label={placeholder}
             spellcheck="false"
+            oninput={() => request?.ontype?.(value)}
             onkeydown={keydown}
             role="combobox"
             aria-expanded={!!items}
@@ -344,7 +360,11 @@
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
     <div class="quick-input-progress"></div>
-    {#if items && matches.length}
+    {#if items && !matches.length && request.noMatches}
+      <div class="quick-input-list" role="status">
+        <div class="row focused"><span class="label">{request.noMatches}</span></div>
+      </div>
+    {:else if items && matches.length}
       <!-- (Without a field the list takes the focus and the keys, as VS Code's: hideInput.) -->
       <div
         class={['quick-input-list', { 'no-input': request.hideInput }]}
@@ -368,15 +388,14 @@
               {
                 focused: i === active,
                 disabled: item.disabled,
-                separated: item.separator !== undefined && !value.trim(),
+                separated: item.separator !== undefined && !sought,
               },
             ]}
             role="option"
             tabindex="-1"
             aria-selected={i === active}
             aria-disabled={item.disabled}
-            aria-label={item.ariaLabel &&
-              `${item.ariaLabel}${item.separator && !value.trim() ? `, ${item.separator}` : ''}`}
+            aria-label={item.ariaLabel && `${item.ariaLabel}${item.separator && !sought ? `, ${item.separator}` : ''}`}
             onclick={() => choose(i)}
           >
             {#if request.canPickMany}<span
@@ -403,7 +422,7 @@
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}
-            {#if item.separator && !value.trim()}<span class="separator">{item.separator}</span>{/if}
+            {#if item.separator && !sought}<span class="separator">{item.separator}</span>{/if}
             {#if item.button}
               <span class="item-actions">
                 <button

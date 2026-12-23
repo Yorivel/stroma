@@ -231,6 +231,7 @@
 
   /** Add Keybinding (Ctrl+K Ctrl+A, a window command): whether it can run now, and running it. */
   export const canAdd = () => tableFocused && !!found[active]?.row.key;
+  export const search = (text: string) => (query = text);
   export function addToSelected() {
     const row = found[active]?.row;
     if (row) define(row, true);

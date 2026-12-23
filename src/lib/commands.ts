@@ -22,11 +22,11 @@ export interface Command {
   keys?: string[];
   /** A shortcut that is shown but handled by Windows itself (Alt+F4 closes the window without Stroma's help). */
   systemKey?: string;
-  /** Its shortcuts work while typing in a text field too (VS Code's global ones, like Ctrl+B). */
-  inTextFields?: boolean;
   /** Its shortcuts still work while a modal is open (Settings). VS Code holds back the rest there
    *  (modalEditorPart.ts' defaultModalEditorAllowableCommands: settings, quit, zoom and the like). */
   inModal?: boolean;
+  /** Left out of the palette (VS Code's commands without a title there: Open Editor at Index 1). */
+  hidden?: boolean;
   /** Whether it can run now; default always. A command that can't is greyed in menus and left out of the palette. */
   enabled?: () => boolean;
   /** A codicon, where it is offered with one (Home's shortcuts). */
@@ -60,9 +60,36 @@ export function menuEntry(c: Command, bindings: Binding[], label = c.menuLabel ?
   };
 }
 
-/** The commands that can run now, as command palette items (with their shortcut as keycaps). */
-export function paletteItems(commands: Command[], bindings: Binding[]): PickItem[] {
-  return commands.filter(isEnabled).map((c) => ({ id: c.id, label: c.label, keybinding: shownKey(bindings, c.id) }));
+/** The commands that can run now, as command palette items (commandsQuickAccess.ts): those used last first
+ *  (`recent`, newest first), then the others by name, each with its shortcut as keycaps and the gear to change it. */
+export function paletteItems(commands: Command[], bindings: Binding[], recent: string[] = []): PickItem[] {
+  const item = (c: Command): PickItem => ({
+    id: c.id,
+    label: c.label,
+    keybinding: shownKey(bindings, c.id),
+    button: { icon: 'gear', tooltip: 'Configure Keybinding' },
+  });
+  const can = commands.filter((c) => !c.hidden && isEnabled(c));
+  const used = recent.flatMap((id) => can.find((c) => c.id === id) ?? []);
+  const others = can.filter((c) => !used.includes(c)).sort((a, b) => a.label.localeCompare(b.label));
+  const [first, second] = [used.map(item), others.map(item)];
+  if (first.length) {
+    first[0].separator = 'recently used';
+    if (second.length) second[0].separator = 'other commands';
+  }
+  return [...first, ...second];
+}
+
+/** Whether a press types or edits text: a text field keeps it (VS Code's keys go to the command everywhere unless its
+ *  `when` says otherwise, which these do). */
+function editsText(press: string): boolean {
+  const parts = press.split('+');
+  const key = parts.pop() ?? '';
+  if (parts.includes('alt') || parts.includes('meta')) return false;
+  if (!parts.includes('ctrl')) return !/^f\d+$/.test(key);
+  if (/^(left|right|home|end|backspace|delete|insert)$/.test(key)) return true;
+  // (with Shift only Redo and Paste as Plain Text edit: Ctrl+Shift+X is a view's)
+  return (parts.includes('shift') ? /^[vz]$/ : /^[acvxyz]$/).test(key);
 }
 
 /** How long a chord waits for its second press (abstractKeybindingService.ts: 5 s since the last key). */
@@ -89,11 +116,11 @@ export class ShortcutDispatcher {
     if (e.defaultPrevented) return false;
     const press = pressOf(e);
     if (!press) return false; // (a modifier alone: a chord keeps waiting)
-    const typing = fromTextField(e);
+    const typing = !this.first && fromTextField(e) && editsText(press);
     const byId = new Map(commands.map((c) => [c.id, c]));
     const runnable = (b: Binding) => {
       const c = byId.get(b.command);
-      return c && (c.inTextFields || !typing) && (c.inModal || !inModal) && isEnabled(c) ? c : undefined;
+      return c && !typing && (c.inModal || !inModal) && isEnabled(c) ? c : undefined;
     };
     if (this.first) {
       const key = `${this.first} ${press}`;
