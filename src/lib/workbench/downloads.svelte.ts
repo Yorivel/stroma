@@ -7,7 +7,8 @@
 import { untrack } from 'svelte';
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
-import { currentFiles } from '#lib/format.ts';
+import { currentFiles, nameLines } from '#lib/format.ts';
+import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
@@ -599,7 +600,8 @@ export class Downloads {
 
   /** A download's or tracked mod's Manage menu (also its right-click menu): install it (again), its updates, its Nexus
    *  page, its installed mod, its archive in File Explorer, and deleting it. */
-  menu(d: Download): MenuEntry[] {
+  menu(d: Download, picked: Download[] = [d]): MenuEntry[] {
+    if (picked.length > 1) return this.#menuOfSeveral(picked);
     const host = this.#host;
     const page = d.modId !== null && !!host.nexusDomain;
     const id = d.modId;
@@ -625,27 +627,67 @@ export class Downloads {
               run: () => void host.call('reveal_download', { game: host.current?.game.id, file: d.archives[0].file }),
             },
             'separator' as const,
-            { label: 'Delete', run: () => void this.remove(d) },
+            { label: 'Delete', keybinding: 'Del', run: () => void this.remove([d]) },
           ]
         : []),
     ];
   }
 
-  /** Deletes a download's archives, asked first as the Explorer asks; its installed mods stay. */
-  async remove(d: Download) {
+  /** The menu of several rows: what can be done to all of them at once. */
+  #menuOfSeveral(picked: Download[]): MenuEntry[] {
+    const archived = picked.filter((d) => d.archives.length);
+    const waiting = archived.filter((d) => !d.installed.length);
+    const updates = picked.filter((d) => this.rowUpdates[d.key]?.update.kind === 'available');
+    return [
+      ...(waiting.length
+        ? [
+            {
+              label: 'Install',
+              run: () => void this.#host.installing.install(waiting.map((d) => this.archivePath(d))),
+            },
+          ]
+        : []),
+      ...(updates.length
+        ? [
+            {
+              label: 'Update',
+              run: async () => {
+                for (const d of updates) await this.update(d);
+              },
+            },
+          ]
+        : []),
+      ...(waiting.length || updates.length ? ['separator' as const] : []),
+      { label: 'Delete', keybinding: 'Del', disabled: !archived.length, run: () => void this.remove(archived) },
+    ];
+  }
+
+  /** The list's own key: Del deletes the rows' archives. Whether it was used. */
+  key = (e: KeyboardEvent, _: Download, picked: Download[]): boolean => {
+    if (pressOf(e) !== 'delete') return false;
+    void this.remove(picked);
+    return true;
+  };
+
+  /** Deletes downloads' archives, asked once for all of them, as the Explorer asks; the mods installed from them stay. */
+  async remove(downloads: Download[]) {
     const game = this.#host.current?.game.id;
-    if (!game) return;
-    const name = (d.modId === null ? undefined : this.pages[d.modId])?.name ?? d.name;
-    const n = d.archives.length;
+    const gone = downloads.filter((d) => d.archives.length);
+    if (!game || !gone.length) return;
+    const nameOf = (d: Download) => (d.modId === null ? undefined : this.pages[d.modId])?.name ?? d.name;
+    const files = gone.flatMap((d) => d.archives.map((a) => a.file));
+    const where = `${files.length === 1 ? 'The archive goes' : `The ${files.length} archives go`} to the Recycle Bin${
+      gone.some((d) => d.installed.length) ? '; the mods installed from them stay' : ''
+    }.`;
     const sure = await confirm(
-      `Are you sure you want to delete '${name}'?`,
-      `${n === 1 ? 'Its archive goes' : `Its ${n} archives go`} to the Recycle Bin${
-        d.installed.length ? '; the mods installed from it stay' : ''
-      }.`,
+      gone.length === 1
+        ? `Are you sure you want to delete '${nameOf(gone[0])}'?`
+        : `Are you sure you want to delete the following ${gone.length} downloads?`,
+      gone.length === 1 ? where : `${nameLines(gone.map(nameOf), 'download')}\n\n${where}`,
       '&Move to Recycle Bin',
     );
     if (!sure) return;
-    await this.#host.call('delete_download', { game, files: d.archives.map((a) => a.file) });
+    await this.#host.call('delete_download', { game, files });
     await this.changed(game);
   }
 

@@ -1289,7 +1289,7 @@
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class={['monaco-list tree-list', { dragging: drag?.moving }]}
+          class={['monaco-list tree-list', { dragging: drag?.moving, 'element-focused': focused !== null }]}
           role="tree"
           aria-label="Mod list"
           aria-multiselectable="true"

@@ -3,16 +3,18 @@
    * A list as VS Code's Extensions list (contrib/extensions/browser/extensionsList.ts, media/extension.css, Modern UI's
    * padding.css; measured live 2026-12-12): 72 px rows 4 px in from the sides, a 36 px picture, the name in semi-bold
    * with the version at the right, the summary dimmed, and a footer with the author and the row's actions (a snippet
-   * of the list's user). Up / Down / Home / End move through the list, which is one Tab stop (listWidget.ts). Virtual,
+   * of the list's user). Its keys and clicks are every list's (lib/list.svelte.ts). Virtual,
    * as VS Code's listView: only the rows in view of the scrolling side bar (and tree.ts's overscan) are in the page,
    * spacers stand for the rest, so a list of hundreds costs as much as one of a dozen. Used by the Downloads view's
    * sections and the Collections view.
    */
+  import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { fadeIn, inView } from '#lib/dom.ts';
-  import { navigate } from '#lib/keys.ts';
+  import { keepsFocus } from '#lib/focus.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import { shownRange } from '#lib/tree.ts';
-  import { tick, type Snippet } from 'svelte';
-  import type { ExtensionLook } from '#lib/types.ts';
+  import { untrack, type Snippet } from 'svelte';
+  import type { ExtensionLook, MenuEntry } from '#lib/types.ts';
 
   let {
     label,
@@ -21,6 +23,10 @@
     look,
     waiting = () => false,
     selected = $bindable(null),
+    multiple = false,
+    place,
+    menu,
+    onkey,
     onopen,
     actions,
     onend,
@@ -33,12 +39,20 @@
     look: (row: Row) => ExtensionLook;
     /** The row's details are on their way: its picture and text are skeleton bars until they come. */
     waiting?: (row: Row) => boolean;
-    /** The selected row's key. */
+    /** The key of the row last opened (its page shows): lists side by side share it, and only its list has it selected. */
     selected?: string | null;
+    /** Several rows can be selected. */
+    multiple?: boolean;
+    /** The name its place is kept under while it doesn't show (lib/place.ts). */
+    place?: string;
+    /** The right-click menu of a row, for `picked`: the rows selected with it, or it alone. */
+    menu?: (row: Row, picked: Row[]) => MenuEntry[] | null;
+    /** A key of the list's own on the active row; whether it was used. */
+    onkey?: (e: KeyboardEvent, row: Row, picked: Row[]) => boolean;
     /** A row was clicked (not on a button) or Enter pressed on it. */
     onopen?: (row: Row) => void;
-    /** The footer's buttons. */
-    actions?: Snippet<[Row]>;
+    /** The footer's buttons; `active`: on the active row, whose buttons Tab reaches. */
+    actions?: Snippet<[Row, boolean]>;
     /** The list's end came into view (a list read in pages reads the next). */
     onend?: () => void;
   } = $props();
@@ -102,39 +116,79 @@
   $effect.pre(() => {
     for (const r of rows) if (waiting(r)) waited.add(key(r));
   });
-  /** The row that takes the focus when Tab reaches the list: the selected one, else the first. */
-  const tabStop = $derived(
-    Math.max(
-      0,
-      rows.findIndex((r) => key(r) === selected),
-    ),
-  );
-  /** The row that takes the focus when Tab reaches the list: the selected one if it is in the page, else the first
-   *  in the page. */
-  const tabRow = $derived(tabStop >= first && tabStop < last ? tabStop : first);
-  async function keydown(e: KeyboardEvent) {
-    if (e.target !== e.currentTarget) return; // (keys in the row's own buttons)
-    const at = rows.findIndex((r) => key(r) === (e.currentTarget as HTMLElement).dataset.row);
-    if (e.key === 'Enter' && at >= 0) {
-      e.preventDefault();
-      onopen?.(rows[at]);
-      return;
-    }
-    const to = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    if (to === null) return;
-    e.preventDefault();
-    // (a row out of the page: scroll it into view first, as little as needed, then focus it)
-    if (scroller && list && (to < first || to >= last)) {
+  const id = $props.id();
+  const rowOf = (k: string | null | undefined) => rows.find((r) => key(r) === k);
+  const model = new ListState({
+    keys: () => rows.map(key),
+    labels: () => rows.map((r) => look(r).name),
+    multiple: () => multiple,
+    page: () => Math.max(1, Math.floor(viewHeight / ROW) - 1),
+    place: () => place,
+    onopen: open,
+    reveal(index) {
+      if (!scroller || !list) return;
       const top = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-      scroller.scrollTop = to < first ? top + to * ROW : top + (to + 1) * ROW - scroller.clientHeight;
+      const above = top + index * ROW;
+      if (above < scroller.scrollTop) scroller.scrollTop = above;
+      else if (above + ROW > scroller.scrollTop + scroller.clientHeight)
+        scroller.scrollTop = above + ROW - scroller.clientHeight;
       measure();
-      await tick();
-    }
-    list?.querySelector<HTMLElement>(`.row[data-row="${CSS.escape(key(rows[to]))}"]`)?.focus();
+    },
+  });
+  // (the row whose page shows is selected in the list that has it, also when it was opened from elsewhere)
+  const mine = $derived(rowOf(selected) !== undefined);
+  $effect(() => {
+    const k = selected;
+    const here = mine;
+    untrack(() => {
+      if (k === null) return;
+      if (!here) model.selection.clear();
+      else if (!model.selection.has(k)) model.focus(k, 'alone');
+    });
+  });
+
+  function open(k: string) {
+    const row = rowOf(k);
+    if (!row) return;
+    selected = k;
+    onopen?.(row);
+  }
+  const picked = (k: string) => model.picked(k).map((other) => rowOf(other)!);
+
+  /** Takes the focus: at its active row, else at the first. */
+  export function focus() {
+    list?.focus({ preventScroll: true });
+    if (model.focused === null && rows[0]) model.focus(key(rows[0]));
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.target !== list) return; // (keys in the row's own buttons)
+    const row = rowOf(model.focused);
+    if (row && onkey?.(e, row, picked(key(row)))) e.preventDefault();
+    else model.keydown(e);
+  }
+  function rowMenu(target: Element): MenuEntry[] | null {
+    const k = target === list ? model.focused : target.closest<HTMLElement>('[data-row]')?.dataset.row;
+    const row = rowOf(k);
+    if (!row || !menu) return null;
+    model.aim(key(row));
+    return menu(row, picked(key(row)));
   }
 </script>
 
-<div class="list list-rows" role="listbox" aria-label={label} bind:this={list} {@attach track}>
+<div
+  class={['list list-rows', { 'element-focused': model.focused !== null }]}
+  role="listbox"
+  aria-label={label}
+  aria-multiselectable={multiple || undefined}
+  aria-activedescendant={shownRows.some((r) => key(r) === model.focused) ? `${id}-${model.focused}` : undefined}
+  tabindex={rows.length ? 0 : -1}
+  bind:this={list}
+  onkeydown={keydown}
+  {@attach track}
+  {@attach keepsFocus()}
+  {@attach contextmenu(rowMenu)}
+>
   <div class="spacer" style:height="{first * ROW}px"></div>
   {#each shownRows as r, n (key(r))}
     {const i = $derived(first + n)}
@@ -144,22 +198,22 @@
     {const loading = $derived(waiting(r))}
     {const bars = $derived(barWidths(i))}
     {const fade = $derived(waited.has(k))}
+    <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
     <div
-      class={['row list-row', { selected: k === selected }]}
+      id="{id}-{k}"
+      class={['row list-row', { selected: model.selection.has(k), focused: k === model.focused }]}
       role="option"
-      aria-selected={k === selected}
+      aria-selected={model.selection.has(k)}
       aria-label={l.name}
       aria-setsize={rows.length}
       aria-posinset={i + 1}
-      tabindex={i === tabRow ? 0 : -1}
+      tabindex="-1"
       data-row={k}
       {@attach inView()}
       onclick={(e) => {
-        selected = k;
-        if (!(e.target as Element).closest('button')) onopen?.(r);
+        if ((e.target as Element).closest('button')) model.aim(k);
+        else if (model.click(e, k)) open(k);
       }}
-      onfocus={(e) => e.target === e.currentTarget && (selected = k)}
-      onkeydown={keydown}
     >
       <div class="icon-container">
         {#if loading || picture}
@@ -197,7 +251,7 @@
           {:else}
             <span class={['publisher', { 'text-in': fade }]}>{l.publisher ?? ''}</span>
           {/if}
-          <span class="actions">{@render actions?.(r)}</span>
+          <span class="actions">{@render actions?.(r, k === model.focused)}</span>
         </div>
       </div>
     </div>
@@ -207,6 +261,7 @@
 
 <style>
   .list {
+    outline: none;
     display: flex;
     flex-direction: column;
   }
@@ -222,9 +277,6 @@
     display: flex;
     overflow: hidden;
     border-radius: var(--radius-s);
-  }
-  .row:focus-visible {
-    outline-offset: -1px;
   }
   /* The picture: 36 px, 2 px corners, 16 px before the text (extension.css:22-26, the icon's own rules). */
   .icon-container {

@@ -3,10 +3,12 @@
    * A grid of cards that only draws what is in view (#87): the Nexus Mods tab's mods, tens of thousands of them for a
    * big game. The cards are as wide as fits (at least `width`, the columns filling the row as CSS's auto-fill would)
    * and `height` high, `gap` apart; the rows in view and `OVERSCAN` around them are drawn, under VS Code's overlay
-   * scrollbar. `onshown` hears which items are drawn (to read what they show lazily). Arrow keys move the selection
-   * card by card; Enter opens it; the right-click menu is the card's.
+   * scrollbar. `onshown` hears which items are drawn (to read what they show lazily). Its keys and clicks are every list's
+   * (lib/list.svelte.ts); Enter opens the active card; the right-click menu is the card's.
    */
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { ListState } from '#lib/list.svelte.ts';
+  import { keepsScroll } from '#lib/place.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -15,6 +17,8 @@
   let {
     items,
     key,
+    name,
+    place,
     width = 210,
     height,
     gap = 14,
@@ -27,6 +31,10 @@
   }: {
     items: T[];
     key: (item: T) => string | number;
+    /** What typing finds an item by. */
+    name: (item: T) => string;
+    /** The name its place is kept under while it doesn't show (lib/place.ts). */
+    place: string;
     /** A card's least width (px). */
     width?: number;
     height: number;
@@ -35,7 +43,8 @@
     label: string;
     /** The selected item's key. */
     selected: string | number | null;
-    card: Snippet<[T, boolean]>;
+    /** A card; selected; and active, whose buttons Tab reaches. */
+    card: Snippet<[T, boolean, boolean]>;
     menu: (item: T) => MenuEntry[];
     onopen?: (item: T) => void;
     onshown?: (items: T[]) => void;
@@ -71,12 +80,6 @@
     return () => watch.disconnect();
   });
 
-  // (a new list starts at its top)
-  $effect(() => {
-    void items;
-    if (scroller && !items.some((i) => key(i) === selected)) scroller.scrollTop = 0;
-  });
-
   /** Scrolls item `index` into view. */
   function reveal(index: number) {
     if (!scroller) return;
@@ -85,20 +88,37 @@
     else if (y + height > scroller.scrollTop + viewHeight) scroller.scrollTop = y + height - viewHeight;
   }
 
-  function keydown(e: KeyboardEvent) {
-    const at = items.findIndex((i) => key(i) === selected);
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key];
-    if (e.key === 'Enter' && at >= 0) {
-      e.preventDefault();
-      return onopen?.(items[at]);
-    }
-    const to =
-      e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : step === undefined ? null : Math.max(0, at + step);
-    if (to === null || !items.length) return;
-    e.preventDefault();
-    const index = Math.min(items.length - 1, to);
-    selected = key(items[index]);
-    reveal(index);
+  const id = $props.id();
+  const model = new ListState({
+    keys: () => items.map((i) => `${key(i)}`),
+    labels: () => items.map(name),
+    columns: () => columns,
+    page: () => Math.max(1, Math.floor(viewHeight / rowHeight)),
+    place: () => place,
+    reveal,
+    onopen(k) {
+      const item = items.find((i) => `${key(i)}` === k);
+      if (item === undefined) return;
+      selected = key(item);
+      onopen?.(item);
+    },
+  });
+  // (a card selected from elsewhere: its details' link, the menu)
+  $effect(() => {
+    const k = selected === null ? null : `${selected}`;
+    untrack(() => {
+      if (k !== null && !model.selection.has(k) && items.some((i) => `${key(i)}` === k)) model.focus(k, 'alone');
+    });
+  });
+  const choose = (item: T) => {
+    model.focus(`${key(item)}`, 'alone');
+    selected = key(item);
+  };
+
+  /** Takes the focus: at its active card, else at the first. */
+  export function focus() {
+    scroller?.focus({ preventScroll: true });
+    if (model.focused === null && items.length) model.focus(`${key(items[0])}`);
   }
 
   const itemOf = (target: Element) => {
@@ -109,21 +129,23 @@
 
 <div class="mod-grid">
   <div
-    class="scroll"
+    class={['scroll', { 'element-focused': model.focused !== null }]}
     role="grid"
     aria-label={label}
     aria-rowcount={rowCount}
+    aria-activedescendant={drawn.some((i) => `${key(i)}` === model.focused) ? `${id}-${model.focused}` : undefined}
     tabindex="0"
     bind:this={scroller}
     onscroll={() => (top = scroller?.scrollTop ?? 0)}
-    onkeydown={keydown}
+    onkeydown={(e) => e.target === scroller && model.keydown(e)}
     {@attach takesFocus()}
     {@attach keepsFocus()}
     {@attach scrollbar({ smooth: 125 })}
+    {@attach keepsScroll(place)}
     {@attach contextmenu((target) => {
-      const item = itemOf(target);
+      const item = target === scroller ? items.find((i) => `${key(i)}` === model.focused) : itemOf(target);
       if (item === undefined) return null;
-      selected = key(item);
+      choose(item);
       return menu(item);
     })}
   >
@@ -132,20 +154,21 @@
         {const index = $derived(first * columns + i)}
         <!-- svelte-ignore a11y_click_events_have_key_events (the grid takes the keys: arrows, Enter) -->
         <div
-          class="cell"
+          id="{id}-{key(item)}"
+          class={['cell', { focused: `${key(item)}` === model.focused }]}
           role="gridcell"
           tabindex="-1"
-          aria-selected={key(item) === selected}
+          aria-selected={model.selection.has(`${key(item)}`)}
           data-index={index}
           style:top="{Math.floor(index / columns) * rowHeight}px"
           style:left="calc({index % columns} * (100% - {(columns - 1) * gap}px) / {columns} + {(index % columns) *
             gap}px)"
           style:width="calc((100% - {(columns - 1) * gap}px) / {columns})"
           style:height="{height}px"
-          onclick={() => (selected = key(item))}
+          onclick={() => choose(item)}
           ondblclick={() => onopen?.(item)}
         >
-          {@render card(item, key(item) === selected)}
+          {@render card(item, model.selection.has(`${key(item)}`), `${key(item)}` === model.focused)}
         </div>
       {/each}
     </div>

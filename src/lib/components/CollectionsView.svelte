@@ -10,7 +10,8 @@
   import { load, type Loaded } from '#lib/loaded.ts';
   import ExtensionList from './ExtensionList.svelte';
   import SideSection from './SideSection.svelte';
-  import { contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { keepsScroll } from '#lib/place.ts';
+  import SearchBox from './SearchBox.svelte';
   import { bytes, plural } from '#lib/format.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { newerRevision } from '#lib/collections.ts';
@@ -52,7 +53,11 @@
   /** A page that couldn't be read: asked for again only by its Try Again. */
   let failed = $state.raw<Loaded<unknown> | null>(null);
   let selected = $state<string | null>(null);
-  let input = $state<HTMLInputElement>();
+  let input = $state<SearchBox>();
+  let installedList = $state<{ focus(): void }>();
+  let list = $state<{ focus(): void }>();
+  /** Down in the search box: the first section that is open. */
+  const focusResults = () => (sections && installedOpen ? installedList : list)?.focus();
   /** Each new search counts up: an older answer coming late is dropped. */
   let asked = 0;
 
@@ -134,35 +139,15 @@
 
 <div class="collections">
   <div class="view-search">
-    <div class="monaco-inputbox">
-      <input
-        bind:this={input}
-        placeholder="Search Collections"
-        aria-label="Search Collections"
-        spellcheck="false"
-        bind:value={query}
-      />
-    </div>
+    <SearchBox label="Search Collections" bind:value={query} bind:this={input} ondown={focusResults} />
   </div>
-  <div
-    class="list-scroll"
-    {@attach scrollbar({ smooth: 125 })}
-    {@attach contextmenu((target) => {
-      const row = target.closest<HTMLElement>('[data-row]')?.dataset.row;
-      const mine = sections ? installed.find((c) => installedKey(c) === row) : undefined;
-      if (mine) {
-        selected = row ?? null;
-        return installedMenu(mine);
-      }
-      const card = cards.find((c) => c.slug === row);
-      if (!card) return null;
-      selected = card.slug;
-      return menu(card);
-    })}
-  >
+  <div class="list-scroll" {@attach scrollbar({ smooth: 125 })} {@attach keepsScroll(`collections:${game}`)}>
     {#if sections}
       <SideSection title="Installed" bind:open={installedOpen} badge={installed.length}>
         <ExtensionList
+          bind:this={installedList}
+          place={`collections:${game}:installed`}
+          menu={installedMenu}
           label="Installed"
           rows={installed}
           key={installedKey}
@@ -170,29 +155,34 @@
           bind:selected
           onopen={onopeninstalled}
         >
-          {#snippet actions(c)}
+          {#snippet actions(c, active)}
             {#if newerRevision(c)}
-              <button class="extension-action update" tabindex="-1" onclick={() => onupdate(c)}>Update</button>
+              <button class="extension-action update" tabindex={active ? 0 : -1} onclick={() => onupdate(c)}>
+                Update
+              </button>
             {/if}
           {/snippet}
         </ExtensionList>
       </SideSection>
       <SideSection title="Nexus Mods" bind:open={popularOpen}>
-        {@render list()}
+        {@render all()}
       </SideSection>
     {:else}
-      {@render list()}
+      {@render all()}
     {/if}
   </div>
 </div>
 
-{#snippet list()}
+{#snippet all()}
   {#if unknown}
     <p class="view-message">Nexus Mods doesn't list collections for this game.</p>
   {:else if !reading && !failed && !cards.length}
     <p class="view-message">No collections found.</p>
   {/if}
   <ExtensionList
+    bind:this={list}
+    place={`collections:${game}:all`}
+    menu={(r) => (typeof r === 'number' ? null : menu(r))}
     label="Collections"
     {rows}
     key={(r) => (typeof r === 'number' ? `skeleton-${r}` : r.slug)}

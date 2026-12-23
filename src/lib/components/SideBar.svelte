@@ -22,7 +22,7 @@
   import { type Loaded } from '#lib/loaded.ts';
   import { tick, untrack } from 'svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import { nameProblem } from '#lib/format.ts';
+  import { byName, nameProblem } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { focusFrame } from '#lib/focus.ts';
@@ -31,6 +31,8 @@
   import type { Download, DownloadUpdate, DownloadsView, MenuEntry, NexusPage, Profile } from '#lib/types.ts';
   import { isMovable, sectionsOf } from '#lib/views.ts';
   import { viewDrag } from '#lib/viewdrag.svelte.ts';
+  import { keepsScroll } from '#lib/place.ts';
+  import SearchBox from './SearchBox.svelte';
   import DownloadList from './DownloadList.svelte';
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from './Menu.svelte';
@@ -66,6 +68,8 @@
     selectedDownload = $bindable(null),
     oninstalldownload,
     downloadMenu,
+    downloadKey = () => false,
+    game = '',
     downloadsMore = [],
     onopendownloads,
     onbrowse,
@@ -133,7 +137,11 @@
     /** A download's Install. */
     oninstalldownload?: (download: Download) => void;
     /** A download's Manage menu (its gear's and its right-click menu). */
-    downloadMenu?: (download: Download) => MenuEntry[];
+    downloadMenu?: (download: Download, picked?: Download[]) => MenuEntry[];
+    /** A key of the Downloads lists on their rows; whether it was used. */
+    downloadKey?: (e: KeyboardEvent, download: Download, picked: Download[]) => boolean;
+    /** The game shown (the lists' places are kept by it). */
+    game?: string;
     /** The Downloads view's "..." menu. */
     downloadsMore?: MenuEntry[];
     /** Open Downloads Folder. */
@@ -188,8 +196,6 @@
 
   /** The Downloads view's search: rows whose name, author or file names have it. */
   let query = $state('');
-  /** Names in order, letter case aside (one collator: `localeCompare` with options made one per comparison). */
-  const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
   const sectionRows = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
@@ -202,7 +208,7 @@
         return words.every((w) => text.includes(w));
       })
       .map((d) => ({ d, name: pageOf(d)?.name ?? d.name }));
-    const rows = named.sort((a, b) => byName.compare(a.name, b.name)).map((n) => n.d);
+    const rows = named.sort((a, b) => byName(a.name, b.name)).map((n) => n.d);
     return {
       'Not Installed': rows.filter((d) => !d.installed.length),
       Installed: rows.filter((d) => d.installed.length),
@@ -226,12 +232,6 @@
     }));
 
   function menu(target: Element): MenuEntry[] | null {
-    const key = (target.closest('[data-row]') as HTMLElement | null)?.dataset.row;
-    const download = key ? rowOf(key) : undefined;
-    if (download && downloadMenu) {
-      selectedDownload = download.key;
-      return downloadMenu(download);
-    }
     const profile = (target.closest('.row') as HTMLElement | null)?.dataset.profile;
     if (profile !== undefined)
       return [
@@ -295,7 +295,13 @@
     named = null;
     untrack(() => focusProfile(name));
   });
-  let searchBox = $state<HTMLInputElement>();
+  let searchBox = $state<SearchBox>();
+  let downloadLists = $state<Record<string, DownloadList | undefined>>({});
+  /** Down in the search box: the first section with rows. */
+  function focusResults() {
+    const id = order.find((o) => shown(o) && (sections[o] ?? true) && sectionRows[o]?.length);
+    if (id) downloadLists[id]?.focus();
+  }
   let viewBox = $state<HTMLElement>();
   const focusProfile = (name: string) =>
     profileList?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(name)}"] .pick`)?.focus();
@@ -413,15 +419,7 @@
   {:else}
     {#if view === 'downloads'}
       <div class="view-search">
-        <div class="monaco-inputbox">
-          <input
-            placeholder="Search Downloads"
-            aria-label="Search Downloads"
-            spellcheck="false"
-            bind:value={query}
-            bind:this={searchBox}
-          />
-        </div>
+        <SearchBox label="Search Downloads" bind:value={query} bind:this={searchBox} ondown={focusResults} />
       </div>
     {/if}
     <div
@@ -430,6 +428,7 @@
       data-orientation="vertical"
       data-location="sidebar"
       {@attach scrollbar({ smooth: 125 })}
+      {@attach keepsScroll(`${view}:${game}`)}
     >
       {#if view === 'downloads' && downloadsRead}<LoadState of={downloadsRead} what="the downloads" />{/if}
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
@@ -458,6 +457,10 @@
               badge={downloads ? (sectionRows[id]?.length ?? 0) : undefined}
             >
               <DownloadList
+                bind:this={downloadLists[id]}
+                place={`downloads:${game}:${id}`}
+                menu={(d, picked) => downloadMenu?.(d, picked) ?? null}
+                onkey={downloadKey}
                 label={id}
                 rows={sectionRows[id] ?? []}
                 {pages}

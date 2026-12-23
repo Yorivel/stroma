@@ -6,7 +6,7 @@
    */
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
-  import type { Download, DownloadUpdate, NexusPage } from '#lib/types.ts';
+  import type { Download, DownloadUpdate, NexusPage, MenuEntry } from '#lib/types.ts';
 
   let {
     label,
@@ -14,6 +14,9 @@
     pages,
     loadingPages = false,
     selected = $bindable(null),
+    place,
+    menu,
+    onkey,
     oninstall,
     onmanage,
     onopen,
@@ -27,8 +30,13 @@
     pages: Record<number, NexusPage>;
     /** Nexus pages are being read: a row waiting for its page shows a skeleton until it comes. */
     loadingPages?: boolean;
-    /** The selected download's key. */
+    /** The key of the download whose page shows. */
     selected?: string | null;
+    /** The name the list's place is kept under (lib/place.ts). */
+    place: string;
+    /** A row's right-click menu, for the rows selected with it. */
+    menu: (download: Download, picked: Download[]) => MenuEntry[] | null;
+    onkey: (e: KeyboardEvent, download: Download, picked: Download[]) => boolean;
     /** Install was clicked. */
     oninstall: (download: Download) => void;
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
@@ -40,6 +48,10 @@
     /** "Update to ..." was clicked. */
     onupdate?: (download: Download) => void;
   } = $props();
+
+  let list = $state<{ focus(): void }>();
+  /** Takes the focus: at its active row, else at the first. */
+  export const focus = () => list?.focus();
 
   const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
   /** The row's page is on its way: its picture and text are skeleton bars until it comes. */
@@ -57,8 +69,21 @@
   };
 </script>
 
-<ExtensionList {label} {rows} key={(d) => d.key} {look} {waiting} bind:selected {onopen}>
-  {#snippet actions(d: Download)}
+<ExtensionList
+  bind:this={list}
+  {label}
+  {rows}
+  key={(d) => d.key}
+  {look}
+  {waiting}
+  bind:selected
+  multiple
+  {place}
+  {menu}
+  {onkey}
+  {onopen}
+>
+  {#snippet actions(d: Download, active: boolean)}
     {#if updates[d.key]?.updates === 'ignore'}
       <span
         class="ignored codicon codicon-sync-ignored"
@@ -66,14 +91,14 @@
         {@attach hover({ text: 'Updates ignored' })}
       ></span>
     {:else if updates[d.key]?.update.kind === 'available'}
-      <button class="extension-action install" tabindex="-1" onclick={() => onupdate?.(d)}>
+      <button class="extension-action install" tabindex={active ? 0 : -1} onclick={() => onupdate?.(d)}>
         Update to {updates[d.key]?.file?.version ?? 'the newest file'}
       </button>
     {/if}
     {#if d.installed.length}
       <button
         class="icon-button manage"
-        tabindex="-1"
+        tabindex={active ? 0 : -1}
         aria-label="Manage"
         {@attach hover({ text: 'Manage' })}
         onclick={(e) => {
@@ -84,7 +109,7 @@
         <span class="codicon codicon-gear"></span>
       </button>
     {:else if d.archives.length}
-      <button class="extension-action install" tabindex="-1" onclick={() => oninstall(d)}>Install</button>
+      <button class="extension-action install" tabindex={active ? 0 : -1} onclick={() => oninstall(d)}>Install</button>
     {/if}
   {/snippet}
 </ExtensionList>

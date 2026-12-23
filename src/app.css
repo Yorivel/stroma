@@ -858,6 +858,10 @@ html.dragging-view.drop-here * {
 .list-rows .list-row.selected {
   background: var(--list-selected-inactive);
 }
+.list-rows:focus .list-row.focused {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
 .list-rows:focus-within .list-row.selected {
   background: var(--list-selected);
   color: var(--list-selected-fg);
@@ -868,6 +872,12 @@ html.dragging-view.drop-here * {
 }
 :root[data-theme$='-hc'] .list-rows .list-row.selected {
   outline: 1px dotted var(--contrast-active-border);
+  outline-offset: -1px;
+}
+/* A list that has the keyboard and no active row yet: a frame around it (workbench/browser/media/style.css,
+   `.monaco-list:not(.element-focused):focus:before`). */
+:is(.tree-list, .list-rows, .mod-grid .scroll):focus:not(.element-focused) {
+  outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */

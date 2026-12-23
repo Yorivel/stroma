@@ -11,6 +11,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Menus: Browse Nexus Mods in View; Storage, Back Up All Games, Import Backup and Preferences in File; Check Game Files and Mods Outside Stroma in Run; Browse Nexus Mods and Open Game Settings in a game's right-click menu on Home. Import Backup is in the command palette too
 - The Output view's list has a log of each game besides Stroma's: what its last run did with the mods (what loaded and what didn't, which mod's files it opened), as it happens while it runs. A tool that sees the mods writes there too
 - Delete deletes the selected files in the Game Output window, asking first as its menu does
+- Downloads: several rows can be selected (Ctrl, Shift, Ctrl+A), and installed, updated or deleted at once; Del deletes.
 
 ### Changed
 
@@ -24,6 +25,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Copying saves, and moving Game Output's files into a mod, ask only when something there would be replaced, and name it
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
 - Every list orders names the same way, numbers as numbers: "Mod 3" comes before "Mod 13" in Downloads, on Home, on the Nexus Mods tab, in the Explorer and among a mod's files too.
+- Downloads, Collections and the Nexus Mods tab's cards work with the keyboard as every other list: the arrows, Page Up and Page Down move, typing finds a name, Enter opens, and Tab reaches only the active row's buttons.
+- The search boxes of Downloads, Collections, the Nexus Mods tab and Settings: Escape clears them, Down goes to the results, and a button clears them.
 
 ### Fixed
 
@@ -90,6 +93,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Renaming or deleting a mod reads every profile first and changes nothing when one can't be read. A single broken Load order.toml made the profiles after it lose the mod's place, its parts and its winners
 - A launch that fails on its way no longer leaves the game set to that launch's profile for its next start outside Stroma
 - The notes a game update leaves on mods are written before the update counts as seen, so a failure no longer loses them
+- Downloads, Collections and the Nexus Mods tab come back where they were left: scrolled as far, the same row active and selected.
+- Ctrl+Shift+N, Ctrl+F5 and three other shortcuts did nothing while the cursor was in a search box.
 
 ## [0.50.0] - 2026-12-22
 

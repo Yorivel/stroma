@@ -204,7 +204,7 @@
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    class={['monaco-list tree-list twisties', { dragging: drag }]}
+    class={['monaco-list tree-list twisties', { dragging: drag, 'element-focused': list.focused !== null }]}
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}

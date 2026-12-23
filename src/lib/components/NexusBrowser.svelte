@@ -10,6 +10,7 @@
   import LoadState from './LoadState.svelte';
   import { READING } from '#lib/loaded.ts';
   import Menu from './Menu.svelte';
+  import SearchBox from './SearchBox.svelte';
   import ModGrid from './ModGrid.svelte';
   import PackagePicture from './PackagePicture.svelte';
   import { contextMenu } from '#lib/contextmenu.svelte.ts';
@@ -112,6 +113,7 @@
 
   const BUTTON = { install: 'Install', browse: 'Browse', update: 'Update', show: 'Show in Mod List' };
   const count = new Intl.NumberFormat();
+  let grid = $state<{ focus(): void }>();
 
   function manage(e: MouseEvent, card: BrowseCard) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -144,9 +146,7 @@
       </span>
     </div>
     <div class="tools">
-      <div class="monaco-inputbox search">
-        <input placeholder="Search Mods" aria-label="Search Mods" spellcheck="false" bind:value={search} />
-      </div>
+      <div class="search"><SearchBox label="Search Mods" bind:value={search} ondown={() => grid?.focus()} /></div>
       {@render tool('show', 'globe', 'Show', showEntries)}
       {@render tool(
         'filter',
@@ -176,7 +176,10 @@
   {:else}
     <ModGrid
       items={cards}
+      bind:this={grid}
       key={(c) => c.modId}
+      name={(c) => c.name}
+      place={`nexus:${game}`}
       height={250}
       label="Mods"
       bind:selected={
@@ -190,9 +193,9 @@
       onopen={(c) => browse.details(c)}
       {onshown}
     >
-      {#snippet card(c, selected)}
+      {#snippet card(c, selected, active)}
         {const action = $derived(browse.action(c))}
-        <div class={['card', { selected, dimmed: hidden.has(c.modId) }]}>
+        <div class={['card', { selected, active, dimmed: hidden.has(c.modId) }]}>
           <PackagePicture src={c.thumbnailUrl} wide />
           {#if c.gone}
             <span class="badge gone">Removed from Nexus Mods</span>
@@ -215,11 +218,16 @@
             </div>
             <div class="actions">
               {#if !c.gone}
-                <button class="extension-action" onclick={() => browse.act(c)}>{BUTTON[action]}</button>
+                <button class="extension-action" tabindex={active ? 0 : -1} onclick={() => browse.act(c)}>
+                  {BUTTON[action]}
+                </button>
               {/if}
-              <button class="extension-action secondary" onclick={() => browse.details(c)}>Details</button>
+              <button class="extension-action secondary" tabindex={active ? 0 : -1} onclick={() => browse.details(c)}>
+                Details
+              </button>
               <button
                 class="icon-button manage"
+                tabindex={active ? 0 : -1}
                 aria-label="Manage"
                 {@attach hover({ text: 'Manage' })}
                 onclick={(e) => manage(e, c)}
@@ -293,11 +301,14 @@
   .search {
     flex: 0 1 220px;
     min-width: 60px;
+    display: flex;
+  }
+  .search :global(.search-box) {
     height: 24px;
     box-sizing: border-box;
     padding: 0 7px;
   }
-  .search input {
+  .search :global(input) {
     padding: 1px 0 0; /* (its text on the buttons' line) */
   }
   .view-message {
@@ -337,6 +348,9 @@
     background: var(--list-hover);
   }
   .card.selected {
+    background: var(--list-selected-inactive);
+  }
+  :global(.mod-grid .scroll:focus) .card.active {
     outline: 1px solid var(--focus);
     outline-offset: -1px;
   }

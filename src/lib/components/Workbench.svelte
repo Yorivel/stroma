@@ -2955,6 +2955,7 @@
       label: 'Launch Profile',
       icon: 'play',
       keys: ['Ctrl+F5'],
+      inTextFields: true,
       enabled: () => hasGame && !isRunning,
       run: () => current && void launchGame(current.game),
     },
@@ -3270,6 +3271,7 @@
       id: 'keep-editor',
       label: 'View: Keep Editor', // (workbench.action.keepEditor; the tab menu's "Keep Open")
       keys: ['Ctrl+K Enter'],
+      inTextFields: true,
       enabled: () => tabs.some((t) => t.id === activeTab && t.preview),
       run: () => editorTabs?.keep(),
     },
@@ -3277,6 +3279,7 @@
       id: 'close-all-editors',
       label: 'View: Close All Editors', // (workbench.action.closeAllEditors)
       keys: ['Ctrl+K Ctrl+W'],
+      inTextFields: true,
       enabled: () => tabs.length > 0,
       run: () => editorTabs?.closeAll(),
     },
@@ -3346,6 +3349,7 @@
       menuLabel: 'Browse Nexus Mods',
       icon: 'globe',
       keys: ['Ctrl+Shift+N'],
+      inTextFields: true,
       enabled: () => hasGame && !!nexusDomain,
       run: () => void browse.open(),
     },
@@ -3441,6 +3445,7 @@
       id: 'show-notifications',
       label: 'Notifications: Show Notifications',
       keys: ['Ctrl+K Ctrl+Shift+N'],
+      inTextFields: true,
       run: () => notifications.show(),
     },
     {
@@ -3979,7 +3984,9 @@
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
         oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
-        downloadMenu={(d) => downloads.menu(d)}
+        downloadMenu={(d, picked) => downloads.menu(d, picked)}
+        downloadKey={downloads.key}
+        game={current?.game.id}
         downloadsMore={[
           menuEntry(command('change-downloads-folder'), bindings),
           menuEntry(command('reset-downloads-folder'), bindings),

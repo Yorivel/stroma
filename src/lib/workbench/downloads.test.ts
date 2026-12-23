@@ -223,10 +223,21 @@ describe('Downloads', () => {
     const d = new Downloads(host([], log));
     core.answers = { downloads: null };
     sure.answer = false;
-    await d.remove(download('a', 1));
+    await d.remove([download('a', 1)]);
     expect(log).toEqual([]);
     sure.answer = true;
-    await d.remove(download('a', 1));
+    await d.remove([download('a', 1)]);
     expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip"]}']);
+  });
+
+  it('acts on several downloads at once: one question, one deletion', async () => {
+    const log: string[] = [];
+    const d = new Downloads(host([], log));
+    core.answers = { downloads: null };
+    sure.answer = true;
+    const picked = [download('a', 1), download('b', 2, ['Beta']), { ...download('c', 3), archives: [] }];
+    expect(labels(d.menu(picked[0], picked))).toEqual(['Install', '-', 'Delete']);
+    await d.remove(picked);
+    expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip","b.zip"]}']);
   });
 });

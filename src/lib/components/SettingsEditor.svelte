@@ -145,7 +145,10 @@
   }
 
   function searchKeydown(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown' && rows.length) {
+    if (e.key === 'Escape' && query) {
+      e.preventDefault(); // (the text goes; with none, Escape closes the window)
+      query = '';
+    } else if (e.key === 'ArrowDown' && rows.length) {
       e.preventDefault();
       focusedKey = rows[0].key;
       tree?.focus({ preventScroll: true }); // (the list itself is taller than the view: focusing it mustn't scroll)
