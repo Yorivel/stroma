@@ -1,12 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@tauri-apps/api/core', () => ({ Channel: class {} }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 
 import { Installing, type InstallingHost } from './installing.svelte';
 import type { Downloads } from './downloads.svelte';
+import { Operations } from './operations.svelte';
+import { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
 
-const view = { game: { id: 'Alba', name: 'Alba', profile: 'Default' } } as GameView;
-const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
-  ({ view, installed, pending, failed: [], unhidden, renames }) as InstallReport;
+const view = { game: { id: 'Alba', name: 'Alba', profile: 'Default' }, entries: [] } as unknown as GameView;
+const report = (names: string[], pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
+  ({
+    view,
+    installed: names.map((name) => ({ name, new: true })),
+    pending,
+    failed: [],
+    unhidden,
+    renames,
+  }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
 /** Alba's Default profile open; `answers` gives each core command's answer (a function of its args, or a value). */
@@ -16,14 +28,24 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     view: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
     updates: { x: { modName: 'Old Name', file: { fileId: 7 } } },
     updatesGame: 'Alba',
+    subjectOf: () => undefined,
     changed: async (game: string) => void log.push(`downloads ${game}`),
   } as unknown as Downloads;
+  const core = async <T>(command: string, args?: Record<string, unknown>) => {
+    calls.push([command, args]);
+    const a = answers[command];
+    return (typeof a === 'function' ? a(args) : (a ?? null)) as T;
+  };
   const h: InstallingHost = {
-    call: async <T>(command: string, args?: Record<string, unknown>) => {
-      calls.push([command, args]);
-      const a = answers[command];
-      return (typeof a === 'function' ? a(args) : (a ?? null)) as T;
-    },
+    call: core,
+    core,
+    operations: new Operations({
+      notifications: new NotificationsModel(),
+      notify: (_severity, message) => void log.push(`error: ${message}`),
+      showOutput: () => {},
+    }),
+    showMods: (t, names) => void log.push(`show ${t.game}|${t.profile} ${names.join(', ')}`),
+    newMods: (names) => void log.push(`new ${names.join(', ')}`),
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current: view,
     ask: () => {},
@@ -37,33 +59,70 @@ function host(answers: Record<string, unknown> = {}, running = false) {
   };
   return { h, calls, log };
 }
+const target = { game: 'Alba', profile: 'Default' };
 const tick = () => new Promise((r) => setTimeout(r));
 
 describe('Installing', () => {
   it('installs an archive in the place of the mod it updates, and says so', async () => {
-    const { h, calls, log } = host({ install_mods: report(1) });
+    const { h, calls, log } = host({ install_mods: report(['Mod']) });
     await new Installing(h).install(['D:\\dl\\new.zip']);
-    expect(calls[0]).toEqual([
-      'install_mods',
-      { game: 'Alba', profile: 'Default', files: ['D:\\dl\\new.zip'], replace: 'Old Name', answers: undefined },
+    expect(calls[0][0]).toBe('install_mods');
+    expect(calls[0][1]).toMatchObject({ ...target, files: ['D:\\dl\\new.zip'], replace: 'Old Name' });
+    expect(log).toEqual([
+      'keep Alba|Default',
+      'view Alba',
+      "info: Completed installing 'Mod'.",
+      'new Mod',
+      'downloads Alba',
     ]);
-    expect(log).toEqual(['keep Alba|Default', 'view Alba', 'info: Completed installing mod.', 'downloads Alba']);
+  });
+
+  it('installs an archive once however often Install is clicked, and shows it is at it', async () => {
+    let end = (_: InstallReport) => {};
+    const { h, calls } = host({ install_mods: () => new Promise<InstallReport>((r) => (end = r)) });
+    const installing = new Installing(h);
+    const first = installing.install(['D:\\dl\\a.zip']);
+    expect(await installing.install(['D:\\dl\\a.zip'])).toBeNull();
+    expect(h.operations.all.map((o) => o.title)).toEqual(["Installing 'a.zip'"]);
+    expect(h.operations.on('Alba', { files: ['a.zip'] })).toEqual({ label: 'Installing' });
+    while (!calls.length) await tick();
+    end(report(['A']));
+    expect((await first)?.installed).toEqual([{ name: 'A', new: true }]);
+    expect(calls.filter(([c]) => c === 'install_mods')).toHaveLength(1);
+    expect(h.operations.all).toEqual([]);
+  });
+
+  it('offers to enable the new mods that start off, and shows them', async () => {
+    const entry = (name: string, enabled: boolean) => ({ name, enabled, isSeparator: false }) as Entry;
+    const done = { ...report(['A', 'B', 'C']), view: { ...view, entries: [entry('A', false), entry('B', true)] } };
+    done.installed[2].new = false;
+    const { h, log } = host({ install_mods: done });
+    const buttons: { label: string; run: () => void }[] = [];
+    h.notify = (_severity, _message, _suggestion, actions) => void buttons.push(...[actions ?? []].flat());
+    await new Installing(h).install(['a.zip', 'b.zip', 'c.zip']);
+    expect(log).toContain('new A, B'); // (C took its old version's place)
+    expect(buttons.map((b) => b.label)).toEqual(["Enable 'A'", 'Show in Mod List']);
+    for (const b of buttons) b.run();
+    expect(log.slice(-2)).toEqual([
+      'Alba|Default set_mod_enabled {"names":["A"],"enabled":true}',
+      'show Alba|Default A, B, C',
+    ]);
   });
 
   it('finds the mod an archive updates in a game that is not shown too', async () => {
     const { h, calls } = host({
-      install_mods: report(1),
+      install_mods: report(['Mod']),
       downloads: { downloads: [{ archives: [{ file: 'brin.zip', fileId: 9 }] }] },
       download_updates: [{ modName: 'Of Brin', file: { fileId: 9 } }],
     });
     const target = { game: 'Brin', profile: 'Main' };
-    await new Installing(h).install(['D:\\dl\\brin.zip'], undefined, undefined, target);
+    await new Installing(h).install(['D:\\dl\\brin.zip'], { target });
     expect(calls.find(([c]) => c === 'install_mods')?.[1]).toMatchObject({ ...target, replace: 'Of Brin' });
   });
 
   it("asks the core for the updates while the shown game's aren't known", async () => {
     const { h, calls } = host({
-      install_mods: report(1),
+      install_mods: report(['Mod']),
       downloads: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
       download_updates: [{ modName: 'Old Name', file: { fileId: 7 } }],
     });
@@ -73,7 +132,7 @@ describe('Installing', () => {
   });
 
   it("offers the new name of an update's renamed file, in its notification and the mod's menu, until taken", async () => {
-    const { h, log } = host({ install_mods: report(1, [], {}, { 'Old Name': 'New Name' }) });
+    const { h, log } = host({ install_mods: report(['Mod'], [], {}, { 'Old Name': 'New Name' }) });
     const installing = new Installing(h);
     await installing.install(['D:\\dl\\new.zip']);
     expect(log).toContain("info: The file of Old Name is now called 'New Name' on Nexus Mods.");
@@ -85,18 +144,23 @@ describe('Installing', () => {
   });
 
   it('tries every archive, says at the end which failed and why, and Retry installs those', async () => {
-    const pending = [1, 2, 3].map((id) => ({ id, title: `Mod ${id}`, parts })) as unknown as PendingInstall[];
+    const pending = [1, 2, 3].map((id) => ({
+      id,
+      title: `Mod ${id}`,
+      archive: 'D:\\dl\\m.zip',
+      parts,
+    })) as unknown as PendingInstall[];
     const first = {
-      ...report(1, pending),
+      ...report(['Mod'], pending),
       failed: [{ file: 'D:\\broken.zip', reason: "it isn't a zip archive.", replaces: null }],
     };
     let asked = 0;
     const { h, calls, log } = host({
-      install_mods: () => (asked++ ? report(2) : first),
+      install_mods: () => (asked++ ? report(['Mod', 'Two']) : first),
       finish_install: (args: { id: number }) =>
         args.id === 1
-          ? { ...report(0), failed: [{ file: 'D:\\one.zip', reason: 'the disk is full.', replaces: 'One' }] }
-          : report(1),
+          ? { ...report([]), failed: [{ file: 'D:\\one.zip', reason: 'the disk is full.', replaces: 'One' }] }
+          : report(['Mod']),
     });
     let retry = () => {};
     h.notify = (severity, message, _suggestion, action) => {
@@ -110,7 +174,7 @@ describe('Installing', () => {
       installing.dialog.answer({ chosen: [] } as never);
     }
     await done;
-    expect(log).toContain('info: Completed installing mods.');
+    expect(log).toContain('info: Completed installing 3 mods.');
     expect(log).toContain(
       "error: 2 mods couldn't be installed. broken.zip: it isn't a zip archive. one.zip: the disk is full.",
     );
@@ -126,8 +190,8 @@ describe('Installing', () => {
   it('asks one question at a time: a second install waits until the first is answered', async () => {
     const { h, calls } = host({
       install_mods: ({ files }: { files: string[] }) =>
-        report(0, [{ id: files[0], title: files[0], parts } as unknown as PendingInstall]),
-      finish_install: report(1),
+        report([], [{ id: files[0], title: files[0], archive: 'D:\\dl\\m.zip', parts } as unknown as PendingInstall]),
+      finish_install: report(['Mod']),
     });
     const installing = new Installing(h);
     const [first, second] = [installing.install(['four.zip']), installing.install(['five.zip'])];
@@ -145,20 +209,21 @@ describe('Installing', () => {
   });
 
   it('stays with the game it was started for when another is opened meanwhile', async () => {
-    const pending = { id: 'p1', title: 'Mod', parts } as unknown as PendingInstall;
+    const pending = { id: 'p1', title: 'Mod', archive: 'D:\\dl\\m.zip', parts } as unknown as PendingInstall;
     const { h, calls, log } = host({
-      install_mods: report(1, [pending], {}, { Old: 'New' }),
-      finish_install: report(1),
+      install_mods: report(['Mod'], [pending], {}, { Old: 'New' }),
+      finish_install: report(['Mod']),
     });
     const installing = new Installing(h);
-    const done = installing.install(['m.zip'], undefined, undefined, { game: 'Alba', profile: 'Hardcore' });
+    const done = installing.install(['m.zip'], { target: { game: 'Alba', profile: 'Hardcore' } });
     while (!installing.dialog) await tick();
     (h as { current: GameView }).current = { game: { id: 'Brin', name: 'Brin', profile: 'Main' } } as GameView;
     installing.dialog.answer({ chosen: [] } as never);
     await done;
     for (const command of ['install_mods', 'finish_install'])
       expect(calls.find(([c]) => c === command)?.[1]).toMatchObject({ game: 'Alba', profile: 'Hardcore' });
-    expect(log).toContain('info: Completed installing mods into Alba.');
+    expect(log).toContain('info: Completed installing 2 mods in Alba, Hardcore.');
+    expect(log.some((l) => l.startsWith('new '))).toBe(false); // (another list shows)
     expect(log).toContain('downloads Alba');
     // (Brin may have a mod of the same name: the new name is offered in Alba alone, and taken there)
     expect(installing.renameEntries({ name: 'Old' } as Entry)).toEqual([]);
@@ -173,12 +238,12 @@ describe('Installing', () => {
   });
 
   it("asks a waiting archive's parts in the dialog, then finishes it; cancelled, its files are dropped", async () => {
-    const pending = { id: 'p1', title: 'Mod', parts } as unknown as PendingInstall;
+    const pending = { id: 'p1', title: 'Mod', archive: 'D:\\dl\\m.zip', parts } as unknown as PendingInstall;
     for (const choice of [{ chosen: [] }, null]) {
       const { h, calls, log } = host({
-        install_mods: report(0, [pending]),
+        install_mods: report([], [pending]),
         nexus_lookup: { modId: 1 },
-        finish_install: report(1, [], { Mod: ['a.dds'] }),
+        finish_install: report(['Mod'], [], { Mod: ['a.dds'] }),
       });
       const installing = new Installing(h);
       const done = installing.install(['m.zip']);
@@ -192,7 +257,7 @@ describe('Installing', () => {
       const commands = calls.map(([c]) => c);
       if (choice) {
         expect(commands).toContain('finish_install');
-        expect(log).toContain('info: Completed installing mod.');
+        expect(log).toContain("info: Completed installing 'Mod'.");
         expect(log.some((l) => l.startsWith('info: Mod no longer has a file you had hidden'))).toBe(true);
       } else {
         expect(commands).toContain('cancel_install');
@@ -202,8 +267,14 @@ describe('Installing', () => {
   });
 
   it("gives a FOMOD installer's answers to finish_install", async () => {
-    const pending = { id: 'p2', title: 'F', fomod: { steps: [] }, replaces: 'F' } as unknown as PendingInstall;
-    const { h, calls } = host({ change_options: pending, finish_install: report(1) });
+    const pending = {
+      id: 'p2',
+      title: 'F',
+      archive: 'D:\\dl\\m.zip',
+      fomod: { steps: [] },
+      replaces: 'F',
+    } as unknown as PendingInstall;
+    const { h, calls } = host({ change_options: pending, finish_install: report(['Mod']) });
     const installing = new Installing(h);
     const done = installing.changeOptions({ name: 'F' } as Entry);
     while (!installing.fomod) await tick();

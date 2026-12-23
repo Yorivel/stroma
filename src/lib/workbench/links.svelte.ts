@@ -106,7 +106,7 @@ export class Links {
     const target = { game: game.id, profile: (here ? host.current?.game.profile : undefined) ?? game.profile };
     host.notify('info', `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`, '', {
       label: 'Install',
-      run: () => void host.installing.install([path], undefined, undefined, target),
+      run: () => void host.installing.install([path], { target }),
     });
   }
 }

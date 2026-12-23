@@ -84,6 +84,7 @@
   import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
   import { leaveTexts } from '#lib/workbench/texts.ts';
+  import { leaveRunning } from '#lib/workbench/leaving.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
@@ -265,6 +266,15 @@
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     try {
+      return await core<T>(command, args);
+    } catch (e) {
+      notify('error', String(e));
+      return null;
+    }
+  }
+  /** Calls a core command as {@link call} does, but a failure is the caller's to tell. */
+  async function core<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    try {
       const answer = await invoke<T>(command, args);
       // (an old version that stays is told, but the work is done all the same)
       if (REPLACING.has(command)) await invoke('settle_replaced').catch((e) => notify('error', String(e)));
@@ -272,9 +282,8 @@
     } catch (e) {
       // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
       if (await invoke<boolean>('delete_for_good', { message: String(e) }).catch(() => false))
-        return call<T>(command, args);
-      notify('error', String(e));
-      return null;
+        return core<T>(command, args);
+      throw e;
     }
   }
   /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
@@ -296,6 +305,7 @@
     'update-title-bar': true,
     'dismissed-notices': [],
     'notifications-position': 'bottom-right',
+    'enable-new-mods': true,
     'lock-while-running': true,
     'game-notice': true,
     'log-level': 'info',
@@ -624,6 +634,7 @@
         const names = texts.flatMap((t) => t.names);
         const save = async () => (await texts[0].save()) && (await texts[1].save());
         if (!(await leaveTexts({ names, save }))) return e.preventDefault();
+        if (!(await leaveRunning(operations.all))) return e.preventDefault();
         await saveUi();
       }),
     ),
@@ -676,7 +687,7 @@
             {
               label: 'Reinstall',
               disabled: isRunning,
-              run: () => void installing.install([downloads.archive(archive.file)], mod.name),
+              run: () => void installing.install([downloads.archive(archive.file)], { replace: mod.name }),
             },
           ]
         : []),
@@ -717,6 +728,15 @@
     if (current) openProfile(current.game.id, current.game.profile);
     await tick();
     await modList?.reveal(name);
+  }
+
+  /** Opens the target's profile with these mods selected, the first active, and the keyboard in the list. */
+  async function showMods({ game, profile }: Target, names: string[]) {
+    if (!(await closeMod())) return;
+    await openProfile(game, profile);
+    await tick();
+    await modList?.reveal(names[0]);
+    await modList?.showNew(names);
   }
 
   /** VS Code's Go to File (Ctrl+P; quickaccess's file picker) for a mod list: the open profile's mods, each with its
@@ -882,8 +902,9 @@
     openProfile: (game, profile) => openProfile(game, profile),
     edit: (command, args, target) => edit(command, args, target),
     createProfile: async (name) => (await profileChange('create_profile', { name }))?.game.profile ?? null,
-    installMods: (files, replace, answers, target) => installing.install(files, replace, answers, target),
-    getFile: (modId, fileId, replace, answers, into) => downloads.getFile(modId, fileId, replace, answers, into),
+    operations,
+    installMods: (files, options) => installing.install(files, options),
+    getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
     cleanUpUnusedMods: (outdated, target) => modActions.cleanUpUnused(outdated, target),
   });
 
@@ -1004,6 +1025,10 @@
   // --- Installing mods (#5) and the questions archives wait for: lib/workbench/installing.svelte.ts
   const installing: Installing = new Installing({
     call,
+    core,
+    operations,
+    showMods: (target, names) => void showMods(target, names),
+    newMods: (names) => void modList?.showNew(names),
     notify,
     get current() {
       return current;
@@ -3892,6 +3917,7 @@
         followed={nexusTab.trail.length > 0}
         bind:subTab={nexusTab.subTab}
         getLabel={downloads.getLabel}
+        doing={downloads.doing}
         onback={nexusTab.back}
         onlink={nexusTab.follow}
         onbrowser={openLink}
@@ -4047,6 +4073,7 @@
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
         oninstalldownload={(d) => installing.install([downloads.archivePath(d)])}
+        downloadWork={downloads.doing}
         downloadMenu={(d, picked) => downloads.menu(d, picked)}
         downloadKey={downloads.key}
         game={current?.game.id}
@@ -4251,6 +4278,7 @@
             available={downloads.availableMods}
             availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
             getLabel={downloads.getLabel}
+            doing={downloads.doing}
             onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
           />
         {:else if homeShown}
@@ -4299,6 +4327,7 @@
             read={open.read}
             standing={(m) => collections.memberState(m, open.game)}
             getLabel={downloads.getLabel}
+            doing={downloads.doing}
             canInstall={current?.game.id === open.game}
             oninstall={() => open.details && collections.install(open.game, open.details)}
             onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
@@ -4605,6 +4634,7 @@
         onlink={openLink}
         update={downloads.rowUpdates[openDownload.key]}
         getLabel={downloads.getLabel}
+        doing={downloads.doing}
         onget={(file) => {
           const id = openDownload?.modId;
           if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));

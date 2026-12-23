@@ -29,8 +29,8 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
     } as unknown as Downloads,
     installing: {
-      install: async (files: string[], _replace: undefined, _answers: undefined, into?: { game: string }) =>
-        void log.push(`install ${files}${into ? ` into ${into.game}` : ''}`),
+      install: async (files: string[], options?: { target?: { game: string } }) =>
+        void log.push(`install ${files}${options?.target ? ` into ${options.target.game}` : ''}`),
     } as unknown as Installing,
     collections: {
       arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
-vi.mock('#lib/log.ts', () => ({ log: { error: (m: string) => console.error(m) } }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, error: (m: string) => console.error(m) } }));
 
 import { Collections, tabId, type CollectionsHost } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Target } from './context';
+import { Operations } from './operations.svelte';
+import { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type {
   CollectionCard,
   AccountView,
@@ -76,6 +78,11 @@ function host({
     games: [{ id: 'Alba', nexusDomain: 'alba', profile: 'Default' } as Game],
     account: account && ({ account } as AccountView),
     downloads,
+    operations: new Operations({
+      notifications: new NotificationsModel(),
+      notify: (_, message) => void log.push(`error: ${message}`),
+      showOutput: () => {},
+    }),
     openTab: (tab) => void log.push(`tab ${tab.id}`),
     openProfile: (game, profile) => void log.push(`profile ${game}:${profile}`),
     edit: async (command, args, target) => (
@@ -83,13 +90,18 @@ function host({
       open('Alba', 'Default')
     ),
     createProfile: async (name) => (log.push(`new profile ${name}`), name),
-    installMods: async (files, _replace, given, target) => {
+    installMods: async (files, { answers: given = {}, target: to }) => {
+      const target = to!;
       log.push(`${at(target)} install ${files.join(',')}${Object.keys(given).length ? ' with its choices' : ''}`);
       for (const f of files) await put(Number(/(\d+)\.zip$/.exec(f)![1]), target);
+      return { installed: [], failed: [] };
     },
-    getFile: async (modId, fileId, _replace, given, { target }) => {
+    getFile: async (modId, fileId, { answers: given, into }) => {
+      const { target } = into!;
       log.push(`${at(target)} get ${modId}/${fileId}${given ? ' with its choices' : ''}`);
-      if (account?.premium && !failing.includes(fileId)) await put(fileId, target);
+      if (failing.includes(fileId)) throw 'no connection';
+      if (account?.premium) await put(fileId, target);
+      return null;
     },
     cleanUpUnusedMods: async (outdated, target) =>
       void log.push(`${at(target)} clean ${Object.keys(outdated).join(',')}`),
@@ -158,12 +170,39 @@ describe('Collections', () => {
     expect(records).toEqual([record(2)]);
   });
 
+  it('is one running work that names each mod; Cancel ends it, and no other mod is fetched', async () => {
+    const { h, log, records, collections } = host({ answers: ['current'], account: { premium: true } });
+    const seen: string[] = [];
+    const get = h.getFile;
+    h.getFile = async (modId, fileId, options) => {
+      options.within?.tell('1 of 2 MB', 0.5);
+      seen.push(...h.operations.all.map((o) => `${o.title}: ${o.detail} ${o.progress}`));
+      if (fileId === 50) notifications.all[0].actions!.find((a) => a.label === 'Cancel')!.run();
+      return get(modId, fileId, options);
+    };
+    const notifications = new NotificationsModel();
+    (h as { operations: Operations }).operations = new Operations({
+      notifications,
+      notify: (_severity, message) => void log.push(message),
+      showOutput: () => {},
+    });
+    await collections.install('Alba', details(2, [member(2, 20), member(4, 40), member(5, 50), member(6, 60)]));
+    expect(seen).toEqual([
+      'Installing Night City: Mod 4 (2 of 4) 0.375',
+      'Installing Night City: Mod 5 (3 of 4) 0.625',
+    ]);
+    expect(log.filter((l) => l.includes(' get '))).toEqual(['Alba|Default get 4/40', 'Alba|Default get 5/50']);
+    expect(log.some((l) => l.startsWith('warning'))).toBe(false);
+    expect(records[0].installing?.waiting).toEqual([60]); // (Continue goes on with it)
+    expect(notifications.all).toEqual([]);
+  });
+
   it('stays with the profile it was started in when another is opened meanwhile', async () => {
     const { h, log, collections } = host({ answers: ['current'], account: { premium: true } });
     const get = h.getFile;
     h.getFile = async (...args) => {
       (h as { current: GameView }).current = open('Brin', 'Main');
-      await get(...args);
+      return get(...args);
     };
     await collections.install('Alba', details(2, [member(4, 40), member(5, 50)]));
     expect(log).toEqual([
@@ -207,7 +246,7 @@ describe('Collections', () => {
       'Alba|Default set_mod_enabled {"names":["F30"],"enabled":true}',
       'Alba|Default set_mod_enabled {"names":["Three"],"enabled":false}',
       'Alba|Default get 4/40',
-      "warning: 1 mod of Night City couldn't be installed yet.",
+      "warning: 1 mod of Night City couldn't be installed. Mod 4: no connection",
     ]);
     expect(records).toEqual([record(1, { revision: 2, mods: 2, waiting: [40] })]);
 

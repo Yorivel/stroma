@@ -8,6 +8,8 @@
    * before it is applied.
    */
   import PageFind from './PageFind.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import LoadState from './LoadState.svelte';
   import { READING, type Loaded } from '#lib/loaded.ts';
   import Description from './Description.svelte';
@@ -37,6 +39,7 @@
     onlink,
     standing,
     getLabel,
+    doing,
     canInstall,
     oninstall,
     onget,
@@ -60,6 +63,8 @@
     standing: (m: CollectionMember) => CollectionMemberState;
     /** A mod not downloaded: its button's text (Premium: Install; free: Download). */
     getLabel: string;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     /** Its game is the one open (Install works on the open profile's game). */
     canInstall: boolean;
     /** Install: the profile asked, then the mods. */
@@ -236,9 +241,7 @@
                 {#if s.kind === 'installed'}
                   <span class="installed" {@attach hover({ text: s.name })}>Installed</span>
                 {:else}
-                  <button
-                    class="extension-action"
-                    disabled={!canInstall}
+                  <span
                     {@attach hover({
                       text: !canInstall
                         ? OTHER_GAME
@@ -246,10 +249,16 @@
                           ? `Another file of it is installed: ${s.name}`
                           : '',
                     })}
-                    onclick={() => onget(m)}
                   >
-                    {getButton(s)}
-                  </button>
+                    <WorkButton
+                      work={doing({ modId: m.modId, fileId: m.fileId })}
+                      class="extension-action"
+                      disabled={!canInstall}
+                      onclick={() => onget(m)}
+                    >
+                      {getButton(s)}
+                    </WorkButton>
+                  </span>
                 {/if}
               </span>
             </div>

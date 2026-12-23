@@ -395,6 +395,9 @@ export class NexusBrowse {
     return files && files.filter((f) => f.category === 'MAIN').length === 1 ? 'install' : 'browse';
   }
 
+  /** What runs on a card's mod now. */
+  doing = (card: BrowseCard) => this.#host.downloads.doing({ modId: card.modId });
+
   /** Runs a card's button. */
   act(card: BrowseCard) {
     const host = this.#host;

@@ -58,6 +58,8 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, untrack } from 'svelte';
   import FindWidget from './FindWidget.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import Menu from './Menu.svelte';
   import ModListHeader from './ModListHeader.svelte';
   import { matcher, pieces, ranges, type FindOptions, type Matcher } from '#lib/find.ts';
@@ -143,6 +145,7 @@
     available,
     availableMenu,
     getLabel,
+    doing,
     onget,
   }: {
     entries: Entry[];
@@ -202,6 +205,8 @@
     availableMenu: (mod: Entry) => MenuEntry[];
     /** What getting one is called (a free account downloads on Nexus Mods), and doing it. */
     getLabel: string;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     onget: (mod: Entry) => void;
   } = $props();
 
@@ -306,6 +311,15 @@
       onlyMatches = false;
     }
     await show(name, true);
+  }
+  /** Mods that were installed: selected, the first that shows active and in view; the keyboard stays where it is. */
+  export async function showNew(names: string[]) {
+    for (const name of names) unfoldGroup(name);
+    await tick();
+    const keys = names.map((name) => 'm:' + name).filter((key) => rowOf(key));
+    if (!keys.length) return;
+    list.focus(keys[0], 'alone');
+    list.select(keys);
   }
   /** Whether separator `name` is folded. */
   export const isFolded = (name: string) => !filtering && !!collapsed[name];
@@ -1089,16 +1103,17 @@
         </span>
       {:else if showsAvailable}
         <span class="spacer"></span>
-        <button
+        <WorkButton
+          work={doing({ modId: entry.nexusId })}
           class="monaco-button primary get"
-          tabindex="-1"
+          tabindex={-1}
           onclick={(e) => {
             e.stopPropagation();
             onget(entry);
           }}
         >
           {getLabel}
-        </button>
+        </WorkButton>
       {/if}
     {/if}
   </div>
@@ -1506,7 +1521,7 @@
   .sum .codicon {
     font-size: 14px;
   }
-  .get {
+  :global(.monaco-button.get) {
     flex: none;
     width: auto;
     height: 18px;

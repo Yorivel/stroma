@@ -40,6 +40,8 @@ pub struct Settings {
     pub update_title_bar: bool,
     /// Where the toasts and the notification centre show (VS Code's `workbench.notifications.position`).
     pub notifications_position: NotificationsPosition,
+    /// A mod just installed is on in the profile it was installed in.
+    pub enable_new_mods: bool,
     /// The window is locked while a game runs (`GameRunning.svelte`).
     pub lock_while_running: bool,
     /// A notice on the screen while a game started outside Stroma plays its mods (`notice.rs`).
@@ -65,6 +67,7 @@ impl Default for Settings {
             update_show_outdated_build_reminder: true,
             update_title_bar: true,
             notifications_position: NotificationsPosition::default(),
+            enable_new_mods: true,
             lock_while_running: true,
             game_notice: true,
             log_level: LogLevel::default(),
@@ -397,6 +400,14 @@ pub const LIST: &[SettingInfo] = &[
         category: "Update",
         title: "Title Bar",
         description: "Show the update indicator in the title bar.",
+        kind: Kind::Bool,
+        set_by: "",
+    },
+    SettingInfo {
+        key: "enable-new-mods",
+        category: "Mods",
+        title: "Enable New",
+        description: "Enables a mod you install in the profile you install it in. In the others it starts off.",
         kind: Kind::Bool,
         set_by: "",
     },

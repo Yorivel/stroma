@@ -13,6 +13,7 @@ import type {
   FomodAnswer,
   FomodQuestion,
   GameView,
+  InstalledMod,
   InstallReport,
   MenuEntry,
   NexusFound,
@@ -21,10 +22,18 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
+import { stepsTold, type Operations, type Within } from './operations.svelte';
 
 /** What installing needs of the workbench besides the shared context. */
 export interface InstallingHost extends Workbench {
   readonly downloads: Downloads;
+  readonly operations: Operations;
+  /** Calls the core as `call`, but a failure is the caller's to tell. */
+  core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  /** Opens the target's profile at these mods. */
+  showMods(target: Target, names: string[]): void;
+  /** New mods came into the open profile: selected and in view, the keyboard left where it is. */
+  newMods(names: string[]): void;
   /** Whether the open game runs (Change Options... waits for it). */
   readonly running: boolean;
   /** Takes a profile's view the core gave: into that profile's own tab, whatever is open now. */
@@ -80,6 +89,32 @@ class Turns {
   }
 }
 
+/** What an install came to. */
+export type Installed = Pick<InstallReport, 'installed' | 'failed'>;
+
+/** The mod and file on Nexus Mods an archive is, and the page's name. */
+export interface InstallSubject {
+  modId: number | null;
+  fileId: number | null;
+  name?: string;
+}
+
+export interface InstallOptions {
+  /** The installed mod the archive takes the place of, without asking. */
+  replace?: string;
+  /** The installers' answers, by archive. */
+  answers?: Record<string, FomodAnswer[]>;
+  /** The profile it is for: the open one unless given. */
+  target?: Target | null;
+  /** What the one archive is, when who installs it knows. */
+  subject?: InstallSubject;
+  /** A step of other work (a collection), which tells what came of it all. */
+  within?: Within;
+}
+
+/** Numbers the installs: each is running work of its own. */
+let count = 0;
+
 export class Installing {
   /** The install dialog's question, while it is open. */
   dialog = $state<(DialogQuestion & { answer: (c: Choice | null) => void }) | null>(null);
@@ -108,45 +143,117 @@ export class Installing {
   }
 
   /** Installs archives into `target`, the open profile unless given (no archives given: Windows' file picker), then
-   *  says so as VS Code's Install from VSIX... does. Every archive is tried; those that failed are told together at
-   *  the end. One archive that is a mod's update takes that mod's place, whatever its name. */
-  async install(
-    files?: string[],
-    replace?: string,
-    answers?: Record<string, FomodAnswer[]>,
-    target = targetOf(this.#host.current),
-  ) {
+   *  names what came in, as VS Code's Install from VSIX... does, and shows it in the mod list. Every archive is tried;
+   *  those that failed are told together at the end. One archive that is a mod's update takes that mod's place,
+   *  whatever its name. */
+  async install(files?: string[], options: InstallOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    if (!target) return;
+    const { replace, answers, target = targetOf(host.current), within } = options;
+    if (!target) return null;
     const { game, profile } = target;
-    if (files?.length === 1) replace ??= await this.#updatedBy(files[0], game);
+    // (a second click on Install while it goes in)
+    files = files?.filter((f) => !this.#going(game, baseName(f)));
+    if (files && !files.length) return null;
+    const names = files?.map((f) => baseName(f));
+    const id = `install:${++count}`;
+    const known = names?.flatMap((name) => host.downloads.subjectOf(game, name) ?? []) ?? [];
+    const subjects = options.subject ? [options.subject] : known;
+    const what = names?.length === 1 ? `'${subjects[0]?.name ?? names[0]}'` : names ? `${names.length} mods` : 'mods';
     host.keepProfileTab(target);
-    const done = await host.call<InstallReport>('install_mods', { game, profile, files, replace, answers });
-    if (!done) return host.refresh();
+    const done = await host.operations.run(
+      {
+        id,
+        title: `Installing ${what}`,
+        about: {
+          game,
+          doing: 'Installing',
+          files: names,
+          modIds: subjects.flatMap((s) => s.modId ?? []),
+          fileIds: subjects.flatMap((s) => s.fileId ?? []),
+        },
+        failed: `Couldn't install ${what}`,
+        again: () => void this.install(files, { ...options, target }),
+        cancel: () => void host.call('cancel_task', { id }),
+        asksFirst: !files,
+        within,
+      },
+      async (tell) => {
+        const old = replace ?? (files?.length === 1 ? await this.#updatedBy(files[0], game) : undefined);
+        const progress = stepsTold(tell);
+        return host.core<InstallReport>('install_mods', {
+          ...target,
+          files,
+          replace: old,
+          answers,
+          task: id,
+          progress,
+        });
+      },
+    );
+    if (!done) {
+      await host.refresh();
+      return null;
+    }
     await host.takeView(done.view);
-    let installed = done.installed;
+    const installed = [...done.installed];
     const failed = [...done.failed];
+    let view = done.view;
     const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames } };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
       const placed = await this.#answer(target, pending);
       if (!placed) continue;
-      installed += placed.installed;
+      view = placed.view;
+      installed.push(...placed.installed);
       failed.push(...placed.failed);
       Object.assign(changes.unhidden, placed.unhidden);
       Object.assign(changes.renames, placed.renames);
     }
-    // (another game open by now: said which one they went into)
-    const into = host.current?.game.id === game ? '' : ` into ${done.view.game.name}`;
-    if (installed) host.notify('info', `Completed installing mod${installed > 1 ? 's' : ''}${into}.`);
+    if (!within) this.#tellInstalled(target, installed, view);
     this.#tell(target, changes);
-    if (installed) await host.installed(target);
-    this.#tellFailed(failed, async () => {
-      const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
-      if (fresh.length) await this.install(fresh, undefined, answers, target);
-      for (const f of failed) if (f.replaces) await this.install([f.file], f.replaces, answers, target);
-    });
+    if (installed.length) await host.installed(target);
+    if (!within)
+      this.#tellFailed(failed, async () => {
+        const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
+        if (fresh.length) await this.install(fresh, { answers, target });
+        for (const f of failed) if (f.replaces) await this.install([f.file], { replace: f.replaces, answers, target });
+      });
     await host.downloads.changed(game);
+    return { installed, failed };
+  }
+
+  /** The archive is being installed into the game. */
+  #going = (game: string, file: string) =>
+    this.#host.operations.all.some(
+      (o) => o.id.startsWith('install:') && o.about?.game === game && !!o.about.files?.includes(file),
+    );
+
+  /** Names the mods that came in, with the way to them; the new ones are selected and in view when their profile is
+   *  open. Those that start off (the `enable-new-mods` setting) can be enabled there. */
+  #tellInstalled(target: Target, installed: InstalledMod[], view: GameView) {
+    if (!installed.length) return;
+    const host = this.#host;
+    const names = installed.map((m) => m.name);
+    const fresh = installed.filter((m) => m.new).map((m) => m.name);
+    const off = view.entries.filter((e) => !e.isSeparator && !e.enabled && fresh.includes(e.name)).map((e) => e.name);
+    const open = targetOf(host.current);
+    const here = open?.game === target.game && open.profile === target.profile;
+    // (another profile open by now: said which one they went into)
+    const into = here ? '' : ` in ${view.game.name}, ${target.profile}`;
+    const one = names.length === 1;
+    const enable = {
+      label: off.length === 1 && !one ? `Enable '${off[0]}'` : one ? 'Enable' : 'Enable Them',
+      run: () => void host.edit('set_mod_enabled', { names: off, enabled: true }, target),
+    };
+    const show = { label: 'Show in Mod List', run: () => host.showMods(target, names) };
+    host.notify(
+      'info',
+      `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.`,
+      '',
+      [...(off.length ? [enable] : []), show],
+      one || !here ? undefined : names,
+    );
+    if (here && fresh.length) host.newMods(fresh);
   }
 
   /** Says which archives couldn't be installed and why, with `retry`. */
@@ -168,12 +275,14 @@ export class Installing {
     const host = this.#host;
     const target = targetOf(host.current);
     if (!target) return;
-    const pending = await host.call<PendingInstall>('change_options', { game: target.game, name: mod.name });
+    const pending = await this.#unpack('change_options', target.game, { name: mod.name }, mod.name, () =>
+      this.changeOptions(mod),
+    );
     if (!pending) return;
     const placed = await this.#answer(target, pending);
     if (!placed) return;
     this.#tellFailed(placed.failed, () => this.changeOptions(mod));
-    if (!placed.installed) return;
+    if (!placed.installed.length) return;
     host.notify('info', `The options of ${mod.name} are changed.`);
     this.#tell(target, placed);
   }
@@ -195,15 +304,40 @@ export class Installing {
     const host = this.#host;
     const target = targetOf(host.current);
     if (!target) return;
-    const pending = await host.call<PendingInstall>('sort_files', { game: target.game, ...of });
+    const name = 'name' in of ? of.name : baseName(of.archive);
+    const pending = await this.#unpack('sort_files', target.game, of, name, () => this.sortFiles(of));
     if (!pending) return;
     const placed = await this.#answer(target, pending, true);
     if (!placed) return;
     this.#tellFailed(placed.failed, () => this.sortFiles(of));
-    if (!placed.installed) return;
-    host.notify('info', 'name' in of ? `The files of ${of.name} are sorted.` : 'Completed installing mod.');
+    if (!placed.installed.length) return;
+    if ('name' in of) host.notify('info', `The files of ${of.name} are sorted.`);
+    else this.#tellInstalled(target, placed.installed, placed.view);
     this.#tell(target, placed);
     await host.downloads.changed(target.game);
+  }
+
+  /** Unpacks a mod's archive for a question about it. */
+  #unpack(
+    command: 'change_options' | 'sort_files',
+    game: string,
+    of: Record<string, string>,
+    name: string,
+    again: () => Promise<void>,
+  ): Promise<PendingInstall | null> {
+    const { operations, core, call } = this.#host;
+    const id = `unpack:${game}:${name}`;
+    if (operations.runs(id)) return Promise.resolve(null);
+    return operations.run(
+      {
+        id,
+        title: `Unpacking '${name}'`,
+        failed: `Couldn't unpack '${name}'`,
+        again: () => void again(),
+        cancel: () => void call('cancel_task', { id }),
+      },
+      (tell) => core<PendingInstall>(command, { game, ...of, task: id, progress: stepsTold(tell) }),
+    );
   }
 
   /** The ⚙ on a mod with parts: the dialog again, with this profile's choice, and Save. */
@@ -276,7 +410,16 @@ export class Installing {
       await host.call('cancel_install', { id });
       return null;
     }
-    const placed = await host.call<InstallReport>('finish_install', { ...target, id, ...answered });
+    const { title } = pending;
+    const placed = await host.operations.run(
+      {
+        id: `install:${++count}`,
+        title: `Installing '${title}'`,
+        about: { game: target.game, doing: 'Installing', files: [baseName(pending.archive)] },
+        failed: `Couldn't install '${title}'`,
+      },
+      () => host.core<InstallReport>('finish_install', { ...target, id, ...answered }),
+    );
     if (placed) await host.takeView(placed.view);
     else await host.refresh();
     return placed;

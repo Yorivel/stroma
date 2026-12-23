@@ -26,8 +26,8 @@ import type {
   TrackedMod,
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
-import type { Installing } from './installing.svelte';
-import { bytesTold, type Operations } from './operations.svelte';
+import type { Installed, Installing, InstallSubject } from './installing.svelte';
+import { bytesTold, type Operations, type Subject, type Within, type Work } from './operations.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
@@ -92,6 +92,18 @@ const NOTHING: Known = {
   endorsed: null,
   browsed: null,
 };
+
+/** How a Nexus file is to be got. */
+export interface GetOptions {
+  /** The installed mod it takes the place of, without asking. */
+  replace?: string;
+  /** Its installer's answers. */
+  answers?: FomodAnswer[];
+  /** The profile it is for: the open one unless given. */
+  into?: Place | null;
+  /** A step of other work (a collection): a failure is thrown to it. */
+  within?: Within;
+}
 
 const NO_UPDATES: Record<string, DownloadUpdate> = {};
 
@@ -427,38 +439,77 @@ export class Downloads {
   /** A Nexus file: downloaded and installed (Premium; `replace`: over that mod, not asked), else its page, where Mod
    *  Manager Download brings it back. Without `fileId`, all the mod's files. `into`: the profile it is for, the open one
    *  unless given. */
-  async getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[], into = this.openPlace()) {
+  async getFile(modId: number, fileId?: number, options: GetOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    if (!into) return;
+    const { into = this.openPlace(), replace, answers, within } = options;
+    if (!into) return null;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
-      const path = await this.downloadFile(game, `nxm://${domain}/mods/${modId}/files/${fileId}`, () =>
-        this.getFile(modId, fileId, replace, answers, into),
+      const path = await this.downloadFile(
+        game,
+        `nxm://${domain}/mods/${modId}/files/${fileId}`,
+        () => void this.getFile(modId, fileId, { ...options, into }),
+        within,
       );
-      if (path) await host.installing.install([path], replace, answers && { [path]: answers }, target);
-      return;
+      if (!path) return null;
+      const subject = { modId, fileId, name: this.#of(game.id).pages[modId]?.name };
+      return host.installing.install([path], {
+        replace,
+        answers: answers && { [path]: answers },
+        target,
+        within,
+        subject,
+      });
     }
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
     void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
+    return null;
+  }
+
+  /** The Nexus pages whose files are being asked for, for their Install (`game|page id`). */
+  #asking = $state.raw<string[]>([]);
+
+  /** What runs on a mod of the open game, for its button. */
+  doing = (mod: Subject): Work | undefined => {
+    const game = this.#host.current?.game.id;
+    if (!game) return undefined;
+    if (this.#asking.includes(`${game}|${mod.modId}`)) return { label: 'Installing' };
+    return this.#host.operations.on(game, mod);
+  };
+
+  /** The mod and the file an archive in the game's downloads is, as far as they are known. */
+  subjectOf(game: string, file: string): InstallSubject | undefined {
+    const { view, pages } = this.#of(game);
+    const mod = view?.downloads.find((d) => d.archives.some((a) => a.file === file));
+    if (!mod) return undefined;
+    const name = mod.modId === null ? undefined : pages[mod.modId]?.name;
+    return { modId: mod.modId, fileId: mod.archives.find((a) => a.file === file)?.fileId ?? null, name };
   }
 
   /** A mod not downloaded yet: its main file, asked which when its page has several. */
   async getMod(modId: number) {
     const host = this.#host;
-    if (!host.premium) return this.getFile(modId);
+    if (!host.premium) return void (await this.getFile(modId));
     const into = this.openPlace();
     if (!into) return;
-    await this.#askAgain(modId);
+    const asking = `${into.game.id}|${modId}`;
+    if (this.#asking.includes(asking)) return;
+    this.#asking = [...this.#asking, asking];
+    try {
+      await this.#askAgain(modId);
+    } finally {
+      this.#asking = this.#asking.filter((a) => a !== asking);
+    }
     const files = this.#of(into.game.id).files[modId];
     if (!files) return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");
     const main = files.filter((f) => f.category === 'MAIN');
     const offered = main.length ? main : currentFiles(files);
     if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
-    if (offered.length === 1) return this.getFile(modId, offered[0].fileId, undefined, undefined, into);
+    if (offered.length === 1) return void (await this.getFile(modId, offered[0].fileId, { into }));
     host.ask({
       placeholder: 'Which file should be installed?',
       items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
-      onpick: (item) => void this.getFile(modId, Number(item.id), undefined, undefined, into),
+      onpick: (item) => void this.getFile(modId, Number(item.id), { into }),
     });
   }
 
@@ -484,9 +535,9 @@ export class Downloads {
       if (this.#updating.has(d.key)) return;
       this.#updating.add(d.key);
       try {
-        if (path) await host.installing.install([path], checked.modName, undefined, target);
+        if (path) await host.installing.install([path], { replace: checked.modName, target });
         else if (d.modId !== null && (!auto || host.premium))
-          await this.getFile(d.modId, file.fileId, checked.modName, undefined, into);
+          await this.getFile(d.modId, file.fileId, { replace: checked.modName, into });
       } finally {
         this.#updating.delete(d.key);
       }
@@ -713,8 +764,8 @@ export class Downloads {
 
   /** Downloads a link's file into the game's downloads (the core's task `download:<game>:<file id>`: several run at
    *  once); the file's path (null when cancelled, paused, refused or already downloading: said already). `again`: all
-   *  of what the file is wanted for, for Retry and Resume. */
-  async downloadFile(game: Game, link: string, again: () => void): Promise<string | null> {
+   *  of what the file is wanted for, for Retry and Resume. `within`: a step of other work. */
+  async downloadFile(game: Game, link: string, again: () => void, within?: Within): Promise<string | null> {
     const host = this.#host;
     const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
     const task = `download:${game.id}:${fileId}`;
@@ -730,11 +781,12 @@ export class Downloads {
       {
         id: task,
         title: `Downloading ${what}`,
-        about: { game: game.id, modId: Number(modId) },
+        about: { game: game.id, doing: 'Downloading', modIds: [Number(modId)], fileIds: [Number(fileId)] },
         failed: `Couldn't download ${what}`,
         again,
         cancel: cancel(false),
         pause: cancel(true),
+        within,
       },
       (tell) => invoke<string | null>('download_nxm', { game: game.id, link, progress: bytesTold(tell) }),
     );

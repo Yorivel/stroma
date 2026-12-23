@@ -9,6 +9,7 @@
    */
   import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
+  import WorkButton from './WorkButton.svelte';
   import { READING } from '#lib/loaded.ts';
   import Menu from './Menu.svelte';
   import SearchBox from './SearchBox.svelte';
@@ -223,9 +224,14 @@
             </div>
             <div class="actions">
               {#if !c.gone}
-                <button class="extension-action" tabindex={active ? 0 : -1} onclick={() => browse.act(c)}>
+                <WorkButton
+                  work={browse.doing(c)}
+                  class="extension-action"
+                  tabindex={active ? 0 : -1}
+                  onclick={() => browse.act(c)}
+                >
                   {BUTTON[action]}
-                </button>
+                </WorkButton>
               {/if}
               <button class="extension-action secondary" tabindex={active ? 0 : -1} onclick={() => browse.details(c)}>
                 Details

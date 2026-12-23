@@ -20,6 +20,10 @@ All notable changes to Stroma are recorded here. The format follows
 - A screen reader is told where a moved mod went
 - A download can be paused and resumed, and goes on from where it stopped
 - What fails says which mod or game it was, with Retry and Show Output: downloads, backups, moving a game, importing a backup and signing in
+- A mod you install is turned on in the profile you install it in; in the others it starts off. The new setting "Mods: Enable New" leaves it off, and the notification then has Enable
+- An install names the mod, shows how far it is, can be cancelled, and has Show in Mod List; the mod is selected in the list
+- Installing a collection is one progress ("Installing Night City: Cool Mod (12 of 87)") that Cancel ends; what couldn't be installed is named, with the reason and Retry
+- Closing Stroma while something still runs asks first
 
 ### Changed
 
@@ -42,6 +46,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Escape clears the Output view's filter
 - Running work whose notification is hidden shows in the status bar, and with Do Not Disturb too; a click on it opens the notifications
 - The same notification again takes the older one's place, as in VS Code
+- A mod's Install, Download and Update buttons say Downloading or Installing while that runs, and Resume when it is paused
 
 ### Fixed
 
@@ -120,6 +125,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Escape while dragging only ends the drag; the selection stays.
 - Nexus Mods and Downloads: another search, filter or order shows its first results; the list used to stay scrolled.
 - Clear All Notifications took away running downloads, which then popped up again
+- Clicking Install twice installed the mod twice
 
 ## [0.50.0] - 2026-12-22
 

@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use crate::error::{io, Error, Result};
@@ -33,6 +33,17 @@ use crate::library::GameSetup;
 
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
 pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
+
+/// What unpacking an archive takes.
+#[derive(Clone, Copy, Default)]
+pub struct Unpacker<'a> {
+    /// 7-Zip's `7z.exe`, for the archives that need it ([`needs_seven_zip`]).
+    pub seven_zip: Option<&'a Path>,
+    /// Set to stop it: it then fails, and the caller drops what is there.
+    pub stop: Option<&'a AtomicBool>,
+    /// Told how far it is, 0 to 1 (not by 7-Zip).
+    pub told: Option<&'a dyn Fn(f32)>,
+}
 
 /// An archive unpacked and prepared, waiting to go into `Mods\` ([`GameSetup::finish`]). Dropped unfinished, its
 /// staging folder is removed.
@@ -171,7 +182,7 @@ impl Staged {
     /// Lays it out as Stroma finds it: from the folder its files start in. When the game gets nothing from it so, from
     /// the one folder in there (a leftover wrapper, a folder too many), or the one archive, and on inwards; when that
     /// doesn't help either, as at first.
-    fn lay_out_itself(&mut self, judge: Judge, seven_zip: Option<&Path>) -> Result<()> {
+    fn lay_out_itself(&mut self, judge: Judge, unpacker: Unpacker) -> Result<()> {
         let first = content_root(&self.all(), judge);
         let mut root = first.clone();
         loop {
@@ -180,7 +191,7 @@ impl Staged {
             if self.look.trouble.is_none() {
                 return Ok(());
             }
-            let Some(next) = self.only_one_inside(&root, seven_zip)? else { break };
+            let Some(next) = self.only_one_inside(&root, unpacker)? else { break };
             root = next;
         }
         self.own = Layout::of(first.clone());
@@ -193,15 +204,15 @@ impl Staged {
 
     /// The only folder in the archive's folder `root`, whatever files are beside it; without one, the only archive in
     /// it, unpacked.
-    fn only_one_inside(&self, root: &str, seven_zip: Option<&Path>) -> Result<Option<String>> {
+    fn only_one_inside(&self, root: &str, unpacker: Unpacker) -> Result<Option<String>> {
         let inside = |f: &&FileView| f.path.rsplit_once('\\').map_or("", |(dir, _)| dir) == root;
         let files = self.files()?;
         let (dirs, plain): (Vec<_>, Vec<_>) = files.iter().filter(inside).partition(|f| f.dir);
         let archives: Vec<_> = plain.into_iter().filter(|f| is_archive(Path::new(&f.path))).collect();
         Ok(match (&dirs[..], &archives[..]) {
             ([only], _) => Some(only.path.clone()),
-            ([], [only]) if seven_zip.is_some() || !needs_seven_zip(Path::new(&only.path)) => {
-                self.unpack_inside(&only.path, seven_zip)?;
+            ([], [only]) if unpacker.seven_zip.is_some() || !needs_seven_zip(Path::new(&only.path)) => {
+                self.unpack_inside(&only.path, unpacker)?;
                 Some(only.path.clone())
             }
             _ => None,
@@ -210,37 +221,37 @@ impl Staged {
 
     /// Unpacks the archive at `path` among the archive's files: a folder of its name takes its place. Nothing when there
     /// is a folder already.
-    pub fn unpack_inside(&self, path: &str, seven_zip: Option<&Path>) -> Result<()> {
+    pub fn unpack_inside(&self, path: &str, unpacker: Unpacker) -> Result<()> {
         let archive = self.all().join(mod_files::inside(path)?);
         if !archive.is_file() || !is_archive(&archive) {
             return Ok(());
         }
         let into = self.staging.join("Unpacking");
         std::fs::create_dir_all(&into).map_err(io("create", &into))?;
-        unpack(&archive, &into, seven_zip)?;
+        unpack(&archive, &into, unpacker)?;
         std::fs::remove_file(&archive).map_err(io("remove", &archive))?;
         std::fs::rename(&into, &archive).map_err(io("move into place", &archive))
     }
 
     /// Lays it out as the user sorted an earlier version (`kept`), when this one is like it, else as Stroma finds it.
-    fn sort(&mut self, kept: Option<&Layout>, judge: Judge, seven_zip: Option<&Path>) -> Result<()> {
-        self.lay_out_itself(judge, seven_zip)?;
+    fn sort(&mut self, kept: Option<&Layout>, judge: Judge, unpacker: Unpacker) -> Result<()> {
+        self.lay_out_itself(judge, unpacker)?;
         if let Some(kept) = kept {
-            self.lay_out_as_before(kept, judge, seven_zip)?;
+            self.lay_out_as_before(kept, judge, unpacker)?;
         }
         Ok(())
     }
 
     /// Lays it out as the user did an earlier version (`kept`, from its `Mod.toml`), when this one has the folders and
     /// files for it. Whether it has.
-    fn lay_out_as_before(&mut self, kept: &Layout, judge: Judge, seven_zip: Option<&Path>) -> Result<bool> {
+    fn lay_out_as_before(&mut self, kept: &Layout, judge: Judge, unpacker: Unpacker) -> Result<bool> {
         let all = self.all();
         let Some(layout) = kept.of_kept(only_entry(&all).as_deref()) else { return Ok(false) };
         for path in layout.paths() {
             // (what is in an archive inside the archive)
             for (end, _) in path.match_indices('\\').chain([(path.len(), "")]) {
-                if !path.is_empty() && (seven_zip.is_some() || !needs_seven_zip(Path::new(&path[..end]))) {
-                    self.unpack_inside(&path[..end], seven_zip)?;
+                if !path.is_empty() && (unpacker.seven_zip.is_some() || !needs_seven_zip(Path::new(&path[..end]))) {
+                    self.unpack_inside(&path[..end], unpacker)?;
                 }
             }
         }
@@ -605,16 +616,9 @@ impl GameSetup {
         self.dir.join(".installing")
     }
 
-    /// Unpacks `archive` and lays the mod in it out (see the module notes). `seven_zip` is 7-Zip's `7z.exe`, for the
-    /// archives that need it ([`needs_seven_zip`]). `of`: the installed mod it is a version of, when that is known; its
+    /// Unpacks `archive` and lays the mod in it out (see the module notes). `of`: the installed mod it is a version of, when that is known; its
     /// files are sorted as that one's were.
-    pub fn stage(
-        &self,
-        archive: &Path,
-        judge: Judge,
-        seven_zip: Option<&Path>,
-        of: Option<&FolderName>,
-    ) -> Result<Staged> {
+    pub fn stage(&self, archive: &Path, judge: Judge, unpacker: Unpacker, of: Option<&FolderName>) -> Result<Staged> {
         let known = ModInfo { source: Some(archive.display().to_string()), ..ModInfo::default() };
         let mut staged = self.staging_for(archive, known)?;
         // (what the download's notes or name say of its Nexus page; the install dialog may ask Nexus itself)
@@ -625,7 +629,7 @@ impl GameSetup {
             staged.page_name = found.mod_name;
         }
         staged.info = staged.known.clone();
-        unpack(archive, &staged.all(), seven_zip)?;
+        unpack(archive, &staged.all(), unpacker)?;
         if std::fs::read_dir(staged.all()).map_err(io("read", staged.all()))?.next().is_none() {
             return Err(Error::Refused { what: "Archive", name: String::new(), reason: "it holds no files".into() });
         }
@@ -635,14 +639,14 @@ impl GameSetup {
             // (laid out once the game's files are known, `Staged::fomod_ready`, or the user has answered)
             staged.kept = before.map_or_default(|info| info.fomod);
         } else {
-            staged.sort(before.and_then(|info| info.layout).as_ref(), judge, seven_zip)?;
+            staged.sort(before.and_then(|info| info.layout).as_ref(), judge, unpacker)?;
         }
         Ok(staged)
     }
 
     /// The installed mod `name`, ready to have its files sorted again: those of its archive, or its own where that is
     /// gone.
-    pub fn stage_again(&self, name: &FolderName, judge: Judge, seven_zip: Option<&Path>) -> Result<Staged> {
+    pub fn stage_again(&self, name: &FolderName, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
         let info = self.mod_info(name);
         let known = ModInfo { parts: None, part: Vec::new(), edited: Vec::new(), fomod: Vec::new(), ..info.clone() };
         let source = info.source.as_deref().map(Path::new).filter(|a| a.is_file() && is_archive(a));
@@ -662,8 +666,8 @@ impl GameSetup {
             return Ok(staged);
         };
         let mut staged = self.staging_for(archive, ModInfo { layout: None, ..known })?;
-        unpack(archive, &staged.all(), seven_zip)?;
-        staged.sort(info.layout.as_ref(), judge, seven_zip)?;
+        unpack(archive, &staged.all(), unpacker)?;
+        staged.sort(info.layout.as_ref(), judge, unpacker)?;
         Ok(staged)
     }
 
@@ -731,16 +735,48 @@ impl GameSetup {
 
 /// Unpacks an archive into `into`, by its type. (Both crates and 7-Zip keep every entry inside `into`: names that
 /// would leave it, `..`, a drive or an alternate data stream, are refused or made safe.)
-fn unpack(archive: &Path, into: &Path, seven_zip: Option<&Path>) -> Result<()> {
+fn unpack(archive: &Path, into: &Path, unpacker: Unpacker) -> Result<()> {
     if needs_seven_zip(archive) {
-        let seven_zip = seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
-        return crate::tools::extract(seven_zip, archive, into);
+        let seven_zip = unpacker.seven_zip.ok_or_else(|| Error::seven_zip("unpacking", "it isn't set up"))?;
+        return crate::tools::extract(seven_zip, archive, into, unpacker.stop);
     }
     let bad = |message: String| Error::Parse { path: archive.to_owned(), message };
     let file = std::fs::File::open(archive).map_err(io("open", archive))?;
+    let size = file.metadata().map_or(0, |m| m.len());
+    let file = Watched { file, size, read: 0, unpacker };
     match extension(archive).as_deref() {
         Some("7z") => sevenz_rust2::decompress(file, into).map_err(|e| bad(e.to_string())),
         _ => zip::ZipArchive::new(file).and_then(|mut zip| zip.extract(into)).map_err(|e| bad(e.to_string())),
+    }
+}
+
+/// An archive being read: tells how much of it was, and fails once it is to stop, which ends the unpacking.
+struct Watched<'a> {
+    file: std::fs::File,
+    size: u64,
+    read: u64,
+    unpacker: Unpacker<'a>,
+}
+
+impl std::io::Read for Watched<'_> {
+    #[allow(clippy::cast_precision_loss)] // (a share)
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.unpacker.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        let n = self.file.read(buf)?;
+        self.read += n as u64;
+        if let (Some(told), true) = (self.unpacker.told, self.size > 0) {
+            // (its list of files is read more than once)
+            told((self.read as f32 / self.size as f32).min(1.0));
+        }
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for Watched<'_> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
     }
 }
 
@@ -798,7 +834,7 @@ mod tests {
         let into = tmp.path().join("into");
         std::fs::create_dir(&into).unwrap();
         // (refused or made safe, as long as nothing lands outside)
-        let _ = unpack(&archive, &into, None);
+        let _ = unpack(&archive, &into, Unpacker::default());
         assert!(!outside.exists());
         let mut left = vec![];
         for e in walkdir(tmp.path()) {
@@ -837,7 +873,7 @@ mod tests {
 
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
-        let staged = lib.stage(archive, Judge::default(), None, None)?;
+        let staged = lib.stage(archive, Judge::default(), Unpacker::default(), None)?;
         lib.finish(staged, name, &[]).map(|_| ())
     }
 
@@ -872,7 +908,7 @@ mod tests {
         let asi = dir.path().join("asi.zip");
         zip_with(&asi, &[("bin64/x.asi", "x")]);
         // (the game's plugin names its content folders: alone in an archive, one stays)
-        let staged = lib.stage(&asi, CRIMSON, None, None).unwrap();
+        let staged = lib.stage(&asi, CRIMSON, Unpacker::default(), None).unwrap();
         lib.finish(staged, &mod_name(&asi, None).unwrap(), &[]).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         // (without a plugin, a folder alone is a wrapper)
@@ -893,12 +929,15 @@ mod tests {
         install(&lib, &old, &name).unwrap();
         let renamed = dir.path().join("Muscle Shading Redux-12-1-1-1700000100.zip");
         zip_with(&renamed, &[("a.txt", "b")]);
-        let staged = lib.stage(&renamed, Judge::default(), None, None).unwrap();
+        let staged = lib.stage(&renamed, Judge::default(), Unpacker::default(), None).unwrap();
         assert_eq!(lib.renamed_upstream(&staged, &name).as_deref(), Some("Muscle Shading Redux"));
         // (the same file's next version, or a name the user chose: nothing to offer)
         let same = dir.path().join("Muscle Shading-12-1-2-1700000200.zip");
         zip_with(&same, &[("a.txt", "c")]);
-        assert_eq!(lib.renamed_upstream(&lib.stage(&same, Judge::default(), None, None).unwrap(), &name), None);
+        assert_eq!(
+            lib.renamed_upstream(&lib.stage(&same, Judge::default(), Unpacker::default(), None).unwrap(), &name),
+            None
+        );
         let own = lib.rename_mod(name.as_str(), "My Shading").unwrap();
         assert_eq!(lib.renamed_upstream(&staged, &own), None);
     }
@@ -977,6 +1016,24 @@ mod tests {
     }
 
     #[test]
+    fn unpacking_says_how_far_it_is_and_stops_when_told() {
+        let (dir, lib) = library();
+        let archive = dir.path().join("Big.zip");
+        let text = "x".repeat(200_000);
+        zip_with(&archive, &[("a.txt", &text), ("b.txt", &text)]);
+        let far = std::cell::Cell::new(0.0_f32);
+        let told = |now: f32| far.set(far.get().max(now));
+        let unpacker = Unpacker { told: Some(&told), ..Unpacker::default() };
+        assert!(lib.stage(&archive, Judge::default(), unpacker, None).is_ok());
+        assert!(far.get() > 0.5, "{}", far.get());
+
+        let stop = AtomicBool::new(true);
+        let unpacker = Unpacker { stop: Some(&stop), ..Unpacker::default() };
+        assert!(lib.stage(&archive, Judge::default(), unpacker, None).is_err());
+        assert_eq!(std::fs::read_dir(lib.staging_dir()).unwrap().count(), 0, "what was unpacked is gone");
+    }
+
+    #[test]
     fn refuses_empty_and_broken_archives() {
         let (dir, lib) = library();
         let empty = dir.path().join("empty.zip");
@@ -1035,7 +1092,9 @@ mod tests {
         };
         let old = archive("Way 1.0 3931 1.0 2026-11-13T14-11Z bJyGDfUf5.zip");
         install(&lib, &old, &FolderName::new("My Way").unwrap()).unwrap();
-        let found = |path: &Path| lib.same_download(&lib.stage(path, Judge::default(), None, None).unwrap()).unwrap();
+        let found = |path: &Path| {
+            lib.same_download(&lib.stage(path, Judge::default(), Unpacker::default(), None).unwrap()).unwrap()
+        };
         assert_eq!(found(&old).as_deref(), Some("My Way"));
         let new = archive("Way 1.1 3931 1.1 2026-11-14T14-11Z cJyGDfUf5.zip");
         assert_eq!(found(&new).as_deref(), Some("My Way"));
@@ -1067,7 +1126,7 @@ mod tests {
                 ("Smaller Crosshair/files/0012/ui/crosshair.css", "css"),
             ],
         );
-        let staged = lib.stage(&archive, CRIMSON, None, None).unwrap();
+        let staged = lib.stage(&archive, CRIMSON, Unpacker::default(), None).unwrap();
         let name = staged.name().unwrap();
         assert_eq!(name.as_str(), "Smaller Crosshair");
         lib.finish(staged, &name, &[]).unwrap();
@@ -1083,7 +1142,7 @@ mod tests {
         let (dir, lib) = library();
         let archive = dir.path().join("m.zip");
         zip_with(&archive, &[("a.txt", "a")]);
-        let staged = lib.stage(&archive, Judge::default(), None, None).unwrap();
+        let staged = lib.stage(&archive, Judge::default(), Unpacker::default(), None).unwrap();
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 1);
         drop(staged);
         assert_eq!(std::fs::read_dir(lib.dir.join(".installing")).unwrap().count(), 0);
@@ -1093,7 +1152,7 @@ mod tests {
     fn stage(lib: &GameSetup, dir: &Path, file: &str, entries: &[(&str, &str)]) -> Staged {
         let archive = dir.join(file);
         zip_with(&archive, entries);
-        lib.stage(&archive, CRIMSON, None, None).unwrap()
+        lib.stage(&archive, CRIMSON, Unpacker::default(), None).unwrap()
     }
 
     /// The mod's files as laid out now.
@@ -1115,7 +1174,7 @@ mod tests {
         zip.start_file("Inner.zip", zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(&std::fs::read(&inner).unwrap()).unwrap();
         zip.finish().unwrap();
-        let staged = lib.stage(&outer, CRIMSON, None, None).unwrap();
+        let staged = lib.stage(&outer, CRIMSON, Unpacker::default(), None).unwrap();
         assert_eq!(laid(&staged), ["ui\\x.css"]);
         assert_eq!(staged.layout().root, "Inner.zip\\Inner");
         assert_eq!(staged.info.layout, None, "found by Stroma itself");
@@ -1159,7 +1218,7 @@ mod tests {
         let staged = staged_of("1.1");
         assert_eq!(laid(&staged), ["bin64\\x.asi", "bin64\\z.ini"]);
         lib.finish(staged, &name, &[]).unwrap();
-        let mut again = lib.stage_again(&name, CRIMSON, None).unwrap();
+        let mut again = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
         assert_eq!(again.layout().root, "Sword 1.1\\Gold");
         again.lay_out(&Layout::of("Sword 1.1\\Black".into()), CRIMSON).unwrap();
         lib.finish(again, &name, &[]).unwrap();
@@ -1176,7 +1235,7 @@ mod tests {
         std::fs::write(dir.join("Cool\\bin64\\x.ini"), "mine").unwrap();
         let edited = vec![mod_info::Edited { file: "Cool\\bin64\\x.ini".into(), original: "00".into() }];
         ModInfo { author: Some("B".into()), edited, ..ModInfo::default() }.write(&dir.join(mod_info::FILE)).unwrap();
-        let mut staged = lib.stage_again(&name, CRIMSON, None).unwrap();
+        let mut staged = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
         assert!(staged.look().trouble.is_some());
         staged.lay_out(&Layout::of("Cool".into()), CRIMSON).unwrap();
         assert_eq!(lib.edits_in_question(&name, &staged.root(), true), [""; 0], "it has the user's already");

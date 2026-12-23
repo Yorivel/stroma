@@ -6,6 +6,8 @@
    */
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import type { Download, DownloadUpdate, NexusPage, MenuEntry } from '#lib/types.ts';
 
   let {
@@ -20,6 +22,7 @@
     oninstall,
     onmanage,
     onopen,
+    doing,
     updates = {},
     onupdate,
   }: {
@@ -43,6 +46,8 @@
     onmanage: (download: Download, at: { x: number; y: number; keyboard: boolean }) => void;
     /** A row was clicked or Enter pressed on it: its page opens. */
     onopen?: (download: Download) => void;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     /** The installed downloads' updates, by key. */
     updates?: Record<string, DownloadUpdate>;
     /** "Update to ..." was clicked. */
@@ -56,6 +61,7 @@
   const pageOf = (d: Download) => (d.modId === null ? undefined : pages[d.modId]);
   /** The row's page is on its way: its picture and text are skeleton bars until it comes. */
   const waiting = (d: Download) => loadingPages && d.modId !== null && !pages[d.modId];
+  const workOn = (d: Download) => doing({ modId: d.modId, files: d.archives.map((a) => a.file) });
   const look = (d: Download) => {
     const page = pageOf(d);
     const author = page?.author ?? (d.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods');
@@ -91,9 +97,14 @@
         {@attach hover({ text: 'Updates ignored' })}
       ></span>
     {:else if updates[d.key]?.update.kind === 'available'}
-      <button class="extension-action install" tabindex={active ? 0 : -1} onclick={() => onupdate?.(d)}>
+      <WorkButton
+        work={workOn(d)}
+        class="extension-action install"
+        tabindex={active ? 0 : -1}
+        onclick={() => onupdate?.(d)}
+      >
         Update to {updates[d.key]?.file?.version ?? 'the newest file'}
-      </button>
+      </WorkButton>
     {/if}
     {#if d.installed.length}
       <button
@@ -109,7 +120,14 @@
         <span class="codicon codicon-gear"></span>
       </button>
     {:else if d.archives.length}
-      <button class="extension-action install" tabindex={active ? 0 : -1} onclick={() => oninstall(d)}>Install</button>
+      <WorkButton
+        work={workOn(d)}
+        class="extension-action install"
+        tabindex={active ? 0 : -1}
+        onclick={() => oninstall(d)}
+      >
+        Install
+      </WorkButton>
     {/if}
   {/snippet}
 </ExtensionList>
@@ -121,7 +139,7 @@
     color: var(--fg-description);
   }
   /* (Install: app.css `.extension-action`, 6 px after what is before it, 2 px down) */
-  .install {
+  :global(.extension-action.install) {
     margin: 2px 0 0 6px;
   }
   .manage {

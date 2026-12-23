@@ -5,6 +5,8 @@
    * profile), the downloaded ones, then the others Nexus Mods has.
    */
   import LoadState from './LoadState.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, currentFiles, shortDate } from '#lib/format.ts';
@@ -23,6 +25,7 @@
     files: read,
     update,
     getLabel,
+    doing,
     oninstall,
     onget,
     onupdate,
@@ -36,6 +39,8 @@
     update?: DownloadUpdate;
     /** The button of a file that isn't downloaded yet. */
     getLabel: string;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     /** Install (or install again) one of the archives. */
     oninstall: (archive: DownloadArchive) => void;
     onget: (file: ModFile) => void;
@@ -137,6 +142,7 @@
         newer ? 'Update' : archive.installed.length ? 'Reinstall' : 'Install',
         newer,
         () => (newer ? onupdate() : oninstall(archive)),
+        doing({ modId: download.modId, fileId: archive.fileId, files: [archive.file] }),
       )}
     {/each}
   </section>
@@ -154,6 +160,7 @@
         newer ? 'Update' : getLabel,
         newer,
         () => (newer ? onupdate() : onget(f)),
+        doing({ modId: download.modId, fileId: f.fileId }),
       )}
     {/each}
   </section>
@@ -170,16 +177,17 @@
   action: string,
   prominent: boolean,
   run: () => void,
+  work: Work | undefined,
 )}
   <!-- (its button also in its right-click menu) -->
-  <div class="file" {@attach contextmenu(() => [{ label: action, run }])}>
+  <div class="file" {@attach contextmenu(() => [{ label: action, disabled: !!work, run }])}>
     <div class="file-text">
       <div class="file-name">
         {title}{#if version && !title.includes(version)}<span class="label-description">{version}</span>{/if}
       </div>
       <div class="file-meta">{meta}</div>
     </div>
-    <button class={['label', { prominent }]} onclick={run}>{action}</button>
+    <WorkButton {work} class={['label', { prominent }]} onclick={run}>{action}</WorkButton>
   </div>
 {/snippet}
 
@@ -212,7 +220,7 @@
   .file-meta {
     color: var(--fg-description);
   }
-  .file .label {
+  .file :global(.label) {
     margin: 0;
   }
   .file > .codicon {

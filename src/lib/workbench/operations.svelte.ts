@@ -9,7 +9,7 @@ import { Channel } from '@tauri-apps/api/core';
 import { bytes } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
 import type { NotificationsModel } from '#lib/notifications.svelte.ts';
-import type { Notice, NoticeAction } from '#lib/types.ts';
+import type { InstallStep, Notice, NoticeAction } from '#lib/types.ts';
 
 /** How far it is: words ("3.8 MB of 9.5 MB"), and 0 to 1 when it can say. */
 export type Tell = (detail: string, progress?: number | null) => void;
@@ -17,9 +17,32 @@ export type Tell = (detail: string, progress?: number | null) => void;
 /** What it is done to, for the rows and cards that show it. */
 export interface About {
   game: string;
-  modId?: number;
-  /** The archive's file name. */
-  file?: string;
+  /** What the mod's button says meanwhile. */
+  doing: 'Downloading' | 'Installing';
+  /** The Nexus pages and files it is about, as far as they are known. */
+  modIds?: number[];
+  fileIds?: number[];
+  /** The archives' file names. */
+  files?: string[];
+}
+
+/** A mod, or one file of it (`fileId`), as its row or card knows it. */
+export interface Subject {
+  modId?: number | null;
+  fileId?: number | null;
+  files?: string[];
+}
+
+/** What a mod's button says while something runs on it; `resume`: it is paused, and the button goes on with it. */
+export interface Work {
+  label: string;
+  resume?: () => void;
+}
+
+/** The work another one is a step of: told how far the step is (the notification is the whole's). */
+export interface Within {
+  id: string;
+  tell: Tell;
 }
 
 export interface Operation {
@@ -48,8 +71,8 @@ export interface OperationOptions {
   pause?: () => void;
   /** It has a question of its own first (a file picker): shown from its first word on. */
   asksFirst?: boolean;
-  /** A step of other work: its progress is told there, with no notification of its own. */
-  within?: Tell;
+  /** A step of other work: its progress is told there, with no notification of its own, and it stops with it. */
+  within?: Within;
 }
 
 /** What the operations need of the workbench. */
@@ -66,6 +89,14 @@ export function bytesTold(tell: Tell): Channel<[number, number]> {
   return channel;
 }
 
+/** An install's `progress` channel: the archive when it is one of several, and how much of all of them is done. */
+export function stepsTold(tell: Tell): Channel<InstallStep> {
+  const channel = new Channel<InstallStep>();
+  channel.onmessage = ({ file, at, of, done }) =>
+    tell(of > 1 ? `${file} (${at} of ${of})` : '', of > 1 || done !== null ? (at - 1 + (done ?? 0)) / of : null);
+  return channel;
+}
+
 const noticeOf = (id: string) => `task-${id}`;
 
 export class Operations {
@@ -74,6 +105,8 @@ export class Operations {
   #host: OperationsHost;
   /** Those told to stop or pause, until their work has ended. */
   #stopping = new Set<string>();
+  /** How those running can be stopped. */
+  #running = new Map<string, OperationOptions>();
   /** What goes on with each paused one. */
   #again = new Map<string, () => void>();
 
@@ -86,14 +119,18 @@ export class Operations {
   /** Whether `id` runs (a paused one doesn't, once it has stopped). */
   runs = (id: string): boolean => this.find(id)?.paused === false || this.#stopping.has(id);
 
-  /** The work on a mod or an archive of a game. */
-  on(game: string, mod: { modId: number | null; files: string[] }): Operation | undefined {
-    return this.all.find(
-      ({ about }) =>
-        about?.game === game &&
-        ((about.modId !== undefined && about.modId === mod.modId) ||
-          (about.file !== undefined && mod.files.includes(about.file))),
-    );
+  /** Whether `id` was told to stop and hasn't ended yet. */
+  stopped = (id: string): boolean => this.#stopping.has(id);
+
+  /** What the button of a game's mod says while something runs on it. */
+  on(game: string, { modId, fileId, files }: Subject): Work | undefined {
+    const one = this.all.find(({ about }) => {
+      if (about?.game !== game) return false;
+      if (about.files?.some((f) => files?.includes(f))) return true;
+      return fileId != null ? !!about.fileIds?.includes(fileId) : modId != null && !!about.modIds?.includes(modId);
+    });
+    if (!one?.about) return undefined;
+    return one.paused ? { label: 'Resume', resume: () => this.resume(one.id) } : { label: one.about.doing };
   }
 
   /** The status bar's words for the newest running work whose notification doesn't show: hidden, or Do Not Disturb
@@ -109,6 +146,8 @@ export class Operations {
   async run<T>(o: OperationOptions, work: (tell: Tell) => Promise<T>): Promise<T | null> {
     const { notifications } = this.#host;
     const notice = noticeOf(o.id);
+    if (o.within && this.stopped(o.within.id)) return null;
+    this.#running.set(o.id, o);
     this.#drop(o.id); // (a paused one goes on)
     this.all = [{ id: o.id, title: o.title, detail: '', progress: null, paused: false, about: o.about }, ...this.all];
     let ended = false; // (a channel's last messages can come after the command's answer)
@@ -119,7 +158,7 @@ export class Operations {
       if (ended || this.#stopping.has(o.id)) return;
       if (!notifications.all.some((n) => n.id === notice)) shows();
       this.#change(o.id, { detail, progress });
-      o.within?.(detail, progress);
+      o.within?.tell(detail, progress);
     };
     if (!o.asksFirst) shows();
     let paused = false;
@@ -134,10 +173,16 @@ export class Operations {
       return null;
     } finally {
       ended = true;
+      this.#running.delete(o.id);
       this.#stopping.delete(o.id);
       if (paused) this.#paused(o);
       else this.#drop(o.id);
     }
+  }
+
+  #stop(step: OperationOptions) {
+    this.#stopping.add(step.id);
+    step.cancel?.();
   }
 
   /** The buttons of one running. */
@@ -146,6 +191,7 @@ export class Operations {
       this.#stopping.add(o.id);
       this.#change(o.id, { paused });
       how?.();
+      for (const step of this.#running.values()) if (step.within?.id === o.id) this.#stop(step);
     };
     return {
       message: `${o.title}...`,

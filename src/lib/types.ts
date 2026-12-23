@@ -472,10 +472,24 @@ export interface FailedInstall {
   replaces: string | null;
 }
 
+/** A mod an install put in (core: commands::InstalledMod); `new`: it took no other's place. */
+export interface InstalledMod {
+  name: string;
+  new: boolean;
+}
+
+/** How far an install is (core: commands::InstallStep): the archive, which of how many, how much of it is unpacked. */
+export interface InstallStep {
+  file: string;
+  at: number;
+  of: number;
+  done: number | null;
+}
+
 /** What an install did (core: commands::InstallReport). */
 export interface InstallReport {
   view: GameView;
-  installed: number;
+  installed: InstalledMod[];
   pending: PendingInstall[];
   /** The archives that couldn't be installed (their paths), why, and the installed mod each was to replace. */
   failed: FailedInstall[];
@@ -832,6 +846,7 @@ export interface SettingValues {
   'update-title-bar': boolean;
   'dismissed-notices': string[];
   'notifications-position': 'bottom-right' | 'bottom-left' | 'top-right';
+  'enable-new-mods': boolean;
   'lock-while-running': boolean;
   'game-notice': boolean;
   'log-level': 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'off';

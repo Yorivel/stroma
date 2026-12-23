@@ -998,12 +998,11 @@ pub fn delete_profile(state: State, game: String, profile: String, main: Option<
     change_game(&state, &game, None, |g| g.delete_profile(&profile, main.as_deref()))
 }
 
-/// What an install did: the game's view afterwards, how many mods were installed, and the archives waiting for an
+/// What an install did: the game's view afterwards, the mods installed, and the archives waiting for an
 /// answer (mods with parts: which to use; mods the game would get nothing from: where their files go).
 #[derive(Debug, Serialize)]
 pub struct InstallReport {
     pub(super) view: GameView,
-    pub(super) installed: usize,
     pub(super) pending: Vec<PendingView>,
     /// The archives that couldn't be installed: one that fails doesn't keep the others out.
     pub(super) failed: Vec<Failed>,
@@ -1021,9 +1020,18 @@ pub struct Failed {
     pub(super) replaces: Option<String>,
 }
 
-/// What installing changed in the mods it replaced.
+/// A mod an install put in.
+#[derive(Debug, Serialize)]
+pub struct InstalledMod {
+    pub(super) name: String,
+    /// It took no other's place.
+    pub(super) new: bool,
+}
+
+/// The mods an install put in, and what it changed in those it replaced.
 #[derive(Debug, Default, Serialize)]
 pub struct Changes {
+    pub(super) installed: Vec<InstalledMod>,
     /// Files hidden from the game in the mods replaced that the new ones don't have, by mod.
     pub(super) unhidden: std::collections::BTreeMap<String, Vec<String>>,
     /// The name an update's renamed file gives a mod that still carries the old file's name (#88), by mod: offered,

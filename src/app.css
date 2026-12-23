@@ -1055,8 +1055,13 @@ html.dragging-view.drop-here * {
   color: var(--button-fg);
   white-space: nowrap;
 }
-.extension-action:hover:enabled {
+.extension-action:hover:not([aria-disabled]) {
   background: var(--button-hover);
+}
+/* (a mod's button while it is downloaded or installed, WorkButton.svelte: it keeps the focus) */
+button[aria-disabled]:is(.extension-action, .label, .monaco-button) {
+  opacity: 0.4;
+  cursor: default;
 }
 /* The tabs (extensionEditor.css:358-392). */
 .mod-page .navbar {

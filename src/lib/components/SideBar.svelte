@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   /*
    * The side bar's Mods view (workbench/browser/parts/sidebar/*, Modern UI's floatingPanels.css): a card with its
    * title and buttons, and the view's sections (SideSection.svelte). Profiles lists the game's profiles: click one to
@@ -72,6 +73,7 @@
     selectedDownload = $bindable(null),
     oninstalldownload,
     downloadMenu,
+    downloadWork,
     downloadKey = () => false,
     game = '',
     downloadsMore = [],
@@ -141,6 +143,8 @@
     /** A download's Install. */
     oninstalldownload?: (download: Download) => void;
     /** A download's Manage menu (its gear's and its right-click menu). */
+    /** What runs on a download now, for its button. */
+    downloadWork?: (mod: Subject) => Work | undefined;
     downloadMenu?: (download: Download, picked?: Download[]) => MenuEntry[];
     /** A key of the Downloads lists on their rows; whether it was used. */
     downloadKey?: (e: KeyboardEvent, download: Download, picked: Download[]) => boolean;
@@ -497,6 +501,7 @@
                 bind:this={downloadLists[id]}
                 place={`downloads|${game}|${id}`}
                 menu={(d, picked) => downloadMenu?.(d, picked) ?? null}
+                doing={(mod) => downloadWork?.(mod)}
                 onkey={downloadKey}
                 label={id}
                 rows={sectionRows[id] ?? []}

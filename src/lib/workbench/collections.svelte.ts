@@ -27,7 +27,9 @@ import type {
 } from '#lib/types.ts';
 import type CollectionsView from '#lib/components/CollectionsView.svelte';
 import { targetOf, type Target, type Workbench } from './context';
-import type { Downloads, Place } from './downloads.svelte';
+import type { Downloads, GetOptions, Place } from './downloads.svelte';
+import type { Installed, InstallOptions } from './installing.svelte';
+import type { Operations, Tell, Within } from './operations.svelte';
 
 /** What the Collections area needs of the workbench besides the shared context. */
 export interface CollectionsHost extends Workbench {
@@ -40,19 +42,9 @@ export interface CollectionsHost extends Workbench {
   edit(command: string, args: Record<string, unknown>, target: Target): Promise<GameView | null>;
   /** Makes a profile of the open game and opens it; its name, or null when it couldn't be made. */
   createProfile(name: string): Promise<string | null>;
-  installMods(
-    files: string[],
-    replace: string | undefined,
-    answers: Record<string, FomodAnswer[]>,
-    target: Target,
-  ): Promise<void>;
-  getFile(
-    modId: number,
-    fileId: number,
-    replace: string | undefined,
-    answers: FomodAnswer[] | undefined,
-    into: Place,
-  ): Promise<void>;
+  readonly operations: Operations;
+  installMods(files: string[], options: InstallOptions): Promise<Installed | null>;
+  getFile(modId: number, fileId: number, options: GetOptions): Promise<Installed | null>;
   cleanUpUnusedMods(outdated: Record<string, string>, target: Target): Promise<void>;
 }
 
@@ -74,6 +66,9 @@ interface Run {
   slug: string;
   name: string;
 }
+
+/** How many of the mods that couldn't be installed are named in the notification. */
+const TOLD = 3;
 
 /** Where earlier revisions' mods are kept: `game|slug|revision`. */
 const oldKey = (game: string, slug: string, revision: number) => `${game}|${slug}|${revision}`;
@@ -242,8 +237,11 @@ export class Collections {
     const state = this.memberState(m);
     const answers = (await this.#plan(game, slug))?.answers[m.fileId];
     if (state.kind === 'downloaded')
-      await this.#host.installMods([state.file], undefined, answers ? { [state.file]: answers } : {}, into.target);
-    else await this.#host.getFile(m.modId, m.fileId, undefined, answers, into);
+      await this.#host.installMods([state.file], {
+        answers: answers && { [state.file]: answers },
+        target: into.target,
+      });
+    else await this.#host.getFile(m.modId, m.fileId, { answers, into });
   }
 
   /** Install: into a new profile named after the collection or the one in use (asked), then its optional mods
@@ -366,40 +364,77 @@ export class Collections {
   }
 
   /** Gets the mods of `members` the profile waits for: downloaded ones installed, the rest downloaded and installed
-   *  (Premium) or left to their row's button (a free account), each installer given the collection's choices. They
-   *  are turned on and put in order as they come ({@link settle}). */
+   *  (Premium) or left to their row's button (a free account), each installer given the collection's choices: one
+   *  running work, however many mods. They are turned on and put in order as they come ({@link settle}). */
   async #fetch({ into, slug, name }: Run, members: CollectionMember[]) {
     const host = this.#host;
     const { target } = into;
+    if (host.operations.runs(`collection:${target.game}|${target.profile}|${slug}`)) return;
     await this.settle(target); // (those installed already)
     const waiting = await this.#waiting(target, slug);
     const view = waiting.length ? await host.call<DownloadsView>('downloads', { game: target.game }) : null;
     if (!view) return;
     const answers = (await this.#plan(target.game, slug))?.answers ?? {};
     const archives = new Map(view.downloads.flatMap((d) => d.archives.map((a) => [a.fileId, a.file])));
-    const [files, given]: [string[], Record<string, FomodAnswer[]>] = [[], {}];
-    const missing: CollectionMember[] = [];
-    for (const m of members.filter((x) => waiting.includes(x.fileId))) {
-      const file = archives.get(m.fileId);
-      if (!file) {
-        missing.push(m);
-        continue;
+    const wanted = members.filter((x) => waiting.includes(x.fileId));
+    const here = wanted.filter((m) => archives.has(m.fileId));
+    const premium = !!host.account?.account?.premium;
+    const missing = premium ? wanted.filter((m) => !archives.has(m.fileId)) : [];
+    const steps = [...here, ...missing];
+    const id = `collection:${target.game}|${target.profile}|${slug}`;
+    /** Why a mod isn't in, by its name. */
+    const reasons = new Map<string, string>();
+    let stopped = false;
+    const run = async (tell: Tell) => {
+      /** Shows the step that is `share` (0 to 1) of the way through `count` steps from `first` on. */
+      const show = (first: number, count: number, share: number) => {
+        const at = first + Math.min(Math.floor(share * count), count - 1);
+        tell(`${steps[at].name} (${at + 1} of ${steps.length})`, (first + share * count) / steps.length);
+      };
+      const within = (first: number, count = 1): Within => ({ id, tell: (_, p) => show(first, count, p ?? 0) });
+      const failed = (done: Installed | null, of: (file: string) => string) => {
+        for (const f of done?.failed ?? []) reasons.set(of(f.file), f.reason);
+      };
+      if (here.length) {
+        show(0, here.length, 0);
+        const path = (m: CollectionMember) => `${view.folder}\\${archives.get(m.fileId)}`;
+        const given = here.flatMap((m) => (answers[m.fileId] ? [[path(m), answers[m.fileId]]] : []));
+        const options = { answers: Object.fromEntries(given), target, within: within(0, here.length) };
+        const done = await host.installMods(here.map(path), options);
+        failed(done, (file) => here.find((m) => path(m) === file)?.name ?? file);
       }
-      const path = `${view.folder}\\${file}`;
-      files.push(path);
-      if (answers[m.fileId]) given[path] = answers[m.fileId];
+      for (const [i, m] of missing.entries()) {
+        if (host.operations.stopped(id)) break;
+        const first = here.length + i;
+        show(first, 1, 0);
+        try {
+          const options = { answers: answers[m.fileId], into, within: within(first) };
+          failed(await host.getFile(m.modId, m.fileId, options), () => m.name);
+        } catch (e) {
+          reasons.set(m.name, String(e)); // (the others go on)
+        }
+      }
+      stopped = host.operations.stopped(id);
+      return true;
+    };
+    const again = () => void this.#fetch({ into, slug, name }, members);
+    if (steps.length) {
+      const failed = `Couldn't install ${name}`;
+      const done = await host.operations.run({ id, title: `Installing ${name}`, failed, again, cancel: () => {} }, run);
+      // (stopped: its page has Continue)
+      if (!done || stopped) return;
     }
-    if (files.length) await host.installMods(files, undefined, given, target);
-    const premium = host.account?.account?.premium;
-    if (premium) for (const m of missing) await host.getFile(m.modId, m.fileId, undefined, answers[m.fileId], into);
-    const left = (await this.#waiting(target, slug)).length;
+    const rest = await this.#waiting(target, slug);
+    const left = rest.length;
     if (!left) return;
-    if (premium)
-      host.notify('warning', `${plural(left, 'mod')} of ${name} couldn't be installed yet.`, '', {
-        label: 'Continue',
-        run: () => void this.#fetch({ into, slug, name }, members),
-      });
-    else
+    if (premium) {
+      const names = wanted.filter((m) => rest.includes(m.fileId)).map((m) => m.name);
+      const told = names.slice(0, TOLD).map((n) => (reasons.has(n) ? `${n}: ${reasons.get(n)}` : `${n}.`));
+      if (names.length > TOLD) told.push(`And ${names.length - TOLD} more.`);
+      host.notify('warning', `${plural(left, 'mod')} of ${name} couldn't be installed. ${told.join(' ')}`, '', [
+        { label: 'Retry', run: again },
+      ]);
+    } else
       host.notify(
         'info',
         `${plural(left, 'mod')} of ${name} to download from Nexus Mods.`,
@@ -418,9 +453,9 @@ export class Collections {
     const open = current?.game.id === game.id ? current.game.profile : game.profile;
     const first = waits.find((r) => r.profile === open) ?? waits[0];
     const answers = (await this.#plan(game.id, first.slug))?.answers[fileId];
-    await this.#host.installMods([path], undefined, answers ? { [path]: answers } : {}, {
-      game: game.id,
-      profile: first.profile,
+    await this.#host.installMods([path], {
+      answers: answers && { [path]: answers },
+      target: { game: game.id, profile: first.profile },
     });
     for (const r of waits) if (r !== first) await this.settle({ game: game.id, profile: r.profile });
     return true;

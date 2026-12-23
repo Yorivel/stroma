@@ -296,7 +296,7 @@ mod tests {
             }
             let start = std::time::Instant::now();
             let name = file.file_name().unwrap().to_string_lossy().into_owned();
-            match setup.stage(&file, judge, None, None) {
+            match setup.stage(&file, judge, crate::library::install::Unpacker::default(), None) {
                 Ok(mut staged) => {
                     let (took, again) = (start.elapsed(), std::time::Instant::now());
                     let layout = staged.layout().clone();

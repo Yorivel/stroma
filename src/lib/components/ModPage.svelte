@@ -13,6 +13,8 @@
   import { READING, valueOf, type Loaded } from '#lib/loaded.ts';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import PageTabs from './PageTabs.svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { fadeIn } from '#lib/dom.ts';
@@ -39,6 +41,7 @@
     tab = $bindable('details'),
     onupdate,
     getLabel,
+    doing,
     onget,
     requirements,
     onrequirement,
@@ -63,11 +66,15 @@
     onupdate: () => void;
     /** Not downloaded yet: the buttons' text, and getting one of the page's files (none: its main one). */
     getLabel: string;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     onget: (file?: ModFile) => void;
     /** What its page lists as required, as it stands in the open profile (PageFiles). */
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
+
+  const work = $derived(doing({ modId: download.modId, files: download.archives.map((a) => a.file) }));
 
   const files = $derived(valueOf(read));
 
@@ -122,16 +129,20 @@
       {#if page?.summary}<div class="description">{page.summary}</div>{/if}
       <div class="actions">
         {#if newest}
-          <button class={['label', { prominent: !download.installed.length }]} onclick={() => oninstall(newest)}>
+          <WorkButton
+            {work}
+            class={['label', { prominent: !download.installed.length }]}
+            onclick={() => oninstall(newest)}
+          >
             {download.installed.length ? 'Reinstall' : 'Install'}
-          </button>
+          </WorkButton>
         {:else if !download.installed.length && download.modId !== null}
-          <button class="label prominent" onclick={() => onget()}>{getLabel}</button>
+          <WorkButton {work} class="label prominent" onclick={() => onget()}>{getLabel}</WorkButton>
         {/if}
-        {#if update?.update.kind === 'available'}
-          <button class="label prominent" onclick={onupdate}>
+        {#if update?.update.kind === 'available' && !(newest && work)}
+          <WorkButton {work} class="label prominent" onclick={onupdate}>
             Update to {update.file?.version ?? 'the newest file'}
-          </button>
+          </WorkButton>
         {/if}
         {#if installedVersion}<span class="status">Installed: {installedVersion}</span>{/if}
         <button
@@ -174,6 +185,7 @@
           files={read}
           {update}
           {getLabel}
+          {doing}
           {oninstall}
           {onget}
           {onupdate}

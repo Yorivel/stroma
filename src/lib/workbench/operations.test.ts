@@ -5,7 +5,7 @@ vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { NoticeAction } from '#lib/types.ts';
-import { Operations, type OperationOptions, type Tell } from './operations.svelte';
+import { Operations, type OperationOptions, type Subject, type Tell } from './operations.svelte';
 
 function made() {
   const notifications = new NotificationsModel();
@@ -39,7 +39,7 @@ const options = (more: Partial<OperationOptions> = {}): OperationOptions => ({
   id: 'download:1',
   title: "Downloading 'Alpha'",
   failed: "Couldn't download 'Alpha'",
-  about: { game: 'lib/Alba', modId: 7 },
+  about: { game: 'lib/Alba', doing: 'Downloading', modIds: [7], fileIds: [70], files: ['a.zip'] },
   ...more,
 });
 const press = (n: NotificationsModel, label: string) => {
@@ -56,8 +56,13 @@ describe('Operations (progressService.ts)', () => {
     expect(notifications.all.map((n) => n.message)).toEqual(["Downloading 'Alpha'..."]);
     w.tell('1 of 2 MB', 0.5);
     expect(notifications.all[0]).toMatchObject({ message: "Downloading 'Alpha': 1 of 2 MB", progress: 0.5 });
-    expect(operations.on('lib/Alba', { modId: 7, files: [] })?.id).toBe('download:1');
-    expect(operations.on('lib/Other', { modId: 7, files: [] })).toBeUndefined();
+    // (its mod's buttons say so: the mod's, that file's and that archive's, not another file's or another game's)
+    const on = (game: string, mod: Subject) => operations.on(game, mod)?.label;
+    expect(on('lib/Alba', { modId: 7 })).toBe('Downloading');
+    expect(on('lib/Alba', { modId: 7, fileId: 70 })).toBe('Downloading');
+    expect(on('lib/Alba', { modId: null, files: ['a.zip'] })).toBe('Downloading');
+    expect(on('lib/Alba', { modId: 7, fileId: 71, files: ['b.zip'] })).toBeUndefined();
+    expect(on('lib/Other', { modId: 7 })).toBeUndefined();
     w.end('got.zip');
     expect(await done).toBe('got.zip');
     w.tell('2 of 2 MB', 1); // (a last message after the answer)
@@ -114,7 +119,9 @@ describe('Operations (progressService.ts)', () => {
     expect(operations.find('download:1')?.paused).toBe(true);
     expect(notifications.all.map((n) => n.message)).toEqual(["Paused: Downloading 'Alpha' (3 of 4 GB)"]);
     notifications.clear(notifications.all[0].id);
-    operations.resume('download:1'); // (from its row, the notification being gone)
+    const button = operations.on('lib/Alba', { modId: 7 });
+    expect(button?.label).toBe('Resume');
+    button?.resume?.(); // (the notification being gone)
     expect(again).toHaveBeenCalledOnce();
     await paused();
     press(notifications, 'Cancel');
@@ -126,11 +133,33 @@ describe('Operations (progressService.ts)', () => {
     const { notifications, operations, said } = made();
     const w = work();
     const told: string[] = [];
-    const done = operations.run(options({ within: (detail) => void told.push(detail) }), w.started);
+    const done = operations.run(
+      options({ within: { id: 'all', tell: (detail) => void told.push(detail) } }),
+      w.started,
+    );
     w.tell('1 of 2 MB', 0.5);
     expect(told).toEqual(['1 of 2 MB']);
     w.fail('no connection');
     await expect(done).rejects.toBe('no connection');
+    expect([notifications.all, said, operations.all]).toEqual([[], [], []]);
+  });
+
+  it('stops the step that runs with the whole, and starts no other', async () => {
+    const { notifications, operations, said } = made();
+    const w = work();
+    const started = vi.fn(async () => 'more');
+    const within = { id: 'all', tell: () => {} };
+    let second: string | null = 'not run';
+    const whole = operations.run({ id: 'all', title: 'Installing X', failed: 'x', cancel: () => {} }, async () => {
+      const first = await operations.run(options({ within, cancel: () => w.fail('cancelled') }), w.started);
+      expect([first, operations.stopped('all')]).toEqual([null, true]);
+      second = await operations.run(options({ id: 'b', within }), started);
+      return true;
+    });
+    press(notifications, 'Cancel');
+    await whole;
+    expect(second).toBeNull();
+    expect(started).not.toHaveBeenCalled();
     expect([notifications.all, said, operations.all]).toEqual([[], [], []]);
   });
 });

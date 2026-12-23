@@ -10,6 +10,8 @@
   import Description from './Description.svelte';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
+  import WorkButton from './WorkButton.svelte';
+  import type { Subject, Work } from '#lib/workbench/operations.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { toolbar } from '#lib/keys.ts';
@@ -34,6 +36,7 @@
     followed,
     subTab = $bindable(),
     getLabel,
+    doing,
     onback,
     onlink,
     onbrowser,
@@ -55,6 +58,8 @@
     followed: boolean;
     subTab: NexusSubTab;
     getLabel: string;
+    /** What runs on a mod or a file of it now, for its button. */
+    doing: (mod: Subject) => Work | undefined;
     onback: () => void;
     /** A link in the page. */
     onlink: (url: string) => void;
@@ -101,12 +106,13 @@
         {#if download.installed.length}<span class="label-description">installed</span>{/if}
       </div>
       {#if !download.installed.length}
-        <button
+        <WorkButton
+          work={doing({ modId: download.modId, files: download.archives.map((a) => a.file) })}
           class="label prominent"
           onclick={() => (download.archives[0] ? oninstall(download.archives[0]) : onget())}
         >
           {download.archives[0] ? 'Install' : getLabel}
-        </button>
+        </WorkButton>
       {/if}
     </div>
   {/if}
@@ -139,6 +145,7 @@
           {files}
           {update}
           {getLabel}
+          {doing}
           {oninstall}
           {onget}
           {onupdate}

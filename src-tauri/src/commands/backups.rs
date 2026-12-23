@@ -15,6 +15,11 @@ impl Cancellable {
         Self(id, flag)
     }
 
+    /// Whether it was told to stop.
+    pub(super) fn stopped(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Whether a task runs whose id starts with `prefix`.
     pub(super) fn any(prefix: &str) -> bool {
         lock(&CANCELS).iter().any(|(id, _)| id.starts_with(prefix))

@@ -1,0 +1,21 @@
+/*
+ * Closing Stroma while something runs: asked first, as VS Code asks before it ends a running terminal
+ * (terminalService.ts onBeforeShutdown).
+ */
+import { confirm } from '#lib/tauri.ts';
+import type { Operation } from './operations.svelte';
+
+/** Whether Stroma may close with `all` running; one that is paused has stopped already. */
+export async function leaveRunning(all: Operation[]): Promise<boolean> {
+  const running = all.filter((o) => !o.paused);
+  if (!running.length) return true;
+  const one = running.length === 1;
+  return confirm(
+    one
+      ? 'Do you want to close Stroma while it is still working?'
+      : `Do you want to close Stroma while ${running.length} things are still running?`,
+    `${running.map((o) => o.title).join('\n')}\n\n${one ? 'It stops' : 'They stop'} where ${one ? 'it is' : 'they are'}.`,
+    '&Close',
+    'warning',
+  );
+}

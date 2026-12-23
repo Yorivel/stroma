@@ -11,6 +11,8 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
@@ -232,27 +234,53 @@ pub(crate) fn take_files(installer: &[u8], names: &[&str]) -> std::result::Resul
     Err(last)
 }
 
-/// Unpacks `archive` into `into` with 7-Zip's `7z.exe` (`seven_zip`), without a window. A password-protected
-/// archive fails (nothing asks for its password).
-pub fn extract(seven_zip: &Path, archive: &Path, into: &Path) -> Result<()> {
+/// Unpacks `archive` into `into` with 7-Zip's `7z.exe` (`seven_zip`), without a window; `stop` ends it. A
+/// password-protected archive fails (nothing asks for its password).
+pub fn extract(seven_zip: &Path, archive: &Path, into: &Path, stop: Option<&AtomicBool>) -> Result<()> {
+    use std::io::Read;
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
     let name = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
     let action = || format!("unpacking \"{name}\"");
-    let output = std::process::Command::new(seven_zip)
+    let failed = |e: std::io::Error| Error::seven_zip(action(), e.to_string());
+    let mut child = std::process::Command::new(seven_zip)
         .args(["x", "-y", "-bso0", "-bsp0", "-sccUTF-8"])
         .arg(format!("-o{}", into.display()))
         .arg("--") // (the archive's name is never read as a switch)
         .arg(archive)
         .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| Error::seven_zip(action(), e.to_string()))?;
+        .spawn()
+        .map_err(failed)?;
+    // (read as it comes: with its pipe full it would wait forever)
+    let said = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = pipe.read_to_end(&mut said);
+            said
+        })
+    });
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(failed)? {
+            break status;
+        }
+        if stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+            // (waited for: its files can only be deleted once it is gone)
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::seven_zip(action(), "cancelled"));
+        }
+        std::thread::sleep(LOOK_AGAIN);
+    };
     // (7-Zip's exit codes: 0 done, 1 done with warnings, 2 and up failed)
-    let said = String::from_utf8_lossy(&output.stderr);
+    let said = said.and_then(|s| s.join().ok()).unwrap_or_default();
+    let said = String::from_utf8_lossy(&said);
     let said = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-    match output.status.code() {
+    match status.code() {
         Some(0) => Ok(()),
         Some(1) => {
             log::warn!("7-Zip, {}: {said}", action());

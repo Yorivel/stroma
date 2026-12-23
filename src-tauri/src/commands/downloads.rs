@@ -1,6 +1,7 @@
 //! Downloads (#10).
 
 use super::*;
+use crate::library::install::Unpacker;
 use std::collections::BTreeMap;
 
 /// The Downloads view's contents: the game's downloads folder and the downloads in it.
@@ -520,7 +521,10 @@ pub async fn nexus_lookup(
 /// an installed mod asks Replace or Keep Both; Cancel skips it. Answers none installed when the picker was closed.
 /// rar archives take 7-Zip: fetched first when it isn't there yet (`tools.rs`).
 /// `replace`: an update of that installed mod, which the archive replaces without asking (its parts as chosen).
+/// `task` can be cancelled (`cancel_task`): what is in by then stays. New mods are turned on in the profile, unless the
+/// `enable-new-mods` setting is off.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
 pub async fn install_mods(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
@@ -529,6 +533,8 @@ pub async fn install_mods(
     files: Option<Vec<String>>,
     replace: Option<String>,
     answers: Option<HashMap<String, Vec<fomod::Answer>>>,
+    task: String,
+    progress: tauri::ipc::Channel<InstallStep>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -545,18 +551,21 @@ pub async fn install_mods(
         .await
         .map_err(|e| e.to_string())?,
     };
+    let task = Cancellable::start(task);
     // (without it only the archives that need it fail)
     let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await;
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut installed, mut pending, mut failed) = (0, Vec::new(), Vec::new());
+        let (mut pending, mut failed) = (Vec::new(), Vec::new());
         let mut changes = Changes::default();
         let waiting = app.state::<PendingInstalls>();
         let apps = app.state::<AppState>().steam_apps(false);
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
-            // (ended once all were tried: the progress shows for the whole run)
-            let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
             for (n, archive) in archives.iter().enumerate() {
-                report_install(&app, archive, (n + 1, archives.len()));
+                if task.stopped() {
+                    break;
+                }
+                let steps = Steps::new(&progress, archive, (n + 1, archives.len()));
+                let told = |done| steps.tell(done);
                 let given = answers.as_ref().and_then(|a| a.get(&*archive.to_string_lossy())).map(Vec::as_slice);
                 let seven_zip = match &seven_zip {
                     Ok(exe) => exe.as_deref(),
@@ -566,9 +575,10 @@ pub async fn install_mods(
                     }
                     Err(_) => None,
                 };
+                let unpacker = Unpacker { seven_zip, stop: Some(&task.1), told: Some(&told) };
                 let outcome = answer((|| {
                     let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
-                    let mut staged = stage_one(g, &apps, archive, seven_zip, old.as_ref(), given)?;
+                    let mut staged = stage_one(g, &apps, archive, unpacker, old.as_ref(), given)?;
                     let page = g.nexus_domain().zip(staged.info.nexus_id);
                     let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                     staged.page_name = known.or(staged.page_name.take());
@@ -579,21 +589,21 @@ pub async fn install_mods(
                         pending.push(waiting.add(staged, old, true)?);
                     } else if let Some(name) = old {
                         // (an update: it takes the mod's place, its parts as each profile chose them)
-                        installed += usize::from(put(hwnd, g, staged, &name, None, &mut changes)?);
+                        put(hwnd, g, staged, &name, None, &mut changes)?;
                     } else if staged.info.parts().is_some() {
                         pending.push(waiting.add(staged, None, false)?);
-                    } else if place(hwnd, g, staged, None, &mut changes)? {
-                        installed += 1;
+                    } else {
+                        place(hwnd, g, staged, None, &mut changes)?;
                     }
                     Ok(())
                 })());
-                if let Err(reason) = outcome {
+                if let (Err(reason), false) = (outcome, task.stopped()) {
                     failed.push(failure(archive, reason, replace.clone()));
                 }
             }
-            Ok(())
+            enable_new(&app.state::<AppState>(), g, &changes)
         })?;
-        Ok(InstallReport { view, installed, pending, failed, changes })
+        Ok(InstallReport { view, pending, failed, changes })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -625,6 +635,8 @@ pub async fn sort_files(
     game: String,
     archive: Option<String>,
     name: Option<String>,
+    task: String,
+    progress: tauri::ipc::Channel<InstallStep>,
 ) -> Answer<PendingView> {
     use tauri::Manager;
     let managed = answer(state.game(&game))?;
@@ -632,14 +644,18 @@ pub async fn sort_files(
     let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
     let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new)).await?;
     let apps = state.steam_apps(false);
+    let task = Cancellable::start(task);
     tauri::async_runtime::spawn_blocking(move || {
         let waiting = app.state::<PendingInstalls>();
+        let steps = Steps::new(&progress, std::path::Path::new(source.as_deref().unwrap_or_default()), (1, 1));
+        let told = |done| steps.tell(done);
+        let unpacker = Unpacker { seven_zip: seven_zip.as_deref(), stop: Some(&task.1), told: Some(&told) };
         answer((|| {
             let staged = if let (None, Some(name)) = (&archive, &name) {
-                managed.setup.stage_again(name, judge(&apps, &managed), seven_zip.as_deref())?
+                managed.setup.stage_again(name, judge(&apps, &managed), unpacker)?
             } else {
                 let archive = std::path::PathBuf::from(archive.unwrap_or_default());
-                stage_one(&managed, &apps, &archive, seven_zip.as_deref(), None, None)?
+                stage_one(&managed, &apps, &archive, unpacker, None, None)?
             };
             waiting.add(staged, name, true)
         })())
@@ -678,7 +694,7 @@ pub async fn unpack_in_install(
     let seven_zip = seven_zip_for(&app, [std::path::Path::new(&path)].into_iter()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         answer(app.state::<PendingInstalls>().with(id, |staged| {
-            staged.unpack_inside(&path, seven_zip.as_deref())?;
+            staged.unpack_inside(&path, Unpacker { seven_zip: seven_zip.as_deref(), ..Unpacker::default() })?;
             staged.files()
         }))
     })
@@ -718,15 +734,13 @@ pub async fn finish_install(
         let ((mut staged, replaces), found) = answer(taken)?;
         let archive = staged.archive().to_owned();
         let old = replaces.as_ref().map(ToString::to_string);
-        let mut placed = Ok(false);
+        let mut placed = Ok(());
         let mut changes = Changes::default();
         let view = change_game(&app.state::<AppState>(), &game, profile.as_deref(), |g| {
             placed = answer((|| {
                 if let Some(answers) = &answers {
                     staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
                 }
-                report_install(&app, staged.archive(), (1, 1));
-                let _done = Finally(|| crate::progress::done(&app, INSTALL_TASK));
                 if let Some(found) = found {
                     staged.info.nexus_id = Some(found.mod_id);
                     staged.info.nexus_file_id = found.file_id.or(staged.info.nexus_file_id);
@@ -748,12 +762,11 @@ pub async fn finish_install(
                     _ => place(hwnd, g, staged, choice, &mut changes),
                 }
             })());
-            Ok(())
+            enable_new(&app.state::<AppState>(), g, &changes)
         })?;
-        let installed = usize::from(placed == Ok(true));
         let failed = placed.err().map(|reason| failure(&archive, reason, old));
         let failed = failed.into_iter().collect();
-        Ok(InstallReport { view, installed, pending: Vec::new(), failed, changes })
+        Ok(InstallReport { view, pending: Vec::new(), failed, changes })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -806,6 +819,8 @@ pub async fn change_options(
     state: State<'_>,
     game: String,
     name: String,
+    task: String,
+    progress: tauri::ipc::Channel<InstallStep>,
 ) -> Answer<PendingView> {
     use tauri::Manager;
     let managed = answer(state.game(&game))?;
@@ -817,9 +832,13 @@ pub async fn change_options(
     };
     let seven_zip = seven_zip_for(&app, [archive.as_path()].into_iter()).await?;
     let apps = state.steam_apps(false);
+    let task = Cancellable::start(task);
     tauri::async_runtime::spawn_blocking(move || {
+        let steps = Steps::new(&progress, &archive, (1, 1));
+        let told = |done| steps.tell(done);
+        let unpacker = Unpacker { seven_zip: seven_zip.as_deref(), stop: Some(&task.1), told: Some(&told) };
         answer((|| {
-            let mut staged = stage_one(&managed, &apps, &archive, seven_zip.as_deref(), Some(&name), None)?;
+            let mut staged = stage_one(&managed, &apps, &archive, unpacker, Some(&name), None)?;
             if !staged.ask_again() {
                 return Err(Error::refused("Mod", name.as_str(), "its archive has no installer that asks anything"));
             }
@@ -853,23 +872,49 @@ pub fn choose_parts(
     })
 }
 
-/// Runs its closure when dropped: a progress ended however its work ends.
-struct Finally<F: FnMut()>(F);
+/// How far an install is, for its running work in the interface.
+#[derive(Debug, Clone, Serialize)]
+pub struct InstallStep {
+    /// The archive's file name.
+    file: String,
+    /// Which of how many.
+    at: usize,
+    of: usize,
+    /// How much of it is unpacked, 0 to 1 (none: 7-Zip doesn't say, or it just began).
+    done: Option<f32>,
+}
 
-impl<F: FnMut()> Drop for Finally<F> {
-    fn drop(&mut self) {
-        (self.0)();
+/// Tells an archive's [`InstallStep`]s, each per mille once.
+struct Steps<'a>(&'a tauri::ipc::Channel<InstallStep>, InstallStep, std::cell::Cell<u32>);
+
+impl<'a> Steps<'a> {
+    /// The archive that is `at` of `of`: told at once.
+    fn new(to: &'a tauri::ipc::Channel<InstallStep>, archive: &std::path::Path, (at, of): (usize, usize)) -> Self {
+        let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        let step = InstallStep { file, at, of, done: None };
+        let _ = to.send(step.clone());
+        Self(to, step, std::cell::Cell::new(0))
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // (0 to 1000)
+    fn tell(&self, done: f32) {
+        let mille = (done * 1000.0) as u32;
+        if mille > self.2.replace(mille.max(self.2.get())) {
+            let _ = self.0.send(InstallStep { done: Some(done), ..self.1.clone() });
+        }
     }
 }
 
-/// Installing, in the status bar's progress (VS Code's window progress, as an extension installs).
-const INSTALL_TASK: &str = "install";
-
-/// Shows which archive is being installed: "Installing Mods: Cool Mod.zip (2 of 5)".
-fn report_install(app: &tauri::AppHandle, archive: &std::path::Path, (at, of): (usize, usize)) {
-    let file = archive.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
-    let message = if of > 1 { format!("{file} ({at} of {of})") } else { file };
-    crate::progress::report(app, INSTALL_TASK, "Installing Mods", Some(message));
+/// Turns the mods an install put in on in the profile, those that took another's place left as they are; with the
+/// `enable-new-mods` setting off none.
+fn enable_new(state: &AppState, game: &ManagedGame, changes: &Changes) -> Result<()> {
+    let mut new = changes.installed.iter().filter(|m| m.new).peekable();
+    if new.peek().is_none() || !state.settings().enable_new_mods {
+        return Ok(());
+    }
+    let (mut order, _) = game.load_order()?;
+    new.try_for_each(|m| order.set_enabled(&m.name, true))?;
+    game.save_load_order(&order)
 }
 
 /// Unpacks and prepares one archive for `game` (refused unless it is an archive Stroma installs).
@@ -878,7 +923,7 @@ fn stage_one(
     game: &ManagedGame,
     apps: &[SteamApp],
     archive: &std::path::Path,
-    seven_zip: Option<&std::path::Path>,
+    unpacker: Unpacker,
     of: Option<&FolderName>,
     given: Option<&[fomod::Answer]>,
 ) -> Result<Staged> {
@@ -887,7 +932,7 @@ fn stage_one(
     if !install::is_archive(archive) {
         return Err(Error::NotAnArchive { name: file, archives: install::archives_named() });
     }
-    let mut staged = game.setup.stage(archive, judge(apps, game), seven_zip, of)?;
+    let mut staged = game.setup.stage(archive, judge(apps, game), unpacker, of)?;
     // (a collection's choices for its installer, #64: unless the mod it replaces was given its own)
     if let Some(given) = given {
         staged.answer_with(given);
@@ -946,16 +991,9 @@ fn edits_to_drop(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &Folder
     Some(if chosen == 0 { Vec::new() } else { files })
 }
 
-/// Puts a staged mod into `game`, asking first when its name is taken, or an installed mod came from the same download
-/// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with. Whether it was installed (false:
-/// Cancel).
-fn place(
-    hwnd: isize,
-    game: &ManagedGame,
-    staged: Staged,
-    choice: Option<Choice>,
-    changes: &mut Changes,
-) -> Result<bool> {
+/// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed mod came from the same download
+/// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with.
+fn place(hwnd: isize, game: &ManagedGame, staged: Staged, choice: Option<Choice>, changes: &mut Changes) -> Result<()> {
     let named = game.setup.name_for(&staged, None)?;
     let mut name = named.name;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };
@@ -975,22 +1013,24 @@ fn place(
         match chosen {
             Some(0) => name = old,
             Some(_) => name = other,
-            None => return Ok(false),
+            None => return Ok(()),
         }
     }
     crate::games::index_is_current();
-    let placed = put(hwnd, game, staged, &name, choice, changes)?;
+    let before = changes.installed.len();
+    put(hwnd, game, staged, &name, choice, changes)?;
+    let placed = changes.installed.len() > before;
     // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
     for (old, new) in named.siblings.iter().filter(|_| placed) {
         if let Err(e) = game.setup.rename_mod(old.as_str(), new.as_str()) {
             log::warn!("{}: {old} couldn't be named {new}: {e}", game.name);
         }
     }
-    Ok(placed)
+    Ok(())
 }
 
-/// Puts a staged mod into `game` as `name`, in place of the one there. Whether it was (false: Cancel when asked about
-/// the files edited in that one).
+/// Puts a staged mod into `game` as `name`, in place of the one there, and names it in `changes`; Cancel, when asked about
+/// the files edited in that one, leaves it.
 fn put(
     hwnd: isize,
     game: &ManagedGame,
@@ -998,9 +1038,10 @@ fn put(
     name: &FolderName,
     choice: Option<Choice>,
     changes: &mut Changes,
-) -> Result<bool> {
+) -> Result<()> {
     let archive = staged.archive().to_owned();
-    let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(false) };
+    let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(()) };
+    let new = !game.setup.has_mod(name);
     let renamed = game.setup.renamed_upstream(&staged, name);
     let gone = game.setup.finish(staged, name, &drop)?;
     changes.unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
@@ -1009,7 +1050,8 @@ fn put(
         game.setup.choose_parts(name, None, choice)?;
     }
     log::info!("{}: installed {name} from {}", game.name, archive.display());
-    Ok(true)
+    changes.installed.push(InstalledMod { name: name.to_string(), new });
+    Ok(())
 }
 
 /// The work going on in the background now, for the status bar (later changes come as `progress` events).

@@ -51,7 +51,8 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     premium,
     nexusDomain: 'alba',
     installing: {
-      install: async (files: string[], replace?: string) => void log.push(`install ${files} over ${replace}`),
+      install: async (files: string[], options?: { replace?: string }) =>
+        void log.push(`install ${files} over ${options?.replace}`),
       sortFiles: async () => {},
     } as unknown as Installing,
     operations: {
