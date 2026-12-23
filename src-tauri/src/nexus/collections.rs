@@ -34,11 +34,13 @@ pub struct Card {
     pub adult: bool,
 }
 
-/// A page of a game's collections, and how many there are in all.
+/// A page of a game's collections.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    pub total: u64,
+    /// Where the next page starts; none: this was the last. (Counted in what Nexus answered: collections without a
+    /// published revision are left out of `cards`.)
+    pub next: Option<u32>,
     pub cards: Vec<Card>,
 }
 
@@ -94,10 +96,15 @@ pub async fn browse(client: &Client, domain: &str, search: Option<&str>, offset:
     let vars = serde_json::json!({ "filter": filter, "offset": offset, "count": PAGE });
     let data = client.graphql("reading collections", &query, vars, None).await?;
     let nodes = data.pointer("/collectionsV2/nodes").and_then(|n| n.as_array()).cloned().unwrap_or_default();
-    Ok(Found {
-        total: data.pointer("/collectionsV2/totalCount").and_then(serde_json::Value::as_u64).unwrap_or_default(),
-        cards: nodes.iter().filter_map(card).collect(),
-    })
+    let total = data.pointer("/collectionsV2/totalCount").and_then(serde_json::Value::as_u64).unwrap_or_default();
+    Ok(Found { next: next_page(offset, nodes.len(), total), cards: nodes.iter().filter_map(card).collect() })
+}
+
+/// Where the page after the one at `offset` with `read` collections starts, of `total`; none when there is no more, or
+/// nothing came (asking again would bring nothing again).
+fn next_page(offset: u32, read: usize, total: u64) -> Option<u32> {
+    let next = offset.checked_add(u32::try_from(read).ok()?)?;
+    (read > 0 && u64::from(next) < total).then_some(next)
 }
 
 /// The collection `slug` of `domain`'s game, its latest published revision; none: Nexus has no such collection.
@@ -377,6 +384,13 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_end_with_the_last_collection_or_an_empty_answer() {
+        assert_eq!(next_page(0, 30, 61), Some(30));
+        assert_eq!(next_page(30, 30, 60), None);
+        assert_eq!(next_page(30, 0, 60), None);
+    }
 
     #[test]
     fn a_card_and_a_member_read_as_nexus_answers() {

@@ -53,6 +53,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - A mistake in a mod's Mod.toml no longer loses its notes, page and parts at the next change: Stroma leaves the file as it is, flags the mod and has Open Mod.toml in its menu
+- The Collections view stops asking Nexus Mods at the end of the list; when more can't be read it says so, with Try Again
+- The Nexus Mods tab doesn't freeze any more when Nexus Mods has nothing to say about a mod's files
 - Deleting several mods, downloads or files of Game Output where there is no Recycle Bin asks once for all of them, as VS Code does, not once each; Cancel stops the rest
 - Cancel in the uninstaller's question about your data stops the uninstall, with nothing removed yet
 - Crimson Desert: the settings made on a profile's first evening with its own saves stay the shared ones (or the profile's, with Own Settings), instead of landing among its saves

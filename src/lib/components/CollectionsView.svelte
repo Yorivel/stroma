@@ -41,7 +41,10 @@
 
   let query = $state('');
   let cards = $state<CollectionCard[]>([]);
-  let total = $state(0);
+  /** Where the next page starts (null: every one is read). */
+  let next = $state<number | null>(null);
+  /** The next page couldn't be read: it is asked for again only by its button. */
+  let stopped = $state(false);
   /** A read is under way (the first page: skeleton rows). */
   let reading = $state(false);
   /** Nexus couldn't say (the game isn't known there, or it couldn't be asked). */
@@ -54,12 +57,14 @@
   async function read(from: number) {
     const ask = from ? asked : ++asked;
     reading = true;
+    stopped = false;
     const found = await browse(query || null, from);
     if (ask !== asked) return;
     reading = false;
+    if (!found && from) return void (stopped = true);
     if (!found) return void (message = "Nexus Mods doesn't list collections for this game, or couldn't be asked.");
     message = null;
-    total = found.total;
+    next = found.next;
     cards = from ? [...cards, ...found.cards.filter((c) => !cards.some((k) => k.slug === c.slug))] : found.cards;
   }
 
@@ -72,6 +77,7 @@
     timer = window.setTimeout(
       () => {
         cards = [];
+        next = null;
         void read(0);
       },
       search ? 300 : 0,
@@ -187,8 +193,14 @@
     waiting={(r) => typeof r === 'number'}
     bind:selected
     onopen={(r) => typeof r !== 'number' && onopen(r)}
-    onend={() => !reading && cards.length < total && void read(cards.length)}
+    onend={() => !reading && !stopped && next !== null && void read(next)}
   />
+  {#if stopped}
+    <p class="view-message">
+      Nexus Mods couldn't be asked for more.
+      <button class="link" onclick={() => next !== null && void read(next)}>Try Again</button>
+    </p>
+  {/if}
 {/snippet}
 
 <style>

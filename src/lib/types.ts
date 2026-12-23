@@ -1082,7 +1082,8 @@ export interface CollectionCard {
 
 /** A page of a game's collections (core: nexus::collections::Found). */
 export interface CollectionsFound {
-  total: number;
+  /** Where the next page starts; null: this was the last. */
+  next: number | null;
   cards: CollectionCard[];
 }
 

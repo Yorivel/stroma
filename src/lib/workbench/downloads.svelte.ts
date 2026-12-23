@@ -160,6 +160,7 @@ export class Downloads {
     this.game = game;
     if (fresh) {
       this.files = {};
+      this.#asked.clear();
       this.descriptions = {};
     }
     const view = await host.call<DownloadsView>('downloads', { game });
@@ -221,15 +222,19 @@ export class Downloads {
       .catch((e) => log.warn(`Nexus Mods page ${id}: ${e}`));
   }
 
-  /** Reads pages' files, those not read yet, in one request. */
+  /** The pages whose files were asked for: each once, also one Nexus says nothing about. */
+  #asked = new Set<number>();
+  /** Reads pages' files, those not asked for yet, in one request. */
   async readFiles(...modIds: number[]) {
     const game = this.#host.current?.game.id;
-    const ids = modIds.filter((id) => !this.files[id]);
+    const ids = modIds.filter((id) => !this.files[id] && !this.#asked.has(id));
     if (!game || !ids.length) return;
+    ids.forEach((id) => this.#asked.add(id));
     try {
       const found = await invoke<Record<number, ModFile[]>>('nexus_files', { game, modIds: ids });
-      this.files = { ...this.files, ...found };
+      if (Object.keys(found).length) this.files = { ...this.files, ...found };
     } catch (e) {
+      ids.forEach((id) => this.#asked.delete(id)); // (asked again when their cards show again)
       log.warn(`Nexus Mods files: ${e}`);
     }
   }
@@ -324,6 +329,7 @@ export class Downloads {
     if (!host.premium) return this.getFile(modId);
     const into = this.openPlace();
     if (!into) return;
+    this.#asked.delete(modId); // (the user asks: Nexus is asked again)
     await this.readFiles(modId);
     const files = this.files[modId];
     if (!files) return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");

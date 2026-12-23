@@ -1049,3 +1049,15 @@ html.dragging-view.drop-here * {
   padding: 5px 9px 5px 20px;
   overflow-wrap: anywhere;
 }
+.view-message .link {
+  padding: 0;
+  font: inherit;
+  color: var(--fg-link);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.view-message .link:hover {
+  color: var(--fg-link-active);
+  text-decoration: underline;
+}
