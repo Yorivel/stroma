@@ -62,6 +62,18 @@ describe('Tools', () => {
     expect(new Tools(host()).problem(0)).toBeNull();
   });
 
+  it('starts a tool once for a double click', async () => {
+    const asked: string[] = [];
+    const h = host();
+    h.call = async <T>(command: string) => (asked.push(command), null as T);
+    const tools = new Tools(h);
+    tools.list = { gameExe: null, tools: [tool('Editor')] };
+    await Promise.all([tools.run(0), tools.run(0)]);
+    expect(asked).toEqual(['run_tool']);
+    await tools.run(0);
+    expect(asked).toEqual(['run_tool', 'run_tool']);
+  });
+
   it('keeps the chosen tool chosen where it moved, and the game when it is gone', async () => {
     const saved: Tool[][] = [];
     const tools = new Tools(host([], saved));

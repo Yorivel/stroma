@@ -1698,7 +1698,7 @@
 
   /** What a run comes to for the user: it never started right, its mods weren't in it, or what it wrote. */
   function runEnded(
-    { game, tool, failed, withoutMods, output: files, outputMod }: GameEnded,
+    { game, tool, failed, withoutMods, loader, output: files, outputMod }: GameEnded,
     name: string,
     here: boolean,
   ) {
@@ -1714,7 +1714,10 @@
       notify(
         'warning',
         `${name} ran without its mods: nothing of Stroma's came into it.`,
-        "A virus scanner may have taken Stroma's files away. Launching from Stroma puts them back.",
+        // (with a reason of its own, that is told beside this)
+        loader.length
+          ? ''
+          : "A virus scanner may have taken Stroma's files away. Launching from Stroma puts them back.",
         [...(tool || !again ? [] : [launch]), showOutput],
       );
     }

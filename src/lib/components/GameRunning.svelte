@@ -94,8 +94,8 @@
           {#if run.modded && run.arrived === false}
             <p class="onboarding-a-signin-subtitle wrap failed" role="alert">
               <span class="codicon codicon-warning" aria-hidden="true"></span>The mods didn't come in: nothing of
-              Stroma's is in {what}. A virus scanner may have taken Stroma's files away. Close it and launch it from
-              Stroma again.
+              Stroma's is in {what}. Its log in Output may say why, or a virus scanner took Stroma's files away. Close
+              it and launch it from Stroma again.
             </p>
           {/if}
           {#if mods?.mounted.length}

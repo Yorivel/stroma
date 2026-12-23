@@ -136,6 +136,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A menu or the Command Palette stayed open when a shortcut moved the keyboard elsewhere
 - A game's Nexus Mods tab, collection or file showed, and launched, the game shown before it
 - Remove from Stroma... on Home named a key that did nothing there
+- A double click on a tool's Run started it twice
 
 ## [0.50.0] - 2026-12-22
 

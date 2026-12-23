@@ -123,22 +123,28 @@ export class Tools {
     const current = this.#host.current;
     if (!current) return;
     if (index < 0) return void this.#host.launchGame(current.game);
-    this.#tell(
-      current.game,
-      this.name(index),
-      await this.#host.call<string[]>('run_tool', { game: current.game.id, index }),
-    );
+    const { game } = current;
+    await this.#start(`${game.id}|${index}`, game, this.name(index), 'run_tool', { game: game.id, index });
   }
 
   /** Runs a program that isn't among the tools (a mod's). */
   async runProgram(tool: Tool) {
     const current = this.#host.current;
     if (!current) return;
-    this.#tell(
-      current.game,
-      tool.name,
-      await this.#host.call<string[]>('run_program', { game: current.game.id, tool }),
-    );
+    const { game } = current;
+    await this.#start(`${game.id}|${tool.exe}`, game, tool.name, 'run_program', { game: game.id, tool });
+  }
+
+  /** The tools on their way: a second press meanwhile (a double click) starts none again. */
+  #starting = new Set<string>();
+  async #start(id: string, game: Game, name: string, command: string, args: Record<string, unknown>) {
+    if (this.#starting.has(id)) return;
+    this.#starting.add(id);
+    try {
+      this.#tell(game, name, await this.#host.call<string[]>(command, args));
+    } finally {
+      this.#starting.delete(id);
+    }
   }
 
   /** What couldn't be used of `game`'s mods, which the tool `name` sees. */
