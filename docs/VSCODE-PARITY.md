@@ -645,7 +645,16 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - A task in a notification (VS Code's `withProgress` at `ProgressLocation.Notification`, cancellable), checked live
   2026-12-14 against the sandbox extension's Parity: Show Test Progress: the info icon, "<title>: <message>", Cancel as
   its button, no close button, the toast staying while the task runs, a discrete 2 px `progressBar.background` bar along
-  the bottom (its width the fraction done). Used by Back Up and Import (Workbench `withProgress`).
+  the bottom (its width the fraction done). All of Stroma's longer work is shown this way, from one list
+  (`lib/workbench/operations.svelte.ts`): downloads, installs, collections, backups, moves and imports.
+  Hidden, it goes on in the status bar; a failure has Retry where the work can be started again; closing Stroma asks
+  while something runs (`lib/workbench/leaving.ts`), as VS Code does for running tasks.
+- An edit that takes longer than 150 ms (deleting, renaming, copying) shows in the status bar only, as Explorer's file
+  operations do in VS Code (`ProgressLocation.Window`).
+- What an error is about is in its text, and a failed command has Show Output.
+- Menus and the Quick Input close as the focus leaves them (`contextMenuHandler.ts:105`,
+  `quickInputController.ts:373-377`); a tab of another game (its Nexus Mods tab, a collection, a file) brings that game
+  along, as the active editor's repository does (`scmViewService.ts:311-333`).
 
 ### Notification centre and bell (#30)
 

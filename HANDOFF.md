@@ -72,6 +72,37 @@ mods are in when they aren't") now checks a repair: the failure should no longer
 - Rename a mod, and leave the box open while you switch to another window and back: what you typed must stay.
 - Save in a game with Saves & Settings open: the new save is there once the game ends.
 
+## Phase 3 of the UX audit: built (2026-12-23)
+
+"Stroma always says what it is doing, and how it ended." In short:
+
+- Downloads, installs, collections and backups are in one list, each with progress, Cancel, and Retry when it failed;
+  downloads can be paused. The button that started one shows it. Closing Stroma asks while something runs.
+- An installed mod is turned on (setting `enable-new-mods`), selected and named. A free account does the same with Mod
+  Manager Download and the archive in Downloads.
+- Edits run off the window's thread, one at a time for each game (`alone` in `commands/mod_list.rs`).
+- The running card says whether the mods really came in; at the end: ran without its mods, ended right away with which
+  error, and which files were written.
+- A menu or the palette closes as the keyboard leaves it. A game's Nexus Mods tab, collection or file brings its game
+  along.
+
+**None of it was seen on Windows; the Rust tests ran on CI.** To try (throwaway setup for the last three):
+
+- Launch a modded game from Stroma, then from Steam: the card goes from "was started with" to "runs with" the mods. The
+  game's log in Output starts with "... started with the mods".
+- A game with a launcher of its own: no warning while only the launcher is open.
+- A tool that writes files: at its end a notification with the number and Show Files. A game that wrote nothing: none.
+- Double-click Install; cancel a large install halfway (nothing may be left in the mods folder); pause and resume a
+  download (a pause lasts until Stroma closes).
+- Turn two mods on and off quickly, then delete one: the list ends as clicked. Delete a mod of several GB: the window
+  stays usable and the status bar says "Deleting 1 mod".
+- Take Stroma's DLL out of a throwaway game's folder and start it from Steam: the card warns.
+- A tool whose exe misses a DLL: "ended right away: a file it needs is missing".
+- A modded game with a slow start (over ten seconds): the warning must **not** show. It would be a false alarm.
+
+Not done: cancelling "Setting up 7-Zip" and "Preparing Mods"; Update on many downloads with a free account opens a page
+for each at once.
+
 ## Done
 
 1. **Ignore Conflict (#84)**, `8d93dc5`. A file in the Conflicts view (and in a mod window's Conflicts tab) has Ignore
@@ -243,6 +274,6 @@ care).
 
 ## Next
 
-1. The checks above, then phases 3 to 6 of the UX audit.
+1. The checks above, then phases 4 to 6 of the UX audit.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.

@@ -255,6 +255,10 @@ game's folder, which the game loads itself, and the mods reach the game however 
 - **Taken out again** when the game leaves Stroma, when its library moves (the note is written again) and when
   Stroma is uninstalled; a file there Stroma didn't write is never replaced or removed. The vanilla check leaves
   Stroma's two files out; any other DLL in their place is an extra file its Clean Up moves away.
+- **The session log's first line** (`access::began`) is written once the file calls are hooked, before the program's own
+  code runs, so a program that runs on without one has no mods in it. `running.rs` counts only a log written since the
+  run began, waits ten seconds of the running program, and says so in the card and at the end. When the DLL gives up (no
+  list, a damaged one, an updated game) it writes why (`loader-failed`).
 - **While the game mounts its mods** the session log says how far that is (`access::step`, the plugin's loader's `part`
   and `mounted`), each line written through a handle of its own, as Windows tells of a write only when the file is closed.
   `access::Mounting` reads them for both that show it: the window's card (`running.rs`, `GameRunning.svelte`) and the
