@@ -99,6 +99,7 @@
   .viewpane-filter {
     position: relative;
     flex: 1;
+    min-width: 0; /* (else the input's own width pushes the funnel under the next action) */
     height: 24px;
     font-size: 12px;
     align-items: center;
