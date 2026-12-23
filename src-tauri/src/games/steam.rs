@@ -4,6 +4,7 @@
 //! - Libraries: `<Steam>\steamapps\libraryfolders.vdf`.
 //! - Games: `<library>\steamapps\appmanifest_<id>.acf` (name, folder under `steamapps\common`, build id).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::vdf;
@@ -100,13 +101,41 @@ pub fn apps_in(library: &Path) -> Vec<SteamApp> {
     apps
 }
 
+/// The library folder each game is in, as Steam lists it.
+fn homes(steam: &Path) -> BTreeMap<u32, PathBuf> {
+    let list = steam.join("steamapps").join("libraryfolders.vdf");
+    let Some(root) = std::fs::read_to_string(list).ok().as_deref().and_then(vdf::parse) else { return BTreeMap::new() };
+    let libraries = root.get("libraryfolders").map_or_default(vdf::Value::pairs);
+    let games = libraries.iter().filter_map(|(_, library)| {
+        let path = library.str("path")?;
+        let apps = library.get("apps").map_or_default(vdf::Value::pairs);
+        Some(apps.iter().filter_map(move |(id, _)| Some((id.parse().ok()?, PathBuf::from(path)))))
+    });
+    games.flatten().collect()
+}
+
+/// Each game once: a library copied to another drive with both kept, or an old one beside the new, has its games twice.
+/// The one Steam uses stays (in its library of `homes`), else the first.
+fn each_once(apps: Vec<SteamApp>, homes: &BTreeMap<u32, PathBuf>) -> Vec<SteamApp> {
+    let mut kept: Vec<SteamApp> = Vec::new();
+    for app in apps {
+        match kept.iter_mut().find(|k| k.app_id == app.app_id) {
+            Some(first) if homes.get(&app.app_id).is_some_and(|home| app.folder.starts_with(home)) => *first = app,
+            Some(_) => {}
+            None => kept.push(app),
+        }
+    }
+    kept
+}
+
 /// Every installed Steam game on this PC, sorted by name.
 pub fn installed_apps() -> Vec<SteamApp> {
     let Some(steam) = steam_folder() else {
         log::info!("steam: not installed");
         return Vec::new();
     };
-    let mut apps: Vec<SteamApp> = library_folders(&steam).iter().flat_map(|l| apps_in(l)).collect();
+    let found = library_folders(&steam).iter().flat_map(|l| apps_in(l)).collect();
+    let mut apps = each_once(found, &homes(&steam));
     apps.sort_by_key(|a| name_key(&a.name));
     log::debug!("steam: {} installed game(s)", apps.len());
     apps
@@ -206,6 +235,36 @@ mod tests {
         assert_eq!(apps[0].name, "Crimson Desert");
         assert_eq!(apps[0].folder, lib.join("steamapps").join("common").join("Crimson Desert"));
         assert_eq!(apps[0].build_id.as_deref(), Some("26636972"));
+    }
+
+    #[test]
+    fn a_game_in_two_libraries_is_listed_once_where_steam_has_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (steam, copy) = (tmp.path().join("Steam"), tmp.path().join("Copy"));
+        for d in [&steam, &copy] {
+            fs::create_dir_all(d.join("steamapps")).unwrap();
+            app_manifest(d, 7, "A", "A");
+            app_manifest(d, 8, "B", "B");
+        }
+        let path = |p: &Path| p.display().to_string().replace('\\', "\\\\");
+        let vdf_text = format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" \"apps\" {{ \"8\" \"1\" }} }} \
+             \"1\" {{ \"path\" \"{}\" \"apps\" {{ \"7\" \"1\" }} }} }}",
+            path(&steam),
+            path(&copy),
+        );
+        fs::write(steam.join("steamapps").join("libraryfolders.vdf"), vdf_text).unwrap();
+        let both = || library_folders(&steam).iter().flat_map(|l| apps_in(l)).collect::<Vec<_>>();
+        assert_eq!(both().len(), 4);
+        let of = |apps: Vec<SteamApp>, id| {
+            let found: Vec<PathBuf> = apps.into_iter().filter(|a| a.app_id == id).map(|a| a.folder).collect();
+            assert_eq!(found.len(), 1);
+            found[0].clone()
+        };
+        let known = homes(&steam);
+        assert!(of(each_once(both(), &known), 7).starts_with(&copy));
+        assert!(of(each_once(both(), &known), 8).starts_with(&steam));
+        assert!(of(each_once(both(), &BTreeMap::new()), 7).starts_with(&steam), "not listed: the first");
     }
 
     #[test]

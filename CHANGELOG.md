@@ -28,6 +28,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Installing, updating, deleting or moving mods stays with the game and profile it was started in. Opening another game meanwhile sent the rest there: a finished download was installed into the wrong game, and the window could go blank with "500 Internal Error"
 - Install on a "Downloaded" notification puts the mod into the game it was downloaded for, whichever is open by then
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
+- A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it
 - The Output view's filter was wider than its place, which could hide its filter button under the list beside it
 
 ## [0.50.0] - 2026-12-22
