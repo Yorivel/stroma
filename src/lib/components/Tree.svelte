@@ -1,22 +1,21 @@
 <script lang="ts" generics="Row extends TreeRow">
   /**
-   * A read-only tree of a side bar view (ConflictsTree, GameFolderTree), working as VS Code's trees do: one focused and
-   * selected row, the arrows, Home / End / Page Up / Page Down, Left and Right to fold, type to jump; virtual, as the
-   * mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
+   * A read-only tree of a side bar view (ConflictsTree, GameFolderTree), working as VS Code's trees do: every list's keys
+   * and clicks (lib/list.svelte.ts), Left and Right to fold; virtual, as the mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
    * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts), and a button. The right-click menu
-   * and Enter act on the row. With `multiple`, several rows can be selected as in the Explorer (Ctrl and Shift clicks,
-   * Shift with the arrows, Ctrl+A), and the menu acts on them. Rows can have a checkbox (`oncheck`, Space too), be
+   * and Enter act on the row. With `multiple`, several rows can be selected as in the Explorer, and the menu acts on
+   * them. Rows can have a checkbox (`oncheck`, Space too), be
    * dragged into others (`drop`), and have their name typed in place (`edit`).
    */
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import { untrack, type Snippet } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
-  import { navigate } from '#lib/keys.ts';
+  import type { Snippet } from 'svelte';
+  import { ListState } from '#lib/list.svelte.ts';
+  import { keepsScroll } from '#lib/place.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
-  import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, TypeAhead, type TreeRow } from '#lib/tree.ts';
+  import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, type TreeRow } from '#lib/tree.ts';
   import type { MenuEntry } from '#lib/types.ts';
 
   let {
@@ -34,6 +33,7 @@
     drop,
     edit = null,
     first = false,
+    place,
   }: {
     /** The rows showing: those under a key in `folded` left out. */
     rows: Row[];
@@ -62,13 +62,11 @@
     edit?: { key: string; box: Snippet } | null;
     /** It takes the focus when the window or view it is in opens (lib/focus.ts). */
     first?: boolean;
+    /** The name its place is kept under while it doesn't show (lib/place.ts). */
+    place?: string;
   } = $props();
 
   const id = $props.id();
-  let focused = $state<string | null>(null);
-  /** The selected rows' keys, and where a Shift selection starts. */
-  const selection = new SvelteSet<string>();
-  let anchor: string | null = null;
   let tree = $state<HTMLDivElement>();
   let scroller = $state<HTMLDivElement>();
   let viewHeight = $state(0);
@@ -78,49 +76,36 @@
   const shownRange = $derived(shownRangeOf(scrollTop, viewHeight, rows.length));
   const shownRows = $derived(rows.slice(shownRange.first, shownRange.last));
 
-  // A row gone (a mod turned off, a group folded away): no focus on it.
-  $effect(() => {
-    const keys = new Set(rows.map((r) => r.key));
-    untrack(() => {
-      if (focused && !keys.has(focused)) focused = null;
-      for (const key of selection) if (!keys.has(key)) selection.delete(key);
-    });
+  const list = new ListState({
+    keys: () => rows.map((r) => r.key),
+    labels: () => rows.map((r) => r.label),
+    multiple: () => multiple,
+    page: () => Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1),
+    onopen: (key) => onopen(rowOf(key)!),
+    place: () => place,
+    reveal(index) {
+      if (!scroller) return;
+      const to = revealTop(index, scroller.scrollTop, scroller.clientHeight);
+      if (to !== scroller.scrollTop) scroller.scrollTop = to;
+      scrollTop = scroller.scrollTop;
+    },
   });
-
-  /** Makes rows the only ones selected. */
-  function select(keys: string[]) {
-    selection.clear();
-    for (const key of keys) selection.add(key);
-  }
-
-  /** Focuses (and selects) a row, scrolling it into view; `extend`: selects from the anchor to it. */
-  function setFocus(key: string, extend = false) {
-    focused = key;
-    const index = rows.findIndex((r) => r.key === key);
-    const from = multiple && extend ? rows.findIndex((r) => r.key === anchor) : -1;
-    if (from < 0) {
-      anchor = key;
-      select([key]);
-    } else select(rows.slice(Math.min(from, index), Math.max(from, index) + 1).map((r) => r.key));
-    if (!scroller || index < 0) return;
-    const to = revealTop(index, scroller.scrollTop, scroller.clientHeight);
-    if (to !== scroller.scrollTop) scroller.scrollTop = to;
-    scrollTop = scroller.scrollTop;
-  }
+  const rowOf = (key: string | null | undefined) => rows.find((r) => r.key === key);
 
   function fold(row: Row, open?: boolean) {
     if (!row.foldable) return;
     onfold({ ...folded, [row.key]: open === undefined ? !folded[row.key] : !open });
   }
 
-  /** Focuses the tree, at row `key` (it must show) or at the row focused last, else the first. */
-  export function focus(key = focused ?? rows[0]?.key) {
+  /** Focuses the tree, at row `key` (it must show), which is selected; or as it was, else at the first row. */
+  export function focus(key?: string) {
     tree?.focus({ preventScroll: true });
-    if (key) setFocus(key);
+    if (key) list.focus(key, 'alone');
+    else if (list.focused === null && rows[0]) list.focus(rows[0].key);
   }
 
   /** Selects row `key` and scrolls it into view, the focus staying where it is. */
-  export const show = (key: string) => setFocus(key);
+  export const show = (key: string) => list.focus(key, 'alone');
 
   // Dragging a row into another (listView.ts; pointer events, as HTML5 drags are dead in this window: viewdrag.svelte.ts)
   let drag = $state<{ row: Row; x: number; y: number; to: string | null } | null>(null);
@@ -154,77 +139,47 @@
   $effect(() => () => endDrag(false));
 
   function rowClick(e: MouseEvent, row: Row) {
-    if (justDragged) return;
-    if (multiple && e.ctrlKey) {
-      if (!selection.delete(row.key)) selection.add(row.key);
-      focused = anchor = row.key;
-      return;
-    }
-    setFocus(row.key, e.shiftKey);
-    if (multiple && e.shiftKey) return;
+    if (justDragged || !list.click(e, row.key)) return;
     // (a group folds with a single click, as folders do with workbench.tree.expandMode "singleClick")
     if (row.foldable) fold(row);
     else onpick?.(row);
   }
 
-  const typeAhead = new TypeAhead();
+  /** The rows an action on `row` is for: the selection when it is in it, else it alone. */
+  const picked = (row: Row) => list.picked(row.key).map((key) => rowOf(key)!);
 
-  /** Keys while the tree has focus (listCommands.ts). */
+  /** Keys while the tree has focus: its part's, the tree's own, then every list's (lib/list.svelte.ts). */
   function treeKeydown(e: KeyboardEvent) {
     if (e.target !== tree) return;
-    const at = rows.findIndex((r) => r.key === focused);
+    const at = rows.findIndex((r) => r.key === list.focused);
     const row = rows[at];
-    // (as the menu: the selection when the row is in it, else the row alone)
-    const picked = row && !selection.has(row.key) ? [row] : rows.filter((r) => selection.has(r.key));
-    if (row && onkey?.(e, row, picked)) return e.preventDefault();
-    if (multiple && e.ctrlKey && e.key === 'a') {
-      select(rows.map((r) => r.key));
-      return e.preventDefault();
-    }
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const page = Math.max(1, Math.floor(viewHeight / ROW_HEIGHT) - 1);
-    const move = (to: number) => {
-      const r = rows[Math.max(0, Math.min(rows.length - 1, to))];
-      if (r) setFocus(r.key, e.shiftKey);
-    };
-    const step = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    if (step !== null) move(step);
-    else if (e.key === 'PageDown') move(at + page);
-    else if (e.key === 'PageUp') move(at - page);
-    else if (e.key === 'ArrowLeft' && row) {
-      if (row.foldable && !folded[row.key]) fold(row, false);
-      else if (row.depth > 0) move(rows.slice(0, at).findLastIndex((r) => r.depth < row.depth));
-    } else if (e.key === 'ArrowRight' && row?.foldable) {
-      if (folded[row.key]) fold(row, true);
-      else if (rows[at + 1]?.depth === row.depth + 1) move(at + 1);
-    } else if (e.key === ' ' && row) {
+    if (row && onkey?.(e, row, picked(row))) return e.preventDefault();
+    if (row && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && treeKey(e.key, row, at)) e.preventDefault();
+    else list.keydown(e);
+  }
+
+  /** Left and Right fold and go between a group and its rows; Space ticks or folds. */
+  function treeKey(key: string, row: Row, at: number): boolean {
+    const open = row.foldable && !folded[row.key];
+    if (key === 'ArrowLeft' && open) fold(row, false);
+    else if (key === 'ArrowLeft') {
+      const parent = rows.slice(0, at).findLast((r) => r.depth < row.depth);
+      if (parent) list.focus(parent.key);
+    } else if (key === 'ArrowRight' && row.foldable && !open) fold(row, true);
+    else if (key === 'ArrowRight') {
+      if (open && rows[at + 1]?.depth === row.depth + 1) list.focus(rows[at + 1].key);
+    } else if (key === ' ') {
       if (oncheck) oncheck(row);
       else fold(row);
-    } else if (e.key === 'Enter' && row) onopen(row);
-    else if (e.key === 'Escape' && focused) {
-      focused = null;
-      selection.clear();
-    } else if (e.key.length === 1 && !e.shiftKey) {
-      const to = typeAhead.find(
-        e.key,
-        at,
-        rows.map((r) => r.label),
-      );
-      if (to >= 0) setFocus(rows[to].key);
-    } else return;
-    e.preventDefault();
+    } else return false;
+    return true;
   }
 
   function rowMenu(target: Element): MenuEntry[] | null {
-    const key = target === tree ? focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
-    const row = key ? rows.find((r) => r.key === key) : undefined;
+    const row = rowOf(target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key);
     if (!row) return null;
-    if (selection.has(row.key)) focused = row.key;
-    else setFocus(row.key);
-    return menu(
-      row,
-      rows.filter((r) => selection.has(r.key)),
-    );
+    list.aim(row.key);
+    return menu(row, picked(row));
   }
 </script>
 
@@ -245,6 +200,7 @@
     scrolled = scrollTop > 0;
   }}
   {@attach scrollbar()}
+  {@attach place !== undefined && keepsScroll(place)}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
@@ -252,7 +208,7 @@
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
-    aria-activedescendant={focused && shownRows.some((r) => r.key === focused) ? `${id}-${focused}` : undefined}
+    aria-activedescendant={shownRows.some((r) => r.key === list.focused) ? `${id}-${list.focused}` : undefined}
     tabindex="0"
     bind:this={tree}
     onkeydown={treeKeydown}
@@ -260,9 +216,7 @@
     {@attach first && takesFocus()}
     {@attach contextmenu(rowMenu)}
     onclick={(e) => {
-      if (e.target !== tree) return;
-      focused = null;
-      selection.clear();
+      if (e.target === tree) list.clear();
     }}
   >
     <div class="spacer-rows" style:height="{shownRange.first * ROW_HEIGHT}px"></div>
@@ -273,8 +227,8 @@
         class={[
           'monaco-list-row',
           {
-            selected: selection.has(row.key),
-            focused: focused === row.key,
+            selected: list.selection.has(row.key),
+            focused: list.focused === row.key,
             missing: row.missing,
             dim: row.dim,
             'drop-target': drag?.to === row.key,
@@ -282,7 +236,7 @@
         ]}
         role="treeitem"
         tabindex="-1"
-        aria-selected={selection.has(row.key)}
+        aria-selected={list.selection.has(row.key)}
         aria-expanded={row.foldable ? !folded[row.key] : undefined}
         aria-level={row.depth + 1}
         aria-setsize={rows.length}
