@@ -13,7 +13,7 @@ import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
-import { leaveTexts, saveText, type UnsavedTexts } from './texts';
+import { fromBin, leaveTexts, saveText, TO_BIN, type UnsavedTexts } from './texts';
 import { targetOf, type Target, type Workbench } from './context';
 
 /** What the mod window needs of the workbench besides the shared context. */
@@ -173,15 +173,17 @@ export class ModWindowArea {
     // (a program among a mod's files: run beside the game as a tool, seeing the mods)
     const program = open.name !== null && !dir && !row.file.hidden && PROGRAM.test(path);
     const cannot = program ? tools.problem(MOD_PROGRAM) : null;
+    // (what works on one file is left out for several: the row under the pointer alone would be a guess)
+    const one = selected.length === 1;
     return [
-      ...(program
+      ...(program && one
         ? [
             { label: 'Run', disabled: !!cannot, run: () => void tools.modProgram(path, false) },
             { label: 'Add to Tools', run: () => void tools.modProgram(path, true) },
             'separator' as const,
           ]
         : []),
-      ...(text
+      ...(text && one
         ? [
             { label: 'Edit', keybinding: 'Enter', run: () => (this.open = { ...open, tab: 'text', file: path }) },
             'separator' as const,
@@ -197,8 +199,10 @@ export class ModWindowArea {
             },
           ]),
       'separator',
-      { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.revealFile(path) },
-      { label: 'Copy Relative Path', run: () => void copyText(shownPath(path)) },
+      ...(one
+        ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.revealFile(path) }]
+        : []),
+      { label: 'Copy Relative Path', run: () => void copyText(files.map((f) => shownPath(f.path)).join('\n')) },
     ];
   };
 
@@ -277,9 +281,8 @@ export class ModWindowArea {
         : paths.length
           ? `Are you sure you want to delete the ${paths.length} selected files and folders?`
           : 'Are you sure you want to delete all files in Game Output?',
-      "The files the game and its mods wrote can include mods' settings. They go to the Recycle Bin; where it is off, " +
-        'they are gone for good.',
-      '&Delete',
+      `The files the game and its mods wrote can include mods' settings. ${fromBin(paths.length)}`,
+      TO_BIN,
     );
     if (sure) await this.#host.edit('delete_output', { paths });
   }

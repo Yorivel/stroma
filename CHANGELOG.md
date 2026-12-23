@@ -61,6 +61,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The box in the title bar searches the mods first, and the commands after a `>`; it says so on top, with the keys of both. The command palette lists the commands used last first, the others by name, and a gear beside each opens its keyboard shortcut.
 - The status bar's items do something: the profile opens another one, the enabled mods the mod list, the game Home, and the plug turns Mods Outside Stroma on or off. The game's version, which only shows, no longer looks like a button.
 - Escape on a right-click menu in Storage and in a mod's window closes the window too, as it does in Settings and Keyboard Shortcuts.
+- Every question before files go to the Recycle Bin has the same button, Move to Recycle Bin, and says that they can be restored; Delete is left for what is gone for good.
 
 ### Fixed
 

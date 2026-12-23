@@ -8,6 +8,7 @@
 import { bytes, nameLines, shortDate } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
+import { fromBin, TO_BIN } from './texts';
 import type { MenuEntry, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
 
 /** What the entries need of the workbench. */
@@ -164,7 +165,7 @@ async function off(host: OwnHost, target: Target | null, name: string, kind: Own
   const { word } = WORDS[kind];
   if (
     how === 'delete' &&
-    !(await host.confirm(`Delete ${name}'s own ${word}?`, 'They go to the Recycle Bin.', '&Delete'))
+    !(await host.confirm(`Are you sure you want to delete ${name}'s own ${word}?`, fromBin(2), TO_BIN))
   )
     return;
   if (how === 'merge' && !(await mayReplace(host, target, kind, name, null))) return;
@@ -264,14 +265,16 @@ export async function deleteSaves(host: OwnHost, rows: SaveRow[]) {
   const { target } = host; // (another profile may be open by the time it is answered)
   const one = files.length === 1;
   const where = [
-    `${one ? 'It goes' : 'They go'} to the Recycle Bin`,
-    ...(files.some((f) => f.kind === 'settings') ? ["the game writes its settings' defaults anew"] : []),
-  ].join('; ');
+    ...(files.some((f) => f.kind === 'settings') ? ["The game writes its settings' defaults anew."] : []),
+    fromBin(files.length),
+  ].join(' ');
   const names = files.map((f) => f.item.name);
   const sure = await host.confirm(
-    one ? `Delete '${names[0]}'?` : `Delete the following ${files.length} files?`,
-    one ? `${where}.` : `${nameLines(names, 'file')}\n\n${where}.`,
-    '&Delete',
+    one
+      ? `Are you sure you want to delete '${names[0]}'?`
+      : `Are you sure you want to delete the following ${files.length} files?`,
+    one ? where : `${nameLines(names, 'file')}\n\n${where}`,
+    TO_BIN,
   );
   if (!sure) return;
   await host.act(

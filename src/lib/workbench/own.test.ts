@@ -168,7 +168,7 @@ describe('a profile’s own saves and settings', () => {
     };
     await deleteSaves(h, rows);
     expect(questions).toHaveLength(1);
-    expect(questions[0]).toContain('Delete the following 3 files?');
+    expect(questions[0]).toContain('delete the following 3 files?');
     const all = [...files, { kind: 'settings', path: file.path }];
     expect(edits).toEqual([['delete', { ...of, files: all, to: undefined }]]);
   });

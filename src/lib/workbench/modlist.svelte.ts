@@ -6,6 +6,7 @@
 import { copyText } from '#lib/dom.ts';
 import { nameLines, plural } from '#lib/format.ts';
 import { confirm } from '#lib/tauri.ts';
+import { fromBin, TO_BIN } from './texts';
 import {
   unmet,
   type Download,
@@ -478,10 +479,10 @@ export class ModListActions {
         : `Are you sure you want to delete the following ${mods.length} mods?`,
       `${why ? why + '\n\n' : ''}${mods.length > 1 ? nameLines(mods, 'mod') + '\n\n' : ''}${
         mods.length === 1 ? 'It leaves' : 'They leave'
-      } every profile. You can restore from the Recycle Bin.${
+      } every profile. ${fromBin(mods.length)}${
         unsaved.length ? `\n\nYour changes to ${unsaved.join(', ')} aren't saved and will be lost.` : ''
       }`,
-      '&Move to Recycle Bin',
+      TO_BIN,
     );
   }
 }
