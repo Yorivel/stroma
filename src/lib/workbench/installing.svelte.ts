@@ -6,6 +6,8 @@
 import { baseName } from '#lib/tree.ts';
 import type {
   Choice,
+  DownloadsView,
+  DownloadUpdate,
   Entry,
   FailedInstall,
   FomodAnswer,
@@ -117,7 +119,7 @@ export class Installing {
     const host = this.#host;
     if (!target) return;
     const { game, profile } = target;
-    if (files?.length === 1) replace ??= this.#updatedBy(files[0], game);
+    if (files?.length === 1) replace ??= await this.#updatedBy(files[0], game);
     host.keepProfileTab(target);
     const done = await host.call<InstallReport>('install_mods', { game, profile, files, replace, answers });
     if (!done) return host.refresh();
@@ -215,13 +217,19 @@ export class Installing {
     if (choice) await this.#host.edit('choose_parts', { name: entry.name, choice }, target);
   }
 
-  /** The installed mod of `game` that the archive at `path` is the update of. */
-  #updatedBy(path: string, game: string): string | undefined {
-    const downloads = this.#host.downloads;
-    if (downloads.game !== game) return undefined;
+  /** The installed mod of `game` that the archive at `path` is the update of (a game that isn't the one shown: asked
+   *  of the core). */
+  async #updatedBy(path: string, game: string): Promise<string | undefined> {
+    const { downloads } = this.#host;
+    const shown = downloads.game === game;
+    const view = shown ? downloads.view : await this.#host.call<DownloadsView>('downloads', { game });
     const file = baseName(path);
-    const id = downloads.view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
-    return id == null ? undefined : Object.values(downloads.updates).find((u) => u.file?.fileId === id)?.modName;
+    const id = view?.downloads.flatMap((d) => d.archives).find((a) => a.file === file)?.fileId;
+    if (id == null) return undefined;
+    const updates = shown
+      ? Object.values(downloads.updates)
+      : await this.#host.call<DownloadUpdate[]>('download_updates', { game, fresh: false });
+    return updates?.find((u) => u.file?.fileId === id)?.modName;
   }
 
   /** What the updates changed: the hidden files they don't have any more, and the new names their files offer. */

@@ -50,6 +50,17 @@ describe('Installing', () => {
     expect(log).toEqual(['keep Alba|Default', 'view Alba', 'info: Completed installing mod.', 'downloads Alba']);
   });
 
+  it('finds the mod an archive updates in a game that is not shown too', async () => {
+    const { h, calls } = host({
+      install_mods: report(1),
+      downloads: { downloads: [{ archives: [{ file: 'brin.zip', fileId: 9 }] }] },
+      download_updates: [{ modName: 'Of Brin', file: { fileId: 9 } }],
+    });
+    const target = { game: 'Brin', profile: 'Main' };
+    await new Installing(h).install(['D:\\dl\\brin.zip'], undefined, undefined, target);
+    expect(calls.find(([c]) => c === 'install_mods')?.[1]).toMatchObject({ ...target, replace: 'Of Brin' });
+  });
+
   it("offers the new name of an update's renamed file, in its notification and the mod's menu, until taken", async () => {
     const { h, log } = host({ install_mods: report(1, [], {}, { 'Old Name': 'New Name' }) });
     const installing = new Installing(h);
