@@ -62,6 +62,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The status bar's items do something: the profile opens another one, the enabled mods the mod list, the game Home, and the plug turns Mods Outside Stroma on or off. The game's version, which only shows, no longer looks like a button.
 - Escape on a right-click menu in Storage and in a mod's window closes the window too, as it does in Settings and Keyboard Shortcuts.
 - Every question before files go to the Recycle Bin has the same button, Move to Recycle Bin, and says that they can be restored; Delete is left for what is gone for good.
+- Help > About Stroma is a window with the versions of Stroma, WebView2 and Windows, and Copy puts them on the clipboard for a report.
 
 ### Fixed
 

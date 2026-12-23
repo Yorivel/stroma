@@ -305,6 +305,37 @@ pub fn tell(hwnd: isize, kind: DialogKind, message: &str, detail: &str) {
     let _ = (hwnd, kind, message, detail);
 }
 
+/// [`tell`] with a Copy before OK, as VS Code's About; whether Copy was chosen.
+pub fn tell_to_copy(hwnd: isize, message: &str, detail: &str) -> bool {
+    #[cfg(windows)]
+    {
+        win32::task_dialog(hwnd, DialogKind::Info, message, detail, &["&Copy"], 0, false).is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (hwnd, message, detail);
+        false
+    }
+}
+
+/// Windows' name and build, as its own About names them ("Windows 11 24H2 (26100.2033)"); None when it can't be read.
+pub fn windows_version() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        let key =
+            RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").ok()?;
+        let build: String = key.get_value("CurrentBuildNumber").ok()?;
+        let revision: u32 = key.get_value("UBR").unwrap_or_default();
+        let release: String = key.get_value("DisplayVersion").unwrap_or_default();
+        // (its ProductName still says Windows 10 on 11, which starts at build 22000)
+        let name = if build.parse::<u32>().is_ok_and(|b| b >= 22_000) { "Windows 11" } else { "Windows 10" };
+        Some(format!("{name} {release} ({build}.{revision})").replace("  ", " "))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// Windows' folder picker ("Select Folder") over the window `hwnd`, starting in `start`; the folder chosen, or None
 /// if cancelled.
 pub fn pick_folder(hwnd: isize, title: &str, start: &Path) -> Option<PathBuf> {

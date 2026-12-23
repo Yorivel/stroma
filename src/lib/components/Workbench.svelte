@@ -2241,8 +2241,10 @@
   }
 
   async function about() {
-    const version = await getVersion().catch(() => '?');
-    notify('info', `Stroma ${version}`, 'Mod manager.');
+    const text = await call<string | null>('about', {
+      date: builtOn === undefined ? null : new Date(builtOn).toISOString().slice(0, 10),
+    });
+    if (text) await copyText(text);
   }
 
   /** The commands run from the palette, by id, newest first (commandsQuickAccess.ts: VS Code keeps 50). */

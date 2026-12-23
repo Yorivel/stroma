@@ -295,6 +295,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_log_level,
         commands::open_logs_folder,
         commands::ask,
+        commands::about,
         commands::settings_problems,
         commands::nexus_account,
         commands::nexus_sign_in,

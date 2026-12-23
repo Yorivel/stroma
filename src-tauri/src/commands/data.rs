@@ -202,6 +202,23 @@ fn set_one(state: &AppState, key: &str, value: toml::Value) -> Result<SettingsVi
     Ok(SettingsView::of(&state.settings()))
 }
 
+/// Help > About, in Windows' own dialog as VS Code's: Stroma's version and its release's `date`, the `WebView2` that
+/// draws it and Windows. The text when its Copy was chosen, for a report.
+#[tauri::command]
+pub async fn about(app: tauri::AppHandle, window: tauri::WebviewWindow, date: Option<String>) -> Option<String> {
+    let lines = [
+        ("Version", Some(app.package_info().version.to_string())),
+        ("Date", date),
+        ("WebView2", tauri::webview_version().ok()),
+        ("OS", crate::desktop::windows_version()),
+    ];
+    let text: Vec<String> = lines.into_iter().filter_map(|(name, value)| Some(format!("{name}: {}", value?))).collect();
+    let text = text.join("\n");
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let shown = move || crate::desktop::tell_to_copy(hwnd, "Stroma", &text).then_some(text);
+    tauri::async_runtime::spawn_blocking(shown).await.ok().flatten()
+}
+
 /// Asks before something that can't simply be undone, in Windows' own dialog (see [`crate::desktop::ask`]); which of
 /// `buttons` was chosen, none for Cancel. The interface's `choose` and `confirm` (`$lib/tauri`) call it.
 #[tauri::command]
