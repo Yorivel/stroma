@@ -1342,6 +1342,11 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   Install <mod> (author, size) / Skip It; Escape stops before anything changes). The revision's `collection.json`
   (signed in) gives each installer's choices (as earlier answers: the dialog only when they no longer fit) and the
   load order (`put_mods_before`).
+- A revision being installed is kept in `Collections.toml` with the files still to come (`installing`). Each one that
+  arrives, whichever way, is turned on and put in order, the file it replaces turned off; a link's download that a
+  collection waits for installs at once. The page has Continue (prominent) and Finish Without the Rest, and "Revision N:
+  12 of 100 mods in this profile"; the Installed row says "12 of 100 mods in". With the last one the revision counts as
+  installed, as VS Code keeps an extension's old version until the new one is in place.
 - While nothing is searched and a profile has a collection (`Collections.toml`), the view is two sections as the
   Extensions view's Installed and Popular (SideSection, the Installed count as its badge): Installed (the
   collection, "Revision N", "Profile: <name>", "Revision M is out" or "Up to date", and the Downloads list's prominent

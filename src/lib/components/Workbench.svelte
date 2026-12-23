@@ -58,7 +58,7 @@
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
   import { bytes, plural } from '#lib/format.ts';
-  import { collectionChanges } from '#lib/collections.ts';
+  import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
@@ -800,11 +800,11 @@
     },
     openTab: (tab, preview) => openTab(tab, preview),
     openProfile: (game, profile) => openProfile(game, profile),
-    edit: (command, args) => edit(command, args),
-    createProfile: (name) => profileChange('create_profile', { name }),
-    installMods: (files, replace, answers) => installing.install(files, replace, answers),
-    getFile: (modId, fileId, replace, answers) => downloads.getFile(modId, fileId, replace, answers),
-    cleanUpUnusedMods: (outdated) => modActions.cleanUpUnused(outdated),
+    edit: (command, args, target) => edit(command, args, target),
+    createProfile: async (name) => (await profileChange('create_profile', { name }))?.game.profile ?? null,
+    installMods: (files, replace, answers, target) => installing.install(files, replace, answers, target),
+    getFile: (modId, fileId, replace, answers, into) => downloads.getFile(modId, fileId, replace, answers, into),
+    cleanUpUnusedMods: (outdated, target) => modActions.cleanUpUnused(outdated, target),
   });
 
   const showCollections = () => showSide('collections', () => collections.view?.focus());
@@ -913,6 +913,7 @@
     },
     takeView: (view) => takeView(view),
     keepProfileTab: (target) => editorTabs?.keep(profileTabId(target.game, target.profile)),
+    installed: (target) => collections.settle(target),
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
   });
@@ -1912,7 +1913,7 @@
     if (running.includes(game)) notify('info', `'${profile}' is played from the game's next start.`);
   }
 
-  /** A profile created, renamed or deleted: a change to the game, not to a tab's profile. A new profile opens in its
+  /** A profile created, renamed or deleted (its view; nothing: refused): a change to the game, not to a tab's profile. A new profile opens in its
    *  tab; a renamed one's tab follows it (`old` -> `renamed`); a deleted one's (`old`) closes. */
   async function profileChange(command: string, args: Record<string, unknown>, old?: string, renamed?: string) {
     if (!current) return;
@@ -1951,6 +1952,7 @@
       const shown = profileOf(profileTab)?.game === game && profileTab !== before;
       await showView(shown ? viewOf(profileTab) : Promise.resolve(view), profileTab);
     }
+    return view;
   }
 
   /** A profile picked in the side bar: its tab. */
@@ -4105,9 +4107,12 @@
             getLabel={downloads.getLabel}
             canInstall={current?.game.id === open.game}
             oninstall={() => open.details && collections.install(open.game, open.details)}
-            onget={(m) => collections.getMember(m)}
+            onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
             installed={record?.revision ?? null}
-            changes={old && open.details && record && record.revision < open.details.revision
+            progress={record?.installing ?? null}
+            oncontinue={() => void collections.continue(open.game, open.card.slug)}
+            onfinish={() => void collections.finish(open.game, open.card.slug)}
+            changes={old && open.details && record?.revision != null && record.revision < open.details.revision
               ? collectionChanges(old, open.details.members)
               : null}
             onupdate={() => open.details && collections.update(open.game, open.details)}
@@ -4321,8 +4326,8 @@
             installedMenu={(c) =>
               collections.menu(game, c.slug, () => void collections.openSlug(game, c.slug), [
                 {
-                  label: c.latest !== null && c.latest > c.revision ? `Update to Revision ${c.latest}` : 'Update',
-                  disabled: c.latest === null || c.latest <= c.revision,
+                  label: newerRevision(c) ? `Update to Revision ${c.latest}` : 'Update',
+                  disabled: !newerRevision(c),
                   run: () => void collections.reviewUpdate(c),
                 },
               ])}

@@ -31,6 +31,7 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     running,
     takeView: async (v) => void log.push(`view ${v.game.id}`),
     keepProfileTab: (t) => void log.push(`keep ${t.game}|${t.profile}`),
+    installed: async () => {},
     refresh: async () => void log.push('refresh'),
     edit: async (command, args, t) => (log.push(`${t.game}|${t.profile} ${command} ${JSON.stringify(args)}`), view),
   };

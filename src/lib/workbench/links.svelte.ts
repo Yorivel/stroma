@@ -70,7 +70,7 @@ export class Links {
   }
 
   /** Downloads the file a link names into the downloads of the game it is for (asked when several games are), with
-   *  the progress in a notification, then offers to install it. A collection's link (Nexus's "Download with Mod
+   *  the progress in a notification, then offers to install it (one a collection waits for goes in at once). A collection's link (Nexus's "Download with Mod
    *  Manager" on a collection, #64) opens its page instead, in the game's profile. */
   async download(link: string) {
     const host = this.#host;
@@ -98,6 +98,8 @@ export class Links {
     if (collection) return void host.collections.openLink(game, collection);
     const path = await host.downloads.downloadFile(game, link);
     if (!path) return;
+    const file = /\/files\/(\d+)/i.exec(link)?.[1];
+    if (file && (await host.collections.arrived(game, Number(file), path))) return;
     const name = baseName(path);
     const here = host.current?.game.id === game.id;
     // (into the game it was downloaded for, whichever is open when Install is clicked)

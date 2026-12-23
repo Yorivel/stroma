@@ -2,7 +2,7 @@
  * What a collection's newer revision changes (#64): its mods against the revision a profile was installed from, by
  * mod page (a mod's page is the mod; its file is the version).
  */
-import type { CollectionMember } from '#lib/types.ts';
+import type { CollectionMember, InstalledCollection } from '#lib/types.ts';
 
 export interface CollectionChanges {
   /** The new revision's mods whose page the old one hadn't, by file id. */
@@ -12,6 +12,10 @@ export interface CollectionChanges {
   /** The old revision's mods whose page the new one hasn't. */
   removed: CollectionMember[];
 }
+
+/** Whether a newer revision is out than the one a profile has (while one is being installed, that goes first). */
+export const newerRevision = (c: InstalledCollection) =>
+  !c.installing && c.latest !== null && c.revision !== null && c.latest > c.revision;
 
 export function collectionChanges(old: CollectionMember[], latest: CollectionMember[]): CollectionChanges {
   const before = new Map(old.map((m) => [m.modId, m]));

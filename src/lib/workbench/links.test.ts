@@ -33,6 +33,7 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
         void log.push(`install ${files}${into ? ` into ${into.game}` : ''}`),
     } as unknown as Installing,
     collections: {
+      arrived: async (_game: Game, fileId: number) => fileId === 77 && !!log.push('a collection takes 77'),
       openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),
     } as unknown as Collections,
     takeLinks: () => void log.push('take links'),
@@ -55,6 +56,9 @@ describe('Links', () => {
     const here: string[] = [];
     await new Links(host(here, { pick: 'Alba' })).download('nxm://alba/mods/1/files/2');
     expect(here.at(-1)).toBe('info: Downloaded got.zip. [Install]');
+    const waited: string[] = [];
+    await new Links(host(waited)).download('nxm://cyra/mods/1/files/77?key=x');
+    expect(waited.at(-1)).toBe('a collection takes 77'); // (nothing to click)
     // (Install clicked later goes into the game the file is for, whichever is open by then)
     const later: string[] = [];
     const h = host(later);

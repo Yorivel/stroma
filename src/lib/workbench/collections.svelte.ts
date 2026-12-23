@@ -5,6 +5,7 @@
 import { collectionChanges } from '#lib/collections.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
+import { log } from '#lib/log.ts';
 import type {
   AccountView,
   CollectionCard,
@@ -12,8 +13,10 @@ import type {
   CollectionMember,
   CollectionMemberState,
   CollectionPlan,
+  DownloadsView,
   FomodAnswer,
   Game,
+  GameView,
   InstalledCollection,
   MenuEntry,
   PickItem,
@@ -21,8 +24,8 @@ import type {
   Tab,
 } from '#lib/types.ts';
 import type CollectionsView from '#lib/components/CollectionsView.svelte';
-import type { Workbench } from './context';
-import type { Downloads } from './downloads.svelte';
+import { targetOf, type Target, type Workbench } from './context';
+import type { Downloads, Place } from './downloads.svelte';
 
 /** What the Collections area needs of the workbench besides the shared context. */
 export interface CollectionsHost extends Workbench {
@@ -31,12 +34,24 @@ export interface CollectionsHost extends Workbench {
   readonly downloads: Downloads;
   openTab(tab: Tab, preview?: boolean): void;
   openProfile(game: string, profile: string): void;
-  /** An edit of the open profile's list (its command, with the game and profile added). */
-  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
-  createProfile(name: string): Promise<void>;
-  installMods(files?: string[], replace?: string, answers?: Record<string, FomodAnswer[]>): Promise<void>;
-  getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]): Promise<void>;
-  cleanUpUnusedMods(outdated?: Record<string, string>): Promise<void>;
+  /** An edit of the target's list (its command, with the game and profile added); null when it failed. */
+  edit(command: string, args: Record<string, unknown>, target: Target): Promise<GameView | null>;
+  /** Makes a profile of the open game and opens it; its name, or null when it couldn't be made. */
+  createProfile(name: string): Promise<string | null>;
+  installMods(
+    files: string[],
+    replace: string | undefined,
+    answers: Record<string, FomodAnswer[]>,
+    target: Target,
+  ): Promise<void>;
+  getFile(
+    modId: number,
+    fileId: number,
+    replace: string | undefined,
+    answers: FomodAnswer[] | undefined,
+    into: Place,
+  ): Promise<void>;
+  cleanUpUnusedMods(outdated: Record<string, string>, target: Target): Promise<void>;
 }
 
 /** An opened collection's tab (`collection:<game>|<slug>`): the list's card at once, the details once read. */
@@ -44,6 +59,13 @@ interface OpenCollection {
   game: string;
   card: CollectionCard;
   details?: CollectionDetails | null;
+}
+
+/** A collection of a game's profile being installed. */
+interface Run {
+  into: Place;
+  slug: string;
+  name: string;
 }
 
 /** Where earlier revisions' mods are kept: `game|slug|revision`. */
@@ -59,6 +81,10 @@ export class Collections {
   oldRevisions = $state<Record<string, CollectionMember[] | null>>({});
   /** The game the records are of (another's are dropped at once). */
   #installedGame = '';
+  /** What each revision asks beyond its list, once read: by `game|slug`. */
+  #plans = new Map<string, CollectionPlan>();
+  /** The work on the profiles' records, one after the other. */
+  #settling: Promise<void> = Promise.resolve();
   #host: CollectionsHost;
 
   constructor(host: CollectionsHost) {
@@ -98,7 +124,7 @@ export class Collections {
     if (!game) return;
     if (game !== this.#installedGame) this.installed = [];
     this.#installedGame = game;
-    this.installed = (await this.#host.call<InstalledCollection[]>('installed_collections', { game })) ?? [];
+    this.installed = (await this.#host.call<InstalledCollection[]>('installed_collections', { game, ask: true })) ?? [];
   }
 
   /** The open profile's record of the collection `slug` of `game`. */
@@ -111,13 +137,14 @@ export class Collections {
   /** The mods of the revision the open profile has of the collection on `tab`'s page (null: not read, or none). */
   old(tab: OpenCollection | undefined): CollectionMember[] | null {
     const record = tab?.details && this.record(tab.game, tab.details.slug);
-    return (record && this.oldRevisions[oldKey(tab.game, record.slug, record.revision)]) ?? null;
+    if (record?.revision == null) return null;
+    return this.oldRevisions[oldKey(tab!.game, record.slug, record.revision)] ?? null;
   }
 
   /** Reads the mods of the revision the open profile has, when the collection on `tab`'s page is newer. */
   async readOld(tab: OpenCollection | undefined) {
     const record = tab?.details && this.record(tab.game, tab.details.slug);
-    if (!tab?.details || !record || record.revision >= tab.details.revision) return;
+    if (!tab?.details || record?.revision == null || record.revision >= tab.details.revision) return;
     const key = oldKey(tab.game, record.slug, record.revision);
     if (key in this.oldRevisions) return;
     this.oldRevisions[key] = null;
@@ -134,29 +161,40 @@ export class Collections {
     await this.openSlug(game, c.slug, true);
   }
 
-  /** Update: the latest revision applied to the open profile. Its mods gone and the files it replaces are turned
-   *  off, then the new and changed ones installed as Install does (new optional ones asked; a changed optional one
-   *  taken when its old file was in use). */
+  /** Update: the latest revision applied to the open profile: the new and changed mods installed as Install does (new
+   *  optional ones asked; a changed optional one taken when its old file was in use). An old file stays on until the
+   *  new one is in, and the mods the revision has no more until all of it is ({@link settle}). */
   async update(game: string, details: CollectionDetails) {
+    const into = this.#place(game);
     const record = this.record(game, details.slug);
-    const old = record && this.oldRevisions[oldKey(game, details.slug, record.revision)];
-    if (!this.#host.current || !record || !old) return;
+    const old = record?.revision != null && this.oldRevisions[oldKey(game, details.slug, record.revision)];
+    if (!into || !old) return;
     const changes = collectionChanges(old, details.members);
     const fresh = details.members.filter((m) => changes.added.has(m.fileId) || changes.changed.has(m.fileId));
     const wanted = fresh.filter((m) => {
       const was = changes.changed.get(m.fileId);
-      return !m.optional || (was !== undefined && this.#installedName(was).length > 0);
+      return !m.optional || (was !== undefined && this.memberState(was).kind === 'installed');
     });
     const asked = await this.#askOptional(
       details.name,
       fresh.filter((m) => m.optional && changes.added.has(m.fileId)),
     );
-    if (!asked) return;
-    const off = [...changes.removed, ...changes.changed.values()].flatMap((m) => this.#installedName(m));
-    if (off.length) await this.#host.edit('set_mod_enabled', { names: off, enabled: false });
-    await this.#installMembers(game, details, [...wanted, ...asked]);
-    const why = `Outdated: ${details.name} revision ${details.revision} no longer uses it`;
-    await this.#host.cleanUpUnusedMods(Object.fromEntries(off.map((n) => [n, why])));
+    if (asked) await this.#start(into, details, [...wanted, ...asked]);
+  }
+
+  /** Continue: gets what a collection of the open profile still waits for. */
+  async continue(game: string, slug: string) {
+    const into = this.#place(game);
+    const record = this.record(game, slug);
+    if (!into || !record?.installing) return;
+    const members = await this.#members(game, slug, record.installing.revision);
+    if (members) await this.#fetch({ into, slug, name: record.name }, members);
+  }
+
+  /** Finish Without the Rest: the open profile takes the collection as it is, the mods still to come left out. */
+  async finish(game: string, slug: string) {
+    const target = targetOf(this.#host.current);
+    if (target?.game === game) await this.settle(target, slug);
   }
 
   /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
@@ -172,11 +210,16 @@ export class Collections {
   }
 
   /** A row's button on a collection's Mods tab: its archive installed, or its file got (Premium: downloaded and
-   *  installed; a free account: its file on Nexus Mods, whose Mod Manager Download brings it here). */
-  getMember(m: CollectionMember) {
+   *  installed; a free account: its file on Nexus Mods, whose Mod Manager Download brings it here), its installer
+   *  given the choices of the collection `slug`. */
+  async getMember(game: string, slug: string, m: CollectionMember) {
+    const into = this.#place(game);
+    if (!into) return;
     const state = this.memberState(m);
-    if (state.kind === 'downloaded') void this.#host.installMods([state.file]);
-    else void this.#host.getFile(m.modId, m.fileId);
+    const answers = (await this.#plan(game, slug))?.answers[m.fileId];
+    if (state.kind === 'downloaded')
+      await this.#host.installMods([state.file], undefined, answers ? { [state.file]: answers } : {}, into.target);
+    else await this.#host.getFile(m.modId, m.fileId, undefined, answers, into);
   }
 
   /** Install: into a new profile named after the collection or the one in use (asked), then its optional mods
@@ -184,8 +227,9 @@ export class Collections {
    *  installed and the rest downloaded (Premium) or left to their row's button (a free account: Nexus asks for each
    *  file's page); each installer is given the collection's choices, and the list is put in the collection's order. */
   async install(game: string, details: CollectionDetails) {
-    const current = this.#host.current;
-    if (current?.game.id !== game) return;
+    const { current } = this.#host;
+    const into = this.#place(game);
+    if (!current || !into) return;
     const plan = await this.#plan(game, details.slug);
     const names = new Set(current.profiles.map((p) => p.name.toLowerCase()));
     let name = details.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Collection';
@@ -205,8 +249,12 @@ export class Collections {
       details.members.filter((m) => m.optional),
     );
     if (!asked) return;
-    if (where.id === 'new') await this.#host.createProfile(name);
-    await this.#installMembers(game, details, [...details.members.filter((m) => !m.optional), ...asked], plan);
+    if (where.id === 'new') {
+      const made = await this.#host.createProfile(name);
+      if (made === null) return;
+      into.target = { game, profile: made };
+    }
+    await this.#start(into, details, [...details.members.filter((m) => !m.optional), ...asked]);
   }
 
   /** A collection's right-click menu in the Collections view: Open (`open`), what `more` adds, its page's links. */
@@ -222,16 +270,35 @@ export class Collections {
     ];
   }
 
-  /** The revision's choices and order (they need a signed-in account: without one, the list alone). */
-  async #plan(game: string, slug: string): Promise<CollectionPlan | null> {
-    return this.#host.account?.account
-      ? await this.#host.call<CollectionPlan | null>('collection_plan', { game, slug })
-      : null;
+  /** The game's open profile, kept while a collection is installed into it; null: another game is open. */
+  #place(game: string): Place | null {
+    const { current, games } = this.#host;
+    const target = targetOf(current);
+    const domain = games.find((g) => g.id === game)?.nexusDomain;
+    return current && target?.game === game && domain ? { game: current.game, target, domain } : null;
   }
 
-  #installedName(m: CollectionMember): string[] {
-    const s = this.memberState(m);
-    return s.kind === 'installed' ? [s.name] : [];
+  /** The revision's choices and order (they need a signed-in account: without one, the list alone). */
+  async #plan(game: string, slug: string): Promise<CollectionPlan | null> {
+    const key = `${game}|${slug}`;
+    const known = this.#plans.get(key);
+    if (known || !this.#host.account?.account) return known ?? null;
+    const plan = await this.#host.call<CollectionPlan | null>('collection_plan', { game, slug });
+    if (plan) this.#plans.set(key, plan);
+    return plan;
+  }
+
+  /** The mods of a collection's revision; null when Nexus couldn't say. */
+  async #members(game: string, slug: string, revision: number): Promise<CollectionMember[] | null> {
+    const key = oldKey(game, slug, revision);
+    const details = this.tabs[`collection:${game}|${slug}`]?.details;
+    if (details?.revision === revision) return details.members;
+    this.oldRevisions[key] ??= await this.#host.call<CollectionMember[] | null>('collection_revision', {
+      game,
+      slug,
+      revision,
+    });
+    return this.oldRevisions[key];
   }
 
   /** The quick pick as a question: the item picked, or null when it was cancelled. */
@@ -258,59 +325,172 @@ export class Collections {
     return taken;
   }
 
-  /** Install's and Update's work in the open profile: `wanted` installed (downloaded ones installed, the rest got),
-   *  each installer given the collection's choices, all of them turned on and put in its order, and the revision
-   *  recorded. `plan` is read when not given. */
-  async #installMembers(
-    game: string,
-    details: CollectionDetails,
-    wanted: CollectionMember[],
-    plan?: CollectionPlan | null,
-  ) {
+  /** Install's and Update's work: keeps that the profile waits for `wanted`, then gets them. */
+  async #start(into: Place, details: CollectionDetails, wanted: CollectionMember[]) {
+    const { slug, name, revision } = details;
+    const { target } = into;
+    const records = await this.#records(target.game);
+    const kept = await this.#record(target, {
+      slug,
+      name,
+      revision: records?.find((r) => r.slug === slug && r.profile === target.profile)?.revision ?? null,
+      installing: { revision, mods: wanted.length, waiting: wanted.map((m) => m.fileId) },
+    });
+    if (!kept) return;
+    await this.#showRecords(target.game);
+    await this.#fetch({ into, slug, name }, details.members);
+  }
+
+  /** Gets the mods of `members` the profile waits for: downloaded ones installed, the rest downloaded and installed
+   *  (Premium) or left to their row's button (a free account), each installer given the collection's choices. They
+   *  are turned on and put in order as they come ({@link settle}). */
+  async #fetch({ into, slug, name }: Run, members: CollectionMember[]) {
     const host = this.#host;
-    if (host.current?.game.id !== game) return;
-    const profile = host.current.game.profile;
-    if (plan === undefined) plan = await this.#plan(game, details.slug);
-    const answersOf = (m: CollectionMember) => plan?.answers[m.fileId];
-    const states = wanted.map((m) => [m, this.memberState(m)] as const);
-    const downloaded = states.flatMap(([m, s]) => (s.kind === 'downloaded' ? [[m, s.file] as const] : []));
-    if (downloaded.length) {
-      const given = Object.fromEntries(
-        downloaded.flatMap(([m, file]) => (answersOf(m) ? [[file, answersOf(m)!]] : [])),
-      );
-      await host.installMods(
-        downloaded.map(([, file]) => file),
-        undefined,
-        given,
-      );
+    const { target } = into;
+    await this.settle(target); // (those installed already)
+    const waiting = await this.#waiting(target, slug);
+    const view = waiting.length ? await host.call<DownloadsView>('downloads', { game: target.game }) : null;
+    if (!view) return;
+    const answers = (await this.#plan(target.game, slug))?.answers ?? {};
+    const archives = new Map(view.downloads.flatMap((d) => d.archives.map((a) => [a.fileId, a.file])));
+    const [files, given]: [string[], Record<string, FomodAnswer[]>] = [[], {}];
+    const missing: CollectionMember[] = [];
+    for (const m of members.filter((x) => waiting.includes(x.fileId))) {
+      const file = archives.get(m.fileId);
+      if (!file) {
+        missing.push(m);
+        continue;
+      }
+      const path = `${view.folder}\\${file}`;
+      files.push(path);
+      if (answers[m.fileId]) given[path] = answers[m.fileId];
     }
-    const missing = states.filter(([, s]) => s.kind === 'missing' || s.kind === 'other').map(([m]) => m);
-    if (host.account?.account?.premium) {
-      for (const m of missing) await host.getFile(m.modId, m.fileId, undefined, answersOf(m));
-    } else if (missing.length) {
+    if (files.length) await host.installMods(files, undefined, given, target);
+    const premium = host.account?.account?.premium;
+    if (premium) for (const m of missing) await host.getFile(m.modId, m.fileId, undefined, answers[m.fileId], into);
+    const left = (await this.#waiting(target, slug)).length;
+    if (!left) return;
+    if (premium)
+      host.notify('warning', `${plural(left, 'mod')} of ${name} couldn't be installed yet.`, '', {
+        label: 'Continue',
+        run: () => void this.#fetch({ into, slug, name }, members),
+      });
+    else
       host.notify(
         'info',
-        `${plural(missing.length, 'mod')} of ${details.name} to download from Nexus Mods`,
+        `${plural(left, 'mod')} of ${name} to download from Nexus Mods.`,
         "Nexus Mods asks free accounts to download each file from its page: the collection's Mods tab has a " +
-          'Download button for each, and Mod Manager Download installs it here.',
+          'Download button for each. Mod Manager Download installs it here, turned on and in its place.',
       );
+  }
+
+  /** A file that came from Nexus Mods (a link's, `path`): installed into the profile whose collection waits for it.
+   *  False: none does. */
+  async arrived(game: Game, fileId: number, path: string): Promise<boolean> {
+    const records = (await this.#records(game.id)) ?? [];
+    const waits = records.filter((r) => r.installing?.waiting.includes(fileId));
+    if (!waits.length) return false;
+    const { current } = this.#host;
+    const open = current?.game.id === game.id ? current.game.profile : game.profile;
+    const first = waits.find((r) => r.profile === open) ?? waits[0];
+    const answers = (await this.#plan(game.id, first.slug))?.answers[fileId];
+    await this.#host.installMods([path], undefined, answers ? { [path]: answers } : {}, {
+      game: game.id,
+      profile: first.profile,
+    });
+    for (const r of waits) if (r !== first) await this.settle({ game: game.id, profile: r.profile });
+    return true;
+  }
+
+  /** Brings the collections being installed into the profile up to date with the mods that are in: those just come
+   *  turned on and put in the collection's order, the older file each replaces turned off. With the last one in, the
+   *  mods the revision has no more go off too, the revision is recorded and the clean-up offered. `finish`: the
+   *  collection that is to end without the rest. */
+  settle(target: Target, finish?: string): Promise<void> {
+    this.#settling = this.#settling
+      .then(() => this.#settle(target, finish))
+      .catch((e) => log.error(`collections: ${String(e)}`));
+    return this.#settling;
+  }
+
+  async #settle(target: Target, finish?: string) {
+    const records = (await this.#records(target.game)) ?? [];
+    const mine = records.filter((r) => r.profile === target.profile && r.installing);
+    if (!mine.length) return;
+    const view = await this.#host.call<DownloadsView>('downloads', { game: target.game });
+    if (!view) return;
+    const names = new Map(view.downloads.flatMap((d) => d.installed.map((i) => [i.fileId, i.name])));
+    for (const record of mine) await this.#settleOne(target, record, names, record.slug === finish);
+    await this.#showRecords(target.game);
+  }
+
+  async #settleOne(target: Target, record: InstalledCollection, names: Map<number | null, string>, finish: boolean) {
+    const host = this.#host;
+    const { slug, name, installing } = record;
+    if (!installing) return;
+    const came = new Set(installing.waiting.filter((id) => names.has(id)));
+    const waiting = installing.waiting.filter((id) => !came.has(id));
+    const done = finish || !waiting.length;
+    if (!came.size && !done) return;
+    const named = (ids: Iterable<number>) => [...ids].flatMap((id) => names.get(id) ?? []);
+    // (what the revision changes is needed to turn the old files off: unknown now, the next try does all of it)
+    let [replaced, removed]: [string[], string[]] = [[], []];
+    if (record.revision !== null) {
+      const old = await this.#members(target.game, slug, record.revision);
+      const members = await this.#members(target.game, slug, installing.revision);
+      if (!old || !members) return;
+      const changes = collectionChanges(old, members);
+      const now = [...changes.changed].filter(([id]) => (done ? names.has(id) && !waiting.includes(id) : came.has(id)));
+      replaced = named(now.map(([, was]) => was.fileId));
+      removed = done ? named(changes.removed.map((m) => m.fileId)) : [];
     }
-    await host.downloads.load();
-    const on = wanted.flatMap((m) => this.#installedName(m));
-    if (on.length) await host.edit('set_mod_enabled', { names: on, enabled: true });
-    if (plan?.before.length) {
-      const nameOf = (fileId: number) => {
-        const m = details.members.find((x) => x.fileId === fileId);
-        return m ? (this.#installedName(m)[0] ?? null) : null;
-      };
-      const pairs = plan.before.flatMap(([a, b]) => {
-        const [first, second] = [nameOf(a), nameOf(b)];
-        return first && second ? [[first, second]] : [];
-      });
-      if (pairs.length) await host.edit('put_mods_before', { pairs });
-    }
-    const record = { game, profile, slug: details.slug, name: details.name, revision: details.revision };
-    await host.call('record_collection', record);
-    await this.loadInstalled();
+    const on = named(came);
+    if (on.length && !(await host.edit('set_mod_enabled', { names: on, enabled: true }, target))) return;
+    const off = [...replaced, ...removed];
+    if (off.length && !(await host.edit('set_mod_enabled', { names: off, enabled: false }, target))) return;
+    const before = (await this.#plan(target.game, slug))?.before ?? [];
+    const pairs = before
+      .filter(([a, b]) => (came.has(a) || came.has(b)) && names.has(a) && names.has(b))
+      .map(([a, b]) => named([a, b]));
+    // (an order that can't be made is told; the mods are in all the same)
+    if (pairs.length) await host.edit('put_mods_before', { pairs }, target);
+    const revision = done ? installing.revision : record.revision;
+    const kept = await this.#record(target, {
+      slug,
+      name,
+      revision,
+      installing: done ? null : { ...installing, waiting },
+    });
+    if (!kept || !done) return;
+    if (!waiting.length) host.notify('info', `All of ${name} is installed.`);
+    const why = `Outdated: ${name} revision ${revision} no longer uses it`;
+    // (not waited for: it asks)
+    if (off.length) void host.cleanUpUnusedMods(Object.fromEntries(off.map((n) => [n, why])), target);
+  }
+
+  /** The records of the game's profiles, without asking Nexus Mods for newer revisions. */
+  #records(game: string) {
+    return this.#host.call<InstalledCollection[]>('installed_collections', { game, ask: false });
+  }
+
+  async #waiting(target: Target, slug: string): Promise<number[]> {
+    const records = (await this.#records(target.game)) ?? [];
+    return records.find((r) => r.slug === slug && r.profile === target.profile)?.installing?.waiting ?? [];
+  }
+
+  #record(
+    { game, profile }: Target,
+    record: Pick<InstalledCollection, 'slug' | 'name' | 'revision' | 'installing'>,
+  ): Promise<boolean | null> {
+    return this.#host.call<boolean>('record_collection', { game, profile, ...record });
+  }
+
+  /** The view's and the page's records after a change (the latest revisions as they were read). */
+  async #showRecords(game: string) {
+    const records = await this.#records(game);
+    if (!records || this.#host.current?.game.id !== game) return;
+    const latest = new Map(this.#installedGame === game ? this.installed.map((r) => [r.slug, r.latest]) : []);
+    this.#installedGame = game;
+    this.installed = records.map((r) => ({ ...r, latest: latest.get(r.slug) ?? null }));
   }
 }

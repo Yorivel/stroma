@@ -1118,7 +1118,10 @@ export interface InstalledCollection {
   profile: string;
   slug: string;
   name: string;
-  revision: number;
+  /** The revision all of whose mods are in; null while the first one is still being installed. */
+  revision: number | null;
+  /** The revision being installed: how many mods it brings, and the file ids of those still to come. */
+  installing: { revision: number; mods: number; waiting: number[] } | null;
   /** Its latest revision; null when Nexus couldn't say. */
   latest: number | null;
 }

@@ -55,17 +55,21 @@ pub struct InstalledCollection {
     profile: String,
     slug: String,
     name: String,
-    revision: u32,
-    /// None: Nexus couldn't say (it is checked again next time).
+    /// The revision all of whose mods are in; None while the first one is still being installed.
+    revision: Option<u32>,
+    /// The revision being installed, and the files still to come.
+    installing: Option<crate::library::collections::Installing>,
+    /// None: Nexus couldn't say (it is checked again next time), or wasn't asked.
     latest: Option<u32>,
 }
 
-/// The collections the game's profiles were installed from, each with its latest revision.
+/// The collections the game's profiles were installed from, each with its latest revision when Nexus is `ask`ed.
 #[tauri::command]
 pub async fn installed_collections(
     state: State<'_>,
     nexus: NexusState<'_>,
     game: String,
+    ask: bool,
 ) -> Answer<Vec<InstalledCollection>> {
     let managed = answer(state.game(&game))?;
     let mut found = Vec::new();
@@ -76,7 +80,7 @@ pub async fn installed_collections(
     let mut slugs: Vec<String> = found.iter().map(|(_, c)| c.slug.clone()).collect();
     slugs.sort();
     slugs.dedup();
-    let latest = match (managed.nexus_domain(), slugs.is_empty()) {
+    let latest = match (managed.nexus_domain(), slugs.is_empty() || !ask) {
         (Some(domain), false) => {
             crate::nexus::collections::latest(nexus.client(), domain, &slugs).await.unwrap_or_else(|e| {
                 log::warn!("{}: collections' revisions: {e}", managed.name);
@@ -93,11 +97,13 @@ pub async fn installed_collections(
             slug: c.slug,
             name: c.name,
             revision: c.revision,
+            installing: c.installing,
         })
         .collect())
 }
 
-/// Keeps that the game's profile `profile` has the collection `slug` at `revision` (installed or updated).
+/// Keeps that the game's profile `profile` has the collection `slug` at `revision`, and what it still waits for of the
+/// revision being installed (`installing`). Answers true.
 #[tauri::command]
 pub fn record_collection(
     state: State<'_>,
@@ -105,12 +111,14 @@ pub fn record_collection(
     profile: String,
     slug: String,
     name: String,
-    revision: u32,
-) -> Answer<()> {
+    revision: Option<u32>,
+    installing: Option<crate::library::collections::Installing>,
+) -> Answer<bool> {
     let managed = answer(state.game(&game))?;
     let profile = answer(managed.setup.existing_profile(&profile))?;
-    let this = crate::library::collections::Installed { slug, name, revision };
-    answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))
+    let this = crate::library::collections::Installed { slug, name, revision, installing };
+    answer(crate::library::collections::record(&managed.setup.profile_dir(&profile), this))?;
+    Ok(true)
 }
 
 /// The mods of the collection `slug`'s revision `revision` (an earlier one, to see what the latest changes).

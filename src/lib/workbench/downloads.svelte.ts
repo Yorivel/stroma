@@ -22,7 +22,7 @@ import type {
   NexusPage,
   TrackedMod,
 } from '#lib/types.ts';
-import { targetOf, type Workbench } from './context';
+import { targetOf, type Target, type Workbench } from './context';
 import type { Installing } from './installing.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
@@ -44,6 +44,14 @@ export interface DownloadsHost extends Workbench {
 
 /** How many pages `readPages` asks for at a time: one request of the core's (nexus/pages.rs `BATCH`). */
 const PAGE_STEP = 50;
+
+/** The profile a download is for, with what downloading into it needs. */
+export interface Place {
+  game: Game;
+  target: Target;
+  /** The game's name on Nexus Mods. */
+  domain: string;
+}
 
 export class Downloads {
   /** The Downloads view's contents (raw: only ever replaced whole; read without proxies). */
@@ -288,7 +296,7 @@ export class Downloads {
 
   /** The open profile with what a download into it needs, kept while questions and downloads take their time; null:
    *  no game is open, or it isn't on Nexus Mods. */
-  openPlace() {
+  openPlace(): Place | null {
     const { current, nexusDomain: domain } = this.#host;
     const target = targetOf(current);
     return current && target && domain ? { game: current.game, target, domain } : null;

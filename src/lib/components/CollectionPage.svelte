@@ -21,6 +21,7 @@
     CollectionDetails,
     CollectionMember,
     CollectionMemberState,
+    InstalledCollection,
     MenuEntry,
   } from '#lib/types.ts';
 
@@ -35,6 +36,9 @@
     oninstall,
     onget,
     installed = null,
+    progress = null,
+    oncontinue,
+    onfinish,
     changes = null,
     onupdate,
     onshow,
@@ -57,6 +61,12 @@
     onget: (m: CollectionMember) => void;
     /** The revision the open profile has of it; null when it hasn't. */
     installed?: number | null;
+    /** The revision on its way into the open profile, and what it still waits for. */
+    progress?: InstalledCollection['installing'];
+    /** Continue: gets what is still to come. */
+    oncontinue?: () => void;
+    /** Finish Without the Rest. */
+    onfinish?: () => void;
     /** What the latest changes against that revision (null while read, or when it is the latest). */
     changes?: CollectionChanges | null;
     /** Update: the latest applied to the open profile. */
@@ -94,7 +104,7 @@
   const getButton = (s: CollectionMemberState) =>
     s.kind === 'downloaded' ? 'Install' : s.kind === 'other' ? `${getLabel} This File` : getLabel;
   /** An update: the open profile has an earlier revision. */
-  const behind = $derived(installed !== null && !!details && installed < details.revision);
+  const behind = $derived(!progress && installed !== null && !!details && installed < details.revision);
 </script>
 
 <div class="mod-page collection-page" {@attach scrollbar({ smooth: 125 })}>
@@ -130,8 +140,18 @@
           Update to Revision {details?.revision}
         </button>
       {/if}
+      {#if progress}
+        <button class="label prominent" onclick={oncontinue}>Continue</button>
+        <button
+          class="label"
+          {@attach hover({ text: `Leave out the ${plural(progress.waiting.length, 'mod')} still to come` })}
+          onclick={onfinish}
+        >
+          Finish Without the Rest
+        </button>
+      {/if}
       <button
-        class={['label', { prominent: !behind }]}
+        class={['label', { prominent: !behind && !progress }]}
         disabled={!details || !canInstall}
         {@attach hover({ text: canInstall ? '' : "Open its game's profile to install it" })}
         onclick={oninstall}
@@ -142,7 +162,9 @@
     <div class="status-line">
       {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
         ? ' · Adult content'
-        : ''}{#if installed !== null}
+        : ''}{' '}{#if progress}
+        · Revision {progress.revision}: {progress.mods - progress.waiting.length} of {plural(progress.mods, 'mod')} in this
+        profile{:else if installed !== null}
         · Revision {installed} in this profile{#if behind && changes}: {[
             changes.added.size && `${changes.added.size} added`,
             changes.changed.size && `${changes.changed.size} changed`,

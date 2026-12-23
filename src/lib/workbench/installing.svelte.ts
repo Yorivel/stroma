@@ -29,6 +29,8 @@ export interface InstallingHost extends Workbench {
   takeView(view: GameView): Promise<void>;
   /** Keeps the profile's tab when it is a preview (an install is a change, as VS Code's first edit). */
   keepProfileTab(target: Target): void;
+  /** Mods came into the target (a collection may wait for them). */
+  installed(target: Target): Promise<void>;
   /** Reads the games and the shown view again (after a failure: the archives before it may be in). */
   refresh(): Promise<void>;
   /** An edit of the target's list (its command, with the game and profile added). */
@@ -136,6 +138,7 @@ export class Installing {
     const into = host.current?.game.id === game ? '' : ` into ${done.view.game.name}`;
     if (installed) host.notify('info', `Completed installing mod${installed > 1 ? 's' : ''}${into}.`);
     this.#tell(target, changes);
+    if (installed) await host.installed(target);
     this.#tellFailed(failed, async () => {
       const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
       if (fresh.length) await this.install(fresh, undefined, answers, target);

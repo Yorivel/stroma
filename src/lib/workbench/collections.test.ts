@@ -1,10 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
+vi.mock('#lib/log.ts', () => ({ log: { error: (m: string) => console.error(m) } }));
 
 import { Collections, type CollectionsHost } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
-import type { CollectionDetails, CollectionMember, Game, GameView, PickItem, QuickRequest } from '#lib/types.ts';
+import type { Target } from './context';
+import type {
+  AccountView,
+  CollectionDetails,
+  CollectionMember,
+  CollectionPlan,
+  Download,
+  Game,
+  GameView,
+  InstalledCollection,
+  PickItem,
+  QuickRequest,
+} from '#lib/types.ts';
 
 const member = (modId: number, fileId: number, optional = false) =>
   ({ modId, fileId, name: `Mod ${modId}`, author: 'A', size: 1, optional }) as CollectionMember;
@@ -12,109 +25,202 @@ const details = (revision: number, members: CollectionMember[]) =>
   ({ slug: 'abc', name: 'Night City', revision, members }) as CollectionDetails;
 
 /** Alba's Default profile open; mod 1 installed (file 10), mod 2 downloaded (file 20), mod 3 with another file in.
- *  The quick input answers each question with the next of `answers` (an id, or null to cancel). */
-function host(answers: (string | null)[] = [], log: string[] = []) {
-  const downloads = {
-    game: 'Alba',
-    view: {
-      downloads: [
-        { modId: 1, installed: [{ fileId: 10, name: 'One', version: '1' }], archives: [] },
-        { modId: 2, installed: [], archives: [{ fileId: 20, file: 'two.zip' }] },
-        { modId: 3, installed: [{ fileId: 31, name: 'Three' }], archives: [] },
-      ],
-    },
-    archive: (file: string) => `D:\\dl\\${file}`,
-    load: async () => void log.push('downloads'),
-  } as unknown as Downloads;
-  const calls: [string, unknown][] = [];
+ *  The quick input answers each question with the next of `answers` (an id, or null to cancel). Installing puts a
+ *  file's mod in, as the core does; `account` is the Nexus Mods account's (null: signed out), `plan` the collection's,
+ *  `failing` file ids can't be got. */
+function host({
+  answers = [] as (string | null)[],
+  account = null as { premium: boolean } | null,
+  plan = null as CollectionPlan | null,
+  records = [] as InstalledCollection[],
+  revisions = {} as Record<number, CollectionMember[]>,
+  failing = [] as number[],
+} = {}) {
+  const log: string[] = [];
+  const view = {
+    folder: 'D:\\dl',
+    downloads: [
+      { modId: 1, installed: [{ fileId: 10, name: 'One', version: '1' }], archives: [] },
+      { modId: 2, installed: [], archives: [{ fileId: 20, file: '20.zip' }] },
+      { modId: 3, installed: [{ fileId: 31, name: 'Three' }], archives: [] },
+    ] as unknown as Download[],
+  };
+  const downloads = { game: 'Alba', view, archive: (file: string) => `D:\\dl\\${file}` } as unknown as Downloads;
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const put = async (fileId: number, target: Target) => {
+    view.downloads.push({ modId: 0, installed: [{ fileId, name: `F${fileId}` }], archives: [] } as unknown as Download);
+    await collections.settle(target);
+  };
+  const at = (t: Target) => `${t.game}|${t.profile}`;
   const h: CollectionsHost = {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
       calls.push([command, args]);
-      return (command === 'installed_collections' ? [] : null) as T;
+      if (command === 'installed_collections') return structuredClone(records) as T;
+      if (command === 'downloads') return view as T;
+      if (command === 'collection_plan') return plan as T;
+      if (command === 'collection_revision') return (revisions[args!.revision as number] ?? null) as T;
+      if (command !== 'record_collection') return null as T;
+      const { game: _, ...record } = structuredClone(args) as unknown as InstalledCollection & { game: string };
+      const i = records.findIndex((r) => r.slug === record.slug && r.profile === record.profile);
+      records.splice(i < 0 ? records.length : i, 1, { ...record, latest: null });
+      return true as T;
     },
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
-    current: {
-      game: { id: 'Alba', profile: 'Default' },
-      profiles: [{ name: 'Default' }, { name: 'Night City' }],
-    } as unknown as GameView,
+    current: open('Alba', 'Default'),
     ask: (request: QuickRequest) => {
       const id = answers.shift();
       if (id == null) request.oncancel?.();
       else request.onpick?.({ id, label: id } as PickItem);
     },
-    games: [{ id: 'Alba', nexusDomain: 'alba' } as Game],
-    account: null,
+    games: [{ id: 'Alba', nexusDomain: 'alba', profile: 'Default' } as Game],
+    account: account && ({ account } as AccountView),
     downloads,
     openTab: (tab) => void log.push(`tab ${tab.id}`),
     openProfile: (game, profile) => void log.push(`profile ${game}:${profile}`),
-    edit: async (command, args) => void log.push(`${command} ${JSON.stringify(args)}`),
-    createProfile: async (name) => void log.push(`new profile ${name}`),
-    installMods: async (files) => void log.push(`install ${files?.join(',')}`),
-    getFile: async (modId, fileId) => void log.push(`get ${modId}/${fileId}`),
-    cleanUpUnusedMods: async (outdated) => void log.push(`clean ${Object.keys(outdated ?? {}).join(',')}`),
+    edit: async (command, args, target) => (
+      log.push(`${at(target)} ${command} ${JSON.stringify(args)}`),
+      open('Alba', 'Default')
+    ),
+    createProfile: async (name) => (log.push(`new profile ${name}`), name),
+    installMods: async (files, _replace, given, target) => {
+      log.push(`${at(target)} install ${files.join(',')}${Object.keys(given).length ? ' with its choices' : ''}`);
+      for (const f of files) await put(Number(/(\d+)\.zip$/.exec(f)![1]), target);
+    },
+    getFile: async (modId, fileId, _replace, given, { target }) => {
+      log.push(`${at(target)} get ${modId}/${fileId}${given ? ' with its choices' : ''}`);
+      if (account?.premium && !failing.includes(fileId)) await put(fileId, target);
+    },
+    cleanUpUnusedMods: async (outdated, target) =>
+      void log.push(`${at(target)} clean ${Object.keys(outdated).join(',')}`),
   };
-  return { h, calls, log };
+  const collections = new Collections(h);
+  return { h, calls, log, records, collections };
 }
+const open = (game: string, profile: string) =>
+  ({ game: { id: game, profile }, profiles: [{ name: 'Default' }, { name: 'Night City' }] }) as unknown as GameView;
+const record = (revision: number | null, installing: InstalledCollection['installing'] = null) =>
+  ({ profile: 'Default', slug: 'abc', name: 'Night City', revision, installing, latest: null }) as InstalledCollection;
 
 describe('Collections', () => {
   it("tells each mod's state from the game's downloads", () => {
-    const c = new Collections(host().h);
+    const c = host().collections;
     expect(c.memberState(member(1, 10))).toEqual({ kind: 'installed', name: 'One', version: '1' });
-    expect(c.memberState(member(2, 20))).toEqual({ kind: 'downloaded', file: 'D:\\dl\\two.zip' });
+    expect(c.memberState(member(2, 20))).toEqual({ kind: 'downloaded', file: 'D:\\dl\\20.zip' });
     expect(c.memberState(member(3, 30))).toEqual({ kind: 'other', name: 'Three' });
     expect(c.memberState(member(4, 40))).toEqual({ kind: 'missing' });
   });
 
-  it('installs into a new profile (its name kept free), the optional mods asked, signed out: the list alone', async () => {
-    const { h, calls, log } = host(['new', 'yes']);
-    const c = new Collections(h);
-    await c.install('Alba', details(2, [member(1, 10), member(2, 20), member(4, 40, true)]));
+  it('installs into a new profile (its name kept free), signed out: what is here goes in, the rest is waited for', async () => {
+    const { calls, log, records, collections } = host({ answers: ['new', 'yes'] });
+    await collections.install('Alba', details(2, [member(1, 10), member(2, 20), member(4, 40, true)]));
     expect(calls.map(([command]) => command)).not.toContain('collection_plan');
+    const at = 'Alba|Night City (2)';
     expect(log).toEqual([
       'new profile Night City (2)',
-      'install D:\\dl\\two.zip',
-      'info: 1 mod of Night City to download from Nexus Mods',
-      'downloads',
-      'set_mod_enabled {"names":["One"],"enabled":true}',
+      `${at} set_mod_enabled {"names":["One"],"enabled":true}`,
+      `${at} install D:\\dl\\20.zip`,
+      `${at} set_mod_enabled {"names":["F20"],"enabled":true}`,
+      'info: 1 mod of Night City to download from Nexus Mods.',
     ]);
-    expect(calls).toContainEqual([
-      'record_collection',
-      { game: 'Alba', profile: 'Default', slug: 'abc', name: 'Night City', revision: 2 },
+    // (not the whole revision yet: it isn't recorded as installed)
+    expect(records).toMatchObject([
+      { profile: 'Night City (2)', revision: null, installing: { revision: 2, mods: 3, waiting: [40] } },
     ]);
   });
 
-  it('stops when the profile question or an optional mod is cancelled', async () => {
-    for (const answers of [[null], ['current', null]]) {
-      const { h, log } = host(answers);
-      await new Collections(h).install('Alba', details(2, [member(1, 10), member(4, 40, true)]));
+  it('installs a file it waits for as it arrives: with its choices, turned on and in its place', async () => {
+    const plan = { answers: { 40: [{}] }, before: [[40, 10]] } as unknown as CollectionPlan;
+    const waiting = record(null, { revision: 2, mods: 2, waiting: [40] });
+    const { h, log, records, collections } = host({ account: { premium: false }, plan, records: [waiting] });
+    const alba = h.games[0];
+    expect(await collections.arrived(alba, 99, 'D:\\dl\\99.zip')).toBe(false);
+    expect(log).toEqual([]);
+    (h as { current: GameView }).current = open('Brin', 'Main'); // (whatever is open)
+    expect(await collections.arrived(alba, 40, 'D:\\dl\\40.zip')).toBe(true);
+    expect(log).toEqual([
+      'Alba|Default install D:\\dl\\40.zip with its choices',
+      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
+      'Alba|Default put_mods_before {"pairs":[["F40","One"]]}',
+      'info: All of Night City is installed.',
+    ]);
+    expect(records).toEqual([record(2)]);
+  });
+
+  it('stays with the profile it was started in when another is opened meanwhile', async () => {
+    const { h, log, collections } = host({ answers: ['current'], account: { premium: true } });
+    const get = h.getFile;
+    h.getFile = async (...args) => {
+      (h as { current: GameView }).current = open('Brin', 'Main');
+      await get(...args);
+    };
+    await collections.install('Alba', details(2, [member(4, 40), member(5, 50)]));
+    expect(log).toEqual([
+      'Alba|Default get 4/40',
+      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
+      'Alba|Default get 5/50',
+      'Alba|Default set_mod_enabled {"names":["F50"],"enabled":true}',
+      'info: All of Night City is installed.',
+    ]);
+  });
+
+  it('stops when the profile question or an optional mod is cancelled, or no profile was made', async () => {
+    for (const answers of [[null], ['current', null], ['new', 'yes']]) {
+      const { h, calls, log, collections } = host({ answers });
+      h.createProfile = async () => null;
+      await collections.install('Alba', details(2, [member(1, 10), member(4, 40, true)]));
       expect(log).toEqual([]);
+      expect(calls.map(([command]) => command)).not.toContain('record_collection');
     }
   });
 
-  it("reads an older installed revision's mods once, and updates: the gone ones off, then cleaned up", async () => {
-    const { h, calls, log } = host();
-    const c = new Collections(h);
-    c.installed = [{ profile: 'Default', slug: 'abc', name: 'Night City', revision: 1, latest: 2 }];
-    const tab = { game: 'Alba', card: details(2, []), details: details(2, [member(2, 20)]) };
-    h.call = async <T>(command: string, args?: Record<string, unknown>) => {
-      calls.push([command, args]);
-      return (command === 'collection_revision' ? [member(1, 10)] : null) as T;
-    };
-    await c.readOld(tab);
-    await c.readOld(tab);
+  it('updates: an old file stays on until its new one is in, and the mods gone until all are', async () => {
+    const old = [member(1, 10), member(3, 31)]; // (Three's new file is 30; One is gone)
+    const latest = details(2, [member(3, 30), member(4, 40)]);
+    const failing = [40];
+    const { calls, log, records, collections } = host({
+      account: { premium: true },
+      records: [record(1)],
+      revisions: { 1: old, 2: latest.members },
+      failing,
+    });
+    await collections.loadInstalled();
+    const tab = { game: 'Alba', card: latest, details: latest };
+    await collections.readOld(tab);
+    await collections.readOld(tab);
     expect(calls.filter(([command]) => command === 'collection_revision')).toHaveLength(1);
-    expect(c.old(tab)).toEqual([member(1, 10)]);
-    await c.update('Alba', tab.details);
-    expect(log).toEqual([
-      'set_mod_enabled {"names":["One"],"enabled":false}',
-      'install D:\\dl\\two.zip',
-      'downloads',
-      'clean One',
+    expect(collections.old(tab)).toEqual(old);
+    await collections.update('Alba', latest);
+    expect(log.splice(0)).toEqual([
+      'Alba|Default get 3/30',
+      'Alba|Default set_mod_enabled {"names":["F30"],"enabled":true}',
+      'Alba|Default set_mod_enabled {"names":["Three"],"enabled":false}',
+      'Alba|Default get 4/40',
+      "warning: 1 mod of Night City couldn't be installed yet.",
     ]);
+    expect(records).toEqual([record(1, { revision: 2, mods: 2, waiting: [40] })]);
+
+    failing.length = 0;
+    await collections.continue('Alba', 'abc');
+    expect(log).toEqual([
+      'Alba|Default get 4/40',
+      'Alba|Default set_mod_enabled {"names":["F40"],"enabled":true}',
+      'Alba|Default set_mod_enabled {"names":["Three","One"],"enabled":false}',
+      'info: All of Night City is installed.',
+      'Alba|Default clean Three,One',
+    ]);
+    expect(records).toEqual([record(2)]);
+  });
+
+  it('finishes without the mods still to come', async () => {
+    const waiting = record(null, { revision: 2, mods: 3, waiting: [40, 50] });
+    const { log, records, collections } = host({ records: [waiting] });
+    await collections.finish('Alba', 'abc');
+    expect(log).toEqual([]);
+    expect(records).toEqual([record(2)]);
   });
 
   it("gives a collection's menu its page's links", () => {
-    const c = new Collections(host().h);
+    const c = host().collections;
     const labels = c.menu('Alba', 'abc', () => {}).map((e) => (typeof e === 'object' ? e.label : '-'));
     expect(labels).toEqual(['Open', '-', 'Open on Nexus Mods', 'Copy Link']);
     const unknown = c.menu('Gone', 'abc', () => {});

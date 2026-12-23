@@ -11,6 +11,7 @@
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, plural } from '#lib/format.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
+  import { newerRevision } from '#lib/collections.ts';
   import type { CollectionCard, CollectionsFound, InstalledCollection, MenuEntry } from '#lib/types.ts';
 
   let {
@@ -97,12 +98,16 @@
 
   /** An installed row's key: its profile and collection. */
   const installedKey = (c: InstalledCollection) => `${c.profile}|${c.slug}`;
-  const newer = (c: InstalledCollection) => c.latest !== null && c.latest > c.revision;
+  const standing = ({ installing, latest, ...c }: InstalledCollection) => {
+    if (installing) return `${installing.mods - installing.waiting.length} of ${installing.mods} mods in`;
+    if (newerRevision({ ...c, installing, latest })) return `Revision ${latest} is out`;
+    return latest === null ? '' : 'Up to date';
+  };
   const installedLook = (c: InstalledCollection) => ({
     name: c.name,
-    version: `Revision ${c.revision}`,
+    version: `Revision ${c.installing?.revision ?? c.revision}`,
     summary: `Profile: ${c.profile}`,
-    publisher: newer(c) ? `Revision ${c.latest} is out` : c.latest === null ? '' : 'Up to date',
+    publisher: standing(c),
     icon: 'extensions',
   });
   const sections = $derived(!query && installed.length > 0);
@@ -153,7 +158,7 @@
           onopen={onopeninstalled}
         >
           {#snippet actions(c)}
-            {#if newer(c)}
+            {#if newerRevision(c)}
               <button class="extension-action update" tabindex="-1" onclick={() => onupdate(c)}>Update</button>
             {/if}
           {/snippet}
