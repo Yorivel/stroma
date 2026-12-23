@@ -70,7 +70,9 @@ export class Tools {
     // (the chosen tool stays chosen where it moved; gone, the game is)
     this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
     this.#saves += 1;
-    if (!(await this.#host.call<boolean>('save_tools', { game: current.game.id, tools }))) this.list = before;
+    const saved = await this.#host.call<boolean>('save_tools', { game: current.game.id, tools });
+    // (another game's tools may show by now)
+    if (!saved && this.#host.current?.game.id === current.game.id) this.list = before;
   }
 
   /** Why the game (-1), a tool or a mod's program ({@link MOD_PROGRAM}) can't run now, else null: a tool that sees
@@ -104,25 +106,32 @@ export class Tools {
     const current = this.#host.current;
     if (!current) return;
     if (index < 0) return void this.#host.launchGame(current.game);
-    this.#tell(this.name(index), await this.#host.call<string[]>('run_tool', { game: current.game.id, index }));
+    this.#tell(
+      current.game,
+      this.name(index),
+      await this.#host.call<string[]>('run_tool', { game: current.game.id, index }),
+    );
   }
 
   /** Runs a program that isn't among the tools (a mod's). */
   async runProgram(tool: Tool) {
     const current = this.#host.current;
     if (!current) return;
-    this.#tell(tool.name, await this.#host.call<string[]>('run_program', { game: current.game.id, tool }));
+    this.#tell(
+      current.game,
+      tool.name,
+      await this.#host.call<string[]>('run_program', { game: current.game.id, tool }),
+    );
   }
 
-  /** What couldn't be used of the mods a tool sees. */
-  #tell(name: string, notes: string[] | null) {
-    const current = this.#host.current;
-    if (!current || !notes?.length) return;
+  /** What couldn't be used of `game`'s mods, which the tool `name` sees. */
+  #tell(game: Game, name: string, notes: string[] | null) {
+    if (!notes?.length) return;
     this.#host.notify(
       'warning',
       notes.length === 1
-        ? `Not all of ${current.game.name}'s mods could be used. ${notes[0]}`
-        : `${notes.length} things of ${current.game.name}'s mods couldn't be used. ${name} starts without them.`,
+        ? `Not all of ${game.name}'s mods could be used. ${notes[0]}`
+        : `${notes.length} things of ${game.name}'s mods couldn't be used. ${name} starts without them.`,
       '',
       { label: 'Show Output', run: () => this.#host.showOutput() },
     );

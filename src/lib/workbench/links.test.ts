@@ -28,7 +28,10 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
     downloads: {
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
     } as unknown as Downloads,
-    installing: { install: async (files: string[]) => void log.push(`install ${files}`) } as unknown as Installing,
+    installing: {
+      install: async (files: string[], _replace: undefined, _answers: undefined, into?: { game: string }) =>
+        void log.push(`install ${files}${into ? ` into ${into.game}` : ''}`),
+    } as unknown as Installing,
     collections: {
       openLink: async (g: Game, slug: string) => void log.push(`collection ${slug} of ${g.id}`),
     } as unknown as Collections,
@@ -44,14 +47,22 @@ describe('Links', () => {
     await new Links(host(log, { pick: 'Brin' })).download('nxm://alba/mods/1/files/2');
     expect(log).toEqual([
       'download nxm://cyra/mods/1/files/2?key=x for Cyra',
-      'info: Downloaded got.zip for Cyra.',
+      'info: Downloaded got.zip for Cyra. [Install]',
       'asked: Alba,Brin',
       'download nxm://alba/mods/1/files/2 for Brin',
-      'info: Downloaded got.zip for Brin.',
+      'info: Downloaded got.zip for Brin. [Install]',
     ]);
     const here: string[] = [];
     await new Links(host(here, { pick: 'Alba' })).download('nxm://alba/mods/1/files/2');
     expect(here.at(-1)).toBe('info: Downloaded got.zip. [Install]');
+    // (Install clicked later goes into the game the file is for, whichever is open by then)
+    const later: string[] = [];
+    const h = host(later);
+    let install = () => {};
+    h.notify = (_severity, _message, _suggestion, action) => void (install = action!.run);
+    await new Links(h).download('nxm://cyra/mods/1/files/2');
+    install();
+    expect(later.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');
   });
 
   it("opens a collection's link, and refuses a game that isn't here; a cancelled question does nothing", async () => {

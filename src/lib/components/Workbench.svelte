@@ -63,6 +63,7 @@
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
+  import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
@@ -322,7 +323,10 @@
     const { [tab]: _old, ...others } = views;
     views = { ...(id === tab ? views : others), [id]: view };
     if (id !== tab) {
-      tabs = tabs.map((t) => (t.id === tab ? { ...t, id } : t));
+      // (a profile is open in one tab at most: with one already, this tab goes)
+      tabs = tabs.some((t) => t.id === id)
+        ? tabs.filter((t) => t.id !== tab)
+        : tabs.map((t) => (t.id === tab ? { ...t, id } : t));
       if (activeTab === tab) activeTab = id;
     }
     checkUpdate(view.game);
@@ -330,6 +334,14 @@
     profileTab = id;
     void loadConflicts(view.game.id, view.game.profile, asked);
     void tools.load(view.game.id, () => asked === viewsAsked);
+  }
+
+  /** Takes a profile's view the core gave for work that may have been started a while ago: shown when that profile is
+   *  the one shown, else kept for its tab. */
+  async function takeView(view: GameView) {
+    const id = profileTabId(view.game.id, view.game.profile);
+    if (id === profileTab) await showView(Promise.resolve(view), id);
+    else if (views[id]) views = { ...views, [id]: view };
   }
 
   /** The games whose update check ran this session (Refresh runs it again: Steam may have updated one meanwhile). */
@@ -898,10 +910,10 @@
     get running() {
       return isRunning;
     },
-    showView: (view) => showView(Promise.resolve(view)),
-    keepProfileTab: () => editorTabs?.keep(profileTab),
+    takeView: (view) => takeView(view),
+    keepProfileTab: (target) => editorTabs?.keep(profileTabId(target.game, target.profile)),
     refresh: () => refresh(),
-    edit: (command, args) => edit(command, args),
+    edit: (command, args, target) => edit(command, args, target),
   });
 
   // --- Downloads (#10), their Nexus pages, and the account's tracked (#47) and endorsed mods:
@@ -1081,7 +1093,7 @@
     get modList() {
       return modList;
     },
-    edit: (command, args) => edit(command, args),
+    edit: (command, args, target) => edit(command, args, target),
     command: (id) => menuEntry(command(id), bindings),
     foldEntries: () => foldEntries(),
     openModWindow: (mod, tab) => openModWindow(mod, tab),
@@ -1108,11 +1120,20 @@
     ),
   );
 
-  /** A change to the open game: the core saves it and answers with the new view. */
-  async function edit(command: string, args: Record<string, unknown>) {
-    editorTabs?.keep(profileTab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
-    if (current)
-      await showView(call<GameView>(command, { game: current.game.id, profile: current.game.profile, ...args }));
+  /** A change to `target`, the open profile unless given: the core saves it and answers with the new view (null: it
+   *  couldn't, said already). */
+  async function edit(command: string, args: Record<string, unknown>, target: Target | null = targetOf(current)) {
+    if (!target) return null;
+    const tab = profileTabId(target.game, target.profile);
+    editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
+    const answer = call<GameView>(command, { ...target, ...args });
+    if (tab === profileTab) {
+      await showView(answer, tab);
+      return answer;
+    }
+    const view = await answer;
+    if (view) await takeView(view);
+    return view;
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.

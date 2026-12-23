@@ -19,7 +19,7 @@ export interface OwnHost {
   /** Windows' dialog; whether the user went on. */
   confirm(message: string, detail: string, button: string): Promise<boolean>;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
-  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
   /** Shows a folder in Explorer. */
   reveal(name: string, kind: OwnKind): void;
   /** A Saves view action on one of its files (core: commands::save_action): shown in Explorer, to the Recycle Bin, or

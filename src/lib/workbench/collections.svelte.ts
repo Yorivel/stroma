@@ -32,7 +32,7 @@ export interface CollectionsHost extends Workbench {
   openTab(tab: Tab, preview?: boolean): void;
   openProfile(game: string, profile: string): void;
   /** An edit of the open profile's list (its command, with the game and profile added). */
-  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
   createProfile(name: string): Promise<void>;
   installMods(files?: string[], replace?: string, answers?: Record<string, FomodAnswer[]>): Promise<void>;
   getFile(modId: number, fileId?: number, replace?: string, answers?: FomodAnswer[]): Promise<void>;

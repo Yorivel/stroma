@@ -25,6 +25,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Keyboard Shortcuts: a command without a shortcut had Add Keybinding... twice in its right-click menu
 - Reveal in File Explorer is off for a mod whose folder is gone
 - Launch and Play Vanilla are off in the menus of a game that isn't installed
+- Installing, updating, deleting or moving mods stays with the game and profile it was started in. Opening another game meanwhile sent the rest there: a finished download was installed into the wrong game, and the window could go blank with "500 Internal Error"
+- Install on a "Downloaded" notification puts the mod into the game it was downloaded for, whichever is open by then
 - The Output view's filter was wider than its place, which could hide its filter button under the list beside it
 
 ## [0.50.0] - 2026-12-22

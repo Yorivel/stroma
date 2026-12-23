@@ -49,6 +49,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
         const [moved] = list.splice(from, 1);
         list.splice(to > from ? to - 1 : to, 0, moved);
       }
+      return current;
     },
     command: (id) => ({ label: id, run: () => {} }),
     foldEntries: () => [{ label: 'Fold All', run: () => {} }],
@@ -138,6 +139,22 @@ describe('ModListActions', () => {
     sure.answer = true;
     await actions.delete([mod('Alpha')]);
     expect(log).toEqual(['remove_separator {"label":"Group"}', 'delete_mod {"name":"Alpha"}']);
+  });
+
+  it('goes on deleting in the profile it was asked in, whatever is opened meanwhile', async () => {
+    const targets: unknown[] = [];
+    const { h } = host();
+    h.edit = async (_command, _args, target) => {
+      targets.push(target);
+      (h as { current: GameView }).current = { game: { id: 'Brin', profile: 'Main' }, entries: [] } as never;
+      return null;
+    };
+    sure.answer = true;
+    await new ModListActions(h).delete([mod('Alpha'), mod('Gamma')]);
+    expect(targets).toEqual([
+      { game: 'Alba', profile: 'Default' },
+      { game: 'Alba', profile: 'Default' },
+    ]);
   });
 
   it('cleans up the unused mods not kept, outdated ones first; after an update only when one is unused', async () => {

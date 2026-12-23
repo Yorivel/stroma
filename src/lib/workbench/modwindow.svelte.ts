@@ -24,7 +24,7 @@ export interface ModWindowHost extends Workbench {
   /** The open game is running: its files stay as they are. */
   readonly running: boolean;
   /** A change to the open game (the core answers with the new view). */
-  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
   /** A mod's programs run as tools, or join them. */
   readonly tools: Tools;
   /** The window opened at a mod (null: Game Output): its Nexus Mods tab starts over. */

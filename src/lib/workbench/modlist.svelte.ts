@@ -9,6 +9,7 @@ import {
   unmet,
   type Download,
   type Entry,
+  type GameView,
   type MenuEntry,
   type ModUpdates,
   type ModWindowTab,
@@ -17,7 +18,7 @@ import {
   type RequirementAction,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
-import type { Workbench } from './context';
+import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
 import type { Tools } from './tools.svelte';
@@ -36,7 +37,7 @@ export interface ModListHost extends Workbench {
   /** The list, once shown (renaming and new separators happen in its rows). */
   readonly modList: ModList | undefined;
   /** An edit of the open profile's list (its command, with the game and profile added). */
-  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<GameView | null>;
   /** A command's menu entry, with its key. */
   command(id: string): MenuEntry;
   /** Fold All / Unfold All. */
@@ -195,12 +196,15 @@ export class ModListActions {
   /** Delete: separators go at once (their mods stay); mods are asked about first, as the Explorer asks
    *  (fileActions.ts getMoveToTrashMessage), and go to the Recycle Bin. */
   async delete(list: Entry[]) {
+    const target = targetOf(this.#host.current);
+    if (!target) return;
     const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
     if (mods.length && !(await this.#sureToDelete(mods))) return;
     for (const e of list)
       await this.#host.edit(
         e.isSeparator ? 'remove_separator' : 'delete_mod',
         e.isSeparator ? { label: e.name } : { name: e.name },
+        target,
       );
   }
 
@@ -208,10 +212,10 @@ export class ModListActions {
    *  unticked; those an update left behind (`outdated`: name, why) first and said so. What isn't kept goes to the
    *  Recycle Bin, after the question. After a collection's update (`outdated` given) it shows only when one of those
    *  is unused. */
-  async cleanUpUnused(outdated?: Record<string, string>) {
+  async cleanUpUnused(outdated?: Record<string, string>, target = targetOf(this.#host.current)) {
     const host = this.#host;
-    if (!host.current) return;
-    const names = await host.call<string[]>('unused_mods', { game: host.current.game.id });
+    if (!target) return;
+    const names = await host.call<string[]>('unused_mods', { game: target.game });
     if (!names) return;
     const old = (n: string) => outdated?.[n];
     if (outdated && !names.some(old)) return;
@@ -236,7 +240,7 @@ export class ModListActions {
     if (!kept) return;
     const gone = sorted.filter((n) => !kept.some((k) => k.id === n));
     if (!gone.length || !(await this.#sureToDelete(gone, 'No profile has these mods on.'))) return;
-    for (const name of gone) await host.edit('delete_mod', { name });
+    for (const name of gone) await host.edit('delete_mod', { name }, target);
   }
 
   /** Rename Mods to Their Nexus Pages: the mods Stroma named after their files (Main File, Triss...) with their
@@ -245,8 +249,9 @@ export class ModListActions {
    *  the question was settled (false: the names couldn't be read). */
   async renameToPages(once = false): Promise<boolean> {
     const host = this.#host;
-    if (!host.current) return false;
-    const renames = await host.call<[string, string][]>('page_renames', { game: host.current.game.id });
+    const target = targetOf(host.current);
+    if (!target) return false;
+    const renames = await host.call<[string, string][]>('page_renames', { game: target.game });
     if (!renames) return false;
     if (!renames.length) {
       if (!once) host.notify('info', "Every mod Stroma named after its file already has its Nexus page's name.");
@@ -270,7 +275,7 @@ export class ModListActions {
       }),
     );
     for (const [old, now] of renames)
-      if (picked?.some((p) => p.id === old)) await host.edit('rename_mod', { old, new: now });
+      if (picked?.some((p) => p.id === old)) await host.edit('rename_mod', { old, new: now }, target);
     return true;
   }
 
@@ -350,12 +355,18 @@ export class ModListActions {
   /** Moves mods, in their order, to where `place` says in the list as it is (the index they go before). */
   async #moveMods(mods: Entry[], place: (list: Entry[]) => number) {
     const at = (list: Entry[], name: string) => list.findIndex((e) => !e.isSeparator && e.name === name);
+    const target = targetOf(this.#host.current);
+    if (!target) return;
+    let now = this.#host.current?.entries ?? [];
     let after: string | null = null;
     for (const mod of mods) {
-      const now = this.#host.current?.entries ?? [];
       const from = at(now, mod.name);
       const to = after === null ? place(now) : at(now, after) + 1;
-      if (from >= 0 && from !== to && from !== to - 1) await this.#host.edit('move_entry', { from, to });
+      if (from >= 0 && from !== to && from !== to - 1) {
+        const view = await this.#host.edit('move_entry', { from, to }, target);
+        if (!view) return;
+        now = view.entries;
+      }
       after = mod.name;
     }
   }

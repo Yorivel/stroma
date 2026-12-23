@@ -160,6 +160,10 @@ describe('Downloads', () => {
     d.view = { folder: 'D:\\dl', chosen: false, downloads: [download('a', 1, ['Alpha'])] } as DownloadsView;
     const found = { key: 'a', updates: 'auto', update: { kind: 'available', fileId: 9 }, modName: 'Alpha' };
     d.updates = { a: { ...found, file: { fileId: 9 } } as unknown as DownloadUpdate };
+    d.updatesGame = 'lib/Brin'; // (another game's, still there as this one opens: not this one's)
+    d.autoUpdate([found as unknown as DownloadUpdate]);
+    expect(log).toEqual([]);
+    d.updatesGame = 'lib/Alba';
     d.autoUpdate([found as unknown as DownloadUpdate]);
     d.autoUpdate([found as unknown as DownloadUpdate]);
     expect(log.filter((l) => l.startsWith('download'))).toHaveLength(1);

@@ -4,7 +4,7 @@ import { Installing, type InstallingHost } from './installing.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
 
-const view = {} as GameView;
+const view = { game: { id: 'Alba', name: 'Alba', profile: 'Default' } } as GameView;
 const report = (installed: number, pending: PendingInstall[] = [], unhidden = {}, renames = {}) =>
   ({ view, installed, pending, unhidden, renames }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
@@ -15,7 +15,8 @@ function host(answers: Record<string, unknown> = {}, running = false) {
   const downloads = {
     view: { downloads: [{ archives: [{ file: 'new.zip', fileId: 7 }] }] },
     updates: { x: { modName: 'Old Name', file: { fileId: 7 } } },
-    load: async () => void log.push('downloads'),
+    game: 'Alba',
+    changed: async (game: string) => void log.push(`downloads ${game}`),
   } as unknown as Downloads;
   const h: InstallingHost = {
     call: async <T>(command: string, args?: Record<string, unknown>) => {
@@ -24,14 +25,14 @@ function host(answers: Record<string, unknown> = {}, running = false) {
       return (typeof a === 'function' ? a(args) : (a ?? null)) as T;
     },
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
-    current: { game: { id: 'Alba', profile: 'Default' } } as unknown as GameView,
+    current: view,
     ask: () => {},
     downloads,
     running,
-    showView: async () => void log.push('view'),
-    keepProfileTab: () => void log.push('keep'),
+    takeView: async (v) => void log.push(`view ${v.game.id}`),
+    keepProfileTab: (t) => void log.push(`keep ${t.game}|${t.profile}`),
     refresh: async () => void log.push('refresh'),
-    edit: async (command, args) => void log.push(`${command} ${JSON.stringify(args)}`),
+    edit: async (command, args, t) => (log.push(`${t.game}|${t.profile} ${command} ${JSON.stringify(args)}`), view),
   };
   return { h, calls, log };
 }
@@ -45,7 +46,7 @@ describe('Installing', () => {
       'install_mods',
       { game: 'Alba', profile: 'Default', files: ['D:\\dl\\new.zip'], replace: 'Old Name', answers: undefined },
     ]);
-    expect(log).toEqual(['keep', 'view', 'info: Completed installing mod.', 'downloads']);
+    expect(log).toEqual(['keep Alba|Default', 'view Alba', 'info: Completed installing mod.', 'downloads Alba']);
   });
 
   it("offers the new name of an update's renamed file, in its notification and the mod's menu, until taken", async () => {
@@ -56,14 +57,36 @@ describe('Installing', () => {
     const [entry] = installing.renameEntries({ name: 'Old Name' } as Entry);
     expect(entry !== 'separator' && entry.label).toBe("Rename to 'New Name'");
     await installing.takeRename('Old Name');
-    expect(log.at(-1)).toBe('rename_mod {"old":"Old Name","new":"New Name"}');
+    expect(log.at(-1)).toBe('Alba|Default rename_mod {"old":"Old Name","new":"New Name"}');
     expect(installing.renameEntries({ name: 'Old Name' } as Entry)).toEqual([]);
+  });
+
+  it('stays with the game it was started for when another is opened meanwhile', async () => {
+    const pending = { id: 'p1', title: 'Mod', parts } as unknown as PendingInstall;
+    const { h, calls, log } = host({
+      install_mods: report(1, [pending], {}, { Old: 'New' }),
+      finish_install: report(1),
+    });
+    const installing = new Installing(h);
+    const done = installing.install(['m.zip'], undefined, undefined, { game: 'Alba', profile: 'Hardcore' });
+    while (!installing.dialog) await tick();
+    (h as { current: GameView }).current = { game: { id: 'Brin', name: 'Brin', profile: 'Main' } } as GameView;
+    installing.dialog.answer({ chosen: [] } as never);
+    await done;
+    for (const command of ['install_mods', 'finish_install'])
+      expect(calls.find(([c]) => c === command)?.[1]).toMatchObject({ game: 'Alba', profile: 'Hardcore' });
+    expect(log).toContain('info: Completed installing mods into Alba.');
+    expect(log).toContain('downloads Alba');
+    // (Brin may have a mod of the same name: the new name is offered in Alba alone, and taken there)
+    expect(installing.renameEntries({ name: 'Old' } as Entry)).toEqual([]);
+    await installing.takeRename('Old', { game: 'Alba', profile: 'Hardcore' });
+    expect(log.at(-1)).toBe('Alba|Hardcore rename_mod {"old":"Old","new":"New"}');
   });
 
   it('reads everything again when the install fails', async () => {
     const { h, log } = host();
     await new Installing(h).install(['a.zip', 'b.zip']);
-    expect(log).toEqual(['keep', 'refresh']);
+    expect(log).toEqual(['keep Alba|Default', 'refresh']);
   });
 
   it("asks a waiting archive's parts in the dialog, then finishes it; cancelled, its files are dropped", async () => {
@@ -123,6 +146,6 @@ describe('Installing', () => {
     expect(installing.dialog?.verb).toBe('Save');
     installing.dialog!.answer({ chosen: [1] } as never);
     await saved;
-    expect(log).toEqual(['choose_parts {"name":"P","choice":{"chosen":[1]}}']);
+    expect(log).toEqual(['Alba|Default choose_parts {"name":"P","choice":{"chosen":[1]}}']);
   });
 });

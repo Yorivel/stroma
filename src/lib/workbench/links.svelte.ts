@@ -100,11 +100,11 @@ export class Links {
     if (!path) return;
     const name = baseName(path);
     const here = host.current?.game.id === game.id;
-    host.notify(
-      'info',
-      `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`,
-      '',
-      here ? { label: 'Install', run: () => void host.installing.install([path]) } : undefined,
-    );
+    // (into the game it was downloaded for, whichever is open when Install is clicked)
+    const target = { game: game.id, profile: (here ? host.current?.game.profile : undefined) ?? game.profile };
+    host.notify('info', `Downloaded ${name}${here ? '' : ` for ${game.name}`}.`, '', {
+      label: 'Install',
+      run: () => void host.installing.install([path], undefined, undefined, target),
+    });
   }
 }

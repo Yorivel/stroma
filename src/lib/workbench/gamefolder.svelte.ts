@@ -22,7 +22,7 @@ export interface GameFolderHost extends Workbench {
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
   viewText(path: string, name: string): void;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
-  edit(command: string, args: Record<string, unknown>): Promise<void>;
+  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
 }
 
 /** A row of the Explorer: a file or folder of the game's folder. */

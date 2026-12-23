@@ -63,6 +63,26 @@ describe('Tools', () => {
     expect(saved.length).toBe(2);
   });
 
+  it('stays with the game a tool was started or saved in when another is opened meanwhile', async () => {
+    const h = host();
+    const said: string[] = [];
+    h.notify = (_severity, message) => void said.push(message);
+    h.call = async <T>(command: string) => {
+      (h as { current: GameView }).current = { game: { id: 'lib/Brin', name: 'Brin' }, entries: [] } as never;
+      return (command === 'run_tool' ? ['A is broken.'] : false) as T;
+    };
+    const alba = h.current;
+    const tools = new Tools(h);
+    tools.list = { gameExe: null, tools: [tool('Editor')] };
+    await tools.run(0);
+    expect(said).toEqual(["Not all of Alba's mods could be used. A is broken."]);
+    (h as { current: GameView | null }).current = alba;
+    const saving = tools.save([]);
+    tools.list = { gameExe: null, tools: [tool('Of Brin')] };
+    await saving; // (refused: Alba's old list doesn't come back over Brin's)
+    expect(tools.list.tools.map((t) => t.name)).toEqual(['Of Brin']);
+  });
+
   it('names the game and tools for the run buttons', () => {
     const tools = new Tools(host());
     tools.list = { gameExe: null, tools: [tool('Editor')] };
