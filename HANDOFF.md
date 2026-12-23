@@ -6,7 +6,36 @@ written 2026-12-23. Not merged, no pull request, no release. **Delete this file 
 It was made in a Linux container: Stroma itself never ran. The interface was driven in Chromium over a made-up core, so
 everything under "To check on Windows" is still open.
 
-CI passed on `fa795f2` (interface, and the core's rustfmt, clippy and tests on Windows); only this file changed since.
+**Pull this branch and build it again before testing anything with saves.** And on the released 0.50.0 with Crimson
+Desert, don't use Own Saves > "Move Them into the Shared Saves": it can delete those saves for good. Cyberpunk 2077 and
+The Witcher aren't affected. This branch has the fix.
+
+CI passed on `b16ad9d` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
+
+## Phase 1 of the UX audit: built (2026-12-23)
+
+"Nothing goes wrong, nothing is lost." Each finding was checked in the code first. `CHANGELOG.md` under Unreleased says
+what changed for the user; in short:
+
+- Deleting and replacing: the old one goes to the Recycle Bin, and only once the new one is in place. The uninstaller
+  leaves files that aren't Stroma's. What the bin refuses is asked about.
+- Saves: copying over a save, and moving saves into the shared ones, loses nothing.
+- A game can't be changed while it moves, nor moved or removed while it runs, installs, downloads or is backed up.
+- A 32-bit program that saves by renaming no longer reaches the game's own file.
+- `Mod.toml` and `Collections.toml` with a mistake in them aren't written over.
+- A drop goes where its line shows, also when the list changed meanwhile.
+- Two games whose mods have the same number on Nexus Mods are told apart.
+- Windows with something unsaved ask before they close.
+- A view shows that it is being read, or why it couldn't be, with Try Again.
+
+**None of it was seen on Windows.** In the table of suspected failures below, every row but the last ("The card says the
+mods are in when they aren't") now checks a repair: the failure should no longer happen. New to check:
+
+- The uninstaller's Cancel, in a throwaway Windows only: Stroma must stay installed.
+- A new user data folder, one game with Own Settings, its first start: the settings the game writes are there afterwards.
+- Move a game with its Nexus Mods tab, a collection and one of its files open: all three go on working.
+- Pull a library's drive (or rename its folder) while Conflicts, Explorer or Downloads show: they say why they can't be
+  read, and Try Again works once it is back.
 
 ## Done
 
@@ -116,8 +145,8 @@ in `Mods` or `.installing`); delete ten mods with thousands of files and see whe
 
 ## The user's answers to the UX audit (2026-12-23)
 
-Decided one at a time, from the audit's 19 questions. **Not built yet:** the cloud session shows the plan first, and
-builds in phases.
+Decided one at a time, from the audit's 19 questions. **Not built yet**, except
+what phase 1 needed of answers 1 and 13.
 
 1. **Deleting**: one rule. What is replaced or deleted goes to the Recycle Bin, what is replaced only after the new one
    is in place; nothing goes that isn't Stroma's; a question only when something is really lost.
@@ -177,6 +206,6 @@ care).
 
 ## Next
 
-1. The checks above, then what is still open in the audit.
+1. The checks above, then phases 2 to 6 of the UX audit.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.
