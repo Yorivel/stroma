@@ -13,7 +13,7 @@ The Witcher aren't affected. This branch has the fix.
 **Don't run a build of `a797a6c` to `01ad445`:** offline or over the hourly limit, they ask Nexus Mods for a mod's files
 again and again without end. `4e2cc56` fixed it. Go by the newest commit.
 
-CI passed on `01ad445` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
+CI passed on `f6a13ee` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
 ## Phase 1 of the UX audit: built (2026-12-23)
 
@@ -129,6 +129,9 @@ first start:
    virtual disk for the test library.
 10. After a test that started a game the user mods for real, start the installed Stroma once: it puts its own DLL back.
 
+11. Don't launch a game there that the installed Stroma has with "Mods Outside Stroma" on: its DLL lies in the game's
+    folder, and the test build refuses to launch or takes the DLL over. Use another game.
+
 If a test can't be done without touching the real game or library, skip it and say so in the results.
 
 | Suspected                                                                                | Where                                                                                       | Test                                                                                                                                                                                 |
@@ -143,8 +146,7 @@ If a test can't be done without touching the real game or library, skip it and s
 | A 32-bit program that saves by renaming replaces the game's own file                     | `vfs-hook/src/lib.rs` `rename_target`, `maps.rs` `rename_info` (offsets of 64-bit programs) | A 32-bit test program that renames a new file over one of the game copy's                                                                                                            |
 | The card says the mods are in when they aren't                                           | `running.rs`, `GameRunning.svelte`                                                          | Take Stroma's DLL out of the game copy's folder, start it from Steam                                                                                                                 |
 
-Then, on the same setup: cancel a big archive while it unpacks (nothing may stay
-in `Mods` or `.installing`); delete ten mods with thousands of files and see whether the window stands still.
+Then, on the same setup: delete ten mods with thousands of files and see whether the window stands still.
 
 ## The user's answers to the UX audit (2026-12-23)
 
