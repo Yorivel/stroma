@@ -101,6 +101,41 @@ If a test can't be done without touching the real game or library, skip it and s
 Then, on the same setup: undo a move, a delete and Disable All; cancel a big archive while it unpacks (nothing may stay
 in `Mods` or `.installing`); delete ten mods with thousands of files and see whether the window stands still.
 
+## The user's answers to the UX audit (2026-12-23)
+
+Decided one at a time, from the audit's 19 questions. **Not built yet:** the cloud session shows the plan first, and
+builds in phases.
+
+1. **Deleting**: one rule. What is replaced or deleted goes to the Recycle Bin, what is replaced only after the new one
+   is in place; nothing goes that isn't Stroma's; a question only when something is really lost.
+2. **Clean Up Unused Mods**: a tick means delete; what an update left behind starts ticked, the rest not.
+3. **Order**: dragging stays, several mods at once is wanted. #89's rules may come for exceptions; its other questions
+   stay open.
+4. **Undo**: the last 50 changes of a profile until Stroma closes (order, on and off, groups, deleted separators), and
+   Undo in the notification after a big change. Not in the Edit menu.
+5. **A new mod**: on in the profile it was installed from, off in the others, with a setting to have new mods start off.
+   The message names the mod and offers Show in Mod List.
+6. **Keys**: VS Code's for recent tabs, tab by number, reopening a tab, back and forward, moving mods (Alt+Up, Alt+Down),
+   Ctrl+C, F3, F6, F11 and the number pad's zoom.
+7. **Downloads**: several rows at once.
+8. **Names**: one for each action. "Add a Game...", "Delete" for mods, "Duplicate Profile...", "Rename Profile...",
+   "Delete Profile...", "Choose Parts...", "Reveal in File Explorer", "Play Vanilla", and "Download" with a free account.
+9. **The title bar's box**: both in one, as VS Code: mods by default, `>` for commands, and Show and Run Commands on top
+   when it opens.
+10. **Explorer view**: one click previews a text file, a double click keeps its tab.
+11. **A mod's files**: everything VS Code's Explorer has (new, rename, cut, copy, paste, delete, copy path). The user's
+    idea with it: a flag on a mod they changed, and a notice before an update installs over it. `[[edited]]` in
+    `library/mod_info.rs` already records text edits: extend that.
+12. **Escape** closes the menu and the window, in all four windows.
+13. **While dragging**: the line, as VS Code. Rows don't move apart.
+14. **A refused drop** says why at the pointer; a greyed button says it in its tooltip.
+15. **Installing by dropping at a place**: archives from Explorer, downloads and Nexus cards. With a free account the
+    place is remembered until the file comes through the browser, at most until Stroma closes.
+16. **Updates**: Update All Mods (Premium) and the number on the icon. Never by itself, as #46 decided.
+17. **A losing file's menu**: "Go to 'Gamma'" and "Move Below 'Gamma'".
+18. **The mod window**: Previous and Next, with the count.
+19. **A mod's page** shows its Nexus description before installing, with Read More.
+
 ## The menu audit (#77)
 
 Every menu was read in the source, and most were opened in the running interface. Not opened there: Game Output's row, a
