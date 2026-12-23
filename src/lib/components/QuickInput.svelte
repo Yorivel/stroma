@@ -335,7 +335,7 @@
         bind:this={list}
         {@attach scrollbar()}
       >
-        {#each matches as { item, hits, descriptionHits }, i (item.id)}
+        {#each matches as { item, hits, descriptionHits }, i (i)}
           <!-- (The field keeps the focus and its keys move the active row, as VS Code's combobox does.) -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div

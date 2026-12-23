@@ -256,7 +256,7 @@
     </div>
     {#if expanded[n.id]}
       <div class="mods" {@attach scrollbar()}>
-        {#each n.mods ?? [] as name (name)}
+        {#each n.mods ?? [] as name, i (i)}
           <button class="mod" onclick={() => onmod(name)}>{name}</button>
         {/each}
       </div>

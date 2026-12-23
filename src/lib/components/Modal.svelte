@@ -18,6 +18,7 @@
    * bar; it can't be dragged or resized then, and putting it back brings back its place and size.
    */
   import type { Snippet } from 'svelte';
+  import Guard from './Guard.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { trapTab } from '#lib/dom.ts';
   import { hover } from '#lib/hover.ts';
@@ -315,7 +316,7 @@
         </div>
       </div>
       <div class="modal-content">
-        {@render children?.()}
+        <Guard what={title}>{@render children?.()}</Guard>
       </div>
     </div>
     {#each maximized ? [] : [...EDGES, ...CORNERS] as h (h.name)}

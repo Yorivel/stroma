@@ -354,7 +354,7 @@
               {:else if setting.kind.type === 'notices'}
                 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
                 <div class="setting-control setting-list-widget" role="list" onkeydown={noticesKeydown}>
-                  {#each values['dismissed-notices'] as id (id)}
+                  {#each values['dismissed-notices'] as id, i (i)}
                     <!-- svelte-ignore a11y_click_events_have_key_events -->
                     <div
                       class={['setting-list-row', { selected: selectedNotice === id }]}

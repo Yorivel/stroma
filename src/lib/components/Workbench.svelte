@@ -27,6 +27,7 @@
     type Layout,
     type Location,
   } from '#lib/views.ts';
+  import Guard, { giveOutputOpener } from '#lib/components/Guard.svelte';
   import ViewPanes from '#lib/components/ViewPanes.svelte';
   import ActivityBar from '#lib/components/ActivityBar.svelte';
   import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
@@ -2228,6 +2229,12 @@
   }
 
   /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
+  // (from a window, that window closes: the Output is behind it)
+  giveOutputOpener(async () => {
+    if (modal === 'mod' && !(await closeMod())) return;
+    modal = null;
+    await openView('output', true);
+  });
   async function openView(id: string, focus = false) {
     const c = containerOf(layout, id);
     const at = locationOf(layout, c);
@@ -3919,208 +3926,214 @@
     <main class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
       <div class={['drop-overlay', { dropping }]}></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
-      {#if tabs.length}<EditorTabs
-          bind:this={editorTabs}
-          bind:tabs
-          bind:active={activeTab}
-          {keyOf}
-          dropPart="editor"
-          {tabActions}
-          onnew={newTab}
-          canClose={(ids) => fileTabs.canClose(ids)}
-        >
-          {#snippet actions()}
-            {#if current && activeTab === profileTab}
-              <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
+      {#if tabs.length}<Guard what="The tabs">
+          <EditorTabs
+            bind:this={editorTabs}
+            bind:tabs
+            bind:active={activeTab}
+            {keyOf}
+            dropPart="editor"
+            {tabActions}
+            onnew={newTab}
+            canClose={(ids) => fileTabs.canClose(ids)}
+          >
+            {#snippet actions()}
+              {#if current && activeTab === profileTab}
+                <!-- (where VS Code puts Run, on the profile's tab only (VS Code shows it for the editors it can run), its
                    chevron choosing what it runs (the Tools view's choice: the game or a tool); disabled while the
                    game runs, as Run is while debugging) -->
-              {const cannot = $derived(tools.problem(tools.chosen))}
-              <div class="split-button">
+                {const cannot = $derived(tools.problem(tools.chosen))}
+                <div class="split-button">
+                  <button
+                    class="icon-button"
+                    aria-label={tools.runLabel(tools.chosen)}
+                    disabled={!!cannot}
+                    {@attach hover({ text: cannot ?? tools.runLabel(tools.chosen) })}
+                    onclick={() => void tools.run(tools.chosen)}
+                  >
+                    <span class="codicon codicon-play"></span>
+                  </button>
+                  <button
+                    class={['icon-button chevron', { active: tools.choicesOpen }]}
+                    aria-label="Run or Launch..."
+                    aria-haspopup="true"
+                    aria-expanded={tools.choicesOpen}
+                    {@attach hover({ text: 'Run or Launch...' })}
+                    onclick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      tools.choicesOpen = true;
+                      contextMenu.show(tools.choices(), r.left, r.bottom, e.detail === 0);
+                    }}
+                  >
+                    <span class="codicon codicon-chevron-down"></span>
+                  </button>
+                </div>
+                <!-- (one place for both, as VS Code's Search view: Collapse All while a separator is open, Expand All once
+                   all are collapsed; nothing to collapse: Collapse All, disabled. searchActionsTopBar.ts) -->
+                {const expand = $derived(allFolded && !noneFolded)}
+                {const label = $derived(expand ? 'Expand All' : 'Collapse All')}
                 <button
                   class="icon-button"
-                  aria-label={tools.runLabel(tools.chosen)}
-                  disabled={!!cannot}
-                  {@attach hover({ text: cannot ?? tools.runLabel(tools.chosen) })}
-                  onclick={() => void tools.run(tools.chosen)}
+                  aria-label={label}
+                  disabled={!expand && allFolded}
+                  {@attach hover({ text: label })}
+                  onclick={() => foldAll(!expand)}
                 >
-                  <span class="codicon codicon-play"></span>
+                  <span class="codicon codicon-{expand ? 'expand-all' : 'collapse-all'}"></span>
                 </button>
-                <button
-                  class={['icon-button chevron', { active: tools.choicesOpen }]}
-                  aria-label="Run or Launch..."
-                  aria-haspopup="true"
-                  aria-expanded={tools.choicesOpen}
-                  {@attach hover({ text: 'Run or Launch...' })}
-                  onclick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    tools.choicesOpen = true;
-                    contextMenu.show(tools.choices(), r.left, r.bottom, e.detail === 0);
-                  }}
-                >
-                  <span class="codicon codicon-chevron-down"></span>
-                </button>
-              </div>
-              <!-- (one place for both, as VS Code's Search view: Collapse All while a separator is open, Expand All once
-                   all are collapsed; nothing to collapse: Collapse All, disabled. searchActionsTopBar.ts) -->
-              {const expand = $derived(allFolded && !noneFolded)}
-              {const label = $derived(expand ? 'Expand All' : 'Collapse All')}
-              <button
-                class="icon-button"
-                aria-label={label}
-                disabled={!expand && allFolded}
-                {@attach hover({ text: label })}
-                onclick={() => foldAll(!expand)}
-              >
-                <span class="codicon codicon-{expand ? 'expand-all' : 'collapse-all'}"></span>
-              </button>
-            {/if}
-          {/snippet}
-        </EditorTabs>{/if}
-      {#if current && activeTab === profileTab}
-        <Breadcrumbs
-          items={[
-            { label: current.game.name, picker: 'game' },
-            { label: current.game.profile, picker: 'profiles' },
-            { label: 'Mod List', icon: 'layers' },
-          ]}
-          onpicker={() => {
-            places.pickerFolded = {};
-            return places.load();
-          }}
-        >
-          <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
-          {#snippet picker(of: string, close: () => void)}
-            <LocationTree
-              locations={places.pickerLocations(of)}
-              bind:folded={places.pickerFolded}
-              start={of === 'profiles' && current
-                ? { kind: 'profile', game: current.game.id, name: current.game.profile }
-                : 'first'}
-              openGame={current?.game.id ?? ''}
-              title={places.title}
-              menu={places.menu}
-              onopen={(row) => {
-                if (!row.foldable) close();
-                void places.open(row);
-              }}
-              onpick={(row) => {
-                close();
-                if (row.location.place.kind === 'profile') places.pick(row);
-                else void places.open(row);
-              }}
-              onkey={places.key}
-            />
-          {/snippet}
-        </Breadcrumbs>
-        <ModList
-          bind:this={modList}
-          entries={current.entries}
-          ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
-          onmove={(from, to) => edit('move_entry', { from, to })}
-          onparts={(name, choice) => edit('choose_parts', { name, choice })}
-          onconfigure={(e) => installing.configureParts(e)}
-          menu={(at, selected) => modActions.menu(at, selected)}
-          onrename={(entry, name) => modActions.rename(entry, name)}
-          onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
-          onnewseparator={(label, at) => void edit('add_separator', { label, at })}
-          ondelete={(list) => void modActions.delete(list)}
-          onreveal={(entry) => modActions.reveal(entry)}
-          onconflicts={(e) => void showConflicts(e.name)}
-          onupdate={(e) => modUpdate(e.name)[0]?.run()}
-          onopen={openModWindow}
-          output={current.output}
-          {outputMenu}
-          ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
-          flags={modFlags}
-          {conflicts}
-          columns={listColumns}
-          widths={listState.widths}
-          oncolumns={(columns) => (listState.columns = columns)}
-          onwidths={(widths) => (listState.widths = widths)}
-          {columnsMenu}
-          sort={listSort}
-          onsort={(sort) => (sorts[profileTab] = sort)}
-          collapsed={listFolded}
-          oncollapsed={setFolded}
-          sizes={modSizes}
-          available={downloads.availableMods}
-          availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
-          getLabel={downloads.getLabel}
-          onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
-        />
-      {:else if homeShown}
-        <Home
-          games={homeList}
-          {candidates}
-          view={settings['home-view']}
-          order={settings['home-order']}
-          {running}
-          updates={updatesOf}
-          shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
-          {keyOf}
-          onview={setHomeView}
-          onorder={setHomeOrder}
-          onreorder={(ids) => {
-            homeOrder = ids;
-            setHomeOrder('custom');
-          }}
-          onopen={({ game }, profile) => openFromHome(game, profile)}
-          onlaunch={({ game }) => void launchFromHome(game)}
-          onprofile={({ game }, profile) => void setMainProfile(game.id, profile)}
-          onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
-          onattention={({ game }, what) => void attend(game, what)}
-          onoutside={({ game }) => void storage.toggleOutside(game)}
-          onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
-          menu={homeMenu}
-          launchMenu={homeLaunchMenu}
-          onkey={(e, { game }) => places.key(e, homeRow(game))}
-        />
-      {:else if !loading && browse.tabs[activeTab]}
-        {const game = $derived(browse.tabs[activeTab])}
-        <NexusBrowser
-          {browse}
-          {game}
-          menu={(card) => cardMenu(game, card)}
-          onshown={(cards) =>
-            void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
-        />
-      {:else if !loading && collections.tabs[activeTab]}
-        {const open = $derived(collections.tabs[activeTab])}
-        {const record = $derived(collections.record(open.game, open.card.slug))}
-        {const old = $derived(collections.old(open))}
-        <CollectionPage
-          card={open.card}
-          details={open.details}
-          standing={(m) => collections.memberState(m)}
-          getLabel={downloads.getLabel}
-          canInstall={current?.game.id === open.game}
-          oninstall={() => open.details && collections.install(open.game, open.details)}
-          onget={(m) => collections.getMember(m)}
-          installed={record?.revision ?? null}
-          changes={old && open.details && record && record.revision < open.details.revision
-            ? collectionChanges(old, open.details.members)
-            : null}
-          onupdate={() => open.details && collections.update(open.game, open.details)}
-          onshow={(mod) => void showInModList(mod)}
-          nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
-          onlink={nexusTab.open}
-        />
-      {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
-        <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
-      {/if}
+              {/if}
+            {/snippet}
+          </EditorTabs>
+        </Guard>{/if}
+      <Guard what="This tab" of={activeTab}>
+        {#if current && activeTab === profileTab}
+          <Breadcrumbs
+            items={[
+              { label: current.game.name, picker: 'game' },
+              { label: current.game.profile, picker: 'profiles' },
+              { label: 'Mod List', icon: 'layers' },
+            ]}
+            onpicker={() => {
+              places.pickerFolded = {};
+              return places.load();
+            }}
+          >
+            <!-- (VS Code's pickers list an item's folder: the game's folders, the profile's fellow profiles) -->
+            {#snippet picker(of: string, close: () => void)}
+              <LocationTree
+                locations={places.pickerLocations(of)}
+                bind:folded={places.pickerFolded}
+                start={of === 'profiles' && current
+                  ? { kind: 'profile', game: current.game.id, name: current.game.profile }
+                  : 'first'}
+                openGame={current?.game.id ?? ''}
+                title={places.title}
+                menu={places.menu}
+                onopen={(row) => {
+                  if (!row.foldable) close();
+                  void places.open(row);
+                }}
+                onpick={(row) => {
+                  close();
+                  if (row.location.place.kind === 'profile') places.pick(row);
+                  else void places.open(row);
+                }}
+                onkey={places.key}
+              />
+            {/snippet}
+          </Breadcrumbs>
+          <ModList
+            bind:this={modList}
+            entries={current.entries}
+            ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
+            onmove={(from, to) => edit('move_entry', { from, to })}
+            onparts={(name, choice) => edit('choose_parts', { name, choice })}
+            onconfigure={(e) => installing.configureParts(e)}
+            menu={(at, selected) => modActions.menu(at, selected)}
+            onrename={(entry, name) => modActions.rename(entry, name)}
+            onnotes={(entry, notes) => void saveNotes(entry.name, notes)}
+            onnewseparator={(label, at) => void edit('add_separator', { label, at })}
+            ondelete={(list) => void modActions.delete(list)}
+            onreveal={(entry) => modActions.reveal(entry)}
+            onconflicts={(e) => void showConflicts(e.name)}
+            onupdate={(e) => modUpdate(e.name)[0]?.run()}
+            onopen={openModWindow}
+            output={current.output}
+            {outputMenu}
+            ondeleteoutput={() => !isRunning && void modWindow.deleteOutput([])}
+            flags={modFlags}
+            {conflicts}
+            columns={listColumns}
+            widths={listState.widths}
+            oncolumns={(columns) => (listState.columns = columns)}
+            onwidths={(widths) => (listState.widths = widths)}
+            {columnsMenu}
+            sort={listSort}
+            onsort={(sort) => (sorts[profileTab] = sort)}
+            collapsed={listFolded}
+            oncollapsed={setFolded}
+            sizes={modSizes}
+            available={downloads.availableMods}
+            availableMenu={(mod) => downloads.menu(downloads.trackedRow(mod)!)}
+            getLabel={downloads.getLabel}
+            onget={(mod) => mod.nexusId != null && void downloads.getMod(mod.nexusId)}
+          />
+        {:else if homeShown}
+          <Home
+            games={homeList}
+            {candidates}
+            view={settings['home-view']}
+            order={settings['home-order']}
+            {running}
+            updates={updatesOf}
+            shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
+            {keyOf}
+            onview={setHomeView}
+            onorder={setHomeOrder}
+            onreorder={(ids) => {
+              homeOrder = ids;
+              setHomeOrder('custom');
+            }}
+            onopen={({ game }, profile) => openFromHome(game, profile)}
+            onlaunch={({ game }) => void launchFromHome(game)}
+            onprofile={({ game }, profile) => void setMainProfile(game.id, profile)}
+            onnewprofile={({ game }) => void showFromHome(game).then(newProfile)}
+            onattention={({ game }, what) => void attend(game, what)}
+            onoutside={({ game }) => void storage.toggleOutside(game)}
+            onadd={(c) => void (c ? askPlace(c.appId, c.name) : addGame())}
+            menu={homeMenu}
+            launchMenu={homeLaunchMenu}
+            onkey={(e, { game }) => places.key(e, homeRow(game))}
+          />
+        {:else if !loading && browse.tabs[activeTab]}
+          {const game = $derived(browse.tabs[activeTab])}
+          <NexusBrowser
+            {browse}
+            {game}
+            menu={(card) => cardMenu(game, card)}
+            onshown={(cards) =>
+              void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
+          />
+        {:else if !loading && collections.tabs[activeTab]}
+          {const open = $derived(collections.tabs[activeTab])}
+          {const record = $derived(collections.record(open.game, open.card.slug))}
+          {const old = $derived(collections.old(open))}
+          <CollectionPage
+            card={open.card}
+            details={open.details}
+            standing={(m) => collections.memberState(m)}
+            getLabel={downloads.getLabel}
+            canInstall={current?.game.id === open.game}
+            oninstall={() => open.details && collections.install(open.game, open.details)}
+            onget={(m) => collections.getMember(m)}
+            installed={record?.revision ?? null}
+            changes={old && open.details && record && record.revision < open.details.revision
+              ? collectionChanges(old, open.details.members)
+              : null}
+            onupdate={() => open.details && collections.update(open.game, open.details)}
+            onshow={(mod) => void showInModList(mod)}
+            nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
+            onlink={nexusTab.open}
+          />
+        {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
+          <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
+        {/if}
+      </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->
       {#each Object.entries(fileTabs.tabs) as [id, tab] (id)}
-        <FileEditor
-          bind:this={fileTabs.editors[id]}
-          bind:dirty={fileTabs.dirty[id]}
-          name={tab.name}
-          active={activeTab === id}
-          readOnly={tab.readOnly}
-          note={tab.note}
-          read={() => fileTabs.read(tab)}
-          write={(text, view) => fileTabs.write(tab, text, view)}
-          onlink={openLink}
-        />
+        <Guard what="This file" shown={activeTab === id}>
+          <FileEditor
+            bind:this={fileTabs.editors[id]}
+            bind:dirty={fileTabs.dirty[id]}
+            name={tab.name}
+            active={activeTab === id}
+            readOnly={tab.readOnly}
+            note={tab.note}
+            read={() => fileTabs.read(tab)}
+            write={(text, view) => fileTabs.write(tab, text, view)}
+            onlink={openLink}
+          />
+        </Guard>
       {/each}
     </main>
     {#if panelVisible}
@@ -4272,77 +4285,79 @@
     {#if shownViews(c).length === 1}{@render viewActions(shownViews(c)[0])}{/if}
   {/snippet}
   {#snippet containerBody(c: string, at: Location)}
-    {#if c === 'explorer'}<GameFolderTree
-        bind:this={gameFolderTree}
-        folder={gameFolder}
-        onopen={gameFolder.open}
-      />{/if}
-    {#if c === 'conflicts'}<ConflictsTree
-        bind:this={conflictsTree}
-        {conflicts}
-        ignored={someIgnored}
-        menu={conflictMenu}
-        onkey={conflictKey}
-        onopen={(row) => void showInModList(row.mod)}
-      />{/if}
-    {#if c === 'saves'}
-      {#if current}<SavesTree
-          bind:this={savesTree}
-          view={saves}
-          menu={savesMenu}
-          onkey={savesKey}
-          onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
+    <Guard what="This view" of={c}>
+      {#if c === 'explorer'}<GameFolderTree
+          bind:this={gameFolderTree}
+          folder={gameFolder}
+          onopen={gameFolder.open}
         />{/if}
-    {/if}
-    {#if c === 'collections'}
-      {#if current}{const game = $derived(current.game.id)}<CollectionsView
-          bind:this={collections.view}
-          {game}
-          browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}
-          onopen={(card) => void collections.open(game, card)}
-          menu={(card) => collections.menu(game, card.slug, () => void collections.open(game, card))}
-          installed={collections.installed}
-          onopeninstalled={(c) => void collections.openSlug(game, c.slug)}
-          onupdate={(c) => void collections.reviewUpdate(c)}
-          installedMenu={(c) =>
-            collections.menu(game, c.slug, () => void collections.openSlug(game, c.slug), [
-              {
-                label: c.latest !== null && c.latest > c.revision ? `Update to Revision ${c.latest}` : 'Update',
-                disabled: c.latest === null || c.latest <= c.revision,
-                run: () => void collections.reviewUpdate(c),
-              },
-            ])}
+      {#if c === 'conflicts'}<ConflictsTree
+          bind:this={conflictsTree}
+          {conflicts}
+          ignored={someIgnored}
+          menu={conflictMenu}
+          onkey={conflictKey}
+          onopen={(row) => void showInModList(row.mod)}
         />{/if}
-    {/if}
-    {#if c === 'tools'}
-      {#if current}<ToolsView
-          bind:this={tools.view}
-          game={current.game.name}
-          gameExe={tools.list.gameExe}
-          tools={tools.list.tools}
-          bind:chosen={tools.chosen}
-          canRun={tools.problem}
-          onrun={(i) => void tools.run(i)}
-          onchange={(list) => void tools.save(list)}
-          onprogram={(i) => void tools.changeProgram(i)}
-          onarguments={(i) => tools.edit(i, 'arguments')}
-          onstartin={(i) => tools.edit(i, 'startIn')}
-          onoutput={tools.chooseOutput}
-          onshowmod={(name) => void showInModList(name)}
-          onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
+      {#if c === 'saves'}
+        {#if current}<SavesTree
+            bind:this={savesTree}
+            view={saves}
+            menu={savesMenu}
+            onkey={savesKey}
+            onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
+          />{/if}
+      {/if}
+      {#if c === 'collections'}
+        {#if current}{const game = $derived(current.game.id)}<CollectionsView
+            bind:this={collections.view}
+            {game}
+            browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}
+            onopen={(card) => void collections.open(game, card)}
+            menu={(card) => collections.menu(game, card.slug, () => void collections.open(game, card))}
+            installed={collections.installed}
+            onopeninstalled={(c) => void collections.openSlug(game, c.slug)}
+            onupdate={(c) => void collections.reviewUpdate(c)}
+            installedMenu={(c) =>
+              collections.menu(game, c.slug, () => void collections.openSlug(game, c.slug), [
+                {
+                  label: c.latest !== null && c.latest > c.revision ? `Update to Revision ${c.latest}` : 'Update',
+                  disabled: c.latest === null || c.latest <= c.revision,
+                  run: () => void collections.reviewUpdate(c),
+                },
+              ])}
+          />{/if}
+      {/if}
+      {#if c === 'tools'}
+        {#if current}<ToolsView
+            bind:this={tools.view}
+            game={current.game.name}
+            gameExe={tools.list.gameExe}
+            tools={tools.list.tools}
+            bind:chosen={tools.chosen}
+            canRun={tools.problem}
+            onrun={(i) => void tools.run(i)}
+            onchange={(list) => void tools.save(list)}
+            onprogram={(i) => void tools.changeProgram(i)}
+            onarguments={(i) => tools.edit(i, 'arguments')}
+            onstartin={(i) => tools.edit(i, 'startIn')}
+            onoutput={tools.chooseOutput}
+            onshowmod={(name) => void showInModList(name)}
+            onreveal={(i) => void call('reveal_tool', { game: current?.game.id, index: i < 0 ? null : i })}
+          />{/if}
+      {/if}
+      <!-- (a container with a tree of its own: under it only the views moved into it) -->
+      {#if !TREES.includes(c) || shownViews(c).length}<ViewPanes
+          container={c}
+          views={shownViews(c)}
+          location={at}
+          horizontal={at === 'panel' && panelAcross}
+          label={(v) => VIEW_LABELS[v] ?? v}
+          body={viewBody}
+          paneActions={viewActions}
+          bind:sections
         />{/if}
-    {/if}
-    <!-- (a container with a tree of its own: under it only the views moved into it) -->
-    {#if !TREES.includes(c) || shownViews(c).length}<ViewPanes
-        container={c}
-        views={shownViews(c)}
-        location={at}
-        horizontal={at === 'panel' && panelAcross}
-        label={(v) => VIEW_LABELS[v] ?? v}
-        body={viewBody}
-        paneActions={viewActions}
-        bind:sections
-      />{/if}
+    </Guard>
   {/snippet}
   <!-- The views, whichever part holds them: their title actions and their content. -->
   {#snippet viewActions(id: string)}

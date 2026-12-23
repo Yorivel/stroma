@@ -92,7 +92,7 @@
 {#if requirements.length}
   <section class="additional">
     <h2>Requirements</h2>
-    {#each requirements as r (`${r.name}${r.nexusId ?? r.url ?? ''}`)}
+    {#each requirements as r, i (i)}
       {const actions = $derived(requirementActions(r))}
       <!-- (one its author calls optional is never a warning: switched off, it looks as one not installed) -->
       {const look = $derived(r.optional && r.state === 'off' ? 'missing' : r.state)}

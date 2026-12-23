@@ -394,7 +394,7 @@
       <div class="none">
         <h1>Add your first game</h1>
         <p class="detail">Stroma finds the games you have installed through Steam.</p>
-        {#each candidates as c (c.appId)}
+        {#each candidates as c, i (i)}
           <button class="monaco-button primary tool" onclick={() => onadd(c)}>
             <span class="codicon codicon-add"></span>Add {c.name}
           </button>

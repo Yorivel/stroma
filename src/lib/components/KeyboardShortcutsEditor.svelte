@@ -302,7 +302,7 @@
       onkeydown={tableKeydown}
     >
       <div class="scroller" bind:this={body} {@attach scrollbar()}>
-        {#each found as f, i (rowId(f.row))}
+        {#each found as f, i (i)}
           <div
             id="keybinding-row-{i}"
             class={['monaco-list-row', { odd: i % 2 === 1, selected: i === selected }]}

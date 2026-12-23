@@ -93,7 +93,7 @@
               <span class="codicon codicon-check" aria-hidden="true"></span>Loaded: {mods.mounted.join(', ')}
             </p>
           {/if}
-          {#each mods?.failed ?? [] as what (what)}
+          {#each mods?.failed ?? [] as what, i (i)}
             <p class="onboarding-a-signin-subtitle wrap failed">
               <span class="codicon codicon-warning" aria-hidden="true"></span>{what}
             </p>

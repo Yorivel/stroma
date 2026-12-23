@@ -10,6 +10,7 @@
    * move between the buttons. While it is open the window's shortcuts are held back and its title bar buttons dim.
    */
   import { onMount, type Snippet } from 'svelte';
+  import Guard from './Guard.svelte';
 
   let {
     title,
@@ -116,7 +117,7 @@
       {@render icon()}
       <div class="dialog-message-container">
         <div class="dialog-message" id={titleId}>{title}</div>
-        {@render children?.()}
+        <Guard what="This dialog" output={false}>{@render children?.()}</Guard>
         {#if checkbox}
           <!-- (dialog.ts: the checkbox, then its label, which ticks it too) -->
           <div class="dialog-checkbox-row">
