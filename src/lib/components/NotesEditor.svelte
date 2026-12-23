@@ -2,20 +2,24 @@
   /*
    * The user's notes on a mod: plain text, its web addresses underlined and followed with Ctrl+click, as in VS Code's
    * editor (editor/contrib/links). The text box lies over the same text drawn again with only its links' underlines
-   * showing, so both wrap alike. Saved a moment after the last key and on leaving the box; the
-   * text shown stays the user's own while it is open.
+   * showing, so both wrap alike. Saved a moment after the last key and on leaving the box (`save`:
+   * before its window goes); the text shown stays the user's own while the window is open.
    */
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { LINKS, pieces, ranges } from '#lib/find.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
 
   let {
     notes,
+    active,
     onsave,
     onlink,
   }: {
     notes: string;
-    onsave: (notes: string) => void;
+    /** Its tab shows. */
+    active: boolean;
+    /** Saves them; whether they are (the user knows why not). */
+    onsave: (notes: string) => Promise<boolean>;
     onlink: (url: string) => void;
   } = $props();
 
@@ -26,14 +30,17 @@
   let box = $state<HTMLTextAreaElement>();
   let overLink = $state(false);
 
-  function save() {
+  /** Saves what changed; whether nothing is left to save. */
+  export async function save(): Promise<boolean> {
     clearTimeout(timer);
-    if (text === saved) return;
-    saved = text;
-    onsave(text);
+    const now = text;
+    if (now !== saved && (await onsave(now))) saved = now;
+    return text === saved;
   }
-  onMount(() => box?.focus()); // (the Notes tab is one box: opening it is to type in it)
-  onDestroy(save);
+  $effect(() => {
+    if (active) box?.focus(); // (the Notes tab is one box: opening it is to type in it)
+  });
+  onDestroy(() => clearTimeout(timer));
 
   /** The web address drawn under the pointer (beneath the text box). */
   const linkAt = (e: MouseEvent): string | null =>

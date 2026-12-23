@@ -53,9 +53,14 @@ All notable changes to Stroma are recorded here. The format follows
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
 - What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - A mistake in a mod's Mod.toml no longer loses its notes, page and parts at the next change: Stroma leaves the file as it is, flags the mod and has Open Mod.toml in its menu
+- Opening Settings, Keyboard Shortcuts, Storage, a file or another mod's window asks about unsaved text in the mod window first; it was lost
+- Notes that couldn't be saved stay in the window, and closing it asks about them, instead of losing them
 - Dragging in the mod list: one landing line instead of two, the end of the list included, shown in the High Contrast themes too, and right under the pointer after the wheel scrolled. When the list changes during a drag, the mod on the pointer is the one that moves, never another
 - The Collections view stops asking Nexus Mods at the end of the list; when more can't be read it says so, with Try Again
 - The Nexus Mods tab doesn't freeze any more when Nexus Mods has nothing to say about a mod's files
+- Adding a game: the question about mods outside Stroma waits until the check of the game's files is closed
+- An installer's next step starts at its top, with the focus on its first choice
+- Sort Files opens with the focus on the files when the game can't use them, not on Install Anyway
 - Deleting several mods, downloads or files of Game Output where there is no Recycle Bin asks once for all of them, as VS Code does, not once each; Cancel stops the rest
 - Cancel in the uninstaller's question about your data stops the uninstall, with nothing removed yet
 - Crimson Desert: the settings made on a profile's first evening with its own saves stay the shared ones (or the profile's, with Own Settings), instead of landing among its saves

@@ -548,8 +548,15 @@
       if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
     },
   });
-  const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => modWindow.show(mod, tab);
+  const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => void modWindow.show(mod, tab);
   const closeMod: () => Promise<boolean> = modWindow.close;
+  /** Shows another window in place of the one that is open, or none: every way there goes through here, as the mod
+   *  window may have something to save. Whether it did. */
+  async function showModal(next: Exclude<typeof modal, 'mod'>): Promise<boolean> {
+    if (!(await modWindow.canLeave())) return false;
+    modal = next;
+    return true;
+  }
   // --- The window's Nexus Mods tab (NexusTab.svelte): lib/workbench/nexustab.svelte.ts
   const nexusTab: NexusTabArea = new NexusTabArea({
     call,
@@ -575,20 +582,21 @@
   $effect(() =>
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (modWindow.textsToLose && !(await modWindow.canLeave())) return e.preventDefault();
+        if (!(await modWindow.canLeave())) return e.preventDefault();
         if (!(await fileTabs.canClose())) return e.preventDefault();
         await saveUi();
       }),
     ),
   );
 
-  /** Keeps a mod's notes. The answer shows without the rest of the view being read again: nothing else changed. */
-  async function saveNotes(name: string, notes: string) {
-    if (!current) return;
+  /** Keeps a mod's notes; whether they are. The answer shows without the rest of the view being read again: nothing else changed. */
+  async function saveNotes(name: string, notes: string): Promise<boolean> {
+    if (!current) return false;
     const tab = profileTab;
     const args = { game: current.game.id, profile: current.game.profile, name, notes };
     const view = await call<GameView>('set_mod_notes', args);
     if (view && views[tab]) views[tab] = view;
+    return !!view;
   }
 
   const outputMenu = (): MenuEntry[] => [
@@ -1197,6 +1205,14 @@
     if (answered) await refresh();
   }
 
+  /** The question waits for the check of a new game's files: one card at a time. */
+  let askNext = $state(false);
+  $effect(() => {
+    if (!askNext || gameCheck) return;
+    askNext = false;
+    void askOutside();
+  });
+
   // The status bar is VS Code's "no folder open" purple until a game is set up, then its blue (app.css, has-game).
   $effect(() => {
     document.documentElement.classList.toggle('has-game', hasGame);
@@ -1596,8 +1612,7 @@
   }
 
   async function openStorage() {
-    modal = 'storage';
-    await storage.load();
+    if (await showModal('storage')) await storage.load();
   }
 
   // --- Where everything is (#48, core: locations.rs): every library, its games and their folders, and Stroma's own,
@@ -1823,7 +1838,7 @@
         }
         // (its folder checked at once: a game modded by other means is told before its first launch)
         void checkGameFiles(game);
-        if (game.outside === 'unasked') void askOutside();
+        askNext = game.outside === 'unasked';
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
           const found = await call<Notice[]>('library_notices');
@@ -2269,8 +2284,7 @@
   /** Opens a view where it is, showing its part and its pane (VS Code's openView); with `focus`, into the view. */
   // (from a window, that window closes: the Output is behind it)
   giveOutputOpener(async () => {
-    if (modal === 'mod' && !(await closeMod())) return;
-    modal = null;
+    if (!(await showModal(null))) return;
     await openView('output', true);
   });
   async function openView(id: string, focus = false) {
@@ -2639,8 +2653,7 @@
     },
     ask: (request) => (quick = request),
     openTab(tab) {
-      modal = null;
-      openTab(tab);
+      void showModal(null).then((shown) => shown && openTab(tab));
     },
     renameTabs,
     refresh,
@@ -3294,7 +3307,7 @@
       keys: ['Ctrl+,'],
       inTextFields: true,
       inModal: true,
-      run: () => (modal = 'settings'),
+      run: () => void showModal('settings'),
     },
     {
       id: 'keyboard-shortcuts',
@@ -3302,7 +3315,7 @@
       keys: ['Ctrl+K Ctrl+S'],
       inTextFields: true,
       inModal: true,
-      run: () => (modal = 'keybindings'),
+      run: () => void showModal('keybindings'),
     },
     {
       id: 'keybindings-file',
@@ -3767,32 +3780,34 @@
     bind:place={modalPlace}
     onclose={() => void closeMod()}
   >
-    <ModWindow
-      bind:this={modWindow.view}
-      {mod}
-      page={mod?.nexusId == null ? undefined : downloads.pages[mod.nexusId]}
-      pageUrl={mod?.nexusId != null && nexusDomain
-        ? `https://www.nexusmods.com/${nexusDomain}/mods/${mod.nexusId}`
-        : null}
-      files={modWindow.files}
-      conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
-      running={isRunning}
-      bind:tab={modWindow.open.tab}
-      bind:textFile={modWindow.open.file}
-      bind:unsaved={modWindow.unsaved}
-      readText={modWindow.readText}
-      writeText={modWindow.writeText}
-      actions={windowActions}
-      manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
-      onlink={openLink}
-      onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
-      onnotes={(notes) => mod && void saveNotes(mod.name, notes)}
-      fileMenu={modWindow.fileMenu}
-      {conflictMenu}
-      onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
-      ondelete={(rows) => void modWindow.deleteRows(rows)}
-      nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
-    />
+    {#key modWindow.open.name}
+      <ModWindow
+        bind:this={modWindow.view}
+        {mod}
+        page={mod?.nexusId == null ? undefined : downloads.pages[mod.nexusId]}
+        pageUrl={mod?.nexusId != null && nexusDomain
+          ? `https://www.nexusmods.com/${nexusDomain}/mods/${mod.nexusId}`
+          : null}
+        files={modWindow.files}
+        conflicts={conflicts.find((m) => m.name === (mod?.name ?? OUTPUT))}
+        running={isRunning}
+        bind:tab={modWindow.open.tab}
+        bind:textFile={modWindow.open.file}
+        bind:unsaved={modWindow.unsaved}
+        readText={modWindow.readText}
+        writeText={modWindow.writeText}
+        actions={windowActions}
+        manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
+        onlink={openLink}
+        onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
+        onnotes={async (notes) => !mod || (await saveNotes(mod.name, notes))}
+        fileMenu={modWindow.fileMenu}
+        {conflictMenu}
+        onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
+        ondelete={(rows) => void modWindow.deleteRows(rows)}
+        nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
+      />
+    {/key}
     {#if windowGear && mod}
       <Menu
         entries={windowMenu(mod)}

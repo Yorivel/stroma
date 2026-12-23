@@ -7,6 +7,7 @@
    * the core at once (one at a time, the last one last) and the line under the tree says what the game gets. With
    * nothing to get, the button is Install Anyway: the mod is marked then, and launches leave it out.
    */
+  import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import Dialog from '#lib/components/Dialog.svelte';
   import RenameBox from '#lib/components/RenameBox.svelte';
@@ -70,6 +71,11 @@
     laying ??= lay().finally(() => (laying = null));
   }
   const good = $derived(!failed && !look.trouble);
+  let tree = $state<{ focus: () => void }>();
+  // (its first button is Install Anyway when the game can't use the files: Enter shouldn't do that at once)
+  onMount(() => {
+    if (!good) tree?.focus();
+  });
   const found = $derived(
     `Looks right: the game gets ${plural(look.used, 'file')} (${look.some.join(', ')}${
       look.used > look.some.length ? ', ...' : ''
@@ -175,6 +181,7 @@
   <div class="dialog-message-detail">{why ? `${why.why} ` : ''}{help}</div>
   <div class="tree">
     <Tree
+      bind:this={tree}
       {rows}
       {folded}
       onfold={(f) => (folded = f)}

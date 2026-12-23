@@ -47,7 +47,7 @@ export class ModWindowArea {
   /** How often a text file was saved: its size in the list is read again. */
   saved = $state(0);
   /** The window itself (saving all its texts). */
-  view = $state<{ saveAll: () => Promise<boolean> }>();
+  view = $state<{ saveAll: () => Promise<boolean>; saveNotes: () => Promise<boolean> }>();
   #host: ModWindowHost;
 
   constructor(host: ModWindowHost) {
@@ -66,13 +66,14 @@ export class ModWindowArea {
     return this.#host.current?.entries.find((e) => !e.isSeparator && e.name === name) ?? null;
   }
 
-  /** There are texts to lose if the window goes now. */
-  get textsToLose(): boolean {
-    return this.#host.shown && this.unsaved.length > 0;
-  }
-
-  show(mod: Entry | null, tab: ModWindowTab = 'files') {
-    this.open = { name: mod?.name ?? null, tab, file: null };
+  /** Opens the window of `mod` (null: Game Output's); one that is open goes first, if it can. */
+  async show(mod: Entry | null, tab: ModWindowTab = 'files') {
+    const name = mod?.name ?? null;
+    if (this.#host.shown) {
+      if (this.open.name === name) return void (this.open.tab = tab);
+      if (!(await this.canLeave())) return;
+    }
+    this.open = { name, tab, file: null };
     this.files = null;
     this.unsaved = [];
     this.#host.opened(mod);
@@ -116,11 +117,16 @@ export class ModWindowArea {
     }
   };
 
-  /** Before the window goes: text files with changes are saved or given up, as the user says (VS Code's question).
+  /** Before the window goes: the notes are saved; text files with changes, and notes that couldn't be, are saved or
+   *  given up, as the user says (VS Code's question).
    *  Whether it can go. */
   async canLeave(): Promise<boolean> {
     if (!this.#host.shown) return true;
-    if (!(await leaveTexts(this.unsaved.map(fileName), async () => !!(await this.view?.saveAll())))) return false;
+    const view = this.view;
+    const notes = !view || (await view.saveNotes());
+    const names = [...this.unsaved.map(fileName), ...(notes ? [] : ['Notes'])];
+    const save = async () => !!view && (await view.saveAll()) && (await view.saveNotes());
+    if (!(await leaveTexts(names, save))) return false;
     this.unsaved = [];
     return true;
   }

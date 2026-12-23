@@ -10,6 +10,7 @@
    * and shows the steps the answers' flags call for, so the step count can change while answering. Answers of a step
    * that is hidden again are kept here, for when it shows again.
    */
+  import { tick } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import PackageMeta from '#lib/components/PackageMeta.svelte';
   import PackagePicture from '#lib/components/PackagePicture.svelte';
@@ -40,6 +41,15 @@
   let now = $state<FomodState>({ steps: [], answers: [] });
   let given = $state<FomodAnswer[]>([]);
   let at = $state(0);
+  let choices = $state<HTMLElement>();
+  /** Another step starts at its top, on its first choice. */
+  function goTo(next: number) {
+    at = next;
+    void tick().then(() => {
+      choices?.scrollTo(0, 0);
+      choices?.querySelector<HTMLElement>('.choice:not([aria-disabled="true"])')?.focus();
+    });
+  }
   let pointed = $state<string | null>(null);
   $effect.pre(() => {
     now = { steps: question.steps, answers: question.answers };
@@ -114,8 +124,8 @@
   {title}
   width={780}
   buttons={[
-    { label: 'Back', secondary: true, disabled: at === 0, run: () => (at = Math.max(0, at - 1)) },
-    { label: last ? 'Install' : 'Next', primary: true, run: () => (last ? onanswer(now.answers) : (at += 1)) },
+    { label: 'Back', secondary: true, disabled: at === 0, run: () => goTo(Math.max(0, at - 1)) },
+    { label: last ? 'Install' : 'Next', primary: true, run: () => (last ? onanswer(now.answers) : goTo(at + 1)) },
   ]}
   oncancel={() => onanswer(null)}
 >
@@ -129,7 +139,7 @@
   </div>
   {#if step}
     <div class="step">
-      <div class="choices">
+      <div class="choices" bind:this={choices}>
         <h3>{step.name}</h3>
         {#each step.groups as group (group.name)}
           <h2>{group.name} <span class="kind">({HINTS[group.kind]})</span></h2>

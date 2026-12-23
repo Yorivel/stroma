@@ -71,7 +71,7 @@
     /** A file or folder's eye. */
     onhide: (file: FileView) => void;
     /** The notes changed (a moment after the last key, or on leaving them). */
-    onnotes: (notes: string) => void;
+    onnotes: (notes: string) => Promise<boolean>;
     fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[];
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
     /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
@@ -86,11 +86,17 @@
   let textFiles = $state<{ saveAll: () => Promise<boolean> }>();
   /** The text editor was opened: it stays, with what was typed, while another tab shows. */
   let edits = $state(false);
+  let notesEditor = $state<{ save: () => Promise<boolean> }>();
+  /** The same for the notes. */
+  let noted = $state(false);
   $effect(() => {
     if (tab === 'text') edits = true;
+    if (tab === 'notes') noted = true;
   });
   /** Saves every changed text file; whether all are. */
   export const saveAll = async (): Promise<boolean> => (await textFiles?.saveAll()) ?? true;
+  /** Saves the notes; whether they are. */
+  export const saveNotes = async (): Promise<boolean> => (await notesEditor?.save()) ?? true;
 
   const over = $derived(
     new Map(mod ? [] : conflicts?.wins.filter((c) => !c.inside).map((c) => [c.path.toLowerCase(), c.mods])),
@@ -185,8 +191,19 @@
   {/if}
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
   <div class={['content', { notes: tab === 'notes' }]} hidden={tab === 'text' || tab === 'nexus'} {@attach scrollbar()}>
-    {#if tab === 'notes' && mod}
-      <NotesEditor notes={mod.notes ?? ''} onsave={onnotes} {onlink} />
+    {#if noted && mod}
+      <div class="kept" hidden={tab !== 'notes'}>
+        <NotesEditor
+          bind:this={notesEditor}
+          notes={mod.notes ?? ''}
+          active={tab === 'notes'}
+          onsave={onnotes}
+          {onlink}
+        />
+      </div>
+    {/if}
+    {#if tab === 'notes'}
+      <!-- (kept, above) -->
     {:else if tab === 'conflicts'}
       {#if shared.length}
         <Tree
@@ -264,6 +281,10 @@
     flex-direction: column;
     padding: 8px 12px 0;
   }
+  .kept {
+    display: contents;
+  }
+  .kept[hidden],
   .content[hidden] {
     display: none;
   }

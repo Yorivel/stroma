@@ -23,7 +23,7 @@ const mod = (name: string) => ({ name, isSeparator: false, enabled: true }) as u
 
 /** A workbench with Alba open and its window shown; `edits` gets the changes asked for. */
 function host(entries: Entry[], edits: [string, Record<string, unknown>][] = []) {
-  const state = { shown: true };
+  const state = { shown: false };
   const h: ModWindowHost = {
     call: async <T>() => [] as T,
     notify: () => {},
@@ -47,15 +47,15 @@ const row = (path: string, dir = false): FileRow =>
 const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
 
 describe('ModWindowArea', () => {
-  it("offers a mod's program to run, its text to edit, and Game Output's files elsewhere", () => {
+  it("offers a mod's program to run, its text to edit, and Game Output's files elsewhere", async () => {
     const { h } = host([mod('Alpha')]);
     const area = new ModWindowArea(h);
-    area.show(mod('Alpha'));
+    await area.show(mod('Alpha'));
     const exe = row('tools\\Patcher.exe');
     expect(labels(area.fileMenu(exe, [exe])).slice(0, 2)).toEqual(['Run', 'Add to Tools']);
     const ini = row('Alpha.ini');
     expect(labels(area.fileMenu(ini, [ini]))[0]).toBe('Edit');
-    area.show(null);
+    await area.show(null);
     expect(labels(area.fileMenu(ini, [ini]))).toContain('Move Files to Mod...');
     expect(labels(area.fileMenu(exe, [exe]))).not.toContain('Run');
   });
@@ -64,7 +64,7 @@ describe('ModWindowArea', () => {
     const edits: [string, Record<string, unknown>][] = [];
     const { h } = host([], edits);
     const area = new ModWindowArea(h);
-    area.show(null);
+    await area.show(null);
     await area.deleteRows([]);
     expect(edits).toEqual([]);
     await area.deleteRows([row('cache.bin'), row('logs', true)]);
@@ -73,10 +73,10 @@ describe('ModWindowArea', () => {
     expect(edits).toHaveLength(1);
   });
 
-  it('closes when its mod is gone from the list', () => {
+  it('closes when its mod is gone from the list', async () => {
     const { h, state } = host([]);
     const area = new ModWindowArea(h);
-    area.show(mod('Gone'));
+    await area.show(mod('Gone'));
     area.read();
     expect(state.shown).toBe(false);
   });
@@ -84,7 +84,7 @@ describe('ModWindowArea', () => {
   it('stays when the user cancels the question about unsaved texts, and goes when they give them up', async () => {
     const { h, state } = host([mod('Alpha')]);
     const area = new ModWindowArea(h);
-    area.show(mod('Alpha'));
+    await area.show(mod('Alpha'));
     area.unsaved = ['Alpha.ini'];
     asked.choice = null;
     expect(await area.close()).toBe(false);
@@ -93,6 +93,22 @@ describe('ModWindowArea', () => {
     expect(await area.close()).toBe(true);
     expect(state.shown).toBe(false);
     expect(area.unsaved).toEqual([]);
+  });
+
+  it('asks before another mod takes its place, and about notes that could not be saved', async () => {
+    const { h } = host([mod('Alpha'), mod('Beta')]);
+    const area = new ModWindowArea(h);
+    await area.show(mod('Alpha'));
+    let kept = false;
+    area.view = { saveAll: async () => true, saveNotes: async () => kept };
+    asked.choice = null;
+    await area.show(mod('Beta'));
+    expect(area.open.name).toBe('Alpha');
+    await area.show(mod('Alpha'), 'notes'); // (its own tab: nothing goes)
+    expect(area.open.tab).toBe('notes');
+    kept = true;
+    await area.show(mod('Beta'));
+    expect(area.open.name).toBe('Beta');
   });
 
   it('overwrites a text changed meanwhile only when the user says so', async () => {
