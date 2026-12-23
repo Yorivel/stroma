@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { takesFocus } from '#lib/focus.ts';
+  import { reveal } from '#lib/dom.ts';
+  import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { plural } from '#lib/format.ts';
   /*
    * The Home page (#52): the games Stroma manages, in a tab of its own and in the editor area while no tab is open
@@ -10,7 +11,8 @@
    * A click on a game opens it. What a game shows is a control where it has something to offer: its profile (a
    * drop-down of its profiles), what needs attention (opens it there), Launch (a split button). Dragging a game (4 px,
    * as every drag here) takes a small copy of it along with the pointer and puts it into the gap the line shows and makes the order the user's own; Escape drops the drag.
-   * Keys on a game: Enter opens it, Alt+Up / Alt+Down move it, and the Explorer's keys for its folder.
+   * The games are one list to the keyboard (lib/list.svelte.ts): Enter or Space opens the active one, Tab goes on into
+   * its buttons, Alt+Up / Alt+Down move it, and the Explorer's keys work for its folder.
    *
    * No games: a button to add one, the supported games found on this PC, and how Stroma works.
    */
@@ -28,11 +30,12 @@
     type Art,
   } from '#lib/home.ts';
   import { hover } from '#lib/hover.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import { menuButton } from '#lib/menubutton.ts';
+  import { keepsScroll } from '#lib/place.ts';
   import { DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { Candidate, HomeGame, MenuEntry, SettingValues } from '#lib/types.ts';
-  import { tick } from 'svelte';
   import Keybinding from './Keybinding.svelte';
   import Menu from './Menu.svelte';
   import SplitButton from './SplitButton.svelte';
@@ -140,13 +143,14 @@
     },
     { label: 'New Profile...', run: () => onnewprofile(g) },
   ];
-  function pageMenu(target: Element): MenuEntry[] {
-    const id = target.closest<HTMLElement>('[data-game]')?.dataset.game;
+  function pageMenu(target: Element, keyboard: boolean): MenuEntry[] {
+    const id = keyboard && target === list ? model.focused : target.closest<HTMLElement>('[data-game]')?.dataset.game;
     const at = ids().indexOf(id ?? '');
     const g = games?.[at];
+    if (g) model.focus(g.game.id);
     if (!g) return [...viewEntries(), 'separator', { label: 'Add a Game...', run: () => onadd() }];
     return [
-      { label: 'Open', run: () => onopen(g) },
+      { label: 'Open', keybinding: 'Enter', run: () => onopen(g) },
       { label: 'Profile', run: () => {}, submenu: profileEntries(g) },
       'separator',
       ...menu(g),
@@ -166,11 +170,35 @@
   /** A game one place up or down; a gap counts from before the game, so down is the second one after it. */
   function moveBy(at: number, by: -1 | 1) {
     const to = by > 0 ? at + 2 : at - 1;
-    if (to >= 0 && to <= ids().length) onreorder(movedTo(ids(), at, to));
+    if (to < 0 || to > ids().length) return;
+    const id = ids()[at];
+    onreorder(movedTo(ids(), at, to));
+    model.focus(id);
   }
 
   let list = $state<HTMLElement>();
-  let drag = $state<{ from: number; gap: number | null; x: number; y: number; stop: () => void }>();
+  const cards = () => [...(list?.querySelectorAll<HTMLElement>('[data-game]') ?? [])];
+  const model = new ListState({
+    keys: ids,
+    labels: () => games?.map((g) => g.game.name) ?? [],
+    // (as many as stand in the first row: the covers wrap as the window is wide)
+    columns: () => {
+      const tops = cards().map((c) => c.offsetTop);
+      return Math.max(1, tops.filter((top) => top === tops[0]).length);
+    },
+    page: () => {
+      const [first] = cards();
+      const view = list?.closest('.home')?.clientHeight ?? 0;
+      return first ? Math.max(1, Math.floor(view / first.offsetHeight) - 1) : 1;
+    },
+    reveal: (index) => reveal(list, `[data-index="${index}"]`),
+    place: () => 'home',
+    onopen: (id) => {
+      const g = games?.find((x) => x.game.id === id);
+      if (g) onopen(g);
+    },
+  });
+  let drag = $state<{ from: number; gap: number | null; x: number; y: number }>();
   /** The gap the dragged game would land in: null where that changes nothing. */
   const landing = $derived(
     !drag || drag.gap === null || drag.gap === drag.from || drag.gap === drag.from + 1 ? null : drag.gap,
@@ -179,22 +207,22 @@
   let justDragged = false;
   /** The gap nearest the pointer: before or after the game it is nearest to, by the half it is on. */
   function gapAt(x: number, y: number): number | null {
-    const boxes = [...(list?.querySelectorAll('[data-game]') ?? [])].map((c) => c.getBoundingClientRect());
+    const boxes = cards().map((c) => c.getBoundingClientRect());
     const away = (r: DOMRect) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
     const near = boxes.reduce((best, r, i) => (away(r) < away(boxes[best]) ? i : best), 0);
     const r = boxes[near];
     if (!r) return null;
     return near + Number(view === 'covers' ? x > (r.left + r.right) / 2 : y > (r.top + r.bottom) / 2);
   }
-  /** On one of a game's own controls (its title isn't one: it opens the game, as the rest of it). */
-  const onControl = (e: Event) => e.target instanceof Element && !!e.target.closest('button:not(.title)');
+  /** On one of a game's own controls. */
+  const onControl = (e: Event) => e.target instanceof Element && !!e.target.closest('button');
   function press(e: PointerEvent, from: number) {
     justDragged = false;
     if (e.button !== 0 || onControl(e)) return;
-    const stop = trackPointer(e, {
+    trackPointer(e, {
       move: (m) => {
         if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
-        drag = { from, gap: gapAt(m.clientX, m.clientY), x: m.clientX, y: m.clientY, stop };
+        drag = { from, gap: gapAt(m.clientX, m.clientY), x: m.clientX, y: m.clientY };
       },
       end: (_, released) => {
         if (!drag) return;
@@ -203,30 +231,31 @@
         justDragged = true;
         if (released && to !== null) onreorder(movedTo(ids(), from, to));
       },
+      cancel() {
+        if (!drag) return false;
+        drag = undefined;
+        justDragged = true;
+        return true;
+      },
     });
   }
-  function escape(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !drag) return;
-    drag.stop();
-    drag = undefined;
-    justDragged = true;
-  }
+  /** Tab goes into the active game's buttons only (listWidget.ts DOMFocusController.onTab). */
+  const tab = (g: HomeGame) => (g.game.id === model.focused ? 0 : -1);
 
   function click(e: MouseEvent, g: HomeGame) {
-    // (a key's click, detail 0, never follows a drag)
-    if ((justDragged && e.detail > 0) || onControl(e)) return;
-    onopen(g);
+    if (justDragged) return;
+    model.focus(g.game.id);
+    if (!onControl(e)) onopen(g);
   }
-  async function keydown(e: KeyboardEvent, g: HomeGame, at: number) {
-    const moves = e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
-    if (!moves && !onkey(e, g)) return;
+  function keydown(e: KeyboardEvent) {
+    if (e.target !== list) return; // (keys in a game's own buttons)
+    const at = ids().indexOf(model.focused ?? '');
+    const g = games?.[at];
+    const by = e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowUp: -1 as const, ArrowDown: 1 as const }[e.key];
+    if (g && by) moveBy(at, by);
+    else if (g && e.key === ' ') onopen(g);
+    else if (!g || !onkey(e, g)) return void model.keydown(e);
     e.preventDefault();
-    if (!moves) return;
-    const focused = document.activeElement;
-    moveBy(at, e.key === 'ArrowUp' ? -1 : 1);
-    await tick();
-    // (a game moved in the page loses the focus)
-    if (focused instanceof HTMLElement) focused.focus();
   }
 
   // Ctrl+wheel steps through the views, one for each notch (a touchpad's small steps add up to one).
@@ -248,10 +277,9 @@
   }
 </script>
 
-<svelte:window onkeydowncapture={escape} />
-
 {#snippet profile(g: HomeGame)}
   <button
+    tabindex={tab(g)}
     class={['chip', { active: open?.of === `profile:${g.game.id}` }]}
     aria-haspopup="menu"
     aria-label="Main profile: {g.game.profile}"
@@ -267,6 +295,7 @@
 {#snippet status(g: HomeGame)}
   {#if g.notes}
     <button
+      tabindex={tab(g)}
       class="chip"
       {@attach hover({ text: 'The game was updated: these mods replace files the update changed' })}
       onclick={() => onattention(g, 'notes')}
@@ -276,7 +305,12 @@
     </button>
   {/if}
   {#if updates[g.game.id]}
-    <button class="chip" {@attach hover({ text: 'Show Updates' })} onclick={() => onattention(g, 'updates')}>
+    <button
+      tabindex={tab(g)}
+      class="chip"
+      {@attach hover({ text: 'Show Updates' })}
+      onclick={() => onattention(g, 'updates')}
+    >
       <span class="codicon codicon-arrow-circle-up"></span>{updates[g.game.id]}
       {updates[g.game.id] === 1 ? 'update' : 'updates'}
     </button>
@@ -289,6 +323,7 @@
     icon="play"
     tip={launchProblem(g.game, running) ?? `Launch ${g.game.name} with ${g.game.profile}`}
     disabled={!!launchProblem(g.game, running)}
+    tabindex={tab(g)}
     onclick={() => onlaunch(g)}
     onmore={(b, keyboard) => drop(`launch:${g.game.id}`, b, keyboard, launchMenu(g))}
   />
@@ -309,6 +344,7 @@
       {const on = $derived(g.game.outside === 'on')}
       <!-- (the plug switches it: bright when on, faded when off; not while the game runs) -->
       <button
+        tabindex={tab(g)}
         class={['badge', 'plug', { off: !on }]}
         role="switch"
         aria-checked={on}
@@ -331,13 +367,14 @@
   </span>
 {/snippet}
 
-{#snippet title(g: HomeGame)}<button class="title">{g.game.name}</button>{/snippet}
+{#snippet title(g: HomeGame)}<span class="title">{g.game.name}</span>{/snippet}
 
 <div
   class={['home', { grabbing: drag }]}
   tabindex="-1"
-  {@attach takesFocus()}
+  {@attach games?.length === 0 && takesFocus()}
   {@attach scrollbar()}
+  {@attach keepsScroll('home')}
   {@attach contextmenu(pageMenu)}
   {@attach wheel}
 >
@@ -358,11 +395,21 @@
           <span class="codicon codicon-add"></span>Add a Game...
         </button>
       </header>
-      <div class={[`games ${view}`, { dragging: drag }]} role="list" aria-label="Games" bind:this={list}>
+      <div
+        class={[`games list-rows ${view}`, { dragging: drag, 'element-focused': model.focused !== null }]}
+        role="listbox"
+        aria-label="Games"
+        aria-activedescendant={model.focused === null ? undefined : `game-${model.focused}`}
+        tabindex="0"
+        bind:this={list}
+        onkeydown={keydown}
+        {@attach takesFocus()}
+        {@attach keepsFocus()}
+      >
         {#each games as g, i (g.game.id)}
-          <!-- (the title is the button the keyboard uses; the rest of the game answers the pointer as it does) -->
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
           <div
+            id="game-{g.game.id}"
             class={[
               'card',
               {
@@ -370,13 +417,17 @@
                 'drop-before': landing === i,
                 'drop-after': landing === games.length && i === games.length - 1,
                 dragged: drag?.from === i,
+                focused: g.game.id === model.focused,
               },
             ]}
-            role="listitem"
+            role="option"
+            tabindex="-1"
+            aria-selected={g.game.id === model.focused}
+            aria-label={g.game.name}
             data-game={g.game.id}
+            data-index={i}
             onpointerdown={(e) => press(e, i)}
             onclick={(e) => click(e, g)}
-            onkeydown={(e) => keydown(e, g, i)}
           >
             {#if view === 'covers'}
               <div class="art">
@@ -566,11 +617,7 @@
     font-weight: var(--font-semibold);
     line-height: 20px;
   }
-  /* (the keyboard's ring goes round the whole game: the title stands for it) */
-  .title:focus-visible {
-    outline: none;
-  }
-  .card:has(.title:focus-visible) {
+  .games:focus .card.focused {
     outline: 1px solid var(--focus);
     outline-offset: -1px;
   }

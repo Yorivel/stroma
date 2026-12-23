@@ -253,7 +253,12 @@ export class Storage {
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
       { label: 'Move to Library...', disabled: !one || runs, run: () => this.move(picked[0], library) },
-      { label: 'Remove from Stroma...', disabled: !one || runs, run: () => void this.remove(picked[0]) },
+      {
+        label: 'Remove from Stroma...',
+        keybinding: 'Del',
+        disabled: !one || runs,
+        run: () => void this.remove(picked[0]),
+      },
     ];
   };
 

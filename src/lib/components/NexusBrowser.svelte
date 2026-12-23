@@ -180,6 +180,7 @@
       key={(c) => c.modId}
       name={(c) => c.name}
       place={`nexus|${game}`}
+      shows={JSON.stringify([game, searched, choice, !!browse.showHidden[game]])}
       height={250}
       label="Mods"
       bind:selected={

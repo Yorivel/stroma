@@ -877,11 +877,24 @@ html.dragging-view.drop-here * {
   outline: 1px dotted var(--contrast-active-border);
   outline-offset: -1px;
 }
-/* A list that has the keyboard and no active row yet: a frame around it (workbench/browser/media/style.css,
-   `.monaco-list:not(.element-focused):focus:before`). */
-:is(.tree-list, .list-rows, .mod-grid .scroll):focus:not(.element-focused) {
+/* A list that has the keyboard and no active row yet: in the High Contrast themes a frame around it, as VS Code's
+   (workbench/browser/media/style.css:318-332; in the others nothing shows). One taller than the box it scrolls in has
+   the frame around that box, over its rows: the box's parent is a .list-frame. */
+:root[data-theme$='-hc'] :is(.tree-list, .list-rows, .mod-grid .scroll):focus:not(.element-focused) {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
+}
+:root[data-theme$='-hc'] .list-frame .tree-list:focus:not(.element-focused) {
+  outline: none;
+}
+:root[data-theme$='-hc'] .list-frame:has(.tree-list:focus:not(.element-focused))::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  pointer-events: none;
 }
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
 .tree-list .monaco-list-row.drop-target {

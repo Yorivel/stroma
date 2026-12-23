@@ -14,6 +14,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Downloads: several rows can be selected (Ctrl, Shift, Ctrl+A), and installed, updated or deleted at once; Del deletes.
 - Alt+Up and Alt+Down move the selected mods up and down the load order (also in the menu's Move To), and a tool in Tools.
 - Explorer, Conflicts and Saves & Settings: several rows can be selected (Ctrl, Shift, Ctrl+A); their menus and Del act on all of them, with one question.
+- Home and Storage work with the keyboard: arrows, Home, End, Page Up and Down and letters go to a game, Enter opens it, Tab goes on into the active one's buttons only. A double click in Storage opens the game, Del removes it.
 
 ### Changed
 
@@ -31,6 +32,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The search boxes of Downloads, Collections, the Nexus Mods tab and Settings: Escape clears them, Down goes to the results, and a button clears them.
 - The Explorer selects and shows the file of the open tab, and Profiles the open profile's row, as VS Code's Explorer does.
 - Mod list: Del acts on the selection only when the active row is in it, else on the active row, as in VS Code's Explorer. It used to delete what was selected, even far out of sight.
+- Escape hides the notifications once nothing else uses it, as in VS Code.
 
 ### Fixed
 
@@ -104,6 +106,10 @@ All notable changes to Stroma are recorded here. The format follows
 - Mods moved from the menu are selected and scrolled to; they used to go out of sight.
 - Profiles: letters find a profile, Page Up, Page Down and Escape work, and Tab reaches the row's buttons.
 - Saves & Settings says when a save folder can't be read; it used to show no saves.
+- Settings and Storage: Shift+F10 opens the active row's menu, and a screen reader is told which row is active.
+- A right-click on the empty part of a list no longer opens the active row's menu.
+- Escape while dragging only ends the drag; the selection stays.
+- Nexus Mods and Downloads: another search, filter or order shows its first results; the list used to stay scrolled.
 
 ## [0.50.0] - 2026-12-22
 

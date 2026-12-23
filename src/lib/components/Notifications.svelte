@@ -192,10 +192,10 @@
     }
   }
 
-  /** Escape with nothing focused (VS Code's Escape keybindings for the centre and the toasts; Stroma's other Escape
-   *  handlers don't all say they took it, so only when nothing else has the focus). */
+  /** Escape that nothing else used (a list clears its selection first): the centre closes, or the toasts go
+   *  (notificationsCommands.ts:238-250). What uses Escape says so with `preventDefault`. */
   function windowKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || e.defaultPrevented || document.activeElement !== document.body) return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (model.centreVisible) model.hide();
     else model.hideToasts();
   }

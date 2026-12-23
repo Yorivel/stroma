@@ -20,7 +20,7 @@
  * dragged is a container (a tab, an activity bar item) or one view (a pane's header): src/lib/views.ts moves them.
  */
 import { hide as hideHover } from './hover';
-import { DRAG_THRESHOLD, trackPointer } from './pointer';
+import { DRAG_THRESHOLD, swallowClick, trackPointer } from './pointer';
 
 /** Where a drag can land: a part's tab strip, the activity bar, a container's panes ('pane'), or the editor's own
  *  tabs. */
@@ -94,7 +94,7 @@ class ViewDrag {
     const start = { x: e.clientX, y: e.clientY };
     let moving = false;
     let node: HTMLElement | null = null;
-    const stop = trackPointer(e, {
+    trackPointer(e, {
       move: (ev) => {
         if (!moving && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= DRAG_THRESHOLD) return;
         if (!moving) {
@@ -113,21 +113,14 @@ class ViewDrag {
         if (moving) swallowClick(); // (a pane's header dragged isn't folded by its release)
         this.#end();
       },
+      cancel: () => {
+        if (moving) this.#end();
+        return moving;
+      },
     });
-    const escape = (k: KeyboardEvent) => {
-      if (k.key !== 'Escape' || !this.view) return;
-      k.preventDefault();
-      stop();
-      this.#end();
-    };
-    window.addEventListener('keydown', escape, { capture: true });
-    this.#cleanup = () => window.removeEventListener('keydown', escape, { capture: true });
   }
 
-  #cleanup = () => {};
-
   #end() {
-    this.#cleanup();
     clearTimeout(this.#rest);
     this.#restingOn = null;
     this.view = null;
@@ -263,13 +256,6 @@ function snapshot(el: HTMLElement): HTMLElement {
   style.textContent = pseudo.join('\n');
   box.append(style, copy);
   return box;
-}
-
-/** The click the browser sends after a drag's release (on the pressed element: the pointer is captured there). */
-function swallowClick() {
-  const stop = (e: MouseEvent) => e.stopPropagation();
-  window.addEventListener('click', stop, { capture: true, once: true });
-  setTimeout(() => window.removeEventListener('click', stop, { capture: true }));
 }
 
 /** The one tab drag (one pointer, one drag at a time). */

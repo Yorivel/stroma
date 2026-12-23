@@ -122,7 +122,15 @@
       document.documentElement.classList.add('dragging-view');
       document.documentElement.classList.toggle('drop-here', drag.to !== null);
     };
-    stopDrag = trackPointer(e, { move, end: (_, released) => endDrag(released) });
+    stopDrag = trackPointer(e, {
+      move,
+      end: (_, released) => endDrag(released),
+      cancel() {
+        const dragging = !!drag;
+        if (dragging) endDrag(false);
+        return dragging;
+      },
+    });
   }
   function endDrag(released: boolean) {
     stopDrag?.();
@@ -175,21 +183,15 @@
     return true;
   }
 
-  function rowMenu(target: Element): MenuEntry[] | null {
-    const row = rowOf(target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key);
+  function rowMenu(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const row = rowOf(
+      keyboard && target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key,
+    );
     if (!row) return null;
     list.aim(row.key);
     return menu(row, picked(row));
   }
 </script>
-
-<svelte:window
-  onkeydowncapture={(e) => {
-    if (!drag || e.key !== 'Escape') return;
-    e.stopPropagation(); // (Escape ends the drag, not what the tree is in)
-    endDrag(false);
-  }}
-/>
 
 <div
   class={['scroll', { scrolled }]}

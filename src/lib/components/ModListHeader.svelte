@@ -78,14 +78,11 @@
         dragged = null;
         stop = null;
       },
+      cancel() {
+        dragged = null;
+        return moving;
+      },
     });
-  }
-
-  function cancel(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !dragged) return;
-    e.preventDefault();
-    stop?.();
-    dragged = null;
   }
 
   /** Where the dragged column would go: the line before a column, or after the last. */
@@ -105,8 +102,6 @@
     onresize(Object.fromEntries(Object.entries(widths).filter(([id]) => id !== left && id !== right)));
   }
 </script>
-
-<svelte:window onkeydown={cancel} />
 
 <div class="monaco-table-tr" role="row" tabindex="-1" bind:this={header} {@attach contextmenu(menu)}>
   {#each titles as { id, label }, n (id)}

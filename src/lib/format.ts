@@ -16,9 +16,9 @@ export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' :
 
 // (one collator: `localeCompare` with options makes one per comparison)
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-/** How every list orders names: letter case aside, numbers as numbers ("Mod 3" before "Mod 13"), as VS Code's
- *  (base/common/comparers.ts). */
-export const byName = (a: string, b: string) => collator.compare(a, b);
+/** How every list orders names: letter case aside, numbers as numbers ("Mod 3" before "Mod 13"), as VS Code's; two that
+ *  are equal so ("foo1" and "foo01") the shorter first (base/common/comparers.ts compareFileNames). */
+export const byName = (a: string, b: string) => collator.compare(a, b) || a.length - b.length;
 
 /** The same for files by their path: each folder's own together, folders first, a folder before what is in it. */
 export function byPath(a: { path: string; dir: boolean }, b: { path: string; dir: boolean }): number {

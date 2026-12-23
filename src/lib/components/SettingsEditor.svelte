@@ -35,9 +35,11 @@
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from '#lib/components/Menu.svelte';
   import Select from '#lib/components/Select.svelte';
-  import { copyText } from '#lib/dom.ts';
+  import { isMenuKey } from '#lib/contextmenu.svelte.ts';
+  import { copyText, reveal } from '#lib/dom.ts';
   import { hover } from '#lib/hover.ts';
   import { navigate } from '#lib/keys.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { MenuEntry, SettingInfo, SettingValues } from '#lib/types.ts';
   import { onMount } from 'svelte';
@@ -60,8 +62,16 @@
   } = $props();
 
   let tree = $state<HTMLDivElement>();
-  /** The focused row (VS Code's tree focus): its key. */
-  let focusedKey = $state<string | null>(null);
+  /** The settings as a list (settingsTree.ts): Enter goes into the active one's control. */
+  const rowList = new ListState({
+    keys: () => rows.map((r) => r.key),
+    page: () => 3,
+    reveal: (index) => reveal(tree, `[data-key="${rows[index].key}"]`),
+    onopen: (key) =>
+      tree
+        ?.querySelector<HTMLElement>(`[data-key="${key}"] .setting-control :is(button, input, [role='listitem'])`)
+        ?.focus(),
+  });
 
   let query = $state('');
   let searchBox = $state<HTMLInputElement>();
@@ -150,7 +160,7 @@
       query = '';
     } else if (e.key === 'ArrowDown' && rows.length) {
       e.preventDefault();
-      focusedKey = rows[0].key;
+      rowList.focus(rows[0].key);
       tree?.focus({ preventScroll: true }); // (the list itself is taller than the view: focusing it mustn't scroll)
     }
   }
@@ -197,32 +207,13 @@
   }
 
   function treeKeydown(e: KeyboardEvent) {
-    const at = rows.findIndex((r) => r.key === focusedKey);
-    if (e.key === 'ArrowUp' && at === 0 && e.target === tree) {
-      e.preventDefault();
-      searchBox?.focus();
-      return;
-    }
-    if (e.key === 'F9' && e.shiftKey && at >= 0) {
-      e.preventDefault();
-      openMenu(rows[at].key);
-      return;
-    }
-    if (e.target !== tree) return; // (keys in a control are the control's)
-    if (e.key === 'Enter' && at >= 0) {
-      tree
-        ?.querySelector<HTMLElement>(
-          `[data-key="${rows[at].key}"] .setting-control :is(button, input, [role='listitem'])`,
-        )
-        ?.focus();
-      e.preventDefault();
-      return;
-    }
-    const to = navigate(e.key, at, rows.length, { orientation: 'vertical', wrap: false, start: 'first' });
-    if (to === null) return;
+    const active = rows.find((r) => r.key === rowList.focused);
+    if (active && ((e.key === 'F9' && e.shiftKey) || isMenuKey(e))) openMenu(active.key);
+    else if (e.target !== tree)
+      return; // (keys in a control are the control's)
+    else if (e.key === 'ArrowUp' && active && active === rows[0]) searchBox?.focus();
+    else return void rowList.keydown(e);
     e.preventDefault();
-    focusedKey = rows[to].key;
-    tree?.querySelector(`[data-key="${focusedKey}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 </script>
 
@@ -284,17 +275,27 @@
       </div>
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="settings-tree" role="tree" aria-label="Settings" tabindex="0" bind:this={tree} onkeydown={treeKeydown}>
+    <div
+      class="settings-tree"
+      role="tree"
+      aria-label="Settings"
+      aria-activedescendant={rowList.focused === null ? undefined : `setting-${rowList.focused}`}
+      tabindex="0"
+      bind:this={tree}
+      onkeydown={treeKeydown}
+      onfocus={() => (rowList.focused ??= rows[0]?.key ?? null)}
+    >
       {#each rows as setting (setting.key)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class={['setting-item', { focused: focusedKey === setting.key }]}
+          id="setting-{setting.key}"
+          class={['setting-item', { focused: rowList.focused === setting.key }]}
           data-key={setting.key}
           role="treeitem"
-          aria-selected={focusedKey === setting.key}
+          aria-selected={rowList.focused === setting.key}
           tabindex="-1"
           onpointerdown={(e) => {
-            focusedKey = setting.key;
+            rowList.focused = setting.key; // (not scrolled: a press mustn't move the row away under the pointer)
             // (a press on the row itself, not its control: the list takes the focus, as VS Code's tree does)
             if (!(e.target as Element).closest('.setting-control')) {
               e.preventDefault();

@@ -37,7 +37,7 @@ mods are in when they aren't") now checks a repair: the failure should no longer
 - The uninstaller's Cancel, in a throwaway Windows only: Stroma must stay installed.
 - A new user data folder, one game with Own Settings, its first start: the settings the game writes are there afterwards.
 - Move a game with its Nexus Mods tab, a collection and one of its files open: all three go on working.
-- Pull a library's drive (or rename its folder) while Conflicts, Explorer or Downloads show: they say why they can't be
+- Pull a library's drive while Conflicts, Explorer or Downloads show: they say why they can't be
   read, and Try Again works once it is back.
 
 ## Done

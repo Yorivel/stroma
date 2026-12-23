@@ -254,7 +254,12 @@
 <svelte:window
   bind:innerWidth={windowWidth}
   bind:innerHeight={windowHeight}
-  onkeydown={(e) => request && e.key === 'Escape' && !widget?.contains(document.activeElement) && close()}
+  onkeydowncapture={(e) => {
+    if (!request || e.key !== 'Escape' || widget?.contains(document.activeElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  }}
 />
 
 {#if request}

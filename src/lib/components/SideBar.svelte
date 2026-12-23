@@ -234,9 +234,11 @@
       run: () => toggleSection(title),
     }));
 
-  function menu(target: Element): MenuEntry[] | null {
+  function menu(target: Element, keyboard: boolean): MenuEntry[] | null {
     const profile =
-      target === profileList ? list.focused : target.closest<HTMLElement>('[data-profile]')?.dataset.profile;
+      keyboard && target === profileList
+        ? list.focused
+        : target.closest<HTMLElement>('[data-profile]')?.dataset.profile;
     if (profile != null) {
       list.focus(profile);
       return [
@@ -302,6 +304,14 @@
     untrack(() => focusProfile(name));
   });
   let searchBox = $state<SearchBox>();
+  let panesBox = $state<HTMLElement>();
+  // (another search starts at its top: extensionsViews.ts setModel)
+  let searched = '';
+  $effect(() => {
+    if (query === searched) return;
+    searched = query;
+    if (panesBox) panesBox.scrollTop = 0;
+  });
   let downloadLists = $state<Record<string, DownloadList | undefined>>({});
   /** Down in the search box: the first section with rows. */
   function focusResults() {
@@ -443,6 +453,7 @@
     {/if}
     <div
       class="panes"
+      bind:this={panesBox}
       data-drop-container={container}
       data-orientation="vertical"
       data-location="sidebar"

@@ -2845,6 +2845,12 @@
     activeTab = id;
   }
 
+  /** Open in Storage: the window closes on the game. */
+  function openFromStorage(game: Game) {
+    modal = null;
+    openFromHome(game);
+  }
+
   /** Launch on Home: the game stays on Home unless a check finds something: then it is opened behind the card. */
   async function launchFromHome(game: Game) {
     await launchGame(game);
@@ -3855,6 +3861,10 @@
       onremove={storage.remove}
       onbackup={(game) => storage.backUp([game])}
       onmove={storage.move}
+      onopen={({ id }) => {
+        const game = games.find((g) => g.id === id);
+        if (game) openFromStorage(game);
+      }}
     />
   </Modal>
 {:else if modal === 'mod' && (modWindow.mod || modWindow.open.name === null)}

@@ -13,6 +13,7 @@
     moreLabel = 'More Actions...',
     disabled = false,
     wide = false,
+    tabindex,
     onclick,
     onmore,
   }: {
@@ -25,6 +26,8 @@
     disabled?: boolean;
     /** It fills its row, its label centred (the Profiles editor's New Profile button, the Storage page's Add Game). */
     wide?: boolean;
+    /** Of both its buttons (in a list's row: Tab goes into the active one's only). */
+    tabindex?: number;
     onclick: () => void;
     onmore: (button: HTMLElement, keyboard: boolean) => void;
   } = $props();
@@ -33,13 +36,14 @@
 <div class={['monaco-button-dropdown', { wide }]}>
   <!-- (the hover on a box around it: a disabled button has none of its own) -->
   <span class="box" {@attach hover({ text: tip })}>
-    <button class="monaco-button primary action" {disabled} {onclick}>
+    <button class="monaco-button primary action" {tabindex} {disabled} {onclick}>
       {#if icon}<span class="codicon codicon-{icon}"></span>{/if}{label}
     </button>
   </span>
   <div class="monaco-button-dropdown-separator"><div></div></div>
   <button
     class="monaco-button primary monaco-dropdown-button"
+    {tabindex}
     aria-label={moreLabel}
     aria-haspopup="menu"
     {@attach hover({ text: moreLabel })}

@@ -39,13 +39,16 @@ export const contextMenu = new ContextMenuState();
 /** Whether `e` is the keyboard's context menu key: Shift+F10 or the Menu key (VS Code's). */
 export const isMenuKey = (e: KeyboardEvent) => (e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu';
 
-/** The action: `entries` gets the element right-clicked (or focused) and answers the menu for it. */
-function contextmenuAction(node: HTMLElement, entries: (target: Element) => MenuEntry[] | null) {
+/** Answers the menu for `target`: the element right-clicked, or (`keyboard`) the focused one, which in a list is the
+ *  list itself: the menu is then its active row's. */
+type Entries = (target: Element, keyboard: boolean) => MenuEntry[] | null;
+
+function contextmenuAction(node: HTMLElement, entries: Entries) {
   let current = entries;
 
   function pointer(e: MouseEvent) {
     if (!(e.target instanceof Element)) return;
-    const list = current(e.target);
+    const list = current(e.target, false);
     e.preventDefault();
     if (!list?.length) return;
     e.stopPropagation(); // (a part inside another: the inner one's menu)
@@ -54,7 +57,7 @@ function contextmenuAction(node: HTMLElement, entries: (target: Element) => Menu
 
   function key(e: KeyboardEvent) {
     if (!isMenuKey(e) || !(e.target instanceof Element)) return;
-    const list = current(e.target);
+    const list = current(e.target, true);
     e.preventDefault();
     if (!list?.length) return;
     e.stopPropagation();
@@ -67,7 +70,7 @@ function contextmenuAction(node: HTMLElement, entries: (target: Element) => Menu
   node.addEventListener('contextmenu', pointer);
   node.addEventListener('keydown', key);
   return {
-    update(next: (target: Element) => MenuEntry[] | null) {
+    update(next: Entries) {
       current = next;
     },
     destroy() {

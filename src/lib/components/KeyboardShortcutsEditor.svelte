@@ -19,6 +19,7 @@
    * through `onedit` as Keybindings.toml edits, as VS Code's keybinding editing makes them.
    */
   import { isMenuKey } from '#lib/contextmenu.svelte.ts';
+  import { keepsFocus } from '#lib/focus.ts';
   import DefineKeybinding from './DefineKeybinding.svelte';
   import Keybinding from './Keybinding.svelte';
   import Menu from './Menu.svelte';
@@ -39,7 +40,7 @@
     type ShortcutRow,
     type UserKeybinding,
   } from '#lib/keybindings.ts';
-  import { navigate } from '#lib/keys.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { MenuEntry } from '#lib/types.ts';
   import { onMount, tick } from 'svelte';
@@ -74,10 +75,29 @@
   let recorded: string[] = [];
 
   const found = $derived(searchRows(shortcutRows(bindings, labels, byPrecedence), query));
-  const rowId = (r: ShortcutRow) => `${r.command}|${r.key}|${r.source}`;
-  /** The selected row, by what it is (it stays selected while the rows change around it). */
-  let selectedId = $state<string | null>(null);
-  const selected = $derived(found.findIndex((f) => rowId(f.row) === selectedId));
+  /** What a row is (it stays active and selected while the rows change around it); a shortcut set twice is two rows. */
+  const rowId = (command: string, key: string, source: string) => `${command}|${key}|${source}`;
+  const ids = $derived.by(() => {
+    const seen = new Map<string, number>();
+    return found.map(({ row }) => {
+      const id = rowId(row.command, row.key, row.source);
+      const n = seen.get(id) ?? 0;
+      seen.set(id, n + 1);
+      return n ? `${id}|${n}` : id;
+    });
+  });
+  const list = new ListState({
+    keys: () => ids,
+    labels: () => found.map((f) => f.row.label),
+    page: () => Math.max(1, Math.floor((body?.clientHeight ?? 240) / 24) - 1),
+    reveal: (index) => reveal(body, `[data-index="${index}"]`),
+    onopen: (id) => {
+      const f = found[ids.indexOf(id)];
+      if (f) define(f.row, !f.row.key);
+    },
+  });
+  /** The active row. */
+  const active = $derived(list.focused === null ? -1 : ids.indexOf(list.focused));
   let tableFocused = $state(false);
 
   onMount(() => searchBox?.focus());
@@ -107,7 +127,6 @@
       query = '';
     } else if (e.key === 'ArrowDown' && found.length) {
       e.preventDefault();
-      select(Math.max(0, selected));
       table?.focus();
     }
   }
@@ -119,31 +138,15 @@
   }
 
   // --- The table
-  function select(at: number) {
-    const f = found[at];
-    if (!f) return;
-    selectedId = rowId(f.row);
-    reveal(body, `[data-index="${at}"]`);
-  }
-
-  /** Rows a page holds (PageUp / PageDown). */
-  const pageRows = () => Math.max(1, Math.floor((body?.clientHeight ?? 240) / 24) - 1);
-
   function tableKeydown(e: KeyboardEvent) {
-    const row = found[selected]?.row;
-    const plain = !e.ctrlKey && !e.shiftKey && !e.altKey;
-    if (row && plain && e.key === 'Enter') define(row, !row.key);
-    else if (row && plain && e.key === 'Delete') remove(row);
-    else if (row && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC') copyText(asToml(row));
+    if (e.target !== table) return;
+    const row = found[active]?.row;
+    const press = pressOf(e);
+    if (row && press === 'delete') void remove(row);
+    else if (row && press === 'ctrl+c') void copyText(asToml(row));
     else if (row && isMenuKey(e)) openMenu(row, null);
-    else if (e.key === 'PageDown' || e.key === 'PageUp')
-      select(Math.max(0, Math.min(found.length - 1, selected + (e.key === 'PageDown' ? 1 : -1) * pageRows())));
-    else if (e.key === 'ArrowUp' && selected <= 0) searchBox?.focus();
-    else {
-      const to = navigate(e.key, selected, found.length, { orientation: 'vertical', wrap: false, start: 'first' });
-      if (to === null) return;
-      select(to);
-    }
+    else if (press === 'up' && active <= 0) searchBox?.focus();
+    else return void list.keydown(e);
     e.preventDefault();
   }
 
@@ -164,9 +167,8 @@
     table?.focus();
     if (!was || (!was.add && key === was.row.key)) return;
     await onedit(was.add ? addKeybinding(was.row, key) : changeKeybinding(was.row, key));
-    selectedId = `${was.row.command}|${key}|User`;
     await tick();
-    select(selected);
+    list.focus(rowId(was.row.command, key, 'User'), 'alone');
   }
 
   const remove = (row: ShortcutRow) => row.key && onedit(removeKeybinding(row));
@@ -216,20 +218,20 @@
     ];
   }
 
-  /** At the pointer (a right-click), or under the selected row's start (Shift+F10). */
+  /** At the pointer (a right-click), or under the active row's start (Shift+F10). */
   function openMenu(row: ShortcutRow, e: MouseEvent | null) {
     if (e) {
       menu = { row, x: e.clientX, y: e.clientY, atPointer: true };
       return;
     }
-    const r = body?.querySelector(`[data-index="${selected}"]`)?.getBoundingClientRect();
+    const r = body?.querySelector(`[data-index="${active}"]`)?.getBoundingClientRect();
     if (r) menu = { row, x: r.left, y: r.bottom, atPointer: false };
   }
 
   /** Add Keybinding (Ctrl+K Ctrl+A, a window command): whether it can run now, and running it. */
-  export const canAdd = () => tableFocused && !!found[selected]?.row.key;
+  export const canAdd = () => tableFocused && !!found[active]?.row.key;
   export function addToSelected() {
-    const row = found[selected]?.row;
+    const row = found[active]?.row;
     if (row) define(row, true);
   }
 </script>
@@ -287,38 +289,40 @@
       <div class="monaco-table-th" role="columnheader">Source</div>
     </div>
     <div
-      class={['rows', { focused: tableFocused }]}
+      class={['rows list-rows', { 'element-focused': active >= 0 }]}
       role="grid"
       tabindex="0"
       aria-label="Keybindings"
       aria-rowcount={found.length}
-      aria-activedescendant={selected >= 0 ? `keybinding-row-${selected}` : undefined}
+      aria-activedescendant={active >= 0 ? `keybinding-row-${active}` : undefined}
       bind:this={table}
       onfocus={() => {
         tableFocused = true;
-        if (selected < 0) select(0);
+        if (active < 0 && ids.length) list.focus(ids[0]);
       }}
       onblur={() => (tableFocused = false)}
       onkeydown={tableKeydown}
+      {@attach keepsFocus()}
     >
       <div class="scroller" bind:this={body} {@attach scrollbar()}>
         {#each found as f, i (i)}
+          <!-- svelte-ignore a11y_click_events_have_key_events (the table takes the keys) -->
           <div
             id="keybinding-row-{i}"
-            class={['monaco-list-row', { odd: i % 2 === 1, selected: i === selected }]}
+            class={[
+              'monaco-list-row list-row',
+              { odd: i % 2 === 1, selected: list.selection.has(ids[i]), focused: i === active },
+            ]}
             role="row"
             tabindex="-1"
-            aria-selected={i === selected}
+            aria-selected={list.selection.has(ids[i])}
             aria-label="{f.row.label}, {f.row.key ? keyLabel(f.row.key) : 'no keybinding'}, {f.row.source}"
             data-index={i}
-            onpointerdown={(e) => {
-              if (e.button > 2) return;
-              select(i);
-            }}
+            onclick={(e) => list.click(e, ids[i])}
             ondblclick={() => define(f.row, !f.row.key)}
             oncontextmenu={(e) => {
               e.preventDefault();
-              select(i);
+              list.aim(ids[i]);
               openMenu(f.row, e);
             }}
           >
@@ -486,27 +490,17 @@
   .monaco-list-row.odd:not(.selected):not(:hover) {
     background: var(--keybinding-table-rows-bg);
   }
-  .monaco-list-row:hover:not(.selected) {
-    background: var(--list-hover);
-  }
-  .monaco-list-row.selected {
-    background: var(--list-selected-inactive);
-  }
-  .rows.focused .monaco-list-row.selected {
-    color: var(--list-selected-fg);
-    background: var(--list-selected);
-    outline: 1px solid var(--focus);
-  }
   .monaco-table-td {
     display: flex;
     align-items: center;
   }
-  /* The pencil: on the hovered and the selected row only. */
+  /* The pencil: on the hovered, the active and the selected row only (keybindingsEditor.css). */
   .actions .icon-button {
     visibility: hidden;
     color: inherit;
   }
   .monaco-list-row:hover .actions .icon-button,
+  .monaco-list-row.focused .actions .icon-button,
   .monaco-list-row.selected .actions .icon-button {
     visibility: visible;
   }
@@ -526,10 +520,10 @@
     font-weight: bold;
     color: var(--list-highlight);
   }
-  .rows.focused .monaco-list-row.selected .highlight {
+  .rows:focus .monaco-list-row.selected .highlight {
     color: inherit;
   }
-  .rows.focused .monaco-list-row.selected :global(.monaco-keybinding-key) {
+  .rows:focus .monaco-list-row.selected :global(.monaco-keybinding-key) {
     color: var(--list-selected-fg);
     border-color: var(--widget-shadow);
   }

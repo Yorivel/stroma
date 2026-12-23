@@ -167,8 +167,8 @@
     if (row && onkey?.(e, row, picked(key(row)))) e.preventDefault();
     else model.keydown(e);
   }
-  function rowMenu(target: Element): MenuEntry[] | null {
-    const k = target === list ? model.focused : target.closest<HTMLElement>('[data-row]')?.dataset.row;
+  function rowMenu(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const k = keyboard && target === list ? model.focused : target.closest<HTMLElement>('[data-row]')?.dataset.row;
     const row = rowOf(k);
     if (!row || !menu) return null;
     model.aim(key(row));

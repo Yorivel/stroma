@@ -9,11 +9,15 @@
    */
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
+  import { reveal } from '#lib/dom.ts';
   import { bytes } from '#lib/format.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import LoadState from './LoadState.svelte';
   import type { Loaded } from '#lib/loaded.ts';
   import Sash from '#lib/components/Sash.svelte';
   import SplitButton from '#lib/components/SplitButton.svelte';
+  import { pressOf } from '#lib/keybindings.ts';
+  import { untrack } from 'svelte';
   import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
@@ -28,6 +32,7 @@
     onremove,
     onbackup,
     onmove,
+    onopen,
   }: {
     /** How the reading of the libraries stands. */
     read: Loaded<unknown>;
@@ -49,20 +54,42 @@
     onbackup: (game: StorageGame) => void;
     /** "Move to Library..." for the game selected, from this library. */
     onmove: (game: StorageGame, from: LibraryView) => void;
+    /** Enter or a double click on a game: open it. */
+    onopen: (game: StorageGame) => void;
   } = $props();
 
-  let selectedId = $state('');
-  const library = $derived(libraries.find((l) => l.id === selectedId) ?? libraries[0]);
-  /** The games selected in the table (their ids). */
-  let picked = $state<string[]>([]);
-  let anchor = '';
-  const pickedGames = $derived(library?.games.filter((g) => picked.includes(g.id)) ?? []);
+  let librariesList = $state<HTMLElement>();
+  let table = $state<HTMLElement>();
+  /** The libraries: the selected one shows on the right, so moving selects (userDataProfilesEditor.ts). */
+  const dirs = new ListState({
+    keys: () => libraries.map((l) => l.id),
+    labels: () => libraries.map((l) => l.dir),
+    selectsOnMove: true,
+    reveal: (index) => reveal(librariesList, `[data-index="${index}"]`),
+  });
+  const library = $derived(libraries.find((l) => l.id === dirs.focused) ?? libraries[0]);
+  // (the first one shows from the start, so it is the active one)
+  $effect(() => {
+    const first = libraries[0]?.id;
+    if (first !== undefined && dirs.focused === null) untrack(() => dirs.focus(first));
+  });
+
+  const gameOf = (id: string | null | undefined) => library?.games.find((g) => g.id === id);
+  const open = (id: string) => {
+    const game = gameOf(id);
+    if (game) onopen(game);
+  };
+  /** The selected library's games. */
+  const games = new ListState({
+    keys: () => library?.games.map((g) => g.id) ?? [],
+    labels: () => library?.games.map((g) => g.name) ?? [],
+    multiple: () => true,
+    reveal: (index) => reveal(table, `[data-index="${index}"]`),
+    onopen: open,
+  });
+  const pickedGames = $derived(library?.games.filter((g) => games.selection.has(g.id)) ?? []);
   /** The game selected can be moved or removed: it isn't running. */
   const movable = $derived(pickedGames.length === 1 && !running.includes(pickedGames[0].id));
-  $effect(() => {
-    void library?.id;
-    picked = [];
-  });
 
   const driveName = (l: LibraryView) =>
     l.drive
@@ -85,48 +112,34 @@
   });
   const share = (n: number) => (library?.drive ? `${(100 * n) / library.drive.total}%` : '0');
 
-  function listKeydown(e: KeyboardEvent) {
-    const at = libraries.findIndex((l) => l.id === library?.id);
-    const to =
-      e.key === 'ArrowDown'
-        ? at + 1
-        : e.key === 'ArrowUp'
-          ? at - 1
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? libraries.length - 1
-              : -2;
-    if (to === -2 || !libraries[to]) return;
-    e.preventDefault();
-    selectedId = libraries[to].id;
+  function tableKeydown(e: KeyboardEvent) {
+    const game = gameOf(games.focused);
+    if (game && pressOf(e) === 'delete') {
+      e.preventDefault();
+      const [one, more] = games.picked(game.id);
+      if (!more && !running.includes(one)) onremove(game);
+    } else games.keydown(e);
   }
 
-  /** A click on a game: alone, Ctrl adds or takes it out, Shift the range from the last one clicked. */
-  function pick(e: MouseEvent, game: StorageGame) {
-    const ids = library.games.map((g) => g.id);
-    if (e.shiftKey && anchor) {
-      const [a, b] = [ids.indexOf(anchor), ids.indexOf(game.id)].sort((x, y) => x - y);
-      picked = ids.slice(a, b + 1);
-      return;
-    }
-    anchor = game.id;
-    picked = e.ctrlKey
-      ? picked.includes(game.id)
-        ? picked.filter((id) => id !== game.id)
-        : [...picked, game.id]
-      : [game.id];
-  }
-
-  /** A right-click on a game not selected selects it alone first, as VS Code's lists do. */
-  function gameTarget(target: Element): MenuEntry[] | null {
-    const id = target.closest<HTMLElement>('[data-game]')?.dataset.game;
+  function gameTarget(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const id = keyboard && target === table ? games.focused : target.closest<HTMLElement>('[data-game]')?.dataset.game;
     if (!id || !library) return null;
-    if (!picked.includes(id)) picked = [id];
-    return gameMenu(
-      library,
-      library.games.filter((g) => picked.includes(g.id)),
-    );
+    games.aim(id);
+    return [
+      { label: 'Open', keybinding: 'Enter', disabled: pickedGames.length > 1, run: () => open(id) },
+      'separator',
+      ...gameMenu(library, pickedGames),
+    ];
+  }
+  function libraryTarget(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const id =
+      keyboard && target === librariesList
+        ? dirs.focused
+        : target.closest<HTMLElement>('[data-library]')?.dataset.library;
+    const l = libraries.find((x) => x.id === id);
+    if (!l) return null;
+    dirs.focus(l.id);
+    return libraryMenu(l);
   }
 
   // The halves' sash (VS Code's SplitView, proportionalLayout, measured live): the libraries start at 300 px (200 to
@@ -171,26 +184,24 @@
       role="listbox"
       aria-label="Libraries"
       tabindex="0"
-      onkeydown={listKeydown}
+      aria-activedescendant={dirs.focused === null ? undefined : `library-${dirs.focused}`}
+      bind:this={librariesList}
+      onkeydown={(e) => dirs.keydown(e)}
       {@attach takesFocus()}
       {@attach keepsFocus()}
-      {@attach contextmenu((target) => {
-        const id = target.closest<HTMLElement>('[data-library]')?.dataset.library;
-        const l = libraries.find((x) => x.id === id);
-        if (!l) return null;
-        selectedId = l.id;
-        return libraryMenu(l);
-      })}
+      {@attach contextmenu(libraryTarget)}
     >
-      {#each libraries as l (l.id)}
-        <!-- svelte-ignore a11y_click_events_have_key_events (the list's own keys move the selection) -->
+      {#each libraries as l, i (l.id)}
+        <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
         <div
+          id="library-{l.id}"
           class={['monaco-list-row profile-list-item', { selected: l.id === library?.id }]}
           role="option"
           tabindex="-1"
           aria-selected={l.id === library?.id}
           data-library={l.id}
-          onclick={() => (selectedId = l.id)}
+          data-index={i}
+          onclick={() => dirs.focus(l.id)}
         >
           <span class="codicon codicon-{l.connected ? 'library' : 'debug-disconnect'}"></span>
           <span class={['profile-list-item-label', { disconnected: !l.connected }]}>{l.dir}</span>
@@ -252,22 +263,39 @@
             <div class="profile-label-element">Games</div>
             <div class="profile-description-element">Each game's mods, profiles and downloads in this library.</div>
             {#if library.games.length}
-              <div class="storage-table" role="grid" aria-label="Games" {@attach contextmenu(gameTarget)}>
+              <div
+                class={['storage-table list-rows', { 'element-focused': games.focused !== null }]}
+                role="grid"
+                aria-label="Games"
+                aria-multiselectable="true"
+                aria-activedescendant={games.focused === null ? undefined : `storage-game-${games.focused}`}
+                tabindex="0"
+                bind:this={table}
+                onkeydown={tableKeydown}
+                {@attach keepsFocus()}
+                {@attach contextmenu(gameTarget)}
+              >
                 <div class="th-row" role="row">
                   <span role="columnheader">Game</span><span role="columnheader">Mods</span><span role="columnheader">
                     Downloads
                   </span><span role="columnheader">Profiles</span><span role="columnheader">Total</span>
                 </div>
-                {#each library.games as g (g.id)}
+                {#each library.games as g, i (g.id)}
                   {const s = $derived(sizes[g.id])}
-                  <!-- svelte-ignore a11y_click_events_have_key_events (rows are picked with the mouse; keys come with #42) -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events (the table takes the keys) -->
                   <div
-                    class={['td-row', { selected: picked.includes(g.id) }]}
+                    id="storage-game-{g.id}"
+                    class={[
+                      'td-row list-row',
+                      { selected: games.selection.has(g.id), focused: g.id === games.focused },
+                    ]}
                     role="row"
                     tabindex="-1"
-                    aria-selected={picked.includes(g.id)}
+                    aria-selected={games.selection.has(g.id)}
                     data-game={g.id}
-                    onclick={(e) => pick(e, g)}
+                    data-index={i}
+                    onclick={(e) => games.click(e, g.id)}
+                    ondblclick={() => onopen(g)}
                   >
                     <span role="gridcell">
                       {g.name}<span class="row-description">{g.mods} {g.mods === 1 ? 'mod' : 'mods'}</span>
@@ -503,12 +531,6 @@
     line-height: 24px;
     border-radius: var(--radius-s);
     cursor: default;
-  }
-  .td-row:hover:not(.selected) {
-    background: var(--list-hover);
-  }
-  .td-row.selected {
-    background: var(--list-selected-inactive);
   }
   .th-row > span,
   .td-row > span {

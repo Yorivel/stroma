@@ -19,6 +19,7 @@
     key,
     name,
     place,
+    shows,
     width = 210,
     height,
     gap = 14,
@@ -35,6 +36,8 @@
     name: (item: T) => string;
     /** The name its place is kept under while it doesn't show (lib/place.ts). */
     place: string;
+    /** What it shows (the search, the filters, the order): another starts at its top. */
+    shows: string;
     /** A card's least width (px). */
     width?: number;
     height: number;
@@ -103,6 +106,14 @@
       onopen?.(item);
     },
   });
+  // (extensionsViews.ts setModel; not when only the cards are made anew, as each time a file of theirs is read)
+  let shown = untrack(() => shows);
+  $effect(() => {
+    if (shows === shown) return;
+    shown = shows;
+    untrack(() => (model.focused = null));
+    if (scroller) scroller.scrollTop = 0;
+  });
   // (a card selected from elsewhere: its details' link, the menu)
   $effect(() => {
     const k = selected === null ? null : `${selected}`;
@@ -142,8 +153,8 @@
     {@attach keepsFocus()}
     {@attach scrollbar({ smooth: 125 })}
     {@attach keepsScroll(place)}
-    {@attach contextmenu((target) => {
-      const item = target === scroller ? items.find((i) => `${key(i)}` === model.focused) : itemOf(target);
+    {@attach contextmenu((target, keyboard) => {
+      const item = keyboard && target === scroller ? items.find((i) => `${key(i)}` === model.focused) : itemOf(target);
       if (item === undefined) return null;
       choose(item);
       return menu(item);

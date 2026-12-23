@@ -468,9 +468,9 @@
 
   /** The right-click menu: the row under the pointer (or the focused one, from the keyboard) and the selection, as
    *  VS Code's Explorer makes them (explorerView.ts onContextMenu, checked live). */
-  function rowMenu(target: Element): MenuEntry[] | null {
+  function rowMenu(target: Element, keyboard: boolean): MenuEntry[] | null {
     if (renaming || noting) return null;
-    const key = target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const key = keyboard && target === tree ? list.focused : target.closest<HTMLElement>('[data-key]')?.dataset.key;
     const row = key ? rows.find((r) => r.key === key) : undefined;
     if (!row) {
       list.clear();
@@ -809,7 +809,15 @@
       to: -1,
       into: null,
     };
-    stopDrag = trackPointer(e, { move: pointerMove, end: (_, released) => endDrag(released) });
+    stopDrag = trackPointer(e, {
+      move: pointerMove,
+      end: (_, released) => endDrag(released),
+      cancel() {
+        const moving = !!drag?.moving;
+        if (moving) endDrag(false);
+        return moving;
+      },
+    });
   }
 
   function pointerMove(e: PointerEvent) {
@@ -913,8 +921,6 @@
   /** The landing line at row `i` ({@link landingEdge}); none while the drag goes into a group. */
   const dropEdge = (i: number) => (drag?.moving && !drag.into ? landingEdge(rows, i, drag.to) : null);
 </script>
-
-<svelte:window onkeydown={(e) => drag && e.key === 'Escape' && endDrag(false)} />
 
 {#snippet label(entry: Entry, found: Match[] | undefined)}
   <span class="name">
@@ -1208,7 +1214,7 @@
       onresize={onwidths}
       menu={columnsMenu}
     />
-    <div class="body">
+    <div class="body list-frame">
       <FindWidget
         bind:this={finder}
         open={findOpen}
