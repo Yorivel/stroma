@@ -60,6 +60,12 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
 }
 
 describe('ModListActions', () => {
+  it('offers no folder to reveal for a mod whose folder is gone', () => {
+    const gone = mod('Gone', { missing: true });
+    expect(labels(new ModListActions(host([], undefined, [gone]).h).menu(gone, [gone]))).toContain(
+      'Reveal in File Explorer (off)',
+    );
+  });
   it("gives the empty area the list's own entries, and a mod its own", () => {
     const actions = new ModListActions(host().h);
     expect(labels(actions.menu(null, []))).toEqual([

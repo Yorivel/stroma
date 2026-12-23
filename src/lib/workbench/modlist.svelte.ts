@@ -112,7 +112,12 @@ export class ModListActions {
             ...(at.updateNote && one
               ? [{ label: 'Dismiss Update Note', run: () => void host.edit('dismiss_update_note', { name: at.name }) }]
               : []),
-            { label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.reveal(at) },
+            {
+              label: 'Reveal in File Explorer',
+              keybinding: 'Shift+Alt+R',
+              disabled: at.missing, // (its folder is gone)
+              run: () => this.reveal(at),
+            },
           ]),
       'separator',
       { label: 'Rename...', keybinding: 'F2', run: () => void host.modList?.rename(at) },
@@ -179,6 +184,7 @@ export class ModListActions {
   }
 
   reveal(entry: Entry) {
+    if (entry.missing) return; // (its folder is gone)
     void this.#host.call('reveal_mod', { game: this.#host.current?.game.id, name: entry.name });
   }
 

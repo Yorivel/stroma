@@ -180,7 +180,7 @@ export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh:
     },
     ...(kind === 'saves' ? [copyTo(host, profile, 'Copy To', (to) => void copySave(host, item, to))] : []),
     'separator',
-    { label: 'Delete', keybinding: 'Delete', disabled: host.running, run: () => void deleteSave(host, kind, item) },
+    { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSave(host, kind, item) },
   ];
 }
 

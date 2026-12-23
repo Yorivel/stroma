@@ -206,7 +206,8 @@
         keybinding: 'Enter',
         run: () => define(row, !row.key),
       },
-      { label: 'Add Keybinding...', keybinding: addKey, disabled: !row.key, run: () => define(row, true) },
+      // (without a key, the entry above adds one)
+      ...(row.key ? [{ label: 'Add Keybinding...', keybinding: addKey, run: () => define(row, true) }] : []),
       'separator',
       { label: 'Remove Keybinding', keybinding: 'Del', disabled: !row.key, run: () => remove(row) },
       { label: 'Reset Keybinding', disabled: row.source !== 'User', run: () => reset(row) },

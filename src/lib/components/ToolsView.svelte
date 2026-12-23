@@ -156,7 +156,7 @@
       'separator',
       { label: 'Reveal in File Explorer', run: () => onreveal(i) },
       { label: 'Rename...', keybinding: 'F2', run: () => rename(i) },
-      { label: 'Remove', keybinding: 'Delete', run: () => onchange(without(i)) },
+      { label: 'Remove', keybinding: 'Del', run: () => onchange(without(i)) },
     ];
   }
 

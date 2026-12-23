@@ -416,8 +416,8 @@ right; the secondary side bar takes the other side.",
         ),
         (
             "side-bar-view",
-            "The view the side bar shows: mods (the default), downloads, conflicts, saves, or a view moved
-to the activity bar (by its id: output, download).",
+            "The view the side bar shows: mods (the default), explorer, downloads, conflicts, saves, tools,
+collections, or a view moved to the activity bar (by its id: output, download).",
         ),
         ("panel-visible", "Whether the panel (Output) shows under the editor (Ctrl+J toggles it)."),
         ("panel-height", "The panel's height in pixels (77 or more; 300 is the default)."),
@@ -440,8 +440,8 @@ panel showed before, to show them again on Restore.",
             "views",
             "Where the views are (drag a view's tab, activity bar item or section header to move it; View:
 Reset View Locations puts them all back). side-bar, panel and secondary-side-bar list the
-containers each holds, in order (the activity bar's items, the tabs): mods, downloads,
-conflicts and saves are the side bar's own; output and download (a download's page) start in
+containers each holds, in order (the activity bar's items, the tabs): explorer, mods, downloads,
+conflicts, saves, tools and collections are the side bar's own; output and download (a download's page) start in
 the panel and the secondary side bar. [views.containers] lists the sections of a container
 that holds more than its own view (views dropped onto it), or a side bar view's sections in
 another order.",
@@ -462,8 +462,8 @@ hidden one by one (hidden-layout-controls), by label.",
         ("home-order", "The games of the Home page in the order they were dragged into (home-order = custom)."),
         (
             "mod-list",
-            "The mod list: the columns after On and Name, in order (flags, version, priority, nexus-id, author,
-installed, size); the widths they were given, as shares of the list's; each profile's
+            "The mod list: the columns after On and Name, in order (flags, notes, version, priority, nexus-id,
+author, installed, size); the widths they were given, as shares of the list's; each profile's
 folded separators; and whether conflicts the user ignores show too (show-ignored-conflicts).",
         ),
         (
@@ -483,7 +483,7 @@ endorsements, downloads, updated, created, downloaded, name) and the mods hidden
         (
             "status-bar",
             "Whether the status bar shows (View > Status Bar), and the items hidden from its right-click
-menu (game, profile, conflicts, updates, enabled, version, notifications).",
+menu (game, outside, profile, updates, enabled, version, nexus-api, notifications).",
         ),
         (
             "notifications",

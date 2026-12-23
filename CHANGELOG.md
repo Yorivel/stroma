@@ -9,6 +9,12 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Ignore Conflict (#84), in the right-click menu of a file in the Conflicts view and a mod's window: that file between those mods no longer shows there, nor in the mod list's arrows and separator counts. The game still gets the same mod's copy. Show Ignored Conflicts (the eye in the view's title, there once something is ignored) shows them dimmed, to look at or to stop ignoring them. Kept per profile, in its load order file
 
+### Fixed
+
+- The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now
+- Keyboard Shortcuts: a command without a shortcut had Add Keybinding... twice in its right-click menu
+- Reveal in File Explorer is off for a mod whose folder is gone
+
 ## [0.50.0] - 2026-12-22
 
 ### Added

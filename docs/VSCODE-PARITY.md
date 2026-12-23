@@ -992,6 +992,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
 
 ## Context menus (#34)
 
+- A side bar view's "..." shows only with something in it: Mods, Downloads, and Saves & Settings where the game has
+  saves or settings Stroma knows (the Explorer's was empty, and Conflicts, Tools and Collections had the Mods view's).
 - One mechanism (`contextmenu.svelte.ts`, `{@attach contextmenu(...)}`; VS Code's `contextMenuHandler.ts` / `contextview.ts`): a
   right-click opens the part's menu at the pointer, Shift+F10 or the Menu key under the focused element with the first
   item highlighted; one menu at a time, drawn by the page with the shared `Menu`; the focus goes back where it was.

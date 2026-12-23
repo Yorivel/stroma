@@ -3799,17 +3799,15 @@
         onmainprofile={(name) => current && void setMainProfile(current.game.id, name)}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => downloads.load(true) : refresh}
-        more={sideShown === 'explorer'
-          ? []
-          : sideShown === 'saves'
-            ? profileOwnEntries(current?.game.profile ?? '')
-            : isBuiltIn(sideShown)
-              ? [
-                  menuEntry(command('install-mod'), bindings),
-                  menuEntry(command('clean-up-unused'), bindings),
-                  ...profileOwnEntries(current?.game.profile ?? '', true),
-                ]
-              : []}
+        more={sideShown === 'saves'
+          ? profileOwnEntries(current?.game.profile ?? '')
+          : sideShown === 'mods'
+            ? [
+                menuEntry(command('install-mod'), bindings),
+                menuEntry(command('clean-up-unused'), bindings),
+                ...profileOwnEntries(current?.game.profile ?? '', true),
+              ]
+            : []}
         profileEntries={(name) => profileOwnEntries(name)}
         bind:sections
         bind:hiddenSections

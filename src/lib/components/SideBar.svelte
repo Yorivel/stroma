@@ -171,9 +171,11 @@
     const r = button.getBoundingClientRect();
     openMenu = { of: 'more', x: r.right, y: r.bottom, keyboard };
   }
+  /** The title's "..." menu; a view with nothing for it has no button. */
+  const moreEntries = $derived(view === 'downloads' ? downloadsMore : more);
   const menuEntries = $derived.by((): MenuEntry[] => {
     if (!openMenu) return [];
-    if (openMenu.of === 'more') return view === 'downloads' ? downloadsMore : more;
+    if (openMenu.of === 'more') return moreEntries;
     const download = rowOf(openMenu.of);
     return download && downloadMenu ? downloadMenu(download) : [];
   });
@@ -376,15 +378,17 @@
           </button>
         {/if}
       {/if}
-      <button
-        class={['icon-button', { active: openMenu?.of === 'more' }]}
-        aria-label="Views and More Actions..."
-        aria-haspopup="menu"
-        {@attach hover({ text: 'Views and More Actions...' })}
-        {@attach menuButton(openMore)}
-      >
-        <span class="codicon codicon-ellipsis"></span>
-      </button>
+      {#if moreEntries.length}
+        <button
+          class={['icon-button', { active: openMenu?.of === 'more' }]}
+          aria-label="Views and More Actions..."
+          aria-haspopup="menu"
+          {@attach hover({ text: 'Views and More Actions...' })}
+          {@attach menuButton(openMore)}
+        >
+          <span class="codicon codicon-ellipsis"></span>
+        </button>
+      {/if}
     </div>
   </div>
 
