@@ -448,6 +448,15 @@ input {
   opacity: 0.4;
   cursor: default;
 }
+/* A page header's button (Home's, the Nexus Mods tab's): an icon, its text, a chevron when it opens a menu. */
+.monaco-button.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.monaco-button.tool .codicon {
+  font-size: 16px;
+}
 
 .monaco-inputbox {
   display: flex;
@@ -481,8 +490,8 @@ input {
   background: var(--input-selection);
 }
 
-/* Modern UI's pill tab (tabs.css:1198-1223): the Settings editor's "User" tab, the Nexus Mods tab's sources and
-   filters (#87). Checked: modernTab's active colours; hovered: its hover colours. */
+/* Modern UI's pill tab (tabs.css:1198-1223): the Settings editor's "User" tab. Checked: modernTab's active colours;
+   hovered: its hover colours. */
 .pill-tab {
   padding: 2px 8px;
   font-size: 13px;

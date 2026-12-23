@@ -9,6 +9,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 - Ignore Conflict (#84), in the right-click menu of a file in the Conflicts view and a mod's window: that file between those mods no longer shows there, nor in the mod list's arrows and separator counts. The game still gets the same mod's copy. Show Ignored Conflicts (the eye in the view's title, there once something is ignored) shows them dimmed, to look at or to stop ignoring them. Kept per profile, in its load order file
 
+### Changed
+
+- The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
+
 ### Fixed
 
 - The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now

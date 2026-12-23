@@ -521,8 +521,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - Ignore Conflict (#84, Stroma's own), after the winners' entries: hides that file between the row's mod and the mods at
   its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
-  profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`, as the Nexus Mods
-  tab's Show Hidden Mods), there once something is ignored, off by default and remembered (`State.toml`): they show
+  profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`), there once something is ignored, off by default and remembered (`State.toml`): they show
   dimmed, Ignore Conflict ticked. Not offered for packed files without a name: nothing would tell them apart.
 - No status bar item (unlike VS Code's problems item): conflicts aren't problems to resolve, and the mod list's flags
   show them already (the user's call, 2026-12-20).
@@ -804,6 +803,15 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   dashed outline, the landing line 3px.
 - The pictures are Steam's, read from its cache on this PC (`appcache\librarycache`), never shipped or copied.
 - Checked live 2026-12-15 in Dark+, Light+ and Dark High Contrast: views, orders, menus, drags, keys, no tabs, no games.
+
+## Nexus Mods tab (Stroma's own, #87)
+
+- VS Code has no counterpart. Its header is Home's (2026-12-23, the user's pick of six mockups, over the Settings
+  editor's header and a contents list): the heading is what shows (All Mods, Updates, Tracked, Endorsed, Download
+  History), with how many mods and how fresh the catalogue is after it; then the search, Show, Filter and Sort (Home's
+  View button: `monaco-button.tool`, its menu under it, left edges aligned) and Rescan. Filter says how many are on;
+  Show Hidden Mods and Clear Filters are in its menu, and Clear Filters after "No mods match." too. In a narrow tab the
+  buttons go under the heading.
 
 ## Settings editor (#21)
 

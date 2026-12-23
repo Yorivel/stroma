@@ -488,11 +488,6 @@
     font-size: var(--font-heading2);
     font-weight: var(--font-semibold);
   }
-  .tool {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
   .codicon {
     font-size: 16px;
   }

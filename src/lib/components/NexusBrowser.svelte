@@ -1,17 +1,18 @@
 <script lang="ts">
   /*
-   * The Nexus Mods tab (#87, lib/workbench/browse.svelte.ts): a game's mods on Nexus Mods as cards. At the top the
-   * search, the order and how fresh the catalogue is (scanning, scanned when, or why the last scan stopped, with
-   * Rescan); under them the sources (one at a time, the Settings editor's pills) and the filters (pills that toggle,
-   * Clear); then the grid. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
+   * The Nexus Mods tab (#87, lib/workbench/browse.svelte.ts): a game's mods on Nexus Mods as cards. At the top Home's
+   * header: what shows as the heading, with how many mods and how fresh the catalogue is (scanning, scanned when, or
+   * that the last scan failed); the search; Show (one source at a time), Filter (they combine; hidden mods too) and
+   * Sort, each a button with its menu; Rescan. Then the grid. A card: its picture with its state (Update, Installed, Removed from Nexus Mods, Hidden),
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show in Mod List), Details, and its menu (also its right-click menu).
    */
+  import Menu from './Menu.svelte';
   import ModGrid from './ModGrid.svelte';
   import PackagePicture from './PackagePicture.svelte';
-  import Select from './Select.svelte';
   import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
+  import { menuButton } from '#lib/menubutton.ts';
   import { ONLYS, SHOWS, SORTS, toggled, type BrowseCard, type NexusBrowse } from '#lib/workbench/browse.svelte.ts';
   import type { MenuEntry } from '#lib/types.ts';
 
@@ -68,6 +69,45 @@
     return n ? `${n} ${unit}${n > 1 ? 's' : ''} ago` : 'just now';
   }
 
+  // --- The header's menus (Show, Filter, Sort): one open at a time
+  let open = $state<{ of: string; entries: MenuEntry[]; x: number; y: number; above: number; keyboard: boolean }>();
+  function drop(of: string, button: HTMLElement, keyboard: boolean, entries: MenuEntry[]) {
+    if (open?.of === of) {
+      open = undefined;
+      return;
+    }
+    const r = button.getBoundingClientRect();
+    open = { of, entries, x: r.left, y: r.bottom, above: r.top, keyboard };
+  }
+  const showEntries = (): MenuEntry[] =>
+    SHOWS.map(({ id, label }) => ({
+      label,
+      checked: choice.show === id,
+      run: () => browse.choose(game, { show: id }),
+    }));
+  const filterEntries = (): MenuEntry[] => [
+    ...ONLYS.map(({ id, label }) => ({
+      label,
+      checked: choice.only.includes(id),
+      run: () => browse.choose(game, { only: toggled(choice.only, id) }),
+    })),
+    'separator',
+    {
+      label: 'Show Hidden Mods',
+      checked: !!browse.showHidden[game],
+      run: () => (browse.showHidden[game] = !browse.showHidden[game]),
+    },
+    'separator',
+    { label: 'Clear Filters', disabled: !choice.only.length, run: clearFilters },
+  ];
+  const sortEntries = (): MenuEntry[] =>
+    SORTS.map(({ id, label }) => ({
+      label,
+      checked: choice.sort === id,
+      run: () => browse.choose(game, { sort: id }),
+    }));
+  const clearFilters = () => browse.choose(game, { only: [] });
+
   const BUTTON = { install: 'Install', browse: 'Browse', update: 'Update', show: 'Show in Mod List' };
   const count = new Intl.NumberFormat();
 
@@ -78,21 +118,41 @@
   }
 </script>
 
+{#snippet tool(of: string, icon: string, text: string, entries: () => MenuEntry[])}
+  <button
+    class="monaco-button secondary tool"
+    aria-haspopup="menu"
+    {@attach menuButton((b, keyboard) => drop(of, b, keyboard, entries()))}
+  >
+    <span class="codicon codicon-{icon}"></span>{text}<span class="codicon codicon-chevron-down"></span>
+  </button>
+{/snippet}
+
 <div class="nexus-browser">
-  <div class="header">
-    <div class="row">
+  <header>
+    <div class="heading">
+      <h1>{SHOWS.find((s) => s.id === choice.show)?.label}</h1>
+      <span class="detail">
+        {count.format(cards.length)}
+        {cards.length === 1 ? 'mod' : 'mods'}{#if freshness}{' · '}<span
+            class={{ failed: catalogue?.failed && !catalogue.scanning }}
+          >
+            {freshness}
+          </span>{/if}
+      </span>
+    </div>
+    <div class="tools">
       <div class="monaco-inputbox search">
         <input placeholder="Search Mods" aria-label="Search Mods" spellcheck="false" bind:value={search} />
       </div>
-      <Select
-        options={SORTS.map((s) => ({ value: s.id, label: s.label }))}
-        value={choice.sort}
-        defaultValue="endorsements"
-        label="Sort By"
-        width={170}
-        onchange={(sort) => browse.choose(game, { sort: SORTS.find((s) => s.id === sort)?.id ?? 'endorsements' })}
-      />
-      <span class={['freshness', { failed: catalogue?.failed && !catalogue.scanning }]}>{freshness}</span>
+      {@render tool('show', 'globe', 'Show', showEntries)}
+      {@render tool(
+        'filter',
+        'filter',
+        choice.only.length ? `Filter (${choice.only.length})` : 'Filter',
+        filterEntries,
+      )}
+      {@render tool('sort', 'list-ordered', 'Sort', sortEntries)}
       <button
         class="icon-button"
         aria-label="Rescan"
@@ -102,49 +162,12 @@
       >
         <span class="codicon codicon-refresh"></span>
       </button>
-      <button
-        class={['icon-button', { checked: browse.showHidden[game] }]}
-        aria-label="Show Hidden Mods"
-        aria-pressed={!!browse.showHidden[game]}
-        {@attach hover({ text: 'Show Hidden Mods' })}
-        onclick={() => (browse.showHidden[game] = !browse.showHidden[game])}
-      >
-        <span class="codicon codicon-eye"></span>
-      </button>
     </div>
-    <div class="row pills" role="tablist" aria-label="Show">
-      <span class="label">Show</span>
-      {#each SHOWS as show (show.id)}
-        <button
-          class={['pill-tab', { checked: choice.show === show.id }]}
-          role="tab"
-          aria-selected={choice.show === show.id}
-          onclick={() => browse.choose(game, { show: show.id })}
-        >
-          {show.label}
-        </button>
-      {/each}
-    </div>
-    <div class="row pills" aria-label="Only">
-      <span class="label">Only</span>
-      {#each ONLYS as only (only.id)}
-        <button
-          class={['pill-tab', { checked: choice.only.includes(only.id) }]}
-          aria-pressed={choice.only.includes(only.id)}
-          onclick={() => browse.choose(game, { only: toggled(choice.only, only.id) })}
-        >
-          {only.label}
-        </button>
-      {/each}
-      {#if choice.only.length}
-        <button class="clear" onclick={() => browse.choose(game, { only: [] })}>Clear</button>
-      {/if}
-      <span class="found">{count.format(cards.length)} {cards.length === 1 ? 'mod' : 'mods'}</span>
-    </div>
-  </div>
+  </header>
   {#if !cards.length}
     <p class="view-message">
       {catalogue?.scanning && !catalogue.cards.length ? 'Reading the mods from Nexus Mods...' : 'No mods match.'}
+      {#if choice.only.length}<button class="link" onclick={clearFilters}>Clear Filters</button>{/if}
     </p>
   {:else}
     <ModGrid
@@ -207,67 +230,95 @@
   {/if}
 </div>
 
+{#if open}
+  <Menu
+    entries={open.entries}
+    x={open.x}
+    y={open.y}
+    above={open.above}
+    selectFirst={open.keyboard}
+    onclose={() => (open = undefined)}
+  />
+{/if}
+
 <style>
   .nexus-browser {
     height: 100%;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    container-type: inline-size;
     background: var(--editor-bg);
   }
-  .header {
+  /* Home's header: 32 px down, 40 px at the sides, the heading and its buttons 8 px apart; narrower in a narrow tab. */
+  header {
     flex-shrink: 0;
-    padding: 18px 24px 6px;
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
+    padding: 32px 40px 12px;
   }
-  .row {
+  .heading {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+  h1 {
+    margin: 0;
+    font-size: var(--font-heading1);
+    font-weight: var(--font-semibold);
+    line-height: normal;
+    white-space: nowrap;
+  }
+  .detail {
+    color: var(--fg-description);
+  }
+  .failed {
+    color: var(--fg-error);
+  }
+  /* (as tall as the buttons beside it) */
+  .tools {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
   .search {
-    flex: 1;
-    max-width: 520px;
+    flex: 0 1 220px;
+    min-width: 60px;
+    height: 24px;
+    box-sizing: border-box;
+    padding: 0 7px;
   }
-  .freshness {
-    margin-left: 6px;
-    color: var(--fg-description);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .search input {
+    padding: 1px 0 0; /* (its text on the buttons' line) */
   }
-  .freshness.failed {
-    color: var(--fg-error);
+  .view-message {
+    padding: 4px 40px;
   }
-  .icon-button.checked {
-    background: var(--pill-active-bg);
-  }
-  .pills {
-    flex-wrap: wrap;
-  }
-  .label {
-    width: 44px;
-    color: var(--fg-description);
-    font-size: 11px;
-    text-transform: uppercase;
-  }
-  .clear {
-    margin-left: 4px;
+  .link {
     color: var(--fg-link);
   }
-  .clear:hover {
+  .link:hover {
     color: var(--fg-link-active);
     text-decoration: underline;
   }
-  .found {
-    margin-left: auto;
-    color: var(--fg-description);
-  }
   .nexus-browser :global(.mod-grid .space) {
-    margin: 8px 24px 18px;
+    margin: 4px 40px 18px;
+  }
+  @container (max-width: 700px) {
+    header {
+      padding: 20px 16px 12px;
+    }
+    .view-message {
+      padding: 4px 16px;
+    }
+    .nexus-browser :global(.mod-grid .space) {
+      margin: 4px 16px 18px;
+    }
   }
   .card {
     position: relative;
