@@ -106,7 +106,7 @@ export class AppUpdate {
     if (this.#simulated) return this.#simulateStep();
     const failed = (e: unknown) => this.#host.notify('error', String(e));
     if (this.state.state === 'available') invoke('download_update').catch(failed);
-    else if (this.state.state === 'ready') invoke('restart_to_update').catch(failed);
+    else if (this.state.state === 'ready') void this.#host.call('restart_to_update');
   }
 
   /** "Developer: Simulate Update": the button through the states VS Code's goes through. */

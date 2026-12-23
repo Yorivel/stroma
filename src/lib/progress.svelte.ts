@@ -48,6 +48,11 @@ export class WindowProgress {
   }
   private count = 0;
 
+  /** What the interface's own tasks do, in words. */
+  get doing(): string {
+    return this.own.map((t) => t.title).join(', ');
+  }
+
   private follow(tasks: ProgressTask[]) {
     this.tasks = tasks;
     for (const t of tasks) {

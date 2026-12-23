@@ -12,7 +12,10 @@ const label = (e: MenuEntry | null) => (e && typeof e === 'object' ? `${e.label}
 function host(answer: { state: UpdateState; enabled: boolean } | null, more: Partial<AppUpdateHost> = {}) {
   const log: string[] = [];
   const h: AppUpdateHost = {
-    call: async <T>() => answer as T,
+    call: async <T>(command: string) => {
+      core.asked.push(command);
+      return answer as T;
+    },
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current: null,
     ask: () => {},

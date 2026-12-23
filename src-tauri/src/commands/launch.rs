@@ -86,6 +86,9 @@ pub async fn launch_game(
             if !report.is_vanilla() {
                 return Ok(Err(Launch::NotVanilla { report }));
             }
+            // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
+            let _alone = alone(&managed.id.to_string());
+            let (order, _) = managed.load_order()?;
             let dll = plugin.folder_dll();
             let by_exe = matches!(plugin.start(), Start::Exe { .. });
             if dll.is_none() && !by_exe {

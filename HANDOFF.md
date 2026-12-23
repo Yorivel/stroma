@@ -80,7 +80,8 @@ mods are in when they aren't") now checks a repair: the failure should no longer
   downloads can be paused. The button that started one shows it. Closing Stroma asks while something runs.
 - An installed mod is turned on (setting `enable-new-mods`), selected and named. A free account does the same with Mod
   Manager Download and the archive in Downloads.
-- Edits run off the window's thread, one at a time for each game (`alone` in `commands/mod_list.rs`).
+- Edits run off the window's thread, one at a time for each game (`alone` in `commands/mod_list.rs`). Launching, running
+  a tool, restarting to update and closing wait for them (`edits` in `Workbench.svelte`).
 - The running card says whether the mods really came in; at the end: ran without its mods, ended right away with which
   error, and which files were written.
 - A menu or the palette closes as the keyboard leaves it. A game's Nexus Mods tab, collection or file brings its game
@@ -96,6 +97,8 @@ mods are in when they aren't") now checks a repair: the failure should no longer
   download (a pause lasts until Stroma closes).
 - Turn two mods on and off quickly, then delete one: the list ends as clicked. Delete a mod of several GB: the window
   stays usable and the status bar says "Deleting 1 mod".
+- Delete a mod of several GB and press Launch at once: the game starts after the delete. The same, then close Stroma: it
+  says what it waits for, with Close Anyway.
 - Take Stroma's DLL out of a throwaway game's folder and start it from Steam: the card warns.
 - A tool whose exe misses a DLL: "ended right away: a file it needs is missing".
 - A modded game with a slow start (over ten seconds): the warning must **not** show. It would be a false alarm.

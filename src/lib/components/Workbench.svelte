@@ -266,6 +266,7 @@
 
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
+    if (AFTER_EDITS.has(command)) await edits();
     try {
       return await core<T>(command, args);
     } catch (e) {
@@ -288,6 +289,8 @@
       throw e;
     }
   }
+  /** The commands that use what the edits leave: they wait for those at work ({@link edits}). */
+  const AFTER_EDITS = new Set(['launch_game', 'play_vanilla', 'run_tool', 'run_program', 'restart_to_update']);
   /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
   const REPLACING = new Set(['install_mods', 'finish_install', 'copy_saves', 'save_action', 'set_own_folders']);
 
@@ -649,6 +652,7 @@
         const save = async () => (await texts[0].save()) && (await texts[1].save());
         if (!(await leaveTexts({ names, save }))) return e.preventDefault();
         if (!(await leaveRunning(operations.all))) return e.preventDefault();
+        await editsEnded();
         await saveUi();
       }),
     ),
@@ -1293,6 +1297,32 @@
   /** The edits sent so far. The core works on several at once: each waits for the one before it, so that none
    *  overtakes another. */
   let sent: Promise<unknown> = Promise.resolve();
+  /** Answers once no edit is at work any more. */
+  async function edits() {
+    for (let last; last !== sent;) await (last = sent);
+  }
+  /** Whether Stroma may close: an edit at work is waited for (deleting mods, copying saves). One that takes long says
+   *  so, with Close Anyway (VS Code's, when closing takes a while: its windows' before-shutdown notification). */
+  async function editsEnded() {
+    const ended = edits().then(() => true);
+    if (await Promise.race([ended, new Promise<boolean>((late) => setTimeout(() => late(false), CLOSES_LATE_MS))]))
+      return;
+    const id = 'closing';
+    await new Promise<void>((close) => {
+      void ended.then(() => close());
+      notifications.clear(id);
+      notifications.add({
+        id,
+        severity: 'info',
+        message: `Stroma closes once this is done: ${progress.doing || 'saving changes'}.`,
+        suggestion: '',
+        actions: [{ label: 'Close Anyway', run: close }],
+      });
+    });
+    notifications.clear(id);
+  }
+  /** How long closing waits without a word (VS Code's 1.7 s). */
+  const CLOSES_LATE_MS = 1700;
   function inTurn(command: string, args: Record<string, unknown>): Promise<GameView | null> {
     const answer = sent.then(() => call<GameView>(command, args));
     sent = answer;

@@ -51,6 +51,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's Install, Download and Update buttons say Downloading or Installing while that runs, and Resume when it is paused
 - Deleting, renaming and copying no longer hold the window still, and the status bar says what goes on
 - A failed action's notification has Show Output
+- Closing Stroma waits for a delete or a copy at work, and has Close Anyway when that takes long
 
 ### Fixed
 
