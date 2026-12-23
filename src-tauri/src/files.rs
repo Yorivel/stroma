@@ -108,6 +108,18 @@ pub trait Document: Serialize + DeserializeOwned {
             .unwrap_or_default()
     }
 
+    /// Reads the file to change it and write it again: the defaults when it is missing, but an error that says what to do
+    /// when it is broken, so that nothing in it is written over.
+    fn read_to_change(path: &Path) -> Result<Self>
+    where
+        Self: Default,
+    {
+        Self::read(path).map(Option::unwrap_or_default).map_err(|e| match e {
+            Error::Parse { path, message } => Error::Broken { path, message },
+            e => e,
+        })
+    }
+
     /// Writes the file with its comments (safely, see [`write_atomic`]).
     fn write(&self, path: &Path) -> Result<()> {
         let notes = Self::notes();

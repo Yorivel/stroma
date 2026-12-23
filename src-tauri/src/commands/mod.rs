@@ -354,7 +354,10 @@ mod tests {
         let views = entry_views(
             &order,
             &report,
-            |n| ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() },
+            |n| match n.as_str() {
+                "B" => Err(Error::Broken { path: "Mod.toml".into(), message: "expected a number".into() }),
+                n => Ok(ModInfo { version: Some(format!("{n} 1.0")), ..ModInfo::default() }),
+            },
             |_, _| None,
             |_, _| false,
             &notes,
@@ -367,10 +370,12 @@ mod tests {
                 ("A", Some(1), Some("A 1.0"), false),
                 ("S", None, None, false),
                 ("Gone", Some(2), None, true),
-                ("B", Some(3), Some("B 1.0"), false),
+                ("B", Some(3), None, false),
             ]
         );
         assert!(views[1].is_separator && views[1].enabled);
+        assert!(views[0].broken_record.is_none());
+        assert!(views[3].broken_record.as_deref().is_some_and(|why| why.contains("expected a number")));
     }
 
     #[test]

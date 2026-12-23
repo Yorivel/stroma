@@ -56,6 +56,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     openModWindow: () => {},
     conflictEntries: () => [],
     modUpdate: () => [],
+    openRecord: () => {},
   };
   return { h, list };
 }
@@ -80,6 +81,8 @@ describe('ModListActions', () => {
       '-',
       'Reveal in File Explorer',
     ]);
+    const broken = mod('Broken', { brokenRecord: 'Mod.toml has a mistake' });
+    expect(labels(actions.menu(broken, [broken])).slice(0, 3)).toEqual(['Open', 'Edit Notes', 'Open Mod.toml']);
     const alpha = mod('Alpha');
     expect(labels(actions.menu(alpha, [alpha]))).toEqual([
       'Open',

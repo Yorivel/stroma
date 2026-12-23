@@ -257,6 +257,8 @@ export interface Entry {
   /** Whether Change Options... can ask its installer's questions again (#61): null, it has no installer; false, its
    *  archive is gone. */
   options?: boolean | null;
+  /** What is wrong with its Mod.toml, when that can't be read: nothing it says shows, and nothing in it is changed. */
+  brokenRecord?: string | null;
   /** Why the game gets nothing from it, when it doesn't (#55). */
   trouble?: Trouble | null;
   /** A tool mod (#65): its files go into the game ('game') or stay in its own folder ('own'). */

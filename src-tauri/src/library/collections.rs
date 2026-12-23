@@ -69,7 +69,7 @@ pub fn installed(dir: &Path) -> Vec<Installed> {
 /// Keeps that the profile in `dir` has `this` (a collection installed again or updated: its revision replaced).
 pub fn record(dir: &Path, this: Installed) -> Result<()> {
     let path = dir.join(FILE);
-    let mut file = CollectionsFile::read_or_default(&path);
+    let mut file = CollectionsFile::read_to_change(&path)?;
     file.collections.retain(|c| !same_name(&c.slug, &this.slug));
     file.collections.push(this);
     file.write(&path)

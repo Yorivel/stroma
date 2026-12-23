@@ -53,6 +53,8 @@ pub struct EntryView {
     installed: Option<String>,
     /// The user's notes on it.
     notes: Option<String>,
+    /// What is wrong with its `Mod.toml`, when that can't be read: nothing it says is shown, or changed.
+    pub(super) broken_record: Option<String>,
     /// Why the game gets nothing from it, when it doesn't (#55).
     trouble: Option<Trouble>,
     /// A tool mod: where its files go (#65).
@@ -170,17 +172,23 @@ pub struct GameView {
 pub(super) fn entry_views(
     order: &LoadOrder,
     report: &SyncReport,
-    info_of: impl Fn(&FolderName) -> ModInfo,
+    info_of: impl Fn(&FolderName) -> Result<ModInfo>,
     trouble_of: impl Fn(&FolderName, &ModInfo) -> Option<Trouble>,
     includes: impl Fn(&str, &str) -> bool,
     notes: &std::collections::BTreeMap<String, crate::games::update::Note>,
 ) -> Vec<EntryView> {
+    let mut broken = std::collections::HashMap::new();
     // (each mod's Mod.toml read once; the pages the profile's mods come from, for their requirements)
     let infos: Vec<Option<ModInfo>> = order
         .entries
         .iter()
         .map(|e| match e {
-            Entry::Mod { name, .. } if !report.missing.iter().any(|m| m == name.as_str()) => Some(info_of(name)),
+            Entry::Mod { name, .. } if !report.missing.iter().any(|m| m == name.as_str()) => {
+                Some(info_of(name).unwrap_or_else(|e| {
+                    broken.insert(name.to_string(), e.to_string());
+                    ModInfo::default()
+                }))
+            }
             _ => None,
         })
         .collect();
@@ -211,6 +219,7 @@ pub(super) fn entry_views(
                 author: None,
                 installed: None,
                 notes: None,
+                broken_record: None,
                 trouble: None,
                 tool: None,
                 wins_over: Vec::new(),
@@ -222,6 +231,7 @@ pub(super) fn entry_views(
                 let missing = info.is_none();
                 let info = info.unwrap_or_default();
                 EntryView {
+                    broken_record: broken.remove(name.as_str()),
                     trouble: if missing { None } else { trouble_of(name, &info) },
                     requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
                     name: name.to_string(),
@@ -276,7 +286,8 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
     let judge = judge(apps, game);
     let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
     let includes = |outer: &str, inner: &str| mod_includes(&game.setup, outer, inner);
-    let entries = entry_views(&order, &report, |name| game.setup.mod_info(name), trouble_of, includes, &notes);
+    let entries =
+        entry_views(&order, &report, |name| game.setup.mod_info_to_change(name), trouble_of, includes, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
 }

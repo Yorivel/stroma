@@ -707,7 +707,7 @@ impl GameSetup {
     /// user edited with it, but the edits in `drop`). Answers with the hidden files the new one doesn't have.
     pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
         let replaces = self.has_mod(name);
-        let old = if replaces { self.mod_info(name) } else { ModInfo::default() };
+        let old = if replaces { self.mod_info_to_change(name)? } else { ModInfo::default() };
         let root = staged.root();
         let edited = if replaces { self.carry_edits(name, &root, drop_edits)? } else { Vec::new() };
         // (its requirements too, until its page is read again: the same page lists the same, mostly)

@@ -491,7 +491,7 @@
       flags[e.name] = {
         update: downloads.game === current?.game.id ? updates.get(e.name) : undefined,
         check: !!e.updateNote || e.missing,
-        broken: !!e.trouble,
+        broken: !!e.trouble || !!e.brokenRecord,
         needs: unmet(e),
         conflicts: conflictCounts[e.name],
         tracked: e.nexusId != null && downloads.trackedIds.has(e.nexusId),
@@ -1111,6 +1111,7 @@
       ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
     modUpdate: (name) => modUpdate(name),
+    openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),
   });
 
   /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor

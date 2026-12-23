@@ -133,7 +133,9 @@ export class FileTabs {
         : invoke<string | null>('save_editor_file', { file, text, encoding: view.encoding, stamp });
     try {
       const stamp = await saveText(tab.name, view.stamp, save);
-      if (stamp !== null && tab.file.kind === 'game') await this.#host.refresh();
+      // (a Mod.toml: what it says shows in the mod list)
+      const shows = tab.file.kind === 'game' || (tab.file.kind === 'mod' && tab.file.path === 'Mod.toml');
+      if (stamp !== null && shows) await this.#host.refresh();
       return stamp;
     } catch (e) {
       this.#host.notify('error', String(e));

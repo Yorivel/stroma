@@ -171,7 +171,8 @@ impl GameSetup {
         let name = self.existing_mod(name)?;
         let (file, output) = self.text_file(&name, path)?;
         let Some((before, after)) = save_text(&file, text, encoding, stamp)? else { return Ok(None) };
-        if !output {
+        // (Mod.toml itself is Stroma's record, corrected by hand: an update writes it anew)
+        if !output && !files::same_name(path, mod_info::FILE) {
             self.record_edit(&name, &shown_path(path), &before, &after)?;
         }
         log::info!("{name}: saved {}{path}", if output { "Game Output's " } else { "" });
@@ -181,7 +182,7 @@ impl GameSetup {
     /// Records in `Mod.toml` that the user changed a file from `before` to `after` (back to the mod's own version: no
     /// longer edited).
     fn record_edit(&self, name: &FolderName, path: &str, before: &str, after: &str) -> Result<()> {
-        let mut info = self.mod_info(name);
+        let mut info = self.mod_info_to_change(name)?;
         let at = info.edited.iter().position(|e| files::same_name(&e.file, path));
         match at {
             Some(at) if info.edited[at].original == after => drop(info.edited.remove(at)),

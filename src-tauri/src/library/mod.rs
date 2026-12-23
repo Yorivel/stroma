@@ -169,15 +169,25 @@ impl GameSetup {
 
     /// What `Mod.toml` says about a mod (nothing when it has none, or it is broken: that is logged).
     pub fn mod_info(&self, name: &FolderName) -> ModInfo {
-        ModInfo::read_or_default(&self.mods_dir().join(name).join(mod_info::FILE))
+        ModInfo::read_or_default(&self.mod_info_file(name))
+    }
+
+    /// A mod's `Mod.toml` to change and write again: an error when it is broken, as its content would be lost.
+    pub fn mod_info_to_change(&self, name: &FolderName) -> Result<ModInfo> {
+        ModInfo::read_to_change(&self.mod_info_file(name))
+    }
+
+    /// Where a mod's `Mod.toml` is.
+    fn mod_info_file(&self, name: &FolderName) -> PathBuf {
+        self.mods_dir().join(name).join(mod_info::FILE)
     }
 
     /// Changes a mod's `Mod.toml`.
     pub fn edit_mod_info(&self, name: &str, edit: impl FnOnce(&mut ModInfo)) -> Result<()> {
         let name = self.existing_mod(name)?;
-        let mut info = self.mod_info(&name);
+        let mut info = self.mod_info_to_change(&name)?;
         edit(&mut info);
-        info.write(&self.mods_dir().join(&name).join(mod_info::FILE))
+        info.write(&self.mod_info_file(&name))
     }
 
     /// Sets what Stroma does with a mod's updates (`Mod.toml`'s `updates`; none: shows them).

@@ -127,7 +127,7 @@ impl GameSetup {
     pub fn set_mod_notes(&self, name: &str, notes: &str) -> Result<()> {
         let name = self.existing_mod(name)?;
         let notes = (!notes.trim().is_empty()).then(|| notes.replace("\r\n", "\n"));
-        let info = mod_info::ModInfo { notes, ..self.mod_info(&name) };
+        let info = mod_info::ModInfo { notes, ..self.mod_info_to_change(&name)? };
         info.write(&self.mods_dir().join(&name).join(mod_info::FILE))
     }
 

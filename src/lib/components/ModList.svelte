@@ -690,6 +690,7 @@
   /** The warning flag's hover: every reason it shows, one after the other. */
   const checkText = (entry: Entry) =>
     [
+      entry.brokenRecord && `${entry.brokenRecord}.\nOpen Mod.toml in its menu opens it.`,
       entry.trouble && `${entry.trouble.why}\nLaunches leave it out. Fix Files... in its menu sorts them.`,
       entry.missing && "Its folder is gone from the game's Mods folder",
       entry.updateNote && !entry.missing && updateTip(entry.updateNote),

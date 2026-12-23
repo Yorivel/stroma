@@ -47,6 +47,8 @@ export interface ModListHost extends Workbench {
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
   /** "Update to ..." of a mod with an update; empty without one. */
   modUpdate(name: string): MenuEntry[];
+  /** A mod's Mod.toml in an editor tab: one with a mistake is corrected there. */
+  openRecord(mod: Entry): void;
 }
 
 export class ModListActions {
@@ -87,6 +89,7 @@ export class ModListActions {
         : [
             { label: 'Open', keybinding: 'Enter', run: () => host.openModWindow(at) },
             { label: 'Edit Notes', run: () => host.openModWindow(at, 'notes') },
+            ...(at.brokenRecord ? [{ label: 'Open Mod.toml', run: () => host.openRecord(at) }] : []),
             'separator' as const,
           ]),
       {
