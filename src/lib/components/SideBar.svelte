@@ -18,6 +18,8 @@
    * of moved views (`view` 'container': its title `label`, `titleActions`, and ViewPanes as `children`). The
    * sections' room takes dropped views (`data-drop-container`, lib/viewdrag.svelte.ts).
    */
+  import LoadState from './LoadState.svelte';
+  import { type Loaded } from '#lib/loaded.ts';
   import { tick, untrack } from 'svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { nameProblem } from '#lib/format.ts';
@@ -57,6 +59,7 @@
     right = false,
     alone = false,
     downloads = null,
+    downloadsRead,
     pages = {},
     loadingPages = false,
     selectedDownload = $bindable(null),
@@ -118,6 +121,8 @@
     alone?: boolean;
     /** The Downloads view's contents (none until read). */
     downloads?: DownloadsView | null;
+    /** How the reading of them stands. */
+    downloadsRead?: Loaded<unknown>;
     /** The Nexus pages read so far, by page id. */
     pages?: Record<number, NexusPage>;
     /** Nexus pages are being read (the Downloads list's rows waiting for theirs show skeletons). */
@@ -409,6 +414,7 @@
       data-location="sidebar"
       {@attach scrollbar({ smooth: 125 })}
     >
+      {#if view === 'downloads' && downloadsRead}<LoadState of={downloadsRead} what="the downloads" />{/if}
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
         <p class="view-message">There are no downloads in {downloads.folder}.</p>
       {/if}

@@ -5,6 +5,8 @@
    * as an inline action); its right-click menu has the rest. A tool's name is typed in its row (F2), the rows drag to
    * reorder, Delete removes one. Which tool the title's ▷ runs is chosen there (ToolStart) or by a click on a row.
    */
+  import LoadState from './LoadState.svelte';
+  import { type Loaded } from '#lib/loaded.ts';
   import RenameBox from '#lib/components/RenameBox.svelte';
   import Tree from '#lib/components/Tree.svelte';
   import { nameProblem } from '#lib/format.ts';
@@ -13,6 +15,7 @@
 
   let {
     game,
+    read,
     gameExe,
     tools,
     chosen = $bindable(-1),
@@ -28,6 +31,8 @@
   }: {
     /** The game's name (its row's label). */
     game: string;
+    /** How the reading of them stands. */
+    read: Loaded<unknown>;
     /** The game's own program, as the tools file writes one; null: no plugin knows it. */
     gameExe: string | null;
     tools: Tool[];
@@ -188,7 +193,9 @@
     }}
     edit={renaming === null ? null : { key: `t:${renaming}`, box: nameBox }}
   />
-  {#if !tools.length}
+  {#if read.state !== 'there'}
+    <LoadState of={read} what="the tools" />
+  {:else if !tools.length}
     <p class="view-message">
       Add the programs you run for {game} (save editors, mod tools, configurators) with the + above. Each runs from here,
       seeing the game's folder with the mods as the game does.

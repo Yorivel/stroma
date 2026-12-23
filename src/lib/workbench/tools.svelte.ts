@@ -3,6 +3,8 @@
  * with its view as its conflicts are; which one the ▷ runs (the Tools view's and the editor title's), and running,
  * adding and changing them. The first area out of Workbench.svelte (#66).
  */
+import { invoke } from '@tauri-apps/api/core';
+import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { tick } from 'svelte';
 import { launchProblem } from '#lib/home.ts';
 import type { FileView, Game, MenuEntry, RunningGame, Tool, ToolsList } from '#lib/types.ts';
@@ -33,6 +35,8 @@ export const PROGRAM = /\.(exe|bat|cmd)$/i;
 export class Tools {
   /** The open game's exe and tools. */
   list = $state<ToolsList>({ gameExe: null, tools: [] });
+  /** How the reading of it stands. */
+  read = $state.raw<Loaded<unknown>>(READING);
   /** What the ▷ runs: -1 the game, else a tool's index. */
   chosen = $state(-1);
   /** The view, once shown (focus, renaming a new tool in its row). */
@@ -52,10 +56,23 @@ export class Tools {
   /** Reads `game`'s tools, unless the view has moved on meanwhile (`wanted` false). */
   async load(game: string, wanted: () => boolean) {
     const saves = this.#saves;
-    const found = await this.#host.call<ToolsList>('tools', { game });
-    if (!found || !wanted() || (saves !== this.#saves && game === this.#game)) return;
-    if (game !== this.#game) this.chosen = -1;
-    this.#game = game;
+    // (another game's tools don't show, or run, meanwhile)
+    if (game !== this.#game) {
+      this.#game = game;
+      this.chosen = -1;
+      this.list = { gameExe: null, tools: [] };
+      this.read = READING;
+    } else if (this.read.state === 'failed') this.read = READING;
+    const read = await load(
+      `tools of ${game}`,
+      () => invoke<ToolsList>('tools', { game }),
+      () => void this.load(game, () => this.#host.current?.game.id === game),
+    );
+    if (!wanted() || game !== this.#game) return;
+    if (saves !== this.#saves) return void (this.read = there(null)); // (what was saved shows)
+    this.read = read;
+    const found = valueOf(read);
+    if (!found) return;
     this.list = found;
     if (this.chosen >= found.tools.length) this.chosen = -1;
   }

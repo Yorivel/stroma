@@ -6,6 +6,8 @@
    * a profile was installed from a collection, the list is two sections as the Extensions view's Installed and
    * Popular: the profiles' collections (each with its revision, and Update when a newer one is out) above Nexus's.
    */
+  import LoadState from './LoadState.svelte';
+  import { load, type Loaded } from '#lib/loaded.ts';
   import ExtensionList from './ExtensionList.svelte';
   import SideSection from './SideSection.svelte';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -26,7 +28,7 @@
   }: {
     /** The game whose collections show (a new one reads them again). */
     game: string;
-    /** Reads a page of them (core: `collections`); null when Nexus can't say. */
+    /** Reads a page of them (core: `collections`); null when Nexus doesn't know the game. */
     browse: (search: string | null, offset: number) => Promise<CollectionsFound | null>;
     onopen: (card: CollectionCard) => void;
     /** A row's right-click menu. */
@@ -43,12 +45,12 @@
   let cards = $state<CollectionCard[]>([]);
   /** Where the next page starts (null: every one is read). */
   let next = $state<number | null>(null);
-  /** The next page couldn't be read: it is asked for again only by its button. */
-  let stopped = $state(false);
   /** A read is under way (the first page: skeleton rows). */
   let reading = $state(false);
-  /** Nexus couldn't say (the game isn't known there, or it couldn't be asked). */
-  let message = $state<string | null>(null);
+  /** Nexus doesn't know the game. */
+  let unknown = $state(false);
+  /** A page that couldn't be read: asked for again only by its Try Again. */
+  let failed = $state.raw<Loaded<unknown> | null>(null);
   let selected = $state<string | null>(null);
   let input = $state<HTMLInputElement>();
   /** Each new search counts up: an older answer coming late is dropped. */
@@ -57,13 +59,18 @@
   async function read(from: number) {
     const ask = from ? asked : ++asked;
     reading = true;
-    stopped = false;
-    const found = await browse(query || null, from);
+    failed = null;
+    const answer = await load(
+      'collections',
+      () => browse(query || null, from),
+      () => void read(from),
+    );
     if (ask !== asked) return;
     reading = false;
-    if (!found && from) return void (stopped = true);
-    if (!found) return void (message = "Nexus Mods doesn't list collections for this game, or couldn't be asked.");
-    message = null;
+    if (answer.state !== 'there') return void (failed = answer);
+    const found = answer.value;
+    unknown = !found;
+    if (!found) return;
     next = found.next;
     cards = from ? [...cards, ...found.cards.filter((c) => !cards.some((k) => k.slug === c.slug))] : found.cards;
   }
@@ -180,9 +187,9 @@
 </div>
 
 {#snippet list()}
-  {#if message}
-    <p class="view-message">{message}</p>
-  {:else if !reading && !cards.length}
+  {#if unknown}
+    <p class="view-message">Nexus Mods doesn't list collections for this game.</p>
+  {:else if !reading && !failed && !cards.length}
     <p class="view-message">No collections found.</p>
   {/if}
   <ExtensionList
@@ -193,14 +200,9 @@
     waiting={(r) => typeof r === 'number'}
     bind:selected
     onopen={(r) => typeof r !== 'number' && onopen(r)}
-    onend={() => !reading && !stopped && next !== null && void read(next)}
+    onend={() => !reading && !failed && next !== null && void read(next)}
   />
-  {#if stopped}
-    <p class="view-message">
-      Nexus Mods couldn't be asked for more.
-      <button class="link" onclick={() => next !== null && void read(next)}>Try Again</button>
-    </p>
-  {/if}
+  {#if failed}<LoadState of={failed} what={cards.length ? 'more collections' : 'the collections'} />{/if}
 {/snippet}
 
 <style>

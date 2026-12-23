@@ -1,4 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+/** What the views read goes to the core past the host: the same answers. */
+const core = vi.hoisted(() => ({
+  call: null as ((command: string, args?: Record<string, unknown>) => Promise<unknown>) | null,
+}));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string, args?: Record<string, unknown>) => core.call?.(command, args),
+}));
+vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
+
 import { MOD_PROGRAM, Tools, type ToolsHost } from './tools.svelte';
 import type { GameView, RunningGame, Tool } from '#lib/types.ts';
 
@@ -73,6 +83,7 @@ describe('Tools', () => {
     };
     const alba = h.current;
     const tools = new Tools(h);
+    core.call = h.call;
     tools.list = { gameExe: null, tools: [tool('Editor')] };
     await tools.run(0);
     expect(said).toEqual(["Not all of Alba's mods could be used. A is broken."]);
@@ -110,6 +121,7 @@ describe('Tools', () => {
       request.onpick?.(request.items![1]);
     };
     const tools = new Tools(h);
+    core.call = h.call;
     await tools.addModTool('Check');
     expect(saved.at(-1)?.map((t) => t.exe)).toEqual(['Editor.exe', 'Mods\\Check\\bin\\Checker.exe']);
     expect(asked).toEqual([]);
@@ -140,6 +152,7 @@ describe('Tools', () => {
       return both as T;
     };
     const tools = new Tools(h);
+    core.call = h.call;
     await tools.load('lib/Alba', () => true);
     const reading = tools.load('lib/Alba', () => true);
     await tools.save([tool('Editor')]);

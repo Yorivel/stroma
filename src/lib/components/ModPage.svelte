@@ -9,6 +9,7 @@
    * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: its requirements and files (PageFiles),
    * as the page's additional details. Changelog: PageChangelog.
    */
+  import { READING, valueOf, type Loaded } from '#lib/loaded.ts';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
   import PageTabs from './PageTabs.svelte';
@@ -33,7 +34,7 @@
     onmanage,
     onlink,
     update,
-    files = null,
+    files: read = READING,
     tab = $bindable('details'),
     onupdate,
     getLabel,
@@ -53,8 +54,8 @@
     onlink: (url: string) => void;
     /** Its installed file's update, when checked. */
     update?: DownloadUpdate;
-    /** Its page's files, newest first (none while they are read). */
-    files?: ModFile[] | null;
+    /** Its page's files, newest first. */
+    files?: Loaded<ModFile[]>;
     /** The open tab (kept as other downloads are opened). */
     tab?: 'details' | 'changelog';
     /** "Update to ...". */
@@ -66,6 +67,8 @@
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
+
+  const files = $derived(valueOf(read));
 
   /** Versions newer than the installed file have changelogs to read. */
   const news = $derived.by(() => {
@@ -162,9 +165,19 @@
   />
   <div class="content">
     {#if tab === 'changelog'}
-      <PageChangelog {download} {files} {update} {pageUrl} {onlink} />
+      <PageChangelog {download} files={read} {update} {pageUrl} {onlink} />
     {:else}
-      <PageFiles {download} {files} {update} {getLabel} {oninstall} {onget} {onupdate} {requirements} {onrequirement} />
+      <PageFiles
+        {download}
+        files={read}
+        {update}
+        {getLabel}
+        {oninstall}
+        {onget}
+        {onupdate}
+        {requirements}
+        {onrequirement}
+      />
     {/if}
   </div>
 </div>

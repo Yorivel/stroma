@@ -2,6 +2,8 @@
  * The Collections area (#64): the game's Nexus Mods collections, one opened in an editor tab, which revision each
  * profile was installed from, and Install and Update. Moved out of Workbench.svelte in #66.
  */
+import { invoke } from '@tauri-apps/api/core';
+import { load, READING, type Loaded } from '#lib/loaded.ts';
 import { collectionChanges } from '#lib/collections.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
@@ -59,6 +61,8 @@ interface OpenCollection {
   game: string;
   card: CollectionCard;
   details?: CollectionDetails | null;
+  /** How the reading of the details stands. */
+  read?: Loaded<unknown>;
 }
 
 /** A collection of a game's profile being installed. */
@@ -99,8 +103,14 @@ export class Collections {
     const downloads = this.#host.downloads;
     if (downloads.game !== game) void downloads.load(); // (each mod's state comes from the game's downloads)
     if (this.tabs[id].details !== undefined) return;
-    const details = await this.#host.call<CollectionDetails | null>('collection', { game, slug: card.slug });
-    this.tabs[id] = { ...this.tabs[id], details };
+    this.tabs[id].read = READING;
+    const read = await load(
+      `collection ${card.slug}`,
+      () => invoke<CollectionDetails | null>('collection', { game, slug: card.slug }),
+      () => void this.open(game, card),
+    );
+    const details = read.state === 'there' ? read.value : undefined;
+    this.tabs[id] = { ...this.tabs[id], details, read };
   }
 
   /** Opens the collection `slug` of `game` known only by its slug: its details read first (again when `fresh`). */

@@ -9,11 +9,14 @@
    */
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes } from '#lib/format.ts';
+  import LoadState from './LoadState.svelte';
+  import type { Loaded } from '#lib/loaded.ts';
   import Sash from '#lib/components/Sash.svelte';
   import SplitButton from '#lib/components/SplitButton.svelte';
   import type { GameSizes, LibraryView, MenuEntry, StorageGame } from '#lib/types.ts';
 
   let {
+    read,
     libraries,
     sizes,
     onaddgame,
@@ -25,6 +28,8 @@
     onbackup,
     onmove,
   }: {
+    /** How the reading of the libraries stands. */
+    read: Loaded<unknown>;
     libraries: LibraryView[];
     /** Each game's sizes by its id; undefined while counted. */
     sizes: Record<string, GameSizes | undefined>;
@@ -148,6 +153,7 @@
     />
   </div>
   <div class="sidebar-container">
+    <LoadState of={read} what="the libraries" />
     <div class="new-profile-button">
       <SplitButton
         label="Add Game..."

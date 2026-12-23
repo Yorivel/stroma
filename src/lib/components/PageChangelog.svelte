@@ -4,6 +4,8 @@
    * changelogs, one entry per version, newest first; versions newer than the installed file open under "New since
    * <version>", the rest fold under "Earlier Versions" (not installed: the newest opens). The text can be copied.
    */
+  import LoadState from './LoadState.svelte';
+  import { valueOf, type Loaded } from '#lib/loaded.ts';
   import { decodeEntities } from '#lib/bbcode.ts';
   import { shortDate } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
@@ -11,19 +13,21 @@
 
   let {
     download,
-    files,
+    files: read,
     update,
     pageUrl,
     onlink,
   }: {
     download: Download;
-    /** Its page's files, newest first (null while they are read). */
-    files: ModFile[] | null;
+    /** Its page's files, newest first. */
+    files: Loaded<ModFile[]>;
     /** Its installed file's update, when checked. */
     update?: DownloadUpdate;
     pageUrl: string | null;
     onlink: (url: string) => void;
   } = $props();
+
+  const files = $derived(valueOf(read));
 
   /** Entries folded or opened against their default, by version. */
   let flipped = $state<Record<string, boolean>>({});
@@ -61,8 +65,8 @@
 
 {#if download.modId === null}
   <p class="placeholder">This download isn't on Nexus Mods, so there is no changelog.</p>
-{:else if files === null}
-  <p class="placeholder">Reading the changelog...</p>
+{:else if read.state !== 'there'}
+  <LoadState of={read} what="the changelog" />
 {:else if !changelog.entries.length}
   <p class="placeholder">
     The author hasn't written changelogs for this mod's files.

@@ -7,6 +7,8 @@
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show in Mod List), Details, and its menu (also its right-click menu).
    */
+  import LoadState from './LoadState.svelte';
+  import { READING } from '#lib/loaded.ts';
   import Menu from './Menu.svelte';
   import ModGrid from './ModGrid.svelte';
   import PackagePicture from './PackagePicture.svelte';
@@ -164,9 +166,11 @@
       </button>
     </div>
   </header>
-  {#if !cards.length}
+  {#if !catalogue}
+    <LoadState of={browse.reads[game] ?? READING} what="the mods" />
+  {:else if !cards.length}
     <p class="view-message">
-      {catalogue?.scanning && !catalogue.cards.length ? 'Reading the mods from Nexus Mods...' : 'No mods match.'}
+      {catalogue.scanning && !catalogue.cards.length ? 'Reading the mods from Nexus Mods...' : 'No mods match.'}
       {#if choice.only.length}<button class="link" onclick={clearFilters}>Clear Filters</button>{/if}
     </p>
   {:else}

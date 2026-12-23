@@ -4,18 +4,20 @@
    * commands::saves_view), newest first, each with when it was written and its size. Laid out as the Conflicts view (a
    * group with its count); its menus are lib/workbench/own.ts's.
    */
+  import LoadState from './LoadState.svelte';
+  import { valueOf, type Loaded } from '#lib/loaded.ts';
   import Tree from '#lib/components/Tree.svelte';
   import { saveRows, type SaveRow } from '#lib/workbench/own.ts';
   import type { MenuEntry, SavesView } from '#lib/types.ts';
 
   let {
-    view,
+    read,
     menu,
     onopen,
     onkey,
   }: {
-    /** The core's answer; null: the game names no saves or settings folders (or none is open). */
-    view: SavesView | null;
+    /** The core's answer; null: the game names no saves or settings folders. */
+    read: Loaded<SavesView | null>;
     menu: (row: SaveRow) => MenuEntry[] | null;
     /** Enter or a double click on a file's row. */
     onopen: (row: SaveRow) => void;
@@ -23,6 +25,7 @@
     onkey: (e: KeyboardEvent, row: SaveRow) => boolean;
   } = $props();
 
+  const view = $derived(valueOf(read));
   let folded = $state<Record<string, boolean>>({});
   const rows = $derived(view ? saveRows(view, folded) : []);
   let tree = $state<Tree<SaveRow>>();
@@ -38,7 +41,9 @@
   }
 </script>
 
-{#if !view}
+{#if read.state !== 'there'}
+  <LoadState of={read} what="the saves and settings" />
+{:else if !view}
   <p class="view-message">Stroma doesn't know where this game keeps its saves and settings.</p>
 {:else}
   <Tree

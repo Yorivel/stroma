@@ -4,6 +4,8 @@
    * additional details (a 120 % title, 90 % entries): what the page lists as required (as it stands in the open
    * profile), the downloaded ones, then the others Nexus Mods has.
    */
+  import LoadState from './LoadState.svelte';
+  import { valueOf, type Loaded } from '#lib/loaded.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { bytes, currentFiles, shortDate } from '#lib/format.ts';
   import { requirementActions } from '#lib/types.ts';
@@ -18,7 +20,7 @@
 
   let {
     download,
-    files,
+    files: read,
     update,
     getLabel,
     oninstall,
@@ -28,8 +30,8 @@
     onrequirement,
   }: {
     download: Download;
-    /** Its page's files, newest first (null while they are read). */
-    files: ModFile[] | null;
+    /** Its page's files, newest first. */
+    files: Loaded<ModFile[]>;
     /** Its installed file's update, when checked: that file says Update. */
     update?: DownloadUpdate;
     /** The button of a file that isn't downloaded yet. */
@@ -42,6 +44,8 @@
     requirements?: Requirement[];
     onrequirement?: (r: Requirement, action: RequirementAction) => void;
   } = $props();
+
+  const files = $derived(valueOf(read));
 
   const ACTION_LABELS: Record<RequirementAction, string> = {
     'switch-on': 'Switch On',
@@ -153,10 +157,10 @@
       )}
     {/each}
   </section>
+{:else if read.state !== 'there'}
+  <LoadState of={read} what="the mod's files" />
 {:else if !download.archives.length}
-  <p class="placeholder">
-    {files === null ? 'Reading the files...' : 'The mod has no files to download on Nexus Mods.'}
-  </p>
+  <p class="placeholder">The mod has no files to download on Nexus Mods.</p>
 {/if}
 
 {#snippet file(

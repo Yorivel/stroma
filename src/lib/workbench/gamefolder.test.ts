@@ -1,4 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+/** What the views read goes to the core past the host: the same answers. */
+const core = vi.hoisted(() => ({
+  call: null as ((command: string, args?: Record<string, unknown>) => Promise<unknown>) | null,
+}));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string, args?: Record<string, unknown>) => core.call?.(command, args),
+}));
+vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
 
 import { GameFolder } from './gamefolder.svelte';
 import type { FolderEntry, GameView, MenuEntry } from '#lib/types.ts';
@@ -23,11 +32,13 @@ function host() {
   const edits: [string, Record<string, unknown>][] = [];
   const shown: string[] = [];
   const texts: [string | null, string][] = [];
+  const call = async <T>(command: string, args?: Record<string, unknown>) => {
+    calls.push([command, args]);
+    return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
+  };
+  core.call = call;
   const folder = new GameFolder({
-    call: async <T>(command: string, args?: Record<string, unknown>) => {
-      calls.push([command, args]);
-      return (command === 'game_folder' ? LISTS[String(args?.path)] : null) as T;
-    },
+    call,
     notify: () => {},
     current: { game: { id: 'l/G', profile: 'P' } } as GameView,
     ask: () => {},
@@ -64,6 +75,19 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     ]);
     folder.collapseAll();
     expect(folder.rows).toHaveLength(2);
+  });
+
+  it('says why the folder can’t be read, and reads it again', async () => {
+    const { folder } = host();
+    const answers = core.call;
+    core.call = () => Promise.reject('The drive is gone.');
+    await folder.load();
+    expect(folder.read).toMatchObject({ state: 'failed', why: 'The drive is gone.' });
+    core.call = answers;
+    if (folder.read?.state === 'failed') folder.read.retry();
+    expect(folder.read?.state).toBe('reading');
+    await new Promise((done) => setTimeout(done));
+    expect([folder.read?.state, folder.rows.length]).toEqual(['there', 2]);
   });
 
   it('unfolds down to a file to reveal it, reading what it hasn’t yet', async () => {

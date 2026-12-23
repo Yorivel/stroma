@@ -79,6 +79,7 @@
   import GameFolderTree from '#lib/components/GameFolderTree.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
+  import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
@@ -427,9 +428,12 @@
   /** The mod list's columns (once for every game), each profile's folded separators by tab id, and whether ignored
    *  conflicts show (State.toml's mod-list). */
   let listState = $state<ModListState>({ ...DEFAULT_COLUMNS, folded: {}, 'show-ignored-conflicts': false });
-  /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; none known while a
-   *  game isn't installed (only logged: the mod list works without it). */
-  let allConflicts = $state<ModConflicts[]>([]);
+  /** The open game's conflicts (M4, core: conflicts.rs), read again with every view it shows; a failure
+   *  (the game isn't installed) shows in the Conflicts view only: the mod list works without them. */
+  let conflictsRead = $state.raw<Loaded<ModConflicts[]>>(READING);
+  /** The profile's tab they are of. */
+  let conflictsOf = '';
+  const allConflicts = $derived(valueOf(conflictsRead) ?? []);
   /** Those that show: without the ones the user ignores, unless Show Ignored Conflicts is on (#84). */
   const conflicts = $derived(listState['show-ignored-conflicts'] ? allConflicts : withoutIgnored(allConflicts));
   const someIgnored = $derived(anyIgnored(allConflicts));
@@ -766,13 +770,16 @@
   );
 
   async function loadConflicts(game: string, profile: string, asked: number) {
-    try {
-      const found = await invoke<ModConflicts[]>('conflicts', { game, profile });
-      if (asked === viewsAsked) allConflicts = found;
-    } catch (e) {
-      log.warn(`conflicts of ${game}: ${e}`);
-      if (asked === viewsAsked) allConflicts = [];
-    }
+    const of = profileTabId(game, profile);
+    // (another profile's don't show meanwhile; the same one's stay until the answer)
+    if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
+    conflictsOf = of;
+    const found = await load(
+      `conflicts of ${game}`,
+      () => invoke<ModConflicts[]>('conflicts', { game, profile }),
+      () => void loadConflicts(game, profile, viewsAsked),
+    );
+    if (asked === viewsAsked) conflictsRead = found;
   }
 
   // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
@@ -1649,8 +1656,9 @@
       if (!current) return;
       if (name !== null) return fileTabs.inMod(current.game.id, name, path, baseName(shownPath(path)));
       // (Game Output's own files: its window, which can make a mod of them)
-      modWindow.show(null, 'text');
-      modWindow.open = { ...modWindow.open, file: path };
+      void modWindow.show(null, 'text').then(() => {
+        if (modWindow.shown && modWindow.open.name === null) modWindow.open.file = path;
+      });
     },
     edit,
   });
@@ -1874,7 +1882,9 @@
     },
   };
   /** The Saves view's content (null: the game names no such folders). */
-  let saves = $state<SavesView | null>(null);
+  let saves = $state.raw<Loaded<SavesView | null>>(READING);
+  /** The profile's tab it is of. */
+  let savesOf = '';
   let savesTree = $state<SavesTree>();
   /** Read while the view shows: again after each change to the game's view (a profile's own turned on, a game run). */
   $effect(() => {
@@ -1882,8 +1892,15 @@
   });
   async function loadSaves() {
     const game = current?.game;
-    if (!game) return void (saves = null);
-    const found = await call<SavesView | null>('saves_view', { game: game.id, profile: game.profile });
+    if (!game) return;
+    const of = profileTabId(game.id, game.profile);
+    if (of !== savesOf || saves.state === 'failed') saves = READING;
+    savesOf = of;
+    const found = await load(
+      `saves of ${game.id}`,
+      () => invoke<SavesView | null>('saves_view', { game: game.id, profile: game.profile }),
+      () => void loadSaves(),
+    );
     if (current?.game.id === game.id && current.game.profile === game.profile) saves = found;
   }
   const savesProfile = () => current?.profiles.find((p) => p.name === current?.game.profile);
@@ -3732,6 +3749,7 @@
 {:else if modal === 'storage'}
   <Modal title="Storage" icon="database" bind:place={modalPlace} onclose={() => (modal = null)}>
     <StorageEditor
+      read={storage.read}
       libraries={storage.libraries}
       {running}
       sizes={storage.sizes}
@@ -3759,8 +3777,8 @@
         download={d}
         page={downloads.pages[id]}
         pageUrl="https://www.nexusmods.com/{nexusDomain}/mods/{id}"
-        description={downloads.descriptions[id]}
-        files={downloads.files[id] ?? null}
+        description={downloads.descriptionOf(id)}
+        files={downloads.filesOf(id)}
         update={downloads.rowUpdates[d.key]}
         followed={nexusTab.trail.length > 0}
         bind:subTab={nexusTab.subTab}
@@ -3915,6 +3933,7 @@
         paneBody={viewBody}
         paneActions={viewActions}
         downloads={downloads.view}
+        downloadsRead={downloads.read}
         pages={downloads.pages}
         loadingPages={downloads.pageReads > 0}
         bind:selectedDownload={downloads.selected}
@@ -4160,6 +4179,7 @@
           <CollectionPage
             card={open.card}
             details={open.details}
+            read={open.read}
             standing={(m) => collections.memberState(m)}
             getLabel={downloads.getLabel}
             canInstall={current?.game.id === open.game}
@@ -4355,6 +4375,7 @@
         />{/if}
       {#if c === 'conflicts'}<ConflictsTree
           bind:this={conflictsTree}
+          read={conflictsRead}
           {conflicts}
           ignored={someIgnored}
           menu={conflictMenu}
@@ -4364,7 +4385,7 @@
       {#if c === 'saves'}
         {#if current}<SavesTree
             bind:this={savesTree}
-            view={saves}
+            read={saves}
             menu={savesMenu}
             onkey={savesKey}
             onopen={(row) => row.item && void ownHost.act(row.kind, row.item.path, 'reveal')}
@@ -4374,7 +4395,7 @@
         {#if current}{const game = $derived(current.game.id)}<CollectionsView
             bind:this={collections.view}
             {game}
-            browse={(search, offset) => call<CollectionsFound | null>('collections', { game, search, offset })}
+            browse={(search, offset) => invoke<CollectionsFound | null>('collections', { game, search, offset })}
             onopen={(card) => void collections.open(game, card)}
             menu={(card) => collections.menu(game, card.slug, () => void collections.open(game, card))}
             installed={collections.installed}
@@ -4394,6 +4415,7 @@
         {#if current}<ToolsView
             bind:this={tools.view}
             game={current.game.name}
+            read={tools.read}
             gameExe={tools.list.gameExe}
             tools={tools.list.tools}
             bind:chosen={tools.chosen}
@@ -4465,7 +4487,7 @@
           const id = openDownload?.modId;
           if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
         }}
-        files={openDownload.modId === null ? null : (downloads.files[openDownload.modId] ?? null)}
+        files={openDownload.modId === null ? undefined : downloads.filesOf(openDownload.modId)}
         bind:tab={pageTab}
         requirements={modActions.profileModOf(openDownload)?.requirements}
         onrequirement={(r, action) => {

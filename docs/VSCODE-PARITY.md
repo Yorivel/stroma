@@ -224,6 +224,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Checked in the background (`tools/parity/checks/sidebar_bg.py`, 2026-11-15): activity bar items, indicator and
   icon colours (rest, hover, checked), pointers; side bar title, label and actions; section headers (box, separator,
   chevron, title, actions, no hover tint); the sash (place, pointer, highlight colour and delay).
+- A view being read (`components/LoadState.svelte`): VS Code's progress line along its top (`viewPane.ts`
+  `getProgressIndicator`, `progressbar.css`: 2 px, `progressBar.background`, a bit running across in 4 s), shown after
+  800 ms. A failure is told in the view as VS Code's editors do (`editorPlaceholder.ts`): the reason and Try Again.
 
 ## Secondary Side Bar (#32)
 

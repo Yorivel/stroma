@@ -7,6 +7,8 @@
    * other enabled mods. Nexus Mods: its page there (NexusTab.svelte). Notes: the user's own.
    * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
    */
+  import LoadState from './LoadState.svelte';
+  import { valueOf, type Loaded } from '#lib/loaded.ts';
   import NotesEditor from './NotesEditor.svelte';
   import TextFiles from './TextFiles.svelte';
   import PageTabs from './PageTabs.svelte';
@@ -23,7 +25,7 @@
     mod,
     page,
     pageUrl,
-    files,
+    files: read,
     conflicts,
     running,
     tab = $bindable(),
@@ -47,8 +49,8 @@
     page?: NexusPage;
     /** Its page's address, if it has one. */
     pageUrl: string | null;
-    /** Its files; null while they are read. */
-    files: FileView[] | null;
+    /** Its files. */
+    files: Loaded<FileView[]>;
     /** Its conflicts, if it has any. */
     conflicts?: ModConflicts;
     /** The game runs: nothing about the files can change. */
@@ -79,6 +81,8 @@
     /** Delete on files of Game Output. */
     ondelete: (rows: FileRow[]) => void;
   } = $props();
+
+  const files = $derived(valueOf(read));
 
   let foldedFiles = $state<Record<string, boolean>>({});
   let foldedConflicts = $state<Record<string, boolean>>({});
@@ -225,7 +229,7 @@
         </p>
       {/if}
     {:else if !tree}
-      <p class="message">Reading the files...</p>
+      <LoadState of={read} what="the files" />
     {:else if tree.length}
       <Tree
         rows={tree}

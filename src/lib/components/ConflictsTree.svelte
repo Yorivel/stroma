@@ -4,17 +4,22 @@
    * (as MO2's Conflicts tab splits them) and, at each file's end, the mods it wins over or loses to. Laid out as VS
    * Code's Search results (a group with its count, the files with their folder after the name).
    */
+  import LoadState from './LoadState.svelte';
+  import type { Loaded } from '#lib/loaded.ts';
   import Tree from '#lib/components/Tree.svelte';
   import { conflictRows, type ConflictRow } from '#lib/tree.ts';
   import type { MenuEntry, ModConflicts } from '#lib/types.ts';
 
   let {
+    read,
     conflicts,
     ignored,
     menu,
     onopen,
     onkey,
   }: {
+    /** How the reading of them stands. */
+    read: Loaded<unknown>;
     /** The core's answer (core: conflicts.rs). */
     conflicts: ModConflicts[];
     /** Conflicts the user ignores are left out of them (#84). */
@@ -49,7 +54,9 @@
   }
 </script>
 
-{#if !conflicts.length}
+{#if read.state !== 'there'}
+  <LoadState of={read} what="the conflicts" />
+{:else if !conflicts.length}
   <p class="view-message">
     {#if ignored}
       Every conflict of the enabled mods is ignored. Show Ignored Conflicts, in this view's title, shows them.

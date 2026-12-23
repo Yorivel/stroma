@@ -6,6 +6,8 @@
  * mods, updates, tracking and endorsing come from the Downloads area, so the tab, the Downloads view and the mod list
  * always agree.
  */
+import { invoke } from '@tauri-apps/api/core';
+import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type {
   BrowseOnly,
   BrowseShow,
@@ -205,6 +207,8 @@ export class NexusBrowse {
   tabs = $state<Record<string, string>>({});
   /** Each game's catalogue as read (raw: replaced whole). */
   catalogues = $state.raw<Record<string, Catalogue>>({});
+  /** How the reading of each game's catalogue stands. */
+  reads = $state<Record<string, Loaded<unknown>>>({});
   /** Each game's choices (from State.toml, then as changed). */
   choices = $state<Record<string, BrowseChoice>>({});
   /** The selected card's page id, by game. */
@@ -258,7 +262,14 @@ export class NexusBrowse {
 
   /** Reads a game's catalogue as last scanned. */
   async read(game: string) {
-    const found = await this.#host.call<Catalogue | null>('nexus_catalogue', { game });
+    if (!this.catalogues[game]) this.reads[game] = READING;
+    const read = await load(
+      `catalogue of ${game}`,
+      () => invoke<Catalogue | null>('nexus_catalogue', { game }),
+      () => void this.read(game).then(() => this.scan(game, false)),
+    );
+    this.reads[game] = read;
+    const found = valueOf(read);
     if (found) this.catalogues = { ...this.catalogues, [game]: found };
   }
 

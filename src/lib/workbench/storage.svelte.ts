@@ -4,6 +4,8 @@
  * library, forgetting a library; the menus of a library and of the page's games (the Explorer view's too). Moved out
  * of Workbench.svelte in #66.
  */
+import { invoke } from '@tauri-apps/api/core';
+import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import type { Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
@@ -44,6 +46,8 @@ const libraryItem = (l: LibraryView, extra: string[] = []) => ({
 
 export class Storage {
   libraries = $state<LibraryView[]>([]);
+  /** How the reading of them stands. */
+  read = $state.raw<Loaded<LibraryView[]>>(READING);
   /** Each game's sizes, by id (undefined: being counted). */
   sizes = $state<Record<string, GameSizes | undefined>>({});
   #host: StorageHost;
@@ -54,7 +58,13 @@ export class Storage {
 
   /** Reads the libraries; each game's sizes after, one by one (with `known`, only those not counted yet this run). */
   async load(known = false) {
-    const libraries = await this.#host.call<LibraryView[]>('storage');
+    if (this.read.state === 'failed') this.read = READING;
+    this.read = await load(
+      'libraries',
+      () => invoke<LibraryView[]>('storage'),
+      () => void this.load(known),
+    );
+    const libraries = valueOf(this.read);
     if (!libraries) return;
     this.libraries = libraries;
     for (const game of libraries.flatMap((l) => l.games))

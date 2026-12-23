@@ -4,10 +4,12 @@
  * the account's tracked and endorsed mods of the game, and what a row's menu does with them: getting a mod's file,
  * installing, updating, tracking, deleting. Moved out of Workbench.svelte in #66.
  */
+import { untrack } from 'svelte';
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { currentFiles } from '#lib/format.ts';
 import { log } from '#lib/log.ts';
+import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
 import type {
   Download,
@@ -53,6 +55,18 @@ export interface Place {
   domain: string;
 }
 
+/** `failed` without the pages `ids`; the same object when none is in it. */
+const without = (failed: Record<number, string>, ids: number[]): Record<number, string> =>
+  ids.some((id) => failed[id])
+    ? Object.fromEntries(Object.entries(failed).filter(([id]) => !ids.includes(+id)))
+    : failed;
+
+/** What a page has, as it stands. */
+function standing<T>(value: T | undefined, why: string | undefined, retry: () => void): Loaded<T> {
+  if (value !== undefined) return there(value);
+  return why === undefined ? READING : { state: 'failed', why, retry };
+}
+
 export class Downloads {
   /** The Downloads view's contents (raw: only ever replaced whole; read without proxies). */
   view = $state.raw<DownloadsView | null>(null);
@@ -66,6 +80,11 @@ export class Downloads {
   files = $state<Record<number, ModFile[]>>({});
   /** The pages' descriptions (BBCode), by page id. */
   descriptions = $state<Record<number, string>>({});
+  /** How the reading of the downloads stands. */
+  read = $state.raw<Loaded<unknown>>(READING);
+  /** Why pages' files and descriptions couldn't be read, by page id. */
+  #filesFailed = $state.raw<Record<number, string>>({});
+  #descriptionsFailed = $state.raw<Record<number, string>>({});
   /** The files downloading, by task id (`downloadFile`). */
   #downloading = new Set<string>();
   /** The installed downloads' updates, by download key. */
@@ -154,6 +173,8 @@ export class Downloads {
     const game = host.current?.game.id;
     if (!game) return;
     if (this.game !== game) {
+      this.view = null; // (another game's)
+      this.read = READING;
       this.updates = {};
       this.updatesGame = null;
     }
@@ -162,9 +183,19 @@ export class Downloads {
       this.files = {};
       this.#asked.clear();
       this.descriptions = {};
+      this.#filesFailed = {};
+      this.#descriptionsFailed = {};
     }
-    const view = await host.call<DownloadsView>('downloads', { game });
-    if (!view || game !== host.current?.game.id) return;
+    if (this.read.state === 'failed') this.read = READING;
+    const read = await load(
+      `downloads of ${game}`,
+      () => invoke<DownloadsView>('downloads', { game }),
+      () => void this.load(),
+    );
+    if (game !== host.current?.game.id) return;
+    this.read = read;
+    const view = valueOf(read);
+    if (!view) return;
     this.view = view;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
     void this.loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
@@ -230,22 +261,41 @@ export class Downloads {
     const ids = modIds.filter((id) => !this.files[id] && !this.#asked.has(id));
     if (!game || !ids.length) return;
     ids.forEach((id) => this.#asked.add(id));
+    this.#filesFailed = untrack(() => without(this.#filesFailed, ids));
     try {
       const found = await invoke<Record<number, ModFile[]>>('nexus_files', { game, modIds: ids });
       if (Object.keys(found).length) this.files = { ...this.files, ...found };
+      const unsaid = ids.filter((id) => !found[id]).map((id) => [id, 'Nexus Mods says nothing about them']);
+      if (unsaid.length) this.#filesFailed = { ...this.#filesFailed, ...Object.fromEntries(unsaid) };
     } catch (e) {
       ids.forEach((id) => this.#asked.delete(id)); // (asked again when their cards show again)
+      this.#filesFailed = { ...this.#filesFailed, ...Object.fromEntries(ids.map((id) => [id, String(e)])) };
       log.warn(`Nexus Mods files: ${e}`);
     }
   }
 
-  /** Reads a page's description, unless it was read; a failure is told. */
+  /** A page's files as they stand. */
+  filesOf = (id: number): Loaded<ModFile[]> =>
+    standing(this.files[id], this.#filesFailed[id], () => {
+      this.#asked.delete(id);
+      void this.readFiles(id);
+    });
+
+  /** A page's description as it stands. */
+  descriptionOf = (id: number): Loaded<string> =>
+    standing(this.descriptions[id], this.#descriptionsFailed[id], () => this.readDescription(id));
+
+  /** Reads a page's description, unless it was read. */
   readDescription(modId: number) {
     const game = this.#host.current?.game.id;
     if (!game || this.descriptions[modId] !== undefined) return;
+    this.#descriptionsFailed = untrack(() => without(this.#descriptionsFailed, [modId]));
     invoke<string | null>('nexus_description', { game, modId })
       .then((text) => (this.descriptions = { ...this.descriptions, [modId]: text ?? '' }))
-      .catch((e) => this.#host.notify('error', String(e)));
+      .catch((e) => {
+        log.warn(`Nexus Mods description ${modId}: ${e}`);
+        this.#descriptionsFailed = { ...this.#descriptionsFailed, [modId]: String(e) };
+      });
   }
 
   async loadTracked(game: string, fresh: boolean) {

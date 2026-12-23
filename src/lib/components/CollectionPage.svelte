@@ -7,6 +7,8 @@
    * Update instead of Install, and the Mods tab marks what the latest adds, changes and removes (#64), to be seen
    * before it is applied.
    */
+  import LoadState from './LoadState.svelte';
+  import { READING, type Loaded } from '#lib/loaded.ts';
   import Description from './Description.svelte';
   import PageTabs from './PageTabs.svelte';
   import { markdownToBBCode } from '#lib/bbcode.ts';
@@ -28,6 +30,7 @@
   let {
     card,
     details,
+    read = READING,
     nexusDomain,
     onlink,
     standing,
@@ -47,6 +50,8 @@
     card: CollectionCard;
     /** Its details; undefined while read, null when Nexus has no such collection any more. */
     details: CollectionDetails | null | undefined;
+    /** How the reading of them stands. */
+    read?: Loaded<unknown>;
     nexusDomain: string | null;
     onlink: (url: string) => void;
     /** Where each mod stands for the game. */
@@ -186,7 +191,7 @@
     {#if details === null}
       <p class="view-message">Nexus Mods has no such collection any more.</p>
     {:else if details === undefined}
-      <p class="view-message">Reading the collection...</p>
+      <LoadState of={read} what="the collection" />
     {:else if tab === 'description'}
       {#if details.installation}
         <h2>Installation</h2>

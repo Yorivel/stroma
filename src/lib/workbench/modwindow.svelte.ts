@@ -4,6 +4,7 @@
  * tab, its buttons and its Manage menu stay in Workbench.svelte for now: they are the downloads' and the mod list's.
  * Moved out of Workbench.svelte in #66.
  */
+import { load, READING, type Loaded } from '#lib/loaded.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
@@ -40,8 +41,10 @@ export class ModWindowArea {
     tab: 'files',
     file: null,
   });
-  /** Its files (null: being read). */
-  files = $state.raw<FileView[] | null>(null);
+  /** Its files. */
+  files = $state.raw<Loaded<FileView[]>>(READING);
+  /** Counts the readings asked for by Try Again. */
+  #again = $state(0);
   /** Its text files with changes that aren't saved. */
   unsaved = $state<string[]>([]);
   /** How often a text file was saved: its size in the list is read again. */
@@ -74,7 +77,7 @@ export class ModWindowArea {
       if (!(await this.canLeave())) return;
     }
     this.open = { name, tab, file: null };
-    this.files = null;
+    this.files = READING;
     this.unsaved = [];
     this.#host.opened(mod);
     this.#host.show();
@@ -85,13 +88,18 @@ export class ModWindowArea {
   read(): (() => void) | undefined {
     const host = this.#host;
     if (!host.shown || !host.current) return;
-    void this.saved;
+    void [this.saved, this.#again];
     const { name } = this.open;
     if (name !== null && !this.mod) return void host.hide();
     if (this.open.tab === 'notes') return;
     let gone = false;
-    void host.call<FileView[]>('mod_files', { game: host.current.game.id, name }).then((files) => {
-      if (!gone) this.files = files ?? [];
+    const { id: game } = host.current.game;
+    const again = () => {
+      this.files = READING;
+      this.#again += 1;
+    };
+    void load(`files of ${name}`, () => invoke<FileView[]>('mod_files', { game, name }), again).then((files) => {
+      if (!gone) this.files = files;
     });
     return () => (gone = true);
   }

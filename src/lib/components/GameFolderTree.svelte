@@ -3,6 +3,7 @@
    * The Explorer view's tree (#78): the open profile's game folder as the game sees it (lib/workbench/gamefolder.svelte.ts
    * reads it and has its menus), laid out as VS Code's Explorer.
    */
+  import LoadState from './LoadState.svelte';
   import Tree from '#lib/components/Tree.svelte';
   import type { FolderRow, GameFolder } from '#lib/workbench/gamefolder.svelte.ts';
 
@@ -16,7 +17,9 @@
   }
 </script>
 
-{#if !folder.listed['']}
+{#if folder.read && folder.read.state !== 'there'}
+  <LoadState of={folder.read} what="the game's folder" />
+{:else if !folder.read}
   <p class="view-message">Open a game to see its folder as the game sees it, with the mods in it.</p>
 {:else}
   <Tree

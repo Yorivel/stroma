@@ -3,6 +3,8 @@
  * merged in; each file's winning mod at its end, the game's own files dimmed. Folders are read as they open, from one
  * compiled index the core keeps until the profile or its mods change (`fresh`). Its rows, menus and keys.
  */
+import { invoke } from '@tauri-apps/api/core';
+import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import { copyText } from '#lib/dom.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { isTextFile } from '#lib/textfiles.ts';
@@ -37,6 +39,8 @@ const OUTPUT = 'Game Output';
 export class GameFolder {
   /** The folders read, by path. */
   listed = $state<Record<string, FolderEntry[]>>({});
+  /** How the reading of the game's folder itself stands (null: no game is open). */
+  read = $state.raw<Loaded<unknown> | null>(null);
   /** The folders unfolded, by path (all start folded, as VS Code's Explorer's). */
   unfolded = $state<Record<string, boolean>>({});
   /** The game and profile shown (another one starts folded again). */
@@ -56,9 +60,17 @@ export class GameFolder {
       this.#of = of;
       this.unfolded = {};
       this.listed = {};
-    }
-    const root = await this.#list('', fresh);
-    if (!root || of !== this.#of) return;
+      this.read = READING;
+    } else if (this.read?.state === 'failed') this.read = READING;
+    const found = await load(
+      `game folder of ${game.id}`,
+      () => invoke<FolderEntry[]>('game_folder', { game: game.id, profile: game.profile, path: '', fresh }),
+      () => void this.load(fresh),
+    );
+    if (of !== this.#of) return;
+    this.read = found;
+    const root = valueOf(found);
+    if (!root) return void (this.listed = {});
     const listed: Record<string, FolderEntry[]> = { '': root };
     for (const path of Object.keys(this.unfolded).filter((p) => this.unfolded[p])) {
       const found = await this.#list(path, false);

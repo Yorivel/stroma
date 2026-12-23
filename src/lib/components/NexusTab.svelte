@@ -4,6 +4,8 @@
    * changelog, the files. A link to another mod of the game shows that mod's page here, under its name with a button
    * back; every other link opens in the browser.
    */
+  import LoadState from './LoadState.svelte';
+  import { type Loaded } from '#lib/loaded.ts';
   import { untrack } from 'svelte';
   import Description from './Description.svelte';
   import PageChangelog from './PageChangelog.svelte';
@@ -45,9 +47,9 @@
     download: Download;
     page?: NexusPage;
     pageUrl: string;
-    /** Its description (BBCode); undefined while it is read. */
-    description: string | undefined;
-    files: ModFile[] | null;
+    /** Its description (BBCode). */
+    description: Loaded<string>;
+    files: Loaded<ModFile[]>;
     update?: DownloadUpdate;
     /** The page came from a link: it has its own header, with the way back. */
     followed: boolean;
@@ -144,10 +146,10 @@
           {onrequirement}
         />
       </div>
-    {:else if description === undefined}
-      <p class="placeholder">Reading the description...</p>
-    {:else if description.trim()}
-      <Description source={description} {onlink} />
+    {:else if description.state !== 'there'}
+      <LoadState of={description} what="the description" />
+    {:else if description.value.trim()}
+      <Description source={description.value} {onlink} />
     {:else}
       <p class="placeholder">This mod has no description on Nexus Mods.</p>
     {/if}

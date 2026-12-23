@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /** The core's answers, by command. */
-const core = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, asked: [] as string[] }));
+const core = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, asked: [] as string[], fails: '' }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string) => {
     core.asked.push(command);
+    if (core.fails) throw core.fails;
     return core.answers[command];
   },
 }));
@@ -99,6 +100,28 @@ describe('Downloads', () => {
     expect(Object.keys(d.updates)).toEqual(['a']);
     expect(noted).toEqual(['lib/Alba']);
     expect(d.pageReads).toBe(0);
+  });
+
+  it('says why a page’s files, its description or the downloads can’t be read, and reads them again', async () => {
+    const d = new Downloads(host());
+    const states = () => [d.filesOf(5).state, d.descriptionOf(5).state, d.read.state];
+    const readAll = async () => {
+      d.readDescription(5);
+      await Promise.all([d.readFiles(5), d.load()]);
+    };
+    expect(states()).toEqual(['reading', 'reading', 'reading']);
+    core.fails = 'offline';
+    await readAll();
+    expect(states()).toEqual(['failed', 'failed', 'failed']);
+    core.fails = '';
+    core.answers = {
+      nexus_files: { 5: [] },
+      nexus_description: null,
+      downloads: { folder: '', chosen: false, downloads: [] },
+    };
+    for (const of of [d.filesOf(5), d.descriptionOf(5), d.read]) if (of.state === 'failed') of.retry();
+    await new Promise((done) => setTimeout(done));
+    expect(states()).toEqual(['there', 'there', 'there']);
   });
 
   it('reads a page, its files and its description once', async () => {
