@@ -60,6 +60,33 @@ for one at its top (`// @vitest-environment happy-dom`).
 - **Interface:** colours and sizes come from the variables in `app.css`; no logic that touches the disk.
 - **No dead code**, commented-out code or debug leftovers in commits.
 
+## How a feature behaves
+
+What the audit of 2026-12 found wrong was seldom one mistake: the same few causes came back in one part after another.
+So a new feature is held against these, and a bug is looked for wherever its cause can be:
+
+- **People already know how it works.** Do what VS Code does in the nearest place, keys, menus and all; where it has
+  nothing like it, what Windows does. Something else needs a reason, written in `docs/VSCODE-PARITY.md`.
+- **Finish the feature.** What a user would try next is part of it: several at once, the keyboard, the right-click menu,
+  Escape, undoing it, the way back. Look what the same thing elsewhere in Stroma can do.
+- **Repair the cause, not the place it showed.** A second key listener, flag or timer for one case is a sign that the
+  shared piece is missing something: extend that (`ListState`, `place`, `finds`, `trackPointer`, `holdFocus`).
+- **What shows is true.** No mark, count or button without the behaviour behind it, and no behaviour without a sign of
+  it. "Nothing here" is said only once it was read; still reading, and couldn't be read (why, Try Again), say so.
+- **Take the target before waiting.** The game, the profile and the rows are taken when the user asks and passed along to
+  the end (`targetOf`); after an `await`, "the open one" may be another. The core is told the profile and the names, never
+  "the current" or a row's number.
+- **Several rows are one action:** one question, one call to the core, one message that names what failed, and the rest
+  still done.
+- **Nothing is lost.** The new one is in place before the old one goes, and that goes to the Recycle Bin. A question is
+  asked only when something is really lost, and it names it. A file that can't be read is left as it is.
+- **An effect doesn't follow what it sets off.** In an `$effect`, name what it follows and put the rest in `untrack`:
+  everything read before the first `await` counts, in the functions it calls too.
+- **The place is kept.** Reading again, switching tabs or a rename moves neither the scroll place, the active row, the
+  selection nor what is being typed. The keyboard is never left nowhere (`lib/focus.ts`).
+- **Seen, not assumed.** It is done when it was tried: with the mouse, without it, with nothing in the list, with three
+  hundred, while something else runs, and with the core answering an error. Say what wasn't tried.
+
 ## Files people may open
 
 Every file Stroma writes for people to see (settings, load orders, mod info) is meant to be read and edited by hand:

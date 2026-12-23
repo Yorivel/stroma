@@ -19,6 +19,9 @@ opened meanwhile (fixed in `4c0523c`).
 
 CI passed on `10088ae` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
+**Before building anything, read "How a feature behaves" in `CONTRIBUTING.md`:** what the audit taught, for every new
+feature.
+
 ## Phase 1 of the UX audit: built (2026-12-23)
 
 "Nothing goes wrong, nothing is lost." Each finding was checked in the code first. `CHANGELOG.md` under Unreleased says
