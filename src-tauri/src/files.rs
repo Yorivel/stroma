@@ -12,6 +12,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -293,6 +294,7 @@ fn swap_in(new: &Path, target: &Path, old: &Path) -> Result<()> {
     // (the Recycle Bin refuses some: the new one is in all the same, and the old one is there to be found)
     if let Err(e) = recycle(old) {
         log::warn!("what {} replaced stays in {}: {e}", target.display(), old.display());
+        lock(&BIN).left.push(old.to_owned());
     }
     Ok(())
 }
@@ -325,6 +327,11 @@ pub fn copy_in_place_of(from: &Path, to: &Path) -> Result<()> {
     placed
 }
 
+/// The lock on `mutex`, one left by a panic too.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Whether both are files with the same bytes.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     let size = |path: &Path| fs::metadata(path).ok().filter(fs::Metadata::is_file).map(|m| m.len());
@@ -344,20 +351,82 @@ fn free(path: &Path) -> PathBuf {
     found
 }
 
-/// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete). Files in it
-/// named like a device get an ordinary name first: that operation refuses them.
+/// What the Recycle Bin didn't take in this run.
+#[derive(Default)]
+struct Bin {
+    /// What was to be deleted, with the error's text the user got.
+    refused: Vec<(String, PathBuf)>,
+    /// Of these, what the user allowed to be deleted for good.
+    allowed: Vec<PathBuf>,
+    /// Old versions whose new one is in place.
+    left: Vec<PathBuf>,
+}
+
+static BIN: Mutex<Bin> = Mutex::new(Bin { refused: Vec::new(), allowed: Vec::new(), left: Vec::new() });
+
+/// Whether `message` is of something the Recycle Bin refused.
+pub fn is_bin_refusal(message: &str) -> bool {
+    lock(&BIN).refused.iter().any(|(said, _)| said == message)
+}
+
+/// The user agreed to delete for good what the Recycle Bin refused with `message`: [`recycle`] does so the next time it
+/// is asked to delete that.
+pub fn allow_for_good(message: &str) {
+    let mut bin = lock(&BIN);
+    if let Some(at) = bin.refused.iter().position(|(said, _)| said == message) {
+        let (_, path) = bin.refused.remove(at);
+        bin.allowed.push(path);
+    }
+}
+
+/// The old versions the Recycle Bin didn't take, by name.
+pub fn left_over() -> Vec<String> {
+    lock(&BIN).left.iter().filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned())).collect()
+}
+
+/// Deletes [`left_over`] for good (`delete`), or leaves them where they are; asked about once.
+pub fn settle_left_over(delete: bool) -> Result<()> {
+    let left = std::mem::take(&mut lock(&BIN).left);
+    if !delete {
+        return Ok(());
+    }
+    left.iter().try_for_each(|path| {
+        delete_for_good(path)?;
+        let _ = path.parent().map(fs::remove_dir); // (the folder replaced mods wait in, once it is empty)
+        Ok(())
+    })
+}
+
+/// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete); deleted for good
+/// when the bin refused it before and the user agreed to that ([`allow_for_good`]). Files in it named like a device get an
+/// ordinary name first: that operation refuses them.
 pub fn recycle(path: &Path) -> Result<()> {
+    {
+        let mut bin = lock(&BIN);
+        if let Some(at) = bin.allowed.iter().position(|allowed| allowed == path) {
+            bin.allowed.remove(at);
+            drop(bin);
+            return delete_for_good(path);
+        }
+    }
     if path.is_dir() {
         name_devices_plainly(path)?;
     }
     #[cfg(test)] // (the tests' files don't go into the user's Recycle Bin)
     return if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(io("delete", path));
     #[cfg(not(test))]
-    trash::delete(path).map_err(|e| Error::Io {
-        action: "move to the Recycle Bin",
-        path: path.to_owned(),
-        source: std::io::Error::other(e.to_string()),
-    })
+    trash::delete(path).map_err(|e| refuse(path, e.to_string()))
+}
+
+/// The error for `path`, which the Recycle Bin doesn't take, kept for [`allow_for_good`].
+#[cfg_attr(test, allow(dead_code, reason = "the tests delete without the Recycle Bin"))]
+fn refuse(path: &Path, reason: String) -> Error {
+    let error = Error::BinRefused { path: path.to_owned(), reason };
+    let mut bin = lock(&BIN);
+    let message = error.to_string();
+    bin.refused.retain(|(said, _)| *said != message);
+    bin.refused.push((message, path.to_owned()));
+    error
 }
 
 /// Deletes a file or folder for good: only once the user was told that the Recycle Bin refuses it.
@@ -559,6 +628,22 @@ mod tests {
         assert!(replace_dir(&new, &target, &aside).is_err(), "(there is no new one)");
         assert_eq!(text(), "second", "the old one is back");
         assert!(!aside.exists());
+    }
+
+    #[test]
+    fn what_the_bin_refuses_goes_for_good_only_once_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+        let message = refuse(&one, "too large".into()).to_string();
+        assert!(is_bin_refusal(&message) && !is_bin_refusal("couldn't read it"));
+        refuse(&other, "too large".into());
+        allow_for_good(&message);
+        assert!(!is_bin_refusal(&message));
+        let allowed = lock(&BIN).allowed.clone();
+        assert!(allowed.contains(&one) && !allowed.contains(&other));
+        fs::write(&one, "").unwrap();
+        recycle(&one).unwrap();
+        assert!(!one.exists() && !lock(&BIN).allowed.contains(&one), "(allowed once)");
     }
 
     #[test]

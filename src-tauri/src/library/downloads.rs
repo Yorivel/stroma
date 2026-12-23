@@ -154,6 +154,9 @@ pub fn list(dir: &Path, setup: &GameSetup) -> Result<Vec<Download>> {
 pub fn delete(dir: &Path, files: &[String]) -> Result<()> {
     for file in files {
         let path = dir.join(FolderName::new(file)?);
+        if !path.exists() {
+            continue; // (gone already: asked again after the Recycle Bin refused another of them)
+        }
         if !path.is_file() || !is_archive(&path) {
             return Err(crate::error::Error::not_found("download", file.as_str()));
         }

@@ -123,9 +123,17 @@ pub async fn remove_game(window: tauri::WebviewWindow, state: State<'_>, game: S
     let Some(choice) = asked else { return Ok(false) };
     // (its lock file is in the folder: given up first)
     lock(&state.locks).remove(&managed.id.to_string());
-    let removed = tauri::async_runtime::spawn_blocking(move || managed.remove(&data, choice == 1))
-        .await
-        .map_err(|e| e.to_string())?;
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        let removed = managed.remove(&data, choice == 1, &crate::files::recycle);
+        match removed {
+            Err(e @ Error::BinRefused { .. }) if crate::desktop::ask_for_good(hwnd, &e.to_string()) => {
+                managed.remove(&data, choice == 1, &crate::files::delete_for_good)
+            }
+            removed => removed,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     answer(removed)?;
     Ok(true)
 }

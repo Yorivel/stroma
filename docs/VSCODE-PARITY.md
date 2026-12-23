@@ -1362,7 +1362,9 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   question are ten, then "...70 additional mods not shown" (dialogs.ts getFileNamesMessage: `nameLines`).
 - What replaces something asks only when something is there, by name (fileImportExport.ts getFileOverwriteConfirm):
   copied saves, Game Output's files moved into a mod. What was there goes to the Recycle Bin, once the new is in place
-  (`files.rs` `replace_dir`, `copy_in_place_of`; VS Code renames an unpacked extension into place the same way, trying
+  (`files.rs` `replace_dir`, `copy_in_place_of`), and what the bin refuses is asked about as VS Code asks ("Failed to
+  delete using the Recycle Bin. Do you want to permanently delete instead?", fileActions.ts), in one place, `call`
+  in Workbench.svelte. (VS Code renames an unpacked extension into place the same way, trying
   again while something holds it: extensionManagementService.ts).
 - The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
   Collections alike.

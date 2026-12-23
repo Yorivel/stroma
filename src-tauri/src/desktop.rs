@@ -266,6 +266,14 @@ pub enum DialogKind {
     Warning,
 }
 
+/// VS Code's question when the Recycle Bin refuses something, with the error (fileActions.ts): whether to delete it for
+/// good.
+pub fn ask_for_good(hwnd: isize, error: &str) -> bool {
+    let message = "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?";
+    let detail = format!("{error}\n\nThis action is irreversible!");
+    ask(hwnd, DialogKind::Warning, message, &detail, &["&Delete Permanently"], 0).is_some()
+}
+
 /// Asks `message` (with `detail` under it) in Windows' task dialog owned by `hwnd` (0: no window yet, at the first run:
 /// centred on the screen), as VS Code's native dialogs: the app's name as its title, the message as the main
 /// instruction, `buttons` (with their `&` mnemonics; `default` is the one Enter picks) and Cancel. Which button was

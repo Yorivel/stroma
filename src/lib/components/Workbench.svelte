@@ -240,12 +240,19 @@
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     try {
-      return await invoke<T>(command, args);
+      const answer = await invoke<T>(command, args);
+      if (REPLACING.has(command)) await invoke('settle_replaced');
+      return answer;
     } catch (e) {
+      // (what the Recycle Bin refuses is deleted for good if the user says so: the same call then does it)
+      if (await invoke<boolean>('delete_for_good', { message: String(e) }).catch(() => false))
+        return call<T>(command, args);
       notify('error', String(e));
       return null;
     }
   }
+  /** The commands that put something new in an old one's place: the old one may be too large for the Recycle Bin. */
+  const REPLACING = new Set(['install_mods', 'finish_install', 'copy_saves', 'save_action', 'set_own_folders']);
 
   /** How many views have been asked for: an answer shows only if it is the latest (answers may arrive out of order). */
   let viewsAsked = 0;

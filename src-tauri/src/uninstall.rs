@@ -107,16 +107,7 @@ fn ask_library(library: &Library) {
     let Some(chosen) = desktop::ask(0, DialogKind::Warning, &message, &detail, &buttons, 0) else { return };
     let keep = chosen == 1;
     let Err(e) = delete(library, keep, &crate::files::recycle) else { return };
-    // (VS Code's question when the Recycle Bin refuses: fileActions.ts)
-    let sure = desktop::ask(
-        0,
-        DialogKind::Warning,
-        "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?",
-        &format!("{e}\n\nThis action is irreversible!"),
-        &["&Delete Permanently"],
-        0,
-    );
-    if sure.is_none() {
+    if !desktop::ask_for_good(0, &e.to_string()) {
         return;
     }
     if let Err(e) = delete(library, keep, &crate::files::delete_for_good) {

@@ -526,6 +526,41 @@ pub fn output_to_mod(
     })
 }
 
+/// After a command failed with `message`: when the Recycle Bin refused something, whether to delete it for good is asked,
+/// as VS Code does. Whether the command is to be tried again.
+#[tauri::command]
+pub async fn delete_for_good(window: tauri::WebviewWindow, message: String) -> Answer<bool> {
+    if !crate::files::is_bin_refusal(&message) {
+        return Ok(false);
+    }
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let sure = crate::desktop::ask_for_good(hwnd, &message);
+        if sure {
+            crate::files::allow_for_good(&message);
+        }
+        sure
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// After something was replaced: asks whether to delete for good the old versions the Recycle Bin refused (none: nothing
+/// to ask).
+#[tauri::command]
+pub async fn settle_replaced(window: tauri::WebviewWindow) -> Answer<()> {
+    let left = crate::files::left_over();
+    if left.is_empty() {
+        return Ok(());
+    }
+    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+    let settled = tauri::async_runtime::spawn_blocking(move || {
+        let error = format!("The old version of what was replaced is still there: {}", left.join(", "));
+        crate::files::settle_left_over(crate::desktop::ask_for_good(hwnd, &error))
+    });
+    answer(settled.await.map_err(|e| e.to_string())?)
+}
+
 /// The files of the mod `name` that moving `paths` of `Game Output` into it would replace: asked before it does.
 #[tauri::command]
 pub async fn output_replaces(state: State<'_>, game: String, paths: Vec<String>, name: String) -> Answer<Vec<String>> {

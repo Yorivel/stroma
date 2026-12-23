@@ -21,6 +21,16 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// The Recycle Bin doesn't take a file or folder: too large for it, a drive without one (a network's), or something
+    /// has it open. The interface offers to delete it for good (`files::allow_for_good`).
+    #[error("couldn't move {} to the Recycle Bin: {reason}", shown(.path))]
+    BinRefused {
+        /// The file or folder.
+        path: PathBuf,
+        /// What Windows said.
+        reason: String,
+    },
+
     /// A file Stroma wrote (or a person edited) isn't valid TOML of the expected shape.
     #[error("{} isn't readable: {message}", shown(.path))]
     Parse {
@@ -199,6 +209,7 @@ impl Error {
         match self {
             Self::Io { .. }
             | Self::Parse { .. }
+            | Self::BinRefused { .. }
             | Self::Broken { .. }
             | Self::Serialize { .. }
             | Self::NoUserData { .. } => log::Level::Error,

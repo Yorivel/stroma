@@ -51,6 +51,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Removing a game that fails half way leaves it in Stroma, to be opened or removed again; its mods could stay on the disk where nothing showed them
 - A game added again finds the downloads that were kept when it was removed, instead of coming back as "Cyberpunk 2077 (2)" without them
 - Forget Library... takes Stroma's DLL out of the folders of games that played its mods outside Stroma, and says which. They went on loading them
+- What the Recycle Bin refuses (larger than it, or on a network drive) can be deleted and updated: Stroma asks whether to delete it permanently, as VS Code does. It could neither be deleted nor updated
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now
 - A game in two Steam libraries emptied Stroma's window at the first start and in Add a Game; it is listed once now, where Steam has it

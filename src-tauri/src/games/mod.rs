@@ -577,14 +577,14 @@ impl ManagedGame {
         self.setup.delete_profile(&doomed) // (which refuses the last one)
     }
 
-    /// Takes the game out of Stroma: its folder in its library goes to the Recycle Bin (its own `Downloads\` kept
+    /// Takes the game out of Stroma: its folder in its library is deleted with `delete` (its own `Downloads\` kept
     /// when `keep_downloads`: left alone in the folder, which then is no game any more) and this PC forgets where it
     /// is installed. A downloads folder the user chose elsewhere is never touched. The game itself stays installed.
     /// The caller has the game's lock, and gives it up first (`Stroma.lock` is in the folder).
-    pub fn remove(self, data: &UserData, keep_downloads: bool) -> Result<()> {
+    pub fn remove(&self, data: &UserData, keep_downloads: bool, delete: &dyn Fn(&Path) -> Result<()>) -> Result<()> {
         index_is_current();
         crate::folder_dll::remove(&self.setup)?;
-        remove_folder(&self.setup, keep_downloads, &files::recycle)?;
+        remove_folder(&self.setup, keep_downloads, delete)?;
         let mut this_pc = ThisPc::load(data);
         if this_pc.games.remove(&self.id.to_string()).is_some() {
             this_pc.changed = true;
@@ -875,7 +875,7 @@ pub(crate) mod tests {
             std::fs::create_dir_all(game.setup.downloads_dir()).unwrap();
             std::fs::write(game.setup.downloads_dir().join("a.zip"), "zip").unwrap();
             let dir = game.setup.dir.clone();
-            game.remove(&data, keep).unwrap();
+            game.remove(&data, keep, &files::recycle).unwrap();
             assert_eq!(dir.join("Downloads").join("a.zip").is_file(), keep);
             assert!(!dir.join(GAME_FILE).exists());
             assert!(!ThisPc::load(&data).games.contains_key(&added.id));

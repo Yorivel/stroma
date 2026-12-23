@@ -131,7 +131,7 @@ impl Placement {
             Self::Downloads => (format!("The library {shown} is in Downloads, which often gets cleaned out."), elsewhere),
             Self::Temp => (format!("The library {shown} is in a temporary folder, which Windows cleans out."), elsewhere),
             Self::NetworkDrive => (
-                format!("The library {shown} is on a network drive: games load mods slowly from there, and it may not be there when the PC starts."),
+                format!("The library {shown} is on a network drive: games load mods slowly from there, it may not be there when the PC starts, and it has no Recycle Bin: what you delete is gone for good."),
                 "Move it to a local drive, ideally the one your games are on.".into(),
             ),
             Self::InsideGame => (
