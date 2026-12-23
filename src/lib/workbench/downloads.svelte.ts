@@ -91,6 +91,8 @@ const NOTHING: Known = {
   browsed: null,
 };
 
+const NO_UPDATES: Record<string, DownloadUpdate> = {};
+
 /** `failed` without the pages `ids`. */
 const without = (failed: Record<number, string>, ids: number[]): Record<number, string> =>
   Object.fromEntries(Object.entries(failed).filter(([id]) => !ids.includes(+id)));
@@ -120,45 +122,31 @@ export class Downloads {
 
   #of = (game: string | undefined): Known => (game === undefined ? undefined : this.#known[game]) ?? NOTHING;
 
-  /** What is known of the open game. */
-  get #open(): Known {
-    return this.#of(this.#host.current?.game.id);
-  }
+  // (what reads and takes in never follows what is known: an effect that asked would ask again with each answer, a
+  // failure's too, and without end)
 
-  /** Takes in what is known of `game` now (from an effect too: it doesn't follow what was known before). */
+  /** Takes in what is known of `game` now. */
   learn(game: string, what: Partial<Known>) {
     untrack(() => (this.#known = { ...this.#known, [game]: { ...this.#of(game), ...what } }));
   }
 
-  // The open game's.
-  get view() {
-    return this.#open.view;
-  }
-  get read() {
-    return this.#open.read;
-  }
-  get pages() {
-    return this.#open.pages;
-  }
-  get files() {
-    return this.#open.files;
-  }
-  get descriptions() {
-    return this.#open.descriptions;
-  }
-  get updates() {
-    return this.#open.updates ?? {};
-  }
-  get tracked() {
-    return this.#open.tracked;
-  }
-  get endorsed() {
-    return this.#open.endorsed;
-  }
+  /** What is known of the open game. */
+  #open = $derived.by(() => this.#of(this.#host.current?.game.id));
+  // Its parts, each followed by itself: files that came, or didn't, leave what shows the pages alone.
+  view = $derived(this.#open.view);
+  read = $derived(this.#open.read);
+  pages = $derived(this.#open.pages);
+  files = $derived(this.#open.files);
+  #filesFailed = $derived(this.#open.filesFailed);
+  descriptions = $derived(this.#open.descriptions);
+  #descriptionsFailed = $derived(this.#open.descriptionsFailed);
+  #browsed = $derived(this.#open.browsed);
+  tracked = $derived(this.#open.tracked);
+  endorsed = $derived(this.#open.endorsed);
+  #updates = $derived(this.#open.updates);
+  updates = $derived(this.#updates ?? NO_UPDATES);
   /** The game whose updates `updates` has; none while they are read. */
-  get updatesGame(): string | null {
-    return this.#open.updates && (this.#host.current?.game.id ?? null);
-  }
+  updatesGame = $derived.by(() => this.#updates && (this.#host.current?.game.id ?? null));
 
   trackedIds = $derived(new Set(this.tracked?.map((t) => t.modId) ?? []));
   /** Tracked mods as the view's rows: the same row as in the other sections where the mod is downloaded, else one
@@ -207,11 +195,9 @@ export class Downloads {
   });
   /** The row whose page the Secondary Side Bar shows: the selected one. */
   open = $derived(
-    [
-      ...(this.view?.downloads ?? []),
-      ...(this.trackedRows ?? []),
-      ...(this.#open.browsed ? [this.#open.browsed] : []),
-    ].find((d) => d.key === this.selected) ?? null,
+    [...(this.view?.downloads ?? []), ...(this.trackedRows ?? []), ...(this.#browsed ? [this.#browsed] : [])].find(
+      (d) => d.key === this.selected,
+    ) ?? null,
   );
 
   /** A tracked mod's row, by the mod list's row for it. */
@@ -234,7 +220,7 @@ export class Downloads {
       this.learn(game, { files: {}, filesFailed: {}, descriptions: {}, descriptionsFailed: {} });
       this.#asked.delete(game);
     }
-    if (this.#of(game).read.state === 'failed') this.learn(game, { read: READING });
+    if (untrack(() => this.#of(game).read.state) === 'failed') this.learn(game, { read: READING });
     const read = await load(
       `downloads of ${game}`,
       () => invoke<DownloadsView>('downloads', { game }),
@@ -294,7 +280,7 @@ export class Downloads {
   /** Reads what a mod page says of itself, unless it was read. */
   readPage(id: number) {
     const game = this.#host.current?.game.id;
-    if (this.pages[id] || !game) return;
+    if (!game || untrack(() => this.pages[id])) return;
     invoke<NexusPage[]>('nexus_pages', { game, ids: [id], fresh: false })
       .then((pages) => this.#keep(game, pages))
       .catch((e) => log.warn(`Nexus Mods page ${id}: ${e}`));
@@ -307,7 +293,8 @@ export class Downloads {
     const game = this.#host.current?.game.id;
     if (!game) return;
     const asked = this.#asked.get(game) ?? new Set();
-    const ids = modIds.filter((id) => !this.files[id] && !asked.has(id));
+    const files = untrack(() => this.files);
+    const ids = modIds.filter((id) => !files[id] && !asked.has(id));
     if (!ids.length) return;
     this.#asked.set(game, asked);
     ids.forEach((id) => asked.add(id));
@@ -339,16 +326,16 @@ export class Downloads {
 
   /** A page's files as they stand. */
   filesOf = (id: number): Loaded<ModFile[]> =>
-    standing(this.files[id], this.#open.filesFailed[id], () => void this.#askAgain(id));
+    standing(this.files[id], this.#filesFailed[id], () => void this.#askAgain(id));
 
   /** A page's description as it stands. */
   descriptionOf = (id: number): Loaded<string> =>
-    standing(this.descriptions[id], this.#open.descriptionsFailed[id], () => this.readDescription(id));
+    standing(this.descriptions[id], this.#descriptionsFailed[id], () => this.readDescription(id));
 
   /** Reads a page's description, unless it was read. */
   readDescription(modId: number) {
     const game = this.#host.current?.game.id;
-    if (!game || this.descriptions[modId] !== undefined) return;
+    if (!game || untrack(() => this.descriptions[modId]) !== undefined) return;
     const failed = () =>
       without(
         untrack(() => this.#of(game).descriptionsFailed),

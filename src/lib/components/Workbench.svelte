@@ -1888,7 +1888,7 @@
   let savesTree = $state<SavesTree>();
   /** Read while the view shows: again after each change to the game's view (a profile's own turned on, a game run). */
   $effect(() => {
-    if (sidebarVisible && sideShown === 'saves' && current) void loadSaves();
+    if (sidebarVisible && sideShown === 'saves' && current) untrack(() => void loadSaves());
   });
   async function loadSaves() {
     const game = current?.game;
