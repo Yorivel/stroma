@@ -24,7 +24,12 @@ function host() {
     current: null,
     ask: () => {},
     openTab: (tab) => void opened.push(tab),
-    renameTabs: (to) => opened.splice(0, opened.length, ...opened.map((t) => ({ ...t, id: to(t.id) }))),
+    renameTabs: (to, describe) =>
+      opened.splice(
+        0,
+        opened.length,
+        ...opened.map((t) => ({ ...t, id: to(t.id), description: describe(to(t.id)) ?? t.description })),
+      ),
     refresh: async () => void refreshed.push('games'),
   });
   return { files, opened, refreshed };
@@ -63,7 +68,10 @@ describe('the file tabs', () => {
     expect(files.unsavedIn('l/G', 'OLD')).toEqual(['a.ini']);
     files.renameMod('l/G', 'Old', 'New');
     const now = 'file:mod:l/G:New:a.ini';
-    expect(opened.map((t) => t.id)).toEqual([now, 'file:mod:l/G:Other:b.ini']);
+    expect(opened.map((t) => [t.id, t.description])).toEqual([
+      [now, 'New'],
+      ['file:mod:l/G:Other:b.ini', 'Other'],
+    ]);
     expect([files.tabs[now].key, files.dirty[now], files.tabs[now].note.startsWith("New's")]).toEqual([
       key,
       true,
@@ -96,11 +104,11 @@ describe('the file tabs', () => {
       ['save_editor_file', { file: { kind: 'game', game: 'l/G' }, text: 'x = 1', encoding: 'utf-8', stamp: 'stamp-1' }],
     ]);
     expect(refreshed).toEqual(['games']);
-    expect(await files.canClose()).toBe(true); // (nothing changed)
+    expect(await files.canClose(Object.keys(files.tabs))).toBe(true); // (nothing changed)
     files.dirty['file:game:l/G'] = true;
     const saves: string[] = [];
     files.editors['file:game:l/G'] = { save: async () => (saves.push('saved'), true) };
-    expect(await files.canClose()).toBe(true);
+    expect(await files.canClose(Object.keys(files.tabs))).toBe(true);
     expect(saves).toEqual(['saved']);
     core.choice = null; // (the question closed)
     expect(await files.canClose(['file:game:l/G'])).toBe(false);

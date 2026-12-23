@@ -82,6 +82,10 @@ All notable changes to Stroma are recorded here. The format follows
 - Every view takes the keyboard when it is opened, Downloads its search box; so do a mod's files, the Storage page and the release notes
 - A refused API key can be replaced right away: the box keeps the keyboard and says when a key is being checked. Closing it meanwhile no longer signs in
 - A tab that opens outside the visible part of the tabs is brought into view
+- Closing Stroma asks once about everything that isn't saved. With a mod's window and a file tab open, giving up the first and cancelling at the second lost the window's text without another word
+- A collection's page while another game is open: its mods' buttons are off and say why; they did nothing
+- A mod list that can't be read says so in its tab, with Try Again; Downloads, the Nexus Mods tab and Tools no longer count or say what they haven't read
+- A file's tab shows its mod's new name after a rename
 
 ## [0.50.0] - 2026-12-22
 

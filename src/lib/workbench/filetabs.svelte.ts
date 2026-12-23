@@ -6,14 +6,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Game, Tab, TextView } from '#lib/types.ts';
 import type { Workbench } from './context';
-import { leaveTexts, saveText } from './texts';
+import { leaveTexts, saveText, type UnsavedTexts } from './texts';
 
 /** What the workbench gives the file tabs besides the shared context. */
 export interface FileTabsHost extends Workbench {
   /** Opens (or shows) an editor tab, the modal closing (the file opens in the editor behind it). */
   openTab(tab: Tab): void;
   /** Gives open tabs other ids (`to`: a tab's new one, or its own). */
-  renameTabs(to: (id: string) => string): void;
+  renameTabs(to: (id: string) => string, describe: (id: string) => string | undefined): void;
   /** Reads the games again (a Game.toml saved). */
   refresh(): Promise<void>;
 }
@@ -157,18 +157,20 @@ export class FileTabs {
     }
   }
 
-  /** Before tabs close (`ids`, any tabs; all the files: the window): their changes saved or given up, as the user
-   *  says. */
-  canClose = async (ids: string[] = Object.keys(this.tabs)): Promise<boolean> => {
+  /** The files among `ids` (any tabs; default all the files) with changes that aren't saved. */
+  unsavedTexts(ids: string[] = Object.keys(this.tabs)): UnsavedTexts {
     const dirty = ids.filter((id) => this.tabs[id] && this.dirty[id]);
-    return leaveTexts(
-      dirty.map((id) => this.tabs[id].name),
-      async () => {
+    return {
+      names: dirty.map((id) => this.tabs[id].name),
+      save: async () => {
         for (const id of dirty) if (!(await this.editors[id]?.save())) return false;
         return true;
       },
-    );
-  };
+    };
+  }
+
+  /** Before tabs close: their changes saved or given up, as the user says. */
+  canClose = (ids: string[]): Promise<boolean> => leaveTexts(this.unsavedTexts(ids));
 
   /** The open files go by other names (`to`: a file's new one, or itself): each keeps its editor and what was typed. */
   follow(to: (file: EditorFile) => EditorFile) {
@@ -186,7 +188,13 @@ export class FileTabs {
       this.editors[id] = this.editors[old];
     }
     this.tabs = Object.fromEntries(tabs);
-    this.#host.renameTabs((id) => ids.get(id) ?? id);
+    this.#host.renameTabs(
+      (id) => ids.get(id) ?? id,
+      (id) => {
+        const file = this.tabs[id]?.file;
+        return file?.kind === 'mod' ? file.mod : undefined;
+      },
+    );
   }
 
   /** The files open of a game's mod, by tab id. */

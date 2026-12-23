@@ -135,8 +135,8 @@
     <div class="heading">
       <h1>{SHOWS.find((s) => s.id === choice.show)?.label}</h1>
       <span class="detail">
-        {count.format(cards.length)}
-        {cards.length === 1 ? 'mod' : 'mods'}{#if freshness}{' · '}<span
+        {#if catalogue}{count.format(cards.length)}
+          {cards.length === 1 ? 'mod' : 'mods'}{/if}{#if freshness}{' · '}<span
             class={{ failed: catalogue?.failed && !catalogue.scanning }}
           >
             {freshness}

@@ -13,7 +13,7 @@ import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
-import { leaveTexts, saveText } from './texts';
+import { leaveTexts, saveText, type UnsavedTexts } from './texts';
 import { targetOf, type Target, type Workbench } from './context';
 
 /** What the mod window needs of the workbench besides the shared context. */
@@ -125,16 +125,22 @@ export class ModWindowArea {
     }
   };
 
-  /** Before the window goes: the notes are saved; text files with changes, and notes that couldn't be, are saved or
-   *  given up, as the user says (VS Code's question).
-   *  Whether it can go. */
-  async canLeave(): Promise<boolean> {
-    if (!this.#host.shown) return true;
+  /** What would be lost with the window: text files with changes, and notes that couldn't be saved (they are saved
+   *  first). */
+  async unsavedTexts(): Promise<UnsavedTexts> {
+    if (!this.#host.shown) return { names: [], save: async () => true };
     const view = this.view;
     const notes = !view || (await view.saveNotes());
-    const names = [...this.unsaved.map(fileName), ...(notes ? [] : ['Notes'])];
-    const save = async () => !!view && (await view.saveAll()) && (await view.saveNotes());
-    if (!(await leaveTexts(names, save))) return false;
+    return {
+      names: [...this.unsaved.map(fileName), ...(notes ? [] : ['Notes'])],
+      save: async () => !!view && (await view.saveAll()) && (await view.saveNotes()),
+    };
+  }
+
+  /** Before the window goes: what isn't saved is saved or given up, as the user says (VS Code's question). Whether it
+   *  can go. */
+  async canLeave(): Promise<boolean> {
+    if (!(await leaveTexts(await this.unsavedTexts()))) return false;
     this.unsaved = [];
     return true;
   }

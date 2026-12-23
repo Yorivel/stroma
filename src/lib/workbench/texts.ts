@@ -23,9 +23,15 @@ export async function saveText(
   return sure ? save(null) : null;
 }
 
+/** Texts with changes that aren't saved: their names, and saving them all (whether they are). */
+export interface UnsavedTexts {
+  names: string[];
+  save: () => Promise<boolean>;
+}
+
 /** Files with changes about to go (`names`): saved (`saveAll`, whether they all were) or given up, as the user says.
  *  Whether they can go. */
-export async function leaveTexts(names: string[], saveAll: () => Promise<boolean>): Promise<boolean> {
+export async function leaveTexts({ names, save }: UnsavedTexts): Promise<boolean> {
   if (!names.length) return true;
   const one = names.length === 1;
   const choice = await choose(
@@ -36,5 +42,5 @@ export async function leaveTexts(names: string[], saveAll: () => Promise<boolean
     [one ? '&Save' : '&Save All', "Do&n't Save"],
     'warning',
   );
-  return choice !== null && (choice !== 0 || (await saveAll()));
+  return choice !== null && (choice !== 0 || (await save()));
 }

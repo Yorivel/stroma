@@ -81,6 +81,9 @@
     onshow?: (mod: string) => void;
   } = $props();
 
+  /** Why nothing of it can be installed now. */
+  const OTHER_GAME = "Open its game's profile to install it";
+
   let tab = $state<'mods' | 'description'>('mods');
   let pictureFailed = $state(false);
   const shown = $derived(details ?? card);
@@ -100,7 +103,7 @@
     return [
       s.kind === 'installed'
         ? { label: 'Show in Mod List', disabled: !canInstall || !onshow, run: () => onshow?.(s.name) }
-        : { label: getButton(s), run: () => onget(m) },
+        : { label: getButton(s), disabled: !canInstall, run: () => onget(m) },
       'separator',
       { label: 'Open on Nexus Mods', disabled: !url, run: () => url && onlink(url) },
       { label: 'Copy Link', disabled: !url, run: () => url && void copyText(url) },
@@ -159,7 +162,7 @@
       <button
         class={['label', { prominent: !behind && !progress }]}
         disabled={!details || !canInstall}
-        {@attach hover({ text: canInstall ? '' : "Open its game's profile to install it" })}
+        {@attach hover({ text: canInstall ? '' : OTHER_GAME })}
         onclick={oninstall}
       >
         Install
@@ -233,7 +236,14 @@
               {:else}
                 <button
                   class="extension-action"
-                  {@attach hover({ text: s.kind === 'other' ? `Another file of it is installed: ${s.name}` : '' })}
+                  disabled={!canInstall}
+                  {@attach hover({
+                    text: !canInstall
+                      ? OTHER_GAME
+                      : s.kind === 'other'
+                        ? `Another file of it is installed: ${s.name}`
+                        : '',
+                  })}
                   onclick={() => onget(m)}
                 >
                   {getButton(s)}

@@ -80,6 +80,8 @@
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
   import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+  import LoadState from './LoadState.svelte';
+  import { leaveTexts } from '#lib/workbench/texts.ts';
   import ModPage from '#lib/components/ModPage.svelte';
   import NexusBrowser from '#lib/components/NexusBrowser.svelte';
   import ModWindow from '#lib/components/ModWindow.svelte';
@@ -389,9 +391,19 @@
       return await invoke<GameView>('game_view', p);
     } catch (e) {
       log.warn(`profile tab ${id}: ${e}`);
-      return call<GameView>('game_view', { game: p.game });
+    }
+    if (views[id]) return call<GameView>('game_view', { game: p.game });
+    // (nothing to show in the tab meanwhile: the tab says why itself)
+    const read = await load(`game ${p.game}`, () => invoke<GameView>('game_view', { game: p.game }), retry);
+    listRead = { id, read };
+    return valueOf(read);
+    function retry() {
+      listRead = null;
+      void showView(viewOf(id), id);
     }
   }
+  /** How reading a profile tab's list stands, while it has none to show. */
+  let listRead = $state.raw<{ id: string; read: Loaded<GameView> } | null>(null);
 
   /** Opens a game's profile in its tab (switching to it when it is open, as VS Code does with a file); a `preview`
    *  takes the preview tab's place. */
@@ -587,8 +599,11 @@
   $effect(() =>
     unlisten(
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (!(await modWindow.canLeave())) return e.preventDefault();
-        if (!(await fileTabs.canClose())) return e.preventDefault();
+        // (one question for all of them: a Cancel leaves everything as it is)
+        const texts = [await modWindow.unsavedTexts(), fileTabs.unsavedTexts()];
+        const names = texts.flatMap((t) => t.names);
+        const save = async () => (await texts[0].save()) && (await texts[1].save());
+        if (!(await leaveTexts({ names, save }))) return e.preventDefault();
         await saveUi();
       }),
     ),
@@ -1968,14 +1983,17 @@
 
   /** Tabs whose profile or file goes by another name now (`to`: a tab's new id, or its own): each stays at its place
    *  with what it keeps, as VS Code's editors do when their file moves (editorService.ts handleMovedFile). */
-  function renameTabs(to: (id: string) => string) {
+  function renameTabs(to: (id: string) => string, describe?: (id: string) => string | undefined) {
     const keys = <T,>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).map(([id, value]) => [to(id), value]));
     views = keys(views);
     sorts = keys(sorts);
     listState.folded = keys(listState.folded);
     recentProfiles = recentProfiles.map(to);
-    tabs = tabs.map((t) => (to(t.id) === t.id ? t : { ...t, id: to(t.id) }));
+    tabs = tabs.map((t) => {
+      const id = to(t.id);
+      return id === t.id ? t : { ...t, id, description: describe?.(id) ?? t.description };
+    });
     profileTab = to(profileTab);
     activeTab = to(activeTab);
   }
@@ -4207,7 +4225,7 @@
             card={open.card}
             details={open.details}
             read={open.read}
-            standing={(m) => collections.memberState(m)}
+            standing={(m) => collections.memberState(m, open.game)}
             getLabel={downloads.getLabel}
             canInstall={current?.game.id === open.game}
             oninstall={() => open.details && collections.install(open.game, open.details)}
@@ -4224,6 +4242,8 @@
             nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
             onlink={nexusTab.open}
           />
+        {:else if profileOf(activeTab)}
+          <LoadState of={listRead?.id === activeTab ? listRead.read : READING} what="the mod list" />
         {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
           <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
         {/if}

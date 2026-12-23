@@ -221,7 +221,9 @@ export class Collections {
 
   /** Where a collection's mod stands for the open game: by its file's id among the downloads' installed mods and
    *  archives (another file of its page installed: `other`). */
-  memberState(m: CollectionMember): CollectionMemberState {
+  memberState(m: CollectionMember, game = this.#host.current?.game.id): CollectionMemberState {
+    // (another game's collection: the numbers of its mods are other mods here)
+    if (game !== this.#host.current?.game.id) return { kind: 'missing' };
     const downloads = this.#host.downloads;
     const d = downloads.view?.downloads.find((x) => x.modId === m.modId);
     const installed = d?.installed.find((i) => i.fileId === m.fileId);

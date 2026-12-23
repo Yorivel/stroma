@@ -452,7 +452,11 @@
           <!-- (the archives in the downloads folder: updates, tracked mods and the download history are the Nexus Mods
                tab's, #87) -->
           {#if shown(id)}
-            <SideSection {...section(id, true)} pane={id} badge={sectionRows[id]?.length ?? 0}>
+            <SideSection
+              {...section(id, true)}
+              pane={id}
+              badge={downloads ? (sectionRows[id]?.length ?? 0) : undefined}
+            >
               <DownloadList
                 label={id}
                 rows={sectionRows[id] ?? []}

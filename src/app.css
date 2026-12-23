@@ -1008,7 +1008,7 @@ html.dragging-view.drop-here * {
   color: var(--button-fg);
   white-space: nowrap;
 }
-.extension-action:hover {
+.extension-action:hover:enabled {
   background: var(--button-hover);
 }
 /* The tabs (extensionEditor.css:358-392). */

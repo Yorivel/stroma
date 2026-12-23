@@ -74,7 +74,7 @@
       foldable: false,
       label: game,
       icon: 'game',
-      description: gameExe ?? 'Stroma has no plugin for it yet',
+      description: gameExe ?? (read.state === 'there' ? 'Stroma has no plugin for it yet' : ''),
       title: `${game} (the game itself: Launch)`,
       action: { icon: 'play', label: `Launch ${game}` },
     },
