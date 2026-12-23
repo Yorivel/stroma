@@ -26,6 +26,7 @@
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { reveal } from '#lib/dom.ts';
+  import { finds } from '#lib/finds.ts';
   import { focusFrame, keepsFocus } from '#lib/focus.ts';
   import { pressOf } from '#lib/keybindings.ts';
   import { ListState } from '#lib/list.svelte.ts';
@@ -390,7 +391,13 @@
   }
 </script>
 
-<aside class={['sidebar', { right, alone }]} aria-label={title} style:width="{width}px" {@attach contextmenu(menu)}>
+<aside
+  class={['sidebar', { right, alone }]}
+  aria-label={title}
+  style:width="{width}px"
+  {@attach contextmenu(menu)}
+  {@attach view === 'downloads' && finds(() => searchBox?.focus())}
+>
   <div class="title">
     <h2>{title}</h2>
     <div class="title-actions" {@attach toolbar({ label: `${title} actions` })}>

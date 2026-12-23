@@ -52,6 +52,7 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
+  import { finds } from '#lib/finds.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, untrack } from 'svelte';
@@ -1214,7 +1215,7 @@
       onresize={onwidths}
       menu={columnsMenu}
     />
-    <div class="body list-frame">
+    <div class="body list-frame" {@attach finds(openFind)}>
       <FindWidget
         bind:this={finder}
         open={findOpen}

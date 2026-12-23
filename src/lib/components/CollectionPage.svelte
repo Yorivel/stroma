@@ -7,6 +7,7 @@
    * Update instead of Install, and the Mods tab marks what the latest adds, changes and removes (#64), to be seen
    * before it is applied.
    */
+  import PageFind from './PageFind.svelte';
   import LoadState from './LoadState.svelte';
   import { READING, type Loaded } from '#lib/loaded.ts';
   import Description from './Description.svelte';
@@ -116,155 +117,157 @@
   const behind = $derived(!progress && installed !== null && !!details && installed < details.revision);
 </script>
 
-<div class="mod-page collection-page" tabindex="-1" {@attach scrollbar({ smooth: 125 })} {@attach takesFocus()}>
-  <header>
-    {#if shown.picture && !pictureFailed}
-      <img
-        class="picture"
-        src={shown.picture}
-        alt=""
-        {@attach fadeIn(shown.picture)}
-        onerror={() => (pictureFailed = true)}
-      />
-    {/if}
-    <h1>{shown.name}</h1>
-    <div class="subtitle">
-      <span class="subtitle-entry">{shown.author}</span>
-      <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
-        <span class="codicon codicon-thumbsup"></span>{shown.endorsements.toLocaleString()}
-      </span>
-      <span class="subtitle-entry" {@attach hover({ text: 'Downloads' })}>
-        <span class="codicon codicon-cloud-download"></span>{shown.downloads.toLocaleString()}
-      </span>
-      {#if pageUrl}
-        <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>
-          Revision {shown.revision}
-        </button>
+<PageFind>
+  <div class="mod-page collection-page" tabindex="-1" {@attach scrollbar({ smooth: 125 })} {@attach takesFocus()}>
+    <header>
+      {#if shown.picture && !pictureFailed}
+        <img
+          class="picture"
+          src={shown.picture}
+          alt=""
+          {@attach fadeIn(shown.picture)}
+          onerror={() => (pictureFailed = true)}
+        />
       {/if}
-    </div>
-    {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
-    <div class="actions">
-      {#if behind}
-        <button class="label prominent" disabled={!changes} onclick={onupdate}>
-          Update to Revision {details?.revision}
-        </button>
-      {/if}
-      {#if progress}
-        <button class="label prominent" onclick={oncontinue}>Continue</button>
-        <button
-          class="label"
-          {@attach hover({ text: `Leave out the ${plural(progress.waiting.length, 'mod')} still to come` })}
-          onclick={onfinish}
-        >
-          Finish Without the Rest
-        </button>
-      {/if}
-      <button
-        class={['label', { prominent: !behind && !progress }]}
-        disabled={!details || !canInstall}
-        {@attach hover({ text: canInstall ? '' : OTHER_GAME })}
-        onclick={oninstall}
-      >
-        Install
-      </button>
-    </div>
-    <div class="status-line">
-      {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
-        ? ' · Adult content'
-        : ''}{' '}{#if progress}
-        · Revision {progress.revision}: {progress.mods - progress.waiting.length} of {plural(progress.mods, 'mod')} in this
-        profile{:else if installed !== null}
-        · Revision {installed} in this profile{#if behind && changes}: {[
-            changes.added.size && `${changes.added.size} added`,
-            changes.changed.size && `${changes.changed.size} changed`,
-            changes.removed.length && `${changes.removed.length} removed`,
-          ]
-            .filter(Boolean)
-            .join(', ') || 'the same mods'}{/if}{/if}
-    </div>
-  </header>
-  <PageTabs
-    tabs={[
-      ['mods', 'Mods'],
-      ['description', 'Description'],
-    ]}
-    bind:value={tab}
-    label={'Collection page'}
-  />
-  <div class="content">
-    {#if details === null}
-      <p class="view-message">Nexus Mods has no such collection any more.</p>
-    {:else if details === undefined}
-      <LoadState of={read} what="the collection" />
-    {:else if tab === 'description'}
-      {#if details.installation}
-        <h2>Installation</h2>
-        <p class="installation">{details.installation}</p>
-      {/if}
-      <Description source={markdownToBBCode(details.description)} {onlink} />
-    {:else}
-      <div class="members" role="table" aria-label="Mods" {@attach contextmenu(memberMenu)}>
-        <div class="member head" role="row">
-          <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader">
-            Version
-          </span><span role="columnheader">Size</span><span role="columnheader">State</span>
-        </div>
-        {#each details.members as m (m.fileId)}
-          {const s = $derived(standing(m))}
-          <div class="member" role="row" data-file={m.fileId}>
-            <span role="cell" class="name">
-              {#if modUrl(m.modId)}
-                <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}>
-                  {m.name}
-                </button>
-              {:else}{m.name}{/if}
-              {#if m.optional}<span class="tag">Optional</span>{/if}
-              {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
-              {#if changes?.changed.has(m.fileId)}<span
-                  class="tag"
-                  {@attach hover({ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` })}
-                >
-                  Changed
-                </span>{/if}
-            </span>
-            <span role="cell">{m.author}</span>
-            <span role="cell">{m.version}</span>
-            <span role="cell">{bytes(m.size)}</span>
-            <span role="cell" class="state">
-              {#if s.kind === 'installed'}
-                <span class="installed" {@attach hover({ text: s.name })}>Installed</span>
-              {:else}
-                <button
-                  class="extension-action"
-                  disabled={!canInstall}
-                  {@attach hover({
-                    text: !canInstall
-                      ? OTHER_GAME
-                      : s.kind === 'other'
-                        ? `Another file of it is installed: ${s.name}`
-                        : '',
-                  })}
-                  onclick={() => onget(m)}
-                >
-                  {getButton(s)}
-                </button>
-              {/if}
-            </span>
-          </div>
-        {/each}
-        {#each changes?.removed ?? [] as m (m.fileId)}
-          <div class="member removed" role="row">
-            <span role="cell" class="name">{m.name}<span class="tag">Removed</span></span>
-            <span role="cell">{m.author}</span>
-            <span role="cell">{m.version}</span>
-            <span role="cell">{bytes(m.size)}</span>
-            <span role="cell"></span>
-          </div>
-        {/each}
+      <h1>{shown.name}</h1>
+      <div class="subtitle">
+        <span class="subtitle-entry">{shown.author}</span>
+        <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
+          <span class="codicon codicon-thumbsup"></span>{shown.endorsements.toLocaleString()}
+        </span>
+        <span class="subtitle-entry" {@attach hover({ text: 'Downloads' })}>
+          <span class="codicon codicon-cloud-download"></span>{shown.downloads.toLocaleString()}
+        </span>
+        {#if pageUrl}
+          <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>
+            Revision {shown.revision}
+          </button>
+        {/if}
       </div>
-    {/if}
+      {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
+      <div class="actions">
+        {#if behind}
+          <button class="label prominent" disabled={!changes} onclick={onupdate}>
+            Update to Revision {details?.revision}
+          </button>
+        {/if}
+        {#if progress}
+          <button class="label prominent" onclick={oncontinue}>Continue</button>
+          <button
+            class="label"
+            {@attach hover({ text: `Leave out the ${plural(progress.waiting.length, 'mod')} still to come` })}
+            onclick={onfinish}
+          >
+            Finish Without the Rest
+          </button>
+        {/if}
+        <button
+          class={['label', { prominent: !behind && !progress }]}
+          disabled={!details || !canInstall}
+          {@attach hover({ text: canInstall ? '' : OTHER_GAME })}
+          onclick={oninstall}
+        >
+          Install
+        </button>
+      </div>
+      <div class="status-line">
+        {plural(shown.mods, 'mod')}{optional ? ` (${optional} optional)` : ''} · {bytes(shown.size)}{shown.adult
+          ? ' · Adult content'
+          : ''}{' '}{#if progress}
+          · Revision {progress.revision}: {progress.mods - progress.waiting.length} of {plural(progress.mods, 'mod')} in this
+          profile{:else if installed !== null}
+          · Revision {installed} in this profile{#if behind && changes}: {[
+              changes.added.size && `${changes.added.size} added`,
+              changes.changed.size && `${changes.changed.size} changed`,
+              changes.removed.length && `${changes.removed.length} removed`,
+            ]
+              .filter(Boolean)
+              .join(', ') || 'the same mods'}{/if}{/if}
+      </div>
+    </header>
+    <PageTabs
+      tabs={[
+        ['mods', 'Mods'],
+        ['description', 'Description'],
+      ]}
+      bind:value={tab}
+      label={'Collection page'}
+    />
+    <div class="content">
+      {#if details === null}
+        <p class="view-message">Nexus Mods has no such collection any more.</p>
+      {:else if details === undefined}
+        <LoadState of={read} what="the collection" />
+      {:else if tab === 'description'}
+        {#if details.installation}
+          <h2>Installation</h2>
+          <p class="installation">{details.installation}</p>
+        {/if}
+        <Description source={markdownToBBCode(details.description)} {onlink} />
+      {:else}
+        <div class="members" role="table" aria-label="Mods" {@attach contextmenu(memberMenu)}>
+          <div class="member head" role="row">
+            <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader">
+              Version
+            </span><span role="columnheader">Size</span><span role="columnheader">State</span>
+          </div>
+          {#each details.members as m (m.fileId)}
+            {const s = $derived(standing(m))}
+            <div class="member" role="row" data-file={m.fileId}>
+              <span role="cell" class="name">
+                {#if modUrl(m.modId)}
+                  <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}>
+                    {m.name}
+                  </button>
+                {:else}{m.name}{/if}
+                {#if m.optional}<span class="tag">Optional</span>{/if}
+                {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
+                {#if changes?.changed.has(m.fileId)}<span
+                    class="tag"
+                    {@attach hover({ text: `Was ${changes.changed.get(m.fileId)?.version || 'another file'}` })}
+                  >
+                    Changed
+                  </span>{/if}
+              </span>
+              <span role="cell">{m.author}</span>
+              <span role="cell">{m.version}</span>
+              <span role="cell">{bytes(m.size)}</span>
+              <span role="cell" class="state">
+                {#if s.kind === 'installed'}
+                  <span class="installed" {@attach hover({ text: s.name })}>Installed</span>
+                {:else}
+                  <button
+                    class="extension-action"
+                    disabled={!canInstall}
+                    {@attach hover({
+                      text: !canInstall
+                        ? OTHER_GAME
+                        : s.kind === 'other'
+                          ? `Another file of it is installed: ${s.name}`
+                          : '',
+                    })}
+                    onclick={() => onget(m)}
+                  >
+                    {getButton(s)}
+                  </button>
+                {/if}
+              </span>
+            </div>
+          {/each}
+          {#each changes?.removed ?? [] as m (m.fileId)}
+            <div class="member removed" role="row">
+              <span role="cell" class="name">{m.name}<span class="tag">Removed</span></span>
+              <span role="cell">{m.author}</span>
+              <span role="cell">{m.version}</span>
+              <span role="cell">{bytes(m.size)}</span>
+              <span role="cell"></span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
   </div>
-</div>
+</PageFind>
 
 <style>
   .collection-page {

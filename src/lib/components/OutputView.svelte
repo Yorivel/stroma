@@ -8,6 +8,7 @@
    * log only; Ctrl+F goes to the filter box. Under 600 px wide (and over 100 px tall) the filter is at its top rather
    * than in its title (viewPane.ts FilterViewPane): `narrow` says so.
    */
+  import { finds } from '#lib/finds.ts';
   import OutputFilter from './OutputFilter.svelte';
   import { formatLine, parseFilter, type OutputState } from '#lib/output.svelte.ts';
   import { tokenizeLog, type LogPiece } from '#lib/logsyntax.ts';
@@ -87,14 +88,13 @@
     if (!e.ctrlKey || e.shiftKey || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === 'a' && view) getSelection()?.selectAllChildren(view);
-    else if (key === 'f') onfind();
     else return;
     e.preventDefault();
     e.stopPropagation(); // (not the mod list's Find)
   }
 </script>
 
-<div class="output-view" bind:clientWidth={width} bind:clientHeight={height}>
+<div {@attach finds(onfind)} class="output-view" bind:clientWidth={width} bind:clientHeight={height}>
   {#if narrow}<OutputFilter {output} bind:filterBox inBody />{/if}
   <!-- (a read-only multi-line text box, as Monaco's editor presents itself to screen readers) -->
   <div class="log-place">

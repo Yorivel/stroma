@@ -65,6 +65,7 @@
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
+  import { findHere } from '#lib/finds.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
@@ -1980,7 +1981,6 @@
     else revealSave(row);
     return true;
   }
-  /** As VS Code's Profiles editor asks (its native dialog, userDataProfilesEditorModel.ts removeProfile). */
   /** The profile `name`'s own-folder entries, after a separator (`separated`) where they follow others. */
   function profileOwnEntries(name: string, separated = false): MenuEntry[] {
     const profile = current?.profiles.find((p) => p.name === name);
@@ -3174,8 +3174,10 @@
       id: 'find',
       label: 'Find',
       keys: ['Ctrl+F'],
-      enabled: () => hasGame && activeTab === profileTab,
-      run: () => modList?.openFind(),
+      inTextFields: true,
+      inModal: true,
+      enabled: () => findHere() !== null, // (each part says what it does: lib/finds.ts)
+      run: () => findHere()?.(),
     },
     {
       id: 'filter-mods',

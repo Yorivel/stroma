@@ -6,6 +6,7 @@
    * DEFAULT_MARKDOWN_STYLES: 10 px 20 px around, 22 px lines, at most 882 px wide and centred, headings not bold, the
    * first one underlined). The notes are this version's CHANGELOG.md section, built into the app.
    */
+  import PageFind from './PageFind.svelte';
   import { takesFocus } from '#lib/focus.ts';
   import { parse, type Inline, type Item } from '#lib/markdown.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -48,20 +49,22 @@
 {/snippet}
 
 <!-- (focusable, so PageDown and Space scroll it) -->
-<div class="release-notes" tabindex="-1" {@attach scrollbar()} {@attach takesFocus()}>
-  <article>
-    <h1>Stroma {version}</h1>
-    {#each blocks as block}
-      {#if block.kind === 'heading'}
-        <svelte:element this={`h${Math.min(block.level, 6)}`}>{@render text(block.text)}</svelte:element>
-      {:else if block.kind === 'list'}
-        {@render list(block.items)}
-      {:else}
-        <p>{@render text(block.text)}</p>
-      {/if}
-    {/each}
-  </article>
-</div>
+<PageFind>
+  <div class="release-notes" tabindex="-1" {@attach scrollbar()} {@attach takesFocus()}>
+    <article>
+      <h1>Stroma {version}</h1>
+      {#each blocks as block}
+        {#if block.kind === 'heading'}
+          <svelte:element this={`h${Math.min(block.level, 6)}`}>{@render text(block.text)}</svelte:element>
+        {:else if block.kind === 'list'}
+          {@render list(block.items)}
+        {:else}
+          <p>{@render text(block.text)}</p>
+        {/if}
+      {/each}
+    </article>
+  </div>
+</PageFind>
 
 <style>
   .release-notes {

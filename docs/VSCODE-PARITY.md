@@ -587,6 +587,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - The funnel after it (#53) is a notebook find box's filter button (`notebookFindReplaceWidget.ts`), lit while a
   filter is on; its menu ticks filters, its hover names them, and with no search typed the count is how many mods pass.
   The list gives the box 41px of room at its top, as the editor's view zone does, without moving the rows in view.
+- Ctrl+F is one command (`lib/finds.ts`), which each part answers in its own way, as VS Code's Find does by what has the
+  focus: Downloads, Collections, the Nexus Mods tab, Settings, Keyboard Shortcuts and Output go to their search box, a
+  file to Monaco's find box, the mod list and the pages (a mod's, a collection's, the release notes: VS Code's
+  `extensionEditor.ts` showFind) open this one. The part with the keyboard answers, else the open tab, else a view that
+  shows; behind a window nothing does. A page's box has no Show Only Matches and no funnel (nothing there to leave out).
 
 ## Status bar
 
@@ -954,7 +959,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   (`extensions/log/syntaxes/log.tmLanguage.json`, ported in `logsyntax.ts`) and Dark+'s token colours (`gen_themes.py`
   SYNTAX resolves the scopes from the theme files). Filter matches in `editor.findMatchHighlightBackground`; the
   filter keeps whole entries. Smart scroll (`output.smartScroll.enabled`): a click on the last line turns auto
-  scrolling on, on any other off. Ctrl+F goes to the filter; Ctrl+A selects the log only. Not yet: VS Code underlines
+  scrolling on, on any other off. Ctrl+F goes to the filter, Escape clears it; Ctrl+A selects the log only. Not
+  yet: VS Code underlines
   links in the log.
 - Commands: "View: Toggle Panel Visibility" (Ctrl+J; View > Panel) and "View: Toggle Output" (Ctrl+Shift+U; View >
   Output), both putting the focus in the log when they show it.
@@ -991,7 +997,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   stop; the window's buttons none (VS Code's are Windows' own). Activity bar: the views as a tablist ("Active View
   Switcher", tabs with `aria-selected`) and Manage as its own toolbar, both Tab stops. Side bar: the view's actions
   ("Mods actions") one stop; section headers are stops, their actions are not (VS Code leaves those to the pointer);
-  lists are one stop moved with the arrows (row buttons not reached by Tab; F2 / Delete as the explorer's). Editor:
+  lists are one stop moved with the arrows (Tab goes on into the active row's buttons only; F2 / Delete as
+  the explorer's). Editor:
   the tabs, the active tab's close button, "Editor actions" one stop, the breadcrumbs one stop (VS Code's widget is
   one focusable list). Panel: its view tabs one stop; the filter box, More Filters, "Output actions" (channel, Clear,
   auto scroll, more) and the panel's own Maximize / Hide each one stop: equal to VS Code's walk.

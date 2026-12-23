@@ -49,8 +49,9 @@
     invalid: boolean;
     /** The width of the area it searches (it sizes itself to fit). */
     areaWidth: number;
-    /** The funnel: the names of the filters that are on, how many rows pass of how many, and its menu opened. */
-    filters: {
+    /** The funnel and Show Only Matches, where rows can be left out: the names of the filters that are on, how many
+     *  rows pass of how many, and its menu opened. A page has neither. */
+    filters?: {
       on: string[];
       shown: number;
       of: number;
@@ -97,9 +98,9 @@
   const placeholder = $derived(focused && remembered > 0 ? 'Find (⇅ for history)' : 'Find');
 
   const noResults = $derived(query !== '' && (invalid || total === 0));
-  const filtering = $derived(filters.on.length > 0);
+  const filtering = $derived(!!filters?.on.length);
   const count = $derived(
-    query === '' && filtering
+    query === '' && filters && filtering
       ? `${filters.shown} of ${filters.of}`
       : query === '' || noResults
         ? 'No results'
@@ -227,26 +228,26 @@
     >
       <span class="codicon codicon-arrow-down"></span>
     </button>
-    <button
-      class={['button toggle', { checked: filter }]}
-      aria-pressed={filter}
-      aria-label="Show Only Matches"
-      {@attach hover({ text: 'Show Only Matches' })}
-      onclick={() => (filter = !filter)}
-    >
-      <span class="codicon codicon-list-filter"></span>
-    </button>
-    <button
-      bind:this={funnelButton}
-      class={['button toggle', { checked: filtering }]}
-      aria-haspopup="menu"
-      aria-expanded={filters.open}
-      aria-label={filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...'}
-      {@attach hover({ text: filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...' })}
-      {@attach menuButton((button, keyboard) => filters.onopen(button.getBoundingClientRect(), keyboard))}
-    >
-      <span class="codicon codicon-filter"></span>
-    </button>
+    {#if filters}<button
+        class={['button toggle', { checked: filter }]}
+        aria-pressed={filter}
+        aria-label="Show Only Matches"
+        {@attach hover({ text: 'Show Only Matches' })}
+        onclick={() => (filter = !filter)}
+      >
+        <span class="codicon codicon-list-filter"></span>
+      </button>
+      <button
+        bind:this={funnelButton}
+        class={['button toggle', { checked: filtering }]}
+        aria-haspopup="menu"
+        aria-expanded={filters.open}
+        aria-label={filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...'}
+        {@attach hover({ text: filtering ? `Filters: ${filters.on.join(', ')}` : 'Filter Mods...' })}
+        {@attach menuButton((button, keyboard) => filters.onopen(button.getBoundingClientRect(), keyboard))}
+      >
+        <span class="codicon codicon-filter"></span>
+      </button>{/if}
   </div>
 
   <button class="button close" aria-label="Close" {@attach hover({ text: 'Close (Escape)' })} onclick={onclose}>

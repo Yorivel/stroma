@@ -9,6 +9,7 @@
    * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: its requirements and files (PageFiles),
    * as the page's additional details. Changelog: PageChangelog.
    */
+  import PageFind from './PageFind.svelte';
   import { READING, valueOf, type Loaded } from '#lib/loaded.ts';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
@@ -90,97 +91,99 @@
   const installedVersion = $derived(download.installed[0]?.version ?? null);
 </script>
 
-<div class="mod-page" {@attach scrollbar({ smooth: 125 })}>
-  <header>
-    {#if page?.pictureUrl && !pictureFailed}
-      <img
-        class="picture"
-        src={page.pictureUrl}
-        alt=""
-        {@attach fadeIn(page.pictureUrl)}
-        onerror={() => (pictureFailed = true)}
-      />
-    {/if}
-    <h1>{name}</h1>
-    <div class="subtitle">
-      <span class="subtitle-entry">
-        {page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}
-      </span>
-      {#if page?.endorsements != null}
-        <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
-          <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
+<PageFind>
+  <div class="mod-page" {@attach scrollbar({ smooth: 125 })}>
+    <header>
+      {#if page?.pictureUrl && !pictureFailed}
+        <img
+          class="picture"
+          src={page.pictureUrl}
+          alt=""
+          {@attach fadeIn(page.pictureUrl)}
+          onerror={() => (pictureFailed = true)}
+        />
+      {/if}
+      <h1>{name}</h1>
+      <div class="subtitle">
+        <span class="subtitle-entry">
+          {page?.author ?? (download.modId === null ? 'Not on Nexus Mods' : 'Nexus Mods')}
         </span>
-      {/if}
-      {#if pageUrl}
-        <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>
-          Nexus Mods {download.modId}
+        {#if page?.endorsements != null}
+          <span class="subtitle-entry" {@attach hover({ text: 'Endorsements' })}>
+            <span class="codicon codicon-thumbsup"></span>{page.endorsements.toLocaleString()}
+          </span>
+        {/if}
+        {#if pageUrl}
+          <button class="subtitle-entry link" onclick={() => pageUrl && onlink(pageUrl)}>
+            Nexus Mods {download.modId}
+          </button>
+        {/if}
+      </div>
+      {#if page?.summary}<div class="description">{page.summary}</div>{/if}
+      <div class="actions">
+        {#if newest}
+          <button class={['label', { prominent: !download.installed.length }]} onclick={() => oninstall(newest)}>
+            {download.installed.length ? 'Reinstall' : 'Install'}
+          </button>
+        {:else if !download.installed.length && download.modId !== null}
+          <button class="label prominent" onclick={() => onget()}>{getLabel}</button>
+        {/if}
+        {#if update?.update.kind === 'available'}
+          <button class="label prominent" onclick={onupdate}>
+            Update to {update.file?.version ?? 'the newest file'}
+          </button>
+        {/if}
+        {#if installedVersion}<span class="status">Installed: {installedVersion}</span>{/if}
+        <button
+          class="icon-button manage"
+          aria-label="Manage"
+          {@attach hover({ text: 'Manage' })}
+          onclick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onmanage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });
+          }}
+        >
+          <span class="codicon codicon-gear"></span>
         </button>
-      {/if}
-    </div>
-    {#if page?.summary}<div class="description">{page.summary}</div>{/if}
-    <div class="actions">
-      {#if newest}
-        <button class={['label', { prominent: !download.installed.length }]} onclick={() => oninstall(newest)}>
-          {download.installed.length ? 'Reinstall' : 'Install'}
-        </button>
-      {:else if !download.installed.length && download.modId !== null}
-        <button class="label prominent" onclick={() => onget()}>{getLabel}</button>
-      {/if}
+      </div>
       {#if update?.update.kind === 'available'}
-        <button class="label prominent" onclick={onupdate}>
-          Update to {update.file?.version ?? 'the newest file'}
-        </button>
+        <div class="status-line">
+          Update available{#if news}: <button class="link" onclick={() => (tab = 'changelog')}>What's new</button>{/if}
+        </div>
+      {:else if update?.update.kind === 'retired'}
+        <div class="status-line">
+          The author retired this file.{#if pageUrl}
+            <button class="link" onclick={() => pageUrl && onlink(`${pageUrl}?tab=files`)}>See the files</button>{/if}
+        </div>
       {/if}
-      {#if installedVersion}<span class="status">Installed: {installedVersion}</span>{/if}
-      <button
-        class="icon-button manage"
-        aria-label="Manage"
-        {@attach hover({ text: 'Manage' })}
-        onclick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          onmanage({ x: r.right, y: r.bottom, keyboard: e.detail === 0 });
-        }}
-      >
-        <span class="codicon codicon-gear"></span>
-      </button>
+    </header>
+    <PageTabs
+      tabs={[
+        ['details', 'Details'],
+        ['changelog', 'Changelog'],
+      ]}
+      bind:value={tab}
+      label={'Mod page'}
+    />
+    <div class="content">
+      {#if tab === 'changelog'}
+        <PageChangelog {download} files={read} {update} {pageUrl} {onlink} />
+      {:else}
+        <PageFiles
+          {download}
+          files={read}
+          {update}
+          {getLabel}
+          {oninstall}
+          {onget}
+          {onupdate}
+          {requirements}
+          {onrequirement}
+        />
+      {/if}
     </div>
-    {#if update?.update.kind === 'available'}
-      <div class="status-line">
-        Update available{#if news}: <button class="link" onclick={() => (tab = 'changelog')}>What's new</button>{/if}
-      </div>
-    {:else if update?.update.kind === 'retired'}
-      <div class="status-line">
-        The author retired this file.{#if pageUrl}
-          <button class="link" onclick={() => pageUrl && onlink(`${pageUrl}?tab=files`)}>See the files</button>{/if}
-      </div>
-    {/if}
-  </header>
-  <PageTabs
-    tabs={[
-      ['details', 'Details'],
-      ['changelog', 'Changelog'],
-    ]}
-    bind:value={tab}
-    label={'Mod page'}
-  />
-  <div class="content">
-    {#if tab === 'changelog'}
-      <PageChangelog {download} files={read} {update} {pageUrl} {onlink} />
-    {:else}
-      <PageFiles
-        {download}
-        files={read}
-        {update}
-        {getLabel}
-        {oninstall}
-        {onget}
-        {onupdate}
-        {requirements}
-        {onrequirement}
-      />
-    {/if}
   </div>
-</div>
+</PageFind>
 
 <style>
   .mod-page {

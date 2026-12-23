@@ -5,6 +5,7 @@
    * window closes, which asks (Workbench). While the editor's find box searches, the list counts each file's matches.
    * The editor opens the copy the game uses: Game Output's when there is one, and says so.
    */
+  import { finds } from '#lib/finds.ts';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import type { editor } from 'monaco-editor/editor/editor.api.js';
@@ -295,16 +296,21 @@
     const key = e.key.toLowerCase();
     if (key === 's') {
       if (file) void save(file);
-    } else if (key === 'f') {
-      ed?.focus();
-      ed?.trigger('keyboard', 'actions.find', null);
     } else return;
     e.preventDefault();
   }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (the tab's shortcuts) -->
-<div class="text-files" hidden={!active} {onkeydown}>
+<div
+  class="text-files"
+  hidden={!active}
+  {onkeydown}
+  {@attach finds(() => {
+    ed?.focus();
+    ed?.trigger('keyboard', 'actions.find', null);
+  })}
+>
   {#if rows.length}
     <div class="list">
       <Tree

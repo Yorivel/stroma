@@ -7,6 +7,7 @@
    * name, author, version and endorsements, summary, and its buttons: the one that fits it (Install, Browse, Update,
    * Show in Mod List), Details, and its menu (also its right-click menu).
    */
+  import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import { READING } from '#lib/loaded.ts';
   import Menu from './Menu.svelte';
@@ -114,6 +115,7 @@
   const BUTTON = { install: 'Install', browse: 'Browse', update: 'Update', show: 'Show in Mod List' };
   const count = new Intl.NumberFormat();
   let grid = $state<{ focus(): void }>();
+  let searchBox = $state<SearchBox>();
 
   function manage(e: MouseEvent, card: BrowseCard) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -132,7 +134,7 @@
   </button>
 {/snippet}
 
-<div class="nexus-browser">
+<div class="nexus-browser" {@attach finds(() => searchBox?.focus())}>
   <header>
     <div class="heading">
       <h1>{SHOWS.find((s) => s.id === choice.show)?.label}</h1>
@@ -146,7 +148,9 @@
       </span>
     </div>
     <div class="tools">
-      <div class="search"><SearchBox label="Search Mods" bind:value={search} ondown={() => grid?.focus()} /></div>
+      <div class="search">
+        <SearchBox bind:this={searchBox} label="Search Mods" bind:value={search} ondown={() => grid?.focus()} />
+      </div>
       {@render tool('show', 'globe', 'Show', showEntries)}
       {@render tool(
         'filter',

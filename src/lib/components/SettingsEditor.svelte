@@ -32,6 +32,7 @@
    * a hovered or selected row shows its action on the right, "Show Again" (VS Code's remove icon, codicon close),
    * which takes the notice off the list: it shows again the next time Stroma starts. Up / Down move the selection.
    */
+  import { finds } from '#lib/finds.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import Menu from '#lib/components/Menu.svelte';
   import Select from '#lib/components/Select.svelte';
@@ -217,16 +218,12 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="settings-editor"
-  onkeydown={(e) => {
-    if (e.key.toLowerCase() === 'f' && e.ctrlKey && !e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      searchBox?.focus();
-      searchBox?.select();
-    }
-  }}
+  {@attach finds(() => {
+    searchBox?.focus();
+    searchBox?.select();
+  })}
 >
   <div class="settings-header">
     <div class="search-container monaco-inputbox" bind:this={searchContainer}>

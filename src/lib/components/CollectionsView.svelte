@@ -6,6 +6,7 @@
    * a profile was installed from a collection, the list is two sections as the Extensions view's Installed and
    * Popular: the profiles' collections (each with its revision, and Update when a newer one is out) above Nexus's.
    */
+  import { finds } from '#lib/finds.ts';
   import LoadState from './LoadState.svelte';
   import { load, type Loaded } from '#lib/loaded.ts';
   import ExtensionList from './ExtensionList.svelte';
@@ -137,7 +138,7 @@
   }
 </script>
 
-<div class="collections">
+<div class="collections" {@attach finds(() => input?.focus())}>
   <div class="view-search">
     <SearchBox label="Search Collections" bind:value={query} bind:this={input} ondown={focusResults} />
   </div>

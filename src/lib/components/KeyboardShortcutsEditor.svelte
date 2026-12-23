@@ -19,6 +19,7 @@
    * through `onedit` as Keybindings.toml edits, as VS Code's keybinding editing makes them.
    */
   import { isMenuKey } from '#lib/contextmenu.svelte.ts';
+  import { finds } from '#lib/finds.ts';
   import { keepsFocus } from '#lib/focus.ts';
   import DefineKeybinding from './DefineKeybinding.svelte';
   import Keybinding from './Keybinding.svelte';
@@ -236,7 +237,14 @@
   }
 </script>
 
-<div class="keybindings-editor" bind:this={editor}>
+<div
+  class="keybindings-editor"
+  bind:this={editor}
+  {@attach finds(() => {
+    searchBox?.focus();
+    searchBox?.select();
+  })}
+>
   <div class="keybindings-header">
     <div class="search-container monaco-inputbox">
       <input

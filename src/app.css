@@ -896,6 +896,13 @@ html.dragging-view.drop-here * {
   outline-offset: -1px;
   pointer-events: none;
 }
+/* What Find found in a page (lib/pagefind.ts), as a list's `mark`s. */
+::highlight(find-match) {
+  background: var(--match-bg);
+}
+::highlight(find-current) {
+  background: var(--match-current-bg);
+}
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
 .tree-list .monaco-list-row.drop-target {
   background: var(--list-drop) !important;
