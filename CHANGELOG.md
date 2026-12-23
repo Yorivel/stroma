@@ -15,6 +15,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Alt+Up and Alt+Down move the selected mods up and down the load order (also in the menu's Move To), and a tool in Tools.
 - Explorer, Conflicts and Saves & Settings: several rows can be selected (Ctrl, Shift, Ctrl+A); their menus and Del act on all of them, with one question.
 - Home and Storage work with the keyboard: arrows, Home, End, Page Up and Down and letters go to a game, Enter opens it, Tab goes on into the active one's buttons only. A double click in Storage opens the game, Del removes it.
+- A crash of Stroma's core leaves what went wrong in the log
 
 ### Changed
 

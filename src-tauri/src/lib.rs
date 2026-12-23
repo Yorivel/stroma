@@ -115,6 +115,7 @@ pub fn run() {
         desktop::mark_running("StromaUser");
     }
 
+    logging::log_panics();
     tauri::Builder::default()
         .plugin(logging::plugin(log_folder))
         // (for the core's own use: the interface opens links through open_link, which takes web addresses only, so

@@ -60,6 +60,18 @@ pub fn set_level(level: LevelFilter) {
     log::set_max_level(level);
 }
 
+/// Has a crash of the core leave what went wrong and where in the log, as nothing else does in a build without a console.
+/// What the runtime does with it stays (a development build's console).
+pub fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        log::error!("crash in {}: {info}", thread.name().unwrap_or("a thread"));
+        log::logger().flush();
+        before(info);
+    }));
+}
+
 /// The log plugin with Stroma's targets, levels and rotation.
 pub fn plugin<R: Runtime>(folder: Option<PathBuf>) -> tauri::plugin::TauriPlugin<R> {
     let file_name = Some(FILE_NAME.to_owned());
