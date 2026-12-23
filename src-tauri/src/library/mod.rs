@@ -215,7 +215,8 @@ impl GameSetup {
     }
 
     /// Renames a mod (a change of case only is fine): its folder, then its entry in every profile, which keeps its
-    /// place, whether it is on and its parts. Answers with the new name.
+    /// place, whether it is on and its parts. Every profile is read first, and a failure while writing puts all of it
+    /// back: a profile left with the old name would lose the mod's place. Answers with the new name.
     pub fn rename_mod(&self, old: &str, new: &str) -> Result<FolderName> {
         let old = self.existing_mod(old)?;
         let new = FolderName::new(new)?;
@@ -225,16 +226,36 @@ impl GameSetup {
         if new == old {
             return Ok(new);
         }
-        let src = self.mods_dir().join(&old);
-        fs::rename(&src, self.mods_dir().join(&new)).map_err(io("rename", src))?;
-        self.each_load_order(|o| o.rename_mod(&old, &new))?;
-        tools::rename_mod(self, &old, &new)?;
+        let orders = self.saved_load_orders()?;
+        tools::tools(self)?;
+        let (src, dst) = (self.mods_dir().join(&old), self.mods_dir().join(&new));
+        fs::rename(&src, &dst).map_err(io("rename", &src))?;
+        let written = orders
+            .iter()
+            .try_for_each(|(profile, order)| {
+                let mut order = order.clone();
+                order.rename_mod(&old, &new);
+                self.save_load_order(profile, &order)
+            })
+            .and_then(|()| tools::rename_mod(self, &old, &new));
+        if let Err(e) = written {
+            for (profile, order) in &orders {
+                if let Err(e) = self.save_load_order(profile, order) {
+                    log::error!("profile {profile}: its load order couldn't be put back: {e}");
+                }
+            }
+            if let Err(e) = fs::rename(&dst, &src) {
+                log::error!("{}: couldn't be put back to {old}: {e}", dst.display());
+            }
+            return Err(e);
+        }
         log::info!("mod renamed: {old} -> {new}");
         Ok(new)
     }
 
     /// Deletes mods: their folders go to the Recycle Bin, whole (as a profile does), and their entries leave every
-    /// profile. Those gone already are left out (asked again after the bin refused one), unless all are.
+    /// profile. Those gone already are left out (asked again after the bin refused one), unless all are. Every profile
+    /// is read first: with one that can't be, nothing is deleted.
     pub fn delete_mods(&self, names: &[String]) -> Result<()> {
         let mut mods = Vec::new();
         let mut missing = None;
@@ -248,26 +269,29 @@ impl GameSetup {
         if let Some(e) = missing.filter(|_| mods.is_empty()) {
             return Err(e);
         }
+        let orders = self.saved_load_orders()?;
         let folders: Vec<PathBuf> = mods.iter().map(|name| self.mods_dir().join(name)).collect();
         let deleted = files::recycle_all(&folders);
         // (the entries of those that went, also when another couldn't)
         mods.retain(|name| !self.mods_dir().join(name).exists());
-        self.each_load_order(|o| mods.iter().for_each(|name| o.remove_mod(name)))?;
         for name in &mods {
             log::info!("mod deleted: {name}");
         }
-        deleted
+        // (every profile, also when one before it couldn't be written)
+        let mut written = Ok(());
+        for (profile, mut order) in orders {
+            for name in &mods {
+                order.remove_mod(name);
+            }
+            written = written.and(self.save_load_order(&profile, &order));
+        }
+        deleted.and(written)
     }
 
-    /// Changes every profile's saved load order with `change` (not brought in step with the mod folders first:
-    /// opening a profile does that).
-    fn each_load_order(&self, change: impl Fn(&mut LoadOrder)) -> Result<()> {
-        for p in self.profile_names()? {
-            let mut order = self.saved_load_order(&p)?;
-            change(&mut order);
-            self.save_load_order(&p, &order)?;
-        }
-        Ok(())
+    /// Every profile's saved load order (not brought in step with the mod folders: opening a profile does that).
+    fn saved_load_orders(&self) -> Result<Vec<(FolderName, LoadOrder)>> {
+        let read = |p: FolderName| self.saved_load_order(&p).map(|order| (p, order));
+        self.profile_names()?.into_iter().map(read).collect()
     }
 
     /// The mods no profile has on (left behind by a collection's update, say): what Clean Up Unused Mods offers to
@@ -412,12 +436,14 @@ impl GameSetup {
             Some(p) => vec![p.clone()],
             None => self.profile_names()?,
         };
+        // (all of them read and changed before the first is written)
+        let mut orders = Vec::new();
         for p in &profiles {
             let (mut order, _) = self.load_order(p)?;
             order.set_choice(name.as_str(), choice.clone())?;
-            self.save_load_order(p, &order)?;
+            orders.push((p, order));
         }
-        Ok(())
+        orders.iter().try_for_each(|(p, order)| self.save_load_order(p, order))
     }
 
     /// A profile's folder, which must be there (a profile deleted outside Stroma isn't made again by saving).
@@ -564,6 +590,20 @@ mod tests {
             assert_eq!(names, ["Outfits"]);
         }
         assert!(matches!(game.delete_mods(&["Nope".into()]), Err(Error::NotFound { .. })));
+    }
+
+    #[test]
+    fn a_profile_that_cant_be_read_stops_a_rename_or_a_deletion_before_anything_changed() {
+        let (_tmp, game) = setup();
+        fs::create_dir_all(game.mods_dir().join("Outfits")).unwrap();
+        game.create_profile("Testing").unwrap();
+        let first = profile(FIRST_PROFILE);
+        let (order, _) = game.load_order(&first).unwrap();
+        fs::write(game.profile_dir(&profile("Testing")).join("Load order.toml"), "not = [toml").unwrap();
+        assert!(game.rename_mod("Outfits", "New").is_err());
+        assert!(game.delete_mods(&["Outfits".into()]).is_err());
+        assert!(game.mods_dir().join("Outfits").is_dir());
+        assert_eq!(game.saved_load_order(&first).unwrap(), order);
     }
 
     #[test]

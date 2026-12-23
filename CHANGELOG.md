@@ -86,6 +86,9 @@ All notable changes to Stroma are recorded here. The format follows
 - A collection's page while another game is open: its mods' buttons are off and say why; they did nothing
 - A mod list that can't be read says so in its tab, with Try Again; Downloads, the Nexus Mods tab and Tools no longer count or say what they haven't read
 - A file's tab shows its mod's new name after a rename
+- Renaming or deleting a mod reads every profile first and changes nothing when one can't be read. A single broken Load order.toml made the profiles after it lose the mod's place, its parts and its winners
+- A launch that fails on its way no longer leaves the game set to that launch's profile for its next start outside Stroma
+- The notes a game update leaves on mods are written before the update counts as seen, so a failure no longer loses them
 
 ## [0.50.0] - 2026-12-22
 
