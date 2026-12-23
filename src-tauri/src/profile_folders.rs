@@ -155,17 +155,30 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
     if start == Start::Kept && kept.is_dir() {
         return std::fs::rename(&kept, &dir).map_err(io("rename", &kept));
     }
-    std::fs::create_dir_all(&dir).map_err(io("create", &dir))?;
-    if start == Start::Copy {
-        for Pair { real, own, file } in pairs(plugin, kind, profile) {
-            if file && real.is_file() {
-                std::fs::copy(&real, &own).map_err(io("copy", &real))?;
-            } else if !file && real.is_dir() {
-                files::copy_dir(&real, &own)?;
-            }
+    // (made beside it and named once it is complete: the folder being there is what turns them on)
+    let new = profile.join(format!("{}.new", kind.dir()));
+    files::missing_ok(std::fs::remove_dir_all(&new)).map_err(io("remove", &new))?;
+    std::fs::create_dir_all(&new).map_err(io("create", &new))?;
+    let copied = if start == Start::Copy { copy_shared(plugin, profile, kind, &new) } else { Ok(()) };
+    let placed = copied.and_then(|()| files::rename(&new, &dir).map_err(io("rename", &new)));
+    if placed.is_err() {
+        let _ = std::fs::remove_dir_all(&new);
+    }
+    placed?;
+    log::info!("{}: own {} on", profile.display(), kind.dir());
+    Ok(())
+}
+
+/// Copies the shared `kind` into the folder `new`, as the profile's own are laid out.
+fn copy_shared(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, new: &Path) -> Result<()> {
+    for Pair { real, own, file } in pairs(plugin, kind, profile) {
+        let to = new.join(own.file_name().unwrap_or_default());
+        if file && real.is_file() {
+            std::fs::copy(&real, &to).map_err(io("copy", &real))?;
+        } else if !file && real.is_dir() {
+            files::copy_dir(&real, &to)?;
         }
     }
-    log::info!("{}: own {} on", profile.display(), kind.dir());
     Ok(())
 }
 
@@ -175,7 +188,7 @@ pub fn turn_on(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, start: Start
 pub enum Off {
     /// Kept aside, for when they are turned on again (an earlier kept set to the Recycle Bin).
     Keep,
-    /// Copied over the shared ones (the same names replaced), then removed.
+    /// Copied over the shared ones (the same names there to the Recycle Bin), then removed.
     Merge,
     /// To the Recycle Bin.
     Delete,
@@ -189,7 +202,7 @@ pub fn turn_off(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, off: Off) -
     }
     match off {
         Off::Merge => {
-            copy_over(plugin, kind, profile, &|pair| (pair.own.clone(), pair.real.clone()))?;
+            copy_all(&copies(plugin, kind, profile, None))?;
             std::fs::remove_dir_all(&dir).map_err(io("remove", &dir))?;
         }
         Off::Keep => {
@@ -205,47 +218,69 @@ pub fn turn_off(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, off: Off) -
     Ok(())
 }
 
-/// Copies each of the profile's own `kind` over where `to` says (the shared ones, another profile's), file by file:
-/// what is there under another name stays.
-fn copy_over(
-    plugin: &dyn GamePlugin,
-    kind: Kind,
-    profile: &Path,
-    to: &dyn Fn(&Pair) -> (PathBuf, PathBuf),
-) -> Result<()> {
-    for pair in pairs(plugin, kind, profile) {
-        let (from, into) = to(&pair);
-        if pair.file && from.is_file() {
-            if let Some(parent) = into.parent() {
-                std::fs::create_dir_all(parent).map_err(io("create", parent))?;
-            }
-            std::fs::copy(&from, &into).map_err(io("copy", &from))?;
-        } else if !pair.file && from.is_dir() {
-            files::copy_dir(&from, &into)?;
+/// What copying the `kind` of the profile at `from` (its own, or the shared ones when it has none) to the profile at `to`
+/// (its own, or the shared ones when it has none; None: the shared ones) copies, each save or settings file with where it
+/// goes.
+fn copies(plugin: &dyn GamePlugin, kind: Kind, from: &Path, to: Option<&Path>) -> Vec<(PathBuf, PathBuf)> {
+    let own = has(from, kind);
+    let to = to.filter(|to| has(to, kind));
+    let mut copies = Vec::new();
+    for pair in pairs(plugin, kind, from) {
+        let name = pair.own.file_name().unwrap_or_default().to_owned();
+        let target = to.map_or_else(|| pair.real.clone(), |to| to.join(kind.dir()).join(name));
+        let source = if own { pair.own } else { pair.real };
+        for item in saves_in(&source, pair.file) {
+            let to = if pair.file { target.clone() } else { target.join(item.file_name().unwrap_or_default()) };
+            copies.push((item, to));
         }
     }
-    Ok(())
+    copies
+}
+
+/// Copies each, what is there by the same name to the Recycle Bin.
+fn copy_all(copies: &[(PathBuf, PathBuf)]) -> Result<()> {
+    copies.iter().try_for_each(|(from, to)| files::copy_in_place_of(from, to))
+}
+
+/// The names of what a copy ([`copy_saves`]; of the one `item`: [`copy_save`]; of `kind` to the shared ones:
+/// [`Off::Merge`]) would replace with something else.
+pub fn replaced(
+    plugin: &dyn GamePlugin,
+    kind: Kind,
+    from: &Path,
+    to: Option<&Path>,
+    item: Option<&Path>,
+) -> Vec<String> {
+    let mut copies = copies(plugin, kind, from, to);
+    copies.retain(|(from, to)| {
+        item.is_none_or(|item| item == from) && from != to && to.exists() && !files::same_file(from, to)
+    });
+    copies.iter().filter_map(|(_, to)| Some(to.file_name()?.to_string_lossy().into_owned())).collect()
 }
 
 /// Copies the saves of the profile at `from` (its own, or the shared ones when it has none) to the profile at `to`
-/// (into its own, or the shared ones when it has none; `to` None: the shared ones): the same names replaced. Refused
-/// when both are the shared ones: there is nothing to copy.
+/// (into its own, or the shared ones when it has none; `to` None: the shared ones): the same names replaced, those to the
+/// Recycle Bin. Refused when both are the shared ones: there is nothing to copy.
 pub fn copy_saves(plugin: &dyn GamePlugin, from: &Path, to: Option<&Path>) -> Result<()> {
-    let from_own = has(from, Kind::Saves);
-    let to = to.filter(|to| has(to, Kind::Saves));
-    if !from_own && to.is_none() {
+    if !has(from, Kind::Saves) && !to.is_some_and(|to| has(to, Kind::Saves)) {
         return Err(crate::error::Error::refused(
             "Saves",
             from.file_name().map_or_default(|n| n.to_string_lossy().into_owned()),
             "both profiles play the shared saves",
         ));
     }
-    copy_over(plugin, Kind::Saves, from, &|pair| {
-        let source = if from_own { pair.own.clone() } else { pair.real.clone() };
-        let name = pair.own.file_name().map_or_default(PathBuf::from);
-        let target = to.map_or_else(|| pair.real.clone(), |to| to.join(Kind::Saves.dir()).join(name));
-        (source, target)
-    })
+    copy_all(&copies(plugin, Kind::Saves, from, to))
+}
+
+/// The saves or settings files at `at`, one of the game's places for them (a file itself, or a folder of them).
+fn saves_in(at: &Path, file: bool) -> Vec<PathBuf> {
+    let paths = if file {
+        vec![at.to_owned()].into_iter().filter(|at| at.is_file()).collect()
+    } else {
+        std::fs::read_dir(at).map_or_default(|dir| dir.flatten().map(|e| e.path()).collect::<Vec<_>>())
+    };
+    // (Steam Cloud's own record of the folder: not a save, and Steam's to keep)
+    paths.into_iter().filter(|p| !p.ends_with("steam_autocloud.vdf")).collect()
 }
 
 /// A save or settings file, as the Saves view lists it.
@@ -285,13 +320,7 @@ pub fn items(plugin: &dyn GamePlugin, profile: &Path, kind: Kind) -> Vec<Item> {
         .into_iter()
         .flat_map(|pair| {
             let at = if own { pair.own } else { pair.real };
-            let paths: Vec<PathBuf> = if pair.file {
-                vec![at]
-            } else {
-                std::fs::read_dir(&at).map_or_default(|dir| dir.flatten().map(|e| e.path()).collect())
-            };
-            // (Steam Cloud's own record of the folder: not a save, and Steam's to keep)
-            paths.into_iter().filter(|p| !p.ends_with("steam_autocloud.vdf")).filter_map(Item::of)
+            saves_in(&at, pair.file).into_iter().filter_map(Item::of)
         })
         .collect();
     items.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
@@ -309,27 +338,12 @@ pub fn listed(plugin: &dyn GamePlugin, profile: &Path, kind: Kind, path: &Path) 
 /// Copies one save of the profile at `from` (`item`, one of its [`items`]) into the profile at `to`'s saves (its own,
 /// or the shared ones when it has none; `to` None: the shared ones), the same name replaced. Refused onto itself.
 pub fn copy_save(plugin: &dyn GamePlugin, from: &Path, item: &Item, to: Option<&Path>) -> Result<()> {
-    let from_own = has(from, Kind::Saves);
-    let to = to.filter(|to| has(to, Kind::Saves));
-    let pair = pairs(plugin, Kind::Saves, from).into_iter().find(|pair| {
-        let folder = if from_own { &pair.own } else { &pair.real };
-        item.path.parent() == Some(folder.as_path())
-    });
-    let pair = pair.ok_or_else(|| crate::error::Error::not_found("save", item.name.clone()))?;
-    let folder = match to {
-        Some(to) => to.join(Kind::Saves.dir()).join(pair.own.file_name().unwrap_or_default()),
-        None => pair.real,
-    };
-    let target = folder.join(&item.name);
-    if target == item.path {
+    let copy = copies(plugin, Kind::Saves, from, to).into_iter().find(|(from, _)| *from == item.path);
+    let (from, to) = copy.ok_or_else(|| crate::error::Error::not_found("save", item.name.clone()))?;
+    if from == to {
         return Err(crate::error::Error::refused("Save", item.name.clone(), "it is already there"));
     }
-    if item.folder {
-        files::copy_dir(&item.path, &target)
-    } else {
-        std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
-        std::fs::copy(&item.path, &target).map(drop).map_err(io("copy", &item.path))
-    }
+    files::copy_in_place_of(&from, &to)
 }
 
 #[cfg(test)]
@@ -405,6 +419,8 @@ mod tests {
 
         // (its own saves go to Q, which shares the game's: into the shared ones)
         std::fs::write(p.join(r"Saves\Saves\1.sav"), "P's").unwrap();
+        assert_eq!(replaced(&game, Kind::Saves, &p, Some(&q), None), ["1.sav"]);
+        assert_eq!(replaced(&game, Kind::Saves, &q, Some(&q), None), Vec::<String>::new(), "(the same file)");
         copy_saves(&game, &p, Some(&q)).unwrap();
         assert!(copy_saves(&game, &q, Some(&q)).is_err(), "(shared to shared: refused)");
         assert_eq!(std::fs::read_to_string(real.join(r"Saves\1.sav")).unwrap(), "P's");

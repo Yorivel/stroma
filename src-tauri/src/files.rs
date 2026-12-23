@@ -263,6 +263,87 @@ pub fn copy_dir_with(
     Ok(true)
 }
 
+/// Renames `from` to `to`, waiting a few seconds for a virus scanner or Explorer that still holds something in it.
+pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    const TRIES: u32 = 20;
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+    // (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION)
+    let held = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32));
+    for _ in 1..TRIES {
+        match fs::rename(from, to) {
+            Err(e) if held(&e) && from.exists() => std::thread::sleep(PAUSE),
+            done => return done,
+        }
+    }
+    fs::rename(from, to)
+}
+
+/// Puts the file or folder `new` in the place of `target`. What was there goes to the Recycle Bin once the new one is
+/// in, and waits as `old` (a free name on the same drive) until then: when anything fails it is back, or the error says
+/// where it is.
+fn swap_in(new: &Path, target: &Path, old: &Path) -> Result<()> {
+    if fs::symlink_metadata(target).is_err() {
+        return rename(new, target).map_err(io("move into place", target));
+    }
+    rename(target, old).map_err(io("move", target))?;
+    if let Err(e) = rename(new, target) {
+        rename(old, target).map_err(io("move back", old))?;
+        return Err(io("move into place", target)(e));
+    }
+    // (the Recycle Bin refuses some: the new one is in all the same, and the old one is there to be found)
+    if let Err(e) = recycle(old) {
+        log::warn!("what {} replaced stays in {}: {e}", target.display(), old.display());
+    }
+    Ok(())
+}
+
+/// Puts the folder `new` in the place of `target` ([`swap_in`]); what was there waits in the folder `aside`, which is
+/// there only meanwhile, or for one the Recycle Bin refuses.
+pub fn replace_dir(new: &Path, target: &Path, aside: &Path) -> Result<()> {
+    create_dirs(target.parent().into_iter().chain([aside]))?;
+    let swapped = swap_in(new, target, &free(&aside.join(target.file_name().unwrap_or_default())));
+    let _ = fs::remove_dir(aside); // (only when it is empty)
+    swapped
+}
+
+/// Copies a file or folder to `to`: whole before it takes that name, what was there to the Recycle Bin. The same file
+/// already there is left alone.
+pub fn copy_in_place_of(from: &Path, to: &Path) -> Result<()> {
+    if same_file(from, to) {
+        return Ok(());
+    }
+    create_dirs(to.parent())?;
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let beside = |ending: &str| free(&to.with_file_name(format!("{name}.{ending}")));
+    let new = beside("new");
+    let copied =
+        if from.is_dir() { copy_dir(from, &new) } else { fs::copy(from, &new).map(drop).map_err(io("copy", from)) };
+    let placed = copied.and_then(|()| swap_in(&new, to, &beside("old")));
+    if placed.is_err() {
+        let _ = if new.is_dir() { fs::remove_dir_all(&new) } else { fs::remove_file(&new) };
+    }
+    placed
+}
+
+/// Whether both are files with the same bytes.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    let size = |path: &Path| fs::metadata(path).ok().filter(fs::Metadata::is_file).map(|m| m.len());
+    size(a).is_some() && size(a) == size(b) && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// `path`, or with a number after its name ("Name (2)") when something is there.
+fn free(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut found = path.to_owned();
+    for n in 2.. {
+        if fs::symlink_metadata(&found).is_err() {
+            break;
+        }
+        found = path.with_file_name(format!("{name} ({n})"));
+    }
+    found
+}
+
 /// Moves a file or folder to the Recycle Bin, whole (Windows' own file operation, as Explorer's Delete). Files in it
 /// named like a device get an ordinary name first: that operation refuses them.
 pub fn recycle(path: &Path) -> Result<()> {
@@ -447,6 +528,45 @@ mod tests {
         assert_eq!(names, ["_Aux.txt", "__nul", "_nul", "null.txt"]);
         recycle(&game).unwrap();
         assert!(!game.exists());
+    }
+
+    #[test]
+    fn a_folder_is_replaced_only_once_the_new_one_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, target, aside) =
+            (dir.path().join("new"), dir.path().join("Mods").join("A"), dir.path().join("Aside"));
+        let text = || fs::read_to_string(target.join("a.txt")).unwrap();
+        for (i, said) in ["first", "second"].into_iter().enumerate() {
+            fs::create_dir_all(&new).unwrap();
+            fs::write(new.join("a.txt"), said).unwrap();
+            fs::write(new.join(format!("only {i}.txt")), "").unwrap();
+            replace_dir(&new, &target, &aside).unwrap();
+            assert_eq!(text(), said);
+        }
+        assert!(!target.join("only 0.txt").exists(), "(not mixed)");
+        assert!(!aside.exists() && !new.exists());
+        assert!(replace_dir(&new, &target, &aside).is_err(), "(there is no new one)");
+        assert_eq!(text(), "second", "the old one is back");
+        assert!(!aside.exists());
+    }
+
+    #[test]
+    fn a_copy_takes_the_place_of_what_was_there_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("Save1"), dir.path().join("to").join("Save1"));
+        for (folder, file) in [(&from, "a.sav"), (&to, "old.sav")] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join(file), file).unwrap();
+        }
+        copy_in_place_of(&from, &to).unwrap();
+        let names: Vec<_> = fs::read_dir(&to).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["a.sav"], "(none of the old one's)");
+        assert_eq!(fs::read_dir(to.parent().unwrap()).unwrap().count(), 1, "(nothing left beside it)");
+        let (one, other) = (from.join("a.sav"), dir.path().join("to").join("b.sav"));
+        copy_in_place_of(&one, &other).unwrap();
+        assert!(same_file(&one, &other) && !same_file(&from, &to));
+        assert!(copy_in_place_of(&dir.path().join("gone"), &other).is_err());
+        assert!(same_file(&one, &other), "(what was there stays)");
     }
 
     #[test]

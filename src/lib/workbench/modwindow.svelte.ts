@@ -7,13 +7,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
-import { nameProblem } from '#lib/format.ts';
+import { nameLines, nameProblem } from '#lib/format.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
 import { leaveTexts, saveText } from './texts';
-import type { Workbench } from './context';
+import { targetOf, type Target, type Workbench } from './context';
 
 /** What the mod window needs of the workbench besides the shared context. */
 export interface ModWindowHost extends Workbench {
@@ -23,8 +23,8 @@ export interface ModWindowHost extends Workbench {
   hide(): void;
   /** The open game is running: its files stay as they are. */
   readonly running: boolean;
-  /** A change to the open game (the core answers with the new view). */
-  edit(command: string, args: Record<string, unknown>): Promise<unknown>;
+  /** A change to the open game, or to `target` (the core answers with the new view). */
+  edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
   /** A mod's programs run as tools, or join them. */
   readonly tools: Tools;
   /** The window opened at a mod (null: Game Output): its Nexus Mods tab starts over. */
@@ -210,15 +210,35 @@ export class ModWindowArea {
     const host = this.#host;
     const list = host.current?.entries.filter((e) => !e.isSeparator && !e.missing) ?? [];
     host.ask({
-      placeholder: 'Move the files to which mod? Files it already has are replaced.',
+      placeholder: 'Move the files to which mod?',
       items: list.map((e) => ({
         id: e.name,
         label: e.name,
         icon: 'package',
         description: e.enabled ? undefined : 'off in this profile',
       })),
-      onpick: (item) => void host.edit('output_to_mod', { paths, name: item.id, new: false }),
+      onpick: (item) => void this.#outputInto(item.id, paths),
     });
+  }
+
+  /** The files into the mod `name`, asked first when it has some of them already (others by the same names). */
+  async #outputInto(name: string, paths: string[]) {
+    const host = this.#host;
+    const target = targetOf(host.current);
+    const there = target && (await host.call<string[]>('output_replaces', { game: target.game, paths, name }));
+    if (!there) return;
+    const sure =
+      !there.length ||
+      (await confirm(
+        there.length === 1
+          ? `'${name}' already has '${fileName(there[0])}'. Do you want to replace it?`
+          : `'${name}' already has ${there.length} of these files. Do you want to replace them?`,
+        `${there.length === 1 ? '' : nameLines(there.map(shownPath), 'file') + '\n\n'}${
+          there.length === 1 ? "The mod's own goes" : "The mod's own go"
+        } to the Recycle Bin.`,
+        '&Replace',
+      ));
+    if (sure) await host.edit('output_to_mod', { paths, name, new: false }, target);
   }
 
   /** Deletes Game Output's files in `rows`: none is nothing here, not all of them; not while the game runs. */

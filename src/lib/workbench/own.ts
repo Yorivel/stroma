@@ -2,10 +2,10 @@
  * A profile's own saves and settings (#74; core: profile_folders.rs): the entries every menu of a profile has (its
  * row's right-click, the Profiles view's "..."), and the questions they ask: how its own start (empty, a copy of the
  * shared ones, the ones it kept), what happens to them when it shares the game's again (kept aside, or moved into the
- * shared ones, or deleted), and a confirm before Copy Saves To replaces saves. Also the Saves view's rows and menus
+ * shared ones, or deleted), and a confirm when copying would replace some there, naming them. Also the Saves view's rows and menus
  * (the profile's saves and settings files, its own or the shared ones).
  */
-import { bytes, shortDate } from '#lib/format.ts';
+import { bytes, nameLines, shortDate } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { MenuEntry, OwnKind, Profile, QuickRequest, SaveItem, SavesView } from '#lib/types.ts';
 
@@ -20,6 +20,9 @@ export interface OwnHost {
   confirm(message: string, detail: string, button: string): Promise<boolean>;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
   edit(command: string, args: Record<string, unknown>): Promise<unknown>;
+  /** The names of what copying `from`'s `kind` (`path`: this one alone) to another profile (`to`; null: the shared ones)
+   *  would replace (core: commands::replaced_saves); null when that can't be told, which was said. */
+  replaced(kind: OwnKind, from: string, to: string | null, path?: string): Promise<string[] | null>;
   /** Shows a folder in Explorer. */
   reveal(name: string, kind: OwnKind): void;
   /** A Saves view action on one of its files (core: commands::save_action): shown in Explorer, to the Recycle Bin, or
@@ -89,20 +92,45 @@ function turnOn(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
 }
 
 /** Own Saves / Own Settings turned off: kept aside, moved into the shared ones, or deleted. */
-function turnOff(host: OwnHost, name: string, kind: OwnKind) {
+function turnOff(host: OwnHost, name: string, kind: OwnKind, kept: boolean) {
   const { title, word } = WORDS[kind];
   host.ask({
     placeholder: `${name} shares the game's ${word} again: what happens to its own?`,
     items: [
-      { id: 'keep', label: 'Keep Them Aside', description: `to use when Own ${title} is turned on again` },
-      { id: 'merge', label: `Move Them into the Shared ${title}`, description: 'the same names there are replaced' },
+      {
+        id: 'keep',
+        label: 'Keep Them Aside',
+        description:
+          `to use when Own ${title} is turned on again` + (kept ? '; the ones kept before go to the Recycle Bin' : ''),
+      },
+      {
+        id: 'merge',
+        label: `Move Them into the Shared ${title}`,
+        description: 'asks first when some there have the same names',
+      },
       { id: 'delete', label: 'Delete Them', description: 'to the Recycle Bin' },
     ],
     onpick: (item) => void off(host, name, kind, item.id),
   });
 }
 
-/** Turns them off as picked (a delete once confirmed). */
+/** Asks before a copy replaces what is there by the same name, naming it; goes on unasked when there is nothing. */
+async function mayReplace(host: OwnHost, kind: OwnKind, from: string, to: string | null, path?: string) {
+  const { word } = WORDS[kind];
+  const there = await host.replaced(kind, from, to, path);
+  if (!there?.length) return !!there;
+  const where = to === null ? `The shared ${word}` : `${to}'s ${word}`;
+  return host.confirm(
+    there.length === 1
+      ? `${where} already have '${there[0]}'. Do you want to replace it?`
+      : `${where} already have ${there.length} of the same names. Do you want to replace them?`,
+    (there.length > 1 ? nameLines(there, 'file') + '\n\n' : '') +
+      `The ${there.length === 1 ? 'one' : 'ones'} there ${there.length === 1 ? 'goes' : 'go'} to the Recycle Bin.`,
+    '&Replace',
+  );
+}
+
+/** Turns them off as picked (a delete once confirmed, a move when it replaces some). */
 async function off(host: OwnHost, name: string, kind: OwnKind, how: string) {
   const { word } = WORDS[kind];
   if (
@@ -110,17 +138,13 @@ async function off(host: OwnHost, name: string, kind: OwnKind, how: string) {
     !(await host.confirm(`Delete ${name}'s own ${word}?`, 'They go to the Recycle Bin.', '&Delete'))
   )
     return;
+  if (how === 'merge' && !(await mayReplace(host, kind, name, null))) return;
   await host.edit('set_own_folders', { name, kind, on: false, off: how });
 }
 
-/** Copy Saves To another profile (`to`), or into the shared saves (null), once confirmed. */
+/** Copy Saves To another profile (`to`), or into the shared saves (null). */
 async function copySaves(host: OwnHost, from: string, to: string | null) {
-  const where = to === null ? 'the shared saves' : `${to}'s saves`;
-  if (
-    !(await host.confirm(`Copy ${from}'s saves to ${where}?`, 'Saves with the same names there are replaced.', '&Copy'))
-  )
-    return;
-  await host.edit('copy_saves', { from, to });
+  if (await mayReplace(host, 'saves', from, to)) await host.edit('copy_saves', { from, to });
 }
 
 /** The profile's own kinds that are on, as a picker names them ("own saves · own settings"). */
@@ -178,20 +202,17 @@ export function saveMenu(host: OwnHost, profile: Profile, row: SaveRow, refresh:
       keybinding: 'Shift+Alt+R',
       run: () => void host.act(kind, item.path, 'reveal'),
     },
-    ...(kind === 'saves' ? [copyTo(host, profile, 'Copy To', (to) => void copySave(host, item, to))] : []),
+    ...(kind === 'saves'
+      ? [copyTo(host, profile, 'Copy To', (to) => void copySave(host, profile.name, item, to))]
+      : []),
     'separator',
     { label: 'Delete', keybinding: 'Del', disabled: host.running, run: () => void deleteSave(host, kind, item) },
   ];
 }
 
-/** One save copied to another profile (`to`), or into the shared saves (null), once confirmed. */
-async function copySave(host: OwnHost, item: SaveItem, to: string | null) {
-  const where = to === null ? 'the shared saves' : `${to}'s saves`;
-  if (
-    !(await host.confirm(`Copy '${item.name}' to ${where}?`, 'A save with the same name there is replaced.', '&Copy'))
-  )
-    return;
-  await host.act('saves', item.path, 'copy-to', to);
+/** One save copied to another profile (`to`), or into the shared saves (null). */
+async function copySave(host: OwnHost, from: string, item: SaveItem, to: string | null) {
+  if (await mayReplace(host, 'saves', from, to, item.path)) await host.act('saves', item.path, 'copy-to', to);
 }
 
 /** A save or settings file to the Recycle Bin, once confirmed (the game writes a settings file's defaults anew). */

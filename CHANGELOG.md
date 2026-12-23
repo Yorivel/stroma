@@ -19,6 +19,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else
 - Clean Up Unused Mods: a tick means delete, no longer keep. What an update left behind starts ticked, the rest doesn't
 - The question before mods are deleted names ten and says how many more there are; with a long list its buttons were off the screen
+- Copying saves, and moving Game Output's files into a mod, ask only when something there would be replaced, and name it
 - The top of the Nexus Mods tab looks like Home's: what you are looking at is the heading, with search and the Show, Filter and Sort buttons beside it, instead of three rows of controls. Show Hidden Mods is in the Filter menu
 
 ### Fixed
@@ -35,6 +36,11 @@ All notable changes to Stroma are recorded here. The format follows
 - Updating a collection keeps each old file on until its new one is in, and records the revision only once all of it is. With a free account, or when a download failed, all its changed mods went off and the update counted as done
 - A collection's mods downloaded with a free account go in as they arrive, with the collection's choices, turned on and in its order. Its page says how many are in ("12 of 100 mods in this profile"), with Continue and Finish Without the Rest
 - A game set up again in a new library can be launched when its earlier library, now gone, left Stroma's DLL in the game's folder. Stroma took it for a stranger's file, which Check Game Files then didn't find
+- Updating a mod keeps the old version in its place until the new one is in. When something held the new files (a virus scanner), the mod was gone from the list, its old version in the Recycle Bin
+- Saves that are replaced by copied ones go to the Recycle Bin; they were gone for good. A save that is a folder is replaced whole, not mixed with the one there
+- Own Saves and Own Settings started with a copy turn on only once all of it is copied
+- The mod's files that Game Output's replace go to the Recycle Bin
+- What an install that was cut short left behind can no longer end up in the next mod
 - Renaming a mod could close Stroma when a tool's path has letters like é or я
 - One mistake in drawing a view, a tab or a window no longer takes all of Stroma away ("500 Internal Error" on an empty window): only that place says so, with Try Again and Show Output
 - A FOMOD installer that uses one name twice (two groups called "Options") emptied the window, or installed something else than was picked: names used twice are numbered now

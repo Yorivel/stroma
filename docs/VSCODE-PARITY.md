@@ -1355,9 +1355,14 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   "Revision N in this profile: a added, c changed, r removed", and the Mods rows carry New / Changed (its old version
   on hover) badges, the removed ones struck through after them (lib/collections.ts `collectionChanges`, by mod page).
 - Clean Up Unused Mods is VS Code's multi-select quick pick (`canPickMany`): the title says how many mods no profile
-  has on, the placeholder that ticked ones are kept, every box starts unticked; mods a collection's update left
-  behind come first with the `history` codicon and "Outdated: <collection> revision N no longer uses it". OK asks
-  as Delete does (the Explorer's Move to Recycle Bin question, `sureToDelete`, one implementation for both).
+  has on, a tick deletes (as every tick there marks what OK takes); mods a collection's update left behind come first,
+  ticked, with the `history` codicon and "Outdated: <collection> revision N no longer uses it". OK asks
+  as Delete does (the Explorer's Move to Recycle Bin question, `sureToDelete`, one implementation for both). Names in a
+  question are ten, then "...70 additional mods not shown" (dialogs.ts getFileNamesMessage: `nameLines`).
+- What replaces something asks only when something is there, by name (fileImportExport.ts getFileOverwriteConfirm):
+  copied saves, Game Output's files moved into a mod. What was there goes to the Recycle Bin, once the new is in place
+  (`files.rs` `replace_dir`, `copy_in_place_of`; VS Code renames an unpacked extension into place the same way, trying
+  again while something holds it: extensionManagementService.ts).
 - The row actions' 11 px prominent button is one class (`app.css .extension-action`), used by Downloads and
   Collections alike.
 

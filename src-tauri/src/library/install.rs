@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use crate::error::{io, Error, Result};
 use crate::files::{self, Document, FolderName};
@@ -368,6 +369,16 @@ const LINKERS: usize = 8;
 /// Numbers staging folders apart within a run (several archives can be staged at once).
 static STAGED: AtomicU64 = AtomicU64::new(0);
 
+/// Tells this run's staging folders from an earlier run's.
+static RUN: LazyLock<u64> = LazyLock::new(crate::clock::now);
+
+/// The games' staging folders cleared of an earlier run's leftovers in this one.
+static CLEARED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Where a mod being replaced waits until the new one is in its place; there only meanwhile, or for one the Recycle Bin
+/// refuses.
+const REPLACED: &str = "Replaced";
+
 /// Whether Stroma can install `path` (by its extension).
 pub fn is_archive(path: &Path) -> bool {
     extension(path).is_some_and(|e| ARCHIVES.contains(&e.as_str()))
@@ -663,12 +674,17 @@ impl GameSetup {
     /// A staging folder of its own for `archive`, with nothing in it yet.
     fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
-        if n == 0 && self.staging_dir().exists() {
-            // (what an earlier run left: a crash mid-install)
-            std::fs::remove_dir_all(self.staging_dir()).map_err(io("clear", self.staging_dir()))?;
+        let mut cleared = CLEARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !cleared.contains(&self.staging_dir()) {
+            // (what an earlier run left: closed or crashed mid-install. Whatever can't be cleared is in nobody's way)
+            if let Err(e) = files::missing_ok(std::fs::remove_dir_all(self.staging_dir())) {
+                log::warn!("{} couldn't be cleared: {e}", self.staging_dir().display());
+            }
+            cleared.push(self.staging_dir());
         }
+        drop(cleared);
         let staged = Staged {
-            staging: self.staging_dir().join(n.to_string()),
+            staging: self.staging_dir().join(format!("{}-{n}", *RUN)),
             archive: archive.to_owned(),
             layout: Layout::default(),
             own: Layout::default(),
@@ -686,7 +702,7 @@ impl GameSetup {
     }
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
-    /// goes to the Recycle Bin; its place in the load orders and whether it is on stay, as they are kept by name, and
+    /// goes to the Recycle Bin once the new one is in; its place in the load orders and whether it is on stay, as they are kept by name, and
     /// its update choice, the user's notes, whether it is a tool and ignored requirements, the files hidden from the game and those the
     /// user edited with it, but the edits in `drop`). Answers with the hidden files the new one doesn't have.
     pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
@@ -710,13 +726,8 @@ impl GameSetup {
         if let Some(picture) = info.picture.filter(|p| target.join(p).is_file() && !root.join(p).exists()) {
             std::fs::copy(target.join(&picture), root.join(&picture)).map_err(io("copy", target.join(&picture)))?;
         }
-        let mut gone = Vec::new();
-        if target.exists() {
-            gone = super::mod_files::hide_again(&target, &root)?;
-            files::recycle(&target)?;
-        }
-        std::fs::create_dir_all(self.mods_dir()).map_err(io("create", self.mods_dir()))?;
-        let moved = std::fs::rename(&root, &target).map_err(io("move into place", &target));
+        let gone = if target.exists() { super::mod_files::hide_again(&target, &root)? } else { Vec::new() };
+        let moved = files::replace_dir(&root, &target, &self.dir.join(REPLACED));
         drop(staged); // (its staging folder goes; the mod itself has moved out of it)
         moved.map(|()| gone)
     }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ownEntries, ownText, saveMenu, saveRows, type OwnHost } from './own';
 import type { MenuEntry, Profile, QuickRequest } from '#lib/types.ts';
@@ -13,19 +13,24 @@ const profile = (name: string, saves: boolean, kept = false): Profile => ({
   ],
 });
 
-function host(profiles: Profile[], sure = true) {
+function host(profiles: Profile[], sure = true, there: string[] = []) {
   const asked: QuickRequest[] = [];
   const edits: [string, Record<string, unknown>][] = [];
+  const questions: string[] = [];
   const h: OwnHost = {
     profiles,
     running: false,
     ask: (r) => void asked.push(r),
-    confirm: async () => sure,
+    confirm: async (message, detail) => {
+      questions.push(`${message} ${detail}`);
+      return sure;
+    },
+    replaced: async () => there,
     edit: async (command, args) => void edits.push([command, args]),
     reveal: () => {},
     act: async (kind, path, action, to) => void edits.push([action, { kind, path, to }]),
   };
-  return { h, asked, edits };
+  return { h, asked, edits, questions };
 }
 const item = (entries: MenuEntry[], label: string) =>
   entries.find((e): e is Exclude<MenuEntry, 'separator'> => typeof e === 'object' && e.label === label)!;
@@ -44,22 +49,37 @@ describe('a profile’s own saves and settings', () => {
     expect(item(ownEntries(host([p]).h, p), 'Copy Saves To').disabled).toBe(true);
   });
 
-  it('asks where own ones go when turned off, and copies saves once confirmed', async () => {
+  it('asks where own ones go when turned off, and copies saves', async () => {
     const p = profile('P', true);
     const { h, asked, edits } = host([p, profile('Q', false)]);
     const entries = ownEntries(h, p);
     item(entries, 'Own Saves').run();
     asked[0].onpick?.(asked[0].items![1]);
-    expect(edits[0]).toEqual(['set_own_folders', { name: 'P', kind: 'saves', on: false, off: 'merge' }]);
+    await vi.waitFor(() =>
+      expect(edits[0]).toEqual(['set_own_folders', { name: 'P', kind: 'saves', on: false, off: 'merge' }]),
+    );
     const to = item(entries, 'Copy Saves To')
       .submenu!.filter((e) => typeof e === 'object')
       .map((e) => e.label);
     expect(to).toEqual(['Q', 'Shared Saves']);
     item(item(entries, 'Copy Saves To').submenu!, 'Shared Saves').run();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(edits[1]).toEqual(['copy_saves', { from: 'P', to: null }]);
+    await vi.waitFor(() => expect(edits[1]).toEqual(['copy_saves', { from: 'P', to: null }]));
     expect(ownText(p)).toBe('own saves');
+  });
+
+  it('asks before it replaces saves, naming them, and only then', async () => {
+    const p = profile('P', true);
+    for (const [there, sure, asks, copies] of [
+      [[], false, 0, 1],
+      [['1.sav'], false, 1, 0],
+      [['1.sav', '2.sav'], true, 1, 1],
+    ] as [string[], boolean, number, number][]) {
+      const { h, edits, questions } = host([p, profile('Q', true)], sure, there);
+      item(item(ownEntries(h, p), 'Copy Saves To').submenu!, 'Q').run();
+      await new Promise((done) => setTimeout(done));
+      expect([questions.length, edits.length]).toEqual([asks, copies]);
+      for (const name of there) expect(questions[0]).toContain(name);
+    }
   });
 
   it('deletes own ones only once confirmed', async () => {
@@ -100,9 +120,8 @@ describe('a profile’s own saves and settings', () => {
     expect(item(item(menu, 'Copy To').submenu!, 'Q').label).toBe('Q');
     item(item(menu, 'Copy To').submenu!, 'Shared Saves').run();
     item(menu, 'Delete').run();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(edits).toEqual([
+    await new Promise((done) => setTimeout(done));
+    expect(edits.toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
       ['copy-to', { kind: 'saves', path: 'C:\\s\\Save1', to: null }],
       ['delete', { kind: 'saves', path: 'C:\\s\\Save1', to: undefined }],
     ]);

@@ -1830,6 +1830,8 @@
     ask: (request) => (quick = request),
     confirm,
     edit,
+    replaced: async (kind, from, to, path) =>
+      current && (await call<string[]>('replaced_saves', { game: current.game.id, kind, from, to, path })),
     reveal: (name, kind) => current && void call('reveal_own_folder', { game: current.game.id, name, kind }),
     async act(kind, path, action, to = null) {
       const game = current?.game;

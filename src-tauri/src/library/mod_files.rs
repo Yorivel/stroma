@@ -140,7 +140,16 @@ impl GameSetup {
         list(&dir, &[])
     }
 
-    /// Moves files or folders of `Game Output` (by path; none: everything) into the mod `name`, over the files it has.
+    /// The files of the mod `name` that [`Self::output_into_mod`] would replace with others.
+    pub fn output_replaces(&self, paths: &[String], name: &FolderName) -> Result<Vec<String>> {
+        let (output, target) = (self.output_dir(), self.mods_dir().join(name));
+        let there =
+            |path: &String| target.join(path).is_file() && !files::same_file(&output.join(path), &target.join(path));
+        Ok(self.output_paths(paths)?.into_iter().filter(there).collect())
+    }
+
+    /// Moves files or folders of `Game Output` (by path; none: everything) into the mod `name`, in place of the files it
+    /// has (which go to the Recycle Bin).
     pub fn output_into_mod(&self, paths: &[String], name: &FolderName) -> Result<()> {
         let (output, target) = (self.output_dir(), self.mods_dir().join(name));
         for path in self.output_paths(paths)? {
@@ -149,6 +158,9 @@ impl GameSetup {
             if from.is_dir() {
                 std::fs::create_dir_all(&to).map_err(io("create", &to))?;
             } else {
+                if to.is_file() && !files::same_file(&from, &to) {
+                    files::recycle(&to)?;
+                }
                 crate::session::move_file(&from, &to)?;
             }
         }
@@ -277,7 +289,11 @@ mod tests {
         let (_tmp, setup) = setup();
         crate::testing::touch(&setup.output_dir(), &["bin64\\a.ini", "bin64\\logs\\b.log", "cache\\c.bin"]);
         crate::testing::touch(&setup.mods_dir().join("A"), &["bin64\\a.ini"]);
-        setup.output_into_mod(&["bin64".into()], &FolderName::new("A").unwrap()).unwrap();
+        let a = FolderName::new("A").unwrap();
+        assert_eq!(setup.output_replaces(&[], &a).unwrap(), Vec::<String>::new(), "(the same file)");
+        std::fs::write(setup.output_dir().join("bin64\\a.ini"), "the game's").unwrap();
+        assert_eq!(setup.output_replaces(&["bin64".into()], &a).unwrap(), ["bin64\\a.ini"]);
+        setup.output_into_mod(&["bin64".into()], &a).unwrap();
         let moved = setup.mod_files("A").unwrap();
         assert_eq!(paths(&moved), ["bin64", "bin64\\a.ini", "bin64\\logs", "bin64\\logs\\b.log"]);
         assert_eq!(paths(&setup.output_files().unwrap()), ["cache", "cache\\c.bin"], "its empty folders go");
