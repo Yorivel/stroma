@@ -40,6 +40,8 @@ All notable changes to Stroma are recorded here. The format follows
 - A game set up again in a new library can be launched when its earlier library, now gone, left Stroma's DLL in the game's folder. Stroma took it for a stranger's file, which Check Game Files then didn't find
 - Updating a mod keeps the old version in its place until the new one is in. When something held the new files (a virus scanner), the mod was gone from the list, its old version in the Recycle Bin
 - Saves that are replaced by copied ones go to the Recycle Bin; they were gone for good. A save that is a folder is replaced whole, not mixed with the one there
+- Move Them into the Shared Saves deleted a profile's own saves for good when the shared place had no folder for that account (Crimson Desert, on a new Windows or another Steam account). They are moved now, and nothing of a profile's own is deleted past the Recycle Bin
+- Own Saves turned on before Crimson Desert first ran on this PC hold from the first run on; that run went into the shared saves
 - Own Saves and Own Settings started with a copy turn on only once all of it is copied
 - The mod's files that Game Output's replace go to the Recycle Bin
 - What an install that was cut short left behind can no longer end up in the next mod

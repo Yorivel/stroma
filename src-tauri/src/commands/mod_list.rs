@@ -528,8 +528,13 @@ pub fn output_to_mod(
 
 /// The files of the mod `name` that moving `paths` of `Game Output` into it would replace: asked before it does.
 #[tauri::command]
-pub fn output_replaces(state: State, game: String, paths: Vec<String>, name: String) -> Answer<Vec<String>> {
-    answer(state.game(&game).and_then(|g| g.setup.output_replaces(&paths, &g.setup.existing_mod(&name)?)))
+pub async fn output_replaces(state: State<'_>, game: String, paths: Vec<String>, name: String) -> Answer<Vec<String>> {
+    let data = answer(state.user_data())?.clone();
+    let read = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
+        let setup = ManagedGame::open(&data, &game)?.setup;
+        setup.output_replaces(&paths, &setup.existing_mod(&name)?)
+    });
+    answer(read.await.map_err(|e| e.to_string())?)
 }
 
 /// Reads a mod's text file for the editor (the copy the game uses: `library/mod_texts.rs`).
@@ -770,19 +775,23 @@ pub fn copy_saves(
 /// The names of what copying a profile's saves or settings (`from`; `path`: this one alone) to the profile `to` (none: the
 /// shared ones) would replace: asked before it does.
 #[tauri::command]
-pub fn replaced_saves(
-    state: State,
+pub async fn replaced_saves(
+    state: State<'_>,
     game: String,
     kind: crate::profile_folders::Kind,
     from: String,
     to: Option<String>,
     path: Option<std::path::PathBuf>,
 ) -> Answer<Vec<String>> {
-    answer(state.game(&game).and_then(|g| {
+    let data = answer(state.user_data())?.clone();
+    // (off the window's thread: files of the same size are read whole to compare them)
+    let read = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>> {
+        let g = ManagedGame::open(&data, &game)?;
         let dir = |name: &str| g.setup.existing_profile(name).map(|p| g.setup.profile_dir(&p));
         let (from, to) = (dir(&from)?, to.as_deref().map(dir).transpose()?);
-        Ok(crate::profile_folders::replaced(own_folders_plugin(&g)?, kind, &from, to.as_deref(), path.as_deref()))
-    }))
+        crate::profile_folders::replaced(own_folders_plugin(&g)?, kind, &from, to.as_deref(), path.as_deref())
+    });
+    answer(read.await.map_err(|e| e.to_string())?)
 }
 
 /// Open Saves Folder / Open Settings Folder (#74): the profile's own, or the game's shared one, in Explorer.
