@@ -9,6 +9,7 @@
 //! `GameSetup::carry_edits`). The user is told before, and can take the new version as its author made it
 //! ([`GameSetup::changes_in_question`]).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Serialize;
@@ -97,8 +98,12 @@ impl ModInfo {
         if own {
             return;
         }
-        // (renamed twice in a row: one move, or none when it has its old name again)
-        if let Some(last) = self.moved.last_mut().filter(|m| m.to.as_deref().is_some_and(|t| same_name(t, from))) {
+        // (renamed twice in a row: one move, or none when it has its old name again; two still when it goes into a folder
+        // of its old name, as nothing can go into itself)
+        let again = |m: &&mut Moved| {
+            m.to.as_deref().is_some_and(|t| same_name(t, from)) && below(to, &m.from).is_none_or(str::is_empty)
+        };
+        if let Some(last) = self.moved.last_mut().filter(again) {
             last.to = Some(to.to_owned());
             if last.from == to {
                 self.moved.pop();
@@ -196,24 +201,52 @@ fn still_held(dir: &Path, info: &ModInfo) -> Vec<Moved> {
     info.moved.iter().enumerate().filter(holds).map(|(_, m)| m.clone()).collect()
 }
 
+/// The names files have in a mod, and those of the folders they are in.
+struct Taken {
+    files: HashSet<String>,
+    folders: HashSet<String>,
+}
+
+impl Taken {
+    fn of(paths: &[&str]) -> Self {
+        let files: HashSet<String> = paths.iter().map(|p| files::name_key(p)).collect();
+        let folders = files.iter().flat_map(|p| folders_of(p)).map(str::to_owned).collect();
+        Self { files, folders }
+    }
+
+    /// Whether no file can be at `path`: a file or folder is there, or a file has the name of a folder on the way.
+    fn has(&self, path: &str) -> bool {
+        let key = files::name_key(path);
+        self.files.contains(&key) || self.folders.contains(&key) || folders_of(&key).any(|f| self.files.contains(f))
+    }
+}
+
+/// The folders `path` is in, the innermost first.
+fn folders_of(path: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(path.rsplit_once('\\'), |(at, _)| at.rsplit_once('\\')).map(|(at, _)| at)
+}
+
 /// Where each of `files` (a new version's) goes by `moves`, and the moves that can't be done: something has the name.
 fn replay<'a>(files: &[String], moves: &'a [Moved]) -> (Vec<Option<String>>, Vec<&'a Moved>, Vec<&'a Moved>) {
     let mut now: Vec<Option<String>> = files.iter().cloned().map(Some).collect();
     let (mut done, mut lost) = (Vec::new(), Vec::new());
     for m in moves {
-        let is_from = |path: &Option<String>| path.as_deref().is_some_and(|p| below(p, &m.from).is_some());
-        if !now.iter().any(is_from) {
+        let is_from = |path: &&str| below(path, &m.from).is_some();
+        let (going, staying): (Vec<&str>, Vec<&str>) = now.iter().flatten().map(String::as_str).partition(is_from);
+        if going.is_empty() {
             continue; // (done already, or its author took it out)
         }
-        let in_the_way = |path: &Option<String>, to: &str| {
-            !is_from(path) && path.as_deref().is_some_and(|p| below(p, to).is_some() || below(to, p).is_some())
-        };
-        if m.to.as_deref().is_some_and(|to| now.iter().any(|path| in_the_way(path, to))) {
+        // (a folder goes into one of its new name, but not over a file there)
+        let taken = Taken::of(&staying);
+        if m.to
+            .as_deref()
+            .is_some_and(|to| going.iter().filter_map(|p| moved_to(p, &m.from, to)).any(|p| taken.has(&p)))
+        {
             lost.push(m);
             continue;
         }
         done.push(m);
-        for path in now.iter_mut().filter(|path| is_from(path)) {
+        for path in now.iter_mut().filter(|path| path.as_deref().is_some_and(|p| is_from(&p))) {
             *path = m.to.as_deref().and_then(|to| moved_to(path.as_deref()?, &m.from, to));
         }
     }
@@ -231,7 +264,17 @@ fn apply(new: &Path, moves: &[Moved]) -> Result<Vec<Moved>> {
             Some(to) => {
                 let to = new.join(inside(to)?);
                 files::create_dirs(to.parent())?;
-                std::fs::rename(&from, &to).map_err(io("rename", &from))?;
+                if from.is_dir() && to.is_dir() && !same_name(&m.from, m.to.as_deref().unwrap_or_default()) {
+                    // (its files among those there, whose names are others: `replay`)
+                    for file in list(&from, &[])?.iter().filter(|f| !f.dir) {
+                        let target = to.join(&file.path);
+                        files::create_dirs(target.parent())?;
+                        std::fs::rename(from.join(&file.path), &target).map_err(io("move", &target))?;
+                    }
+                    std::fs::remove_dir_all(&from).map_err(io("delete", &from))?;
+                } else {
+                    std::fs::rename(&from, &to).map_err(io("rename", &from))?;
+                }
             }
             None if from.is_dir() => std::fs::remove_dir_all(&from).map_err(io("delete", &from))?,
             None => std::fs::remove_file(&from).map_err(io("delete", &from))?,
@@ -574,9 +617,24 @@ mod tests {
         let new = version("two", &[("data\\a.txt", b"5"), ("stuff\\c.txt", b"6"), ("own.ini", b"7")]);
         let changes = setup.changes_in_question(&name, &new);
         assert_eq!(changes.doubtful, ["stuff\\a.txt (edited)", "own.ini (new)"]);
+        setup.carry_changes(&name, &new).unwrap();
+        assert_eq!(files_in(&new), ["own.ini", "stuff\\a.txt", "stuff\\c.txt"], "in the author's folder of that name");
+        assert_eq!(std::fs::read(new.join("stuff\\a.txt")).unwrap(), b"mine");
         let new = version("three", &[("data\\a.txt", b"1"), ("stuff", b"a file")]);
         assert_eq!(setup.changes_in_question(&name, &new).doubtful[0], "data → stuff");
         assert_eq!(apply(&new, &[moved("data", Some("stuff"))]).unwrap(), []);
+    }
+
+    #[test]
+    fn a_folder_can_go_into_one_of_its_old_name() {
+        let (tmp, setup, name) = setup(&[("a\\x.txt", b"1")]);
+        setup.rename_mod_file("A", "a", "t").unwrap();
+        setup.paste_mod_files("A", "a", "A", &["t".into()], true, false).unwrap();
+        assert_eq!(files_in(&setup.mods_dir().join(&name)), ["a\\t\\x.txt"]);
+        let new = tmp.path().join("new");
+        crate::testing::files(&new, &[("a\\x.txt", b"2")]);
+        setup.carry_changes(&name, &new).unwrap();
+        assert_eq!(files_in(&new), ["a\\t\\x.txt"]);
     }
 
     #[test]
