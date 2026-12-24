@@ -28,7 +28,13 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     notify: (severity, message) => void log.push(`${severity}: ${message}`),
     current,
     ask: (request) => answer?.(request),
-    downloads: { trackedIds: new Set(), tracked: null, endorsed: null, load: async () => {} } as unknown as Downloads,
+    downloads: {
+      trackedIds: new Set(),
+      tracked: null,
+      endorsed: null,
+      load: async () => {},
+      holding: () => undefined,
+    } as unknown as Downloads,
     installing: { optionsEntries: () => [], renameEntries: () => [] } as unknown as Installing,
     tools: {
       addModTool: async (name: string) => void log.push(`add tool ${name}`),
@@ -281,5 +287,58 @@ describe('ModListActions', () => {
     expect(list.map((e) => e.name)).toEqual(['Group', 'Beta', 'Alpha', 'Gamma']);
     await actions.moveBelow('Gone', 'Beta');
     expect(list).toHaveLength(4);
+  });
+
+  it('installs another version in the place of a mod, and Auto Update leaves it then', async () => {
+    const log: string[] = [];
+    let items: PickItem[] = [];
+    const list = [mod('Alpha', { nexusId: 5, updates: 'auto' })];
+    const { h } = host(log, (request) => ((items = request.items!), request.onpick?.(items[1])), list);
+    const file = (fileId: number, version: string, more = {}) => ({
+      fileId,
+      version,
+      name: 'Alpha',
+      date: fileId,
+      ...more,
+    });
+    const archives = [
+      { file: 'a2.zip', title: 'Alpha', version: '2.0', fileId: 20, modified: 2, installed: ['Alpha'] },
+      { file: 'a1.zip', title: 'Alpha', version: '1.0', fileId: 10, modified: 1, installed: [] },
+    ];
+    Object.assign(h.downloads, {
+      holding: () => ({ archives, installed: [] }),
+      archive: (name: string) => `D:\\dl\\${name}`,
+      pageEntries: () => [],
+      openPlace: () => ({}),
+      readFiles: async () => {},
+      filesOf: () => ({ state: 'there' }),
+      files: {
+        5: [
+          file(30, '9', { groupId: 2 }),
+          file(20, '2.0', { groupId: 1 }),
+          file(15, '1.5', { groupId: 1 }),
+          file(10, '1.0', { groupId: 1 }),
+          file(5, '0.5', { groupId: 1, category: 'REMOVED' }),
+        ],
+      },
+    });
+    h.installing.install = async (files, options) => {
+      log.push(`install ${files} over ${options?.replace}`);
+      return { installed: [{ name: 'Alpha' }], failed: [] } as never;
+    };
+    const actions = new ModListActions(h);
+    expect(labels(actions.menu(list[0], list))).toEqual(
+      expect.arrayContaining(['Reinstall', 'Install Another Version...']),
+    );
+    actions.versionEntry(list[0])[0].run();
+    await vi.waitFor(() => expect(log).toHaveLength(3));
+    expect(items.map((i) => [i.label, !!i.checked, i.separator])).toEqual([
+      ['2.0', true, 'downloaded'],
+      ['1.0', false, undefined],
+      ['1.5', false, 'on Nexus Mods, from its page'],
+      ['9', false, undefined],
+    ]);
+    expect(log[0]).toBe('install D:\\dl\\a1.zip over Alpha');
+    expect(log[1]).toBe('set_mod_updates {"name":"Alpha","updates":null}');
   });
 });

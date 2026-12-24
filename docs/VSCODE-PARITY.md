@@ -1395,6 +1395,10 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   with where it stands in the open profile (the warning colour for those not installed or switched off), the
   author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden
   desktop.
+- Reinstall and Install Another Version... in a mod's menu (`extensionsActions.ts:1462`, `:1665-1700`, Install Specific
+  Version...): a pick of the mod's archives, then its page's files, those of the same file first, the installed one
+  ticked. As in VS Code, a version that was picked isn't updated by itself: Auto Update goes off. A free account gets
+  the page's files on the page.
 - Update All Mods... and Check for Mod Updates (`extensions.contribution.ts:716`, `:777-799`): Mods menu and Command
   Palette, Update All... also above Show > Updates in the Nexus Mods tab. Stroma never updates by itself (#46): a list
   with every waiting mod ticked comes first, which also names those the user changed. One notification for all of them,

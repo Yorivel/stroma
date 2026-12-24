@@ -52,6 +52,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's page shows its description from Nexus Mods before you install it, with Read More for all of it
 - Update All Mods (Premium) in the Mods menu, the Command Palette and above the Nexus Mods tab's updates: a list to untick from, then one progress and one summary. The mods you changed are named in the list
 - Check for Mod Updates, and the number of mods with an update on the Downloads icon
+- Install Another Version... and Reinstall in a mod's menu: the versions still downloaded, then the page's others. A mod you put on another version is taken off Auto Update
 
 ### Changed
 

@@ -4,7 +4,7 @@
  * and Clean Up Unused Mods. Moved out of Workbench.svelte in #66.
  */
 import { copyText } from '#lib/dom.ts';
-import { nameLines, plural } from '#lib/format.ts';
+import { nameLines, plural, shortDate } from '#lib/format.ts';
 import { entryOf } from '#lib/commands.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
@@ -14,6 +14,7 @@ import {
   type Entry,
   type GameView,
   type MenuEntry,
+  type ModFile,
   type ModUpdates,
   type ModWindowTab,
   type PickItem,
@@ -25,7 +26,7 @@ import type ModList from '#lib/components/ModList.svelte';
 import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
-import type { Installing } from './installing.svelte';
+import type { Installed, Installing } from './installing.svelte';
 import type { Tools } from './tools.svelte';
 
 /** What the mod list's actions need of the workbench besides the shared context. */
@@ -70,6 +71,17 @@ interface Moved {
   entries: Entry[];
 }
 const sameTarget = (a: Target, b: Target) => a.game === b.game && a.profile === b.profile;
+
+/** A menu entry that does something; also a button's. */
+type Action = { label: string; disabled: boolean; run: () => void };
+
+/** A version to install in a mod's place; `checked`: the one it has. */
+type Version = PickItem & { install: () => Promise<Installed | null> };
+const item = (label: string, version: string | null, date: number, isInstalled: boolean) => ({
+  label: version ?? label,
+  description: [version && label, shortDate(date), isInstalled && 'installed'].filter(Boolean).join(', '),
+  checked: isInstalled,
+});
 
 /** From how many mods on a change has a notification with Undo. */
 const MANY = 10;
@@ -137,7 +149,13 @@ export class ModListActions {
       ...(at.parts && one ? [entryOf(this.commands.chooseParts, at)] : []),
       ...(several || at.missing
         ? []
-        : [...host.installing.optionsEntries(at), this.fixFiles(at), ...this.#toolEntries(at)]),
+        : [
+            ...host.installing.optionsEntries(at),
+            this.fixFiles(at),
+            ...this.reinstallEntry(at),
+            ...this.versionEntry(at),
+            ...this.#toolEntries(at),
+          ]),
       'separator',
       addSeparator,
       filterMods,
@@ -173,6 +191,82 @@ export class ModListActions {
       disabled: this.#host.running,
       run: () => void this.#host.installing.sortFiles({ name: mod.name }),
     };
+  }
+
+  /** Installs a mod again from the archive it came from, if that is still there. */
+  reinstallEntry(mod: Entry): Action[] {
+    const { downloads, installing, running } = this.#host;
+    const own = downloads.holding(mod.name)?.archives.find((a) => a.installed.includes(mod.name));
+    if (!own) return [];
+    const run = () => void installing.install([downloads.archive(own.file)], { replace: mod.name });
+    return [{ label: 'Reinstall', disabled: running, run }];
+  }
+
+  /** Another version of a mod in its place (VS Code's Install Specific Version..., extensionsActions.ts:1462): the way
+   *  back after an update that went wrong. */
+  versionEntry(mod: Entry): Action[] {
+    const { downloads, nexusDomain, running } = this.#host;
+    const others = downloads.holding(mod.name)?.archives.some((a) => !a.installed.includes(mod.name));
+    if (!others && !(mod.nexusId != null && nexusDomain)) return [];
+    return [{ label: 'Install Another Version...', disabled: running, run: () => void this.#chooseVersion(mod) }];
+  }
+
+  /** The versions of a mod to install in its place: its archives, then its page's other files, the same file's first. */
+  async #chooseVersion(mod: Entry) {
+    const host = this.#host;
+    const { downloads, installing } = host;
+    const into = downloads.openPlace();
+    const target = targetOf(host.current);
+    if (!target) return;
+    const download = downloads.holding(mod.name);
+    const id = mod.nexusId ?? null;
+    if (id !== null && into) await downloads.readFiles(id);
+    const files = (id !== null && into && downloads.files[id]) || [];
+    const archives = [...(download?.archives ?? [])].sort((a, b) => b.modified - a.modified);
+    const fileOf = (fileId: number | null) => files.find((f) => f.fileId === fileId);
+    const own = archives.find((a) => a.installed.includes(mod.name));
+    const installed = own?.fileId ?? download?.installed.find((i) => i.name === mod.name)?.fileId ?? null;
+    const group = fileOf(installed)?.groupId ?? null;
+    const isSame = (f: ModFile) => group !== null && f.groupId === group;
+    const here: Version[] = archives.map((a) => ({
+      ...item(a.title, a.version, fileOf(a.fileId)?.date ?? a.modified, a === own),
+      id: a.file,
+      install: () => installing.install([downloads.archive(a.file)], { replace: mod.name, target }),
+    }));
+    const there: Version[] = files
+      .filter((f) => !archives.some((a) => a.fileId === f.fileId) && !['REMOVED', 'DELETED'].includes(f.category))
+      .sort((a, b) => Number(isSame(b)) - Number(isSame(a)) || b.date - a.date)
+      .map((f) => ({
+        ...item(f.name, f.version, f.date, f.fileId === installed),
+        id: `${f.fileId}`,
+        install: () => downloads.getFile(id!, f.fileId, { replace: mod.name, into: into!, name: mod.name }),
+      }));
+    if (here[0]) here[0].separator = 'downloaded';
+    if (there[0]) there[0].separator = host.premium ? 'on Nexus Mods' : 'on Nexus Mods, from its page';
+    const read = id === null ? null : downloads.filesOf(id);
+    if (read?.state === 'failed')
+      host.notify('warning', `Couldn't read ${mod.name}'s files on Nexus Mods: ${read.why}`);
+    const items = [...here, ...there];
+    if (!items.length) return;
+    host.ask({
+      placeholder: `Select the version of ${mod.name} to install`,
+      noMatches: 'No matching versions',
+      matchOnDescription: true,
+      items,
+      onpick: (picked) =>
+        void this.#installVersion(
+          mod,
+          target,
+          items.find((v) => v.id === picked.id)!,
+        ),
+    });
+  }
+  /** (extensionsWorkbenchService.ts: a version that was picked isn't updated by itself) */
+  async #installVersion(mod: Entry, target: Target, version: Version) {
+    const done = await version.install();
+    if (!done?.installed.length || mod.updates !== 'auto' || version.checked) return;
+    await this.#host.edit('set_mod_updates', { name: mod.name, updates: null }, target);
+    this.#host.notify('info', `Auto Update is off for '${mod.name}', so that this version stays.`);
   }
 
   // A mod's updates (#46): VS Code's Auto Update (its extension menu's "0_update" group; Premium only here, as a

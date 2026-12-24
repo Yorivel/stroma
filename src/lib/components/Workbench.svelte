@@ -743,22 +743,11 @@
         .flatMap((e) => (typeof e === 'object' && e.run ? [{ label: e.label, disabled: e.disabled, run: e.run }] : []));
     const mod = modWindow.mod;
     if (!mod) return [];
-    const download = downloads.holding(mod.name);
-    const archive = download?.archives.find((a) => a.installed.includes(mod.name));
     const runs = isRunning ? `${current?.game.name} is running` : undefined;
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
       { label: mod.enabled ? 'Disable' : 'Enable', run: () => modActions.setEnabled([mod], !mod.enabled) },
-      ...(archive
-        ? [
-            {
-              label: 'Reinstall',
-              disabled: isRunning,
-              why: runs,
-              run: () => void installing.install([downloads.archive(archive.file)], { replace: mod.name }),
-            },
-          ]
-        : []),
+      ...modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs })),
       { ...entryOf(modActions.commands.delete, [mod]), disabled: isRunning, why: runs },
     ];
   });
@@ -780,6 +769,7 @@
         ...modActions.fixFiles(mod),
         run: () => void closeMod().then((closed) => void (closed && installing.sortFiles({ name: mod.name }))),
       },
+      ...modActions.versionEntry(mod),
       'separator',
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
