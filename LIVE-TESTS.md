@@ -71,3 +71,32 @@ exist. Try Again`. The wording reads oddly, and Try Again can't help there. The 
   refresh.
 - A library in a folder of the user's own gives two notifications at each start of a fresh setup (own folder, temporary folder);
   right for this test's place.
+
+## Phase 2: every list, key and place behaves the same
+
+Throwaway Game, 301 mods and about 200 downloads, debug build.
+
+| Test                                                                                        | What happened                                                                                                                                                                                            | Result         |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Mod list by keyboard: Home, End, Up, Down, Page Up, Shift+Down, Ctrl+A, Escape, Left, Right | The arrows move the active row only, Shift selects, Ctrl+A takes the list, Escape clears the selection and keeps the row, Left goes to the group and Right to its first mod                              | passed         |
+| The same keys in Downloads, Explorer and Conflicts                                          | The same (Home, Down, Shift+Down, Ctrl+A, Escape)                                                                                                                                                        | passed         |
+| 150 Down presses as fast as they can be sent                                                | On row 147 after 0.2 s (the start was the first group), worst frame gaps 13 and 6 ms                                                                                                                     | passed         |
+| Ctrl+F "Mod 27", F3, Escape                                                                 | "1 of 10", then the next one; the found mod is selected and the list has the keyboard again                                                                                                              | passed         |
+| Alt+Down, Alt+Up on a mod                                                                   | Swaps with its neighbour and back, the row stays active. The status region says "Mod 105 moved to 107"                                                                                                   | passed         |
+| Drag, then Escape                                                                           | The drag ends, the order and the selection stay                                                                                                                                                          | passed         |
+| Drag three rows down                                                                        | Lands three places lower                                                                                                                                                                                 | passed         |
+| Ctrl+Tab to another tab and back                                                            | Scroll place 2400 and the selected mod the same                                                                                                                                                          | passed         |
+| An archive added and one deleted outside, then back to the window                           | Both show without Refresh                                                                                                                                                                                | passed         |
+| A file of a mod deleted in Windows Explorer                                                 | Tried with a whole mod folder (phase 1's table), not with one file                                                                                                                                       | not tested     |
+| Tab through the whole window                                                                | 20 stops, from the title bar to the status bar, each with a name, no trap. No button without a name                                                                                                      | passed         |
+| Narrator                                                                                    | Not listened to. What Windows gives a screen reader (UI Automation): the tree "Mod list", its active row with the focus. See the remarks below                                                           | partly         |
+| High contrast, dark and light                                                               | Both looked at: borders, active row, dimmed mods and conflict arrows can be told apart                                                                                                                   | passed         |
+| Whether Storage's title is cut off                                                          | No; a long path ends in "...". But everything right of the list touches the window's right edge: no margin at the drive's bar, the table and "Own folder" (window 1184 x 791). Not compared with VS Code | see left       |
+| A new save showing once the game ends                                                       | Needs a game                                                                                                                                                                                             | not tested yet |
+
+Remarks:
+
+- A row's name for a screen reader is put together from everything in it: `Disable Mod 000 renamed Mod 000 renamed Conflicts 1.0 1`,
+  so the mod's name comes twice, and a group starts with the fold icon's own character (U+EAB4). An `aria-label` on the row would
+  give one clean name.
+- After a restart the profile tabs are back, but not a file that was open in a tab of its own.
