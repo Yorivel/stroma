@@ -16,8 +16,9 @@ export type Dragged =
   /** Mods and separators of the mod list. */
   | { kind: 'entries'; entries: Entry[] }
   /** Mods from elsewhere for the list of `game` (downloads, cards, archives): `put` installs them there, or moves those
-   *  that are installed. `files`: from Windows, which the whole window takes. */
-  | { kind: 'mods'; game: string; put: (place: ListPlace) => void; files?: boolean }
+   *  that are installed. `files`: the paths of files from Windows (not only archives: `game` is empty without one), which
+   *  the whole window takes, and a mod's files. */
+  | { kind: 'mods'; game: string; put: (place: ListPlace) => void; files?: string[] }
   /** A game of the Storage page: `move` moves it to another library. */
   | { kind: 'game'; library: string; move: (to: LibraryView) => void; refuses: (to: LibraryView) => string | undefined }
   /** A row of a tree or a list, which only that one takes (`of`). */

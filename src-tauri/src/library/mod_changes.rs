@@ -116,7 +116,7 @@ impl ModInfo {
     }
 
     /// Records that `path` was deleted; `files` as in [`Self::record_move`].
-    fn record_delete(&mut self, path: &str, files: &[String]) {
+    pub(super) fn record_delete(&mut self, path: &str, files: &[String]) {
         let own = self.all_new(files);
         self.edited.retain(|e| below(&e.file, path).is_none());
         if own {
@@ -130,7 +130,7 @@ impl ModInfo {
     }
 
     /// Records a file the user put there.
-    fn record_new(&mut self, path: &str) {
+    pub(super) fn record_new(&mut self, path: &str) {
         if !self.edited.iter().any(|e| same_name(&e.file, path)) {
             self.edited.push(Edited { file: path.to_owned(), original: String::new() });
         }
@@ -159,7 +159,7 @@ fn typed(path: &str) -> Result<String> {
 }
 
 /// `name` in the folder `folder` of a mod (empty: at its top).
-fn join(folder: &str, name: &str) -> String {
+pub(super) fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_owned()
     } else {
@@ -168,12 +168,12 @@ fn join(folder: &str, name: &str) -> String {
 }
 
 /// The folder and the name in `path`.
-fn split(path: &str) -> (&str, &str) {
+pub(super) fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('\\').unwrap_or(("", path))
 }
 
 /// The name a copy of `name` gets beside it: "a copy.txt", then "a copy 2.txt" (fileActions.ts `incrementFileName`).
-fn next_copy(name: &str, folder: bool) -> String {
+pub(super) fn next_copy(name: &str, folder: bool) -> String {
     let (stem, ending) = match name.rfind('.') {
         Some(at) if at > 0 && !folder => name.split_at(at),
         _ => (name, ""),
@@ -315,7 +315,7 @@ fn said(m: &Moved) -> String {
 
 impl GameSetup {
     /// The mod `name`, its folder's record ready to be changed, for a change to its files.
-    fn to_change(&self, name: &str) -> Result<(FolderName, ModInfo)> {
+    pub(super) fn to_change(&self, name: &str) -> Result<(FolderName, ModInfo)> {
         let name = self.existing_mod(name)?;
         let info = self.mod_info_to_change(&name)?;
         Ok((name, info))
@@ -323,7 +323,7 @@ impl GameSetup {
 
     /// Refuses `path` where it is Stroma's own (the record, the picture) or one of the mod's parts, which profiles choose
     /// by their names.
-    fn may_change(info: &ModInfo, path: &str) -> Result<()> {
+    pub(super) fn may_change(info: &ModInfo, path: &str) -> Result<()> {
         inside(path)?;
         let is = |own: &str| same_name(own, &shown_path(path));
         if is(mod_info::FILE) || info.picture.as_deref().is_some_and(is) {

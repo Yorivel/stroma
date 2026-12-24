@@ -38,6 +38,7 @@
     onaction,
     oncheck,
     drop,
+    dropFiles,
     edit = null,
     first = false,
     place,
@@ -69,6 +70,12 @@
       moves?: (row: Row) => boolean;
       land: (row: Row, over: Row | null, lower: boolean, all: Row[]) => TreeLanding | null;
       put: (row: Row, landing: TreeLanding, all: Row[]) => void;
+    };
+    /** Files from Windows can be dropped: the key of the row they go into with the pointer over `over` (null: beside the
+     *  rows; '': the whole tree), what the label says of it, and putting them there. */
+    dropFiles?: {
+      into: (over: Row | null) => { key: string; says: string };
+      put: (paths: string[], key: string) => void;
     };
     /** The row (by its key) whose name is typed, and the box for it. */
     edit?: { key: string; box: Snippet } | null;
@@ -140,17 +147,26 @@
   const drops: DropPlace = {
     scrolls: 'y',
     leave: () => (landing = null),
-    over(_, { y, element }) {
+    over(dragged, { y, element }) {
       const row = draggedRow();
+      const files = dropFiles && dragged.kind === 'mods' && dragged.files ? dropFiles : null;
       const at = element.closest<HTMLElement>('[data-key]');
       const over = rowOf(at?.dataset.key) ?? null;
       const box = at?.getBoundingClientRect();
-      landing = (row && drop?.land(row, over, !!box && y > box.top + box.height / 2, along(row))) ?? null;
-      const opens = row && over?.foldable && folded[over.key];
-      return { accept: !!landing, open: opens ? { key: over.key, run: () => fold(over, true) } : undefined };
+      const into = files?.into(over);
+      landing = into
+        ? { key: into.key, edge: 'into' }
+        : ((row && drop?.land(row, over, !!box && y > box.top + box.height / 2, along(row))) ?? null);
+      const opens = (row || files) && over?.foldable && folded[over.key];
+      return {
+        accept: !!landing,
+        says: into?.says,
+        open: opens ? { key: over.key, run: () => fold(over, true) } : undefined,
+      };
     },
     drop(dragged) {
       const row = dragged.kind === 'row' ? rowOf(dragged.key) : undefined;
+      if (dragged.kind === 'mods' && dragged.files && landing) dropFiles?.put(dragged.files, landing.key);
       if (row && landing) drop?.put(row, landing, along(row));
     },
   };
@@ -159,6 +175,7 @@
     void rows;
     untrack(() => {
       const { dragged } = drag;
+      if (dragged?.kind === 'mods' && dragged.files) return void tick().then(() => drag.again());
       if (dragged?.kind !== 'row' || dragged.of !== self) return;
       if (draggedRow()) void tick().then(() => drag.again());
       else drag.end(false);
@@ -226,7 +243,7 @@
   }}
   {@attach scrollbar()}
   {@attach place !== undefined && keepsScroll(place)}
-  {@attach drop && takesDrops(drops)}
+  {@attach (drop || dropFiles) && takesDrops(drops)}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div

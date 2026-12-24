@@ -35,6 +35,7 @@ pub mod install;
 pub mod layout;
 pub mod load_order;
 pub mod meta_ini;
+pub mod mod_additions;
 pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;

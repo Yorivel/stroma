@@ -8,6 +8,7 @@
    * Game Output (no `mod`) has the same window without notes: its files can become a mod, go into one or be deleted.
    */
   import LoadState from './LoadState.svelte';
+  import { takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import { valueOf, type Loaded } from '#lib/loaded.ts';
   import NotesEditor from './NotesEditor.svelte';
   import TextFiles from './TextFiles.svelte';
@@ -23,6 +24,7 @@
   import type { Made, Naming } from '#lib/workbench/modwindow.svelte.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import {
+    baseName,
     fileRows,
     folderOf,
     ownConflictRows,
@@ -56,6 +58,7 @@
     fileKey,
     canMove,
     onmovefiles,
+    onaddfiles,
     blankMenu,
     naming,
     typed = $bindable(),
@@ -105,6 +108,8 @@
     /** Whether dragged files can go into a folder ('': the top), and the move; the path to show then. */
     canMove: (files: FileView[], into: string) => boolean;
     onmovefiles: (files: FileView[], into: string) => Promise<Made | null>;
+    /** Files dropped from Windows into a folder; the path to show then. */
+    onaddfiles: (paths: string[], into: string) => Promise<Made | null>;
     blankMenu: (show: (made: Made | null) => void) => MenuEntry[];
     /** The name being typed among the files, what is typed, what is wrong with it, and its end (the path to show). */
     naming: Naming | null;
@@ -192,17 +197,33 @@
       if (row) fileTree?.focus(row.key);
     });
   });
-  /** A file dragged onto a folder goes into it; onto a file, into the folder that is in; beside the rows, to the top
-   *  (explorerViewer.ts, TreeDragOverBubble.Up). */
+  /** The folder a drag with the pointer over a row goes into: that folder, or the one the file is in; beside the rows,
+   *  the top (explorerViewer.ts, TreeDragOverBubble.Up). */
+  const folderAt = (over: FileRow | null) => (!over ? '' : over.file.dir ? over.file.path : folderOf(over.file.path));
+  const rowAt = (path: string) => tree?.find((r) => r.file.path === path)?.key ?? '';
   function land(_: FileRow, over: FileRow | null, __: boolean, all: FileRow[]): TreeLanding | null {
-    const into = !over ? '' : over.file.dir ? over.file.path : folderOf(over.file.path);
+    const into = folderAt(over);
     if (!canMove(filesOf(all), into)) return null;
-    return { key: tree?.find((r) => r.file.path === into)?.key ?? '', edge: 'into' };
+    return { key: rowAt(into), edge: 'into' };
   }
   async function put(_: FileRow, { key }: TreeLanding, all: FileRow[]) {
     const into = tree?.find((r) => r.key === key)?.file.path ?? '';
     show(await onmovefiles(filesOf(all), into));
   }
+  const saysInto = (into: string) => `Copy into '${into ? baseName(shownPath(into)) : mod?.name}'`;
+  const dropFiles = {
+    into: (over: FileRow | null) => ({ key: rowAt(folderAt(over)), says: saysInto(folderAt(over)) }),
+    put: (paths: string[], key: string) => add(paths, tree?.find((r) => r.key === key)?.file.path ?? ''),
+  };
+  const add = (paths: string[], into: string) => void onaddfiles(paths, into).then(show);
+  /** Around the files (and where there are none yet): files from Windows go to the top. */
+  const takesFiles: DropPlace = {
+    over(dragged) {
+      if (!mod || tab !== 'files' || !files || dragged.kind !== 'mods' || !dragged.files) return null;
+      return running ? { accept: false, says: 'The game is running' } : { accept: true, says: saysInto('') };
+    },
+    drop: (dragged) => dragged.kind === 'mods' && dragged.files && add(dragged.files, ''),
+  };
   const filesOf = (all: FileRow[]) => all.map((r) => r.file);
 
   const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
@@ -319,6 +340,7 @@
     class={['content', { notes: tab === 'notes' }]}
     hidden={tab === 'text' || tab === 'nexus'}
     {@attach scrollbar()}
+    {@attach takesDrops(takesFiles)}
     {@attach contextmenu((target) => (tab === 'files' && isBlank(target) ? blankMenu(show) : null))}
   >
     {#if noted && mod}
@@ -375,6 +397,7 @@
         }}
         onkey={rowKey}
         drop={mod && !running ? { moves: (row) => row.key !== NEW, land, put } : undefined}
+        dropFiles={mod && !running ? dropFiles : undefined}
         edit={named ? { key: named, box: nameBox } : null}
         onaction={(row) => onhide(row.file)}
       />

@@ -683,8 +683,8 @@ impl GameSetup {
         Ok(staged)
     }
 
-    /// A staging folder of its own for `archive`, with nothing in it yet.
-    fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
+    /// A free name in [`Self::staging_dir`], which is cleared of an earlier run's first.
+    pub(super) fn staging_place(&self) -> PathBuf {
         let n = STAGED.fetch_add(1, Ordering::Relaxed);
         let mut cleared = CLEARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !cleared.contains(&self.staging_dir()) {
@@ -695,8 +695,13 @@ impl GameSetup {
             cleared.push(self.staging_dir());
         }
         drop(cleared);
+        self.staging_dir().join(format!("{}-{n}", *RUN))
+    }
+
+    /// A staging folder of its own for `archive`, with nothing in it yet.
+    fn staging_for(&self, archive: &Path, known: ModInfo) -> Result<Staged> {
         let staged = Staged {
-            staging: self.staging_dir().join(format!("{}-{n}", *RUN)),
+            staging: self.staging_place(),
             archive: archive.to_owned(),
             layout: Layout::default(),
             own: Layout::default(),

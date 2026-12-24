@@ -410,7 +410,13 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the user's changes to the new version again.
 - Dragged, with those selected, onto a folder, a file (its folder) or beside the rows (the top), after VS Code's question
   (`explorerViewer.ts` FileDragAndDrop); its "Do not ask me again" and Ctrl for a copy are left out.
-- Left out: undo of these (planned), Paste from Windows' own Explorer.
+- Files and folders from Windows, dropped on a folder, a file (its folder) or beside the rows, are copied in
+  (`fileImportExport.ts` `ExternalFileImport`); those copied in Windows are pasted under names of their own, after VS Code's
+  question (`explorer.confirmPasteNative`). Of what was copied here and in Windows, Paste takes the later. Not as VS Code:
+  a dropped folder goes in among the files of the one with its name, as in Windows, instead of replacing it (a mod's
+  `archive` would lose what it has), so the question names files; and the label says where a drop goes. An archive is
+  copied in as a file here; on the mod list it installs.
+- Left out: undo of these (planned).
 
 ## The mod list's table (#53)
 

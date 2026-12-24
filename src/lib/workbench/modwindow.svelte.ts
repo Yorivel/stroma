@@ -4,6 +4,7 @@
  * tab, its buttons and its Manage menu stay in Workbench.svelte for now: they are the downloads' and the mod list's.
  * Moved out of Workbench.svelte in #66.
  */
+import { log } from '#lib/log.ts';
 import { load, READING, there, type Loaded } from '#lib/loaded.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
@@ -108,6 +109,11 @@ export class ModWindowArea {
   typed = $state('');
   /** What was cut or copied, of the game `game`. */
   clip = $state.raw<(CutOrCopied & { game: string }) | null>(null);
+  /** The files copied in Windows, when they were last looked at (core: `copied_files`): `at` counts what was put on the
+   *  clipboard. */
+  #copied = $state.raw<{ paths: string[]; at: number }>({ paths: [], at: 0 });
+  /** That count at the last Cut or Copy here: files copied in Windows since then are the ones Paste means. */
+  #takenAt = $state(0);
   /** The last file that went by another name (null: it is gone), for the text open in the window. */
   lastMove = $state.raw<(path: string) => string | null>((path) => path);
   #host: ModWindowHost;
@@ -141,6 +147,7 @@ export class ModWindowArea {
     this.naming = null;
     this.#host.opened(mod);
     this.#host.show();
+    void this.lookAtClipboard();
   }
 
   /** Where the open mod is among `shown`, the mods as the list shows them (those of the profile when it isn't in there),
@@ -300,10 +307,26 @@ export class ModWindowArea {
     const { name } = this.open;
     const game = this.#host.current?.game.id;
     if (name && game && files.length) this.clip = { game, source: name, paths: inOrder(files), cut };
+    void this.lookAtClipboard().then(() => (this.#takenAt = this.#copied.at));
+  }
+
+  /** Looks whether files were copied in Windows: as the window opens, and whenever Stroma's gets the focus back. */
+  lookAtClipboard = async () => {
+    if (!this.#host.shown) return;
+    try {
+      this.#copied = (await invoke<{ paths: string[]; at: number } | null>('copied_files')) ?? { paths: [], at: 0 };
+    } catch (e) {
+      log.warn(`Windows' clipboard: ${e}`);
+    }
+  };
+  /** Whether Paste means the files copied in Windows: nothing was cut or copied here since. */
+  get #fromWindows(): boolean {
+    return this.#copied.paths.length > 0 && (!this.clip || this.#copied.at !== this.#takenAt);
   }
   /** Whether what was cut or copied can go into this mod. */
   get canPaste(): boolean {
-    return !!this.clip && this.clip.game === this.#host.current?.game.id && !this.#host.running;
+    if (this.#host.running) return false;
+    return this.#fromWindows || (!!this.clip && this.clip.game === this.#host.current?.game.id);
   }
   /** Whether `path` is cut: dimmed until it is pasted. */
   isCut = (path: string) =>
@@ -312,10 +335,24 @@ export class ModWindowArea {
   /** Pastes into the folder of `row` (itself, when it is one; null: the top): what was cut asks before it takes the
    *  place of other files. The path to show then. */
   paste = async (row: FileRow | null): Promise<Made | null> => {
+    await this.lookAtClipboard();
     const { clip } = this;
     const { name } = this.open;
-    if (!clip || !this.canPaste || name === null) return null;
+    if (!this.canPaste || name === null) return null;
     let into = row ? (row.file.dir ? row.file.path : folderOf(row.file.path)) : '';
+    if (this.#fromWindows) {
+      const { paths } = this.#copied;
+      // (asked: what was copied outside isn't seen here, fileActions.ts "explorer.confirmPasteNative")
+      const sure = await confirm(
+        paths.length > 1
+          ? `Are you sure you want to paste the following ${paths.length} files?`
+          : `Are you sure you want to paste '${baseName(paths[0])}'?`,
+        paths.length > 1 ? nameLines(paths.map(baseName), 'file') : '',
+        '&Paste',
+      );
+      return sure ? this.#add(name, paths, into, true) : null;
+    }
+    if (!clip) return null;
     // (a folder pasted on itself: beside it, fileActions.ts)
     if (clip.source === name && clip.paths.includes(into)) into = folderOf(into);
     const made = await this.#put(name, clip, into);
@@ -349,6 +386,37 @@ export class ModWindowArea {
     return sure ? ((await this.#put(name, { source: name, paths, cut: true }, into)) ?? null) : null;
   };
 
+  /** Copies files dropped from Windows into the folder `into`, asked first where they take the place of others
+   *  (fileImportExport.ts ExternalFileImport). The path to show then. */
+  addFiles = async (paths: string[], into: string): Promise<Made | null> => {
+    const { name } = this.open;
+    return name === null || this.#host.running ? null : this.#add(name, paths, into, false);
+  };
+  /** `beside`: under names of their own where those are taken. */
+  async #add(name: string, paths: string[], into: string, beside: boolean): Promise<Made | null> {
+    const target = targetOf(this.#host.current);
+    const before = new Set(this.#shown());
+    let there: string[] | null = [];
+    if (!beside) there = await this.#host.call<string[]>('replaced_in_mod', { game: target?.game, name, into, paths });
+    if (!there || !(await this.#mayReplace(there))) return null;
+    const args = { name, into, paths, beside, replace: there.length > 0 };
+    if (!(await this.#host.edit('add_to_mod', args, target))) return null;
+    return beside ? (now) => now.find((path) => !before.has(path)) : pathIn(shownPath(into), baseName(paths[0]));
+  }
+
+  /** Asks before the files `there` are replaced; true when there are none. */
+  async #mayReplace(there: string[]): Promise<boolean> {
+    if (!there.length) return true;
+    const one = there.length === 1;
+    return confirm(
+      one
+        ? `A file or folder with the name '${baseName(there[0])}' already exists in the destination folder. Do you want to replace it?`
+        : `${there.length} files or folders with these names already exist in the destination folder. Do you want to replace them?`,
+      `${one ? '' : nameLines(there, 'file') + '\n\n'}${fromBin(there.length)}`,
+      '&Replace',
+    );
+  }
+
   /** Copies or moves files into a folder of the mod `name`. The path to show then; undefined: the user said no; null: it
    *  failed. */
   async #put(name: string, { source, paths, cut }: CutOrCopied, into: string): Promise<Made | null | undefined> {
@@ -356,17 +424,7 @@ export class ModWindowArea {
     const before = new Set(this.#shown());
     if (cut) {
       const there = to.filter((path, i) => before.has(path) && !(source === name && path === shownPath(paths[i])));
-      const one = there.length === 1;
-      const sure =
-        !there.length ||
-        (await confirm(
-          one
-            ? `A file or folder with the name '${baseName(there[0])}' already exists in the destination folder. Do you want to replace it?`
-            : `${there.length} files or folders with these names already exist in the destination folder. Do you want to replace them?`,
-          `${one ? '' : nameLines(there, 'file') + '\n\n'}${fromBin(there.length)}`,
-          '&Replace',
-        ));
-      if (!sure) return undefined;
+      if (!(await this.#mayReplace(there))) return undefined;
       if (source === name) {
         const from = paths.map(shownPath);
         this.lastMove = (at) => from.reduce((path, f, i) => movedPath(path, f, to[i]), shownPath(at));

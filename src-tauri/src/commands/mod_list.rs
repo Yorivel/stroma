@@ -676,6 +676,41 @@ pub fn paste_mod_files(
     })
 }
 
+/// The files of a mod that [`add_to_mod`] would replace with `paths`, for the interface to ask about.
+#[tauri::command(async)]
+pub fn replaced_in_mod(
+    state: State,
+    game: String,
+    name: String,
+    into: String,
+    paths: Vec<std::path::PathBuf>,
+) -> Answer<Vec<String>> {
+    answer(answer(state.game(&game))?.setup.replaced_by(&name, &into, &paths))
+}
+
+/// Copies files and folders from Windows into the folder `into` of a mod (empty: its top): `beside` those there, under
+/// names of their own (pasted), or in the place of those there with `replace` (dropped).
+#[allow(clippy::too_many_arguments)] // (a command's arguments are its message)
+#[tauri::command(async)]
+pub fn add_to_mod(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    into: String,
+    paths: Vec<std::path::PathBuf>,
+    beside: bool,
+    replace: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.add_to_mod(&name, &into, &paths, beside, replace))
+}
+
+/// The files and folders copied in Windows (its clipboard), to paste into a mod.
+#[tauri::command(async)]
+pub fn copied_files() -> crate::desktop::CopiedFiles {
+    crate::desktop::copied_files()
+}
+
 /// Deletes files or folders of a mod, to the Recycle Bin. The interface asks first.
 #[tauri::command(async)]
 pub fn delete_mod_files(

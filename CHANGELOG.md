@@ -59,6 +59,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Show in Game Log in a mod's menu: the Output on the game's log, filtered to what the last run did with the mod
 - Compare with 'Gamma' for a text file that several mods have (Conflicts and the Explorer view): both files side by side with what differs marked, as VS Code's diff editor. The mod's own file is at the right and can be changed; Alt+F5 goes to the next change
 - Windows 11 offers its window layouts when the pointer rests on Maximize, as in other programs
+- Files and folders from Windows go into a mod: dropped on its files in the mod window, onto the folder under the pointer, or copied in Windows and pasted there. The originals stay, files of the same name are asked about, and an update asks before it goes over them
 
 ### Changed
 

@@ -4,13 +4,15 @@ const asked = vi.hoisted(() => ({
   choice: null as number | null,
   confirmed: true,
   saveAnswers: [] as (string | null)[],
+  copied: { paths: [] as string[], at: 0 },
 }));
 vi.mock('#lib/tauri.ts', () => ({
   choose: async () => asked.choice,
   confirm: async () => asked.confirmed,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string) => (command === 'save_mod_text' ? asked.saveAnswers.shift() : null),
+  invoke: async (command: string) =>
+    command === 'save_mod_text' ? asked.saveAnswers.shift() : command === 'copied_files' ? asked.copied : null,
 }));
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
@@ -124,6 +126,47 @@ describe('ModWindowArea', () => {
     asked.confirmed = false;
     expect(await area.writeText('Alpha.ini', 'x', view)).toBeNull();
     expect(area.saved).toBe(1);
+  });
+
+  it('takes files dropped from Windows, and those copied there last', async () => {
+    const edits: [string, Record<string, unknown>][] = [];
+    const { h } = host([mod('A')], edits);
+    let there: string[] = [];
+    h.call = async <T>() => there as T;
+    h.edit = async (command, args) => (edits.push([command, args]), {});
+    const area = new ModWindowArea(h);
+    await area.show(mod('A'));
+    area.files = { state: 'there', value: [{ path: 'd', dir: true }] as FileView[] };
+    expect(await area.addFiles(['C:\\x\\a.ini'], 'd')).toBe('d\\a.ini');
+    expect(edits.pop()).toEqual([
+      'add_to_mod',
+      { name: 'A', into: 'd', paths: ['C:\\x\\a.ini'], beside: false, replace: false },
+    ]);
+    there = ['d\\a.ini'];
+    asked.confirmed = false;
+    expect(await area.addFiles(['C:\\x\\a.ini'], 'd')).toBeNull();
+    expect(edits).toEqual([]);
+    asked.confirmed = true;
+    await area.addFiles(['C:\\x\\a.ini'], 'd');
+    expect(edits.pop()?.[1].replace).toBe(true);
+
+    expect(area.canPaste).toBe(false);
+    asked.copied = { paths: ['C:\\x\\b.ini'], at: 5 };
+    await area.lookAtClipboard();
+    expect(area.canPaste).toBe(true);
+    const made = await area.paste(row('d', true));
+    expect(edits.pop()?.[1]).toMatchObject({ into: 'd', paths: ['C:\\x\\b.ini'], beside: true });
+    expect((made as (files: string[]) => string)(['d', 'd\\b.ini'])).toBe('d\\b.ini');
+    // (copied here after that: these; copied in Windows once more: those)
+    area.take([{ path: 'd', dir: true } as FileView], false);
+    await vi.waitFor(async () => {
+      await area.paste(null);
+      expect(edits.pop()?.[0]).toBe('paste_mod_files');
+    });
+    asked.copied = { ...asked.copied, at: 6 };
+    await area.paste(null);
+    expect(edits.pop()?.[0]).toBe('add_to_mod');
+    asked.copied = { paths: [], at: 7 };
   });
 
   it('names, cuts and pastes files as the Explorer does', async () => {

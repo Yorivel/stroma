@@ -825,6 +825,63 @@ pub fn fixed_drives() -> Vec<String> {
     Vec::new()
 }
 
+/// Files and folders on Windows' clipboard.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct CopiedFiles {
+    paths: Vec<PathBuf>,
+    /// Counts what was put on the clipboard (`GetClipboardSequenceNumber`): the same number is the same content.
+    at: u32,
+}
+
+/// The files and folders copied or cut in Windows' Explorer, or another program; none when something else is on the
+/// clipboard.
+pub fn copied_files() -> CopiedFiles {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+        };
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        const CF_HDROP: u32 = 15;
+        const COUNT: u32 = u32::MAX;
+        // SAFETY: the clipboard is opened by this thread, read, and closed before it returns; the list of files is the
+        // clipboard's and only used while it is open. Each name goes into a buffer of the length Windows gave, with room
+        // for its NUL.
+        unsafe {
+            let at = GetClipboardSequenceNumber();
+            if IsClipboardFormatAvailable(CF_HDROP).is_err() {
+                return CopiedFiles { paths: Vec::new(), at };
+            }
+            // (another program may have it open for a moment)
+            let open = (0..10).any(|n| {
+                std::thread::sleep(std::time::Duration::from_millis(n * 10));
+                OpenClipboard(None).is_ok()
+            });
+            if !open {
+                log::warn!("the clipboard can't be read: another program has it open");
+                return CopiedFiles { paths: Vec::new(), at };
+            }
+            let paths = GetClipboardData(CF_HDROP).map_or_else(
+                |_| Vec::new(),
+                |list| {
+                    let list = HDROP(list.0);
+                    let name = |n| {
+                        let mut name = vec![0; DragQueryFileW(list, n, None) as usize + 1];
+                        let length = DragQueryFileW(list, n, Some(&mut name)) as usize;
+                        PathBuf::from(std::ffi::OsString::from_wide(&name[..length.min(name.len())]))
+                    };
+                    (0..DragQueryFileW(list, COUNT, None)).map(name).collect()
+                },
+            );
+            let _ = CloseClipboard();
+            CopiedFiles { paths, at }
+        }
+    }
+    #[cfg(not(windows))]
+    CopiedFiles::default()
+}
+
 /// Where one of the user's folders is on this PC, by its name in a game's profile folders
 /// (`stroma_game_api::PROFILE_ROOTS`: `%SAVEDGAMES%`): Windows' known folder, wherever the user moved it.
 pub fn known_folder(name: &str) -> Option<PathBuf> {

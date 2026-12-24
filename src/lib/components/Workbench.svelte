@@ -1201,7 +1201,10 @@
   }
   $effect(() => {
     // (not beside a game: the disk is its own then, and it is read as the game ends)
-    const back = () => void (isRunning || readAgain());
+    const back = () => {
+      void modWindow.lookAtClipboard();
+      if (!isRunning) void readAgain();
+    };
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
   });
@@ -1487,7 +1490,7 @@
           const game = target && paths.some(isArchive) ? target.game : '';
           const put = (place: ListPlace) =>
             void installing.install(paths, { target: target ?? undefined, place: place.above ? place : undefined });
-          drag.enter({ kind: 'mods', files: true, game, put }, '');
+          drag.enter({ kind: 'mods', files: paths, game, put }, '');
         }
         const { x, y } = payload.position.toLogical(window.devicePixelRatio);
         drag.move(x, y);
@@ -1503,6 +1506,7 @@
     output_to_mod: (a) => `Moving ${plural((a.paths as string[]).length, 'file')} to ${a.name}`,
     delete_output: (a) => `Deleting ${plural((a.paths as string[]).length, 'file')}`,
     copy_saves: () => 'Copying saves',
+    add_to_mod: (a) => `Copying ${plural((a.paths as string[]).length, 'file')} into ${a.name}`,
     save_action: (a) =>
       `${a.action === 'delete' ? 'Deleting' : 'Copying'} ${plural((a.files as unknown[]).length, 'file')}`,
     set_own_folders: () => "Copying the profile's folders",
@@ -1561,7 +1565,7 @@
     if (view && tab !== profileTab) await takeView(view);
     if (view) followMods(command, args, target.game);
     // (some may be gone, or have moved, before the one that couldn't)
-    else if (['delete_mods', 'delete_mod_files', 'paste_mod_files'].includes(command)) {
+    else if (['delete_mods', 'delete_mod_files', 'paste_mod_files', 'add_to_mod'].includes(command)) {
       await refresh();
       modWindow.readAgain();
       if (command !== 'delete_mods') await followMoved(command, args, target.game);
@@ -4763,6 +4767,7 @@
         fileKey={modWindow.fileKey}
         canMove={modWindow.canMove}
         onmovefiles={modWindow.moveInto}
+        onaddfiles={modWindow.addFiles}
         blankMenu={modWindow.blankMenu}
         naming={modWindow.naming}
         bind:typed={modWindow.typed}
