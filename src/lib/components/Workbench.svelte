@@ -35,6 +35,7 @@
   import KeyboardShortcutsEditor from '#lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import StorageEditor from '#lib/components/StorageEditor.svelte';
+  import { oneButton } from '#lib/doubleclick.ts';
   import { copyText } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
@@ -1082,6 +1083,14 @@
       profileTab = '';
     }
     loading = false;
+  }
+
+  /** Refresh: the games and the open profile, and what the open view reads for itself. */
+  async function refreshAll() {
+    await refresh();
+    if (!sidebarVisible) return;
+    if (sideShown === 'downloads') await downloads.load(true);
+    if (sideShown === 'saves') await loadSaves();
   }
 
   /** What shows of the disk read again, without a sign of it: the window has the focus again, or a game or a tool ended
@@ -3359,6 +3368,8 @@
     if (untrack(() => !loading) && nothingFocused()) focusContent();
   });
 
+  const clickOnce = oneButton();
+
   let notificationsView = $state<Notifications>();
   /** The newest notification whose toast shows with a button. */
   const newestWithAction = () =>
@@ -3530,7 +3541,7 @@
       label: `Home: Order by ${label}`,
       run: () => setHomeOrder(id),
     })),
-    { id: 'refresh', label: 'Refresh', run: refresh },
+    { id: 'refresh', label: 'Refresh', run: refreshAll },
     {
       id: 'install-mod',
       label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
@@ -4255,6 +4266,7 @@
 </script>
 
 <svelte:window
+  onclickcapture={clickOnce}
   onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)}
   bind:innerWidth={windowWidth}
 />

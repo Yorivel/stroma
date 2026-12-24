@@ -175,6 +175,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Switching to another program, or scrolling the row away, while a name was typed applied the half typed name.
 - After a menu that opens under a button, and after the title bar's search box, the keyboard is back where it was instead of nowhere.
 - With the Recycle Bin turned off, or on a drive without one, Stroma asks before it deletes something for good, as VS Code does. It deleted at once, and said it could be restored.
+- A double click on Install no longer installs the next download as well, and Refresh reads the open Downloads and Saves & Settings again.
 
 ## [0.50.0] - 2026-12-22
 
