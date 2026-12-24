@@ -113,6 +113,7 @@
   --charts-purple: #b180d7; /* charts.purple: its downloads */
   --charts-lines: rgba(204, 204, 204, 0.5); /* charts.lines: the rest of the drive */
   --git-added: #73c991; /* gitDecoration.untrackedResourceForeground: a mod that wins conflicts */
+  --git-modified: #e2c08d; /* gitDecoration.modifiedResourceForeground: a mod's file the user changed */
   --diff-added: rgba(155, 185, 85, 0.2); /* diffEditor.insertedLineBackground: a mod that wins over the selected one */
   --diff-removed: rgba(255, 0, 0, 0.2); /* diffEditor.removedLineBackground: one that loses to it */
   --diff-added-border: transparent; /* diffEditor.insertedTextBorder (High Contrast: an outline, no fill) */

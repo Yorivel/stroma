@@ -61,7 +61,7 @@
   import { bytes, plural } from '#lib/format.ts';
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
-  import { ModWindowArea } from '#lib/workbench/modwindow.svelte.ts';
+  import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
@@ -1413,6 +1413,11 @@
     if (command === 'rename_mod') fileTabs.renameMod(game, String(args.old), String(args.new).trim());
     if (command === 'delete_mods')
       for (const name of args.names as string[]) for (const id of fileTabs.ofMod(game, name)) closeTab(id);
+    if (command === 'delete_mod_files')
+      for (const path of args.paths as string[])
+        for (const id of fileTabs.at(game, String(args.name), path)) closeTab(id);
+    if (command === 'rename_mod_file' || command === 'paste_mod_files')
+      for (const { old, now } of movesOf(command, args)) fileTabs.movePath(game, old, now);
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.
@@ -2230,7 +2235,7 @@
 
   /** Tabs whose profile or file goes by another name now (`to`: a tab's new id, or its own): each stays at its place
    *  with what it keeps, as VS Code's editors do when their file moves (editorService.ts handleMovedFile). */
-  function renameTabs(to: (id: string) => string, describe?: (id: string) => string | undefined) {
+  function renameTabs(to: (id: string) => string, describe?: (id: string) => Partial<Tab>) {
     const keys = <T,>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).map(([id, value]) => [to(id), value]));
     views = keys(views);
@@ -2240,7 +2245,7 @@
     renamePlaces(to);
     tabs = tabs.map((t) => {
       const id = to(t.id);
-      return id === t.id ? t : { ...t, id, description: describe?.(id) ?? t.description };
+      return id === t.id ? t : { ...t, id, ...describe?.(id) };
     });
     profileTab = to(profileTab);
     activeTab = to(activeTab);
@@ -4489,9 +4494,16 @@
         onhide={(file) => modWindow.hideFiles([file], !file.hidden)}
         onnotes={async (notes) => !mod || (await saveNotes(mod.name, notes))}
         fileMenu={modWindow.fileMenu}
+        fileKey={modWindow.fileKey}
+        blankMenu={modWindow.blankMenu}
+        naming={modWindow.naming}
+        bind:typed={modWindow.typed}
+        nameWrong={modWindow.nameWrong}
+        onnamed={modWindow.endNaming}
+        isCut={modWindow.isCut}
+        movedTo={modWindow.lastMove}
         {conflictMenu}
         onreveal={(row) => ('file' in row ? modWindow.revealFile(row.file.path) : revealConflict(row))}
-        ondelete={(rows) => void modWindow.deleteRows(rows)}
         nexus={nexusTab.download && nexusDomain ? nexusTabSnippet : undefined}
       />
     {/key}

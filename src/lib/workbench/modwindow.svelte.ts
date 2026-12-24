@@ -8,9 +8,10 @@ import { load, READING, there, type Loaded } from '#lib/loaded.ts';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm } from '#lib/tauri.ts';
 import { copyText } from '#lib/dom.ts';
-import { byPath, nameLines, nameProblem } from '#lib/format.ts';
+import { byPath, nameLines, nameProblem, type NameProblem } from '#lib/format.ts';
+import { pressOf } from '#lib/keybindings.ts';
 import { isTextFile } from '#lib/textfiles.ts';
-import { baseName, shownPath, type FileRow } from '#lib/tree.ts';
+import { baseName, folderOf, isAt, movedPath, pathIn, shownPath, type FileRow } from '#lib/tree.ts';
 import type { Entry, FileView, MenuEntry, ModWindowTab, TextView } from '#lib/types.ts';
 import { MOD_PROGRAM, PROGRAM, type Tools } from './tools.svelte';
 import { fromBin, leaveTexts, saveText, TO_BIN, type UnsavedTexts } from './texts';
@@ -34,6 +35,43 @@ export interface ModWindowHost extends Workbench {
 
 const fileName = (path: string) => baseName(shownPath(path));
 
+/** A file or folder of a mod that goes by another path. */
+export interface FileMove {
+  old: { mod: string; path: string };
+  now: { mod: string; path: string };
+}
+
+/** The files cut or copied in a mod's window, until others are (the core's `CutOrCopied`). */
+interface CutOrCopied {
+  source: string;
+  paths: string[];
+  cut: boolean;
+}
+
+/** What the commands that rename and paste a mod's files move, for the files open in tabs. */
+export function movesOf(command: string, args: Record<string, unknown>): FileMove[] {
+  const mod = String(args.name);
+  if (command === 'rename_mod_file') {
+    const path = String(args.path);
+    const ending = path.slice(shownPath(path).length); // (a hidden one stays hidden)
+    const to = String(args.to).replaceAll('/', '\\') + (baseName(path) === fileName(path) ? '' : ending);
+    return [{ old: { mod, path }, now: { mod, path: pathIn(folderOf(path), to) } }];
+  }
+  const { source, paths, cut } = args.files as CutOrCopied;
+  if (!cut) return [];
+  return paths.map((path) => ({
+    old: { mod: source, path },
+    now: { mod, path: pathIn(String(args.into), baseName(path)) },
+  }));
+}
+
+/** A name being typed in the files: a new file's or folder's in `parent`, or `path`'s new one. */
+export interface Naming {
+  kind: 'file' | 'folder' | 'rename';
+  parent: string;
+  path: string | null;
+}
+
 export class ModWindowArea {
   /** The mod whose window is open (null: Game Output's), the open tab, and the text file in it. */
   open = $state<{ name: string | null; tab: ModWindowTab; file: string | null }>({
@@ -55,6 +93,13 @@ export class ModWindowArea {
     saveNotes: () => Promise<boolean>;
     openNext: (by: -1 | 1) => void;
   }>();
+  /** The name being typed, and what is typed. */
+  naming = $state.raw<Naming | null>(null);
+  typed = $state('');
+  /** What was cut or copied, of the game `game`. */
+  clip = $state.raw<(CutOrCopied & { game: string }) | null>(null);
+  /** The last file that went by another name (null: it is gone), for the text open in the window. */
+  lastMove = $state.raw<(path: string) => string | null>((path) => path);
   #host: ModWindowHost;
 
   constructor(host: ModWindowHost) {
@@ -83,6 +128,7 @@ export class ModWindowArea {
     this.open = { name, tab, file: null };
     this.files = READING;
     this.unsaved = [];
+    this.naming = null;
     this.#host.opened(mod);
     this.#host.show();
   }
@@ -162,8 +208,186 @@ export class ModWindowArea {
   revealFile = (path: string) =>
     void this.#host.call('reveal_mod_file', { game: this.#host.current?.game.id, name: this.open.name, path });
 
-  /** The right-click menu of a file in the window: what its eye does, or where Game Output's file can go. */
-  fileMenu = (row: FileRow, selected: FileRow[]): MenuEntry[] => {
+  // --- A mod's files made, renamed, moved and deleted, as in VS Code's Explorer (fileActions.contribution.ts)
+
+  /** The paths in the window's files, as they show. */
+  #shown = () => (this.files.state === 'there' ? this.files.value.map((f) => shownPath(f.path)) : []);
+
+  /** Starts typing the name of a new file or folder in `parent` ('': at the top). */
+  startNew(kind: 'file' | 'folder', parent: string) {
+    this.typed = '';
+    this.naming = { kind, parent, path: null };
+  }
+  startRename(path: string) {
+    this.typed = fileName(path);
+    this.naming = { kind: 'rename', parent: folderOf(path), path };
+  }
+
+  /** What is wrong with the name being typed: slashes make folders, as in VS Code. */
+  get nameWrong(): NameProblem {
+    const { naming } = this;
+    if (!naming) return null;
+    const parent = shownPath(naming.parent);
+    const parts = this.typed.trim().split(/[\\/]/);
+    const own = naming.path && shownPath(naming.path).toLowerCase();
+    const whole = pathIn(parent, parts.join('\\')).toLowerCase();
+    const taken = this.#shown().some((path) => path.toLowerCase() === whole && whole !== own);
+    for (const part of parts) {
+      const wrong = nameProblem('file or folder', part, taken && parts.length === 1 ? [part] : []);
+      if (wrong) return wrong;
+    }
+    return taken ? ['A file or folder ', parts.join('\\'), ' already exists. Please choose a different name.'] : null;
+  }
+
+  /** The typing ended: `keep` keeps a good name. The path to show then (null: nothing changed). */
+  endNaming = async (keep: boolean): Promise<string | null> => {
+    const { naming, typed, nameWrong } = this;
+    this.naming = null;
+    const to = typed.trim().replaceAll('/', '\\');
+    if (!keep || !naming || nameWrong) return null;
+    const { name } = this.open;
+    if (naming.path === null) {
+      const path = pathIn(naming.parent, to);
+      const made = await this.#host.edit('new_mod_file', { name, path, folder: naming.kind === 'folder' });
+      return made ? shownPath(path) : null;
+    }
+    if (to === fileName(naming.path)) return null;
+    const path = pathIn(shownPath(naming.parent), to);
+    const from = shownPath(naming.path);
+    this.lastMove = (at) => movedPath(shownPath(at), from, path);
+    return (await this.#host.edit('rename_mod_file', { name, path: naming.path, to })) ? path : null;
+  };
+
+  /** Cut or Copy of `files`. */
+  take(files: FileView[], cut: boolean) {
+    const { name } = this.open;
+    const game = this.#host.current?.game.id;
+    if (name && game && files.length)
+      this.clip = { game, source: name, paths: files.map((f) => f.path).sort((a, b) => a.length - b.length), cut };
+  }
+  /** Whether what was cut or copied can go into this mod. */
+  get canPaste(): boolean {
+    return !!this.clip && this.clip.game === this.#host.current?.game.id && !this.#host.running;
+  }
+  /** Whether `path` is cut: dimmed until it is pasted. */
+  isCut = (path: string) =>
+    !!this.clip?.cut && this.clip.source === this.open.name && this.clip.paths.some((p) => isAt(path, p));
+
+  /** Pastes into the folder of `row` (itself, when it is one; null: the top): what was cut asks before it takes the
+   *  place of other files. The path to show then. */
+  paste = async (row: FileRow | null): Promise<string | null> => {
+    const { clip } = this;
+    const { name } = this.open;
+    if (!clip || !this.canPaste || name === null) return null;
+    const { source, paths, cut } = clip;
+    let into = row ? (row.file.dir ? row.file.path : folderOf(row.file.path)) : '';
+    // (a folder pasted on itself: beside it, fileActions.ts)
+    if (source === name && paths.includes(into)) into = folderOf(into);
+    const to = paths.map((path) => pathIn(shownPath(into), fileName(path)));
+    const before = new Set(this.#shown());
+    if (cut) {
+      const there = to.filter((path, i) => before.has(path) && !(source === name && path === shownPath(paths[i])));
+      const one = there.length === 1;
+      const sure =
+        !there.length ||
+        (await confirm(
+          one
+            ? `A file or folder with the name '${baseName(there[0])}' already exists in the destination folder. Do you want to replace it?`
+            : `${there.length} files or folders with these names already exist in the destination folder. Do you want to replace them?`,
+          `${one ? '' : nameLines(there, 'file') + '\n\n'}${fromBin(there.length)}`,
+          '&Replace',
+        ));
+      if (!sure) return null;
+      if (source === name) {
+        const from = paths.map(shownPath);
+        this.lastMove = (at) => from.reduce((path, f, i) => movedPath(path, f, to[i]), shownPath(at));
+      }
+    }
+    const files = { source, paths, cut };
+    const view = await this.#host.edit('paste_mod_files', { name, into, files, replace: cut });
+    if (!view) return null;
+    if (cut) this.clip = null;
+    return cut ? to[0] : null;
+  };
+
+  /** Deletes a mod's files and folders, asked first. */
+  async deleteFiles(files: FileView[]) {
+    const { name } = this.open;
+    if (!files.length || name === null || this.#host.running) return;
+    const paths = files.map((f) => f.path);
+    const [first] = files;
+    const unsaved = this.unsaved.filter((path) => paths.some((p) => isAt(path, p)));
+    const sure = await confirm(
+      files.length > 1
+        ? `Are you sure you want to delete the following ${files.length} files or folders?`
+        : `Are you sure you want to delete '${fileName(first.path)}'${first.dir ? ' and its contents' : ''}?`,
+      `${files.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}${
+        unsaved.length ? "What you typed there and didn't save is lost. " : ''
+      }${fromBin(files.length)}`,
+      TO_BIN,
+    );
+    if (!sure) return;
+    this.lastMove = (at) => (paths.some((p) => isAt(at, p)) ? null : at);
+    await this.#host.edit('delete_mod_files', { name, paths });
+  }
+
+  /** Copy Path: where the files are, a line for each. */
+  async copyPaths(files: FileView[]) {
+    const game = this.#host.current?.game.id;
+    const mod = this.open.name;
+    const at = files.map(({ path }) =>
+      this.#host.call<string>('editor_file_path', { file: { kind: 'mod', game, mod, path } }),
+    );
+    const paths = (await Promise.all(at)).filter((path) => path !== null);
+    if (paths.length) await copyText(paths.join('\r\n'));
+  }
+
+  /** The keys of VS Code's Explorer on a row of a mod's files. What the window does then: `show` the path. */
+  fileKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[], show: (path: string | null) => void): boolean => {
+    const files = selected.map((r) => r.file);
+    const press = pressOf(e);
+    const { running } = this.#host;
+    if (this.open.name === null) {
+      if (press !== 'delete') return false;
+      void this.deleteRows(selected);
+    } else if (press === 'f2' && !running) this.startRename(row.file.path);
+    else if (press === 'delete') void this.deleteFiles(files);
+    else if (press === 'ctrl+x' && !running) this.take(files, true);
+    else if (press === 'ctrl+c') this.take(files, false);
+    else if (press === 'ctrl+v') void this.paste(row).then(show);
+    else if (press === 'shift+alt+c') void this.copyPaths(files);
+    else if (press === 'escape' && this.clip?.cut) this.clip = null;
+    else return false;
+    return true;
+  };
+
+  /** What the window's empty space offers: a mod's top folder. */
+  blankMenu = (show: (path: string | null) => void): MenuEntry[] =>
+    this.open.name === null
+      ? []
+      : [
+          ...this.#newEntries(''),
+          { label: 'Reveal in File Explorer', run: () => this.revealFile('') },
+          'separator',
+          this.#pasteEntry(null, show),
+        ];
+  #newEntries = (parent: string): MenuEntry[] => {
+    const disabled = this.#host.running;
+    return [
+      { label: 'New File...', disabled, run: () => this.startNew('file', parent) },
+      { label: 'New Folder...', disabled, run: () => this.startNew('folder', parent) },
+    ];
+  };
+  #pasteEntry = (row: FileRow | null, show: (path: string | null) => void): MenuEntry => ({
+    label: 'Paste',
+    keybinding: 'Ctrl+V',
+    disabled: !this.canPaste,
+    run: () => void this.paste(row).then(show),
+  });
+
+  /** The right-click menu of a file in the window: VS Code's Explorer's, with what its eye does, or where Game Output's
+   *  file can go. */
+  fileMenu = (row: FileRow, selected: FileRow[], show?: (path: string | null) => void): MenuEntry[] => {
     const { open } = this;
     const { tools, running } = this.#host;
     const files = selected.map((r) => r.file);
@@ -175,7 +399,30 @@ export class ModWindowArea {
     const cannot = program ? tools.problem(MOD_PROGRAM) : null;
     // (what works on one file is left out for several: the row under the pointer alone would be a guess)
     const one = selected.length === 1;
+    const relative = {
+      label: 'Copy Relative Path',
+      run: () => void copyText(files.map((f) => shownPath(f.path)).join('\r\n')),
+    };
+    // (the list of texts beside the editor has no folders and no names to type in)
+    const edits: MenuEntry[] =
+      open.name === null || !show
+        ? []
+        : [
+            'separator',
+            { label: 'Cut', keybinding: 'Ctrl+X', disabled: running, run: () => this.take(files, true) },
+            { label: 'Copy', keybinding: 'Ctrl+C', run: () => this.take(files, false) },
+            ...(dir && one ? [this.#pasteEntry(row, show)] : []),
+            'separator',
+            { label: 'Copy Path', keybinding: 'Shift+Alt+C', run: () => void this.copyPaths(files) },
+            relative,
+            'separator',
+            ...(one
+              ? [{ label: 'Rename...', keybinding: 'F2', disabled: running, run: () => this.startRename(path) }]
+              : []),
+            { label: 'Delete', keybinding: 'Del', disabled: running, run: () => void this.deleteFiles(files) },
+          ];
     return [
+      ...(edits.length && dir && one ? [...this.#newEntries(path), 'separator' as const] : []),
       ...(program && one
         ? [
             { label: 'Run', disabled: !!cannot, run: () => void tools.modProgram(path, false) },
@@ -202,7 +449,7 @@ export class ModWindowArea {
       ...(one
         ? [{ label: 'Reveal in File Explorer', keybinding: 'Shift+Alt+R', run: () => this.revealFile(path) }]
         : []),
-      { label: 'Copy Relative Path', run: () => void copyText(files.map((f) => shownPath(f.path)).join('\n')) },
+      ...(edits.length ? edits : [relative]),
     ];
   };
 

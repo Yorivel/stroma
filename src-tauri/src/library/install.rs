@@ -648,7 +648,14 @@ impl GameSetup {
     /// gone.
     pub fn stage_again(&self, name: &FolderName, judge: Judge, unpacker: Unpacker) -> Result<Staged> {
         let info = self.mod_info(name);
-        let known = ModInfo { parts: None, part: Vec::new(), edited: Vec::new(), fomod: Vec::new(), ..info.clone() };
+        let known = ModInfo {
+            parts: None,
+            part: Vec::new(),
+            edited: Vec::new(),
+            moved: Vec::new(),
+            fomod: Vec::new(),
+            ..info.clone()
+        };
         let source = info.source.as_deref().map(Path::new).filter(|a| a.is_file() && is_archive(a));
         let Some(archive) = source else {
             if info.parts().is_some() {
@@ -703,13 +710,14 @@ impl GameSetup {
 
     /// Puts a staged mod into `Mods\` as `name`, with its `Mod.toml`. An installed mod of that name is replaced (it
     /// goes to the Recycle Bin once the new one is in; its place in the load orders and whether it is on stay, as they are kept by name, and
-    /// its update choice, the user's notes, whether it is a tool and ignored requirements, the files hidden from the game and those the
-    /// user edited with it, but the edits in `drop`). Answers with the hidden files the new one doesn't have.
-    pub fn finish(&self, staged: Staged, name: &FolderName, drop_edits: &[String]) -> Result<Vec<String>> {
+    /// its update choice, the user's notes, whether it is a tool and ignored requirements, the files hidden from the game; with
+    /// `keep_changes` what the user changed in its files too). Answers with the hidden files the new one doesn't have.
+    pub fn finish(&self, staged: Staged, name: &FolderName, keep_changes: bool) -> Result<Vec<String>> {
         let replaces = self.has_mod(name);
         let old = if replaces { self.mod_info_to_change(name)? } else { ModInfo::default() };
         let root = staged.root();
-        let edited = if replaces { self.carry_edits(name, &root, drop_edits)? } else { Vec::new() };
+        let (moved, edited) =
+            if replaces && keep_changes { self.carry_changes(name, &root)? } else { Default::default() };
         // (its requirements too, until its page is read again: the same page lists the same, mostly)
         let kept = ModInfo {
             updates: old.updates,
@@ -718,6 +726,7 @@ impl GameSetup {
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
             edited,
+            moved,
             ..staged.info.clone()
         };
         let info = ModInfo { installed: Some(now()), ..kept };
@@ -817,6 +826,7 @@ pub(crate) fn now() -> toml::value::Datetime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::mod_changes::Changes;
     use std::io::Write;
 
     const CRIMSON: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
@@ -874,7 +884,7 @@ mod tests {
     /// Stages and finishes `archive` as `name` (plain format).
     fn install(lib: &GameSetup, archive: &Path, name: &FolderName) -> Result<()> {
         let staged = lib.stage(archive, Judge::default(), Unpacker::default(), None)?;
-        lib.finish(staged, name, &[]).map(|_| ())
+        lib.finish(staged, name, true).map(|_| ())
     }
 
     fn library() -> (tempfile::TempDir, GameSetup) {
@@ -909,7 +919,7 @@ mod tests {
         zip_with(&asi, &[("bin64/x.asi", "x")]);
         // (the game's plugin names its content folders: alone in an archive, one stays)
         let staged = lib.stage(&asi, CRIMSON, Unpacker::default(), None).unwrap();
-        lib.finish(staged, &mod_name(&asi, None).unwrap(), &[]).unwrap();
+        lib.finish(staged, &mod_name(&asi, None).unwrap(), true).unwrap();
         assert!(lib.mods_dir().join("asi").join("bin64").join("x.asi").is_file());
         // (without a plugin, a folder alone is a wrapper)
         install(&lib, &asi, &FolderName::new("plain").unwrap()).unwrap();
@@ -1129,7 +1139,7 @@ mod tests {
         let staged = lib.stage(&archive, CRIMSON, Unpacker::default(), None).unwrap();
         let name = staged.name().unwrap();
         assert_eq!(name.as_str(), "Smaller Crosshair");
-        lib.finish(staged, &name, &[]).unwrap();
+        lib.finish(staged, &name, true).unwrap();
         let mod_dir = lib.mods_dir().join("Smaller Crosshair");
         assert!(mod_dir.join("ui").join("crosshair.css").is_file());
         assert!(!mod_dir.join("manifest.json").exists() && !mod_dir.join("files").exists());
@@ -1211,17 +1221,17 @@ mod tests {
         assert_eq!(laid(&staged), ["bin64\\x.asi", "bin64\\z.ini"]);
         assert_eq!((staged.look().used, &staged.look().trouble), (2, &None));
         let name = staged.name().unwrap();
-        lib.finish(staged, &name, &[]).unwrap();
+        lib.finish(staged, &name, true).unwrap();
         assert_eq!(lib.mod_info(&name).layout.unwrap().root, "*\\Gold");
 
         // (the next version goes the same way, and its archive can be sorted again)
         let staged = staged_of("1.1");
         assert_eq!(laid(&staged), ["bin64\\x.asi", "bin64\\z.ini"]);
-        lib.finish(staged, &name, &[]).unwrap();
+        lib.finish(staged, &name, true).unwrap();
         let mut again = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
         assert_eq!(again.layout().root, "Sword 1.1\\Gold");
         again.lay_out(&Layout::of("Sword 1.1\\Black".into()), CRIMSON).unwrap();
-        lib.finish(again, &name, &[]).unwrap();
+        lib.finish(again, &name, true).unwrap();
         assert!(!lib.mods_dir().join(&name).join("bin64\\z.ini").exists());
         assert!(lib.mod_info(&name).nexus_id.is_some(), "what was known of it stays");
     }
@@ -1238,8 +1248,8 @@ mod tests {
         let mut staged = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
         assert!(staged.look().trouble.is_some());
         staged.lay_out(&Layout::of("Cool".into()), CRIMSON).unwrap();
-        assert_eq!(lib.edits_in_question(&name, &staged.root(), true), [""; 0], "it has the user's already");
-        lib.finish(staged, &name, &[]).unwrap();
+        assert_eq!(lib.changes_in_question(&name, &staged.root()), Changes::default(), "it has the user's already");
+        lib.finish(staged, &name, true).unwrap();
         let info = lib.mod_info(&name);
         assert_eq!((info.author.as_deref(), info.layout), (Some("B"), None));
         assert_eq!(std::fs::read_to_string(dir.join("bin64\\x.ini")).unwrap(), "mine");

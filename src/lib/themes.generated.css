@@ -82,6 +82,7 @@
   --charts-purple: #652d90;
   --charts-lines: rgba(97, 97, 97, 0.5);
   --git-added: #007100;
+  --git-modified: #895503;
   --diff-added: rgba(155, 185, 85, 0.2);
   --diff-removed: rgba(255, 0, 0, 0.2);
   --diff-added-border: rgba(0, 0, 0, 0);
@@ -262,6 +263,7 @@
   --charts-purple: #b180d7;
   --charts-lines: rgba(255, 255, 255, 0.5);
   --git-added: #73c991;
+  --git-modified: #e2c08d;
   --diff-added: rgba(0, 0, 0, 0);
   --diff-removed: rgba(0, 0, 0, 0);
   --diff-added-border: #33ff2e;
@@ -442,6 +444,7 @@
   --charts-purple: #652d90;
   --charts-lines: rgba(41, 41, 41, 0.5);
   --git-added: #007100;
+  --git-modified: #895503;
   --diff-added: rgba(0, 0, 0, 0);
   --diff-removed: rgba(0, 0, 0, 0);
   --diff-added-border: #374e06;

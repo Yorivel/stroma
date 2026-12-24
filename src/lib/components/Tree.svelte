@@ -280,17 +280,22 @@
             {#if row.check === 'mixed'}<span class="codicon codicon-dash"></span>{/if}
           </button>
         {/if}
-        {#if edit?.key === row.key}{@render edit.box()}{:else}<span class="name">{row.label}</span>{/if}
+        {#if edit?.key === row.key}{@render edit.box()}{:else}<span class={['name', row.mark?.kind]}>
+            {row.label}
+          </span>{/if}
         {#if row.tag}<span class="tag">{row.tag}</span>{/if}
         {#if row.description}<span class="label-description name">{row.description}</span>{/if}
         {#if row.badge !== undefined}<span class="count-badge">{row.badge}</span>{/if}
         {#if row.missing}<span class="decoration">!</span>{/if}
         {#if row.aside}<span class="label-description aside">{row.aside}</span>{/if}
+        {#if row.mark}<span class={['mark', row.mark.kind]} role="img" aria-label={row.mark.title}>
+            {row.mark.letter}
+          </span>{/if}
         {#if row.action}
           <button
             class={[
               `action ${row.action.text ? 'monaco-button secondary' : 'icon-button'}`,
-              { always: row.action.always, last: !row.aside },
+              { always: row.action.always, last: !row.aside && !row.mark },
             ]}
             tabindex="-1"
             aria-label={row.action.label}
@@ -411,6 +416,29 @@
      list.invalidItemForeground). */
   .missing .name,
   .missing .icon,
+  .mark {
+    flex-shrink: 0;
+    width: 12px;
+    padding-left: 8px;
+    text-align: center;
+    font-size: 0.9em;
+  }
+  .aside ~ .mark {
+    margin-left: 0;
+  }
+  .mark:not(.aside ~ .mark) {
+    margin-left: auto;
+  }
+  .edited {
+    color: var(--git-modified);
+  }
+  .new {
+    color: var(--git-added);
+  }
+  /* (on the selection the row's own colour, as VS Code's) */
+  .monaco-list:focus .selected :is(.edited, .new) {
+    color: inherit;
+  }
   .decoration {
     color: var(--list-invalid-fg);
   }

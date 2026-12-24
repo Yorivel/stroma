@@ -25,11 +25,7 @@ function host() {
     ask: () => {},
     openTab: (tab) => void opened.push(tab),
     renameTabs: (to, describe) =>
-      opened.splice(
-        0,
-        opened.length,
-        ...opened.map((t) => ({ ...t, id: to(t.id), description: describe(to(t.id)) ?? t.description })),
-      ),
+      opened.splice(0, opened.length, ...opened.map((t) => ({ ...t, id: to(t.id), ...describe(to(t.id)) }))),
     refresh: async () => void refreshed.push('games'),
   });
   return { files, opened, refreshed };

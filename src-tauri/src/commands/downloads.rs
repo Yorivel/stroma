@@ -966,30 +966,40 @@ fn file_state<'a>(game: &ManagedGame, folder: Option<&'a std::path::Path>) -> im
     }
 }
 
-/// Before `staged` replaces the installed mod `name`: the files the user edited that the new version is to have as its
-/// author made them, asked when they are in question (none: cancelled).
-fn edits_to_drop(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<Vec<String>> {
+/// Before `staged` replaces the installed mod `name`: whether it is to have what the user changed in that one's files,
+/// asked when they did (none: cancelled).
+fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
     const SHOWN: usize = 10;
     if !game.setup.has_mod(name) {
-        return Some(Vec::new());
+        return Some(true);
     }
-    let same = staged.same_as(&game.setup.mod_info(name));
-    let files = game.setup.edits_in_question(name, &staged.root(), same);
-    if files.is_empty() {
-        return Some(files);
+    let crate::library::mod_changes::Changes { all, doubtful } = game.setup.changes_in_question(name, &staged.root());
+    if all.is_empty() {
+        return Some(true);
     }
-    let list = files.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n");
-    let more = if files.len() > SHOWN { format!("\nand {} more", files.len() - SHOWN) } else { String::new() };
-    let why = if same { "" } else { "\n\nThe new version has other ones, so yours may not fit it." };
+    let lines = |of: &[String]| {
+        let more = if of.len() > SHOWN { format!("\nand {} more", of.len() - SHOWN) } else { String::new() };
+        format!("{}{more}", of.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n"))
+    };
+    let doubt = if doubtful.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nThe author changed something at these, so yours may not fit:\n{}", lines(&doubtful))
+    };
+    let detail = format!(
+        "{}\n\nThey are made to the new files as well. Without them the mod is as its author made it; the files it has \
+         now go to the Recycle Bin.{doubt}",
+        lines(&all)
+    );
     let chosen = crate::desktop::ask(
         hwnd,
         crate::desktop::DialogKind::Warning,
-        &format!("Do you want to keep the files you edited in '{name}'?"),
-        &format!("{list}{more}{why}"),
-        &["&Keep Mine", "&Use the Mod's"],
+        &format!("You changed files of '{name}'. Do you want to keep your changes?"),
+        &detail,
+        &["&Keep My Changes", "&Use the Mod's Files"],
         0,
     )?;
-    Some(if chosen == 0 { Vec::new() } else { files })
+    Some(chosen == 0)
 }
 
 /// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed mod came from the same download
@@ -1031,7 +1041,7 @@ fn place(hwnd: isize, game: &ManagedGame, staged: Staged, choice: Option<Choice>
 }
 
 /// Puts a staged mod into `game` as `name`, in place of the one there, and names it in `changes`; Cancel, when asked about
-/// the files edited in that one, leaves it.
+/// what the user changed in that one, leaves it.
 fn put(
     hwnd: isize,
     game: &ManagedGame,
@@ -1041,11 +1051,11 @@ fn put(
     changes: &mut Changes,
 ) -> Result<()> {
     let archive = staged.archive().to_owned();
-    let Some(drop) = edits_to_drop(hwnd, game, &staged, name) else { return Ok(()) };
+    let Some(keep) = keeps_changes(hwnd, game, &staged, name) else { return Ok(()) };
     let _alone = alone(&game.id.to_string());
     let new = !game.setup.has_mod(name);
     let renamed = game.setup.renamed_upstream(&staged, name);
-    let gone = game.setup.finish(staged, name, &drop)?;
+    let gone = game.setup.finish(staged, name, keep)?;
     changes.unhidden.extend((!gone.is_empty()).then(|| (name.to_string(), gone)));
     changes.renames.extend(renamed.map(|new| (name.to_string(), new)));
     if let Some(choice) = choice {

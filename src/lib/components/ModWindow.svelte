@@ -12,13 +12,17 @@
   import NotesEditor from './NotesEditor.svelte';
   import TextFiles from './TextFiles.svelte';
   import PageTabs from './PageTabs.svelte';
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import Tree from './Tree.svelte';
   import { fadeIn } from '#lib/dom.ts';
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
+  import RenameBox from './RenameBox.svelte';
+  import { contextmenu, isBlank } from '#lib/contextmenu.svelte.ts';
+  import type { NameProblem } from '#lib/format.ts';
+  import type { Naming } from '#lib/workbench/modwindow.svelte.ts';
   import { isTextFile } from '#lib/textfiles.ts';
-  import { fileRows, ownConflictRows, shownPath, type ConflictRow, type FileRow } from '#lib/tree.ts';
+  import { fileRows, folderOf, ownConflictRows, pathIn, shownPath, type ConflictRow, type FileRow } from '#lib/tree.ts';
   import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '#lib/types.ts';
 
   let {
@@ -39,9 +43,16 @@
     onhide,
     onnotes,
     fileMenu,
+    fileKey,
+    blankMenu,
+    naming,
+    typed = $bindable(),
+    nameWrong,
+    onnamed,
+    isCut,
+    movedTo,
     conflictMenu,
     onreveal,
-    ondelete,
     nexus,
   }: {
     /** The mod; null: Game Output. */
@@ -74,12 +85,22 @@
     onhide: (file: FileView) => void;
     /** The notes changed (a moment after the last key, or on leaving them). */
     onnotes: (notes: string) => Promise<boolean>;
-    fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[];
+    /** The menu and the keys of a file, and the menu of the space around them; `show`: where what it made is. */
+    fileMenu: (row: FileRow, selected: FileRow[], show?: (path: string | null) => void) => MenuEntry[];
+    fileKey: (e: KeyboardEvent, row: FileRow, selected: FileRow[], show: (path: string | null) => void) => boolean;
+    blankMenu: (show: (path: string | null) => void) => MenuEntry[];
+    /** The name being typed among the files, what is typed, what is wrong with it, and its end (the path to show). */
+    naming: Naming | null;
+    typed: string;
+    nameWrong: NameProblem;
+    onnamed: (keep: boolean) => Promise<string | null>;
+    /** Whether a file is cut. */
+    isCut: (path: string) => boolean;
+    /** Where a file that isn't there any more is now (null: deleted). */
+    movedTo: (path: string) => string | null;
     conflictMenu: (row: ConflictRow) => MenuEntry[] | null;
     /** Shift+Alt+R on a file, or Enter or a double click on one that isn't text: in File Explorer. */
     onreveal: (row: FileRow | ConflictRow) => void;
-    /** Delete on files of Game Output. */
-    ondelete: (rows: FileRow[]) => void;
   } = $props();
 
   const files = $derived(valueOf(read));
@@ -105,7 +126,49 @@
   const over = $derived(
     new Map(mod ? [] : conflicts?.wins.filter((c) => !c.inside).map((c) => [c.path.toLowerCase(), c.mods])),
   );
-  const tree = $derived(files && fileRows(files, foldedFiles, !!mod && !running, over));
+  /** The row of a name being typed for what isn't there yet. */
+  const NEW = '\u0000';
+  const tree = $derived.by(() => {
+    if (!files) return files;
+    const rows = fileRows(files, foldedFiles, !!mod && !running, over).map((r) =>
+      isCut(r.file.path) ? { ...r, dim: true } : r,
+    );
+    if (!naming || naming.path !== null) return rows;
+    // (first in its folder, as the Explorer's)
+    const { parent, kind } = naming;
+    const at = rows.findIndex((r) => r.file.path === parent);
+    const file: FileView = { path: pathIn(parent, NEW), dir: kind === 'folder', hidden: false, size: 0 };
+    const depth = at < 0 ? 0 : rows[at].depth + 1;
+    const icon = kind === 'file' ? 'file' : undefined;
+    return rows.toSpliced(at + 1, 0, { key: NEW, depth, label: '', icon, foldable: false, file });
+  });
+  const named = $derived(naming && (naming.path === null ? NEW : tree?.find((r) => r.file.path === naming.path)?.key));
+  $effect(() => {
+    // (a folder something new is typed in is open)
+    const parent = naming && shownPath(naming.parent);
+    if (parent && untrack(() => foldedFiles[parent])) foldedFiles = { ...foldedFiles, [parent]: false };
+  });
+  let fileTree = $state<{ focus: (key?: string) => void }>();
+  /** What was made, renamed or pasted: selected once the files are read again. */
+  let landing = $state<string | null>(null);
+  function show(path: string | null) {
+    fileTree?.focus();
+    landing = path;
+  }
+  $effect(() => {
+    const path = landing?.toLowerCase();
+    if (!path || !files?.some((f) => shownPath(f.path).toLowerCase() === path)) return;
+    untrack(() => {
+      const open = { ...foldedFiles };
+      for (let at = folderOf(landing!); at; at = folderOf(at)) open[at] = false;
+      foldedFiles = open;
+      landing = null;
+    });
+    void tick().then(() => {
+      const row = tree?.find((r) => r.key.toLowerCase() === path);
+      if (row) fileTree?.focus(row.key);
+    });
+  });
   const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
   const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
   const tabs: [ModWindowTab, string][] = $derived([
@@ -125,12 +188,20 @@
     onreveal(row);
     return true;
   };
-  const fileKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[]) => {
-    if (mod || e.key !== 'Delete' || e.ctrlKey || e.shiftKey || e.altKey) return revealKey(e, row);
-    ondelete(selected);
-    return true;
+  const rowKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[]) => {
+    return fileKey(e, row, selected, show) || revealKey(e, row);
   };
 </script>
+
+{#snippet nameBox()}
+  <RenameBox
+    bind:value={typed}
+    label={naming?.kind === 'rename' ? 'Type the new name.' : `Type ${naming?.kind} name.`}
+    problem={nameWrong}
+    file={naming?.kind === 'rename' && !files?.find((f) => f.path === naming.path)?.dir}
+    onend={(keep) => void onnamed(keep).then(show)}
+  />
+{/snippet}
 
 <div class="mod-page window">
   <header>
@@ -195,11 +266,17 @@
       read={readText}
       write={writeText}
       {onlink}
+      {movedTo}
       {fileMenu}
     />
   {/if}
   {#if tab === 'nexus'}{@render nexus?.()}{/if}
-  <div class={['content', { notes: tab === 'notes' }]} hidden={tab === 'text' || tab === 'nexus'} {@attach scrollbar()}>
+  <div
+    class={['content', { notes: tab === 'notes' }]}
+    hidden={tab === 'text' || tab === 'nexus'}
+    {@attach scrollbar()}
+    {@attach contextmenu((target) => (tab === 'files' && isBlank(target) ? blankMenu(show) : null))}
+  >
     {#if noted && mod}
       <div class="kept" hidden={tab !== 'notes'}>
         <NotesEditor
@@ -237,13 +314,14 @@
       <LoadState of={read} what="the files" />
     {:else if tree.length}
       <Tree
+        bind:this={fileTree}
         rows={tree}
         folded={foldedFiles}
         onfold={(next) => (foldedFiles = next)}
         label="Files"
         first
         multiple
-        menu={fileMenu}
+        menu={(row, selected) => (row.key === NEW ? null : fileMenu(row, selected, show))}
         onopen={(row) => {
           if (row.foldable) return;
           if (mod && isTextFile(shownPath(row.file.path))) {
@@ -251,7 +329,8 @@
             tab = 'text';
           } else onreveal(row);
         }}
-        onkey={fileKey}
+        onkey={rowKey}
+        edit={named ? { key: named, box: nameBox } : null}
         onaction={(row) => onhide(row.file)}
       />
     {:else}

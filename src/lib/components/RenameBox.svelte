@@ -15,6 +15,7 @@
     label,
     placeholder,
     problem,
+    file = false,
     onend,
   }: {
     value: string;
@@ -22,6 +23,8 @@
     label: string;
     placeholder?: string;
     problem: NameProblem;
+    /** It is a file's name: selected but for its ending (explorerViewer.ts). */
+    file?: boolean;
     /** It ended: `keep` the name typed, or not. */
     onend: (keep: boolean) => void;
   } = $props();
@@ -51,7 +54,8 @@
   });
   onMount(() => {
     input.focus(); // (mounted: its value is in, to select)
-    input.select();
+    const ending = file ? value.lastIndexOf('.') : 0;
+    input.setSelectionRange(0, ending > 0 ? ending : value.length);
     return () => end(false);
   });
 </script>

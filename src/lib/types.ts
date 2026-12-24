@@ -275,6 +275,8 @@ export interface Entry {
   nexusId?: number | null;
   /** What Stroma does with its updates (null: shows them). */
   updates?: ModUpdates | null;
+  /** How many changes the user made to its files. */
+  changes?: number;
   author?: string | null;
   /** When it was installed (its Mod.toml's date and time). */
   installed?: string | null;
@@ -377,6 +379,8 @@ export interface FileView {
   hidden: boolean;
   /** A file's size in bytes. */
   size: number;
+  /** What the user did to it: its content, a file of theirs, its name or folder (core: library::mod_changes). */
+  change?: 'edited' | 'new' | 'moved';
 }
 
 /** A tab of a mod's window (ModWindow.svelte). */

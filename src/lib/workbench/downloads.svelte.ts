@@ -563,7 +563,17 @@ export class Downloads {
       if (u.updates !== 'auto' || !key || this.#autoUpdated.has(key)) continue;
       this.#autoUpdated.add(key);
       const d = this.view?.downloads.find((x) => x.key === u.key);
-      if (d) void this.update(d, true);
+      if (!d) continue;
+      // (its question comes when the user is there for it)
+      const changed = this.#host.current?.entries.find((e) => e.name === u.modName)?.changes;
+      if (changed)
+        this.#host.notify(
+          'info',
+          `There is an update for '${u.modName}'. You changed its files, so it isn't installed by itself.`,
+          '',
+          { label: 'Update...', run: () => void this.update(d) },
+        );
+      else void this.update(d, true);
     }
   }
 

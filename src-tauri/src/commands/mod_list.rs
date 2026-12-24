@@ -48,6 +48,8 @@ pub struct EntryView {
     nexus_id: Option<u64>,
     /// What Stroma does with its updates (`Mod.toml`; none: shows them).
     updates: Option<crate::library::mod_info::Updates>,
+    /// How many changes the user made to its files (`library/mod_changes.rs`).
+    changes: usize,
     /// Who made it.
     author: Option<String>,
     /// When it was installed, as `Mod.toml` has it (it sorts as text).
@@ -222,6 +224,7 @@ pub(super) fn entry_views(
                 notes: None,
                 broken_record: None,
                 trouble: None,
+                changes: 0,
                 tool: None,
                 wins_over: Vec::new(),
                 options: None,
@@ -232,6 +235,7 @@ pub(super) fn entry_views(
                 let missing = info.is_none();
                 let info = info.unwrap_or_default();
                 EntryView {
+                    changes: info.changes(),
                     broken_record: broken.remove(name.as_str()),
                     trouble: if missing { None } else { trouble_of(name, &info) },
                     requirements: requirement_views(&info, &pages, |other| includes(name.as_str(), other)),
@@ -558,6 +562,70 @@ pub fn hide_mod_files(
     hidden: bool,
 ) -> Answer<GameView> {
     change_files(&state, &game, profile.as_deref(), |g| g.setup.hide_mod_files(&name, &paths, hidden))
+}
+
+/// Makes an empty file, or a folder, in a mod.
+#[tauri::command(async)]
+pub fn new_mod_file(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    path: String,
+    folder: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.new_mod_file(&name, &path, folder))
+}
+
+/// Renames a file or folder of a mod (`to`: its new name, in its folder).
+#[tauri::command(async)]
+pub fn rename_mod_file(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    path: String,
+    to: String,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.rename_mod_file(&name, &path, &to))
+}
+
+/// Files cut or copied in a mod's window, for [`paste_mod_files`].
+#[derive(serde::Deserialize)]
+pub struct CutOrCopied {
+    /// The mod they are of.
+    source: String,
+    paths: Vec<String>,
+    cut: bool,
+}
+
+/// Pastes files into the folder `into` of a mod (empty: its top); those cut take the place of others there with
+/// `replace`, which the interface asks about.
+#[tauri::command(async)]
+pub fn paste_mod_files(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    into: String,
+    files: CutOrCopied,
+    replace: bool,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| {
+        g.setup.paste_mod_files(&name, &into, &files.source, &files.paths, files.cut, replace)
+    })
+}
+
+/// Deletes files or folders of a mod, to the Recycle Bin. The interface asks first.
+#[tauri::command(async)]
+pub fn delete_mod_files(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    paths: Vec<String>,
+) -> Answer<GameView> {
+    change_files(&state, &game, profile.as_deref(), |g| g.setup.delete_mod_files(&name, &paths))
 }
 
 /// Keeps the user's notes on a mod.

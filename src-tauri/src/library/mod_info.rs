@@ -61,9 +61,12 @@ pub struct ModInfo {
     /// How the user sorted its archive's files; none: as Stroma found them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
-    /// The files the user edited (`[[edited]]` tables): an update doesn't simply replace them.
+    /// The files the user edited or added (`[[edited]]` tables): an update doesn't simply replace them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edited: Vec<Edited>,
+    /// What the user moved, renamed or deleted in it, in that order (`[[moved]]` tables): an update does it again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
     /// The answers its FOMOD installer was given (`[[fomod]]` tables), for its next version and Change Options....
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fomod: Vec<fomod::Answer>,
@@ -114,14 +117,32 @@ impl Requirement {
     }
 }
 
-/// A file of the mod the user edited (`mod_texts.rs`).
+/// A file of the mod the user edited (`mod_texts.rs`) or put there (`mod_changes.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Edited {
     /// Its path in the mod.
     pub file: String,
-    /// The SHA-256 of the mod's own version of it.
+    /// The SHA-256 of the mod's own version of it (empty: the mod has none, it is the user's).
     pub original: String,
+}
+
+impl Edited {
+    /// Whether the mod's author has no such file.
+    pub fn is_new(&self) -> bool {
+        self.original.is_empty()
+    }
+}
+
+/// A file or folder of the mod the user moved, renamed or deleted (`mod_changes.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Moved {
+    /// Its path in the mod before.
+    pub from: String,
+    /// Its path after (none: deleted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// A mod's updates as its menu sets them (VS Code's Auto Update, and Stroma's Ignore Updates).
@@ -319,6 +340,10 @@ mod tests {
             ],
             layout: Some(Layout { without: vec!["*\\docs".into()], ..Layout::of("*\\Black".into()) }),
             edited: vec![Edited { file: "bin64\\a.ini".into(), original: "00ff".into() }],
+            moved: vec![
+                Moved { from: "b.ini".into(), to: Some("c.ini".into()) },
+                Moved { from: "d.ini".into(), to: None },
+            ],
             fomod: vec![fomod::Answer { step: "Look".into(), group: "Colour".into(), chosen: vec!["Gold".into()] }],
             requirement: vec![
                 Requirement { name: "Shared Lib".into(), nexus_id: Some(7), ..Requirement::default() },

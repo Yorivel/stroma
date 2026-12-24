@@ -6,9 +6,8 @@
 //! **Encoding:** a file is saved as it was read: UTF-8 (with its mark or without), UTF-16, or Windows' Western one for
 //! older files. Each byte of those has its character there, so a file in another such encoding comes back unchanged.
 //!
-//! **Edited files** are recorded in `Mod.toml` ([`Edited`]) with the hash of the mod's own version. An update of the mod
-//! keeps the user's where the new version's is that same file; where its author changed it, the user is asked
-//! ([`GameSetup::edits_in_question`]).
+//! **Edited files** are recorded in `Mod.toml` ([`Edited`]) with the hash of the mod's own version. What an
+//! update makes of them: `mod_changes.rs`.
 
 use std::path::{Path, PathBuf};
 
@@ -129,7 +128,7 @@ pub fn save_text(file: &Path, text: &str, encoding: Encoding, stamp: Option<&str
 }
 
 /// The file of the mod folder `dir` that is `shown` to the game, as it is named on the disk (it may be hidden).
-fn on_disk(dir: &Path, shown: &str) -> Option<PathBuf> {
+pub(super) fn on_disk(dir: &Path, shown: &str) -> Option<PathBuf> {
     let plain = dir.join(shown);
     if plain.is_file() {
         return Some(plain);
@@ -194,30 +193,15 @@ impl GameSetup {
         info.write(&self.mods_dir().join(name).join(mod_info::FILE))
     }
 
-    /// The files of the installed mod `name` the user edited that are to be asked about before `new` (its new version,
-    /// not in place yet) replaces it: those its author changed or took out; all of them when `new` is the same version.
-    pub fn edits_in_question(&self, name: &FolderName, new: &Path, same_version: bool) -> Vec<String> {
-        let dir = self.mods_dir().join(name);
-        let mut asked = self.mod_info(name).edited;
-        asked.retain(|e| {
-            let Some(mine) = on_disk(&dir, &e.file).and_then(|file| std::fs::read(file).ok()).map(|b| hash(&b)) else {
-                return false;
-            };
-            let there = in_version(new, e, &mine).map(|(_, hash)| hash);
-            there.as_ref() != Some(&mine) && (same_version || there.as_ref() != Some(&e.original))
-        });
-        asked.into_iter().map(|e| e.file).collect()
-    }
-
-    /// Puts the files the user edited in the installed mod `name` into `new`, its new version, but those in `drop`.
-    /// Answers with the edits `new` has now, for its `Mod.toml`.
-    pub(super) fn carry_edits(&self, name: &FolderName, new: &Path, drop: &[String]) -> Result<Vec<Edited>> {
+    /// Puts the files the user edited in the installed mod `name` into `new`, its new version. Answers with the edits
+    /// `new` has now, for its `Mod.toml`.
+    pub(super) fn carry_edits(&self, name: &FolderName, new: &Path) -> Result<Vec<Edited>> {
         let dir = self.mods_dir().join(name);
         let mut kept = Vec::new();
         for edit in self.mod_info(name).edited {
-            let Some(from) = on_disk(&dir, &edit.file).filter(|_| !drop.contains(&edit.file)) else { continue };
+            let Some(from) = on_disk(&dir, &edit.file) else { continue };
             let mine = std::fs::read(&from).map(|b| hash(&b)).map_err(io("read", &from))?;
-            let there = in_version(new, &edit, &mine);
+            let there = in_version(new, &edit, &mine, Some(&edit.file));
             let file = there.as_ref().map_or_else(|| edit.file.clone(), |(file, _)| file.clone());
             let to = new.join(inside(&file)?);
             // (a new version laid out of the mod's own files has the user's already)
@@ -236,12 +220,20 @@ impl GameSetup {
     }
 }
 
-/// The file of the mod's version in `new` that is the edited one, with its hash: at the same path, else the only one of
+/// The hashes of the user's version of an edited file, in the mod folder `dir`, and of the one in `new` (its new version,
+/// which has it at `at`), if that has one. None: the user's is gone.
+pub(super) fn versions(dir: &Path, new: &Path, edit: &Edited, at: Option<&str>) -> Option<(String, Option<String>)> {
+    let mine = std::fs::read(on_disk(dir, &edit.file)?).ok().map(|b| hash(&b))?;
+    let there = in_version(new, edit, &mine, at).map(|(_, hash)| hash);
+    Some((mine, there))
+}
+
+/// The file of the mod's version in `new` that is the edited one, with its hash: at `at`, else the only one of
 /// its name that is the same as the mod's own was, or as the user's is (`mine`: its folder may be another now).
-fn in_version(new: &Path, edit: &Edited, mine: &str) -> Option<(String, String)> {
+fn in_version(new: &Path, edit: &Edited, mine: &str, at: Option<&str>) -> Option<(String, String)> {
     let hash_of = |path: &str| std::fs::read(new.join(path)).ok().map(|b| hash(&b));
-    if let Some(hash) = hash_of(&edit.file) {
-        return Some((edit.file.clone(), hash));
+    if let Some((at, hash)) = at.and_then(|at| Some((at, hash_of(at)?))) {
+        return Some((at.to_owned(), hash));
     }
     let name = |path: &str| path.rsplit('\\').next().unwrap_or_default().to_owned();
     let mut same =
@@ -311,36 +303,5 @@ mod tests {
         assert_eq!(std::fs::read(setup.output_dir().join("a.ini")).unwrap(), b"mine");
         assert_eq!(std::fs::read(setup.mods_dir().join("A\\Part\\a.ini")).unwrap(), b"mod");
         assert_eq!(setup.mod_info(&name).edited, []);
-    }
-
-    #[test]
-    fn an_update_keeps_edits_the_author_didnt_touch_and_asks_about_the_others() {
-        let (tmp, setup, name) = setup(&[("same.ini", b"1"), ("new.ini", b"1"), ("gone.ini", b"1")]);
-        for file in ["same.ini", "new.ini", "gone.ini"] {
-            setup.save_mod_text("A", file, "mine", Encoding::Utf8, None).unwrap();
-        }
-        setup.hide_mod_files("A", &["same.ini".into()], true).unwrap();
-        let version = |dir: &str| {
-            let new = tmp.path().join(dir);
-            crate::testing::files(&new, &[("same.ini", b"1"), ("new.ini", b"2")]);
-            new
-        };
-        let new = version("one");
-        assert_eq!(setup.edits_in_question(&name, &new, false), ["new.ini", "gone.ini"]);
-        assert_eq!(setup.edits_in_question(&name, &new, true).len(), 3);
-
-        let files = |edits: &[Edited]| edits.iter().map(|e| e.file.clone()).collect::<Vec<_>>();
-        assert_eq!(
-            files(&setup.carry_edits(&name, &new, &["new.ini".into(), "gone.ini".into()]).unwrap()),
-            ["same.ini"]
-        );
-        assert_eq!(std::fs::read(new.join("same.ini")).unwrap(), b"mine");
-        assert_eq!(std::fs::read(new.join("new.ini")).unwrap(), b"2");
-
-        let new = version("two");
-        let kept = setup.carry_edits(&name, &new, &[]).unwrap();
-        assert_eq!(files(&kept), ["same.ini", "new.ini", "gone.ini"]);
-        assert_eq!(kept[1].original, hash(b"2"), "what the new version has, for the next update");
-        assert_eq!(std::fs::read(new.join("gone.ini")).unwrap(), b"mine");
     }
 }

@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use stroma_vfs::{is_hidden, shown_name, HIDDEN};
 
+use super::mod_changes::Change;
 use super::mod_info;
 use super::GameSetup;
 use crate::error::{io, Error, Result};
@@ -31,6 +32,9 @@ pub struct FileView {
     pub hidden: bool,
     /// A file's size in bytes.
     pub size: u64,
+    /// What the user did to it (a mod's files).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
 }
 
 /// The files in `dir` (paths in it) made or changed since `since`.
@@ -63,7 +67,7 @@ pub(super) fn list(dir: &Path, skip: &[String]) -> Result<Vec<FileView>> {
                 pending.push((entry.path(), path.clone()));
             }
             let size = if meta.is_dir() { 0 } else { meta.len() };
-            found.push(FileView { path, dir: meta.is_dir(), hidden: is_hidden(&name), size });
+            found.push(FileView { path, dir: meta.is_dir(), hidden: is_hidden(&name), size, change: None });
         }
     }
     found.sort_by_cached_key(|f| name_key(&f.path));
@@ -113,8 +117,15 @@ impl GameSetup {
     pub fn mod_files(&self, name: &str) -> Result<Vec<FileView>> {
         let name = self.existing_mod(name)?;
         let mut skip = vec![mod_info::FILE.to_owned()];
-        skip.extend(self.mod_info(&name).picture);
-        list(&self.mods_dir().join(&name), &skip)
+        let info = self.mod_info(&name);
+        skip.extend(info.picture.clone());
+        let mut files = list(&self.mods_dir().join(&name), &skip)?;
+        if info.changes() > 0 {
+            for file in files.iter_mut().filter(|f| !f.dir) {
+                file.change = info.change_of(&shown_path(&file.path));
+            }
+        }
+        Ok(files)
     }
 
     /// Hides files or folders of a mod from the game, or shows them again (those that are so already stay).

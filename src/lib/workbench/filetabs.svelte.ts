@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
+import { baseName, isAt, movedPath, shownPath } from '#lib/tree.ts';
 import type { Game, MenuEntry, Tab, TextView } from '#lib/types.ts';
 import type { Workbench } from './context';
 import { leaveTexts, saveText, type UnsavedTexts } from './texts';
@@ -14,7 +15,7 @@ export interface FileTabsHost extends Workbench {
   /** Opens (or shows) an editor tab, the modal closing (the file opens in the editor behind it). */
   openTab(tab: Tab, preview: boolean): void;
   /** Gives open tabs other ids (`to`: a tab's new one, or its own). */
-  renameTabs(to: (id: string) => string, describe: (id: string) => string | undefined): void;
+  renameTabs(to: (id: string) => string, describe: (id: string) => Partial<Tab>): void;
   /** Reads the games again (a Game.toml saved). */
   refresh(): Promise<void>;
 }
@@ -211,7 +212,8 @@ export class FileTabs {
     const tabs: [string, FileTab][] = Object.entries(this.tabs).map(([id, tab]) => {
       const file = to(tab.file);
       ids.set(id, tabId(file));
-      return [tabId(file), { ...tab, file, note: file.kind === 'mod' ? modNote(file.mod) : tab.note }];
+      if (file.kind !== 'mod') return [tabId(file), { ...tab, file }];
+      return [tabId(file), { ...tab, file, name: baseName(shownPath(file.path)), note: modNote(file.mod) }];
     });
     const renamed = [...ids].filter(([old, id]) => old !== id);
     if (!renamed.length) return;
@@ -224,10 +226,19 @@ export class FileTabs {
     this.#host.renameTabs(
       (id) => ids.get(id) ?? id,
       (id) => {
-        const file = this.tabs[id]?.file;
-        return file?.kind === 'mod' ? file.mod : undefined;
+        const tab = this.tabs[id];
+        return tab?.file.kind === 'mod' ? { label: tab.name, description: tab.file.mod } : {};
       },
     );
+  }
+
+  /** A file or folder of a mod goes by another path (`to`), maybe in another mod. */
+  movePath(game: string, old: { mod: string; path: string }, now: { mod: string; path: string }) {
+    const open = new Set(this.ofMod(game, old.mod));
+    this.follow((file) => {
+      if (file.kind !== 'mod' || !open.has(tabId(file)) || !isAt(file.path, old.path)) return file;
+      return { ...file, mod: now.mod, path: movedPath(file.path, old.path, now.path) };
+    });
   }
 
   /** The files open of a game's mod, by tab id. */
@@ -235,6 +246,13 @@ export class FileTabs {
     Object.entries(this.tabs).flatMap(([id, { file }]) =>
       file.kind === 'mod' && file.game === game && file.mod.toLowerCase() === mod.toLowerCase() ? [id] : [],
     );
+
+  /** Those at `path` of the mod: the file, or those in the folder. */
+  at = (game: string, mod: string, path: string) =>
+    this.ofMod(game, mod).filter((id) => {
+      const { file } = this.tabs[id];
+      return file.kind === 'mod' && isAt(file.path, path);
+    });
 
   /** The names of those with changes not saved. */
   unsavedIn = (game: string, mod: string) =>

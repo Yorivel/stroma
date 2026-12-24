@@ -38,6 +38,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Duplicate Profile..., Rename Profile... and Delete Profile... in the Command Palette.
 - Empty views offer what to do next as buttons: Browse Nexus Mods, Install Mod from File..., Open Mods Folder, Change Downloads Folder..., Add Tool....
 - In the Command Palette: Set Log Level..., Refresh Explorer, Collapse Folders in Explorer, Open Mods Folder, and Welcome, which opens the first start's pages again (also in Help).
+- A mod's files can be worked on in its window as in VS Code's Explorer: New File, New Folder, Rename (F2), Cut, Copy and Paste (from one mod into another too), Delete to the Recycle Bin, and Copy Path.
+- What you changed in a mod shows: a letter on each file (M changed, A added, R moved or renamed), and a pencil among the mod's flags.
 
 ### Changed
 
@@ -76,6 +78,7 @@ All notable changes to Stroma are recorded here. The format follows
 - The same action has the same name everywhere: Delete for a mod (its window said Uninstall), Play Vanilla, Add a Game..., Remove Game from Stroma..., Choose Parts..., Duplicate, Rename and Delete Profile..., Reveal in File Explorer. Browse Nexus Mods is found in the Command Palette by that name.
 - A click on a text file in the Explorer shows it, in a tab the next one takes; a double click or typing in it keeps the tab, as in VS Code.
 - The status bar's Mods Outside Stroma says what it turned off, with a way back.
+- An update of a mod whose files you changed always asks first: your changes are made to the new version as well (names, deletions and your own files too), or you take the files as the author made them. A mod on Auto Update waits for you then.
 
 ### Fixed
 

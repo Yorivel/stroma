@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
-import { ModWindowArea, type ModWindowHost } from './modwindow.svelte';
+import { ModWindowArea, movesOf, type ModWindowHost } from './modwindow.svelte';
 import type { Tools } from './tools.svelte';
 import type { Entry, FileView, GameView, MenuEntry, TextView } from '#lib/types.ts';
 import type { FileRow } from '#lib/tree.ts';
@@ -122,5 +122,50 @@ describe('ModWindowArea', () => {
     asked.confirmed = false;
     expect(await area.writeText('Alpha.ini', 'x', view)).toBeNull();
     expect(area.saved).toBe(1);
+  });
+
+  it('names, cuts and pastes files as the Explorer does', async () => {
+    const edits: [string, Record<string, unknown>][] = [];
+    const { h } = host([mod('A')], edits);
+    h.edit = async (command, args) => (edits.push([command, args]), {});
+    const area = new ModWindowArea(h);
+    await area.show(mod('A'));
+    const file = (path: string, dir = false): FileView => ({ path, dir, hidden: false, size: 0 });
+    const files = [file('data', true), file('data\\a.txt'), file('b.txt.stromahidden')];
+    area.files = { state: 'there', value: files };
+
+    area.startNew('file', 'data');
+    area.typed = 'A.TXT';
+    expect(area.nameWrong?.join('')).toContain('already exists');
+    area.typed = 'x/y.ini';
+    expect(area.nameWrong).toBeNull();
+    expect(await area.endNaming(true)).toBe('data\\x\\y.ini');
+    area.startRename('b.txt.stromahidden');
+    expect(area.typed).toBe('b.txt');
+    area.typed = 'c.txt';
+    expect(await area.endNaming(true)).toBe('c.txt');
+    expect(area.lastMove('b.txt.stromahidden')).toBe('c.txt');
+    expect(edits.splice(0)).toEqual([
+      ['new_mod_file', { name: 'A', path: 'data\\x\\y.ini', folder: false }],
+      ['rename_mod_file', { name: 'A', path: 'b.txt.stromahidden', to: 'c.txt' }],
+    ]);
+
+    area.take([files[0]], false);
+    await area.paste(row('data', true)); // (on itself: beside it)
+    expect(edits.splice(0)[0][1]).toMatchObject({ into: '', files: { source: 'A', paths: ['data'], cut: false } });
+    area.take([files[1]], true);
+    expect(area.isCut('data\\a.txt')).toBe(true);
+    expect(await area.paste(null)).toBe('a.txt');
+    expect(area.clip).toBeNull();
+    expect(edits.splice(0)[0][1]).toMatchObject({ into: '', files: { cut: true }, replace: true });
+  });
+
+  it('says where the files a command moved are', () => {
+    expect(movesOf('rename_mod_file', { name: 'A', path: 'd\\a.txt.stromahidden', to: 'b.txt' })).toEqual([
+      { old: { mod: 'A', path: 'd\\a.txt.stromahidden' }, now: { mod: 'A', path: 'd\\b.txt.stromahidden' } },
+    ]);
+    const files = { source: 'A', paths: ['d\\a.txt'], cut: true };
+    expect(movesOf('paste_mod_files', { name: 'B', into: '', files })[0].now).toEqual({ mod: 'B', path: 'a.txt' });
+    expect(movesOf('paste_mod_files', { name: 'B', into: '', files: { ...files, cut: false } })).toEqual([]);
   });
 });

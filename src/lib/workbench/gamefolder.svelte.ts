@@ -256,12 +256,13 @@ export class GameFolder {
     }
   }
 
-  /** Keys on a row, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C copies its path (with Ctrl: the path
-   *  in the game's folder). */
+  /** Keys on a row, VS Code's Explorer's: Shift+Alt+R reveals it, Shift+Alt+C and Ctrl+C copy its path (Ctrl+Shift+
+   *  Alt+C: the path in the game's folder). */
   key = (e: KeyboardEvent, { entry }: FolderRow, picked: FolderRow[]): boolean => {
     const press = pressOf(e);
     if (press === 'shift+alt+r') this.#reveal(entry);
-    else if (press === 'shift+alt+c' && picked.some((r) => r.entry.real)) void this.#copy(picked, 'real');
+    else if ((press === 'shift+alt+c' || press === 'ctrl+c') && picked.some((r) => r.entry.real))
+      void this.#copy(picked, 'real');
     else if (press === 'ctrl+shift+alt+c') void this.#copy(picked, 'path');
     else return false;
     return true;

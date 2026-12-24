@@ -32,6 +32,7 @@ pub mod fomod;
 pub mod install;
 pub mod layout;
 pub mod load_order;
+pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;

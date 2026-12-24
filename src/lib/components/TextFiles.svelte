@@ -27,6 +27,7 @@
     write,
     onlink,
     fileMenu,
+    movedTo,
   }: {
     /** The mod's files. */
     files: FileView[];
@@ -44,6 +45,8 @@
     write: (path: string, text: string, view: TextView) => Promise<string | null>;
     onlink: (url: string) => void;
     fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[];
+    /** Where a file that isn't there any more is now (null: deleted). */
+    movedTo: (path: string) => string | null;
   } = $props();
 
   /** A file opened in the editor. */
@@ -182,8 +185,10 @@
     const there = new Set(now.map((f) => f.path));
     for (const [path, doc] of [...docs]) {
       if (there.has(path)) continue;
-      const to = now.find((f) => !f.dir && shownPath(f.path) === shownPath(path))?.path;
-      if (!to && doc.dirty) continue;
+      const at = movedTo(path);
+      const goesBy = at !== null && shownPath(at).toLowerCase();
+      const to = now.find((f) => !f.dir && shownPath(f.path).toLowerCase() === goesBy)?.path;
+      if (!to && doc.dirty && at !== null) continue;
       docs.delete(path);
       if (file === path) file = to ?? null;
       if (to) docs.set(to, doc);

@@ -89,6 +89,9 @@ export interface TreeRow {
   action?: { icon?: string; text?: boolean; label: string; always?: boolean };
   /** Its checkbox (`mixed`: some of what is in it); `none`: only the checkbox's room. */
   check?: 'on' | 'off' | 'mixed' | 'none';
+  /** What the user did to it, at its end in its colour as Git's in VS Code's Explorer; a folder with such files in it
+   *  has a dot. */
+  mark?: { letter: string; kind: 'edited' | 'new'; title: string };
   /** A word in a badge after its label. */
   tag?: string;
   foldable: boolean;
@@ -215,6 +218,22 @@ export const shownPath = (path: string): string =>
     .map((name) => name.replace(HIDDEN, ''))
     .join('\\');
 
+/** Whether `path` is `at`, or in that folder. */
+export const isAt = (path: string, at: string): boolean =>
+  `${path}\\`.toLowerCase().startsWith(`${at}\\`.toLowerCase());
+/** Where `path` is once `from` (it, or a folder it is in) is called `to`. */
+export const movedPath = (path: string, from: string, to: string): string =>
+  isAt(path, from) ? to + path.slice(from.length) : path;
+/** A path of `name` in `folder` ('': at the top). */
+export const pathIn = (folder: string, name: string): string => (folder ? `${folder}\\${name}` : name);
+
+/** VS Code's letters for a file's change (its Git extension's decorations). */
+const MARKS = {
+  edited: { letter: 'M', kind: 'edited', title: 'Changed by you' },
+  new: { letter: 'A', kind: 'new', title: 'Added by you' },
+  moved: { letter: 'R', kind: 'new', title: 'Moved or renamed by you' },
+} as const;
+
 /** A mod's files as a tree: a folder's folders first, then its files; under a key in `folded`, nothing. What is hidden
  *  from the game is dimmed, with all in it. `over`: the mods a file of Game Output wins over, by its path in lower case.
  *  `hides`: each has its eye. */
@@ -231,6 +250,9 @@ export function fileRows(
     if (list) list.push(f);
     else inside.set(parent, [f]);
   }
+  /** The folders with files the user changed. */
+  const changed = new Set<string>();
+  for (const f of files) if (f.change) for (let at = folderOf(f.path); at; at = folderOf(at)) changed.add(at);
   const out: FileRow[] = [];
   const keys = new Set<string>();
   const add = (parent: string, depth: number, dim: boolean) => {
@@ -248,7 +270,12 @@ export function fileRows(
         icon: f.dir ? undefined : 'file',
         description: beats && `over ${beats.join(', ')}`,
         aside: f.hidden ? 'hidden from the game' : f.dir ? undefined : bytes(f.size),
-        title: path,
+        title: f.change ? `${path} • ${MARKS[f.change].title}` : path,
+        mark: f.change
+          ? MARKS[f.change]
+          : changed.has(f.path)
+            ? { letter: '•', kind: 'edited', title: 'Contains files changed by you' }
+            : undefined,
         dim: dim || f.hidden,
         // (in a hidden folder everything is hidden with it)
         action:
