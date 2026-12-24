@@ -82,6 +82,7 @@ All notable changes to Stroma are recorded here. The format follows
 - An update of a mod whose files you changed always asks first: your changes are made to the new version as well (names, deletions and your own files too), or you take the files as the author made them. A mod on Auto Update waits for you then.
 - Saves & Settings shows the time of files written today or yesterday, and the full date in the tooltip; Storage backs up all the games you selected.
 - The window is named after the open profile and game in the taskbar and Alt+Tab, greyed buttons say why, and screen readers hear one name for each row.
+- Files open in tabs of their own are open again after a restart, as profiles and Home are
 
 ### Fixed
 

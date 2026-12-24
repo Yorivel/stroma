@@ -2959,7 +2959,6 @@
   $effect(() => appUpdate.followState());
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
-  const knownTabs = () => [RELEASE_NOTES];
   /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's, the
    *  Welcome page (until 0.9) Home. */
   const savedTabId = (id: string) => {
@@ -3001,19 +3000,16 @@
     untrack(() => {
       if (startedUp) return;
       startedUp = true;
-      const fits = (id: string) =>
-        isHome(id) || games.some((g) => g.id === profileOf(id)?.game) || (id === RELEASE_NOTES.id && !!releaseNotes);
       const saved = savedTabs;
       savedTabs = null;
-      tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))]
-        .filter(fits)
-        .flatMap((id) =>
-          profileOf(id)
-            ? [{ id, label: '', icon: 'layers' }]
-            : isHome(id)
-              ? [{ ...HOME, id }]
-              : knownTabs().filter((t) => t.id === id),
-        );
+      const isThere = (id: string) => games.some((g) => g.id === profileOf(id)?.game);
+      const restoredTab = (id: string): Tab | null => {
+        if (isHome(id)) return { ...HOME, id };
+        if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
+        if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
+        return fileTabs.restored(id, games);
+      };
+      tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
       const active = saved && savedTabId(saved.active);
       activeTab = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
       if (!tabs.length && settings['startup-editor'] === 'home') newTab();

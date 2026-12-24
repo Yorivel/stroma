@@ -52,6 +52,21 @@ describe('the file tabs', () => {
     expect('file:game:l/G' in files.dirty).toBe(false);
   });
 
+  it('gives back the tabs of a run before from their ids', () => {
+    const { files, opened } = host();
+    const games = [{ id: 'l/G', name: 'Night City' } as Game];
+    files.settings();
+    files.game(games[0]);
+    files.inGame('l/G', 'engine\\config.ini', 'config.ini');
+    files.inMod('l/G', 'Lights', 'r6\\a.ini', 'a.ini');
+    const next = host().files;
+    expect(opened.map((t) => next.restored(t.id, games))).toEqual(opened);
+    expect(Object.keys(next.tabs)).toEqual(opened.map((t) => t.id));
+    expect(next.restored('file:mod:l/Gone:Lights:a.ini', games)).toBeNull();
+    expect(next.restored('file:mod:l/G', games)).toBeNull();
+    expect(next.restored('profile:l/G|Default', games)).toBeNull();
+  });
+
   it('follows a renamed mod and a moved game with the editor and what was typed', () => {
     const { files, opened } = host();
     files.inMod('l/G', 'Old', 'a.ini', 'a.ini');

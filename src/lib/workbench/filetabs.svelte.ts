@@ -47,6 +47,56 @@ function tabId(file: EditorFile): string {
 
 const modNote = (mod: string) => `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`;
 
+/** What a file's id doesn't say. */
+interface About {
+  /** Its name (else its path's end). */
+  name?: string;
+  /** Its game's name. */
+  game?: string;
+}
+
+/** What a file's tab and the line over its editor say. */
+function describe(
+  file: EditorFile,
+  about: About,
+): Pick<FileTab, 'name' | 'note' | 'readOnly'> & Pick<Tab, 'description'> {
+  switch (file.kind) {
+    case 'settings':
+      return {
+        name: 'Settings.toml',
+        note: "Stroma's settings, as the Settings page writes them: they apply as you save.",
+        readOnly: false,
+      };
+    case 'keybindings':
+      return {
+        name: 'Keybindings.toml',
+        note: 'Your keyboard shortcuts, as the Keyboard Shortcuts page writes them: they apply as you save.',
+        readOnly: false,
+      };
+    case 'game':
+      return {
+        name: 'Game.toml',
+        note: `${about.game} in Stroma: its profile, its folders, how it starts. A file that wouldn't read isn't saved.`,
+        readOnly: false,
+        description: about.game,
+      };
+    case 'in-game':
+      return {
+        name: about.name ?? baseName(file.path),
+        note: "The game's own file: it can only be read here, as mods never change the game's files.",
+        readOnly: true,
+        description: file.path.includes('\\') ? file.path.slice(0, file.path.lastIndexOf('\\')) : undefined,
+      };
+    case 'mod':
+      return {
+        name: about.name ?? baseName(shownPath(file.path)),
+        note: modNote(file.mod),
+        readOnly: false,
+        description: file.mod,
+      };
+  }
+}
+
 /** A file tab's editor, as far as leaving it goes (FileEditor.svelte). */
 interface Editor {
   save(): Promise<boolean>;
@@ -69,77 +119,55 @@ export class FileTabs {
   }
 
   /** `preview`: in the tab the next one takes, the focus staying where it is. */
-  #open(opened: Omit<FileTab, 'key'>, description?: string, preview = false) {
-    const id = tabId(opened.file);
-    const tab = { ...opened, key: this.tabs[id]?.key ?? ++this.#keys };
+  #open(file: EditorFile, about: About = {}, preview = false) {
+    this.#host.openTab(this.#take(file, about), preview);
+  }
+
+  /** Takes a file in, and answers its tab. */
+  #take(file: EditorFile, about: About = {}): Tab {
+    const id = tabId(file);
+    const { description, ...opened } = describe(file, about);
     // (bound to its editor: never undefined, which a prop with a fallback refuses)
     this.dirty[id] ??= false;
-    this.tabs = { ...this.tabs, [id]: tab };
-    const title = 'path' in tab.file ? [description, tab.file.path] : [description, tab.name];
-    if (tab.file.kind === 'in-game') title.shift(); // (its path has the folder)
-    const shown = {
+    this.tabs = { ...this.tabs, [id]: { ...opened, file, key: this.tabs[id]?.key ?? ++this.#keys } };
+    const title = 'path' in file ? [description, file.path] : [description, opened.name];
+    if (file.kind === 'in-game') title.shift(); // (its path has the folder)
+    return {
       id,
-      label: tab.name,
-      icon: tab.readOnly ? 'lock' : 'file',
+      label: opened.name,
+      icon: opened.readOnly ? 'lock' : 'file',
       description,
       title: title.filter(Boolean).join(' · '),
     };
-    this.#host.openTab(shown, preview);
   }
 
-  settings = () =>
-    this.#open({
-      file: { kind: 'settings' },
-      name: 'Settings.toml',
-      note: "Stroma's settings, as the Settings page writes them: they apply as you save.",
-      readOnly: false,
-    });
+  /** The tab of a file that was open when Stroma was closed, from its id: read when it first shows (a file that is gone
+   *  says so there, as in VS Code). Null: no file's, or its game is gone. */
+  restored(id: string, games: Game[]): Tab | null {
+    const [of, kind, at, ...rest] = id.split(':'); // (no name in Windows has a colon)
+    if (of !== 'file') return null;
+    if (kind === 'settings' || kind === 'keybindings') return this.#take({ kind });
+    const game = games.find((g) => g.id === at);
+    if (!game) return null;
+    if (kind === 'game') return this.#take({ kind, game: at }, { game: game.name });
+    if (kind === 'in-game' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
+    if (kind === 'mod' && rest.length === 2) return this.#take({ kind, game: at, mod: rest[0], path: rest[1] });
+    return null;
+  }
 
-  keybindings = () =>
-    this.#open({
-      file: { kind: 'keybindings' },
-      name: 'Keybindings.toml',
-      note: 'Your keyboard shortcuts, as the Keyboard Shortcuts page writes them: they apply as you save.',
-      readOnly: false,
-    });
+  settings = () => this.#open({ kind: 'settings' });
+  keybindings = () => this.#open({ kind: 'keybindings' });
 
   /** A game's Game.toml (VS Code's workspace settings). */
-  game = (game: Game) =>
-    this.#open(
-      {
-        file: { kind: 'game', game: game.id },
-        name: 'Game.toml',
-        note: `${game.name} in Stroma: its profile, its folders, how it starts. A file that wouldn't read isn't saved.`,
-        readOnly: false,
-      },
-      game.name,
-    );
+  game = (game: Game) => this.#open({ kind: 'game', game: game.id }, { game: game.name });
 
   /** A file of the game's folder that is the game's own: read only (mods never change those). */
   inGame = (game: string, path: string, name: string, preview = false) =>
-    this.#open(
-      {
-        file: { kind: 'in-game', game, path },
-        name,
-        note: "The game's own file: it can only be read here, as mods never change the game's files.",
-        readOnly: true,
-      },
-      path.includes('\\') ? path.slice(0, path.lastIndexOf('\\')) : undefined,
-      preview,
-    );
+    this.#open({ kind: 'in-game', game, path }, { name }, preview);
 
   /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
   inMod = (game: string, mod: string, path: string, name: string, preview = false) =>
-    this.#open(
-      {
-        file: { kind: 'mod', game, mod, path },
-        name,
-        note: modNote(mod),
-        readOnly: false,
-      },
-      mod,
-      preview,
-    );
+    this.#open({ kind: 'mod', game, mod, path }, { name }, preview);
 
   /** What a file tab's menu offers beside closing it (editor.contribution.ts EditorTitleContext). */
   menu(id: string): MenuEntry[] {
