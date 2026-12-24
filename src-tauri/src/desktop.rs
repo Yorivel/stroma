@@ -139,8 +139,8 @@ fn remember_window<R: Runtime>(window: &WebviewWindow<R>, file: PathBuf) {
     let watched = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            let still = !watched.is_maximized().unwrap_or(false) && !watched.is_minimized().unwrap_or(false);
-            if still {
+            let other = [watched.is_maximized(), watched.is_minimized(), watched.is_fullscreen()];
+            if !other.into_iter().any(|on| on.unwrap_or(false)) {
                 if let Some(bounds) = normal_bounds(&watched) {
                     *normal.lock().unwrap_or_else(PoisonError::into_inner) = Some(bounds);
                 }

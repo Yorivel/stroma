@@ -29,6 +29,7 @@
       'hidden-layout-controls': [],
     }),
     layout = [],
+    fullScreen = false,
     canGoBack = false,
     canGoForward = false,
     label = '',
@@ -45,6 +46,8 @@
     /** The layout controls, in VS Code's order (Customize Layout..., then the toggles: Primary Side Bar, Panel,
      *  Secondary Side Bar). */
     layout?: LayoutToggle[];
+    /** The window is in full screen: it has no buttons then. */
+    fullScreen?: boolean;
     canGoBack?: boolean;
     canGoForward?: boolean;
     /** What the command center shows: VS Code shows the workspace's name, Stroma the game's. */
@@ -212,7 +215,8 @@
         {/if}
       </div>
       <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons, which Tab doesn't reach. -->
-      <div class="controls">
+      <!-- (none in full screen, titlebarpart.css:361) -->
+      <div class="controls" hidden={fullScreen}>
         <button aria-label="Minimise" tabindex="-1" onclick={() => win.minimize()}>&#xE921;</button>
         <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
         <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
