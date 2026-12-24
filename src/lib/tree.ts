@@ -462,32 +462,53 @@ export function landingEdge(
   return row.index < to && (!next || next.index < 0 || next.index > to) ? 'after' : null;
 }
 
-/** Where a drag would land: a position in the load order, and the separator it goes into (dropped on its middle). */
-export interface DropTarget {
+/** Where a row dragged in a tree lands: before or after the row `key`, or into it. */
+export interface TreeLanding {
+  key: string;
+  edge: 'before' | 'after' | 'into';
+}
+
+/** Where a drag would land: a position in the load order, in words too. */
+export interface Landing {
   to: number;
+  /** The separator it goes into (dropped on its middle), at the top of its group. */
   into: string | null;
+  says: string;
 }
 
 /**
- * Where a row dropped on `over` lands, by which quarter of it the pointer is in (`fraction`: 0 at its top, 1 at its
- * bottom; listView.ts getTargetSector): the top half puts it before the row, the bottom half after it, and the middle
- * half of a separator puts it at the top of the separator's group.
+ * Where what is dragged lands with the pointer over row `i` of the list in its load order, by which quarter of the row
+ * it is in (`fraction`: 0 at its top, 1 at its bottom; listView.ts getTargetSector); past the last row (`i` -1) it is as
+ * under that one. The middle half of a separator puts mods at the top of its group. Else it goes right below what is
+ * above the line: what a filter or a folded group hides there comes after it, so that one line is one place. `groups`:
+ * separators are among what is dragged. They take their mods along, so they land only at a group's edge
+ * (load_order.rs move_entries), or they would take over the mods below them.
  */
-export function dropTarget(over: { index: number; separator: boolean; name: string }, fraction: number): DropTarget {
-  const quarter = Math.min(3, Math.max(0, Math.floor(fraction * 4)));
-  if (over.separator && (quarter === 1 || quarter === 2)) return { to: over.index + 1, into: over.name };
-  return { to: quarter < 2 ? over.index : over.index + 1, into: null };
-}
-
-/**
- * Where a dragged separator lands: it takes its mods along, so only at a group's edge (load_order.rs move_entry), or
- * it would take over the mods below it. Over a separator's top half it goes above that separator; anywhere else, after
- * the group the pointer is in (the mods before any separator count as one).
- */
-export function groupDropTarget(entries: Entry[], over: number, fraction: number): DropTarget {
-  if (entries[over]?.isSeparator && fraction < 0.5) return { to: over, into: null };
-  const start = entries.findLastIndex((e, i) => i <= over && e.isSeparator);
-  return { to: groupEnd(entries, start < 0 ? null : entries[start].name), into: null };
+export function landingAt(
+  entries: Entry[],
+  rows: Row[],
+  i: number,
+  fraction: number,
+  { folded, groups }: { folded: Record<string, boolean>; groups: boolean },
+): Landing {
+  const real = rows.filter((r) => r.index >= 0);
+  if (!real.length) return { to: entries.length, into: null, says: 'at the end' };
+  const row = rows[i]?.index >= 0 ? rows[i] : null;
+  const at = row ? real.indexOf(row) : real.length - 1;
+  const { entry, index, part } = real[at];
+  const quarter = row ? Math.min(3, Math.max(0, Math.floor(fraction * 4))) : 3;
+  if (row && entry.isSeparator && !groups && (quarter === 1 || quarter === 2))
+    return { to: index + 1, into: entry.name, says: `into ${entry.name}` };
+  const above = quarter < 2 && !part && (!groups || entry.isSeparator);
+  if (above && at === 0) return { to: index, into: null, says: `above ${entry.name}` };
+  const upper = above ? real[at - 1] : real[at];
+  if (groups) {
+    const group = entries.findLast((e, n) => n <= upper.index && e.isSeparator)?.name ?? null;
+    return { to: groupEnd(entries, group), into: null, says: group ? `below ${group}` : 'above the first separator' };
+  }
+  const { name, isSeparator } = upper.entry;
+  const to = isSeparator && folded[name] ? groupEnd(entries, name) : upper.index + 1;
+  return { to, into: null, says: `below ${name}` };
 }
 
 /** Where the entry at `from` ends: past its own mods for a separator (they move with it). */
@@ -519,8 +540,18 @@ export function nudgeTarget(entries: Entry[], at: number[], by: -1 | 1, folded: 
   return next < entries.length ? next + 1 : null;
 }
 
-/**
- * Whether dropping what starts at `from` and ends before `end` at position `to` moves it at all (just above itself,
- * or anywhere inside or just below it, doesn't).
- */
-export const movesAnything = (from: number, to: number, end = from + 1): boolean => to >= 0 && (to < from || to > end);
+/** The list with `moving` together before what is at `to`, in the order they are in it, separators with their mods
+ *  (load_order.rs move_entries); null: that moves nothing. */
+export function movedTogether(entries: Entry[], moving: Entry[], to: number): Entry[] | null {
+  const keys = new Set(moving.map(keyOf));
+  const moves = entries.map(() => false);
+  entries.forEach((e, i) => {
+    if (keys.has(keyOf(e))) moves.fill(true, i, movedEnd(entries, i));
+  });
+  const now = [
+    ...entries.filter((_, i) => i < to && !moves[i]),
+    ...entries.filter((_, i) => moves[i]),
+    ...entries.filter((_, i) => i >= to && !moves[i]),
+  ];
+  return now.some((e, i) => e !== entries[i]) ? now : null;
+}

@@ -86,21 +86,19 @@
   import { pressOf } from '#lib/keybindings.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import { findOf, keepFind, keepsScroll } from '#lib/place.ts';
-  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
+  import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import {
     buildRows,
-    dropTarget,
-    groupDropTarget,
     groupEnd,
     groupOf,
     keyOf,
+    landingAt,
     landingEdge,
-    movedEnd,
-    movesAnything,
+    movedTogether,
     revealTop,
     shownRange as shownRangeOf,
     TABLE_ROW_HEIGHT as ROW_HEIGHT,
-    type DropTarget,
+    type Landing,
     type Row,
   } from '#lib/tree.ts';
   import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
@@ -115,6 +113,7 @@
     entries,
     ontoggle,
     onmove,
+    locked,
     onnudge,
     place,
     onparts,
@@ -156,8 +155,10 @@
     onnudge: (entries: Entry[], by: -1 | 1) => void;
     /** The name the list's place is kept under (lib/place.ts). */
     place: string;
-    /** Move an entry so it lands above another (null: at the end). */
-    onmove: (entry: Entry, above: Entry | null) => void;
+    /** Move entries together above another (null: to the end). */
+    onmove: (entries: Entry[], above: Entry | null) => void;
+    /** Why the order can't be changed now. */
+    locked?: string;
     /** A mod's parts chosen anew in this profile. */
     onparts: (name: string, choice: Choice) => void;
     /** The ⚙ of a mod with parts: the install dialog again. */
@@ -660,7 +661,6 @@
 
   /** Mouse selection (listWidget.ts MouseController): click, Ctrl+click, Shift+click. */
   function rowClick(e: MouseEvent, row: Row) {
-    if (justDragged) return;
     if (foldable(row) && (e.target as Element).closest('.twistie')) {
       // (the chevron only folds, the selection stays: abstractTree.ts TreeNodeListMouseController.onViewPointer)
       fold(row.entry);
@@ -834,24 +834,6 @@
     return true;
   }
 
-  // --- Drag to reorder
-  interface Drag extends DropTarget {
-    /** The entry's key, and where it is in the list as it is now. */
-    key: string;
-    from: number;
-    label: string;
-    startX: number;
-    startY: number;
-    x: number;
-    y: number;
-    moving: boolean;
-  }
-  let drag = $state<Drag | null>(null);
-  /** Stops following the pointer (Escape, or the list going away mid-drag). */
-  let stopDrag: (() => void) | null = null;
-  /** A drag just ended: the click that follows it mustn't select or fold. */
-  let justDragged = false;
-
   function pointerDown(e: PointerEvent, row: Row) {
     pressedAgain =
       !row.part &&
@@ -868,129 +850,78 @@
       (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
     )
       return;
-    drag = {
-      key: keyOf(row.entry),
-      from: row.index,
-      label: row.entry.name,
-      startX: e.clientX,
-      startY: e.clientY,
-      x: e.clientX,
-      y: e.clientY,
-      moving: false,
-      to: -1,
-      into: null,
-    };
-    stopDrag = trackPointer(e, {
-      move: pointerMove,
-      end: (_, released) => endDrag(released),
-      cancel() {
-        const moving = !!drag?.moving;
-        if (moving) endDrag(false);
-        return moving;
-      },
+    drag.press(e, () => {
+      const dragged = list.selection.has(row.key) ? selectedEntries() : [row.entry];
+      const mods = dragged.every((d) => !d.isSeparator);
+      const count = mods ? plural(dragged.length, 'mod') : `${dragged.length} selected`;
+      return {
+        dragged: { kind: 'entries', entries: dragged },
+        label: dragged.length === 1 ? row.entry.name : count,
+      };
     });
   }
 
-  function pointerMove(e: PointerEvent) {
-    if (!drag) return;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    if (!drag.moving && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > DRAG_THRESHOLD) {
-      drag.moving = true;
-    }
-    if (!drag.moving) return;
-    aim(drag);
-    edgeFrame ||= requestAnimationFrame(scrollNearEdge);
-    // (Windows' drag cursors, as a dragged view's: app.css)
-    document.documentElement.classList.add('dragging-view');
-  }
+  /** Where the drag over the list would land. */
+  let landing = $state<Landing | null>(null);
+  const drops: DropPlace = {
+    scrolls: 'y',
+    leave: () => (landing = null),
+    over(dragged, { y, element }) {
+      landing = null;
+      if (dragged.kind === 'row' || showsAvailable || adding) return null;
+      if (locked) return { accept: false, says: locked };
+      const over = element.closest<HTMLElement>('[data-key]');
+      const i = rows.findIndex((r) => r.key === over?.dataset.key);
+      const row = rows[i];
+      const moving = dragged.kind === 'entries' ? dragged.entries : [];
+      const groups = moving.some((e) => e.isSeparator);
+      const open =
+        row?.entry.isSeparator && folded(row)
+          ? { key: row.key, run: () => folded(row) && fold(row.entry, true) }
+          : undefined;
+      if (ordered) {
+        const box = over?.getBoundingClientRect();
+        const fraction = box ? (y - box.top) / box.height : 1;
+        const lands = landingAt(entries, rows, i, fraction, { folded: filtering ? {} : collapsed, groups });
+        if (moving.length && !movedTogether(entries, moving, lands.to)) return { accept: false, open };
+        landing = lands;
+        // (what a filter hides isn't seen to be below the line; what is new has no place yet)
+        return { accept: true, open, says: filtering || !moving.length ? lands.says : undefined };
+      }
+      // (the rows aren't in the load order: between two of them means nothing, a separator means its group's end)
+      const name = row?.entry.name;
+      if (!row?.entry.isSeparator || groups)
+        return { accept: false, open, says: 'Sort by Priority to put it in order' };
+      const to = groupEnd(entries, name);
+      if (moving.length && !movedTogether(entries, moving, to)) return { accept: false, open };
+      landing = { to, into: name, says: `into ${name}` };
+      return { accept: true, open, says: landing.says };
+    },
+    drop(dragged) {
+      if (!landing) return;
+      const above = entries[landing.to] ?? null;
+      if (dragged.kind === 'entries') onmove(dragged.entries, above);
+      else if (dragged.kind === 'install') dragged.install(above);
+    },
+  };
 
-  // While dragging, the list scrolls by itself with the pointer near its top or bottom, as VS Code's lists do
-  // (listView.ts:1556-1595): each frame, 30 % of how far the pointer is into the 35 px band, at most 14 px.
-  const EDGE = 35;
-  let edgeFrame = 0;
-  function scrollNearEdge() {
-    edgeFrame = 0;
-    if (!drag?.moving || !scroller) return;
-    const box = scroller.getBoundingClientRect();
-    const into = drag.y - box.top;
-    const below = box.height - EDGE;
-    const by =
-      into < EDGE
-        ? Math.max(-14, Math.floor(0.3 * (into - EDGE)))
-        : into > below
-          ? Math.min(14, Math.floor(0.3 * (into - below)))
-          : 0;
-    if (by) {
-      scroller.scrollTop += by;
-      aim(drag);
-    }
-    edgeFrame = requestAnimationFrame(scrollNearEdge);
-  }
-
-  // The list moved under the pointer (the wheel) or changed (an install finished, Steam updated the game): the drag goes
-  // on with its own entry, aimed again; an entry that is gone ends it.
+  // The rows changed under a drag (an install finished, Steam updated the game): it is aimed again; without what it drags
+  // it ends.
   $effect(() => {
-    void [rows, scrollTop];
+    void rows;
     untrack(() => {
-      if (!drag) return;
-      const { key } = drag;
-      drag.from = entries.findIndex((e) => keyOf(e) === key);
-      if (drag.from < 0) endDrag(false);
-      else if (drag.moving) aim(drag);
+      const { dragged } = drag;
+      if (dragged?.kind !== 'entries') return void drag.again();
+      const there = new Set(entries.map(keyOf));
+      if (dragged.entries.every((e) => there.has(keyOf(e)))) void tick().then(() => drag.again());
+      else drag.end(false);
     });
   });
-
-  /** Where the drag would land with the pointer where it is. */
-  function aim(drag: Drag) {
-    land(drag);
-    document.documentElement.classList.toggle('drop-here', drag.to >= 0);
-  }
-  function land(drag: Drag) {
-    const over = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>('[data-index]');
-    if (!over || !tree?.contains(over)) {
-      drag.to = -1;
-      drag.into = null;
-      return;
-    }
-    if (!ordered) {
-      // (the rows aren't in the load order: between two of them means nothing, a separator means its group's end)
-      const name = over.dataset.name ?? '';
-      const takes = over.dataset.separator === 'true' && !entries[drag.from]?.isSeparator;
-      drag.to = takes ? groupEnd(entries, name) : -1;
-      drag.into = takes ? name : null;
-      return;
-    }
-    const r = over.getBoundingClientRect();
-    const index = Number(over.dataset.index);
-    const fraction = (drag.y - r.top) / r.height;
-    const target = entries[drag.from]?.isSeparator
-      ? groupDropTarget(entries, index, fraction)
-      : dropTarget({ index, separator: over.dataset.separator === 'true', name: over.dataset.name ?? '' }, fraction);
-    drag.to = target.to;
-    drag.into = target.into;
-  }
-
-  function endDrag(drop: boolean) {
-    cancelAnimationFrame(edgeFrame);
-    edgeFrame = 0;
-    stopDrag?.();
-    stopDrag = null;
-    document.documentElement.classList.remove('dragging-view', 'drop-here');
-    if (drag?.moving) {
-      justDragged = true;
-      setTimeout(() => (justDragged = false));
-      if (drop && movesAnything(drag.from, drag.to, movedEnd(entries, drag.from)))
-        onmove(entries[drag.from], entries[drag.to] ?? null);
-    }
-    drag = null;
-  }
-
-  // A drag in progress ends with the list.
-  $effect(() => () => endDrag(false));
+  // (a drag of its rows ends with the list)
+  $effect(() => () => drag.dragged?.kind === 'entries' && drag.end(false));
 
   /** The landing line at row `i` ({@link landingEdge}); none while the drag goes into a group. */
-  const dropEdge = (i: number) => (drag?.moving && !drag.into ? landingEdge(rows, i, drag.to) : null);
+  const dropEdge = (i: number) => (landing && !landing.into ? landingEdge(rows, i, landing.to) : null);
 </script>
 
 {#snippet label(entry: Entry, found: Match[] | undefined)}
@@ -1242,7 +1173,7 @@
             entry !== OUTPUT &&
             !showsAvailable &&
             (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
-        'drop-target': drag?.into === entry.name && entry.isSeparator,
+        'drop-target': landing?.into === entry.name && entry.isSeparator,
         'drop-target-before': edge === 'before',
         'drop-target-after': edge === 'after',
       },
@@ -1324,10 +1255,11 @@
         onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
         {@attach scrollbar()}
         {@attach keepsScroll(place)}
+        {@attach takesDrops(drops)}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class={['monaco-list tree-list', { dragging: drag?.moving, 'element-focused': list.focused !== null }]}
+          class={['monaco-list tree-list', { dragging: drag.dragged, 'element-focused': list.focused !== null }]}
           role="tree"
           aria-label="Mod list"
           aria-multiselectable="true"
@@ -1338,7 +1270,7 @@
           {@attach takesFocus()}
           {@attach keepsFocus()}
           {@attach contextmenu(rowMenu)}
-          onclick={(e) => e.target === tree && !justDragged && list.clear()}
+          onclick={(e) => e.target === tree && list.clear()}
         >
           {#if sticky}
             <div class="sticky">
@@ -1374,17 +1306,6 @@
     selectFirst={filterMenu.keyboard}
     onclose={() => (filterMenu = null)}
   />
-{/if}
-
-{#if drag?.moving}
-  <!-- The drag image: VS Code's label pill (base/browser/ui/dnd/dnd.css). -->
-  <div
-    class="monaco-drag-image"
-    style:left="{drag.x + DRAG_IMAGE_OFFSET.x}px"
-    style:top="{drag.y + DRAG_IMAGE_OFFSET.y}px"
-  >
-    {drag.label}
-  </div>
 {/if}
 
 <style>
@@ -1591,21 +1512,6 @@
     margin: 0;
     padding: 24px 32px;
     color: var(--fg-description);
-  }
-  .monaco-list-row.drop-target-before::before,
-  .monaco-list-row.drop-target-after::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    width: 100%;
-    height: 1px;
-    background: var(--drop-line);
-  }
-  .monaco-list-row.drop-target-before::before {
-    top: 0;
-  }
-  .monaco-list-row.drop-target-after::after {
-    bottom: 0;
   }
   /* The checkbox (toggle.css:54-64, views.css:168-182, checkbox.ts: size 15), at the top of its margin, not centred.
      A selected row doesn't change it: views.css:164's select colours lose to the widget's inline ones (checked live). */

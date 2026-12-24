@@ -21,7 +21,7 @@ import {
   type RequirementAction,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
-import { entryRef, movedEnd, movesAnything, nudgeTarget } from '#lib/tree.ts';
+import { entryRef, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -408,7 +408,12 @@ export class ModListActions {
     return !!open && sameTarget(open, target);
   }
 
-  /** Moves entries, in their order, to where `place` says in the list as it is (the index they go before; null: they
+  /** Moves entries together above `above` (null: to the end): what a drag in the list does. */
+  move(entries: Entry[], above: Entry | null): Promise<unknown> {
+    return this.#moveMods(entries, (list) => (above ? indexOf(list, above) : list.length));
+  }
+
+  /** Moves entries together, in the order the list has them, to where `place` says in the list as it is (the index they go before; null: they
    *  stay); the mods moved are selected and shown. Answers the list as it is then. */
   async #moveMods(
     mods: Entry[],
@@ -417,25 +422,15 @@ export class ModListActions {
     now = this.#host.current?.entries ?? [],
   ): Promise<Moved | null> {
     if (!target) return null;
-    // (a separator takes its mods along: they aren't moved again by themselves)
-    const groups = new Set(mods.flatMap((e) => (e.isSeparator ? [e.name] : [])));
-    const groupOf = (mod: Entry) => now.slice(0, indexOf(now, mod)).findLast((e) => e.isSeparator)?.name ?? '';
-    const moving = mods.filter((e) => e.isSeparator || !groups.has(groupOf(e)));
-    let after: Entry | null = null;
-    for (const mod of moving) {
-      const from = indexOf(now, mod);
-      const to = after === null ? place(now) : movedEnd(now, indexOf(now, after));
-      if (to === null) break;
-      if (from >= 0 && movesAnything(from, to, movedEnd(now, from))) {
-        const view = await this.#host.edit(
-          'move_entry',
-          { entry: entryRef(now[from]), above: now[to] ? entryRef(now[to]) : null },
-          target,
-        );
-        if (!view) return null;
-        now = view.entries;
-      }
-      after = mod;
+    const to = place(now);
+    if (to !== null && movedTogether(now, mods, to)) {
+      const view = await this.#host.edit(
+        'move_entries',
+        { entries: mods.map(entryRef), above: now[to] ? entryRef(now[to]) : null },
+        target,
+      );
+      if (!view) return null;
+      now = view.entries;
     }
     if (this.#isOpen(target)) await this.#host.modList?.showMoved(mods);
     return { target, entries: now };

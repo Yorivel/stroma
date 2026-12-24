@@ -33,7 +33,8 @@
   import { ListState } from '#lib/list.svelte.ts';
   import { menuButton } from '#lib/menubutton.ts';
   import { keepsScroll } from '#lib/place.ts';
-  import { DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
+  import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
+  import { DRAG_IMAGE_OFFSET } from '#lib/pointer.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { Candidate, HomeGame, MenuEntry, SettingValues } from '#lib/types.ts';
   import Keybinding from './Keybinding.svelte';
@@ -198,13 +199,14 @@
       if (g) onopen(g);
     },
   });
-  let drag = $state<{ from: number; gap: number | null; x: number; y: number }>();
-  /** The gap the dragged game would land in: null where that changes nothing. */
-  const landing = $derived(
-    !drag || drag.gap === null || drag.gap === drag.from || drag.gap === drag.from + 1 ? null : drag.gap,
-  );
-  /** The press that just ended was a drag: its click opens nothing. */
-  let justDragged = false;
+  const self = {}; // (the games go nowhere else)
+  /** Where the game being dragged is in the list. */
+  const from = $derived.by(() => {
+    const { dragged } = drag;
+    return dragged?.kind === 'row' && dragged.of === self ? ids().indexOf(dragged.key) : -1;
+  });
+  /** The gap it would land in: null where that changes nothing. */
+  let landing = $state<number | null>(null);
   /** The gap nearest the pointer: before or after the game it is nearest to, by the half it is on. */
   function gapAt(x: number, y: number): number | null {
     const boxes = cards().map((c) => c.getBoundingClientRect());
@@ -216,34 +218,31 @@
   }
   /** On one of a game's own controls. */
   const onControl = (e: Event) => e.target instanceof Element && !!e.target.closest('button');
-  function press(e: PointerEvent, from: number) {
-    justDragged = false;
-    if (e.button !== 0 || onControl(e)) return;
-    trackPointer(e, {
-      move: (m) => {
-        if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
-        drag = { from, gap: gapAt(m.clientX, m.clientY), x: m.clientX, y: m.clientY };
-      },
-      end: (_, released) => {
-        if (!drag) return;
-        const to = landing;
-        drag = undefined;
-        justDragged = true;
-        if (released && to !== null) onreorder(movedTo(ids(), from, to));
-      },
-      cancel() {
-        if (!drag) return false;
-        drag = undefined;
-        justDragged = true;
-        return true;
-      },
-    });
+  function press(e: PointerEvent, id: string) {
+    // (the card's own picture is at the pointer instead of a label)
+    if (!onControl(e)) drag.press(e, () => ({ dragged: { kind: 'row', of: self, key: id }, label: '' }));
   }
+  const drops: DropPlace = {
+    scrolls: 'y',
+    leave: () => (landing = null),
+    over(_, { x, y }) {
+      const gap = from < 0 ? null : gapAt(x, y);
+      landing = gap === from || gap === from + 1 ? null : gap;
+      return { accept: landing !== null };
+    },
+    drop(dragged) {
+      const at = dragged.kind === 'row' ? ids().indexOf(dragged.key) : -1;
+      if (landing !== null && at >= 0) onreorder(movedTo(ids(), at, landing));
+    },
+  };
+  $effect(() => () => {
+    const { dragged } = drag;
+    if (dragged?.kind === 'row' && dragged.of === self) drag.end(false);
+  });
   /** Tab goes into the active game's buttons only (listWidget.ts DOMFocusController.onTab). */
   const tab = (g: HomeGame) => (g.game.id === model.focused ? 0 : -1);
 
   function click(e: MouseEvent, g: HomeGame) {
-    if (justDragged) return;
     model.focus(g.game.id);
     if (!onControl(e)) onopen(g);
   }
@@ -372,11 +371,12 @@
 {#snippet title(g: HomeGame)}<span class="title">{g.game.name}</span>{/snippet}
 
 <div
-  class={['home', { grabbing: drag }]}
+  class="home"
   tabindex="-1"
   {@attach games?.length === 0 && takesFocus()}
   {@attach scrollbar()}
   {@attach keepsScroll('home')}
+  {@attach takesDrops(drops)}
   {@attach contextmenu(pageMenu)}
   {@attach wheel}
 >
@@ -398,7 +398,7 @@
         </button>
       </header>
       <div
-        class={[`games list-rows ${view}`, { dragging: drag, 'element-focused': model.focused !== null }]}
+        class={[`games list-rows ${view}`, { dragging: from >= 0, 'element-focused': model.focused !== null }]}
         role="listbox"
         aria-label="Games"
         aria-activedescendant={model.focused === null ? undefined : `game-${model.focused}`}
@@ -418,7 +418,7 @@
                 large: view === 'banners' && i === 0,
                 'drop-before': landing === i,
                 'drop-after': landing === games.length && i === games.length - 1,
-                dragged: drag?.from === i,
+                dragged: from === i,
                 focused: g.game.id === model.focused,
               },
             ]}
@@ -428,7 +428,7 @@
             aria-label={g.game.name}
             data-game={g.game.id}
             data-index={i}
-            onpointerdown={(e) => press(e, i)}
+            onpointerdown={(e) => press(e, g.game.id)}
             onclick={(e) => click(e, g)}
           >
             {#if view === 'covers'}
@@ -483,16 +483,16 @@
   </div>
 </div>
 
-{#if drag && games?.[drag.from]}
+{#if games?.[from]}
   <!-- (outside the page, which would hold a fixed place to itself) -->
   <div
     class={['drag-image', { tall: view === 'covers' }]}
-    style:left="{drag.x + 12}px"
-    style:top="{drag.y + 8}px"
+    style:left="{drag.x + DRAG_IMAGE_OFFSET.x}px"
+    style:top="{drag.y + DRAG_IMAGE_OFFSET.y}px"
     aria-hidden="true"
   >
-    <div class="drag-picture">{@render picture(games[drag.from])}</div>
-    <span class="name">{games[drag.from].game.name}</span>
+    <div class="drag-picture">{@render picture(games[from])}</div>
+    <span class="name">{games[from].game.name}</span>
   </div>
 {/if}
 
@@ -568,9 +568,6 @@
     outline-offset: -1px;
   }
   /* (while one is dragged, the others don't answer the pointer: no hovers, no tips) */
-  .grabbing {
-    cursor: grabbing;
-  }
   .games.dragging {
     pointer-events: none;
   }

@@ -348,37 +348,32 @@ impl LoadOrder {
         above.map_or(Ok(self.entries.len()), |entry| self.position(entry))
     }
 
-    /// Moves `entry` above `above` (none: to the end), as [`Self::move_entry`] does.
-    pub fn move_above(&mut self, entry: &EntryRef, above: Option<&EntryRef>) -> Result<()> {
+    /// Moves `moving` together above `above` (none: to the end), in the order they are in the list now. A separator takes
+    /// its mods along (up to the next separator), and goes only to a group's edge (above a separator or the end):
+    /// anywhere else it would take over the mods below it there.
+    pub fn move_entries(&mut self, moving: &[EntryRef], above: Option<&EntryRef>) -> Result<()> {
         let to = self.place_above(above)?;
-        self.move_entry(self.position(entry)?, to)
-    }
-
-    /// Moves the entry at `from` so it ends up at `to` (both positions in the list as it is now; `to` may be the
-    /// length, meaning the end). A separator takes its mods along (up to the next separator), and goes only to a
-    /// group's edge (a separator's place or the end): anywhere else it would take over the mods below it there.
-    pub fn move_entry(&mut self, from: usize, to: usize) -> Result<()> {
-        let len = self.entries.len();
-        if from >= len || to > len {
-            return Err(Error::OutOfRange { from, to, len });
-        }
-        let separator = |e: &Entry| matches!(e, Entry::Separator { .. });
-        let end = if separator(&self.entries[from]) {
-            self.entries[from + 1..].iter().position(separator).map_or(len, |i| from + 1 + i)
-        } else {
-            from + 1
-        };
-        if (from..=end).contains(&to) {
-            return Ok(()); // (into itself: nothing moves)
-        }
-        if let Entry::Separator { label } = &self.entries[from] {
-            if to < len && !separator(&self.entries[to]) {
-                return Err(Error::SplitsGroup { label: label.clone() });
+        let mut moves = vec![false; self.entries.len()];
+        for entry in moving {
+            let at = self.position(entry)?;
+            moves[at] = true;
+            if entry.separator {
+                let own = self.entries[at + 1..].iter().take_while(|e| e.separator().is_none()).count();
+                moves[at + 1..=at + own].fill(true);
             }
         }
-        let moved: Vec<Entry> = self.entries.drain(from..end).collect();
-        let at = if to > from { to - moved.len() } else { to };
-        self.entries.splice(at..at, moved);
+        if let Some(group) = moving.iter().find(|e| e.separator) {
+            let next = (to..self.entries.len()).find(|&i| !moves[i]);
+            if next.is_some_and(|i| self.entries[i].separator().is_none()) {
+                return Err(Error::SplitsGroup { label: group.name.clone() });
+            }
+        }
+        let at = moves[..to].iter().filter(|moves| !**moves).count();
+        let mut each = moves.into_iter();
+        let (block, mut rest): (Vec<Entry>, Vec<Entry>) =
+            self.entries.drain(..).partition(|_| each.next().unwrap_or_default());
+        rest.splice(at..at, block);
+        self.entries = rest;
         Ok(())
     }
 
@@ -599,16 +594,16 @@ mod tests {
         order.set_enabled("b", true).unwrap();
         order.add_separator(" Core ", 0).unwrap();
         assert_eq!(names(&order), ["[Core]", "A(off)", "B", "C(off)"]);
-        order.move_entry(3, 1).unwrap(); // C up under the separator
-        order.move_entry(1, 4).unwrap(); // and to the end again
+        let at = |name: &str| EntryRef { name: name.into(), separator: false };
+        order.move_entries(&[at("C")], Some(&at("A"))).unwrap(); // C up under the separator
+        assert_eq!(names(&order), ["[Core]", "C(off)", "A(off)", "B"]);
+        order.move_entries(&[at("C")], None).unwrap(); // and to the end again
         assert_eq!(names(&order), ["[Core]", "A(off)", "B", "C(off)"]);
         order.rename_separator("Core", "Base").unwrap();
         order.rename_separator("Base", "BASE").unwrap(); // (case only)
         assert!(matches!(order.add_separator("base", 9), Err(Error::Exists { .. })));
         assert!(matches!(order.add_separator("", 0), Err(Error::InvalidName { .. })));
         assert!(matches!(order.set_enabled("Nope", true), Err(Error::NotFound { .. })));
-        assert!(matches!(order.move_entry(9, 0), Err(Error::OutOfRange { len: 4, .. })));
-        assert!(matches!(order.move_entry(0, 5), Err(Error::OutOfRange { .. })));
         order.add_separator("Last", 99).unwrap();
         assert_eq!(names(&order).last().unwrap(), "[Last]", "past the end means the end");
         order.remove_separator("base").unwrap();
@@ -633,28 +628,54 @@ mod tests {
         order.sync(&folders(&["A", "B", "C", "D", "E"]));
         let at = |name: &str, separator| EntryRef { name: name.into(), separator };
         let mut named = order.clone();
-        named.move_above(&at("a", false), Some(&at("C", false))).unwrap();
+        named.move_entries(&[at("a", false)], Some(&at("C", false))).unwrap();
         assert_eq!(named.entries.iter().map(Entry::name).collect::<Vec<_>>(), ["B", "A", "C", "D", "E"]);
-        named.move_above(&at("A", false), None).unwrap();
-        assert_eq!(named.entries.last().unwrap().name(), "A");
-        assert!(matches!(named.move_above(&at("A", true), None), Err(Error::NotFound { .. })), "(no separator)");
-        assert!(matches!(named.move_above(&at("A", false), Some(&at("Z", false))), Err(Error::NotFound { .. })));
+        let missing = |moving, above: Option<&EntryRef>| {
+            matches!(order.clone().move_entries(&[at("B", false), moving], above), Err(Error::NotFound { .. }))
+        };
+        assert!(missing(at("A", true), None), "(no separator)");
+        assert!(missing(at("A", false), Some(&at("Z", false))));
 
-        order.add_separator("X", 1).unwrap(); // A [X] B C D E
-        order.add_separator("Y", 4).unwrap(); // A [X] B C [Y] D E
-        assert_eq!(names(&order), ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"]);
-        order.move_entry(1, 7).unwrap(); // X and its mods to the end
-        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
-        order.move_entry(4, 1).unwrap(); // and back up, above Y
-        assert_eq!(names(&order), ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"]);
-        order.move_entry(4, 1).unwrap(); // Y (the last group) up above X
-        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
-        for to in [4, 5, 6, 7] {
-            order.move_entry(4, to).unwrap(); // (into or just after itself: nothing moves)
+        order.add_separator("X", 1).unwrap();
+        order.add_separator("Y", 4).unwrap();
+        let first = ["A(off)", "[X]", "B(off)", "C(off)", "[Y]", "D(off)", "E(off)"];
+        let swapped = ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"];
+        assert_eq!(names(&order), first);
+        let (x, y) = (at("X", true), at("Y", true));
+        order.move_entries(std::slice::from_ref(&x), None).unwrap();
+        assert_eq!(names(&order), swapped);
+        order.move_entries(std::slice::from_ref(&x), Some(&y)).unwrap();
+        assert_eq!(names(&order), first);
+        order.move_entries(std::slice::from_ref(&y), Some(&x)).unwrap();
+        assert_eq!(names(&order), swapped);
+        for into in [Some(&x), Some(&at("B", false)), Some(&at("C", false)), None] {
+            order.move_entries(std::slice::from_ref(&x), into).unwrap(); // (into or just after itself: nothing moves)
         }
-        assert_eq!(names(&order), ["A(off)", "[Y]", "D(off)", "E(off)", "[X]", "B(off)", "C(off)"]);
-        assert!(matches!(order.move_entry(4, 2), Err(Error::SplitsGroup { .. })), "into Y's mods");
-        assert!(matches!(order.move_entry(1, 0), Err(Error::SplitsGroup { .. })), "above the mods before any group");
+        assert_eq!(names(&order), swapped);
+        let splits = |moving: &EntryRef, above: &str| {
+            let moved = order.clone().move_entries(std::slice::from_ref(moving), Some(&at(above, false)));
+            matches!(moved, Err(Error::SplitsGroup { .. }))
+        };
+        assert!(splits(&x, "D"), "into Y's mods");
+        assert!(splits(&y, "A"), "above the mods before any group");
+    }
+
+    #[test]
+    fn several_move_together_in_their_order() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "D", "E"]));
+        order.add_separator("X", 3).unwrap(); // A B C [X] D E
+        let at = |name: &str| EntryRef { name: name.into(), separator: name == "X" };
+        let moved = |moving: &[&str], above: Option<&str>| {
+            let mut order = order.clone();
+            let moving: Vec<EntryRef> = moving.iter().map(|&n| at(n)).collect();
+            order.move_entries(&moving, above.map(at).as_ref()).unwrap();
+            order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(moved(&["E", "A", "C"], Some("D")), "B X A C E D", "from both sides, as the list has them");
+        assert_eq!(moved(&["A", "B"], Some("B")), "A B C X D E", "above one of themselves: they stay");
+        assert_eq!(moved(&["A", "C"], Some("C")), "B A C X D E");
+        assert_eq!(moved(&["X", "D", "A"], None), "B C A X D E", "a separator's own mod moves once");
     }
 
     #[test]

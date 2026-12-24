@@ -31,6 +31,7 @@
   import ViewPanes from '#lib/components/ViewPanes.svelte';
   import ActivityBar from '#lib/components/ActivityBar.svelte';
   import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
+  import DragLabel from './DragLabel.svelte';
   import EditorTabs from '#lib/components/EditorTabs.svelte';
   import KeyboardShortcutsEditor from '#lib/components/KeyboardShortcutsEditor.svelte';
   import Modal from '#lib/components/Modal.svelte';
@@ -4896,7 +4897,8 @@
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
             place={`mods|${profileTab}`}
             onnudge={(entries, by) => void modActions.nudge(entries, by)}
-            onmove={(entry, above) => edit('move_entry', { entry: entryRef(entry), above: above && entryRef(above) })}
+            onmove={(entries, above) => void modActions.move(entries, above)}
+            locked={isRunning ? `${current.game.name} is running` : undefined}
             onparts={(name, choice) => edit('choose_parts', { name, choice })}
             onconfigure={(e) => installing.configureParts(e)}
             menu={(at, selected) => modActions.menu(at, selected)}
@@ -5317,6 +5319,7 @@
       />
     {/if}
   {/snippet}
+  <DragLabel />
   {#if viewDrag.overlay}
     <!-- VS Code's drop overlay over a container's content (viewPaneContainer.ts ViewPaneDropOverlay): where the
          dragged views would go; after its first place it glides from pane to pane (paneview.css:147-160). -->

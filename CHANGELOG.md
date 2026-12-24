@@ -42,6 +42,7 @@ All notable changes to Stroma are recorded here. The format follows
 - What you changed in a mod shows: a letter on each file (M changed, A added, R moved or renamed), and a pencil among the mod's flags.
 - Setting up 7-Zip for an install, and preparing the mods at a launch, can be cancelled.
 - Downloads: Resume Paused Downloads, in the view's menu and the Command Palette, for one whose notification was cleared
+- Dragging in the mod list moves every selected mod together; the label at the pointer says how many
 
 ### Changed
 
@@ -85,6 +86,9 @@ All notable changes to Stroma are recorded here. The format follows
 - The window is named after the open profile and game in the taskbar and Alt+Tab, greyed buttons say why, and screen readers hear one name for each row.
 - Files open in tabs of their own are open again after a restart, as profiles and Home are
 - Update on several downloads with a free account asks before it opens a page for each
+- Dragging in the mod list: a folded separator opens when rested on, the room under the last mod is the end, a filtered list says below which mod it goes, and a refused drop says why ("Sort by Priority to put it in order")
+- Tools show a line where a dragged tool goes, and files dropped onto a file in Sort Files go into its folder
+- The editor's tabs scroll when a tab is held at their edge
 
 ### Fixed
 

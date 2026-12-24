@@ -827,18 +827,19 @@ pub fn put_mods_before(
     })
 }
 
-/// Moves an entry above another (none: to the end).
+/// Moves entries together above another (none: to the end).
 #[tauri::command(async)]
-pub fn move_entry(
+pub fn move_entries(
     state: State,
     game: String,
     profile: Option<String>,
-    entry: EntryRef,
+    entries: Vec<EntryRef>,
     above: Option<EntryRef>,
 ) -> Answer<GameView> {
     let place = above.as_ref().map_or("to the end".to_owned(), |above| format!("above {}", above.name));
-    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", entry.name), |o| {
-        o.move_above(&entry, above.as_ref())
+    let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", names.join(", ")), |o| {
+        o.move_entries(&entries, above.as_ref())
     })
 }
 

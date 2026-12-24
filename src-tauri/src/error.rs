@@ -110,17 +110,6 @@ pub enum Error {
         archives: String,
     },
 
-    /// A position past the end of a list.
-    #[error("can't move entry {from} to {to}: the list has {len}")]
-    OutOfRange {
-        /// The position moved from.
-        from: usize,
-        /// The position moved to.
-        to: usize,
-        /// The list's length.
-        len: usize,
-    },
-
     /// A separator moved in among another separator's mods (it would take them over).
     #[error("can't move separator {label} in among another separator's mods: drop it above a separator or at the end")]
     SplitsGroup {
@@ -224,7 +213,6 @@ impl Error {
             | Self::NotFound { .. }
             | Self::Refused { .. }
             | Self::NotAnArchive { .. }
-            | Self::OutOfRange { .. }
             | Self::SplitsGroup { .. } => log::Level::Info,
         }
     }

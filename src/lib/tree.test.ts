@@ -3,21 +3,21 @@ import {
   buildRows,
   anyIgnored,
   conflictRows,
-  dropTarget,
+  landingAt,
   landingEdge,
+  movedTogether,
   fileRows,
-  groupDropTarget,
   groupEnd,
   groupOf,
   locationRows,
   movedEnd,
-  movesAnything,
   nudgeTarget,
   ownConflictRows,
   revealTop,
   shownRange,
   TypeAhead,
   withoutIgnored,
+  type Row,
 } from './tree';
 import type { Entry, LocatedFolder, ModConflicts, Place } from './types';
 
@@ -94,38 +94,69 @@ describe('buildRows', () => {
 });
 
 describe('dropping', () => {
-  it('lands before or after a mod by its halves', () => {
-    const over = { index: 3, separator: false, name: 'B' };
-    expect(dropTarget(over, 0.1)).toEqual({ to: 3, into: null });
-    expect(dropTarget(over, 0.6)).toEqual({ to: 4, into: null });
+  // Loose [Core] A B [Extras] C
+  const all = buildRows(entries, {}, null);
+  const land = (
+    over: string | null,
+    fraction: number,
+    {
+      rows = all,
+      folded = {},
+      groups = false,
+    }: { rows?: Row[]; folded?: Record<string, boolean>; groups?: boolean } = {},
+  ) => {
+    const i = rows.findIndex((r) => r.entry.name === over);
+    const { to, into, says } = landingAt(entries, rows, i, fraction, { folded, groups });
+    return [to, into, says];
+  };
+
+  it('lands before or after a mod by its halves, and past the last row at the end', () => {
+    expect(land('B', 0.1)).toEqual([3, null, 'below A']);
+    expect(land('B', 0.6)).toEqual([4, null, 'below B']);
+    expect(land('Loose', 0.1)).toEqual([0, null, 'above Loose']);
+    expect(land(null, 0)).toEqual([6, null, 'below C']);
   });
 
   it("goes into a separator's group from its middle", () => {
-    const over = { index: 1, separator: true, name: 'Core' };
-    expect(dropTarget(over, 0.1)).toEqual({ to: 1, into: null });
-    expect(dropTarget(over, 0.4)).toEqual({ to: 2, into: 'Core' });
-    expect(dropTarget(over, 0.9)).toEqual({ to: 2, into: null });
+    expect(land('Core', 0.1)).toEqual([1, null, 'below Loose']);
+    expect(land('Core', 0.4)).toEqual([2, 'Core', 'into Core']);
+    expect(land('Core', 0.9)).toEqual([2, null, 'below Core']);
   });
 
-  it("doesn't count a drop next to itself as a move", () => {
-    expect(movesAnything(2, 2)).toBe(false);
-    expect(movesAnything(2, 3)).toBe(false);
-    expect(movesAnything(2, 0)).toBe(true);
-    expect(movesAnything(2, -1)).toBe(false);
+  it('means one place by one line, whatever a filter or a folded group hides there', () => {
+    const filtered = buildRows(entries, {}, (e) => ['A', 'C'].includes(e.name)); // [Core] A [Extras] C
+    expect(land('A', 0.9, { rows: filtered })).toEqual([3, null, 'below A']);
+    expect(land('Extras', 0.1, { rows: filtered })).toEqual([3, null, 'below A']);
+    expect(land('Core', 0.1, { rows: filtered })).toEqual([1, null, 'above Core']);
+    const folded = { Core: true };
+    const rows = buildRows(entries, folded, null); // Loose [Core] [Extras] C
+    expect(land('Core', 0.9, { rows, folded })).toEqual([4, null, 'below Core']);
+    expect(land('Extras', 0.1, { rows, folded })).toEqual([4, null, 'below Core']);
   });
 
   it("lands a separator with its mods only at a group's edge", () => {
-    // Loose [Core] A B [Extras] C
-    expect(groupDropTarget(entries, 4, 0.2)).toEqual({ to: 4, into: null }); // above Extras
-    expect(groupDropTarget(entries, 4, 0.7)).toEqual({ to: 6, into: null }); // after Extras' group: the end
-    expect(groupDropTarget(entries, 2, 0.1)).toEqual({ to: 4, into: null }); // over A: after Core's group
-    expect(groupDropTarget(entries, 0, 0.9)).toEqual({ to: 1, into: null }); // over Loose: just above Core
+    const groups = true;
+    expect(land('Extras', 0.2, { groups })).toEqual([4, null, 'below Core']);
+    expect(land('Extras', 0.7, { groups })).toEqual([6, null, 'below Extras']);
+    expect(land('A', 0.1, { groups })).toEqual([4, null, 'below Core']);
+    expect(land('Loose', 0.9, { groups })).toEqual([1, null, 'above the first separator']);
+    expect(land(null, 0, { groups })).toEqual([6, null, 'below Extras']);
     expect(movedEnd(entries, 1)).toBe(4);
     expect(movedEnd(entries, 2)).toBe(3);
-    // (Core is 1..4: dropping it inside itself or just below moves nothing)
-    for (const to of [1, 2, 3, 4]) expect(movesAnything(1, to, 4)).toBe(false);
-    expect(movesAnything(1, 6, 4)).toBe(true);
-    expect(movesAnything(4, 1, 6)).toBe(true);
+  });
+
+  it('moves several together in their order, and knows when nothing would move', () => {
+    const [loose, core, a, b, extras, c] = entries;
+    const moved = (moving: Entry[], to: number) =>
+      movedTogether(entries, moving, to)
+        ?.map((e) => e.name)
+        .join(' ') ?? null;
+    expect(moved([c, a], 1)).toBe('Loose A C Core B Extras');
+    expect(moved([core, a], 6)).toBe('Loose Extras C Core A B');
+    expect(moved([extras], 1)).toBe('Loose Extras C Core A B');
+    for (const to of [2, 3, 4]) expect(moved([a, b], to)).toBeNull();
+    for (const to of [1, 2, 3, 4]) expect(moved([core], to)).toBeNull();
+    expect(moved([loose, a], 1)).toBe('Loose A Core B Extras C');
   });
 
   it('moves by key one row on as the list shows it: a separator over whole groups, a mod over folded ones', () => {

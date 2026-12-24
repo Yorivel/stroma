@@ -191,8 +191,12 @@
       onaction={act}
       oncheck={toggle}
       drop={{
-        takes: (row, to) => sort.canMove(sorting, row.key, to.key),
-        put: (row, to) => change(sort.move(sorting, row.key, to.key)),
+        // (a file stands for the folder it is in: explorerViewer.ts, TreeDragOverBubble.Up)
+        land(row, over) {
+          const folder = over && (over.item.dir ? over.key : over.item.parent);
+          return folder !== null && sort.canMove(sorting, row.key, folder) ? { key: folder, edge: 'into' } : null;
+        },
+        put: (row, { key }) => change(sort.move(sorting, row.key, key)),
       }}
       edit={naming && { key: naming.id, box }}
     />

@@ -213,8 +213,17 @@
     onaction={(row) => !canRun(row.index) && onrun(row.index)}
     onkey={key}
     drop={{
-      takes: (row, to) => row.index >= 0 && to.index >= 0 && row.index !== to.index,
-      put: (row, to) => onchange(moved(row.index, to.index)),
+      moves: (row) => row.index >= 0,
+      land(row, over, lower) {
+        // (the game's own row stays the first)
+        const to = !over ? tools.length : Math.max(0, over.index + Number(lower));
+        if (to === row.index || to === row.index + 1) return null;
+        return to < tools.length ? { key: `t:${to}`, edge: 'before' } : { key: `t:${to - 1}`, edge: 'after' };
+      },
+      put(row, { key, edge }) {
+        const to = rows.find((r) => r.key === key)!.index + Number(edge === 'after');
+        move(row.index, to > row.index ? to - 1 : to);
+      },
     }}
     edit={renaming === null ? null : { key: `t:${renaming}`, box: nameBox }}
   />

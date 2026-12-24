@@ -351,7 +351,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the
   tab's full height in `tab.dragAndDropBorder` (`#FFFFFF`), between two tabs 3 px left of the next one's edge, at the
-  first tab's left edge, 2 px past the last; the dragged tab's own edges count; a tab rested on opens after 1500 ms;
+  first tab's left edge, 2 px past the last; the dragged tab's own edges count; a tab rested on opens after 1500 ms; the strip scrolls with the pointer near its ends;
   only the editor's strip takes it (a view's tab shows "no" there). Measured live 2026-12-13 against three untitled
   editors. Not yet: VS Code's drop overlay over the editor (splitting into groups: one group in Stroma).
 - Checked in the background (`tools/parity/checks/tabs_bg.py`, 2026-11-15): strip, fills, hover pill `#39393A`, divider,
@@ -420,8 +420,16 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   list on the header's right-click; flags, each in its own 20px place; a folded separator's sums of updates and checks.
 - Sorted by another column than Priority ascending, mods are sorted inside their groups and can only be dropped on a
   separator (the end of its group); anywhere else the pointer shows it can't (the cursors of a dragged view).
+- Dragging rows (`lib/drag.svelte.ts`, one engine for the mod list, the trees and Home; `list.ts` IListDragAndDrop): the
+  whole selection goes when the dragged row is in it, in the load order, with "5 mods" at the pointer
+  (`listWidget.ts:1370` getDragElements); a folded group rested on for 500 ms opens (`abstractTree.ts` autoExpand); the
+  room under the last row is the end (`watchExpressionsView.ts:517`); the list scrolls near its edges and re-aims when
+  the wheel moves it. No line where nothing would move.
 - Stroma's own: a dragged separator takes its mods along and lands only at a group's edge (above a separator or at the
-  end), so it never takes over another separator's mods (`load_order.rs` `move_entry`, `tree.ts` `groupDropTarget`).
+  end), so it never takes over another separator's mods (`load_order.rs` `move_entries`, `tree.ts` `landingAt`). One line
+  is one place: right below the row above it, what a filter or a folded group hides there coming after. The label at
+  the pointer says so in a filtered list ("below Gamma"), and why a drop is refused ("Sort by Priority to put it in
+  order", "Cyberpunk 2077 is running"); VS Code shows only the cursor.
 - Collapse All / Expand All: one button in the profile tab's title actions (after Launch), as Search's view title
   (searchActionsTopBar.ts): Collapse All while a separator is open, Expand All once all are collapsed, Collapse All
   disabled with none. Both are in the list's and a separator's right-click menus. Ctrl+Left still collapses all.
@@ -516,7 +524,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   the name, "Without Mods" at the end of one that runs as it is). Enter, a double click or the row's inline ▷ runs it;
   a click chooses it for the title's ▷. Right-click: Run | Sees the Mods | Change Program..., Edit Arguments..., Change
   Start Folder..., Choose Output Mod... (a quick pick: Game Output, then the mods) | Move Up, Move Down | Reveal in File Explorer, Rename... (F2, typed in the row), Remove (Delete).
-  Rows drag to reorder. With no tools, a hint under the game's row (VS Code's welcome view).
+  Rows drag to reorder, a line showing where. With no tools, a hint under the game's row (VS Code's welcome view).
 - The editor title's Launch is VS Code's run split button (`DropdownWithPrimaryActionViewItem`, `dropdown.css`): ▷
   then a 12 px chevron pulled 3 px in (15 px wide), hovering as one; the chevron opens the same menu.
 - Stroma's own (VS Code has no tool mods): a mod's menu has Mark as Tool... after Fix Files..., asking in the quick

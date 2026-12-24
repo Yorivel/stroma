@@ -19,6 +19,7 @@
  * and the views go before or after that pane; past the last pane, the room left takes them at the end. What is
  * dragged is a container (a tab, an activity bar item) or one view (a pane's header): src/lib/views.ts moves them.
  */
+import { edgeScroll } from './drag.svelte';
 import { hide as hideHover } from './hover';
 import { DRAG_THRESHOLD, swallowClick, trackPointer } from './pointer';
 
@@ -85,6 +86,7 @@ class ViewDrag {
   #from: ViewPart = 'panel';
 
   #rest = 0;
+  #frame = 0;
   #restingOn: string | null = null;
 
   /** A press on a view's tab (or activity bar item, or pane header: `kind` 'view'): a drag once it moves far enough. */
@@ -107,6 +109,7 @@ class ViewDrag {
         }
         this.image = { node: node!, x: ev.clientX, y: ev.clientY };
         this.#track(ev.clientX, ev.clientY);
+        this.#frame ||= requestAnimationFrame(this.#scrollStrip);
       },
       end: (_, released) => {
         if (moving && released && this.over) this.onmove({ kind, id: view }, this.over);
@@ -120,7 +123,25 @@ class ViewDrag {
     });
   }
 
+  /** Each frame of a drag: the editor's strip scrolls with the pointer near its end (multiEditorTabsControl.ts: "during
+   *  DND the container gets scrolled"), and the tab brought under it is looked at. */
+  #scrollStrip = () => {
+    this.#frame = 0;
+    if (!this.image) return;
+    const { x, y } = this.image;
+    const strip = this.#from === 'editor' && document.elementFromPoint(x, y)?.closest('[data-view-part="editor"]');
+    if (strip) {
+      const box = strip.getBoundingClientRect();
+      const left = strip.scrollLeft;
+      strip.scrollLeft += edgeScroll(x - box.left, box.width);
+      if (strip.scrollLeft !== left) this.#track(x, y);
+    }
+    this.#frame = requestAnimationFrame(this.#scrollStrip);
+  };
+
   #end() {
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
     clearTimeout(this.#rest);
     this.#restingOn = null;
     this.view = null;

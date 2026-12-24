@@ -4,18 +4,25 @@
    * and clicks (lib/list.svelte.ts), Left and Right to fold; virtual, as the mod list (tree.ts). A row: its icon, its label, dimmer text after it, then at its end a count, more dim text, or
    * the `!` of a folder that isn't there (VS Code's explorerDecorationsProvider.ts), and a button. The right-click menu
    * and Enter act on the row. With `multiple`, several rows can be selected as in the Explorer, and the menu acts on
-   * them. Rows can have a checkbox (`oncheck`, Space too), be
-   * dragged into others (`drop`), and have their name typed in place (`edit`).
+   * them. Rows can have a checkbox (`oncheck`, Space too), be dragged to another place or into others (`drop`), and have
+   * their name typed in place (`edit`).
    */
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { ListState } from '#lib/list.svelte.ts';
   import { keepsScroll } from '#lib/place.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { hover } from '#lib/hover.ts';
-  import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
-  import { INDENT, revealTop, ROW_HEIGHT, shownRange as shownRangeOf, type TreeRow } from '#lib/tree.ts';
+  import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
+  import {
+    INDENT,
+    revealTop,
+    ROW_HEIGHT,
+    shownRange as shownRangeOf,
+    type TreeLanding,
+    type TreeRow,
+  } from '#lib/tree.ts';
   import type { MenuEntry } from '#lib/types.ts';
 
   let {
@@ -56,8 +63,13 @@
     onaction?: (row: Row) => void;
     /** A row's checkbox was pressed. */
     oncheck?: (row: Row) => void;
-    /** Rows can be dragged: whether `to` takes `row`, and putting it there. */
-    drop?: { takes: (row: Row, to: Row) => boolean; put: (row: Row, to: Row) => void };
+    /** Rows can be dragged (those that are to move): where `row` lands with the pointer over `over` (null: under the last
+     *  row), in its lower half or not; null: nowhere. And putting it there. */
+    drop?: {
+      moves?: (row: Row) => boolean;
+      land: (row: Row, over: Row | null, lower: boolean) => TreeLanding | null;
+      put: (row: Row, landing: TreeLanding) => void;
+    };
     /** The row (by its key) whose name is typed, and the box for it. */
     edit?: { key: string; box: Snippet } | null;
     /** It takes the focus when the window or view it is in opens (lib/focus.ts). */
@@ -107,47 +119,52 @@
   /** Selects row `key` and scrolls it into view, the focus staying where it is. */
   export const show = (key: string) => list.focus(key, 'alone');
 
-  // Dragging a row into another (listView.ts; pointer events, as HTML5 drags are dead in this window: viewdrag.svelte.ts)
-  let drag = $state<{ row: Row; x: number; y: number; to: string | null } | null>(null);
-  let stopDrag: (() => void) | null = null;
-  /** A drag just ended: the click after it mustn't select or fold. */
-  let justDragged = false;
+  // --- Dragging a row to another place, or into another row (lib/drag.svelte.ts)
+  const self = {}; // (its rows go nowhere else)
+  let landing = $state<TreeLanding | null>(null);
+  const draggedRow = () => {
+    const { dragged } = drag;
+    return dragged?.kind === 'row' && dragged.of === self ? rowOf(dragged.key) : undefined;
+  };
   function press(e: PointerEvent, row: Row) {
-    if (!drop || e.button !== 0 || (e.target instanceof Element && e.target.closest('button, input'))) return;
-    const move = (m: PointerEvent) => {
-      if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= DRAG_THRESHOLD) return;
-      const over = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-key]');
-      const to = over && tree?.contains(over) ? rows.find((r) => r.key === over.dataset.key) : undefined;
-      drag = { row, x: m.clientX, y: m.clientY, to: to && drop.takes(row, to) ? to.key : null };
-      document.documentElement.classList.add('dragging-view');
-      document.documentElement.classList.toggle('drop-here', drag.to !== null);
-    };
-    stopDrag = trackPointer(e, {
-      move,
-      end: (_, released) => endDrag(released),
-      cancel() {
-        const dragging = !!drag;
-        if (dragging) endDrag(false);
-        return dragging;
-      },
+    if (!drop || !(drop.moves?.(row) ?? true) || (e.target instanceof Element && e.target.closest('button, input')))
+      return;
+    drag.press(e, () => ({ dragged: { kind: 'row', of: self, key: row.key }, label: row.label }));
+  }
+  const drops: DropPlace = {
+    scrolls: 'y',
+    leave: () => (landing = null),
+    over(_, { y, element }) {
+      const row = draggedRow();
+      const at = element.closest<HTMLElement>('[data-key]');
+      const over = rowOf(at?.dataset.key) ?? null;
+      const box = at?.getBoundingClientRect();
+      landing = (row && drop?.land(row, over, !!box && y > box.top + box.height / 2)) ?? null;
+      const opens = row && over?.foldable && folded[over.key];
+      return { accept: !!landing, open: opens ? { key: over.key, run: () => fold(over, true) } : undefined };
+    },
+    drop(dragged) {
+      const row = dragged.kind === 'row' ? rowOf(dragged.key) : undefined;
+      if (row && landing) drop?.put(row, landing);
+    },
+  };
+  // (rows that opened or changed under a drag: it is aimed again; without its own row it ends)
+  $effect(() => {
+    void rows;
+    untrack(() => {
+      const { dragged } = drag;
+      if (dragged?.kind !== 'row' || dragged.of !== self) return;
+      if (draggedRow()) void tick().then(() => drag.again());
+      else drag.end(false);
     });
-  }
-  function endDrag(released: boolean) {
-    stopDrag?.();
-    stopDrag = null;
-    if (!drag) return;
-    document.documentElement.classList.remove('dragging-view', 'drop-here');
-    justDragged = true;
-    setTimeout(() => (justDragged = false));
-    const { row, to } = drag;
-    drag = null;
-    const target = rows.find((r) => r.key === to);
-    if (released && target) drop?.put(row, target);
-  }
-  $effect(() => () => endDrag(false));
+  });
+  $effect(() => () => {
+    const { dragged } = drag;
+    if (dragged?.kind === 'row' && dragged.of === self) drag.end(false);
+  });
 
   function rowClick(e: MouseEvent, row: Row) {
-    if (justDragged || !list.click(e, row.key)) return;
+    if (!list.click(e, row.key)) return;
     // (a group folds with a single click, as folders do with workbench.tree.expandMode "singleClick")
     if (row.foldable) fold(row);
     else onpick?.(row);
@@ -203,10 +220,11 @@
   }}
   {@attach scrollbar()}
   {@attach place !== undefined && keepsScroll(place)}
+  {@attach drop && takesDrops(drops)}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    class={['monaco-list tree-list twisties', { dragging: drag, 'element-focused': list.focused !== null }]}
+    class={['monaco-list tree-list twisties', { dragging: drag.dragged, 'element-focused': list.focused !== null }]}
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
@@ -233,7 +251,9 @@
             focused: list.focused === row.key,
             missing: row.missing,
             dim: row.dim,
-            'drop-target': drag?.to === row.key,
+            'drop-target': landing?.key === row.key && landing.edge === 'into',
+            'drop-target-before': landing?.key === row.key && landing.edge === 'before',
+            'drop-target-after': landing?.key === row.key && landing.edge === 'after',
           },
         ]}
         role="treeitem"
@@ -322,16 +342,6 @@
     <div class="spacer-rows" style:height="{(rows.length - shownRange.last) * ROW_HEIGHT}px"></div>
   </div>
 </div>
-
-{#if drag}
-  <div
-    class="monaco-drag-image"
-    style:left="{drag.x + DRAG_IMAGE_OFFSET.x}px"
-    style:top="{drag.y + DRAG_IMAGE_OFFSET.y}px"
-  >
-    {drag.row.label}
-  </div>
-{/if}
 
 <style>
   .scroll {

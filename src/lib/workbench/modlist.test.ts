@@ -5,7 +5,7 @@ vi.mock('#lib/tauri.ts', () => ({
   confirm: async (message: string) => (sure.asked.push(message), sure.answer),
 }));
 
-import { movedEnd } from '#lib/tree.ts';
+import { movedTogether } from '#lib/tree.ts';
 import { ModListActions, type ModListHost } from './modlist.svelte';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -19,6 +19,7 @@ const labels = (entries: MenuEntry[]): string[] =>
   entries.map((e) => (typeof e === 'object' ? `${e.label}${e.disabled ? ' (off)' : ''}` : '-'));
 
 /** The list: Alpha, then separator Group with Beta (off) and Gamma. `answer` answers the quick input. */
+type Ref = { name: string; separator: boolean };
 function host(log: string[] = [], answer?: (request: QuickRequest) => void, entries?: Entry[]) {
   const list = entries ?? [mod('Alpha'), separator('Group'), mod('Beta', { enabled: false }), mod('Gamma')];
   const current = { game: { id: 'Alba', profile: 'Default' }, entries: list } as unknown as GameView;
@@ -45,13 +46,11 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
         const at = list.findIndex((e) => e.name === name);
         list[at] = { ...list[at], tool: tool ?? undefined } as Entry;
       }
-      if (command === 'move_entry') {
-        const { entry, above } = args as Record<'entry' | 'above', { name: string; separator: boolean } | null>;
-        const at = (ref: typeof entry) =>
-          list.findIndex((e) => e.name === ref?.name && e.isSeparator === ref.separator);
-        // (a separator takes its mods along)
-        const moved = list.splice(at(entry), movedEnd(list, at(entry)) - at(entry));
-        list.splice(above ? at(above) : list.length, 0, ...moved);
+      if (command === 'move_entries') {
+        const { entries, above } = args as Record<'entries', Ref[]> & { above: Ref | null };
+        const at = (ref: Ref) => list.findIndex((e) => e.name === ref.name && e.isSeparator === ref.separator);
+        const moving = entries.map((ref) => list[at(ref)]);
+        list.splice(0, list.length, ...(movedTogether(list, moving, above ? at(above) : list.length) ?? list));
       }
       return current;
     },
