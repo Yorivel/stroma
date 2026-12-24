@@ -191,3 +191,95 @@ those were not all compared.
 - **Would use the user's account:** pause and resume a download, Mod Manager Download, Update on several.
 - **Not done:** Narrator by ear, files dragged in from Explorer, snap layouts, Move Game with its tabs open, conflicts inside archives,
   two games with the same mod number, dropping while the list changes.
+
+## Tested again (2026-12-24, evening)
+
+Commit `8e8788b` (its code is `a1b130f`'s), Windows 11 build 26300. No code was changed. Done as before: a debug build on an invisible
+desktop, each group of tests with user data and a throwaway library of its own, the page driven through its DevTools port. "Core call"
+means the command was called directly.
+
+**In short:** the three failures of the first round are repaired. Two new small failures. What needs a game started, a real drag from
+Windows, the Recycle Bin on or a Nexus Mods account is still open (at the end).
+
+Automated: interface 327 of 327, core 362 passed, 0 failed, 12 ignored.
+
+### FAILED (small): Ctrl+P first shows the files of the game that was open before
+
+- Steps: on the real setup, looking only. Cyberpunk 2077 open, Ctrl+P, type `.ini`, Escape. Open Crimson Desert, Ctrl+P, type `.ini`.
+- Expected: Crimson Desert's files, or none until they are found.
+- Happened: Cyberpunk's (`global.ini` of Cyber Engine Tweaks and so on) for 0.2 s, then Crimson Desert's. The other way round for 0.9 s.
+  Three of three switches. Enter in that time was not tried.
+- Why (INFERRED): `#found` in `gamefolder.svelte.ts` doesn't know its game, and stays while the words are the same.
+
+### FAILED (small): New File... in a mod's window opens another file when no text file was open there yet
+
+- Steps: open a mod's window, Files, right click on a folder, New File..., type `first.txt`, Enter.
+- Expected: the new file is open in Text Files, as VS Code does.
+- Happened: it is made in the right place, but the editor shows the mod's first text file (`a.ini`). Four of four times in a window just
+  opened; right once a text file had been open. What is typed next goes into the wrong file.
+- Why (INFERRED): in `TextFiles.svelte` the list of files doesn't have the new one yet, so `file` is set to null and then to the first.
+
+### The list "Test again"
+
+| Test                                                                                         | What happened                                                                                                                                          | Result     |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1. Bin off: delete a mod                                                                     | "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?" Cancel: the mod stays, also in the list. Delete Permanently: gone | passed     |
+| 1. Bin off: three mods at once                                                               | One question, all three gone                                                                                                                           | passed     |
+| 1. Bin off: update a mod                                                                     | The new version is in, then the same question names the old one, in `Replaced\`. Cancel leaves it there                                                | passed     |
+| 1. Bin off: a save and a folder save copied over others (core call)                          | The old ones stay beside the new ones as `.old`. The question that follows in the interface was not seen                                               | passed     |
+| 1. Bin off: Game Output into a mod that has the file (core call)                             | Refused with the reason; the mod's file and Game Output are as they were                                                                               | passed     |
+| 1. Bin on; something larger than the bin                                                     | Needs the user's Recycle Bin settings changed                                                                                                          | not tested |
+| 2. Double click on Install, 80, 150, 300 and 450 ms apart                                    | One installed each time. Two different Installs 0.55 s apart: both installed                                                                           | passed     |
+| 3. Command Palette > Refresh, a new archive in the folder                                    | Listed at once                                                                                                                                         | passed     |
+| 4. Cancel a 1.5 GB install                                                                   | The log says "was cancelled", no ERROR. Nothing in `Mods`; an empty `.installing` stays                                                                | passed     |
+| 5. A copy in another folder of the mod, and a file made in a hidden folder, then two updates | Keep My Changes: both are there each time                                                                                                              | passed     |
+| 5. Delete a file with text not saved                                                         | "What you typed there and didn't save is lost."                                                                                                        | passed     |
+| 6. Three quick clicks on a tab's x                                                           | Three tabs closed                                                                                                                                      | passed     |
+| 7. View > Appearance > Zoom In by mouse, then Down                                           | The mod list has the keyboard                                                                                                                          | passed     |
+| 8. Cancel while 7-Zip is set up (a `.rar`)                                                   | Stops at once, twice; nothing installed, Install is back                                                                                               | passed     |
+| 8. Files of mods in tabs, restart                                                            | All tabs are back in their order, the same one active, with its text                                                                                   | passed     |
+| 8. The window's title                                                                        | "same.ini - Saves Game - Stroma", "Default - Small Game - Stroma"                                                                                      | passed     |
+| 8. Saves & Settings: times                                                                   | Right for a save of now and one of yesterday                                                                                                           | passed     |
+| 8. Names of rows for a screen reader                                                         | The rows of Saves & Settings and Explorer have whole names. Narrator itself was not listened to                                                        | partly     |
+| 8. Close while a delete fails (its last file held open)                                      | Stroma stays open and says why. The mod's other files are gone by then (it was Delete Permanently)                                                     | passed     |
+| 8. A game that isn't installed                                                               | Conflicts and Explorer: "Small Game isn't installed on this PC."                                                                                       | passed     |
+| 8. Cancel a launch; pause two downloads; update several with a free account                  | A game or the user's account                                                                                                                           | not tested |
+
+### Phases 5 and 6
+
+| Test                                                                                                         | What happened                                                                                                                            | Result |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Three selected mods dragged below another                                                                    | All three there, in their order                                                                                                          | passed |
+| A row of Downloads dropped between two mods among 300                                                        | The label says "below Mod 102"; installed there, and selected. Esc in the drag: nothing installed                                        | passed |
+| Two files of a mod dragged into another folder, then an update                                               | Asks before it moves them; Keep My Changes puts the new version's files there too                                                        | passed |
+| Undo: drag of three, two turned off, one moved, a mod deleted; then Redo                                     | Back to the first order and forward again; the deleted mod stays gone, and too many Ctrl+Z do nothing. Two profiles have their own steps | passed |
+| Conflicts: Go to, Move Below, Compare with                                                                   | Each does what it says. In Compare the right side was changed and saved: only that mod's file changed                                    | passed |
+| Previous and Next in a mod's window (Alt+Up, Alt+Down)                                                       | "2 of 2" to "1 of 2"; stops at the ends                                                                                                  | passed |
+| Fix Files: three files dragged into a folder, Space, Leave Out, Save                                         | The mod's folder has them so                                                                                                             | passed |
+| Import Backup over a folder with only kept downloads (core call); with another file beside them              | Mods, order and the kept archive are there. With the other file: refused, nothing changed                                                | passed |
+| Maximize, by the messages Windows sends to the window over it                                                | Maximizes and restores; left while pressed does nothing; lies over the button at three zooms, after full screen and with Settings open   | passed |
+| Maximize with a real pointer: the light under it, the layouts, the window's top edge, 150 %, a second screen | Not possible on the invisible desktop                                                                                                    | open   |
+| 300 mods, away and back ten times                                                                            | Worst gap between two frames 18 ms (debug build), no long task, place and selection kept                                                 | passed |
+
+### On the real setup, looking only
+
+An optimised build. Up in 0.7 s. Two games away and back eight times, and the arrow held in 356 downloads: no gap over 6 ms. Ctrl+P with
+386 mods: the first files after 0.9 s, later 0.3 to 0.4 s, one gap of 48 ms while typing. 954 entries compared before and after: nothing
+changed.
+
+### Small things seen
+
+- After Cancel in "Failed to delete using the Recycle Bin", an error notification says that the mod couldn't be moved to the bin. The user
+  has just answered that; in VS Code's source nothing follows a Cancel there (`fileActions.ts`).
+- The same refusal is an ERROR in the log each time, also when the user then deletes for good.
+
+### Still open
+
+- **A game started, so the user's word first:** that the warning about missing mods never shows falsely, the running card, Cancel while
+  mods are prepared, Launch after a delete, tools, saves after a game, commands greyed out, Show in Game Log, Own Settings' first start.
+- **The user's screen for some minutes:** archives and files dragged from Windows, paste from Windows, Maximize with a real pointer.
+- **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
+- **The user's account:** pause and resume, Mod Manager Download, Update All Mods, Install Another Version, Choose Nexus Page,
+  descriptions, a collection's page.
+- **Not done:** Narrator by ear, 150 % display scale, a drive pulled out, an archive with an installer dropped in the list, a game dragged
+  onto another library, High Contrast in the new parts, copies over 1 GB, the parity checks (not run again).
