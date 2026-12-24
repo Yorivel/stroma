@@ -124,7 +124,16 @@
   import GameCheck from '#lib/components/GameCheck.svelte';
   import GameRunning from '#lib/components/GameRunning.svelte';
   import Onboarding from '#lib/components/Onboarding.svelte';
-  import { menuEntry, paletteItems, ShortcutDispatcher, shownKey, type Command } from '#lib/commands.ts';
+  import {
+    entryOf,
+    menuEntry,
+    onTarget,
+    paletteItems,
+    ShortcutDispatcher,
+    shownKey,
+    type Command,
+  } from '#lib/commands.ts';
+  import { gameCommands, profileCommands, type ProfileTarget } from '#lib/workbench/gamecommands.ts';
   import { findHistory, TabHistory } from '#lib/history.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
@@ -699,7 +708,7 @@
     { label: 'Show Files', keybinding: 'Enter', run: () => openModWindow(null) },
     ...(conflictCounts[OUTPUT] ? [{ label: 'Show Conflicts', run: () => void showConflicts(OUTPUT) }] : []),
     {
-      label: 'Open in File Explorer',
+      label: 'Reveal in File Explorer',
       run: () => void call('reveal_mod_file', { game: current?.game.id, name: null, path: '' }),
     },
     'separator',
@@ -736,7 +745,7 @@
             },
           ]
         : []),
-      { label: 'Uninstall', disabled: isRunning, run: () => void modActions.delete([mod]) },
+      { ...entryOf(modActions.commands.delete, [mod]), disabled: isRunning },
     ];
   });
   /** The window's Manage menu, while open. */
@@ -745,7 +754,7 @@
   function windowMenu(mod: Entry): MenuEntry[] {
     const nexus = modActions.nexusEntries(mod, true).slice(1);
     return [
-      ...(mod.parts ? [{ label: 'Choose Parts...', run: () => installing.configureParts(mod) }] : []),
+      ...(mod.parts ? [entryOf(modActions.commands.chooseParts, mod)] : []),
       ...installing
         .optionsEntries(mod)
         .map((e) =>
@@ -761,9 +770,12 @@
       ...nexus,
       ...(nexus.length ? ['separator' as const] : []),
       { label: 'Show in Mod List', run: () => void showInModList(mod.name) },
-      { label: 'Reveal in File Explorer', run: () => modActions.reveal(mod) },
+      entryOf(modActions.commands.reveal, mod),
       'separator',
-      { label: 'Rename...', run: () => void showInModList(mod.name).then(() => modList?.rename(mod)) },
+      {
+        ...entryOf(modActions.commands.rename, mod),
+        run: () => void showInModList(mod.name).then(() => modList?.rename(mod)),
+      },
     ];
   }
 
@@ -1830,6 +1842,36 @@
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
   const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
+  /** What can be done with a game and with a profile, the same in every menu (lib/workbench/gamecommands.ts). */
+  const ofGame = gameCommands({
+    get running() {
+      return running;
+    },
+    launchGame: (game) => void launchGame(game),
+    playVanilla,
+    checkGameFiles: (game) => void checkGameFiles(game),
+  });
+  /** Runs `then` with the profile's game open (its tab shown first when another game is), its name typed in the side
+   *  bar's Profiles. */
+  const withGame = async ({ game, name }: ProfileTarget, then: () => void) => {
+    if (current?.game.id !== game.id) {
+      openProfile(game.id, name);
+      await tick();
+    }
+    then();
+  };
+  const ofProfile = profileCommands({
+    setMain: ({ game, name }) => void setMainProfile(game.id, name),
+    duplicate: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.newProfile(p.name))),
+    rename: (p) => void withGame(p, () => void showSide('mods', () => sideBar?.renameProfile(p.name))),
+    delete: (p) => void withGame(p, () => void deleteProfile(p.name)),
+  });
+  const openTarget = () => current && profileTarget(current);
+  /** A profile of `view`'s game, for its commands. */
+  function profileTarget(view: GameView, name = view.game.profile): ProfileTarget {
+    const { game, profiles } = view;
+    return { game, name, main: !!profiles.find((p) => p.name === name)?.main, only: profiles.length <= 1 };
+  }
 
   // --- The Storage page (#39): read when it opens; each game's sizes after, one by one (they walk every file).
   // (lib/workbench/storage.svelte.ts: the libraries, the games' sizes, backups, moves, imports and their menus)
@@ -1851,9 +1893,7 @@
     },
     moved: gameMoved,
     refresh,
-    launchGame: (game) => void launchGame(game),
-    playVanilla,
-    checkGameFiles: (game) => void checkGameFiles(game),
+    gameCommands: ofGame,
     confirmOutside: (game) => confirmOutside(game),
     operations,
   });
@@ -1946,40 +1986,19 @@
     if (!game) return [];
     const [library, folder] = [game.id.slice(0, game.id.indexOf('/')), game.id.slice(game.id.indexOf('/') + 1)];
     const profile = game.profile;
-    const shown = (then: () => void) => async () => {
-      openProfile(game.id, profile);
-      await tick();
-      then();
-    };
+    const target = profileTarget(view);
     return [
-      {
-        label: `Launch '${profile}'`,
-        keybinding: game.id === current?.game.id ? keyOf('launch-game') : undefined,
-        disabled: running.includes(game.id) || !game.install,
-        run: () => void launchGame(game),
-      },
-      {
-        label: 'Play Vanilla',
-        disabled: running.includes(game.id) || !game.install,
-        run: () => playVanilla(game),
-      },
-      { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      entryOf(ofGame.launch, game, id === profileTab ? keyOf('launch-game') : undefined),
+      entryOf(ofGame.playVanilla, game),
+      entryOf(ofGame.checkFiles, game),
       browseEntry(game, profile),
       ...storage.outsideEntry(game),
       ...storage.foundEntry(game),
       'separator',
-      {
-        label: 'Set as Main Profile',
-        disabled: view.profiles.find((p) => p.name === profile)?.main,
-        run: () => void setMainProfile(game.id, profile),
-      },
-      { label: 'Duplicate...', run: shown(() => showSide('mods', () => sideBar?.newProfile(profile))) },
-      { label: 'Rename...', run: shown(() => showSide('mods', () => sideBar?.renameProfile(profile))) },
-      {
-        label: 'Delete Profile...',
-        disabled: view.profiles.length <= 1,
-        run: shown(() => void deleteProfile(profile)),
-      },
+      entryOf(ofProfile.setMain, target),
+      entryOf(ofProfile.duplicate, target),
+      entryOf(ofProfile.rename, target),
+      entryOf(ofProfile.delete, target),
       'separator',
       { label: 'Reveal in File Explorer', run: () => storage.revealFolder(library, folder) },
       storage.openFolderEntry(game.id),
@@ -3176,9 +3195,9 @@
           run: () => !p.main && void setMainProfile(game.id, p.name),
         })),
       },
-      { label: 'Play Vanilla', disabled: cannot, run: () => playVanilla(game) },
+      entryOf(ofGame.playVanilla, game),
       'separator',
-      { label: 'Check Game Files', disabled: !game.install, run: () => void checkGameFiles(game) },
+      entryOf(ofGame.checkFiles, game),
       browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
     ];
   };
@@ -3348,8 +3367,7 @@
       label: 'Launch Profile',
       icon: 'play',
       keys: ['Ctrl+F5'],
-      enabled: () => hasGame && !isRunning,
-      run: () => current && void launchGame(current.game),
+      ...onTarget(ofGame.launch, () => current?.game),
     },
     {
       // (VS Code's Debug: Start Debugging runs the chosen configuration; F5 left unbound here: a stray press would
@@ -3382,8 +3400,7 @@
       id: 'play-vanilla',
       label: 'Play Vanilla',
       icon: 'play-circle',
-      enabled: () => hasGame && !isRunning,
-      run: () => current && playVanilla(current.game),
+      ...onTarget(ofGame.playVanilla, () => current?.game),
     },
     {
       id: 'mods-outside',
@@ -3396,15 +3413,13 @@
       id: 'remove-game',
       label: 'Remove Game from Stroma...',
       icon: 'trash',
-      enabled: () => hasGame && !isRunning,
-      run: () => current && void storage.remove(current.game),
+      ...onTarget(storage.removal, () => current?.game),
     },
     {
       id: 'check-game-files',
       label: 'Check Game Files',
       icon: 'verified',
-      enabled: () => hasGame,
-      run: () => current && void checkGameFiles(current.game),
+      ...onTarget(ofGame.checkFiles, () => current?.game),
     },
     {
       id: 'new-profile',
@@ -3417,9 +3432,15 @@
       id: 'set-main-profile',
       label: 'Set as Main Profile',
       icon: 'star',
-      enabled: () => !!shownProfile && !shownProfile.main,
-      run: () => current && void setMainProfile(current.game.id, current.game.profile),
+      ...onTarget(ofProfile.setMain, openTarget),
     },
+    {
+      id: 'duplicate-profile',
+      label: 'Duplicate Profile...',
+      ...onTarget(ofProfile.duplicate, openTarget),
+    },
+    { id: 'rename-profile', label: 'Rename Profile...', ...onTarget(ofProfile.rename, openTarget) },
+    { id: 'delete-profile', label: 'Delete Profile...', ...onTarget(ofProfile.delete, openTarget) },
     {
       id: 'open-mod-list',
       label: 'Open Mod List',
@@ -3536,7 +3557,7 @@
     },
     {
       id: 'toggle-sidebar',
-      label: 'Toggle Primary Side Bar',
+      label: 'View: Toggle Primary Side Bar Visibility',
       menuLabel: 'Primary Side Bar',
       icon: 'layout-sidebar-left',
       keys: ['Ctrl+B'],
@@ -3842,8 +3863,7 @@
     },
     {
       id: 'browse-nexus',
-      label: 'Nexus Mods: Browse',
-      menuLabel: 'Browse Nexus Mods',
+      label: 'Browse Nexus Mods',
       icon: 'globe',
       keys: ['Ctrl+Shift+N'],
       enabled: () => hasGame && !!nexusDomain,
@@ -4561,7 +4581,6 @@
         onnewprofile={(name, from) => void profileChange('create_profile', { name, copyOf: from })}
         onrenameprofile={(old, name) => void profileChange('rename_profile', { old, new: name }, old, name)}
         ondeleteprofile={deleteProfile}
-        onmainprofile={(name) => current && void setMainProfile(current.game.id, name)}
         onaddgame={addGame}
         onrefresh={sideShown === 'downloads' ? () => downloads.load(true) : refresh}
         more={sideShown === 'saves'
@@ -4573,7 +4592,19 @@
                 ...profileOwnEntries(current?.game.profile ?? '', true),
               ]
             : []}
-        profileEntries={(name) => profileOwnEntries(name)}
+        profileEntries={(name) => {
+          if (!current) return [];
+          const target = profileTarget(current, name);
+          return [
+            menuEntry(command('new-profile'), bindings),
+            entryOf(ofProfile.duplicate, target),
+            entryOf(ofProfile.setMain, target),
+            'separator',
+            entryOf(ofProfile.rename, target, 'F2'),
+            entryOf(ofProfile.delete, target, 'Del'),
+            ...(profileOwnEntries(name).length ? ['separator' as const, ...profileOwnEntries(name)] : []),
+          ];
+        }}
         bind:sections
         bind:hiddenSections
         onhide={() => (sidebarVisible = false)}

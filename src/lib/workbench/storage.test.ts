@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
 
+import { gameCommands } from './gamecommands';
 import { Storage, type StorageHost } from './storage.svelte';
 import { bytes } from '#lib/format.ts';
 import type { Game, GameSizes, LibraryView, MenuEntry, QuickRequest, StorageGame } from '#lib/types.ts';
@@ -29,9 +30,7 @@ function host(asked: QuickRequest[] = [], running: string[] = []): StorageHost {
     shown: true,
     refresh: async () => {},
     moved: async () => {},
-    launchGame: () => {},
-    playVanilla: () => {},
-    checkGameFiles: () => {},
+    gameCommands: gameCommands({ running, launchGame: () => {}, playVanilla: () => {}, checkGameFiles: () => {} }),
     confirmOutside: async () => true,
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
@@ -80,10 +79,11 @@ describe('Storage', () => {
   });
 
   it("keeps a running game's launch off, and one-game actions off for several", () => {
-    const storage = new Storage(host([], ['l/A']));
+    const games = [{ id: 'l/A', profile: 'Default', install: 'C:\\A', outside: 'unsupported', found: [] }];
+    const storage = new Storage({ ...host([], ['l/A']), games: games as unknown as Game[] });
     const lib = library('l', []);
     expect(labels(storage.gameMenu(lib, [game('l/A')])).slice(0, 2)).toEqual([
-      ['Launch', true],
+      ["Launch 'Default'", true],
       ['Play Vanilla', true],
     ]);
     const two = labels(storage.gameMenu(lib, [game('l/B'), game('l/C')]));

@@ -1,7 +1,7 @@
 <script lang="ts">
   /*
    * The Storage page (#39), in the modal as VS Code's Profiles editor is (userDataProfilesEditor.ts / .css, measured
-   * live): the libraries on the left under the "Add Game..." split button (its arrow: the other ways to add), the
+   * live): the libraries on the left under the "Add a Game..." split button (its arrow: the other ways to add), the
    * selected library on the right: its folder as the title (VS Code's profile title, 26 px semibold, the italic label
    * after it: the drive or "Own folder"), then rows (a 600 label, a description) for its drive (a usage bar) and its
    * games (a table as the profile's Folders & Workspaces one: 30 px header, 24 px rows). Sizes come per game after
@@ -48,7 +48,7 @@
     gameMenu: (library: LibraryView, games: StorageGame[]) => MenuEntry[];
     /** The ids of the games running now. */
     running: string[];
-    /** "Remove from Stroma..." for the game selected. */
+    /** "Remove Game from Stroma..." for the game selected. */
     onremove: (game: StorageGame) => void;
     /** "Back Up..." for the game selected. */
     onbackup: (game: StorageGame) => void;
@@ -170,7 +170,7 @@
     <LoadState of={read} what="the libraries" />
     <div class="new-profile-button">
       <SplitButton
-        label="Add Game..."
+        label="Add a Game..."
         wide
         onclick={onaddgame}
         onmore={(button, keyboard) => {
@@ -324,7 +324,7 @@
                   Move to Library...
                 </button>
                 <button class="monaco-button secondary" disabled={!movable} onclick={() => onremove(pickedGames[0])}>
-                  Remove from Stroma...
+                  Remove Game from Stroma...
                 </button>
               </div>
             {:else}

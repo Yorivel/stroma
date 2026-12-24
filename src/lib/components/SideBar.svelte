@@ -62,7 +62,6 @@
     onnewprofile,
     onrenameprofile,
     ondeleteprofile,
-    onmainprofile,
     profileEntries = () => [],
     onaddgame,
     onrefresh,
@@ -118,9 +117,7 @@
     /** A profile renamed. */
     onrenameprofile: (old: string, name: string) => void;
     ondeleteprofile: (profile: string) => void;
-    /** Set as Main Profile. */
-    onmainprofile: (profile: string) => void;
-    /** A profile's own entries for its right-click menu, after the others (its own saves and settings, #74). */
+    /** A profile's right-click menu. */
     profileEntries?: (profile: string) => MenuEntry[];
     onaddgame: () => void;
     onrefresh: () => void;
@@ -263,19 +260,7 @@
         : target.closest<HTMLElement>('[data-profile]')?.dataset.profile;
     if (profile != null) {
       list.focus(profile);
-      return [
-        { label: 'New Profile...', run: () => newProfile() },
-        { label: 'Duplicate...', run: () => newProfile(profile) },
-        {
-          label: 'Set as Main Profile',
-          disabled: profiles.find((p) => p.name === profile)?.main,
-          run: () => onmainprofile(profile),
-        },
-        'separator',
-        { label: 'Rename...', keybinding: 'F2', run: () => renameProfile(profile) },
-        { label: 'Delete', keybinding: 'Del', disabled: profiles.length <= 1, run: () => ondeleteprofile(profile) },
-        ...(profileEntries(profile).length ? ['separator' as const, ...profileEntries(profile)] : []),
-      ];
+      return profileEntries(profile);
     }
     const pane = target.closest('.pane-header')?.closest('.pane') as HTMLElement | null;
     const section = pane && !isMovable(pane.dataset.dropPane ?? '') ? pane.dataset.section : undefined;

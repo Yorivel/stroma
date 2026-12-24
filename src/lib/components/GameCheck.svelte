@@ -42,7 +42,7 @@
     onmakemod: () => void;
     /** Launch, though the game was updated. */
     onlaunch: () => void;
-    /** Play Without Mods, as the game was updated. */
+    /** Play Vanilla, as the game was updated. */
     onvanilla: () => void;
     onclose: () => void;
   } = $props();
@@ -203,7 +203,7 @@
     {#if check.phase === 'updated'}
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
       <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={onvanilla}>
-        Play Without Mods
+        Play Vanilla
       </button>
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>Play</button>
     {:else if check.phase === 'checking'}

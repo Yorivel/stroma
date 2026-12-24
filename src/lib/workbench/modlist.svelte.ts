@@ -5,6 +5,7 @@
  */
 import { copyText } from '#lib/dom.ts';
 import { nameLines, plural } from '#lib/format.ts';
+import { entryOf } from '#lib/commands.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
 import {
@@ -74,6 +75,19 @@ export class ModListActions {
     this.#host = host;
   }
 
+  /** What the list's menu and the mod's window both offer of a mod. */
+  readonly commands = {
+    chooseParts: { label: 'Choose Parts...', run: (mod: Entry) => this.#host.installing.configureParts(mod) },
+    rename: { label: 'Rename...', run: (mod: Entry) => void this.#host.modList?.rename(mod) },
+    // (off for one whose folder is gone)
+    reveal: {
+      label: 'Reveal in File Explorer',
+      enabled: (mod: Entry) => !mod.missing,
+      run: (mod: Entry) => this.reveal(mod),
+    },
+    delete: { label: 'Delete', run: (mods: Entry[]) => void this.delete(mods) },
+  };
+
   /** The list's right-click menu: on `at` with `selected` (null: the empty area). */
   menu(at: Entry | null, selected: Entry[]): MenuEntry[] {
     const host = this.#host;
@@ -114,7 +128,7 @@ export class ModListActions {
         disabled: !mods.length,
         run: () => this.setEnabled(mods, !allOn),
       },
-      ...(at.parts && one ? [{ label: 'Choose Parts...', run: () => host.installing.configureParts(at) }] : []),
+      ...(at.parts && one ? [entryOf(this.commands.chooseParts, at)] : []),
       ...(several || at.missing
         ? []
         : [...host.installing.optionsEntries(at), this.fixFiles(at), ...this.#toolEntries(at)]),
@@ -137,17 +151,12 @@ export class ModListActions {
               keybinding: 'Ctrl+C',
               run: () => void copyText(selected.map((e) => e.name).join('\r\n')),
             },
-            {
-              label: 'Reveal in File Explorer',
-              keybinding: 'Shift+Alt+R',
-              disabled: at.missing, // (its folder is gone)
-              run: () => this.reveal(at),
-            },
+            entryOf(this.commands.reveal, at, 'Shift+Alt+R'),
           ]),
       'separator',
-      { label: 'Rename...', keybinding: 'F2', run: () => void host.modList?.rename(at) },
+      entryOf(this.commands.rename, at, 'F2'),
       ...(one ? host.installing.renameEntries(at) : []),
-      { label: 'Delete', keybinding: 'Del', run: () => void this.delete(selected) },
+      entryOf(this.commands.delete, selected, 'Del'),
     ];
   }
 

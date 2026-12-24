@@ -9,6 +9,37 @@ import { fromTextField } from './dom';
 import { keyLabel, pressOf, type Binding } from './keybindings';
 import type { MenuEntry, PickItem } from './types';
 
+/**
+ * An action on a thing (a game, a profile, a mod) that several menus offer: its name, when it can run and how, once. As
+ * VS Code's actions, whose handler is given what it acts on (actions.ts registerAction2). A menu takes it with
+ * {@link entryOf}; the table's command for the open thing with {@link onTarget}.
+ */
+export interface TargetCommand<T> {
+  label: string | ((target: T) => string);
+  enabled?: (target: T) => boolean;
+  run: (target: T) => void;
+}
+
+/** A target's command as a menu entry (`keybinding`: the key that does it where the menu is). */
+export const entryOf = <T>(c: TargetCommand<T>, target: T, keybinding?: string): MenuEntry & object => ({
+  label: typeof c.label === 'string' ? c.label : c.label(target),
+  keybinding,
+  disabled: !(c.enabled?.(target) ?? true),
+  run: () => c.run(target),
+});
+
+/** What a command of the table that acts on the open thing (`target`; null: none is open) runs on, and when it can. */
+export const onTarget = <T>(c: TargetCommand<T>, target: () => T | null | undefined) => ({
+  enabled: () => {
+    const on = target();
+    return on != null && (c.enabled?.(on) ?? true);
+  },
+  run: () => {
+    const on = target();
+    if (on != null) c.run(on);
+  },
+});
+
 /** One command. */
 export interface Command {
   /** Stable id (also the palette item's id, and Keybindings.toml's name for it). */

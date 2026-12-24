@@ -5,12 +5,14 @@
  * of Workbench.svelte in #66.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { entryOf, type TargetCommand } from '#lib/commands.ts';
 import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
 import { copyText } from '#lib/dom.ts';
 import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
 import type { Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
+import type { GameCommands } from './gamecommands';
 import { bytesTold, type Operations } from './operations.svelte';
 
 /** What the libraries need of the workbench besides the shared context. */
@@ -25,9 +27,8 @@ export interface StorageHost extends Workbench {
   refresh(): Promise<void>;
   /** A game goes by another id now (its library is in it): its tabs follow, and the games are read again. */
   moved(old: string, id: string): Promise<void>;
-  launchGame(game: Game): void;
-  playVanilla(game: Game): void;
-  checkGameFiles(game: Game): void;
+  /** Launch, Play Vanilla and Check Game Files, as every menu of a game has them. */
+  readonly gameCommands: GameCommands;
   /** Turning Mods Outside Stroma on asks first (its warning about online games): whether to go on. */
   confirmOutside(game: Game): Promise<boolean | null>;
   /** A long task in a notification, with its progress and a Cancel (the core's task `id`). */
@@ -268,28 +269,24 @@ export class Storage {
     const one = picked.length === 1;
     const game = () => host.games.find((g) => g.id === picked[0]?.id);
     const runs = one && host.running.includes(picked[0].id);
-    const off = !one || host.running.includes(picked[0].id) || !game()?.install;
+    const { launch, playVanilla, checkFiles } = host.gameCommands;
+    const target = game();
+    // (they act on one game)
+    const plays = one && target ? [entryOf(launch, target), entryOf(playVanilla, target), 'separator' as const] : [];
     return [
-      { label: 'Launch', disabled: off, run: () => void (game() && host.launchGame(game()!)) },
-      { label: 'Play Vanilla', disabled: off, run: () => void (game() && host.playVanilla(game()!)) },
-      'separator',
+      ...plays,
       { label: 'Reveal in File Explorer', disabled: !one, run: () => this.revealFolder(library.id, picked[0].name) },
       { label: 'Copy Path', disabled: !one, run: () => void copyText(`${library.dir}\\${picked[0].name}`) },
       ...(one ? [this.openFolderEntry(picked[0].id)] : []),
       'separator',
-      { label: 'Check Game Files', disabled: !one, run: () => void (game() && host.checkGameFiles(game()!)) },
+      ...(one && target ? [entryOf(checkFiles, target)] : []),
       ...(one && game() ? this.outsideEntry(game()!) : []),
       ...(one && game() ? this.foundEntry(game()!) : []),
       { label: 'Recount Sizes', run: () => picked.forEach((g) => void this.countSizes(g)) },
       'separator',
       { label: 'Back Up...', disabled: !picked.length, run: () => this.backUp(picked) },
       { label: 'Move to Library...', disabled: !one || runs, run: () => this.move(picked[0], library) },
-      {
-        label: 'Remove from Stroma...',
-        keybinding: 'Del',
-        disabled: !one || runs,
-        run: () => void this.remove(picked[0]),
-      },
+      { ...entryOf(this.removal, picked[0], 'Del'), disabled: !one || runs },
     ];
   };
 
@@ -370,7 +367,14 @@ export class Storage {
     if (await this.#host.call<Game>('set_mods_outside', { game: game.id, on })) await this.#host.refresh();
   };
 
-  /** "Remove from Stroma...": the core asks first; then the games are read again, and the page while it shows. */
+  /** Remove Game from Stroma..., in a game's menus and the palette. */
+  readonly removal: TargetCommand<Pick<Game, 'id' | 'name'>> = {
+    label: 'Remove Game from Stroma...',
+    enabled: (game) => !this.#host.running.includes(game.id),
+    run: (game) => void this.remove(game),
+  };
+
+  /** "Remove Game from Stroma...": the core asks first; then the games are read again, and the page while it shows. */
   remove = async (game: { id: string }) => {
     const host = this.#host;
     // (null: it failed, maybe half way: read again as well, so that what is left shows)

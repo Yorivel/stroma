@@ -1098,8 +1098,8 @@
           <button
             class="icon-button"
             tabindex="-1"
-            aria-label="Configure..."
-            {@attach hover({ text: 'Configure...' })}
+            aria-label="Choose Parts..."
+            {@attach hover({ text: 'Choose Parts...' })}
             onclick={(e) => {
               e.stopPropagation();
               onconfigure(entry);
@@ -1355,13 +1355,8 @@
     overflow-anchor: none; /* (the find box's room moves the scroll itself) */
   }
   .empty {
-    padding: 24px 32px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .empty p {
-    margin: 0;
+    padding: 19px 12px;
+    max-width: 460px;
   }
   .muted {
     color: var(--fg-description);
