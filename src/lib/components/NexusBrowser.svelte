@@ -35,12 +35,15 @@
     browse,
     game,
     menu,
+    onupdateall,
     onshown,
   }: {
     browse: NexusBrowse;
     game: string;
     /** A card's menu. */
     menu: (card: BrowseCard) => MenuEntry[];
+    /** Update All Mods..., above the updates; missing: it isn't possible now. */
+    onupdateall?: () => void;
     /** Cards came into view (their files are read, for their button). */
     onshown: (cards: BrowseCard[]) => void;
   } = $props();
@@ -179,6 +182,9 @@
           ondown={() => grid?.focus()}
         />
       </div>
+      {#if choice.show === 'updates' && onupdateall}
+        <button class="monaco-button tool" onclick={onupdateall}>Update All...</button>
+      {/if}
       {@render tool('show', 'globe', 'Show', showEntries)}
       {@render tool(
         'filter',

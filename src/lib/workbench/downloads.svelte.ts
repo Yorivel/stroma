@@ -8,7 +8,7 @@ import { untrack } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import type { Dragged } from '#lib/drag.svelte.ts';
-import { currentFiles, nameLines, plural } from '#lib/format.ts';
+import { byName, currentFiles, nameLines, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
@@ -42,6 +42,9 @@ import {
   type Work,
 } from './operations.svelte';
 
+/** An installed mod's update that waits: found, and not ignored. */
+export const isWaiting = (u?: DownloadUpdate): boolean => u?.update.kind === 'available' && u.updates !== 'ignore';
+
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
   /** The game's pages were read: their requirements went into its Mod.toml files (`changed`: the mod list is read
@@ -57,6 +60,10 @@ export interface DownloadsHost extends Workbench {
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
   showInModList(name: string): void;
+  /** Opens a profile's list with these mods selected. */
+  showMods(target: Target, names: string[]): void;
+  /** The Downloads view, where each update has its button. */
+  showUpdates(): void;
   /** The name the Nexus Mods tab's cards have for a page of `game`. */
   cardName(game: string, modId: number): string | undefined;
   /** Moves installed mods of the open profile to a place in its list. */
@@ -189,6 +196,8 @@ export class Downloads {
   endorsed = $derived(this.#open.endorsed);
   #updates = $derived(this.#open.updates);
   updates = $derived(this.#updates ?? NO_UPDATES);
+  /** The downloads whose installed mod has an update that isn't ignored. */
+  updatable = $derived((this.view?.downloads ?? []).filter((d) => isWaiting(this.updates[d.key])));
   /** The game whose updates `updates` has; none while they are read. */
   updatesGame = $derived.by(() => this.#updates && (this.#host.current?.game.id ?? null));
 
@@ -254,11 +263,11 @@ export class Downloads {
   archivePath = (d: Download) => this.archive(d.archives[0]?.file ?? '');
 
   /** Reads the game's downloads, then their Nexus pages (`fresh`: asked again). Nexus out of reach leaves the names
-   *  the downloads' notes give, and is only logged. */
-  async load(fresh = false) {
+   *  the downloads' notes give, and is only logged; the answer is why it is, else null. */
+  async load(fresh = false): Promise<string | null> {
     const host = this.#host;
     const game = host.current?.game.id;
-    if (!game) return;
+    if (!game) return null;
     this.game = game;
     if (fresh) {
       this.learn(game, { files: {}, filesFailed: {}, descriptions: {}, descriptionsFailed: {} });
@@ -272,25 +281,27 @@ export class Downloads {
     );
     this.learn(game, { read });
     const view = valueOf(read);
-    if (!view) return;
+    if (!view) return read.state === 'failed' ? read.why : null;
     this.learn(game, { view });
-    if (game !== host.current?.game.id) return;
+    if (game !== host.current?.game.id) return null;
     const ids = [...new Set(view.downloads.flatMap((d) => (d.modId === null ? [] : [d.modId])))];
     void this.loadTracked(game, false); // (the account's lists cost requests: only the Tracked section's Refresh reads them again)
     if (!ids.length) {
       this.learn(game, { updates: {} });
-      return;
+      return null;
     }
     try {
       await this.#readPages(game, ids, fresh);
       const updates = await invoke<DownloadUpdate[]>('download_updates', { game, fresh });
       this.learn(game, { updates: Object.fromEntries(updates.map((u) => [u.key, u])) });
-      if (game !== host.current?.game.id) return;
+      if (game !== host.current?.game.id) return null;
       // (the requirements the pages list go into the mods' Mod.toml: the list's warnings show them)
       const changed = await invoke<boolean>('note_requirements', { game });
       if (host.current?.game.id === game) host.pagesRead(game, changed);
+      return null;
     } catch (e) {
       console.warn(`Nexus Mods: ${e}`);
+      return String(e);
     }
   }
 
@@ -636,12 +647,13 @@ export class Downloads {
   /** "Update to ...": the update's archive when it is downloaded, else (a Premium account) downloaded from Stroma, then
    *  installed in the mod's place; a free account gets its file on Nexus Mods, where Mod Manager Download brings it
    *  back (Nexus gives free accounts no download without its page's key). `auto`: Auto Update's (no page to open). */
-  update(d: Download, auto = false): Promise<void> {
-    return this.#updater(d, auto)();
+  async update(d: Download, auto = false): Promise<void> {
+    await this.#updater(d, auto)();
   }
   /** Several updates one after the other. A free account's open a page each, so it is asked first
    *  (openerService.ts; explorer's "Are you sure you want to open {0} files?"). */
   async updateAll(downloads: Download[]) {
+    if (this.#host.premium && downloads.length > 1) return this.#updateTogether(downloads);
     const updates = downloads.map((d) => this.#updater(d));
     const pages = this.#host.premium
       ? 0
@@ -658,23 +670,120 @@ export class Downloads {
       ));
     if (goOn) for (const update of updates) await update();
   }
-  /** The same, made now and done when its turn comes: in the profile open now, whatever is opened meanwhile. */
-  #updater(d: Download, auto = false): () => Promise<void> {
+  /** Update All Mods (Premium): a list of the mods with an update, to untick from; those the user changed say so (each
+   *  is asked about before it is replaced, as always). */
+  offerUpdates() {
+    const { current } = this.#host;
+    const versions = new Map(current?.entries.map((e) => [e.name, e]));
+    const items = this.updatable
+      .map((d) => {
+        const { modName, file } = this.updates[d.key];
+        const mod = versions.get(modName);
+        const to = [mod?.version, file?.version ?? 'the newest file'].filter(Boolean).join(' to ');
+        const changed = mod?.changes ? ', you changed its files' : '';
+        return { id: d.key, label: modName, description: `${to}${changed}`, picked: true, download: d };
+      })
+      .sort((a, b) => byName(a.label, b.label));
+    if (!items.length) return this.#host.notify('info', 'Every mod is up to date.');
+    this.#host.ask({
+      title: `Update All Mods in ${current?.game.name}`,
+      placeholder: 'Select the mods to update',
+      canPickMany: true,
+      items,
+      onaccept: (picked) =>
+        void this.updateAll(items.filter((i) => picked.some((p) => p.id === i.id)).map((i) => i.download)),
+    });
+  }
+
+  /** Check for Mod Updates: the installed mods' files are asked of Nexus Mods again, and what came of it is said. */
+  async checkForUpdates() {
+    const host = this.#host;
+    const { current } = host;
+    if (!current) return;
+    const game = current.game.id;
+    const failed = await this.load(true);
+    if (host.current?.game.id !== game) return;
+    if (failed !== null)
+      return host.notify('error', `Couldn't check ${current.game.name}'s mods for updates: ${failed}`, '', {
+        label: 'Retry',
+        run: () => void this.checkForUpdates(),
+      });
+    const count = this.updatable.length;
+    if (!count) return host.notify('info', `Every mod of ${current.game.name} is up to date.`);
+    host.notify(
+      'info',
+      `${plural(count, 'mod')} of ${current.game.name} ${count === 1 ? 'has' : 'have'} an update.`,
+      '',
+      [
+        ...(host.premium ? [{ label: 'Update All...', run: () => this.offerUpdates() }] : []),
+        { label: 'Show Updates', run: () => host.showUpdates() },
+      ],
+    );
+  }
+
+  /** Several updates of a Premium account as one task: one notification with the progress, one that says what came of
+   *  it. One that fails leaves the others. */
+  async #updateTogether(downloads: Download[]) {
+    const host = this.#host;
+    const target = targetOf(host.current);
+    if (!target) return;
+    const id = `update-mods:${target.game}`;
+    const { operations } = host;
+    if (operations.runs(id)) return host.notify('info', 'Mods are being updated already.');
+    const steps = downloads.map((d) => ({ d, name: this.rowUpdates[d.key]?.modName ?? d.name, run: this.#updater(d) }));
+    const updated: string[] = [];
+    const failed: { d: Download; why: string }[] = [];
+    await operations.run(
+      { id, title: `Updating ${downloads.length} mods`, failed: "Couldn't update the mods", cancel: () => {} },
+      async (tell) => {
+        for (const [i, { d, name, run }] of steps.entries()) {
+          if (operations.stopped(id)) break;
+          const show = (share: number) => tell(`${name} (${i + 1} of ${steps.length})`, (i + share) / steps.length);
+          show(0);
+          try {
+            const done = await run({ id, tell: (_, share) => show(share ?? 0) });
+            updated.push(...(done?.installed.map((m) => m.name) ?? []));
+            failed.push(...(done?.failed.map((f) => ({ d, why: `${name}: ${f.reason}` })) ?? []));
+          } catch (e) {
+            failed.push({ d, why: `${name}: ${String(e)}` }); // (the others go on)
+          }
+        }
+      },
+    );
+    if (updated.length)
+      host.notify('info', `Updated ${updated.length === 1 ? `'${updated[0]}'` : `${updated.length} mods`}.`, '', {
+        label: 'Show in Mod List',
+        run: () => host.showMods(target, updated),
+      });
+    if (!failed.length) return;
+    const told = failed.slice(0, 5).map((f) => f.why);
+    if (failed.length > told.length) told.push(`And ${failed.length - told.length} more.`);
+    host.notify('error', `Couldn't update ${plural(failed.length, 'mod')}. ${told.join(' ')}`, '', {
+      label: 'Retry',
+      run: () => void this.updateAll(failed.map((f) => f.d)),
+    });
+  }
+
+  /** The same, made now and done when its turn comes: in the profile open now, whatever is opened meanwhile. `within`:
+   *  a step of the update of several. */
+  #updater(d: Download, auto = false): (within?: Within) => Promise<Installed | null> {
     const host = this.#host;
     const checked = this.rowUpdates[d.key];
     const file = checked?.file;
-    if (!file) return async () => {};
+    if (!file) return async () => null;
     const into = this.openPlace();
     const target = targetOf(host.current);
     const archive = d.archives.find((a) => a.fileId === file.fileId);
     const path = archive && this.archive(archive.file);
-    return async () => {
-      if (this.#updating.has(d.key)) return;
+    return async (within) => {
+      if (this.#updating.has(d.key)) return null;
       this.#updating.add(d.key);
       try {
-        if (path) await host.installing.install([path], { replace: checked.modName, target });
-        else if (d.modId !== null && (!auto || host.premium))
-          await this.getFile(d.modId, file.fileId, { replace: checked.modName, into });
+        const options = { replace: checked.modName, within };
+        if (path) return await host.installing.install([path], { ...options, target });
+        if (d.modId !== null && (!auto || host.premium))
+          return await this.getFile(d.modId, file.fileId, { ...options, into });
+        return null;
       } finally {
         this.#updating.delete(d.key);
       }

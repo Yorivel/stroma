@@ -1395,6 +1395,11 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   with where it stands in the open profile (the warning colour for those not installed or switched off), the
   author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden
   desktop.
+- Update All Mods... and Check for Mod Updates (`extensions.contribution.ts:716`, `:777-799`): Mods menu and Command
+  Palette, Update All... also above Show > Updates in the Nexus Mods tab. Stroma never updates by itself (#46): a list
+  with every waiting mod ticked comes first, which also names those the user changed. One notification for all of them,
+  one that says what came of it; one that fails leaves the others. Premium only: a free account gets each file on its
+  page. The number that waits is on Downloads' icon (`extensionsViewlet.ts:1013-1056` StatusUpdater).
 - Updates (`nexus/files.rs`): each page's files from Nexus's GraphQL `modFiles` (no sign-in, 20 pages a request),
   kept for the run. The installed file's update is a newer current file in its file group; else the page's only
   current main file, if newer; else a newer current file of the same name without its version words. Newer means a

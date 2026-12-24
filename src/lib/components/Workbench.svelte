@@ -66,7 +66,7 @@
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
-  import { Downloads } from '#lib/workbench/downloads.svelte.ts';
+  import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
@@ -150,6 +150,7 @@
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    ActivityBadge,
     ListPlace,
     SavesView,
     Tool,
@@ -593,7 +594,7 @@
   const modFlags = $derived.by(() => {
     const updates = new Map(
       Object.values(downloads.updates)
-        .filter((u) => u.update.kind === 'available' && u.updates !== 'ignore')
+        .filter(isWaiting)
         .map((u) => [u.modName, u.file?.version ?? '']),
     );
     const flags: Record<string, Flags> = {};
@@ -1208,6 +1209,8 @@
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
+    showMods: (target, names) => void showMods(target, names),
+    showUpdates: () => void showSide('downloads'),
     cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
     moveTo: (names, place) => modActions.moveTo(names, place),
     pageOpened: () => {
@@ -2710,7 +2713,12 @@
       const view = layout.views[id]?.[0] ?? '';
       const command = VIEW_COMMANDS[BUILT_IN_ITEMS[id] ? id : view];
       return BUILT_IN_ITEMS[id]
-        ? { id, ...BUILT_IN_ITEMS[id], keybinding: command ? keyOf(command) : undefined }
+        ? {
+            id,
+            ...BUILT_IN_ITEMS[id],
+            keybinding: command ? keyOf(command) : undefined,
+            badge: id === 'downloads' ? updatesBadge : null,
+          }
         : {
             id,
             label: containerLabel(id),
@@ -3263,9 +3271,15 @@
   /** How many of each game's mods have an update, by game: asked once a run, then as Downloads has the open
    *  game's (kept when another opens). */
   let updatesOf = $state<Record<string, number>>({});
+  /** Update All Mods is a Premium account's: a free one gets each file on its page. */
+  const canUpdateAll = () => !isRunning && !!nexus.account?.account?.premium && downloads.updatable.length > 0;
+  /** The number of the open game's mods with an update, on Downloads' icon (extensionsViewlet.ts:1013 StatusUpdater). */
+  const updatesBadge = $derived.by((): ActivityBadge | null => {
+    const number = downloads.updatable.length;
+    return number ? { kind: 'number', number, description: `${plural(number, 'mod')} to update` } : null;
+  });
   const updatesAsked = new Set<string>();
-  const countUpdates = (list: DownloadUpdate[]) =>
-    list.filter((u) => u.update.kind === 'available' && u.updates !== 'ignore').length;
+  const countUpdates = (list: DownloadUpdate[]) => list.filter(isWaiting).length;
   $effect(() => {
     if (!homeShown || !nexus.account?.account) return;
     for (const { game } of homeGames ?? []) {
@@ -3651,6 +3665,20 @@
       label: 'Install Mod from File...', // (VS Code's Extensions: Install from VSIX...)
       enabled: () => hasGame,
       run: () => installing.install(),
+    },
+    {
+      id: 'update-all-mods',
+      label: 'Mods: Update All Mods...', // (extensions.contribution.ts:777, Update All Extensions)
+      menuLabel: 'Update All Mods...',
+      enabled: canUpdateAll,
+      run: () => downloads.offerUpdates(),
+    },
+    {
+      id: 'check-mod-updates',
+      label: 'Mods: Check for Mod Updates',
+      menuLabel: 'Check for Mod Updates',
+      enabled: () => hasGame && nexusDomain !== null,
+      run: () => void downloads.checkForUpdates(),
     },
     {
       id: 'clean-up-unused',
@@ -4314,6 +4342,8 @@
       'set-main-profile',
       '-',
       'install-mod',
+      'check-mod-updates',
+      'update-all-mods',
       'track-installed',
       'clean-up-unused',
       'rename-to-pages',
@@ -5052,6 +5082,7 @@
             {browse}
             {game}
             menu={(card) => cardMenu(game, card)}
+            onupdateall={current?.game.id === game && canUpdateAll() ? command('update-all-mods').run : undefined}
             onshown={(cards) =>
               void downloads.readFiles(...cards.filter((c) => !c.installed.length && !c.gone).map((c) => c.modId))}
           />
@@ -5393,6 +5424,9 @@
           if (id != null) void (file ? downloads.getFile(id, file.fileId) : downloads.getMod(id));
         }}
         files={openDownload.modId === null ? undefined : downloads.filesOf(openDownload.modId)}
+        description={openDownload.modId === null || !nexusDomain
+          ? undefined
+          : downloads.descriptionOf(openDownload.modId)}
         bind:tab={pageTab}
         requirements={modActions.profileModOf(openDownload)?.requirements}
         onrequirement={(r, action) => {
@@ -5424,9 +5458,6 @@
       style:top="{viewDrag.image.y}px"
       {@attach holds(viewDrag.image.node)}
     ></div>
-        description={openDownload.modId === null || !nexusDomain
-          ? undefined
-          : downloads.descriptionOf(openDownload.modId)}
   {/if}
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}

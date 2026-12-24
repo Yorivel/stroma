@@ -22,7 +22,15 @@ vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
-import type { Download, DownloadUpdate, DownloadsView, GameView, MenuEntry, ModFile } from '#lib/types.ts';
+import type {
+  Download,
+  DownloadUpdate,
+  DownloadsView,
+  GameView,
+  MenuEntry,
+  ModFile,
+  QuickRequest,
+} from '#lib/types.ts';
 
 const download = (key: string, modId: number, installed: string[] = []): Download =>
   ({
@@ -59,10 +67,13 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
       runs: () => false,
+      stopped: () => false,
       all: [],
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
+    showMods: (_, names) => void log.push(`show ${names}`),
+    showUpdates: () => {},
     cardName: () => undefined,
     pageOpened: () => void log.push('page opened'),
   };
@@ -298,5 +309,52 @@ describe('Downloads', () => {
     expect(labels(d.menu(picked[0], picked))).toEqual(['Install', '-', 'Delete']);
     await d.remove(picked);
     expect(log).toEqual(['delete_download {"game":"lib/Alba","files":["a.zip","b.zip"]}']);
+  });
+
+  it('updates several as one task, from a list to untick from, and says what came of it', async () => {
+    const told: string[] = [];
+    const steps: string[] = [];
+    let request: QuickRequest | undefined;
+    const h = host([], [], true);
+    h.notify = (severity, message) => void told.push(`${severity}: ${message}`);
+    h.ask = (asked) => (request = asked);
+    h.current!.entries = [
+      { name: 'Alpha', isSeparator: false, version: '1.2', changes: 2 },
+      { name: 'Beta', isSeparator: false, version: '1.0' },
+      { name: 'Gamma', isSeparator: false, version: '1.0' },
+    ] as unknown as GameView['entries'];
+    h.operations.run = (async (_o: unknown, work: (tell: (step: string) => void) => unknown) =>
+      work((step) => steps.push(step))) as never;
+    h.installing.install = async (files, options) => {
+      if (options?.replace === 'Beta') throw 'The archive is damaged';
+      return { installed: [{ name: options!.replace!, new: false }], failed: [] } as never;
+    };
+    const d = new Downloads(h);
+    const update = (name: string, modId: number, updates: 'ignore' | null = null) =>
+      ({
+        key: name,
+        modName: name,
+        updates,
+        update: { kind: 'available', fileId: modId * 10 },
+        file: { fileId: modId * 10, version: '2.0' },
+      }) as unknown as DownloadUpdate;
+    const names = ['Beta', 'Alpha', 'Gamma'];
+    d.learn('lib/Alba', {
+      view: {
+        folder: 'D:\\dl',
+        chosen: false,
+        downloads: names.map((n, i) => download(n, i + 1, [n])),
+      } as DownloadsView,
+      updates: { Alpha: update('Alpha', 2), Beta: update('Beta', 1), Gamma: update('Gamma', 3, 'ignore') },
+    });
+    d.offerUpdates();
+    expect(request?.items?.map((i) => [i.label, i.description, i.picked])).toEqual([
+      ['Alpha', '1.2 to 2.0, you changed its files', true],
+      ['Beta', '1.0 to 2.0', true],
+    ]);
+    request?.onaccept?.(request.items!);
+    await vi.waitFor(() => expect(told).toHaveLength(2));
+    expect(steps).toEqual(['Alpha (1 of 2)', 'Beta (2 of 2)']);
+    expect(told).toEqual(["info: Updated 'Alpha'.", "error: Couldn't update 1 mod. Beta: The archive is damaged"]);
   });
 });

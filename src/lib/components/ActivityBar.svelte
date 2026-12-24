@@ -34,7 +34,7 @@
     right = false,
   }: {
     /** The side bar's containers, in order. */
-    items: { id: string; label: string; icon: string; keybinding?: string }[];
+    items: { id: string; label: string; icon: string; keybinding?: string; badge?: ActivityBadge | null }[];
     /** The open one. */
     active?: string;
     /** Another one was opened. */
@@ -64,6 +64,12 @@
   /** The gear's name with its badge's description, as VS Code's activity titles (compositeBarActions.ts). */
   const manageTitle = $derived(badge ? `Manage - ${badge.description}` : 'Manage');
   const accountsTitle = $derived(accountsBadge ? `Accounts - ${accountsBadge.description}` : 'Accounts');
+
+  /** An item's name, its key and what its badge counts. */
+  const titleOf = ({ label, badge }: (typeof items)[number], keybinding?: string) =>
+    `${label}${keybinding ? ` (${keybinding})` : ''}${badge ? ` - ${badge.description}` : ''}`;
+  /** (compositeBarActions.ts: from a thousand on in thousands) */
+  const shownNumber = (n: number) => (n > 999 ? `${Math.floor(n / 1000)}K${n % 1000 ? '+' : ''}` : `${n}`);
 
   let gear = $state<HTMLButtonElement>();
   let person = $state<HTMLButtonElement>();
@@ -159,17 +165,18 @@
           'drop-bottom': line(i) === 'bottom',
         }}
         role="tab"
-        aria-label={it.label}
+        aria-label={titleOf(it)}
         aria-selected={sidebarVisible && active === it.id}
         tabindex={i === tabStop ? 0 : -1}
         data-view-id={it.id}
-        {@attach hover({ text: it.keybinding ? `${it.label} (${it.keybinding})` : it.label, placement: 'right' })}
+        {@attach hover({ text: titleOf(it, it.keybinding), placement: 'right' })}
         onfocus={() => (tabStop = i)}
         onclick={() => pick(it.id)}
         onpointerdown={(e) => viewDrag.press(e, it.id, e.currentTarget, 'activity')}
       >
         <span class="indicator"></span>
         <span class="codicon codicon-{it.icon}"></span>
+        {@render badgeOf(it.badge ?? null)}
       </button>
     {/each}
   </div>
@@ -216,7 +223,7 @@
 {#snippet badgeOf(b: ActivityBadge | null)}
   {#if b}
     <span class={['badge', { 'progress-badge': b.kind === 'progress' }]} aria-hidden="true">
-      <span class="badge-content">{b.kind === 'number' ? '1' : ''}</span>
+      <span class="badge-content">{b.kind === 'number' ? shownNumber(b.number ?? 1) : ''}</span>
     </span>
   {/if}
 {/snippet}

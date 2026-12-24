@@ -717,6 +717,8 @@ export type UpdateState =
 /** An activity bar badge (VS Code's NumberBadge / ProgressBadge): what it shows and what it says to the hover. */
 export interface ActivityBadge {
   kind: 'number' | 'progress';
+  /** Of kind `number`; missing: 1. */
+  number?: number;
   description: string;
 }
 

@@ -50,6 +50,8 @@ All notable changes to Stroma are recorded here. The format follows
 - The Conflicts view leads to the other mod: "Go to 'Gamma'" on a shared file, and on a loose file that loses, "Move Below 'Gamma'", which makes the mod win
 - Previous and Next in a mod's window, with its place in the list as it shows (Alt+Up and Alt+Down)
 - A mod's page shows its description from Nexus Mods before you install it, with Read More for all of it
+- Update All Mods (Premium) in the Mods menu, the Command Palette and above the Nexus Mods tab's updates: a list to untick from, then one progress and one summary. The mods you changed are named in the list
+- Check for Mod Updates, and the number of mods with an update on the Downloads icon
 
 ### Changed
 
