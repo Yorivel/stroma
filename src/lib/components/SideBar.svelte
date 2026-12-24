@@ -577,7 +577,7 @@
               }}
               ondblclick={() => onswitch(p.name, false)}
             >
-              <span class="name">{p.name}</span>
+              <span class="name" {@attach hover({ text: p.name, whenCut: true })}>{p.name}</span>
               <!-- (its own saves and settings, #74: an icon each) -->
               {#each p.own.filter((o) => o.on) as o (o.kind)}
                 <span
