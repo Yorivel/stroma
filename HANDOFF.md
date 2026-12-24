@@ -48,6 +48,14 @@ How things behave:
   Escape, undoing it, the way back. Missing features a user would expect matter most.
 - **What shows is true.** No mark, count or button without the behaviour behind it, no behaviour without feedback.
   "Nothing here" only once that was checked; loading and failed say so, with why and a way to try again.
+- **It can be found.** What can be clicked, dragged or edited looks like it; unclear icons have a tooltip, and what is off
+  says why. Before something is done, the interface shows what will happen.
+- **Things can be taken hold of.** Look where dragging is what a user would try, between the app's parts and from outside
+  it too. A drag shows what is carried, where it may go and exactly where it lands, and never leaves that unclear.
+- **Whole journeys, not single screens.** Follow a task from start to end through every part it touches (find, install,
+  put in place, correct, undo). Missing links, detours and half-finished states on the way are faults.
+- **For everyone.** All of it works by keyboard with the focus visible, screen readers get names and states, reduced
+  motion is kept, and nothing is told by colour or movement alone. Long work shows progress and can be cancelled.
 - **Same thing, same way.** An action has one name, key and behaviour everywhere.
 - **Several items are one action:** one question, one message that names what failed, and the rest still done.
 - **Nothing is lost.** The new one is in place before the old one goes, and a deletion can be undone where possible. Ask
@@ -63,13 +71,19 @@ How it is built:
 
 How to work with the user:
 
+- Look for what is missing without being asked, also what nobody requested yet. Not every convention belongs everywhere:
+  the aim is one coherent app, not the most interactions.
+- For a large change, show what was found and the plan first, then build it in phases.
+- What you leave out, or know is missing, you tell the user. A line in a document isn't telling them.
+- Keep apart what exists, what works, what can be found, and what is only planned.
 - Check each finding against the code before fixing it. Quality comes before speed.
 - Small commits, one logical change each, the project's checks run before each.
 - No release, pull request or merge into the main branch unless asked.
 - Real product decisions: ask one at a time, with a recommendation. Decide small things yourself and say so.
 - Done means tried: with the mouse, with the keyboard only, with nothing there, with a lot there, with an error. Say what
   was tested, how, and what wasn't.
-- Say briefly, in plain words, what you are doing now and then.
+- Say briefly, in plain words, what you are doing now and then. Get the user's attention when something is ready or a
+  decision is needed.
 
 A project's own rules add to these. Where they conflict, the project's count, and the user is told.
 
