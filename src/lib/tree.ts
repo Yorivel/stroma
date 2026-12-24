@@ -104,6 +104,10 @@ export interface ConflictRow extends TreeRow {
   mod: string;
   /** A file's whole path. */
   path?: string;
+  /** The mods the file is shared with. */
+  others?: string[];
+  /** The mod that wins a loose file, where the mod list's order says who does. */
+  losesTo?: string;
   /** The mods that win over the row's files inside their archive: they can be told to lose them (#58). */
   winners?: string[];
   /** A file's conflict, to ignore (#84): the path that names it (its own, or the one inside its archive), the mods it
@@ -177,6 +181,8 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           aside: `${word} ${f.mods.join(', ')}`,
           mod: m.name,
           path: f.path,
+          others: f.mods,
+          losesTo: label === 'Losing' && !f.inside ? f.mods[0] : undefined,
           winners: label === 'Losing' ? packedWinners([f]) : [],
           conflict: unnamed ? undefined : { file: path, others: f.mods, ignored },
           dim: ignored,

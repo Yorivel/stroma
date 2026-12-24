@@ -273,4 +273,13 @@ describe('ModListActions', () => {
     await actions.undo();
     expect(log.at(-1)).toBe('undo {"redo":false}');
   });
+
+  it('moves a mod right below the one it loses to', async () => {
+    const { h, list } = host();
+    const actions = new ModListActions(h);
+    await actions.moveBelow('Alpha', 'Beta');
+    expect(list.map((e) => e.name)).toEqual(['Group', 'Beta', 'Alpha', 'Gamma']);
+    await actions.moveBelow('Gone', 'Beta');
+    expect(list).toHaveLength(4);
+  });
 });

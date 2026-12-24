@@ -848,6 +848,10 @@
     const output = row.mod === OUTPUT;
     const path = row.path;
     const entries: MenuEntry[] = [
+    const places = [
+      ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }]),
+      ...otherEntries(row),
+    ];
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
       ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
       ...ignoreEntries(row),
@@ -861,6 +865,26 @@
   }
 
   /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
+  /** The way from a shared file to the mods it is shared with, and out of losing it: "Move Below 'Gamma'". */
+  function otherEntries({ mod, others = [], losesTo }: ConflictRow): MenuEntry[] {
+    const goTo = others
+      .filter((name) => name !== OUTPUT)
+      .map((name) => ({ label: `Go to '${name}'`, run: () => void showInModList(name) }));
+    const below = mod !== OUTPUT && losesTo !== undefined && losesTo !== OUTPUT;
+    return [
+      ...(goTo.length > 3 ? [{ label: 'Go to Mod', run: () => {}, submenu: goTo }] : goTo),
+      ...(below
+        ? [
+            {
+              label: `Move Below '${losesTo}'`,
+              disabled: isRunning,
+              run: () => void modActions.moveBelow(mod, losesTo),
+            },
+          ]
+        : []),
+    ];
+  }
+
   function conflictsMenu(row: ConflictRow, picked: ConflictRow[]): MenuEntry[] | null {
     const paths = picked.flatMap((r) => r.path ?? []);
     const entries: MenuEntry[] = [

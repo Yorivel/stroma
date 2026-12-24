@@ -564,6 +564,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   in Mod List | Reveal in File Explorer (Shift+Alt+R, also a key in the view: a file as its mod has it, from the part
   the game gets it from; a mod row: its folder) | Copy Relative Path (a file's path in the game's folder). Game
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
+- A file's row leads to the other mods: "Go to 'Gamma'" for each (more than three in a submenu, "Go to Mod"); on a loose
+  file that loses, "Move Below 'Gamma'" makes the row's mod win it (Stroma's own; files in archives have Let This Mod
+  Win). In the mod window's Conflicts tab too.
 - Ignore Conflict (#84, Stroma's own), after the winners' entries: hides that file between the row's mod and the mods at
   its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
   profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`), there once something is ignored, off by default and remembered (`State.toml`): they show

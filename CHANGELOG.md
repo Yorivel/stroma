@@ -47,6 +47,8 @@ All notable changes to Stroma are recorded here. The format follows
 - Storage: a game dragged onto another library moves there
 - A mod's files can be dragged into another folder of the mod in its window, several at once
 - Undo for the mod list: Ctrl+Z takes back the last change (order, on and off, separators, parts), up to 50 of them until Stroma closes, and Ctrl+Y makes it again. Mods installed or deleted since stay so. After a big change, as Disable All, the notification has Undo
+- The Conflicts view leads to the other mod: "Go to 'Gamma'" on a shared file, and on a loose file that loses, "Move Below 'Gamma'", which makes the mod win
+- Previous and Next in a mod's window, with its place in the list as it shows (Alt+Up and Alt+Down)
 
 ### Changed
 

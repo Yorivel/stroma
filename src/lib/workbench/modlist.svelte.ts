@@ -446,6 +446,16 @@ export class ModListActions {
     return this.#moveMods(mods, (list) => indexAt(list, place));
   }
 
+  /** Moves the open profile's mod `name` right below `other`, which it wins over then. */
+  async moveBelow(name: string, other: string): Promise<void> {
+    const mods = this.#host.current?.entries.filter((e) => !e.isSeparator && e.name === name) ?? [];
+    if (!mods.length) return; // (gone since the conflicts were read)
+    await this.#moveMods(mods, (list) => {
+      const at = list.findIndex((e) => !e.isSeparator && e.name === other);
+      return at < 0 ? null : at + 1;
+    });
+  }
+
   /** Moves entries together, in the order the list has them, to where `place` says in the list as it is (the index they go before; null: they
    *  stay); the mods moved are selected and shown. Answers the list as it is then. */
   async #moveMods(
