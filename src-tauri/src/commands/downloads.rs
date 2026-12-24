@@ -970,11 +970,12 @@ fn file_state<'a>(game: &ManagedGame, folder: Option<&'a std::path::Path>) -> im
 /// asked when they did (none: cancelled).
 fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
     const SHOWN: usize = 10;
-    if !game.setup.has_mod(name) {
+    if !game.setup.has_mod(name) || staged.is_the_mod_itself() {
         return Some(true);
     }
-    let crate::library::mod_changes::Changes { all, doubtful } = game.setup.changes_in_question(name, &staged.root());
-    if all.is_empty() {
+    let crate::library::mod_changes::Changes { all, doubtful, impossible } =
+        game.setup.changes_in_question(name, &staged.root());
+    if all.is_empty() && impossible.is_empty() {
         return Some(true);
     }
     let lines = |of: &[String]| {
@@ -986,10 +987,19 @@ fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &Folder
     } else {
         format!("\n\nThe author changed something at these, so yours may not fit:\n{}", lines(&doubtful))
     };
+    let lost = if impossible.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nThese can't be kept, as the new version has something else of that name:\n{}", lines(&impossible))
+    };
+    let made = if all.is_empty() {
+        "None of them fits the new files.".to_owned()
+    } else {
+        format!("{}\n\nThey are made to the new files as well.", lines(&all))
+    };
     let detail = format!(
-        "{}\n\nThey are made to the new files as well. Without them the mod is as its author made it; the files it has \
-         now go to the Recycle Bin.{doubt}",
-        lines(&all)
+        "{made} Without them the mod is as its author made it; the files it has \
+         now go to the Recycle Bin.{doubt}{lost}"
     );
     let chosen = crate::desktop::ask(
         hwnd,

@@ -41,6 +41,8 @@ pub struct Changes {
     pub all: Vec<String>,
     /// Those the new version may not fit: its author changed or removed the file, or has one of that name now.
     pub doubtful: Vec<String>,
+    /// What can't be done to it: something else has the name.
+    pub impossible: Vec<String>,
 }
 
 /// The part of `path` below `at`: empty when it is `at` itself, none when it is elsewhere.
@@ -191,9 +193,13 @@ fn next_copy(name: &str, folder: bool) -> String {
 /// outside Stroma (from the Recycle Bin) is left out.
 fn still_held(dir: &Path, info: &ModInfo) -> Vec<Moved> {
     let covers = |a: &str, b: &str| below(a, b).is_some() || below(b, a).is_some();
+    // (a folder counts by the files in it: an empty one of that name isn't what was there)
+    let files: Vec<String> =
+        list(dir, &[]).unwrap_or_default().iter().filter(|f| !f.dir).map(|f| shown_path(&f.path)).collect();
+    let there = |at: &str| files.iter().any(|f| below(f, at).is_some());
     let holds = |(at, m): &(usize, &Moved)| {
-        !is_there(dir, &m.from)
-            || m.to.as_deref().is_some_and(|to| is_there(dir, to))
+        !there(&m.from)
+            || m.to.as_deref().is_some_and(there)
             // (or something else has its name since)
             || info.moved[at + 1..].iter().filter_map(|m| m.to.as_deref()).any(|to| covers(to, &m.from))
             || info.edited.iter().any(|e| e.is_new() && covers(&e.file, &m.from))
@@ -253,6 +259,17 @@ fn replay<'a>(files: &[String], moves: &'a [Moved]) -> (Vec<Option<String>>, Vec
     (now, done, lost)
 }
 
+/// Where what is moved in a new version waits for its new name.
+const ASIDE: &str = ".stroma-moved";
+
+/// Removes the folder at `path` of a new version when there is no file in it: it has the name of one.
+pub(super) fn clear_empty(path: &Path) -> Result<()> {
+    if path.is_dir() && list(path, &[])?.iter().all(|f| f.dir) {
+        std::fs::remove_dir_all(path).map_err(io("delete", path))?;
+    }
+    Ok(())
+}
+
 /// Does `moves` to the new version in the folder `new`. Answers with those that count for it from now on: all but the
 /// ones that couldn't be done.
 fn apply(new: &Path, moves: &[Moved]) -> Result<Vec<Moved>> {
@@ -260,20 +277,25 @@ fn apply(new: &Path, moves: &[Moved]) -> Result<Vec<Moved>> {
     let (_, done, lost) = replay(&files, moves);
     for m in done {
         let from = new.join(inside(&m.from)?);
+        let aside = new.join(ASIDE);
         match &m.to {
             Some(to) => {
                 let to = new.join(inside(to)?);
+                // (out of the way first: it may be in the folder whose name it gets, or that in it)
+                std::fs::rename(&from, &aside).map_err(io("rename", &from))?;
+                clear_empty(&to)?;
                 files::create_dirs(to.parent())?;
-                if from.is_dir() && to.is_dir() && !same_name(&m.from, m.to.as_deref().unwrap_or_default()) {
+                if to.is_dir() {
                     // (its files among those there, whose names are others: `replay`)
-                    for file in list(&from, &[])?.iter().filter(|f| !f.dir) {
+                    for file in list(&aside, &[])?.iter().filter(|f| !f.dir) {
                         let target = to.join(&file.path);
+                        clear_empty(&target)?;
                         files::create_dirs(target.parent())?;
-                        std::fs::rename(from.join(&file.path), &target).map_err(io("move", &target))?;
+                        std::fs::rename(aside.join(&file.path), &target).map_err(io("move", &target))?;
                     }
-                    std::fs::remove_dir_all(&from).map_err(io("delete", &from))?;
+                    std::fs::remove_dir_all(&aside).map_err(io("delete", &aside))?;
                 } else {
-                    std::fs::rename(&from, &to).map_err(io("rename", &from))?;
+                    std::fs::rename(&aside, &to).map_err(io("rename", &from))?;
                 }
             }
             None if from.is_dir() => std::fs::remove_dir_all(&from).map_err(io("delete", &from))?,
@@ -328,7 +350,7 @@ impl GameSetup {
         }
         files::create_dirs(to.parent())?;
         std::fs::File::create_new(&to).map_err(io("create", &to))?;
-        info.record_new(&path);
+        info.record_new(&shown_path(&path));
         log::info!("{name}: {path} made");
         info.write(&dir.join(mod_info::FILE))
     }
@@ -388,6 +410,29 @@ impl GameSetup {
             inside(at)?;
         }
         let same = name == origin;
+        // (what is in a folder that goes too goes with it)
+        let within = |path: &String| paths.iter().any(|p| below(path, p).is_some_and(|rest| !rest.is_empty()));
+        let paths: Vec<&String> = paths.iter().filter(|p| !within(p)).collect();
+        if cut && replace {
+            // (all at once and before anything moves: what the Recycle Bin refuses is asked about, and this is called again)
+            let mut going = Vec::new();
+            for path in &paths {
+                let shown = shown_path(&join(at, split(path).1));
+                Self::may_change(&info, &shown)?;
+                if from_dir.join(path).is_file() && !(same && same_name(&shown, &shown_path(path))) {
+                    going.extend(on_disk(&dir, &shown).map(|file| (shown, file)));
+                }
+            }
+            let recycled = files::recycle_all(&going.iter().map(|(_, file)| file.clone()).collect::<Vec<_>>());
+            let gone: Vec<&String> = going.iter().filter(|(_, file)| !file.exists()).map(|(shown, _)| shown).collect();
+            for shown in &gone {
+                info.record_delete(shown, std::slice::from_ref(shown));
+            }
+            if !gone.is_empty() {
+                info.write(&dir.join(mod_info::FILE))?;
+            }
+            recycled?;
+        }
         let mut paste = |path: &String| -> Result<()> {
             Self::may_change(&giving, path)?;
             let from = from_dir.join(path);
@@ -401,11 +446,7 @@ impl GameSetup {
                 }
                 let shown = shown_path(&to);
                 if is_there(&dir, &shown) {
-                    let there = on_disk(&dir, &shown).filter(|_| replace && from.is_file());
-                    let there = there.ok_or_else(|| Error::exists("file", split(&shown).1))?;
-                    Self::may_change(&info, &shown)?;
-                    files::recycle_all(&[there])?;
-                    info.record_delete(&shown, std::slice::from_ref(&shown));
+                    return Err(Error::exists("file", split(&shown).1));
                 }
                 if same {
                     return Self::move_in(&dir, &mut info, path, &to);
@@ -435,15 +476,17 @@ impl GameSetup {
             }
             Ok(())
         };
-        // (what is in a folder that goes too goes with it)
-        let within = |path: &String| paths.iter().any(|p| below(path, p).is_some_and(|rest| !rest.is_empty()));
-        let result = paths.iter().filter(|p| !within(p)).try_for_each(&mut paste);
+        let result = paths.iter().try_for_each(|path| paste(path));
         // (some may have gone in before one failed)
         info.write(&dir.join(mod_info::FILE))?;
         if cut && !same {
             giving.write(&from_dir.join(mod_info::FILE))?;
         }
-        log::info!("{name}: {} {} from {origin}", if cut { "moved in" } else { "copied in" }, paths.join(", "));
+        log::info!(
+            "{name}: {} {} from {origin}",
+            if cut { "moved in" } else { "copied in" },
+            paths.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
+        );
         result
     }
 
@@ -476,8 +519,12 @@ impl GameSetup {
         let files: Vec<String> =
             list(new, &[]).unwrap_or_default().into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
         let (now, done, lost) = replay(&files, &moves);
-        let doubtful = lost.iter().map(|m| said(m)).collect();
-        let mut changes = Changes { all: done.into_iter().chain(lost).map(said).collect(), doubtful };
+        let taken = Taken::of(&now.iter().flatten().map(String::as_str).collect::<Vec<_>>());
+        let mut changes = Changes {
+            all: done.into_iter().map(said).collect(),
+            doubtful: Vec::new(),
+            impossible: lost.into_iter().map(said).collect(),
+        };
         for edit in info.edited {
             // (where the new version has it before the moves)
             let at = now.iter().position(|p| p.as_deref().is_some_and(|p| same_name(p, &edit.file)));
@@ -489,6 +536,10 @@ impl GameSetup {
                 continue;
             }
             let line = format!("{} ({})", edit.file, if edit.is_new() { "new" } else { "edited" });
+            if there.is_none() && taken.has(&edit.file) {
+                changes.impossible.push(line);
+                continue;
+            }
             if there.as_ref().map_or(!edit.is_new(), |there| *there != edit.original) {
                 changes.doubtful.push(line.clone());
             }
@@ -502,6 +553,12 @@ impl GameSetup {
     pub(super) fn carry_changes(&self, name: &FolderName, new: &Path) -> Result<(Vec<Moved>, Vec<Edited>)> {
         let moved = apply(new, &still_held(&self.mods_dir().join(name), &self.mod_info(name)))?;
         Ok((moved, self.carry_edits(name, new)?))
+    }
+
+    /// The record for `new`, the files of the installed mod `name` itself sorted anew: what the user did is in them.
+    pub(super) fn keep_changes(&self, name: &FolderName, new: &Path) -> (Vec<Moved>, Vec<Edited>) {
+        let moved = still_held(&self.mods_dir().join(name), &self.mod_info(name));
+        (moved, self.keep_edits(name, new))
     }
 }
 
@@ -621,7 +678,7 @@ mod tests {
         assert_eq!(files_in(&new), ["own.ini", "stuff\\a.txt", "stuff\\c.txt"], "in the author's folder of that name");
         assert_eq!(std::fs::read(new.join("stuff\\a.txt")).unwrap(), b"mine");
         let new = version("three", &[("data\\a.txt", b"1"), ("stuff", b"a file")]);
-        assert_eq!(setup.changes_in_question(&name, &new).doubtful[0], "data → stuff");
+        assert_eq!(setup.changes_in_question(&name, &new).impossible[0], "data → stuff");
         assert_eq!(apply(&new, &[moved("data", Some("stuff"))]).unwrap(), []);
     }
 
@@ -635,6 +692,65 @@ mod tests {
         crate::testing::files(&new, &[("a\\x.txt", b"2")]);
         setup.carry_changes(&name, &new).unwrap();
         assert_eq!(files_in(&new), ["a\\t\\x.txt"]);
+    }
+
+    /// The mod `name` updated to `files`: its files then.
+    fn updated(tmp: &Path, setup: &GameSetup, name: &FolderName, files: &[(&str, &[u8])]) -> Vec<String> {
+        let new = tmp.join("new");
+        crate::testing::files(&new, files);
+        setup.carry_changes(name, &new).unwrap();
+        files_in(&new)
+    }
+
+    #[test]
+    fn a_copy_beside_its_original_stays_the_users() {
+        let files = [("d1\\x.ini", &b"one"[..]), ("d2\\y.txt", b"two")];
+        let (tmp, setup, name) = setup(&files);
+        setup.paste_mod_files("A", "d2", "A", &["d1\\x.ini".into()], false, false).unwrap();
+        assert_eq!(updated(tmp.path(), &setup, &name, &files), ["d1\\x.ini", "d2\\x.ini", "d2\\y.txt"]);
+        let (_, edited) = setup.carry_changes(&name, &tmp.path().join("new")).unwrap();
+        assert_eq!(edited, [Edited { file: "d2\\x.ini".into(), original: String::new() }]);
+    }
+
+    #[test]
+    fn a_new_file_in_a_hidden_folder_is_recorded_as_the_game_sees_it() {
+        let files = [("d\\a.txt", &b"1"[..])];
+        let (tmp, setup, name) = setup(&files);
+        setup.hide_mod_files("A", &["d".into()], true).unwrap();
+        setup.new_mod_file("A", "d.stromahidden\\x.txt", false).unwrap();
+        assert_eq!(setup.mod_info(&name).edited[0].file, "d\\x.txt");
+        assert_eq!(updated(tmp.path(), &setup, &name, &files), ["d\\a.txt", "d\\x.txt"]);
+    }
+
+    #[test]
+    fn what_has_no_place_in_a_new_version_is_said_and_left_out() {
+        let (tmp, setup, name) = setup(&[("a.txt", b"1")]);
+        setup.new_mod_file("A", "own", false).unwrap();
+        setup.new_mod_file("A", "mine\\c.txt", false).unwrap();
+        let files = [("a.txt", &b"1"[..]), ("own\\c.txt", b"2"), ("mine", b"3")];
+        assert_eq!(updated(tmp.path(), &setup, &name, &files), ["a.txt", "mine", "own\\c.txt"]);
+        let changes = setup.changes_in_question(&name, &tmp.path().join("new"));
+        assert_eq!(changes.impossible, ["own (new)", "mine\\c.txt (new)"]);
+        assert!(changes.all.is_empty() && changes.doubtful.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_only_an_empty_folder_has_is_free() {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::testing::files(tmp.path(), &[("x\\y", b"1"), ("a.txt", b"2")]);
+        std::fs::create_dir_all(tmp.path().join("b\\empty")).unwrap();
+        let moves = [moved("x\\y", Some("x")), moved("a.txt", Some("b"))];
+        assert_eq!(apply(tmp.path(), &moves).unwrap(), moves);
+        assert_eq!(files_in(tmp.path()), ["b", "x"]);
+    }
+
+    #[test]
+    fn a_deletion_holds_beside_an_empty_folder_of_its_name() {
+        let (_tmp, setup, name) = setup(&[("a.txt", b"1")]);
+        let dir = setup.mods_dir().join(&name);
+        let info = ModInfo { moved: vec![moved("d", None), moved("a.txt", None)], ..ModInfo::default() };
+        std::fs::create_dir(dir.join("d")).unwrap();
+        assert_eq!(still_held(&dir, &info), [moved("d", None)], "the file is back");
     }
 
     #[test]

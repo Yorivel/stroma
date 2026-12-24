@@ -73,6 +73,11 @@ pub struct Staged {
 }
 
 impl Staged {
+    /// Whether it is made of the installed mod's own files, as its archive is gone: what the user changed is in them.
+    pub fn is_the_mod_itself(&self) -> bool {
+        self.archive.is_dir()
+    }
+
     /// Whether it is the version of the mod that is installed as `name`: the same file of its Nexus page, or the same
     /// archive.
     pub fn same_as(&self, installed: &ModInfo) -> bool {
@@ -716,8 +721,13 @@ impl GameSetup {
         let replaces = self.has_mod(name);
         let old = if replaces { self.mod_info_to_change(name)? } else { ModInfo::default() };
         let root = staged.root();
-        let (moved, edited) =
-            if replaces && keep_changes { self.carry_changes(name, &root)? } else { Default::default() };
+        let (moved, edited) = if replaces && staged.is_the_mod_itself() {
+            self.keep_changes(name, &root)
+        } else if replaces && keep_changes {
+            self.carry_changes(name, &root)?
+        } else {
+            Default::default()
+        };
         // (its requirements too, until its page is read again: the same page lists the same, mostly)
         let kept = ModInfo {
             updates: old.updates,
@@ -826,7 +836,6 @@ pub(crate) fn now() -> toml::value::Datetime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::mod_changes::Changes;
     use std::io::Write;
 
     const CRIMSON: Judge = Judge { plugin: Some(&stroma_crimson_desert::PLUGIN), game: None };
@@ -1248,7 +1257,7 @@ mod tests {
         let mut staged = lib.stage_again(&name, CRIMSON, Unpacker::default()).unwrap();
         assert!(staged.look().trouble.is_some());
         staged.lay_out(&Layout::of("Cool".into()), CRIMSON).unwrap();
-        assert_eq!(lib.changes_in_question(&name, &staged.root()), Changes::default(), "it has the user's already");
+        assert!(staged.is_the_mod_itself());
         lib.finish(staged, &name, true).unwrap();
         let info = lib.mod_info(&name);
         assert_eq!((info.author.as_deref(), info.layout), (Some("B"), None));

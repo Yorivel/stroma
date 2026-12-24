@@ -204,7 +204,12 @@ impl GameSetup {
             let there = in_version(new, &edit, &mine, Some(&edit.file));
             let file = there.as_ref().map_or_else(|| edit.file.clone(), |(file, _)| file.clone());
             let to = new.join(inside(&file)?);
-            // (a new version laid out of the mod's own files has the user's already)
+            super::mod_changes::clear_empty(&to)?;
+            let on_the_way = to.ancestors().skip(1).take_while(|at| *at != new).any(Path::is_file);
+            if on_the_way || to.is_dir() {
+                log::warn!("{name}: {file} has no place in the new version"); // (said before: `Changes::impossible`)
+                continue;
+            }
             let original = there.map(|(_, hash)| hash).filter(|hash| *hash != mine);
             if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent).map_err(io("create", parent))?;
@@ -217,6 +222,24 @@ impl GameSetup {
             kept.push(Edited { original: original.unwrap_or(edit.original), file });
         }
         Ok(kept)
+    }
+
+    /// The edits of the installed mod `name` that are in `new`, its own files sorted anew, under the names they have there.
+    pub(super) fn keep_edits(&self, name: &FolderName, new: &Path) -> Vec<Edited> {
+        let dir = self.mods_dir().join(name);
+        let hash_of = |file: PathBuf| std::fs::read(file).ok().map(|b| hash(&b));
+        let there: Vec<String> =
+            list(new, &[]).unwrap_or_default().into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        let last = |path: &str| path.rsplit('\\').next().unwrap_or_default().to_owned();
+        let kept = self.mod_info(name).edited.into_iter().filter_map(|edit| {
+            let mine = hash_of(on_disk(&dir, &edit.file)?)?;
+            let same = |path: &&String| hash_of(new.join(path)).as_ref() == Some(&mine);
+            let own = there.iter().filter(|p| files::same_name(&shown_path(p), &edit.file)).find(same);
+            let named =
+                || there.iter().filter(|p| files::same_name(&last(&shown_path(p)), &last(&edit.file))).find(same);
+            Some(Edited { file: shown_path(own.or_else(named)?), ..edit })
+        });
+        kept.collect()
     }
 }
 
@@ -234,6 +257,10 @@ fn in_version(new: &Path, edit: &Edited, mine: &str, at: Option<&str>) -> Option
     let hash_of = |path: &str| std::fs::read(new.join(path)).ok().map(|b| hash(&b));
     if let Some((at, hash)) = at.and_then(|at| Some((at, hash_of(at)?))) {
         return Some((at.to_owned(), hash));
+    }
+    // (the user's own file is only where they put it: one like it elsewhere is another)
+    if edit.is_new() {
+        return None;
     }
     let name = |path: &str| path.rsplit('\\').next().unwrap_or_default().to_owned();
     let mut same =
