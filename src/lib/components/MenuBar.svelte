@@ -13,7 +13,41 @@
   import { rove } from '#lib/keys.ts';
   import Menu from './Menu.svelte';
 
-  let { menus, hidden = false }: { menus: MenuBarMenu[]; hidden?: boolean } = $props();
+  /** The last menu's name, with those that don't fit. */
+  const MORE = 'More';
+
+  let {
+    menus: all,
+    hidden = false,
+    room = Infinity,
+  }: {
+    menus: MenuBarMenu[];
+    hidden?: boolean;
+    /** How wide the menu bar may be: menus that don't fit are in its last one (menubar.ts updateOverflowAction). */
+    room?: number;
+  } = $props();
+
+  /** Each menu's title's width, once drawn (the titles don't change). */
+  let widths = $state.raw<number[]>([]);
+  const MORE_WIDTH = 32;
+  /** How many menus fit. */
+  const fit = $derived.by(() => {
+    if (!widths.length || widths.reduce((sum, w) => sum + w, 0) <= room) return all.length;
+    let left = room - MORE_WIDTH;
+    const over = widths.findIndex((w) => (left -= w) < 0);
+    return over < 0 ? all.length : over;
+  });
+  const menus = $derived<MenuBarMenu[]>(
+    fit === all.length
+      ? all
+      : [
+          ...all.slice(0, fit),
+          { label: MORE, entries: all.slice(fit).map((m) => ({ label: m.label, run: () => {}, submenu: m.entries })) },
+        ],
+  );
+  $effect(() => {
+    if (!hidden && !widths.length) widths = titles().map((t) => t.offsetWidth);
+  });
 
   /** The open menu's index, or -1. */
   let openMenu = $state(-1);
@@ -105,8 +139,9 @@
   function windowKeydown(e: KeyboardEvent) {
     altAlone = e.key === 'Alt' && !e.repeat;
     if (hidden || !e.altKey || e.ctrlKey || e.defaultPrevented || e.key.length !== 1) return;
-    const i = menus.findIndex((m) => m.label[mnemonicOf(m)]?.toLowerCase() === e.key.toLowerCase());
-    if (i < 0) return;
+    const at = all.findIndex((m) => m.label[mnemonicOf(m)]?.toLowerCase() === e.key.toLowerCase());
+    if (at < 0) return;
+    const i = Math.min(at, fit);
     e.preventDefault();
     mnemonics = true;
     openAt(i, true);
@@ -131,13 +166,15 @@
     <button
       class={['menu', { open: openMenu === i }]}
       tabindex="-1"
+      aria-label={m.label}
       aria-haspopup="menu"
       aria-expanded={openMenu === i}
       onpointerdown={(e) => titleDown(e, i)}
       onpointerup={(e) => titleUp(e, i)}
       onpointerenter={() => titleEnter(i)}
     >
-      {#if mnemonics}{m.label.slice(0, k)}<u>{m.label[k]}</u>{m.label.slice(k + 1)}{:else}{m.label}{/if}
+      {#if m.label === MORE}<span class="codicon codicon-ellipsis" aria-hidden="true"
+        ></span>{:else if mnemonics}{m.label.slice(0, k)}<u>{m.label[k]}</u>{m.label.slice(k + 1)}{:else}{m.label}{/if}
     </button>
   {/each}
 </nav>
@@ -183,6 +220,9 @@
   :global(:root[data-theme$='-hc']) .menu:focus {
     outline: 1px dashed var(--contrast-active-border);
     outline-offset: -1px;
+  }
+  .menu .codicon {
+    vertical-align: middle;
   }
   .menu u {
     text-decoration: underline;

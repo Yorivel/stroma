@@ -63,6 +63,14 @@
     bell?: () => void;
   } = $props();
 
+  // (the menus that don't fit go into the menu bar's last one: the title bar keeps the logo, the right part and a box
+  // of this width)
+  const LOGO_WIDTH = 35;
+  const LEAST_BOX_WIDTH = 120;
+  let barWidth = $state(0);
+  let rightWidth = $state(0);
+  const room = $derived(barWidth ? barWidth - LOGO_WIDTH - rightWidth - LEAST_BOX_WIDTH : Infinity);
+
   // The update button's label per state (updateTitleBarEntry.ts onStateChange).
   const updateLabel = $derived(
     update.state === 'downloading' ? 'Downloading...' : update.state === 'restarting' ? 'Restarting...' : 'Update',
@@ -121,11 +129,11 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="titlebar" oncontextmenu={windowMenu} {@attach contextmenu(menu)}>
+<header bind:clientWidth={barWidth} class="titlebar" oncontextmenu={windowMenu} {@attach contextmenu(menu)}>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
-    <MenuBar {menus} hidden={!shown['menu-bar']} />
+    <MenuBar {menus} hidden={!shown['menu-bar']} {room} />
   </div>
 
   <div class="center">
@@ -157,68 +165,70 @@
   </div>
 
   <div class="right">
-    {#if update.state !== 'none'}
-      <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
-      <div class="update" {@attach toolbar()}>
+    <div class="right-content" bind:offsetWidth={rightWidth}>
+      {#if update.state !== 'none'}
+        <!-- (VS Code's update indicator: its own toolbar, 4 px before the layout buttons) -->
+        <div class="update" {@attach toolbar()}>
+          <button
+            class={[
+              'update-indicator',
+              {
+                prominent: update.state === 'available' || update.state === 'ready',
+                'progress-percent': update.state === 'downloading',
+                'progress-indefinite': update.state === 'restarting',
+              },
+            ]}
+            style:--update-progress={update.state === 'downloading' ? `${update.progress}%` : undefined}
+            aria-label={updateLabel}
+            onclick={onupdate}
+          >
+            <span class="indicator-label">{updateLabel}</span>
+          </button>
+        </div>
+      {/if}
+      <div class={['layout', { hidden: !shown['layout-controls'] }]} {@attach toolbar({ label: 'Title actions' })}>
+        {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
+          {const title = $derived(`${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`)}
+          <button
+            class="icon-button action"
+            data-toggle={toggle.label}
+            aria-label={title}
+            aria-pressed={toggle.on}
+            {@attach hover({ text: title })}
+            onclick={toggle.run}
+          >
+            <span class="codicon codicon-{toggle.icon}{toggle.on === false ? '-off' : ''}"></span>
+          </button>
+        {/each}
+        {#if bell}
+          <button
+            class="icon-button action"
+            aria-label="Toggle Notifications"
+            {@attach hover({ text: 'Toggle Notifications' })}
+            onclick={bell}
+          >
+            <span class="codicon codicon-bell"></span>
+          </button>
+        {/if}
+      </div>
+      <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons, which Tab doesn't reach. -->
+      <div class="controls">
+        <button aria-label="Minimise" tabindex="-1" onclick={() => win.minimize()}>&#xE921;</button>
+        <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
+        <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
+          {#if maximized}&#xE923;{:else}&#xE922;{/if}
+        </button>
+        <!-- (the focus stays where it is: closing may be called off, where there is something to save) -->
         <button
-          class={[
-            'update-indicator',
-            {
-              prominent: update.state === 'available' || update.state === 'ready',
-              'progress-percent': update.state === 'downloading',
-              'progress-indefinite': update.state === 'restarting',
-            },
-          ]}
-          style:--update-progress={update.state === 'downloading' ? `${update.progress}%` : undefined}
-          aria-label={updateLabel}
-          onclick={onupdate}
+          aria-label="Close"
+          class="close"
+          tabindex="-1"
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => win.close()}
         >
-          <span class="indicator-label">{updateLabel}</span>
+          &#xE8BB;
         </button>
       </div>
-    {/if}
-    <div class={['layout', { hidden: !shown['layout-controls'] }]} {@attach toolbar({ label: 'Title actions' })}>
-      {#each layout.filter((t) => !shown['hidden-layout-controls'].includes(t.label)) as toggle (toggle.label)}
-        {const title = $derived(`${toggle.label}${toggle.key ? ` (${toggle.key})` : ''}`)}
-        <button
-          class="icon-button action"
-          data-toggle={toggle.label}
-          aria-label={title}
-          aria-pressed={toggle.on}
-          {@attach hover({ text: title })}
-          onclick={toggle.run}
-        >
-          <span class="codicon codicon-{toggle.icon}{toggle.on === false ? '-off' : ''}"></span>
-        </button>
-      {/each}
-      {#if bell}
-        <button
-          class="icon-button action"
-          aria-label="Toggle Notifications"
-          {@attach hover({ text: 'Toggle Notifications' })}
-          onclick={bell}
-        >
-          <span class="codicon codicon-bell"></span>
-        </button>
-      {/if}
-    </div>
-    <!-- Windows' own glyphs (Segoe Fluent Icons): VS Code shows Windows' native buttons, which Tab doesn't reach. -->
-    <div class="controls">
-      <button aria-label="Minimise" tabindex="-1" onclick={() => win.minimize()}>&#xE921;</button>
-      <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
-      <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
-        {#if maximized}&#xE923;{:else}&#xE922;{/if}
-      </button>
-      <!-- (the focus stays where it is: closing may be called off, where there is something to save) -->
-      <button
-        aria-label="Close"
-        class="close"
-        tabindex="-1"
-        onmousedown={(e) => e.preventDefault()}
-        onclick={() => win.close()}
-      >
-        &#xE8BB;
-      </button>
     </div>
   </div>
 </header>
@@ -239,8 +249,10 @@
     position: absolute;
     inset: 0;
   }
+  /* (never narrower than what is in them: the box between them gives way, titlebarpart.css:82-98) */
   .left,
   .right {
+    min-width: min-content;
     position: relative; /* (above the drag region; the empty space in them drags through) */
     width: 20%;
     flex-grow: 2;
@@ -252,10 +264,16 @@
   .right {
     justify-content: flex-end;
   }
+  .right-content {
+    display: flex;
+    align-items: center;
+    height: 100%;
+  }
   .center {
     position: relative;
     width: 60%;
     max-width: fit-content;
+    min-width: 0;
     margin: 0 10px;
     height: 100%;
     display: flex;
@@ -297,6 +315,7 @@
      to Modern UI's `transparent !important` (checked live). Stroma has no agents, so the pill's status icons are left
      out. */
   .command-center {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 4px;

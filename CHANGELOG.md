@@ -160,6 +160,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Launch Again, offered when a game ran without its mods, starts the profile that ran, not the game's main one.
 - Launching and closing Stroma wait for saves being deleted or copied in the Saves view, as for the other edits.
 - A tool that ends right away with an error and wrote files still tells which files it wrote.
+- In a window half a screen wide the Update button lay over the search box and Help over the Back arrow. The box gives way now, and menus that don't fit, as when zoomed in, are under the menu bar's "...".
 
 ## [0.50.0] - 2026-12-22
 
