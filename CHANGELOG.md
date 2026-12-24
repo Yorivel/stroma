@@ -210,6 +210,7 @@ All notable changes to Stroma are recorded here. The format follows
 - An installer or a Crimson Desert mod with elements nested thousands deep is refused instead of closing Stroma
 - Enter accepts a list with checkboxes after a click on one of its rows, and Space toggles the row
 - Import Backup... works for a game that was removed with its downloads kept: the backup goes in beside them. It said that the game's folder already exists
+- Two open files of the same name (two mods' settings.ini) both show: the second one's tab stayed empty
 
 ## [0.50.0] - 2026-12-22
 

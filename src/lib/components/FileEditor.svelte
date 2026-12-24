@@ -1,3 +1,9 @@
+<script module lang="ts">
+  /** Counts the files opened: two of one name (two mods' settings.ini) are two models to Monaco, which refuses a second
+   *  one of the same address. */
+  let opened = 0;
+</script>
+
 <script lang="ts">
   /*
    * A file in an editor tab (#78): Stroma's Settings.toml, Keybindings.toml, a game's Game.toml (VS Code's settings and
@@ -65,7 +71,11 @@
     const made = lib.createEditor(box, onlink, note);
     dispose = made.dispose;
     const { editor: monacoEditor, Uri } = lib.monaco;
-    model = monacoEditor.createModel(view.text, undefined, Uri.from({ scheme: 'stroma', path: `/${name}` }));
+    model = monacoEditor.createModel(
+      view.text,
+      undefined,
+      Uri.from({ scheme: 'stroma', path: `/${opened++}/${name}` }),
+    );
     saved = model.getAlternativeVersionId();
     // (undoing back to what was saved makes it unchanged again)
     model.onDidChangeContent(() => (dirty = model!.getAlternativeVersionId() !== saved));
