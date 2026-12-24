@@ -69,6 +69,7 @@ All notable changes to Stroma are recorded here. The format follows
 - With a free Nexus Mods account the button says Download everywhere, opens the page of the very file, and the first time says how the file comes back to Stroma.
 - An empty Nexus Mods tab says why: all mods are up to date, no mods match the filters, or nothing tracked, endorsed or downloaded yet.
 - In a narrow window the mod list keeps room for the names; the other columns give way first.
+- A mod's installer works with the keyboard as Windows' own dialogs do: the arrow keys choose in a pick-one group, which is one Tab stop, the focused option shows its picture, and Escape asks before your choices are lost.
 
 ### Fixed
 

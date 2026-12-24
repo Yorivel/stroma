@@ -10,6 +10,7 @@
    * page's picture fades in (0.3 s) over the placeholder, and the line names the page, the file, its endorsements and
    * a newer version when there is one.
    */
+  import { choiceKeys } from '#lib/keys.ts';
   import Dialog from '#lib/components/Dialog.svelte';
   import PackageMeta from '#lib/components/PackageMeta.svelte';
   import PackagePicture from '#lib/components/PackagePicture.svelte';
@@ -116,24 +117,32 @@
   <div class="choices">
     <h2>{variants ? 'Variants' : 'Modules'}</h2>
     <div class="hint">{hint}</div>
-    {#each parts.list as part (part.folder)}
-      {const checked = $derived(isOn(part.folder))}
-      <button
-        class={['choice', { locked: part.required }]}
-        role={variants ? 'radio' : 'checkbox'}
-        aria-checked={checked}
-        aria-disabled={part.required}
-        onclick={() => toggle(part.folder, part.required)}
-      >
-        <span class={['monaco-checkbox', { radio: variants, checked, locked: part.required }]}>
-          {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
-        </span>
-        <span class="choice-title">
-          {part.folder}{#if part.required}<span class="required">always on</span>{/if}
-        </span>
-        {#if part.description}<span class="choice-description">{part.description}</span>{/if}
-      </button>
-    {/each}
+    <!-- svelte-ignore a11y_no_static_element_interactions (its buttons have the focus; the arrows go among them) -->
+    <div
+      role={variants ? 'radiogroup' : 'group'}
+      aria-label={variants ? 'Variants' : 'Modules'}
+      onkeydown={(e) => choiceKeys(e, e.currentTarget, variants)}
+    >
+      {#each parts.list as part, i (part.folder)}
+        {const checked = $derived(isOn(part.folder))}
+        <button
+          class={['choice', { locked: part.required }]}
+          role={variants ? 'radio' : 'checkbox'}
+          tabindex={!variants || checked || (i === 0 && !parts.list.some((p) => isOn(p.folder))) ? 0 : -1}
+          aria-checked={checked}
+          aria-disabled={part.required}
+          onclick={() => toggle(part.folder, part.required)}
+        >
+          <span class={['monaco-checkbox', { radio: variants, checked, locked: part.required }]}>
+            {#if checked && !variants}<span class="codicon codicon-check"></span>{/if}
+          </span>
+          <span class="choice-title">
+            {part.folder}{#if part.required}<span class="required">always on</span>{/if}
+          </span>
+          {#if part.description}<span class="choice-description">{part.description}</span>{/if}
+        </button>
+      {/each}
+    </div>
     <div class="count">{count}</div>
   </div>
 </Dialog>

@@ -51,6 +51,13 @@ export function rove(
   return roveItems(e, [...(container?.querySelectorAll<HTMLElement>(selector) ?? [])], options);
 }
 
+/** Arrow keys in a group of radio buttons or checkboxes, which is one Tab stop when only one can be on (radio.ts):
+ *  they move the focus, and with `picks` pick what they come to, as Windows' radio buttons. */
+export function choiceKeys(e: KeyboardEvent, group: ParentNode, picks: boolean) {
+  const moved = rove(e, group, ':is([role="radio"], [role="checkbox"])', { orientation: 'both', homeEnd: false });
+  if (moved && picks && document.activeElement instanceof HTMLElement) document.activeElement.click();
+}
+
 /** {@link rove} among the given items. */
 export function roveItems(e: KeyboardEvent, items: HTMLElement[], options: NavigateOptions): boolean {
   const at = items.findIndex((item) => item === document.activeElement);

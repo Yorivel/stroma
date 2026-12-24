@@ -10,6 +10,8 @@
    * and shows the steps the answers' flags call for, so the step count can change while answering. Answers of a step
    * that is hidden again are kept here, for when it shows again.
    */
+  import { choiceKeys } from '#lib/keys.ts';
+  import { confirm } from '#lib/tauri.ts';
   import { tick } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import PackageMeta from '#lib/components/PackageMeta.svelte';
@@ -50,7 +52,10 @@
       choices?.querySelector<HTMLElement>('.choice:not([aria-disabled="true"])')?.focus();
     });
   }
+  /** The option under the pointer, and the one with the focus: its picture shows. */
   let pointed = $state<string | null>(null);
+  let focused = $state<string | null>(null);
+  const optionKey = (group: string, name: string) => `${group}\u0000${name}`;
   $effect.pre(() => {
     now = { steps: question.steps, answers: question.answers };
     given = question.answers;
@@ -71,6 +76,7 @@
   async function toggle(group: FomodState['steps'][number]['groups'][number], option: string) {
     const kind = group.options.find((o) => o.name === option)?.kind;
     if (!step || kind === 'required' || kind === 'notUsable' || group.kind === 'all') return;
+    touched = true;
     const was = chosenIn(step.name, group.name);
     const on = was.includes(option);
     const chosen =
@@ -91,6 +97,20 @@
     }
   }
 
+  /** The user has chosen something. */
+  let touched = false;
+  /** Cancel, Escape: asked first once there are choices to lose. */
+  async function cancel() {
+    const sure =
+      (at === 0 && !touched) ||
+      (await confirm(
+        `Are you sure you want to stop installing '${title}'?`,
+        'Your choices so far are lost.',
+        '&Stop Installing',
+      ));
+    if (sure) onanswer(null);
+  }
+
   /** `base` with the answers of `over` in place of its own for the same groups. */
   function merge(base: FomodAnswer[], over: FomodAnswer[]): FomodAnswer[] {
     const key = (a: FomodAnswer) => `${a.step}\u0000${a.group}`;
@@ -109,9 +129,9 @@
   const shown = $derived.by(() => {
     if (!step) return null;
     const options = step.groups.flatMap((g) => g.options.map((o) => ({ ...o, group: g.name })));
+    const keyed = (key: string | null) => options.find((o) => o.image && optionKey(o.group, o.name) === key);
     const at =
-      options.find((o) => o.name === pointed && o.image) ??
-      options.find((o) => o.image && chosenIn(step.name, o.group).includes(o.name));
+      keyed(pointed) ?? keyed(focused) ?? options.find((o) => o.image && chosenIn(step.name, o.group).includes(o.name));
     return at ? { name: at.name, image: at.image } : null;
   });
   $effect(() => {
@@ -127,7 +147,7 @@
     { label: 'Back', secondary: true, disabled: at === 0, run: () => goTo(Math.max(0, at - 1)) },
     { label: last ? 'Install' : 'Next', primary: true, run: () => (last ? onanswer(now.answers) : goTo(at + 1)) },
   ]}
-  oncancel={() => onanswer(null)}
+  oncancel={() => void cancel()}
 >
   {#snippet icon()}
     <PackagePicture src={question.image ? pictures[question.image] : null} />
@@ -143,34 +163,49 @@
         <h3>{step.name}</h3>
         {#each step.groups as group (group.name)}
           <h2>{group.name} <span class="kind">({HINTS[group.kind]})</span></h2>
-          {#each group.options as option (option.name)}
-            {const radio = $derived(group.kind === 'exactlyOne' || group.kind === 'atMostOne')}
-            {const checked = $derived(chosenIn(step.name, group.name).includes(option.name))}
-            {const locked = $derived(option.kind === 'required' || option.kind === 'notUsable' || group.kind === 'all')}
-            <button
-              class={['choice', { locked, unusable: option.kind === 'notUsable' }]}
-              role={radio ? 'radio' : 'checkbox'}
-              aria-checked={checked}
-              aria-disabled={locked}
-              onclick={() => void toggle(group, option.name)}
-              onpointerenter={() => (pointed = option.name)}
-              onpointerleave={() => (pointed = null)}
-            >
-              <span class={['monaco-checkbox', { radio, checked, locked }]}>
-                {#if checked && !radio}<span class="codicon codicon-check"></span>{/if}
-              </span>
-              <span class="choice-title">
-                {option.name}{#if option.kind === 'required'}<span class="required">
-                    always on
-                  </span>{:else if option.kind === 'recommended'}<span class="tag">
-                    Recommended
-                  </span>{:else if option.kind === 'notUsable'}<span class="required">
-                    not usable here
-                  </span>{:else if option.kind === 'couldBeUsable'}<span class="required">may not work here</span>{/if}
-              </span>
-              {#if option.description}<span class="choice-description">{option.description}</span>{/if}
-            </button>
-          {/each}
+          {const one = $derived(group.kind === 'exactlyOne' || group.kind === 'atMostOne')}
+          {const chosen = $derived(chosenIn(step.name, group.name))}
+          <!-- svelte-ignore a11y_no_static_element_interactions (its buttons have the focus; the arrows go among them) -->
+          <div
+            role={one ? 'radiogroup' : 'group'}
+            aria-label={group.name}
+            onkeydown={(e) => choiceKeys(e, e.currentTarget, group.kind === 'exactlyOne')}
+          >
+            {#each group.options as option, i (option.name)}
+              {const checked = $derived(chosen.includes(option.name))}
+              {const locked = $derived(
+                option.kind === 'required' || option.kind === 'notUsable' || group.kind === 'all',
+              )}
+              <button
+                class={['choice', { locked, unusable: option.kind === 'notUsable' }]}
+                role={one ? 'radio' : 'checkbox'}
+                tabindex={!one || checked || (!chosen.length && i === 0) ? 0 : -1}
+                aria-checked={checked}
+                aria-disabled={locked}
+                onclick={() => void toggle(group, option.name)}
+                onpointerenter={() => (pointed = optionKey(group.name, option.name))}
+                onpointerleave={() => (pointed = null)}
+                onfocus={() => (focused = optionKey(group.name, option.name))}
+                onblur={() => (focused = null)}
+              >
+                <span class={['monaco-checkbox', { radio: one, checked, locked }]}>
+                  {#if checked && !one}<span class="codicon codicon-check"></span>{/if}
+                </span>
+                <span class="choice-title">
+                  {option.name}{#if option.kind === 'required'}<span class="required">
+                      always on
+                    </span>{:else if option.kind === 'recommended'}<span class="tag">
+                      Recommended
+                    </span>{:else if option.kind === 'notUsable'}<span class="required">
+                      not usable here
+                    </span>{:else if option.kind === 'couldBeUsable'}<span class="required">
+                      may not work here
+                    </span>{/if}
+                </span>
+                {#if option.description}<span class="choice-description">{option.description}</span>{/if}
+              </button>
+            {/each}
+          </div>
         {/each}
       </div>
       <div class="shown">
