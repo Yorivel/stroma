@@ -258,7 +258,9 @@
       if (request?.canPickMany) accept();
       else if (request?.items) choose(active);
       else submit();
-    } else return;
+    } else if (e.key === ' ' && request?.canPickMany && list?.contains(e.target as Node))
+      choose(active); // (a click on a row put the focus there)
+    else return;
     e.preventDefault();
   }
 </script>
@@ -375,7 +377,7 @@
         aria-label={request.hideInput ? title : undefined}
         tabindex={request.hideInput ? 0 : -1}
         aria-activedescendant={request.hideInput && active >= 0 ? rowId(active) : undefined}
-        onkeydown={request.hideInput ? keydown : undefined}
+        onkeydown={keydown}
         style:max-height="{listHeight + 7}px"
         bind:this={list}
         {@attach scrollbar()}

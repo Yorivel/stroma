@@ -200,6 +200,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Closing Stroma while something is still being changed stays open when that fails, so that its message can be read
 - Revert File says when the file couldn't be read
 - An installer or a Crimson Desert mod with elements nested thousands deep is refused instead of closing Stroma
+- Enter accepts a list with checkboxes after a click on one of its rows, and Space toggles the row
 
 ## [0.50.0] - 2026-12-22
 
