@@ -4,7 +4,7 @@
  * compiled index the core keeps until the profile or its mods change (`fresh`). Its rows, menus and keys.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
 import { byName } from '#lib/format.ts';
 import { copyText } from '#lib/dom.ts';
 import { pressOf } from '#lib/keybindings.ts';
@@ -63,6 +63,7 @@ export class GameFolder {
       this.listed = {};
       this.read = READING;
     } else if (this.read?.state === 'failed') this.read = READING;
+    if (!game.install) return void (this.read = notInstalled(game));
     const found = await load(
       `game folder of ${game.id}`,
       () => invoke<FolderEntry[]>('game_folder', { game: game.id, profile: game.profile, path: '', fresh }),

@@ -187,6 +187,13 @@ export class FileTabs {
     ];
   }
 
+  /** Reads a file again for its Revert File; one that can't be is told. */
+  readAgain = (tab: FileTab) =>
+    this.read(tab).catch((e) => {
+      this.#host.notify('error', `Couldn't revert '${tab.name}': ${e}`);
+      return null;
+    });
+
   read = (tab: FileTab) =>
     tab.file.kind === 'mod'
       ? invoke<TextView>('mod_text', { game: tab.file.game, name: tab.file.mod, path: tab.file.path })

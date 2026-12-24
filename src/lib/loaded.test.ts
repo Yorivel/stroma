@@ -18,7 +18,7 @@ it('tells nothing there from a failure, which keeps why and the way to read agai
     () => (again += 1),
   );
   expect(failed).toMatchObject({ state: 'failed', why: 'offline' });
-  if (failed.state === 'failed') failed.retry();
+  if (failed.state === 'failed') failed.retry?.();
   expect(again).toBe(1);
   expect([valueOf(empty), valueOf(failed), valueOf(READING)]).toEqual([[], null, null]);
 });

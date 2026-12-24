@@ -84,7 +84,7 @@
   import GameFolderTree from '#lib/components/GameFolderTree.svelte';
   import OutputActions from '#lib/components/OutputActions.svelte';
   import OutputView from '#lib/components/OutputView.svelte';
-  import { load, READING, valueOf, type Loaded } from '#lib/loaded.ts';
+  import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.ts';
   import LoadState from './LoadState.svelte';
   import { leaveTexts } from '#lib/workbench/texts.ts';
   import { leaveRunning } from '#lib/workbench/leaving.ts';
@@ -279,12 +279,15 @@
   const hasGame = $derived(games.length > 0);
   let loading = $state(true);
 
+  /** How many calls failed so far (closing stays for a failure's message: {@link editsEnded}). */
+  let callsFailed = 0;
   /** Calls a core command; a failure becomes an error notification (and is logged by the core). */
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     if (AFTER_EDITS.has(command)) await edits();
     try {
       return await core<T>(command, args);
     } catch (e) {
+      callsFailed++;
       // (the core logs what fails, with more of why)
       notify('error', String(e), '', { label: 'Show Output', run: () => void openView('output') });
       return null;
@@ -692,7 +695,7 @@
         const save = async () => (await texts[0].save()) && (await texts[1].save());
         if (!(await leaveTexts({ names, save }))) return e.preventDefault();
         if (!(await leaveRunning(operations.all))) return e.preventDefault();
-        await editsEnded();
+        if (!(await editsEnded())) return e.preventDefault();
         await saveUi();
       }),
     ),
@@ -927,6 +930,8 @@
     // (another profile's don't show meanwhile; the same one's stay until the answer)
     if (of !== conflictsOf || conflictsRead.state === 'failed') conflictsRead = READING;
     conflictsOf = of;
+    const uninstalled = games.find((g) => g.id === game && !g.install);
+    if (uninstalled) return void (conflictsRead = notInstalled(uninstalled));
     const found = await load(
       `conflicts of ${game}`,
       () => invoke<ModConflicts[]>('conflicts', { game, profile }),
@@ -1175,12 +1180,12 @@
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
+    cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
     pageOpened: () => {
       if (explained.includes('nexus-page')) return;
       explained = [...explained, 'nexus-page'];
       notify(
         'info',
-    cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
         "Press 'Mod Manager Download' on the page that opened: the file comes to Stroma by itself.",
         'Nexus Mods lets only Premium accounts download without the page.',
       );
@@ -1381,11 +1386,14 @@
     for (let last; last !== sent;) await (last = sent);
   }
   /** Whether Stroma may close: an edit at work is waited for (deleting mods, copying saves). One that takes long says
-   *  so, with Close Anyway (VS Code's, when closing takes a while: its windows' before-shutdown notification). */
-  async function editsEnded() {
+   *  so, with Close Anyway (VS Code's, when closing takes a while: its windows' before-shutdown notification). Not when
+   *  one fails meanwhile: the window stays for its message. */
+  async function editsEnded(): Promise<boolean> {
+    const failedBefore = callsFailed;
+    let anyway = false;
     const ended = edits().then(() => true);
     if (await Promise.race([ended, new Promise<boolean>((late) => setTimeout(() => late(false), CLOSES_LATE_MS))]))
-      return;
+      return callsFailed === failedBefore;
     const id = 'closing';
     await new Promise<void>((close) => {
       void ended.then(() => close());
@@ -1395,10 +1403,11 @@
         severity: 'info',
         message: `Stroma closes once this is done: ${progress.doing || 'saving changes'}.`,
         suggestion: '',
-        actions: [{ label: 'Close Anyway', run: close }],
+        actions: [{ label: 'Close Anyway', run: () => ((anyway = true), close()) }],
       });
     });
     notifications.clear(id);
+    return anyway || callsFailed === failedBefore;
   }
   /** How long closing waits without a word (VS Code's 1.7 s). */
   const CLOSES_LATE_MS = 1700;
@@ -3607,6 +3616,13 @@
       run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
     },
     {
+      id: 'resume-downloads',
+      label: 'Downloads: Resume Paused Downloads',
+      menuLabel: 'Resume Paused Downloads',
+      enabled: () => operations.anyPaused,
+      run: operations.resumeAll,
+    },
+    {
       id: 'open-downloads-folder',
       label: 'Downloads: Open Downloads Folder',
       enabled: () => hasGame,
@@ -3615,13 +3631,6 @@
     {
       id: 'change-downloads-folder',
       label: 'Downloads: Change Downloads Folder...',
-    {
-      id: 'resume-downloads',
-      label: 'Downloads: Resume Paused Downloads',
-      menuLabel: 'Resume Paused Downloads',
-      enabled: () => operations.anyPaused,
-      run: operations.resumeAll,
-    },
       menuLabel: 'Change Downloads Folder...',
       enabled: () => hasGame,
       run: () => downloads.chooseFolder(),
@@ -4556,6 +4565,7 @@
         bind:textFile={modWindow.open.file}
         bind:unsaved={modWindow.unsaved}
         readText={modWindow.readText}
+        readTextAgain={modWindow.readTextAgain}
         writeText={modWindow.writeText}
         actions={windowActions}
         manage={mod ? ({ x, y, keyboard }) => (windowGear = { x, y, keyboard }) : undefined}
@@ -5003,6 +5013,7 @@
             readOnly={tab.readOnly}
             note={tab.note}
             read={() => fileTabs.read(tab)}
+            readAgain={() => fileTabs.readAgain(tab)}
             write={(text, view) => fileTabs.write(tab, text, view)}
             onlink={openLink}
           />

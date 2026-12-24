@@ -26,13 +26,17 @@ pub struct Doc {
 /// The document itself: its children are the elements at the top.
 pub const TOP: Id = 0;
 
+/// How deep elements may be in one another: they are copied and written by going into each, and a mod's file made of
+/// thousands would end the program.
+const DEEPEST: usize = 500;
+
 impl Doc {
     /// Reads `bytes`; what is wrong with them when they aren't XML.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "it isn't UTF-8 text")?;
         let mut rest = text.trim_start_matches('\u{feff}');
         let mut doc = Self { elements: vec![Element::default()] };
-        let mut open = TOP;
+        let (mut open, mut depth) = (TOP, 0_usize);
         while let Some(at) = rest.find('<') {
             doc.add_text(open, &rest[..at]);
             rest = &rest[at + 1..];
@@ -48,13 +52,19 @@ impl Doc {
             {
                 if rest.starts_with('/') {
                     open = doc.elements[open].parent.ok_or("a closing tag with nothing open")?;
+                    depth = depth.saturating_sub(1);
                 }
                 rest = dropped?.1;
             } else {
                 let (element, closed, after) = tag(rest)?;
                 let id = doc.add(Element { parent: Some(open), ..element });
                 doc.elements[open].children.push(id);
-                open = if closed { open } else { id };
+                if !closed {
+                    (open, depth) = (id, depth + 1);
+                    if depth > DEEPEST {
+                        return Err(format!("its elements are more than {DEEPEST} deep in one another"));
+                    }
+                }
                 rest = after;
             }
         }
@@ -387,6 +397,15 @@ mod tests {
             assert!(error.contains(why), "{error}");
         }
         assert!(Doc::parse(b"\xFF\xFE").is_err());
+    }
+
+    #[test]
+    fn refuses_elements_nested_without_end() {
+        let nested = |deep: usize| Doc::parse(format!("{}{}", "<a>".repeat(deep), "</>".repeat(deep)).as_bytes());
+        assert!(nested(DEEPEST).is_ok());
+        assert!(nested(DEEPEST + 1).is_err_and(|e| e.contains("deep")));
+        let beside = "<a><b></b></a>".repeat(DEEPEST);
+        assert!(Doc::parse(beside.as_bytes()).is_ok(), "many, but not in one another");
     }
 
     #[test]

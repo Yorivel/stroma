@@ -6,11 +6,17 @@ import { log } from '#lib/log.ts';
 
 export type Loaded<T> =
   | { state: 'reading' }
-  /** Why it couldn't be read, and reading it again. */
-  | { state: 'failed'; why: string; retry: () => void }
+  /** Why it couldn't be read, and reading it again (none: another try can't help). */
+  | { state: 'failed'; why: string; retry?: () => void }
   | { state: 'there'; value: T };
 
 export const READING = { state: 'reading' } as const;
+
+/** What needs a game's folder, of a game that isn't on this PC. */
+export const notInstalled = (game: { name: string }): Loaded<never> => ({
+  state: 'failed',
+  why: `${game.name} isn't installed on this PC`,
+});
 
 export const there = <T>(value: T): Loaded<T> => ({ state: 'there', value });
 

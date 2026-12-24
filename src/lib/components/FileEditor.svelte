@@ -18,6 +18,7 @@
     readOnly,
     note,
     read,
+    readAgain,
     write,
     onlink,
     dirty = $bindable(false),
@@ -33,6 +34,8 @@
     /** A line over the editor: what the file is, or why it can only be read. */
     note: string;
     read: () => Promise<TextView>;
+    /** Reads it once more, for Revert File; null: it couldn't be (the user knows why). */
+    readAgain: () => Promise<TextView | null>;
     /** Saves it: its new stamp; null when it wasn't saved (the user knows why). */
     write: (text: string, view: TextView) => Promise<string | null>;
     onlink: (url: string) => void;
@@ -95,7 +98,7 @@
 
   /** Reads the file again, what was typed given up (Revert File). */
   async function revert() {
-    const fresh = await read().catch(() => null);
+    const fresh = await readAgain();
     if (!fresh || !model) return;
     view = fresh;
     model.setValue(fresh.text);

@@ -184,6 +184,10 @@ All notable changes to Stroma are recorded here. The format follows
 - A double click on Install no longer installs the next download as well, and Refresh reads the open Downloads and Saves & Settings again.
 - The mod list keeps its search when you look at another tab, Ctrl+A no longer selects the text of the whole window, and Tab passes the open tabs in one step.
 - A download from a card or a collection says the mod's name instead of "a file"
+- Conflicts and Explorer of a game that isn't installed say so, without a Try Again that can't help
+- Closing Stroma while something is still being changed stays open when that fails, so that its message can be read
+- Revert File says when the file couldn't be read
+- An installer or a Crimson Desert mod with elements nested thousands deep is refused instead of closing Stroma
 
 ## [0.50.0] - 2026-12-22
 

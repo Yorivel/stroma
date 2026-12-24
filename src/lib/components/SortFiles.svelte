@@ -232,6 +232,6 @@
     line-height: 20px;
   }
   .state .codicon-check {
-    color: var(--success, #89d185);
+    color: var(--debug-start);
   }
 </style>

@@ -27,7 +27,7 @@ const LISTS: Record<string, FolderEntry[]> = {
   data: [entry('data\\a.ini', false, 'B', ['A']), entry('data\\out.log', false, 'Game Output')],
 };
 
-function host() {
+function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['game']) {
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const edits: [string, Record<string, unknown>][] = [];
   const shown: string[] = [];
@@ -40,7 +40,7 @@ function host() {
   const folder = new GameFolder({
     call,
     notify: () => {},
-    current: { game: { id: 'l/G', profile: 'P' } } as GameView,
+    current: { game } as GameView,
     ask: () => {},
     showInModList: (name) => void shown.push(name),
     hasConflicts: (name) => name === 'B',
@@ -77,6 +77,13 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     expect(folder.rows).toHaveLength(2);
   });
 
+  it('asks nothing of a game that isn’t installed, and offers no other try', async () => {
+    const { folder, calls } = host({ id: 'l/G', name: 'G', profile: 'P', install: null } as GameView['game']);
+    await folder.load();
+    expect(folder.read).toEqual({ state: 'failed', why: "G isn't installed on this PC" });
+    expect(calls).toEqual([]);
+  });
+
   it('says why the folder can’t be read, and reads it again', async () => {
     const { folder } = host();
     const answers = core.call;
@@ -84,7 +91,7 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     await folder.load();
     expect(folder.read).toMatchObject({ state: 'failed', why: 'The drive is gone.' });
     core.call = answers;
-    if (folder.read?.state === 'failed') folder.read.retry();
+    if (folder.read?.state === 'failed') folder.read.retry?.();
     expect(folder.read?.state).toBe('reading');
     await new Promise((done) => setTimeout(done));
     expect([folder.read?.state, folder.rows.length]).toEqual(['there', 2]);

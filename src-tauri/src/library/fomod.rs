@@ -265,6 +265,32 @@ fn entries(files: Option<roxmltree::Node>) -> Vec<Entry> {
         .collect()
 }
 
+/// How deep an installer's elements may be in one another: conditions are read by going into each, and a file made of
+/// thousands would end the program.
+const DEEPEST: usize = 200;
+
+/// Whether some element of `document` has more than `most` around it.
+fn deeper_than(document: &roxmltree::Document, most: usize) -> bool {
+    let mut at = document.root();
+    let mut depth = 0;
+    loop {
+        if let Some(child) = at.first_child() {
+            (at, depth) = (child, depth + 1);
+        } else {
+            while at.next_sibling().is_none() {
+                match at.parent() {
+                    Some(parent) => (at, depth) = (parent, depth - 1),
+                    None => return false,
+                }
+            }
+            at = at.next_sibling().unwrap_or(at);
+        }
+        if depth > most {
+            return true;
+        }
+    }
+}
+
 fn condition(node: Option<roxmltree::Node>) -> Condition {
     let Some(node) = node else { return Condition::Met };
     let parts = node
@@ -407,6 +433,9 @@ impl Installer {
     fn parse(source: &str, base: String) -> std::result::Result<Self, String> {
         let options = roxmltree::ParsingOptions { allow_dtd: true, ..roxmltree::ParsingOptions::default() };
         let document = roxmltree::Document::parse_with_options(source, options).map_err(|e| e.to_string())?;
+        if deeper_than(&document, DEEPEST) {
+            return Err(format!("its parts are more than {DEEPEST} deep in one another"));
+        }
         let config = document.root_element();
         if !is(config, "config") {
             return Err("it isn't a FOMOD installer".into());
@@ -726,6 +755,16 @@ mod tests {
         let found = Installer::find(tmp.path(), &paths).unwrap().unwrap();
         assert_eq!((found.base.as_str(), found.name.as_deref()), ("Pistols", Some("Pistols")));
         assert!(Installer::find(tmp.path(), &["a\\b.txt".to_owned()]).is_none());
+    }
+
+    #[test]
+    fn refuses_an_installer_nested_without_end() {
+        let nested = |deep: usize| {
+            let (open, close) = ("<dependencies>".repeat(deep), "</dependencies>".repeat(deep));
+            Installer::parse(&format!("<config>{open}{close}</config>"), String::new())
+        };
+        assert!(nested(100).is_ok());
+        assert!(nested(300).is_err_and(|e| e.contains("deep")));
     }
 
     #[test]

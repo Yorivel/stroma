@@ -25,6 +25,7 @@
     active,
     running,
     read,
+    readAgain,
     write,
     onlink,
     fileMenu,
@@ -43,6 +44,8 @@
     /** Reads a file; fails with the reason to show. */
     read: (path: string) => Promise<TextView>;
     /** Saves a file: its new stamp; null when it wasn't saved (the user knows why). */
+    /** Reads one once more, for Revert File; null: it couldn't be (the user knows why). */
+    readAgain: (path: string) => Promise<TextView | null>;
     write: (path: string, text: string, view: TextView) => Promise<string | null>;
     onlink: (url: string) => void;
     fileMenu: (row: FileRow, selected: FileRow[]) => MenuEntry[];
@@ -213,7 +216,7 @@
   }
   /** Reads an open file again, unless something was typed meanwhile (`always`: what was typed is given up). */
   async function reread(path: string, doc: Doc, always = false) {
-    const view = await read(path).catch(() => null);
+    const view = await (always ? readAgain(path) : read(path).catch(() => null));
     if (gone || !view || (doc.dirty && !always) || docs.get(path) !== doc) return;
     if (view.stamp !== doc.view.stamp || always) doc.model.setValue(view.text);
     doc.keep(view);

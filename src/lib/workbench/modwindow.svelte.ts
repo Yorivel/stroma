@@ -165,6 +165,13 @@ export class ModWindowArea {
   readText = (path: string) =>
     invoke<TextView>('mod_text', { game: this.#host.current?.game.id, name: this.open.name, path });
 
+  /** Reads a file once more for its Revert File; one that can't be is told. */
+  readTextAgain = (path: string) =>
+    this.readText(path).catch((e) => {
+      this.#host.notify('error', `Couldn't revert '${fileName(path)}': ${e}`);
+      return null;
+    });
+
   /** Saves a text file of the window's mod; changed by something else since it was read: only if the user says so.
    *  Its new stamp; null: not saved. */
   writeText = async (path: string, text: string, view: TextView): Promise<string | null> => {

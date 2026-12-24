@@ -69,9 +69,7 @@
   );
 
   const found = $derived(nexus && nexus !== 'busy' ? nexus : null);
-  const page = $derived(
-    found ? `https://www.nexusmods.com/${found.gameDomain ?? 'crimsondesert'}/mods/${found.modId}` : '',
-  );
+  const page = $derived(found?.gameDomain ? `https://www.nexusmods.com/${found.gameDomain}/mods/${found.modId}` : '');
   const newer = $derived(
     found?.latestVersion && found.fileVersion && found.latestVersion !== found.fileVersion ? found.latestVersion : null,
   );
@@ -80,6 +78,11 @@
     onanswer(yes ? (variants ? { variant: picked } : { modules: on }) : null);
   }
 </script>
+
+<!-- (plain words when it isn't known which game's page it is) -->
+{#snippet toPage(name: string)}
+  {#if page}<a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>{name}</a>{:else}{name}{/if}
+{/snippet}
 
 <Dialog {title} buttons={[{ label: verb, run: () => answer(true) }]} oncancel={() => answer(false)}>
   {#snippet icon()}
@@ -95,16 +98,14 @@
           <span class="codicon codicon-loading codicon-modifier-spin"></span><span>Looking up on Nexus Mods...</span>
         {:else if found?.by === 'hash'}
           <span>
-            From <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>
-              {found.modName ?? `mod ${found.modId}`}
-            </a> on Nexus Mods
+            From {@render toPage(found.modName ?? `mod ${found.modId}`)} on Nexus Mods
           </span>
           {#if found.fileVersion}<span>·</span><span>file {found.fileVersion} (id {found.fileId})</span>{/if}
           {#if found.endorsements !== null}<span>·</span><span>{found.endorsements} endorsements</span>{/if}
           {#if newer}<span class="newer">{newer} available</span>{/if}
         {:else if found}
           <span>
-            <a href={page} onclick={(e) => (e.preventDefault(), onlink(page))}>Nexus Mods {found.modId}</a>
+            {@render toPage(`Nexus Mods ${found.modId}`)}
             ({found.by === 'meta' ? "from the download's notes" : 'from the file name'}; no picture)
           </span>
         {:else}

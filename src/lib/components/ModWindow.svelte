@@ -36,6 +36,7 @@
     textFile = $bindable(),
     unsaved = $bindable(),
     readText,
+    readTextAgain,
     writeText,
     actions,
     manage,
@@ -74,6 +75,8 @@
     /** The text files with changes that aren't saved. */
     unsaved: string[];
     readText: (path: string) => Promise<TextView>;
+    /** Reads one once more, for Revert File; null: it couldn't be (the user knows why). */
+    readTextAgain: (path: string) => Promise<TextView | null>;
     writeText: (path: string, text: string, view: TextView) => Promise<string | null>;
     /** The header's buttons (`prominent`: the one in the button colours). */
     actions: { label: string; prominent?: boolean; disabled?: boolean; why?: string; run: () => void }[];
@@ -277,6 +280,7 @@
       active={tab === 'text'}
       {running}
       read={readText}
+      readAgain={readTextAgain}
       write={writeText}
       {onlink}
       {movedTo}
