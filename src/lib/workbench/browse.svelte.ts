@@ -269,14 +269,19 @@ export class NexusBrowse {
     if (!host.nexusDomain) return void host.notify('info', `Nexus Mods doesn't list ${game.name}.`);
     const id = tabId(game.id);
     this.tabs[id] = game.id;
-    this.#domains[host.nexusDomain] = game.id;
     host.openTab({ id, label: `Nexus Mods: ${game.name}`, icon: 'globe' });
     const downloads = host.downloads;
     if (downloads.game !== game.id) void downloads.load(); // (updates and installed pages come from there)
     if (downloads.tracked === null) void downloads.loadTracked(game.id, false);
     if (downloads.endorsed === null) void downloads.loadEndorsed(game.id);
-    await this.read(game.id);
-    await this.scan(game.id, false);
+    await this.ready(host.nexusDomain, game.id);
+  }
+
+  /** Reads a game's catalogue, then scans it when it is stale. */
+  async ready(domain: string, game: string) {
+    this.#domains[domain] = game;
+    await this.read(game);
+    await this.scan(game, false);
   }
 
   /** Reads a game's catalogue as last scanned. */

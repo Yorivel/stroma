@@ -1399,6 +1399,9 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   Version...): a pick of the mod's archives, then its page's files, those of the same file first, the installed one
   ticked. As in VS Code, a version that was picked isn't updated by itself: Auto Update goes off. A free account gets
   the page's files on the page.
+- Choose Nexus Page... in a mod's menu (Stroma's own; two picks one after the other as VS Code's multi-step input): the
+  page, by a search of the catalogue or a pasted link, then the file of it that is in, which updates go by. A mod folder
+  that came from Mod Organizer 2 brings its page along (`meta.ini`, `library/meta_ini.rs`).
 - Update All Mods... and Check for Mod Updates (`extensions.contribution.ts:716`, `:777-799`): Mods menu and Command
   Palette, Update All... also above Show > Updates in the Nexus Mods tab. Stroma never updates by itself (#46): a list
   with every waiting mod ticked comes first, which also names those the user changed. One notification for all of them,

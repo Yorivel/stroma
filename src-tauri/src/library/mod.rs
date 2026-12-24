@@ -20,6 +20,7 @@
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
 //! - [`mod_info`] reads and writes `Mod.toml`.
+//! - [`meta_ini`] reads what Mod Organizer 2 says about a mod folder that came from there.
 //! - [`mod_files`] lists a mod's files and hides them from the game, and takes care of `Game Output`.
 //! - [`check`] tells whether the game gets anything from a mod.
 //! - [`layout`] is which of an archive's files make up the mod, and where they go.
@@ -33,6 +34,7 @@ pub mod fomod;
 pub mod install;
 pub mod layout;
 pub mod load_order;
+pub mod meta_ini;
 pub mod mod_changes;
 pub mod mod_files;
 pub mod mod_info;
@@ -411,6 +413,7 @@ impl GameSetup {
         let report = order.sync(&self.mod_names()?);
         if !report.added.is_empty() {
             log::info!("profile {profile}: {} new mod(s) added at the bottom, off", report.added.len());
+            report.added.iter().for_each(|name| self.take_meta_ini(name));
         }
         if !report.duplicates.is_empty() {
             log::warn!("profile {profile}: listed twice, later entries dropped: {}", report.duplicates.join(", "));
@@ -422,6 +425,36 @@ impl GameSetup {
             order.save(&dir)?;
         }
         Ok((order, report))
+    }
+
+    /// A mod folder that came from Mod Organizer 2 brings its Nexus Mods page along: into a `Mod.toml`, as it has none.
+    fn take_meta_ini(&self, name: &str) {
+        let dir = self.mods_dir().join(name);
+        if dir.join(mod_info::FILE).exists() {
+            return;
+        }
+        let Some(info) = meta_ini::read(&dir) else { return };
+        match info.write(&dir.join(mod_info::FILE)) {
+            Ok(()) => log::info!("{name}: its Nexus Mods page is {} (meta.ini)", info.nexus_id.unwrap_or_default()),
+            Err(e) => log::warn!("{name}: {e}"),
+        }
+    }
+
+    /// Says which page of Nexus Mods a mod is from, and which of its files it is (`file`: that and its version; none:
+    /// not known). What was known of another page goes.
+    pub fn set_nexus_page(&self, name: &str, page: u64, file: Option<(u64, Option<String>)>) -> Result<()> {
+        self.edit_mod_info(name, |info| {
+            if info.nexus_id != Some(page) {
+                info.requirement.clear();
+                info.ignored_requirements.clear();
+                info.nexus_file_id = None;
+            }
+            info.nexus_id = Some(page);
+            if let Some((file, version)) = file {
+                info.nexus_file_id = Some(file);
+                info.version = version.or_else(|| info.version.take());
+            }
+        })
     }
 
     /// Saves a profile's load order.
@@ -561,6 +594,25 @@ mod tests {
             again.entries[1],
             Entry::Mod { name: profile("Outfit Manager"), enabled: true, choice: None, wins_over: Vec::new() }
         );
+    }
+
+    #[test]
+    fn a_mods_nexus_page_can_be_said_and_comes_with_a_folder_from_mod_organizer() {
+        let (_tmp, game) = setup();
+        let dir = game.mods_dir().join("Outfits");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("meta.ini"), "[General]\nmodid=107\nversion=1.2\n").unwrap();
+        game.load_order(&profile(FIRST_PROFILE)).unwrap();
+        let info = || game.mod_info(&profile("Outfits"));
+        assert_eq!((info().nexus_id, info().version.as_deref()), (Some(107), Some("1.2")));
+
+        game.edit_mod_info("Outfits", |i| i.ignored_requirements = vec![3]).unwrap();
+        game.set_nexus_page("Outfits", 107, Some((9, None))).unwrap();
+        assert_eq!((info().nexus_file_id, info().version.as_deref()), (Some(9), Some("1.2")));
+        assert_eq!(info().ignored_requirements, [3]);
+        game.set_nexus_page("Outfits", 8, None).unwrap();
+        assert_eq!((info().nexus_id, info().nexus_file_id), (Some(8), None));
+        assert!(info().ignored_requirements.is_empty(), "they were the other page's");
     }
 
     #[test]

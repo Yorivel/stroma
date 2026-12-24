@@ -248,6 +248,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::page_renames,
         commands::ignore_requirement,
         commands::nexus_description,
+        commands::set_nexus_page,
         commands::collections,
         commands::collection,
         commands::collection_plan,

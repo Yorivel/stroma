@@ -102,11 +102,22 @@
   /** What is typed, without the mode's prefix. */
   const sought = $derived((request?.prefix ? value.replace(request.prefix, '') : value).trim());
 
+  /** It is a pick from a list, not a value to type. */
+  const listed = $derived(!!(request?.items || request?.find));
+  /** Whether the rows show their groups: matches of a search are in an order of their own. */
+  const groups = $derived(!sought || !!request?.find);
   /** The items that match, best first (an earlier match first, then the list's own order), with their ranges. */
   const matches = $derived.by(() => {
+    const q = sought;
+    if (request?.find)
+      return request.find(q).map((item, order) => ({
+        item,
+        hits: (q && matchesFuzzy(q, item.label)) || [],
+        descriptionHits: (q && item.description && matchesFuzzy(q, item.description)) || [],
+        order,
+      }));
     const items = request?.items;
     if (!items) return [];
-    const q = sought;
     const out: { item: PickItem; hits: Match[]; descriptionHits: Match[]; order: number }[] = [];
     items.forEach((item, order) => {
       if (q && item.whileEmpty) return;
@@ -120,7 +131,7 @@
     return out;
   });
   const active = $derived(wanted < 0 ? -1 : Math.min(wanted, Math.max(0, matches.length - 1)));
-  const problem = $derived(request && !request.items && request.validate ? request.validate(value) : null);
+  const problem = $derived(request && !listed && request.validate ? request.validate(value) : null);
   /** Under a typed value's field: the problem, else the prompt with how to confirm, else just how to confirm
    *  (quickInput.ts InputBox.prompt, QuickInput.noPromptMessage). */
   const message = $derived(
@@ -256,7 +267,7 @@
     else if (e.ctrlKey && e.key === 'Home' && n) moveTo(0);
     else if (e.key === 'Enter') {
       if (request?.canPickMany) accept();
-      else if (request?.items) choose(active);
+      else if (listed) choose(active);
       else submit();
     } else if (e.key === ' ' && request?.canPickMany && list?.contains(e.target as Node))
       choose(active); // (a click on a row put the focus there)
@@ -290,7 +301,7 @@
 />
 
 {#if request}
-  {const { title, placeholder, items } = $derived(request)}
+  {const { title, placeholder } = $derived(request)}
   <!-- A click outside closes it, as in VS Code (it closes when it loses focus), unless it ignores focus out. -->
   {#if !request.ignoreFocusOut}<div class="backdrop" role="presentation" onpointerdown={() => close()}></div>{/if}
   <!-- (Focusable, as VS Code's: the focus it gets goes on to the field.) -->
@@ -349,9 +360,9 @@
             oninput={() => request?.ontype?.(value)}
             onkeydown={keydown}
             role="combobox"
-            aria-expanded={!!items}
+            aria-expanded={listed}
             aria-controls="quick-input-list"
-            aria-activedescendant={items && active >= 0 ? rowId(active) : undefined}
+            aria-activedescendant={listed && active >= 0 ? rowId(active) : undefined}
           />
           {#if request.canPickMany}<div class="quick-input-count">
               <span class="monaco-count-badge">{checked.length} Selected</span>
@@ -360,15 +371,15 @@
       {#if request.canPickMany}<div class="quick-input-action">
           <button class="monaco-button primary" onclick={accept}>OK</button>
         </div>{/if}
-      {#if !items}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
+      {#if !listed}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
     <div class="quick-input-progress"></div>
-    {#if items && !matches.length && request.noMatches}
+    {#if listed && !matches.length && request.noMatches}
       <div class="quick-input-list" role="status">
         <div class="row focused"><span class="label">{request.noMatches}</span></div>
       </div>
-    {:else if items && matches.length}
+    {:else if listed && matches.length}
       <!-- (Without a field the list takes the focus and the keys, as VS Code's: hideInput.) -->
       <div
         class={['quick-input-list', { 'no-input': request.hideInput }]}
@@ -392,14 +403,14 @@
               {
                 focused: i === active,
                 disabled: item.disabled,
-                separated: item.separator !== undefined && !sought,
+                separated: item.separator !== undefined && groups,
               },
             ]}
             role="option"
             tabindex="-1"
             aria-selected={i === active}
             aria-disabled={item.disabled}
-            aria-label={item.ariaLabel && `${item.ariaLabel}${item.separator && !sought ? `, ${item.separator}` : ''}`}
+            aria-label={item.ariaLabel && `${item.ariaLabel}${item.separator && groups ? `, ${item.separator}` : ''}`}
             onclick={() => choose(i)}
           >
             {#if request.canPickMany}<span
@@ -426,7 +437,7 @@
             {#if item.keybinding}
               <span class="keys"><Keybinding keys={item.keybinding} /></span>
             {/if}
-            {#if item.separator && !sought}<span class="separator">{item.separator}</span>{/if}
+            {#if item.separator && groups}<span class="separator">{item.separator}</span>{/if}
             {#if item.button}
               <span class="item-actions">
                 <button

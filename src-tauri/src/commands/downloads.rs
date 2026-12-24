@@ -174,6 +174,24 @@ pub fn ignore_requirement(
     })
 }
 
+/// Choose Nexus Page...: which page of Nexus Mods a mod is from, and the file of it that is installed, when known.
+#[tauri::command(async)]
+pub fn set_nexus_page(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    name: String,
+    nexus_id: u64,
+    file_id: Option<u64>,
+    version: Option<String>,
+) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.setup.set_nexus_page(&name, nexus_id, file_id.map(|id| (id, version)))?;
+        log::info!("{}: {name} is from page {nexus_id} on Nexus Mods, file {file_id:?}", g.name);
+        Ok(())
+    })
+}
+
 /// The whole description of a Nexus Mods page of the game (`BBCode`), for the mod window; the interface keeps it.
 #[tauri::command]
 pub async fn nexus_description(

@@ -68,6 +68,7 @@
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
+  import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
   import { focusPart } from '#lib/parts.ts';
@@ -1055,6 +1056,28 @@
     },
     showInModList: (name) => void showInModList(name),
   });
+  /** Choose Nexus Page... of a mod (lib/workbench/nexuspage.ts). */
+  const pageHost: NexusPageHost = {
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    get nexusDomain() {
+      return nexusDomain;
+    },
+    cards: () => (current && browse.catalogues[current.game.id]?.cards) || null,
+    readCards: async () => {
+      if (current && nexusDomain) await browse.ready(nexusDomain, current.game.id);
+    },
+    filesOf: async (id) => {
+      await downloads.readFiles(id);
+      return valueOf(downloads.filesOf(id));
+    },
+    edit: (command, args, target) => edit(command, args, target),
+    changed: (game) => downloads.changed(game),
+  };
   $effect(() => unlisten(listen<ScanStep>('nexus-scan', (e) => browse.step(e.payload))));
   /** Opens `game`'s Nexus Mods tab, in its `profile` (the open one's when it is the open game). */
   async function browseNexus(game: string, profile: string) {
@@ -1369,6 +1392,7 @@
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
       ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
+    choosePage: (mod) => void choosePage(pageHost, mod),
     modUpdate: (name) => modUpdate(name),
     unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
     openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),

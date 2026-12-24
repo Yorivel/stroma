@@ -827,6 +827,9 @@ export interface QuickRequest {
   placeholder: string;
   /** A list to pick from; without one the box takes a typed value. */
   items?: PickItem[];
+  /** The rows for what is typed, best first: the request finds them itself (VS Code's quick access providers), and they
+   *  aren't matched again. In place of `items`. */
+  find?: (typed: string) => PickItem[];
   /** The text the box starts with (selected). */
   value?: string;
   /** What the typed text starts with in this mode (VS Code's quick access providers: ">" for commands): not matched. */

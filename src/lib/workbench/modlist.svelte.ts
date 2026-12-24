@@ -53,6 +53,8 @@ export interface ModListHost extends Workbench {
   openModWindow(mod: Entry | null, tab?: ModWindowTab): void;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
+  /** Asks which page of Nexus Mods a mod is from. */
+  choosePage(mod: Entry): void;
   /** "Update to ..." of a mod with an update; empty without one. */
   modUpdate(name: string): MenuEntry[];
   /** The open files of these mods with changes not saved, by name. */
@@ -286,13 +288,20 @@ export class ModListActions {
   /** A mod's Nexus Mods entries (#47): its page; tracking and endorsing it while someone is signed in; its updates. */
   nexusEntries(mod: Entry, one: boolean): MenuEntry[] {
     const id = mod.nexusId;
-    if (!one || id === null || id === undefined || !this.#host.nexusDomain) return [];
+    if (!one || !this.#host.nexusDomain) return [];
+    const choose = {
+      label: 'Choose Nexus Page...',
+      disabled: mod.missing || !!mod.brokenRecord,
+      run: () => this.#host.choosePage(mod),
+    };
+    if (id === null || id === undefined) return ['separator', choose];
     return [
       'separator',
       ...this.#host.downloads.pageEntries(id, mod.version),
       'separator',
       ...this.#host.modUpdate(mod.name),
       ...this.updateEntries(mod.name, mod.updates),
+      choose,
     ];
   }
 
