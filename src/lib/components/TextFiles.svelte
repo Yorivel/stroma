@@ -13,6 +13,7 @@
   import Tree from './Tree.svelte';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { ranges, type Matcher } from '#lib/find.ts';
+  import { nothingFocused } from '#lib/focus.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { baseName, folderOf, shownPath, type FileRow } from '#lib/tree.ts';
   import type { FileView, MenuEntry, TextView } from '#lib/types.ts';
@@ -156,6 +157,8 @@
     shown = doc;
     ed?.setModel(doc.model);
     ed?.restoreViewState(doc.place);
+    // (without a text the editor has nothing that takes the focus)
+    if (active && nothingFocused()) ed?.focus();
   }
   function make(path: string, view: TextView): Doc {
     const { editor, Uri } = lib!.monaco;

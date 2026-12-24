@@ -95,7 +95,8 @@
   /** The menu bar gives the focus back (and the access letters go). */
   function leave() {
     mnemonics = false;
-    if (giveBack) giveBack(bar);
+    // (the focus is on a title, or in the open menu)
+    if (giveBack) giveBack(document.activeElement?.closest('.menubar, .monaco-menu-container'));
     else if (bar?.contains(document.activeElement)) focusContent();
     giveBack = null;
   }
