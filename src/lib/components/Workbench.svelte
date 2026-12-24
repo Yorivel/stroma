@@ -1309,7 +1309,9 @@
   let pageTab = $state<'details' | 'changelog'>('details');
   $effect(() => {
     const modId = openDownload?.modId;
-    if (modId != null && partVisible(partOf('download'))) void downloads.readFiles(modId);
+    if (modId == null || !partVisible(partOf('download'))) return;
+    void downloads.readFiles(modId);
+    downloads.readDescription(modId);
   });
   /** The page's Manage menu, while open (under its gear). */
   let pageMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
@@ -5422,6 +5424,9 @@
       style:top="{viewDrag.image.y}px"
       {@attach holds(viewDrag.image.node)}
     ></div>
+        description={openDownload.modId === null || !nexusDomain
+          ? undefined
+          : downloads.descriptionOf(openDownload.modId)}
   {/if}
   {#if statusBarVisible}<StatusBar
       profile={current?.game.profile ?? '—'}

@@ -1388,7 +1388,9 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   secondary), "Installed: <version>" and the Manage gear; the tabs on a 36 px bar (11 px capitals,
   `panelTitle.*Foreground`, the open one underlined in `panelTitle.activeBorder`, `panelSection.border` under the
   bar). Nexus's pictures are banners, so the picture runs across the top (the approved design) where VS Code puts a
-  128 px icon beside the name. Details lists the downloaded files as the page's additional details (a 120 % title,
+  128 px icon beside the name. Details opens on the page's description, as an extension's on its README
+  (`PageDescription.svelte`): its first 200 px, fading out, with Read More; Tab or the page's find opens it too. Then
+  the downloaded files as the page's additional details (a 120 % title,
   90 % entries): name, version, size, date, installed, and Install / Reinstall each. Above them, Requirements: each
   with where it stands in the open profile (the warning colour for those not installed or switched off), the
   author's note, and Switch On / Get / Ignore / Warn Again / Open. Tested 2026-12-12 on a hidden

@@ -6,11 +6,12 @@
    * separates (author, endorsements, the Nexus page), the summary 10 px under it, the actions 10 px under that (the
    * 11 px label buttons, 22 px, and the Manage gear), then the tabs (11 px capitals on a 36 px bar with the section
    * line under it, the open one underlined). Nexus's pictures are banners, not icons: the picture runs across the
-   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: its requirements and files (PageFiles),
-   * as the page's additional details. Changelog: PageChangelog.
+   * top (the approved design) where VS Code puts a 128 px icon beside the name. Details: its description
+   * (PageDescription), then its requirements and files (PageFiles), as the page's additional details. Changelog: PageChangelog.
    */
   import PageFind from './PageFind.svelte';
   import { READING, valueOf, type Loaded } from '#lib/loaded.ts';
+  import PageDescription from './PageDescription.svelte';
   import PageChangelog from './PageChangelog.svelte';
   import PageFiles from './PageFiles.svelte';
   import WorkButton from './WorkButton.svelte';
@@ -39,6 +40,7 @@
     onlink,
     update,
     files: read = READING,
+    description,
     tab = $bindable('details'),
     onupdate,
     getLabel,
@@ -62,6 +64,8 @@
     update?: DownloadUpdate;
     /** Its page's files, newest first. */
     files?: Loaded<ModFile[]>;
+    /** Its page's description (none: it has no page). */
+    description?: Loaded<string>;
     /** The open tab (kept as other downloads are opened). */
     tab?: 'details' | 'changelog';
     /** "Update to ...". */
@@ -184,6 +188,9 @@
       {#if tab === 'changelog'}
         <PageChangelog {download} files={read} {update} {pageUrl} {onlink} />
       {:else}
+        {#if description}
+          {#key download.key}<PageDescription {description} {onlink} />{/key}
+        {/if}
         <PageFiles
           {download}
           files={read}
