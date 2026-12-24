@@ -98,6 +98,9 @@ Thank you for `LIVE-TESTS.md`: all three failures were real and are repaired. Th
 results to `LIVE-TESTS.md` under a heading of their own, with the commit.
 
 1. **Recycle Bin turned off**, as on this PC: the steps are the first entry under "Phase 4" below.
+   **And something larger than the bin** (throwaway drive or setup; ask the user first, as the bin has to be on with a
+   small size): delete a mod bigger than it. It must stay, with the question. Gone without one is a failure; the log then
+   says "Windows deleted something for good".
 2. **Double click on Install** in Downloads, with several archives under 1 KB: one is installed, not the next as well.
    A click on another Install half a second later still works.
 3. **Command Palette > Refresh** with Downloads open and a new archive in the folder: it is listed.
@@ -105,7 +108,8 @@ results to `LIVE-TESTS.md` under a heading of their own, with the commit.
 5. **A mod's files:** copy a file into another folder of the same mod, then install a new version with Keep My Changes:
    both are there. Make a file in a hidden folder, then the same. Delete a file that is open in a tab with text not
    saved: the question says that the text is lost.
-6. View > Zoom In by mouse, then an arrow key: the mod list still has the keyboard.
+6. Three quick clicks on the x of a tab close three tabs, as in VS Code.
+7. View > Zoom In by mouse, then an arrow key: the mod list still has the keyboard.
 
 ## Phase 1 of the UX audit: built (2026-12-23)
 

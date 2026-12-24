@@ -76,16 +76,25 @@ So a new feature is held against these, and a bug is looked for wherever its cau
 - **Take the target before waiting.** The game, the profile and the rows are taken when the user asks and passed along to
   the end (`targetOf`); after an `await`, "the open one" may be another. The core is told the profile and the names, never
   "the current" or a row's number.
+- **What remembers a thing by its name follows a new one.** Open tabs, every profile's order, tools' paths, a mod's own
+  record: all follow a rename or a move, or none does.
+- **A name from outside isn't a key.** What an installer, Steam, Nexus Mods or a file edited by hand names can come twice
+  and hold any letter: drop doubles where the list is read, and cut text with `get`, never at a byte.
+- **When work leaves the window's thread, ask what can be clicked now that couldn't be before.** Changes to one game take
+  its turn (`alone`); launching, tools and closing wait for them.
 - **Several rows are one action:** one question, one call to the core, one message that names what failed, and the rest
   still done.
 - **Nothing is lost.** The new one is in place before the old one goes, and that goes to the Recycle Bin. A question is
-  asked only when something is really lost, and it names it. A file that can't be read is left as it is.
+  asked only when something is really lost, and it names it. A file that can't be read is left as it is. "It worked" from
+  Windows or a library isn't proof that a deletion can be undone: look. What the tests do in another way than the program
+  (`#[cfg(test)]` in `files::recycle`) is tried on Windows by hand.
 - **An effect doesn't follow what it sets off.** In an `$effect`, name what it follows and put the rest in `untrack`:
   everything read before the first `await` counts, in the functions it calls too.
 - **The place is kept.** Reading again, switching tabs or a rename moves neither the scroll place, the active row, the
   selection nor what is being typed. The keyboard is never left nowhere (`lib/focus.ts`).
-- **Seen, not assumed.** It is done when it was tried: with the mouse, without it, with nothing in the list, with three
-  hundred, while something else runs, and with the core answering an error. Say what wasn't tried.
+- **Seen, not assumed.** It is done when it was tried: with the mouse, a double click too, without it, with nothing in
+  the list, with three hundred, while something else runs, and with the core answering an error. Say what wasn't
+  tried.
 
 ## Files people may open
 
@@ -140,6 +149,7 @@ acted on.
   mod installed). `debug`: details for tracing a problem.
 - Say what happened and with what: `"profile switched: Default -> Testing (41 mods)"`, not `"switching profile"`.
 - Never log the user's name, account details or sign-in tokens. Prefer paths relative to the folder they belong to.
+- A line about many things names the first few and how many there were.
 
 ## Releasing
 
