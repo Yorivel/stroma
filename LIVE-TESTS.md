@@ -16,12 +16,12 @@ Marks: **passed**, **FAILED**, **not tested** (with why).
 
 ## Asked for first
 
-| Test                                                                                                                        | What happened                                                                                                                 | Result         |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| 300 mods, away and back ten times (`WM_KILLFOCUS` / `WM_SETFOCUS` to the window; the page got `blur` and `focus` each time) | Worst gap between two frames 6 ms, no long task. Scroll place, selection of four mods, active row and keyboard focus the same | passed         |
-| The same, while something changed outside: a new archive in Downloads, a new mod folder                                     | The mod list grew by the new mod without Refresh, place and selection stayed. (The archive's row was not looked at)           | passed         |
-| The same with a rename box open                                                                                             | "Half typed" was still there and still had the keyboard                                                                       | passed         |
-| The warning that the mods didn't come in never shows falsely                                                                | Needs a game started with mods                                                                                                | not tested yet |
+| Test                                                                                                                        | What happened                                                                                                                 | Result |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 300 mods, away and back ten times (`WM_KILLFOCUS` / `WM_SETFOCUS` to the window; the page got `blur` and `focus` each time) | Worst gap between two frames 6 ms, no long task. Scroll place, selection of four mods, active row and keyboard focus the same | passed |
+| The same, while something changed outside: a new archive in Downloads, a new mod folder                                     | The mod list grew by the new mod without Refresh, place and selection stayed. (The archive's row was not looked at)           | passed |
+| The same with a rename box open                                                                                             | "Half typed" was still there and still had the keyboard                                                                       | passed |
+| The warning that the mods didn't come in never shows falsely                                                                | The Witcher 1, 24 s: no warning                                                                                               | passed |
 
 ## Phase 1: nothing goes wrong, nothing is lost
 
@@ -264,7 +264,7 @@ Automated: interface 327 of 327, core 362 passed, 0 failed, 12 ignored.
 ### Programs that see the mods
 
 Own small programs, run from Stroma as tools of The Witcher (never launched itself; its folder was the same before and after). The card and
-the warning that the mods didn't come in are the same for a tool and a game, but **a game itself was not started yet**.
+the warning that the mods didn't come in are the same for a tool and a game. A game itself: next part.
 
 | Test                                                                       | What happened                                                                                                                                      | Result |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -273,6 +273,32 @@ the warning that the mods didn't come in are the same for a tool and a game, but
 | A tool that misses a DLL                                                   | "'Missing' ended right away: a file it needs is missing, 0xC0000135."                                                                              | passed |
 | A file made in a mod while it runs (core call)                             | Refused: "it is running: close it first"                                                                                                           | passed |
 | A tool run while a mod of 120,000 files is deleted                         | Waits 6.4 s for the delete ("Deleting 1 mod"), then starts by itself                                                                               | passed |
+
+### A game started: The Witcher 1, three times
+
+From the test library, on the visible desktop, "Mods Outside Stroma" off in the installed Stroma for that time (the user's OK) and on again
+afterwards. Saves, registry settings, the game's folder and the installed Stroma's files were compared before and after: the same, but for
+the dates of Stroma's two files in `System`.
+
+| Test                                       | What happened                                                                                               | Result     |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------- |
+| First launch                               | "Checking Game Files" for about a minute (2,993 files) with its percentage, then the game starts by itself  | passed     |
+| Second and third launch                    | The game's process is there after 0.5 s                                                                     | passed     |
+| The running card                           | "Saves Game Is Running. It runs with the mods of its A profile"; no false warning in the longest run (24 s) | passed     |
+| Unlock                                     | The card goes. Launch is greyed; Enable, Rename and Move To stay, for the next start                        | passed     |
+| Delete in the mod list while the game runs | See below                                                                                                   | **FAILED** |
+| The game closed by its window              | The card goes at once, no notification, Stroma's DLL and `StromaVFS.toml` are out of the game's folder      | passed     |
+| The game ended by force after 7 s          | "Saves Game ended right away: exit code 1." The DLL and its file are out too                                | passed     |
+
+Not looked at: whether the game reads a mod's file (the test mods hold none it knows), a save made in the game, Cancel while mods are
+prepared.
+
+#### FAILED (small): the mod list deletes a mod while its game runs, the mod's window doesn't
+
+After Unlock, right click on a mod: Delete is not greyed, and Del asks "Are you sure you want to delete 'One'?". In a mod's own window
+the same Delete is off, with "... is running" (`windowActions` in `Workbench.svelte`; read in the code, not clicked). The list's command
+(`commands.delete` in `modlist.svelte.ts`) has no such check, and the core doesn't refuse either: a core call got as far as the Recycle
+Bin, which refused only because it is off here. The running card itself says that a game can fail when a mod it uses is removed.
 
 ### On the real setup, looking only
 
@@ -288,9 +314,8 @@ changed.
 
 ### Still open
 
-- **A game started:** that the warning never shows falsely there (slow starts, a launcher of its own), Cancel while mods are prepared,
-  saves after a game, commands greyed out, Show in Game Log, Own Settings' first start. The three games this build knows all have "Mods
-  Outside Stroma" on in the installed Stroma, so none may be launched from a test library (rule 11).
+- **With a game started:** a start slower than ten seconds, a launcher of its own, Cancel while mods are prepared, a save made in the
+  game, the file commands of a mod's window greyed out, Show in Game Log, Own Settings' first start.
 - **The user's screen for some minutes:** archives and files dragged from Windows, paste from Windows, Maximize with a real pointer.
 - **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
 - **The user's account:** pause and resume, Mod Manager Download, Update All Mods, Install Another Version, Choose Nexus Page,
