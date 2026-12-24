@@ -576,7 +576,7 @@ pub async fn install_mods(
                     Err(_) => None,
                 };
                 let unpacker = Unpacker { seven_zip, stop: Some(&task.1), told: Some(&told) };
-                let outcome = answer((|| {
+                let outcome = (|| {
                     let old = replace.as_deref().map(|old| g.setup.existing_mod(old)).transpose()?;
                     let mut staged = stage_one(g, &apps, archive, unpacker, old.as_ref(), given)?;
                     let page = g.nexus_domain().zip(staged.info.nexus_id);
@@ -596,8 +596,10 @@ pub async fn install_mods(
                         place(hwnd, g, staged, None, &mut changes)?;
                     }
                     Ok(())
-                })());
-                if let (Err(reason), false) = (outcome, task.stopped()) {
+                })();
+                if task.stopped() && outcome.is_err() {
+                    log::info!("installing {} was cancelled", archive.display());
+                } else if let Err(reason) = answer(outcome) {
                     failed.push(failure(archive, reason, replace.clone()));
                 }
             }
