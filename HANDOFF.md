@@ -17,6 +17,8 @@ again and again without end. `4e2cc56` fixed it. Go by the newest commit.
 `0f99548`), and in `cbed076` what is done to several rows at once could change the wrong profile when another one was
 opened meanwhile (fixed in `4c0523c`).
 
+**Nor `e2f1503` to `e0154e1` for work on a mod's files:** a copy made inside a mod was lost at the next update.
+
 **And not `9426a97` to `1e73ebb`:** closing a menu could take the whole window away (fixed in `3845cde`).
 
 CI passed on `10088ae` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
@@ -189,12 +191,21 @@ for each at once.
 
 **None of it was seen on Windows; the Rust tests ran on CI.** To try:
 
+- **The Recycle Bin, first of all (your FAILED test, phase 1).** `recycle_bin.rs` is new: it stops Windows before it
+  deletes for good. Throwaway setup, bin off as on this PC: delete a mod. "Failed to delete using the Recycle Bin" must
+  come, Cancel must leave the mod, Delete Permanently must remove it. The same for a save copied over another, an update,
+  Game Output moved into a mod, and three mods at once (one question). Then with the bin on for that drive (ask the user
+  before you change it, and put it back): the mod is in the bin, and no second question comes.
+  `cargo test -p stroma -- --ignored what_the_bin` tries the same on two small files.
+
 - Zoom at 100 % and 150 % display scale, and full screen: the window comes back at its size after a restart.
 - Right click in a text box > Paste: Windows may ask for the clipboard. In a rename box and the Command Palette too.
 - Help > About: a Windows box with the versions; Copy puts them on the clipboard.
 - **A mod's files, in a throwaway setup:** rename a file, delete one, add one and edit one. Install a new version of
   the mod: it asks, "Keep My Changes" makes all four again, "Use the Mod's Files" none. Then the same with a renamed
   folder, and with a file you hid.
+- Copy a file into another folder of the same mod, update: both are there.
+- A new version with a folder where you made a file: the question names it under "can't be kept".
 - Rename a file only in its letters' case (a.ini to A.ini). Delete a file, restore it from the Recycle Bin, update: it
   must stay.
 - Cut a file in one mod and paste it into another; start the game: it gets the file from the second mod.
