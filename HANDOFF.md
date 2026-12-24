@@ -21,7 +21,7 @@ opened meanwhile (fixed in `4c0523c`).
 
 **And not `9426a97` to `1e73ebb`:** closing a menu could take the whole window away (fixed in `3845cde`).
 
-CI passed on `10088ae` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
+CI passed on `7580fd6` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
 **Before building anything, read "How a feature behaves" in `CONTRIBUTING.md`:** what the audit taught, for every new
 feature.
