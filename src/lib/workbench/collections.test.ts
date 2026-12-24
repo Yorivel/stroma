@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/dom.ts', () => ({ copyText: async () => {} }));
-vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, error: (m: string) => console.error(m) } }));
+vi.mock('#lib/log.ts', () => ({ log: { info: () => {}, warn: () => {}, error: (m: string) => console.error(m) } }));
 
 import { Collections, tabId, type CollectionsHost } from './collections.svelte';
 import type { Downloads } from './downloads.svelte';
@@ -125,6 +125,18 @@ describe('Collections', () => {
       [tabId('b/Alba', 'abc')]: { game: 'b/Alba', card },
       [tabId('a/Brin', 'abc')]: { game: 'a/Brin', card },
     });
+  });
+
+  it('gives a tab open at the last start back with its name, and reads it as it first shows', async () => {
+    const { collections: c, h } = host();
+    const id = tabId('Alba', 'abc');
+    expect(c.restored(id, [{ id: 'Brin' }])).toBeNull();
+    expect(c.restored('nexus:Alba', h.games)).toBeNull();
+    expect(c.restored(id, h.games, 'Night City')).toEqual({ id, label: 'Night City', icon: 'extensions' });
+    expect(c.tabs[id].read).toBeUndefined();
+    c.shown(tabId('Alba', 'other'));
+    c.shown(id);
+    expect(c.tabs[id].read?.state).toBe('reading');
   });
 
   it("tells each mod's state from the game's downloads", () => {

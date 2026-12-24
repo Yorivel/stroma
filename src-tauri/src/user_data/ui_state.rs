@@ -81,6 +81,8 @@ pub struct UiState {
     pub tabs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_tab: Option<String>,
+    /// The names of the open tabs whose id doesn't say it (a collection's), by tab id: shown until they are read again.
+    pub tab_names: BTreeMap<String, String>,
     /// Where the command palette was dragged; None when it is in its default (docked) place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub palette: Option<PalettePlace>,
@@ -135,6 +137,7 @@ impl Default for UiState {
             status_bar: StatusBarState::default(),
             tabs: None,
             active_tab: None,
+            tab_names: BTreeMap::new(),
             palette: None,
             modal: None,
             find_history: Vec::new(),
@@ -475,6 +478,7 @@ hidden one by one (hidden-layout-controls), by label.",
         ("activity-bar", "Whether the activity bar shows (Customize Layout, View > Appearance)."),
         ("find-history", "What was searched in the find box (Up / Down walk it there), oldest first."),
         ("tabs", "The open editor tabs (profile:<game>|<profile>, home) and the active one."),
+        ("tab-names", "The names of the open tabs whose id doesn't say it (collections), by tab id."),
         (
             "recent",
             "The profiles opened, most recent first, as tab ids: a game opened from Home shows the one opened last.",
@@ -695,6 +699,7 @@ mod tests {
             status_bar: StatusBarState { visible: false, hidden_items: vec!["updates".into()] },
             tabs: Some(vec!["modlist".into()]),
             active_tab: Some("modlist".into()),
+            tab_names: BTreeMap::from([("collection:dev/Game|abc".to_owned(), "A Collection".to_owned())]),
             palette: Some(PalettePlace { top: 0.3, centre: 0.25 }),
             modal: Some(ModalPlace {
                 left: Some(40),

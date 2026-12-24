@@ -267,14 +267,37 @@ export class NexusBrowse {
     const game = host.current?.game;
     if (!game) return;
     if (!host.nexusDomain) return void host.notify('info', `Nexus Mods doesn't list ${game.name}.`);
+    host.openTab(this.#tab(game));
+    await this.#fill(host.nexusDomain, game.id);
+  }
+
+  #tab(game: { id: string; name: string }): Tab {
     const id = tabId(game.id);
     this.tabs[id] = game.id;
-    host.openTab({ id, label: `Nexus Mods: ${game.name}`, icon: 'globe' });
-    const downloads = host.downloads;
-    if (downloads.game !== game.id) void downloads.load(); // (updates and installed pages come from there)
-    if (downloads.tracked === null) void downloads.loadTracked(game.id, false);
-    if (downloads.endorsed === null) void downloads.loadEndorsed(game.id);
-    await this.ready(host.nexusDomain, game.id);
+    return { id, label: `Nexus Mods: ${game.name}`, icon: 'globe' };
+  }
+
+  /** Reads what the tab of the open game shows. */
+  async #fill(domain: string, game: string) {
+    const downloads = this.#host.downloads;
+    if (downloads.game !== game) void downloads.load(); // (updates and installed pages come from there)
+    if (downloads.tracked === null) void downloads.loadTracked(game, false);
+    if (downloads.endorsed === null) void downloads.loadEndorsed(game);
+    await this.ready(domain, game);
+  }
+
+  /** The tab of a game that was open when Stroma was closed, from its id: read when it first shows (`shown`). Null: no
+   *  game's, or the game is gone. */
+  restored(id: string, games: { id: string; name: string }[]): Tab | null {
+    const game = games.find((g) => tabId(g.id) === id);
+    return game ? this.#tab(game) : null;
+  }
+
+  /** Tab `id` shows: one that came back with the start is read now, once its game is the one shown. */
+  shown(id: string) {
+    const { current, nexusDomain } = this.#host;
+    const game = this.tabs[id];
+    if (game && nexusDomain && current?.game.id === game && !this.reads[game]) void this.#fill(nexusDomain, game);
   }
 
   /** Reads a game's catalogue, then scans it when it is stale. */

@@ -115,17 +115,42 @@ export class Collections {
     const id = tabId(game, card.slug);
     this.tabs[id] ??= { game, card };
     this.#host.openTab({ id, label: card.name, icon: 'extensions' }, true);
+    await this.#read(id);
+  }
+
+  async #read(id: string) {
+    const { game, card, details: known } = this.tabs[id];
     const downloads = this.#host.downloads;
     if (downloads.game !== game) void downloads.load(); // (each mod's state comes from the game's downloads)
-    if (this.tabs[id].details !== undefined) return;
+    if (known !== undefined) return;
     this.tabs[id].read = READING;
     const read = await load(
       `collection ${card.slug}`,
       () => invoke<CollectionDetails | null>('collection', { game, slug: card.slug }),
-      () => void this.open(game, card),
+      () => void this.#read(id),
     );
     const details = read.state === 'there' ? read.value : undefined;
-    this.tabs[id] = { ...this.tabs[id], details, read };
+    this.tabs[id] = { ...this.tabs[id], card: card.revision ? card : (details ?? card), details, read };
+  }
+
+  /** The tab of a collection that was open when Stroma was closed, from its id and the `name` it had: read when it first
+   *  shows (`shown`). Null: no collection's, or its game is gone. */
+  restored(id: string, games: { id: string }[], name?: string): Tab | null {
+    const game = games.find((g) => id.startsWith(tabId(g.id, '')))?.id;
+    if (game === undefined) return null;
+    const slug = id.slice(tabId(game, '').length);
+    // (its revision, never 0 on Nexus Mods, says that nothing more is known of it)
+    const numbers = { endorsements: 0, downloads: 0, revision: 0, mods: 0, size: 0 };
+    const card = { slug, name: name ?? slug, summary: '', author: '', picture: null, adult: false, ...numbers };
+    this.tabs[id] = { game, card };
+    return { id, label: card.name, icon: 'extensions' };
+  }
+
+  /** Tab `id` shows: one that came back with the start is read now, once its game is the one shown. */
+  shown(id: string) {
+    const open = this.tabs[id];
+    if (open && !open.read && open.details === undefined && this.#host.current?.game.id === open.game)
+      void this.#read(id);
   }
 
   /** Opens the collection `slug` of `game` known only by its slug: its details read first (again when `fresh`). */

@@ -677,6 +677,8 @@ export interface UiState {
   /** The open tabs' ids and the active one; missing: the default tabs. */
   tabs?: string[];
   'active-tab'?: string;
+  /** The names of the open collections' tabs, by tab id. */
+  'tab-names'?: Record<string, string>;
   /** Where the command palette was dragged (fractions of the window); missing: its default place. */
   palette?: { top: number; centre: number };
   /** Where the modal (Settings) was dragged and its size; missing: centred, at the default size. */

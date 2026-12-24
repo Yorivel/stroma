@@ -2906,7 +2906,7 @@
   let palettePlace = $state<{ top: number; centre: number } | null>(null);
   let modalPlace = $state<ModalPlace>();
   /** The tabs as they were left, until the games are known (then they replace the default tabs once). */
-  let savedTabs: { tabs: string[]; active: string } | null = null;
+  let savedTabs: { tabs: string[]; active: string; names: Record<string, string> } | null = null;
   /** Nothing is written before what was saved has been read (it would overwrite it with the defaults). */
   let restored = $state(false);
   /** Bumped when the find history changes (it isn't reactive itself). */
@@ -2964,7 +2964,7 @@
       // (0.11 saved its columns before there were notes: the new one shows, as it does for everyone)
       if (ui['last-version']?.startsWith('0.11.') && !listState.columns.includes('notes'))
         listState.columns = toggleColumn(shownColumns(listState.columns), 'notes');
-      if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '' };
+      if (ui.tabs) savedTabs = { tabs: ui.tabs, active: ui['active-tab'] ?? '', names: ui['tab-names'] ?? {} };
       lastVersion = ui['last-version'];
       // (no version ran before with this user data: a new install, VS Code's storage isNew -> its onboarding)
       onboarding = !lastVersion;
@@ -3016,6 +3016,7 @@
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
       tabs: tabs.map((t) => t.id),
       'active-tab': activeTab,
+      'tab-names': Object.fromEntries(tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
       'find-history': findHistory.values(),
@@ -3118,8 +3119,8 @@
   });
   let modList = $state<ModList>();
 
-  // At start, once the games and the saved state are known: the tabs as they were left (those that still fit: the mod
-  // list needs a game); with none, Home's tab when the setting says so (VS Code's startupPage.ts: only when no
+  // At start, once the games and the saved state are known: the tabs as they were left (those whose game is still
+  // there); with none, Home's tab when the setting says so (VS Code's startupPage.ts: only when no
   // editor was restored), else no tab (Home shows without one).
   let startedUp = false;
   $effect(() => {
@@ -3134,7 +3135,11 @@
         if (isHome(id)) return { ...HOME, id };
         if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
-        return fileTabs.restored(id, games);
+        return (
+          fileTabs.restored(id, games) ??
+          browse.restored(id, games) ??
+          collections.restored(id, games, saved?.names[id])
+        );
       };
       tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
       const active = saved && savedTabId(saved.active);
@@ -3148,6 +3153,16 @@
         isMajorMinorUpdate(lastVersion, appVersion)
       )
         openTab(RELEASE_NOTES);
+    });
+  });
+
+  // (a collection's and a game's Nexus Mods tab that came back with the start: read as they first show)
+  $effect(() => {
+    const tab = activeTab;
+    void [current?.game.id, nexusDomain];
+    untrack(() => {
+      collections.shown(tab);
+      browse.shown(tab);
     });
   });
 
@@ -5134,29 +5149,33 @@
           {const open = $derived(collections.tabs[activeTab])}
           {const record = $derived(collections.record(open.game, open.card.slug))}
           {const old = $derived(collections.old(open))}
-          <CollectionPage
-            card={open.card}
-            details={open.details}
-            read={open.read}
-            standing={(m) => collections.memberState(m, open.game)}
-            getLabel={downloads.getLabel}
-            doing={downloads.doing}
-            canInstall={current?.game.id === open.game}
-            oninstall={() => open.details && collections.install(open.game, open.details)}
-            onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
-            installed={record?.revision ?? null}
-            progress={record?.installing ?? null}
-            oncontinue={() => void collections.continue(open.game, open.card.slug)}
-            onfinish={() => void collections.finish(open.game, open.card.slug)}
-            changes={old && open.details && record?.revision != null && record.revision < open.details.revision
-              ? collectionChanges(old, open.details.members)
-              : null}
-            onupdate={() => open.details && collections.update(open.game, open.details)}
-            onshow={(mod) => void showInModList(mod)}
-            onopen={(m) => browse.page(m.modId, m.name)}
-            nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
-            onlink={nexusTab.open}
-          />
+          {#if !open.card.revision && open.details === undefined}
+            <LoadState of={open.read ?? READING} what="the collection" />
+          {:else}
+            <CollectionPage
+              card={open.card}
+              details={open.details}
+              read={open.read}
+              standing={(m) => collections.memberState(m, open.game)}
+              getLabel={downloads.getLabel}
+              doing={downloads.doing}
+              canInstall={current?.game.id === open.game}
+              oninstall={() => open.details && collections.install(open.game, open.details)}
+              onget={(m) => void collections.getMember(open.game, open.card.slug, m)}
+              installed={record?.revision ?? null}
+              progress={record?.installing ?? null}
+              oncontinue={() => void collections.continue(open.game, open.card.slug)}
+              onfinish={() => void collections.finish(open.game, open.card.slug)}
+              changes={old && open.details && record?.revision != null && record.revision < open.details.revision
+                ? collectionChanges(old, open.details.members)
+                : null}
+              onupdate={() => open.details && collections.update(open.game, open.details)}
+              onshow={(mod) => void showInModList(mod)}
+              onopen={(m) => browse.page(m.modId, m.name)}
+              nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
+              onlink={nexusTab.open}
+            />
+          {/if}
         {:else if profileOf(activeTab)}
           <LoadState of={listRead?.id === activeTab ? listRead.read : READING} what="the mod list" />
         {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}

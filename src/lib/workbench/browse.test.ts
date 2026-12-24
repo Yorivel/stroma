@@ -71,6 +71,15 @@ describe('the Nexus Mods tab', () => {
     expect([browse.choice('b/Alba').sort, browse.choice('a/Alba').sort]).toEqual(['name', 'endorsements']);
   });
 
+  it('gives the tab open at the last start back, while its game is there', () => {
+    const browse = new NexusBrowse({ current: null, nexusDomain: null } as unknown as BrowseHost);
+    const id = tabId('a/Alba');
+    expect(browse.restored(id, [{ id: 'a/Brin', name: 'Brin' }])).toBeNull();
+    expect(browse.restored(id, [{ id: 'a/Alba', name: 'Alba' }])?.label).toBe('Nexus Mods: Alba');
+    browse.shown(id); // (its game isn't the one shown yet: read once it is)
+    expect(browse.reads).toEqual({});
+  });
+
   it('shows one source, narrowed by filters that combine, most endorsed first', () => {
     expect(names({})).toEqual(['Beta', 'Alpha', 'Gamma', 'Gone Mod']);
     expect(names({ show: 'history' })).toEqual(['Alpha', 'Gamma']);

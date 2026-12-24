@@ -346,7 +346,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   "2 of 4 mods on". Rename and New Profile / Duplicate type the name in its row (`RenameBox`, the mod list's box), a
   new one's in a row after the profile shown (New Profile: empty, every mod off) or the one it copies (Duplicate). A tab shown again is read again: another of the game's tabs may have
   changed its profiles or mods.
-  Restored tabs come back kept (VS Code keeps the preview state; not worth a stored field here).
+  Every tab whose game is still there comes back with the next start (editorGroupModel.ts serialize): profiles, files, a
+  collection's page and a game's Nexus Mods tab; what they show is read when they first show. They come back kept (VS
+  Code keeps the preview state; not worth a stored field here).
 - Editor actions: padding `0 4px`, 4 apart, 22×22 radius 4.
 - Dragging a tab along the strip (`multiEditorTabsControl.ts` onDragStart / computeDropTarget, Modern UI
   `tabs.css:837-845`; `lib/viewdrag.svelte.ts`, as view tabs): the tab's halves pick the side; the line is 2 px the
