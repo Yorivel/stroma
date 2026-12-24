@@ -7,6 +7,7 @@
    * games (a table as the profile's Folders & Workspaces one: 30 px header, 24 px rows). Sizes come per game after
    * the page shows (`sizes`; undefined: still counting). Everything acted on also has its right-click menu.
    */
+  import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -33,6 +34,7 @@
     onremove,
     onbackup,
     onmove,
+    refuses,
     onopen,
   }: {
     /** How the reading of the libraries stands. */
@@ -53,8 +55,10 @@
     onremove: (game: StorageGame) => void;
     /** "Back Up..." for the games selected. */
     onbackup: (games: StorageGame[]) => void;
-    /** "Move to Library..." for the game selected, from this library. */
-    onmove: (game: StorageGame, from: LibraryView) => void;
+    /** "Move to Library..." for the game selected, from this library; `dropped`: it was dragged onto that one. */
+    onmove: (game: StorageGame, from: LibraryView, dropped?: LibraryView) => void;
+    /** Why a game can't go to another library, if there is a reason. */
+    refuses: (game: StorageGame, from: LibraryView, to: LibraryView) => string | undefined;
     /** Enter or a double click on a game: open it. */
     onopen: (game: StorageGame) => void;
   } = $props();
@@ -132,6 +136,37 @@
     } else games.keydown(e);
   }
 
+  /** A game dragged onto another library moves there. */
+  function pressGame(e: PointerEvent, game: StorageGame) {
+    const from = library;
+    if (!from) return;
+    drag.press(e, () => ({
+      dragged: {
+        kind: 'game',
+        library: from.id,
+        move: (to) => onmove(game, from, to),
+        refuses: (to) => (running.includes(game.id) ? `${game.name} is running` : refuses(game, from, to)),
+      },
+      label: game.name,
+    }));
+  }
+  let droppedOn = $state.raw<LibraryView | null>(null);
+  const drops: DropPlace = {
+    scrolls: 'y',
+    leave: () => (droppedOn = null),
+    over(dragged, { element }) {
+      droppedOn = null;
+      const id = element.closest<HTMLElement>('[data-library]')?.dataset.library;
+      const to = libraries.find((l) => l.id === id);
+      if (dragged.kind !== 'game' || !to || to.id === dragged.library) return null;
+      const says = dragged.refuses(to);
+      if (says) return { accept: false, says };
+      droppedOn = to;
+      return { accept: true, says: `to ${to.dir}` };
+    },
+    drop: (dragged) => dragged.kind === 'game' && droppedOn && dragged.move(droppedOn),
+  };
+
   function gameTarget(target: Element, keyboard: boolean): MenuEntry[] | null {
     const id = keyboard && target === table ? games.focused : target.closest<HTMLElement>('[data-game]')?.dataset.game;
     if (!id || !library) return null;
@@ -198,6 +233,7 @@
       aria-activedescendant={dirs.focused === null ? undefined : `library-${dirs.focused}`}
       bind:this={librariesList}
       onkeydown={(e) => dirs.keydown(e)}
+      {@attach takesDrops(drops)}
       {@attach takesFocus()}
       {@attach keepsFocus()}
       {@attach contextmenu(libraryTarget)}
@@ -206,7 +242,10 @@
         <!-- svelte-ignore a11y_click_events_have_key_events (the list takes the keys) -->
         <div
           id="library-{l.id}"
-          class={['monaco-list-row profile-list-item', { selected: l.id === library?.id }]}
+          class={[
+            'monaco-list-row profile-list-item',
+            { selected: l.id === library?.id, 'drop-target': droppedOn?.id === l.id },
+          ]}
           role="option"
           tabindex="-1"
           aria-label="{l.dir}, {l.connected ? gameCount(l.games.length) : 'not connected'}"
@@ -306,6 +345,7 @@
                     aria-selected={games.selection.has(g.id)}
                     data-game={g.id}
                     data-index={i}
+                    onpointerdown={(e) => pressGame(e, g)}
                     onclick={(e) => games.click(e, g.id)}
                     ondblclick={() => onopen(g)}
                   >

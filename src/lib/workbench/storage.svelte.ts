@@ -150,13 +150,23 @@ export class Storage {
     await this.load(true);
   }
 
+  #hasRoom(game: StorageGame, from: LibraryView, to: LibraryView): boolean {
+    const size = this.sizes[game.id]?.total;
+    return size === undefined || !to.drive || to.drive.root === from.drive?.root || to.drive.free > size;
+  }
+
+  /** Why `game` can't be dropped on the library `to`, when there is more to say than that it is there already. */
+  refuses = (game: StorageGame, from: LibraryView, to: LibraryView): string | undefined => {
+    if (!to.connected) return 'Not connected';
+    return this.#hasRoom(game, from, to) ? undefined : 'Not enough room';
+  };
+
   /** "Move to Library...": the libraries to move to (those without room for it on another drive disabled), or a
-   *  folder of the user's own; then the move, with its progress when it copies. */
-  move = (game: StorageGame, from: LibraryView) => {
+   *  folder of the user's own; then the move, with its progress when it copies. `dropped`: the library it was dropped on,
+   *  nothing to ask then. */
+  move = (game: StorageGame, from: LibraryView, dropped?: LibraryView) => {
     const host = this.#host;
     const size = this.sizes[game.id]?.total;
-    const room = (l: LibraryView) =>
-      size === undefined || !l.drive || l.drive.root === from.drive?.root || l.drive.free > size;
     const others = this.libraries.filter((l) => l.connected && l.id !== from.id);
     const run = async (target: { library?: string; own?: string }, dir: string) => {
       const id = `move:${game.id}`;
@@ -183,11 +193,15 @@ export class Storage {
         host.notify('warning', `Moved ${game.name} to ${place}, but its old folder is still there: ${moved.left}.`);
       else host.notify('info', `Moved ${game.name} to ${place}.`);
     };
+    if (dropped) return void run({ library: dropped.id }, dropped.dir);
     host.ask({
       title: `Move ${game.name}${size === undefined ? '' : ` (${bytes(size)})`} to`,
       placeholder: 'Pick a library',
       items: [
-        ...others.map((l) => ({ ...libraryItem(l, room(l) ? [] : ['not enough room']), disabled: !room(l) })),
+        ...others.map((l) => ({
+          ...libraryItem(l, this.#hasRoom(game, from, l) ? [] : ['not enough room']),
+          disabled: !this.#hasRoom(game, from, l),
+        })),
         { id: 'own', label: 'Choose a Folder of Your Own...', icon: 'folder-opened' },
       ],
       onpick: async (item) => {

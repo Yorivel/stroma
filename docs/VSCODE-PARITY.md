@@ -964,6 +964,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   notification, byte by byte (Windows' `CopyFileExW` chunks, so a large file moves the bar too; Cancel stops mid-file).
 - Not yet: the 200-350 px sash between the halves (fixed at 300 for now); the rows' inline action toolbar (their
   right-click menus carry the actions).
+- Stroma's own: a game dragged onto another library moves there, as Move to Library... does; the label at the pointer says
+  when it can't (running, not connected, not enough room).
 
 ## Panel and Output view (#24)
 

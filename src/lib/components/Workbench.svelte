@@ -4533,6 +4533,7 @@
       onremove={storage.remove}
       onbackup={(games) => storage.backUp(games)}
       onmove={storage.move}
+      refuses={storage.refuses}
       onopen={({ id }) => {
         const game = games.find((g) => g.id === id);
         if (game) openFromStorage(game);

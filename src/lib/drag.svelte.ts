@@ -9,7 +9,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { hide as hideHover } from './hover';
 import { DRAG_THRESHOLD, swallowClick, trackPointer } from './pointer';
-import type { Entry, ListPlace } from './types';
+import type { Entry, LibraryView, ListPlace } from './types';
 
 /** What is dragged. */
 export type Dragged =
@@ -18,6 +18,8 @@ export type Dragged =
   /** Mods from elsewhere for the list of `game` (downloads, cards, archives): `put` installs them there, or moves those
    *  that are installed. `files`: from Windows, which the whole window takes. */
   | { kind: 'mods'; game: string; put: (place: ListPlace) => void; files?: boolean }
+  /** A game of the Storage page: `move` moves it to another library. */
+  | { kind: 'game'; library: string; move: (to: LibraryView) => void; refuses: (to: LibraryView) => string | undefined }
   /** A row of a tree or a list, which only that one takes (`of`). */
   | { kind: 'row'; of: object; key: string };
 
