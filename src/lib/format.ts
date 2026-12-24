@@ -66,6 +66,18 @@ export function nameProblem(kind: string, typed: string, taken: string[], folder
 /** A day as the user's Windows writes it; `seconds` since 1970. */
 export const shortDate = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString();
 
+/** When something was written: the time today and yesterday, where it tells one from the next, else the day. */
+export function shortTime(seconds: number, now = new Date()): string {
+  const then = new Date(seconds * 1000);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (then < yesterday || then > now) return shortDate(seconds);
+  const time = then.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return then.getDate() === now.getDate() ? time : `Yesterday ${time}`;
+}
+
+/** Day and time in full, for a tooltip. */
+export const fullTime = (seconds: number): string => new Date(seconds * 1000).toLocaleString();
+
 /** How much room a download's archives take. */
 export const sizeOf = (download: { archives: { size: number }[] }): number =>
   download.archives.reduce((sum, a) => sum + a.size, 0);

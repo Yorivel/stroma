@@ -238,6 +238,14 @@
         ]}
         role="treeitem"
         tabindex="-1"
+        aria-label={[row.label, row.tag, row.description, row.badge, row.mark?.title, row.aside]
+          .filter((s) => s !== undefined && s !== '')
+          .join(', ')}
+        aria-checked={row.check === undefined || row.check === 'none'
+          ? undefined
+          : row.check === 'mixed'
+            ? 'mixed'
+            : row.check === 'on'}
         aria-selected={list.selection.has(row.key)}
         aria-expanded={row.foldable ? !folded[row.key] : undefined}
         aria-level={row.depth + 1}

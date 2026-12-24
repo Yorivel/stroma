@@ -152,7 +152,12 @@
       {#if shown.summary}<div class="description">{shown.summary}</div>{/if}
       <div class="actions">
         {#if behind}
-          <button class="label prominent" disabled={!changes} onclick={onupdate}>
+          <button
+            class="label prominent"
+            disabled={!changes}
+            {@attach hover({ text: changes ? '' : 'Reading what the new revision changes...' })}
+            onclick={onupdate}
+          >
             Update to Revision {details?.revision}
           </button>
         {/if}

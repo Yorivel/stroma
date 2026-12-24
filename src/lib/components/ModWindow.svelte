@@ -76,7 +76,7 @@
     readText: (path: string) => Promise<TextView>;
     writeText: (path: string, text: string, view: TextView) => Promise<string | null>;
     /** The header's buttons (`prominent`: the one in the button colours). */
-    actions: { label: string; prominent?: boolean; disabled?: boolean; run: () => void }[];
+    actions: { label: string; prominent?: boolean; disabled?: boolean; why?: string; run: () => void }[];
     /** The Manage gear was clicked (its menu opens under it, right-aligned). */
     manage?: (at: { x: number; y: number; keyboard: boolean }) => void;
     /** A web address: the mod's page, or a link in the notes. */
@@ -242,7 +242,14 @@
       <div class="actions">
         <!-- (by place, not by label: Disable turning into Enable keeps the focus) -->
         {#each actions as a}
-          <button class={['label', { prominent: a.prominent }]} disabled={a.disabled} onclick={a.run}>{a.label}</button>
+          <button
+            class={['label', { prominent: a.prominent }]}
+            disabled={a.disabled}
+            {@attach hover({ text: a.why ?? '' })}
+            onclick={a.run}
+          >
+            {a.label}
+          </button>
         {/each}
         {#if manage}
           <button

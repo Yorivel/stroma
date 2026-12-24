@@ -561,6 +561,14 @@
           id="profile-{p.name}"
           class={['row list-row', { selected: p.name === activeProfile, focused: p.name === list.focused }]}
           role="option"
+          aria-label={[
+            p.name,
+            p.main && 'main',
+            p.enabledCount !== null && `${p.enabledCount} of ${modCount} mods on`,
+            ...p.own.filter((o) => o.on).map((o) => `own ${o.kind}`),
+          ]
+            .filter(Boolean)
+            .join(', ')}
           aria-selected={p.name === activeProfile}
           data-profile={p.name}
         >

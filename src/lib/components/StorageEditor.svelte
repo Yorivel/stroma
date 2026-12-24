@@ -7,6 +7,7 @@
    * games (a table as the profile's Folders & Workspaces one: 30 px header, 24 px rows). Sizes come per game after
    * the page shows (`sizes`; undefined: still counting). Everything acted on also has its right-click menu.
    */
+  import { hover } from '#lib/hover.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
   import { contextMenu, contextmenu } from '#lib/contextmenu.svelte.ts';
   import { reveal } from '#lib/dom.ts';
@@ -50,8 +51,8 @@
     running: string[];
     /** "Remove Game from Stroma..." for the game selected. */
     onremove: (game: StorageGame) => void;
-    /** "Back Up..." for the game selected. */
-    onbackup: (game: StorageGame) => void;
+    /** "Back Up..." for the games selected. */
+    onbackup: (games: StorageGame[]) => void;
     /** "Move to Library..." for the game selected, from this library. */
     onmove: (game: StorageGame, from: LibraryView) => void;
     /** Enter or a double click on a game: open it. */
@@ -89,7 +90,17 @@
   });
   const pickedGames = $derived(library?.games.filter((g) => games.selection.has(g.id)) ?? []);
   /** The game selected can be moved or removed: it isn't running. */
-  const movable = $derived(pickedGames.length === 1 && !running.includes(pickedGames[0].id));
+  const NONE_PICKED = 'Select a game first';
+  /** Why the game selected can't be moved or removed now. */
+  const fixed = $derived(
+    !pickedGames.length
+      ? NONE_PICKED
+      : pickedGames.length > 1
+        ? 'Select one game only'
+        : running.includes(pickedGames[0].id)
+          ? `${pickedGames[0].name} is running`
+          : '',
+  );
 
   const driveName = (l: LibraryView) =>
     l.drive
@@ -198,6 +209,7 @@
           class={['monaco-list-row profile-list-item', { selected: l.id === library?.id }]}
           role="option"
           tabindex="-1"
+          aria-label="{l.dir}, {l.connected ? gameCount(l.games.length) : 'not connected'}"
           aria-selected={l.id === library?.id}
           data-library={l.id}
           data-index={i}
@@ -311,19 +323,26 @@
               <div class="profile-button-container">
                 <button
                   class="monaco-button primary"
-                  disabled={pickedGames.length !== 1}
-                  onclick={() => onbackup(pickedGames[0])}
+                  disabled={!pickedGames.length}
+                  {@attach hover({ text: pickedGames.length ? '' : NONE_PICKED })}
+                  onclick={() => onbackup(pickedGames)}
                 >
                   Back Up...
                 </button>
                 <button
                   class="monaco-button secondary"
-                  disabled={!movable}
+                  disabled={!!fixed}
+                  {@attach hover({ text: fixed })}
                   onclick={() => onmove(pickedGames[0], library)}
                 >
                   Move to Library...
                 </button>
-                <button class="monaco-button secondary" disabled={!movable} onclick={() => onremove(pickedGames[0])}>
+                <button
+                  class="monaco-button secondary"
+                  disabled={!!fixed}
+                  {@attach hover({ text: fixed })}
+                  onclick={() => onremove(pickedGames[0])}
+                >
                   Remove Game from Stroma...
                 </button>
               </div>

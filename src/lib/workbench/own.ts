@@ -5,7 +5,7 @@
  * shared ones, or deleted), and a confirm when copying would replace some there, naming them. Also the Saves view's rows and menus
  * (the profile's saves and settings files, its own or the shared ones).
  */
-import { bytes, nameLines, shortDate } from '#lib/format.ts';
+import { bytes, fullTime, nameLines, shortTime } from '#lib/format.ts';
 import type { TreeRow } from '#lib/tree.ts';
 import type { Target } from './context';
 import { fromBin, TO_BIN } from './texts';
@@ -213,8 +213,8 @@ export function saveRows(view: SavesView, folded: Record<string, boolean>): Save
         depth: 1,
         label: item.name,
         icon: item.folder ? 'folder' : 'file',
-        aside: [item.modified === null ? '' : shortDate(item.modified), bytes(item.size)].filter(Boolean).join(' · '),
-        title: item.path,
+        aside: [item.modified === null ? '' : shortTime(item.modified), bytes(item.size)].filter(Boolean).join(' · '),
+        title: item.modified === null ? item.path : `${item.path}\nWritten ${fullTime(item.modified)}`,
         kind,
         item,
         foldable: false,

@@ -435,7 +435,7 @@ input {
   background: var(--button-bg);
   color: var(--button-fg);
 }
-.monaco-button.primary:hover {
+.monaco-button.primary:not(:disabled):hover {
   background: var(--button-hover);
 }
 .monaco-button.secondary {
@@ -443,7 +443,7 @@ input {
   color: var(--button-secondary-fg);
   box-shadow: inset 0 0 0 1px var(--button-secondary-border);
 }
-.monaco-button.secondary:hover {
+.monaco-button.secondary:not(:disabled):hover {
   background: var(--button-secondary-hover);
 }
 .monaco-button:disabled {

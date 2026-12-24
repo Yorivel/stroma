@@ -351,7 +351,9 @@
         aria-label="Mods Outside Stroma"
         disabled={isRunning(g)}
         {@attach hover({
-          text: `${on ? OUTSIDE_TIP : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
+          text: isRunning(g)
+            ? `${g.game.name} is running`
+            : `${on ? OUTSIDE_TIP : 'Mods Outside Stroma is off'}. Click to turn ${on ? 'off' : 'on'}`,
         })}
         onclick={() => onoutside(g)}
       >

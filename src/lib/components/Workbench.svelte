@@ -36,7 +36,7 @@
   import Modal from '#lib/components/Modal.svelte';
   import StorageEditor from '#lib/components/StorageEditor.svelte';
   import { oneButton } from '#lib/doubleclick.ts';
-  import { copyText } from '#lib/dom.ts';
+  import { copyText, selectAllHere } from '#lib/dom.ts';
   import InstallDialog from '#lib/components/InstallDialog.svelte';
   import FomodDialog from '#lib/components/FomodDialog.svelte';
   import SortFiles from '#lib/components/SortFiles.svelte';
@@ -737,6 +737,7 @@
     if (!mod) return [];
     const download = downloads.holding(mod.name);
     const archive = download?.archives.find((a) => a.installed.includes(mod.name));
+    const runs = isRunning ? `${current?.game.name} is running` : undefined;
     return [
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
       { label: mod.enabled ? 'Disable' : 'Enable', run: () => modActions.setEnabled([mod], !mod.enabled) },
@@ -745,11 +746,12 @@
             {
               label: 'Reinstall',
               disabled: isRunning,
+              why: runs,
               run: () => void installing.install([downloads.archive(archive.file)], { replace: mod.name }),
             },
           ]
         : []),
-      { ...entryOf(modActions.commands.delete, [mod]), disabled: isRunning },
+      { ...entryOf(modActions.commands.delete, [mod]), disabled: isRunning, why: runs },
     ];
   });
   /** The window's Manage menu, while open. */
@@ -2432,6 +2434,7 @@
       sidebarVisible = false;
       panelVisible = false;
       secondaryVisible = true;
+      void tick().then(() => focusPart('secondary'));
     } else {
       const was = secondaryMaximized!;
       secondaryMaximized = null;
@@ -2977,6 +2980,16 @@
     if (game) return `${game.name} · ${game.profile}`;
     return tabs.find((t) => t.id === activeTab)?.label ?? 'Search';
   });
+  // The window's name in the taskbar and Alt+Tab: the open tab, then the game (windowTitle.ts:51 defaultWindowTitle).
+  $effect(() => {
+    const shown = views[activeTab]?.game;
+    const tab = tabs.find((t) => t.id === activeTab);
+    const parts = shown ? [shown.profile, shown.name] : [tab?.label, tab && current?.game.name];
+    const title = [...parts, 'Stroma'].filter(Boolean).join(' - ');
+    getCurrentWindow()
+      .setTitle(title)
+      .catch((e) => log.warn(`window title: ${e}`));
+  });
   let modList = $state<ModList>();
 
   // At start, once the games and the saved state are known: the tabs as they were left (those that still fit: the mod
@@ -3369,6 +3382,20 @@
   });
 
   const clickOnce = oneButton();
+  function windowKey(e: KeyboardEvent) {
+    if (dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)) return;
+    if (!e.defaultPrevented && pressOf(e) === 'ctrl+a' && selectAllHere()) e.preventDefault();
+  }
+  // A menu that opened another tab gave the keyboard back to the tab it was for: what is open now takes it.
+  $effect(() => {
+    const open = activeTab;
+    void tick().then(() => {
+      const on = document.activeElement?.closest<HTMLElement>('[data-view-part="editor"] .tab');
+      if (!on?.dataset.id || on.dataset.id === open) return;
+      on.blur(); // (still being read, what is open takes it as soon as it shows)
+      focusContent();
+    });
+  });
 
   let notificationsView = $state<Notifications>();
   /** The newest notification whose toast shows with a button. */
@@ -4265,11 +4292,7 @@
   );
 </script>
 
-<svelte:window
-  onclickcapture={clickOnce}
-  onkeydown={(e) => dispatcher.dispatch(e, commands, bindings, modal !== null || installing.dialog !== null)}
-  bind:innerWidth={windowWidth}
-/>
+<svelte:window onclickcapture={clickOnce} onkeydown={windowKey} bind:innerWidth={windowWidth} />
 
 <Notifications
   bind:this={notificationsView}
@@ -4309,7 +4332,7 @@
 {#if gameCheck}
   <GameCheck
     check={gameCheck}
-    oncancel={() => void call('cancel_task', { id: 'vanilla-check' })}
+    oncancel={() => void call('cancel_task', { id: gameCheck?.prepared == null ? 'vanilla-check' : 'prepare-mods' })}
     oncleanup={() => void cleanUpGameFiles()}
     onfull={() => gameCheck && void checkGameFiles(gameCheck.game, true)}
     oncheckagain={() => gameCheck && void checkGameFiles(gameCheck.game)}
@@ -4462,7 +4485,7 @@
       libraryMenu={storage.libraryMenu}
       gameMenu={storage.gameMenu}
       onremove={storage.remove}
-      onbackup={(game) => storage.backUp([game])}
+      onbackup={(games) => storage.backUp(games)}
       onmove={storage.move}
       onopen={({ id }) => {
         const game = games.find((g) => g.id === id);
@@ -5225,7 +5248,12 @@
       <button
         class="icon-button"
         aria-label="Open on Nexus Mods"
-        {@attach hover({ text: 'Open on Nexus Mods' })}
+        {@attach hover({
+          text:
+            openDownload.modId === null || !nexusDomain
+              ? "Stroma doesn't know this download's page on Nexus Mods"
+              : 'Open on Nexus Mods',
+        })}
         disabled={openDownload.modId === null || !nexusDomain}
         onclick={() => openDownload && downloads.openPage(openDownload.modId)}
       >

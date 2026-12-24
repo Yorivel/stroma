@@ -16,6 +16,7 @@ export interface ListPlace {
 const lists = new Map<string, ListPlace>();
 const folds = new Map<string, Record<string, boolean>>();
 const scrolled = new Map<string, number>();
+const finds = new Map<string, unknown>();
 
 export const listPlace = (name: string): ListPlace | undefined => lists.get(name);
 export const keepListPlace = (name: string, place: ListPlace) => void lists.set(name, place);
@@ -23,10 +24,14 @@ export const keepListPlace = (name: string, place: ListPlace) => void lists.set(
 export const foldsOf = (name: string): Record<string, boolean> => folds.get(name) ?? {};
 export const keepFolds = (name: string, folded: Record<string, boolean>) => void folds.set(name, folded);
 
+/** What a list's find box looks for, as its list has it. */
+export const findOf = <T>(name: string) => finds.get(name) as T | undefined;
+export const keepFind = (name: string, find: unknown) => void finds.set(name, find);
+
 /** What a place shows goes by another name (a profile renamed, a game moved to another library); `to`: a tab's or a
  *  game's new id, or its own. */
 export function renamePlaces(to: (id: string) => string) {
-  for (const places of [lists, folds, scrolled] as Map<string, unknown>[])
+  for (const places of [lists, folds, scrolled, finds] as Map<string, unknown>[])
     for (const [name, place] of [...places]) {
       const now = name.split('|').map(to).join('|');
       if (now === name) continue;

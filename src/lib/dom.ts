@@ -111,3 +111,12 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement): void {
 export const fadeIn = attachment(fadeInAction);
 
 export const inView = attachment(inViewAction);
+
+/** Ctrl+A outside a text field: the text of the page or log the keyboard is in, never that of the whole window
+ *  (editorExtensions.ts SelectAllCommand). Whether it was for this. */
+export function selectAllHere(): boolean {
+  const at = document.activeElement;
+  if (at?.matches('input, textarea, [contenteditable="true"]')) return false; // (its own)
+  if (at && at !== document.body && getComputedStyle(at).userSelect === 'text') getSelection()?.selectAllChildren(at);
+  return true;
+}

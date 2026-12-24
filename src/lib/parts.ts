@@ -17,15 +17,12 @@ export function nextPart(from: string | null, shown: string[], by: -1 | 1): stri
 /** The lists, which a view is focused at before its sections' headers (viewPaneContainer.ts focus). */
 const LIST = ':is([role="tree"], [role="listbox"])[tabindex="0"]';
 
-/** Puts the keyboard in the next part of the window (1), or the one before (-1). */
-export function focusPart(by: -1 | 1) {
+/** Puts the keyboard in the next part of the window (1), the one before (-1), or the one named. */
+export function focusPart(to: -1 | 1 | 'secondary') {
   const parts = [...document.querySelectorAll<HTMLElement>('[data-part]')].filter((p) => p.checkVisibility());
   const from = document.activeElement?.closest<HTMLElement>('[data-part]')?.dataset.part ?? null;
-  const name = nextPart(
-    from,
-    parts.map((p) => p.dataset.part ?? ''),
-    by,
-  );
+  const shown = parts.map((p) => p.dataset.part ?? '');
+  const name = typeof to === 'string' ? to : nextPart(from, shown, to);
   const part = parts.find((p) => p.dataset.part === name);
   if (!part) return;
   if (name === 'editor') {
@@ -37,11 +34,11 @@ export function focusPart(by: -1 | 1) {
     [...of.querySelectorAll<HTMLElement>(selector)].find((e) => e.checkVisibility() && !e.closest('[inert]'));
   const content = first('.content, .panes');
   const tabbable = 'button:not([tabindex="-1"], :disabled), input, [tabindex="0"]';
-  const to =
+  const target =
     part.tabIndex >= 0
       ? part
       : (first('[data-takes-focus]') ??
         (content && (first(LIST, content) ?? first(tabbable, content))) ??
         first(tabbable));
-  to?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true });
 }

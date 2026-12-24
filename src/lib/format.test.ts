@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byName, byPath, bytes, currentFiles, nameProblem, plural, nameLines } from './format';
+import { byName, byPath, bytes, currentFiles, nameLines, nameProblem, plural, shortDate, shortTime } from './format';
 import type { ModFile } from './types';
 
 describe('bytes', () => {
@@ -78,5 +78,17 @@ describe('order', () => {
       'b10\\x',
       'a.txt',
     ]);
+  });
+});
+
+describe('when something was written', () => {
+  const now = new Date(2026, 11, 24, 0, 30);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 5).getTime() / 1000;
+
+  it('says the time today and yesterday, in calendar days, and the day before that', () => {
+    expect(shortTime(at(24, 0), now)).not.toMatch(/Yesterday|2026/);
+    expect(shortTime(at(23, 1), now)).toMatch(/^Yesterday .*05/);
+    expect(shortTime(at(22, 23), now)).toBe(shortDate(at(22, 23)));
+    expect(shortTime(at(25, 1), now)).toBe(shortDate(at(25, 1))); // (a clock that was wrong)
   });
 });

@@ -85,7 +85,7 @@
   } from '#lib/modcolumns.ts';
   import { pressOf } from '#lib/keybindings.ts';
   import { ListState } from '#lib/list.svelte.ts';
-  import { keepsScroll } from '#lib/place.ts';
+  import { findOf, keepFind, keepsScroll } from '#lib/place.ts';
   import { DRAG_IMAGE_OFFSET, DRAG_THRESHOLD, trackPointer } from '#lib/pointer.ts';
   import {
     buildRows,
@@ -233,11 +233,20 @@
   let viewHeight = $state(0);
   let scrollTop = $state(0);
 
-  // --- Find
-  let findOpen = $state(false);
-  let query = $state('');
-  let options = $state<FindOptions>({ matchCase: false, wholeWord: false, regex: false });
-  let onlyMatches = $state(false);
+  // --- Find (as it was left when the list was last shown: a CodeEditorWidget keeps its find box with its tab)
+  interface Find {
+    open: boolean;
+    query: string;
+    options: FindOptions;
+    onlyMatches: boolean;
+    filters: FilterId[];
+  }
+  const NO_OPTIONS: FindOptions = { matchCase: false, wholeWord: false, regex: false };
+  const left = untrack(() => findOf<Find>(place));
+  let findOpen = $state(left?.open ?? false);
+  let query = $state(left?.query ?? '');
+  let options = $state<FindOptions>(left?.options ?? NO_OPTIONS);
+  let onlyMatches = $state(left?.onlyMatches ?? false);
   /** Index into `hitNames` of the current match, or -1. */
   let current = $state(-1);
   /** The match last gone to: the box may be closed since. */
@@ -245,7 +254,8 @@
   let finder = $state<FindWidget>();
 
   /** The filters ticked in the find box's funnel, and its menu while open. */
-  let filters = $state<FilterId[]>([]);
+  let filters = $state<FilterId[]>(left?.filters ?? []);
+  $effect(() => keepFind(place, $state.snapshot({ open: findOpen, query, options, onlyMatches, filters })));
   let filterMenu = $state<{ x: number; y: number; keyboard: boolean } | null>(null);
   const filterEntries = $derived<MenuEntry[]>([
     ...FILTERS.map((f) =>
@@ -285,10 +295,12 @@
   // A string, so toggling a mod (which rebuilds `hits`) doesn't count as a new search.
   const hitKey = $derived(hitNames.join('\n'));
 
-  // A new search jumps to its first match, as VS Code does while typing.
+  // A new search jumps to its first match, as VS Code does while typing (one that is back leaves the row as it was).
+  let isBack = !!left?.open;
   $effect(() => {
     const empty = hitKey === '';
     untrack(() => {
+      if (isBack) return void (isBack = false);
       if (empty) current = -1;
       else go(0);
     });
@@ -706,6 +718,21 @@
     return `${parts.join('; ')}. Click to see them in Conflicts.`.replace(/^./, (c) => c.toUpperCase());
   }
 
+  /** A row's name for a screen reader: what it is and what its flags say, not all its cells. */
+  function spoken(row: Row): string {
+    const { entry, part } = row;
+    if (part) return part.folder;
+    if (entry === OUTPUT || entry.isSeparator) return entry.name;
+    const f = flagsOf(entry);
+    const says = [
+      f.update !== undefined && updateText(f.update),
+      (f.check || f.broken || f.needs?.length) && checkText(entry),
+      f.conflicts && `conflicts: ${plural(f.conflicts.wins, 'file')} won, ${f.conflicts.loses} lost`,
+      entry.changes && 'changed by you',
+    ];
+    return [entry.name, entry.version, ...says].filter(Boolean).join(', ');
+  }
+
   /** The update note's hover (#11): the update and the files, a few named. */
   function updateTip(note: UpdateNote): string {
     const files = [...note.changed, ...note.gone.map((f) => `${f} (removed)`)];
@@ -720,7 +747,6 @@
 
   /** The update flag's hover. */
   const updateText = (version: string) => `Update to ${version || 'the newest file'}`;
-  /** Why a mod is to be checked. */
   /** The warning flag's hover: every reason it shows, one after the other. */
   const checkText = (entry: Entry) =>
     [
@@ -1083,7 +1109,7 @@
         tabindex="-1"
         role="checkbox"
         aria-checked={entry.enabled}
-        aria-label="{entry.enabled ? 'Disable' : 'Enable'} {entry.name}"
+        aria-label={entry.name}
         onclick={(e) => {
           e.stopPropagation();
           toggleEntry(entry);
@@ -1224,6 +1250,8 @@
     role="treeitem"
     tabindex="-1"
     aria-hidden={pinned || undefined}
+    aria-label={spoken(row)}
+    aria-checked={part || entry.isSeparator || entry === OUTPUT || showsAvailable ? undefined : entry.enabled}
     aria-selected={part ? undefined : list.selection.has(row.key)}
     aria-expanded={foldable(row) ? !folded(row) : undefined}
     aria-level={row.depth + 1}
