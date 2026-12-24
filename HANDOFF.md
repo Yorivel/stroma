@@ -274,8 +274,47 @@ for each at once.
 - Storage: drag a game onto a second (throwaway) library: it moves, with its progress.
 - More tabs than fit: a dragged tab scrolls the strip at its ends.
 
-Phase 6 (undo, Update All Mods, a losing file's menu, Previous and Next in the mod window, descriptions) isn't built. It
-waits for the user's word.
+## Phase 6 of the UX audit: built (2026-12-24)
+
+"What is missing." This was the last phase. In short:
+
+- **Undo** (answer 4): `library/undo.rs`, the last 50 changes of a profile until Stroma closes. Ctrl+Z, Ctrl+Y and
+  Ctrl+Shift+Z in the mod list, two commands in the palette, Undo in the notification from ten mods on.
+- **Conflicts** (answer 17): "Go to 'Gamma'", "Move Below 'Gamma'", and "Compare with 'Gamma'" for a text file.
+- **A mod's window** (answer 18): Previous and Next with "3 of 12", Alt+Up and Alt+Down. Its Nexus description can be read
+  before installing (answer 19).
+- **Updates** (answer 16): Update All Mods..., Check for Mod Updates, the number on the Downloads icon. Install Another
+  Version... in a mod's menu. Choose Nexus Page... for a mod Stroma couldn't match; Mod Organizer's `meta.ini` is read.
+- **Finding things:** Ctrl+P finds the game's files and says which mod each is from. Show in Game Log in a mod's menu. A
+  collection's mods are a list. All tabs come back with the next start.
+- Import Backup takes a game's folder over that holds only its kept downloads. Windows 11's layouts at Maximize.
+
+**None of it was seen on Windows.** In a throwaway setup, unless it says otherwise:
+
+- **The Maximize button, first of all** (`maximize_button.rs`: a window of nothing lies over it, so a mistake there costs
+  the button): a click maximizes and restores, at 100 % and 150 % display scale, with Stroma zoomed in, on a second screen
+  with another scale, with Settings open and after full screen (F11). It lights up under the pointer, darkens while pressed
+  and goes back when the pointer leaves quickly. Pressed there and let go elsewhere, nothing happens. On Windows 11,
+  resting on it shows the layouts and one of them can be picked. The window's top edge above it still resizes.
+- **Undo:** move three mods, turn two off, delete a separator, sort with a tool. Ctrl+Z step by step to the start, Ctrl+Y
+  back. Two profiles: each has its own steps. Undo after a mod was deleted: the rest goes back and the mod stays gone. In
+  a text field Ctrl+Z is still the field's. Launch once afterwards: the game gets the order the list shows.
+- **Update All Mods...** (uses the user's Nexus account, and downloads: ask first): the list is right, unticked ones stay,
+  one that fails doesn't stop the others. Then Install Another Version... back to the old one: Auto Update is off for it.
+- **Choose Nexus Page...** (account: ask first): for a mod installed from a file that isn't from Nexus. By name, and by a
+  pasted link. Then its updates and description show. Copy a mod's folder with a `meta.ini` from Mod Organizer into
+  `Mods\`: its page is there.
+- **Ctrl+P** with a game of many files (safe on the real setup): how long the first key takes until files show, and
+  whether typing stays smooth. Enter shows the file in the Explorer view, the button at its end the mod. After turning a
+  mod off its files are no longer listed.
+- **Compare with** on two mods' `.ini`: what differs is marked. Change the right side and save: the mod has it. Alt+F5. Open
+  the same-named files of two mods in tabs of their own: both show their text (the second one was empty in 0.50.0).
+- **Import Backup:** back up a throwaway game, remove it with its downloads kept, put one more archive into its
+  `Downloads\`, import: mods and profiles are back, and all archives are there. With another file beside `Downloads\` it
+  still refuses, and nothing is changed.
+- **Tabs:** a collection and the Nexus Mods tab open, restart: both are back with their names, and are read when shown.
+- **A collection's page:** arrows, Enter, a click, Ctrl+F.
+- **Show in Game Log** after the game ran once with mods: its lines name the mod. It isn't in the menu without a log.
 
 ## Done
 
@@ -387,8 +426,7 @@ Then, on the same setup: delete ten mods with thousands of files and see whether
 
 ## The user's answers to the UX audit (2026-12-23)
 
-Decided one at a time, from the audit's 19 questions. Built, except
-answers 4, 16, 17, 18 and 19, which are phase 6.
+Decided one at a time, from the audit's 19 questions. All built.
 
 1. **Deleting**: one rule. What is replaced or deleted goes to the Recycle Bin, what is replaced only after the new one
    is in place; nothing goes that isn't Stroma's; a question only when something is really lost.
@@ -448,6 +486,6 @@ care).
 
 ## Next
 
-1. The checks above, then phases 5 and 6 of the UX audit.
+1. The checks above, in this order: "Test again", "Phase 5", "Phase 6". The UX audit's six phases are built.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.
