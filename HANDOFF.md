@@ -296,6 +296,22 @@ for each at once.
   with another scale, with Settings open and after full screen (F11). It lights up under the pointer, darkens while pressed
   and goes back when the pointer leaves quickly. Pressed there and let go elsewhere, nothing happens. On Windows 11,
   resting on it shows the layouts and one of them can be picked. The window's top edge above it still resizes.
+- **Files from Windows into a mod** (`library/mod_additions.rs`; only imitated so far). Throwaway mods, a mod's window, Files:
+  - Drag an `.ini` from Windows Explorer onto a folder, onto a file, beside the rows, and into a mod without files. The
+    folder lights up and the label names it, exactly under the pointer (100 % and 150 %, Stroma zoomed). A folded folder
+    opens after half a second. The file is copied, the original stays, and the row has an A.
+  - Drop a folder `archive` onto a mod that has one: the question names the files both have. Replace: those are the new
+    ones (the old ones in the Recycle Bin; with the bin off it asks before deleting for good), all others are still there.
+  - A `.zip` dropped there is copied in as a file. The same one dropped on the mod list installs.
+  - Copy two files in Windows Explorer, click a folder in the mod, Ctrl+V: it asks, then both are there. Again: "... copy".
+    Copy another file inside Stroma after that and paste: that one. Copy in Windows once more: those.
+  - A big file (over 1 GB): the status bar says "Copying", and the window doesn't stand still. From a USB stick pulled out
+    half way: an error, and the mod is as it was.
+  - Refused with a reason: `Mod.toml` to the top, a mod's own folder into itself, and everything while the game runs.
+  - Then update that mod: the question names what you added, and Keep My Changes keeps it.
+  - Cut a folder and paste it where one of its name is, Replace: they become one (it ended in "already exists" before).
+- **Fix Files...** with several files: Ctrl+click three, drag them into a folder, Space, Leave Out. Save: the mod's folder
+  has them so.
 - **Undo:** move three mods, turn two off, delete a separator, sort with a tool. Ctrl+Z step by step to the start, Ctrl+Y
   back. Two profiles: each has its own steps. Undo after a mod was deleted: the rest goes back and the mod stays gone. In
   a text field Ctrl+Z is still the field's. Launch once afterwards: the game gets the order the list shows.
