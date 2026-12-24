@@ -261,6 +261,19 @@ Automated: interface 327 of 327, core 362 passed, 0 failed, 12 ignored.
 | Maximize with a real pointer: the light under it, the layouts, the window's top edge, 150 %, a second screen | Not possible on the invisible desktop                                                                                                    | open   |
 | 300 mods, away and back ten times                                                                            | Worst gap between two frames 18 ms (debug build), no long task, place and selection kept                                                 | passed |
 
+### Programs that see the mods
+
+Own small programs, run from Stroma as tools of The Witcher (never launched itself; its folder was the same before and after). The card and
+the warning that the mods didn't come in are the same for a tool and a game, but **a game itself was not started yet**.
+
+| Test                                                                       | What happened                                                                                                                                      | Result |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| A 64-bit and a 32-bit tool, 13 s each (the warning comes after about 10 s) | The card goes from "was started with" to "sees Saves Game's files with the mods" within 0.3 s. No warning                                          | passed |
+| A tool that writes two files                                               | They are in Game Output, not in the game's folder: "'Slow64' ended. 2 files it wrote are in Game Output." One that writes nothing: no notification | passed |
+| A tool that misses a DLL                                                   | "'Missing' ended right away: a file it needs is missing, 0xC0000135."                                                                              | passed |
+| A file made in a mod while it runs (core call)                             | Refused: "it is running: close it first"                                                                                                           | passed |
+| A tool run while a mod of 120,000 files is deleted                         | Waits 6.4 s for the delete ("Deleting 1 mod"), then starts by itself                                                                               | passed |
+
 ### On the real setup, looking only
 
 An optimised build. Up in 0.7 s. Two games away and back eight times, and the arrow held in 356 downloads: no gap over 6 ms. Ctrl+P with
@@ -275,8 +288,9 @@ changed.
 
 ### Still open
 
-- **A game started, so the user's word first:** that the warning about missing mods never shows falsely, the running card, Cancel while
-  mods are prepared, Launch after a delete, tools, saves after a game, commands greyed out, Show in Game Log, Own Settings' first start.
+- **A game started:** that the warning never shows falsely there (slow starts, a launcher of its own), Cancel while mods are prepared,
+  saves after a game, commands greyed out, Show in Game Log, Own Settings' first start. The three games this build knows all have "Mods
+  Outside Stroma" on in the installed Stroma, so none may be launched from a test library (rule 11).
 - **The user's screen for some minutes:** archives and files dragged from Windows, paste from Windows, Maximize with a real pointer.
 - **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
 - **The user's account:** pause and resume, Mod Manager Download, Update All Mods, Install Another Version, Choose Nexus Page,
