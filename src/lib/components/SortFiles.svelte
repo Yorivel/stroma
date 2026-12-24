@@ -148,15 +148,22 @@
     change({ ...sorting, items });
   }
 
-  function menu(row: SortRow): MenuEntry[] {
-    const { item, action, check } = row;
+  function menu(row: SortRow, selected: SortRow[]): MenuEntry[] {
+    const { item, action } = row;
+    const one = selected.length === 1;
+    const inMod = selected.filter((r) => r.check !== 'none');
+    const all = inMod.every((r) => r.check === 'on');
     return [
-      ...(action ? [{ label: action.label, run: () => act(row) }] : []),
-      ...(check === 'none' ? [] : [{ label: check === 'on' ? 'Leave Out' : 'Include', run: () => toggle(row) }]),
-      ...(item.dir ? [{ label: 'New Folder...', run: () => newFolder(row.key) }] : []),
+      ...(action && one ? [{ label: action.label, run: () => act(row) }] : []),
+      ...(inMod.length ? [{ label: all ? 'Leave Out' : 'Include', run: () => toggle(selected) }] : []),
+      ...(item.dir && one ? [{ label: 'New Folder...', run: () => newFolder(row.key) }] : []),
     ];
   }
-  const toggle = (row: SortRow) => row.check !== 'none' && change(sort.toggle(sorting, row.key));
+  function toggle(rows: SortRow[]) {
+    const keys = rows.filter((r) => r.check !== 'none').map((r) => r.key);
+    if (keys.length) change(sort.toggle(sorting, keys));
+  }
+  const keysOf = (all: SortRow[]) => all.map((r) => r.key);
 </script>
 
 {#snippet box()}
@@ -189,14 +196,15 @@
       {menu}
       onopen={(row) => row.action && act(row)}
       onaction={act}
-      oncheck={toggle}
+      multiple
+      oncheck={(_, all) => toggle(all)}
       drop={{
         // (a file stands for the folder it is in: explorerViewer.ts, TreeDragOverBubble.Up)
-        land(row, over) {
+        land(_, over, __, all) {
           const folder = over && (over.item.dir ? over.key : over.item.parent);
-          return folder !== null && sort.canMove(sorting, row.key, folder) ? { key: folder, edge: 'into' } : null;
+          return folder !== null && sort.move(sorting, keysOf(all), folder) ? { key: folder, edge: 'into' } : null;
         },
-        put: (row, { key }) => change(sort.move(sorting, row.key, key)),
+        put: (_, { key }, all) => change(sort.move(sorting, keysOf(all), key) ?? sorting),
       }}
       edit={naming && { key: naming.id, box }}
     />

@@ -130,9 +130,10 @@ export function layoutOf(s: Sorting): Layout {
   return layout;
 }
 
-/** Leaves a file or folder out, or takes it in again (a folder with some of its files out: all in). */
-export function toggle(s: Sorting, id: string): Sorting {
-  const files = filesIn(contents(s.items.values()), s.items.get(id)!);
+/** Leaves files and folders out, or takes them in again (with some of their files out: all in). */
+export function toggle(s: Sorting, ids: string[]): Sorting {
+  const inside = contents(s.items.values());
+  const files = ids.flatMap((id) => filesIn(inside, s.items.get(id)!));
   const off = new Set(s.off);
   const out = files.every((f) => !off.has(f.id));
   for (const f of files) {
@@ -146,16 +147,27 @@ export function toggle(s: Sorting, id: string): Sorting {
 export const setRoot = (s: Sorting, id: string): Sorting => ({ ...s, root: id });
 
 /** Whether `id` can be put into the folder `to`: not into itself, where it is already, or beside one of its name. */
-export function canMove(s: Sorting, id: string, to: string): boolean {
+function canMove(s: Sorting, id: string, to: string): boolean {
   const [item, folder] = [s.items.get(id), s.items.get(to)];
   if (!item || !folder?.dir || id === TOP || item.parent === to) return false;
   for (let at = to; at !== TOP; at = s.items.get(at)!.parent) if (at === id) return false;
   return ![...s.items.values()].some((i) => i.id !== TOP && i.parent === to && same(i.name, item.name));
 }
 
-export function move(s: Sorting, id: string, to: string): Sorting {
-  if (!canMove(s, id, to)) return s;
-  return { ...s, items: new Map(s.items).set(id, { ...s.items.get(id)!, parent: to }) };
+/** Puts `ids` into the folder `to`, a folder with what is in it; null: one of them can't go there. Those there already
+ *  stay. */
+export function move(s: Sorting, ids: string[], to: string): Sorting | null {
+  const along = (id: string) => {
+    for (let at = id; at !== TOP;) if (ids.includes((at = s.items.get(at)!.parent))) return true;
+    return false;
+  };
+  const moving = ids.filter((id) => !along(id) && s.items.get(id)!.parent !== to);
+  let next = s;
+  for (const id of moving) {
+    if (!canMove(next, id, to)) return null;
+    next = { ...next, items: new Map(next.items).set(id, { ...next.items.get(id)!, parent: to }) };
+  }
+  return moving.length ? next : null;
 }
 
 /** Makes a folder in `parent`. */

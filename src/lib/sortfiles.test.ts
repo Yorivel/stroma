@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMove, layoutOf, makeFolder, move, setRoot, sortingOf, sortRows, toggle, TOP } from './sortfiles';
+import { layoutOf, makeFolder, move, setRoot, sortingOf, sortRows, toggle, TOP } from './sortfiles';
 import type { FileView, Layout } from './types';
 
 const PATHS = [
@@ -29,36 +29,53 @@ describe('sorting an archive', () => {
   });
 
   it('leaves files and whole folders out', () => {
-    const s = toggle(start(layout('Sword\\Black')), 'Sword\\Black\\bin64\\x.ini');
+    const s = toggle(start(layout('Sword\\Black')), ['Sword\\Black\\bin64\\x.ini']);
     expect(layoutOf(s)).toEqual(layout('Sword\\Black', ['Sword\\Black\\bin64\\x.ini']));
-    expect(layoutOf(toggle(start(), 'Sword\\Gold'))).toEqual(layout('Sword', ['Sword\\Gold']));
+    expect(layoutOf(toggle(start(), ['Sword\\Gold']))).toEqual(layout('Sword', ['Sword\\Gold']));
     // (a folder partly out comes in whole, then goes out whole)
-    const all = toggle(s, 'Sword\\Black\\bin64');
+    const all = toggle(s, ['Sword\\Black\\bin64']);
     expect(layoutOf(all)).toEqual(layout('Sword\\Black'));
-    expect(layoutOf(toggle(all, 'Sword\\Black\\bin64'))).toEqual(layout('Sword\\Black', ['Sword\\Black\\bin64']));
+    expect(layoutOf(toggle(all, ['Sword\\Black\\bin64']))).toEqual(layout('Sword\\Black', ['Sword\\Black\\bin64']));
   });
 
   it('moves files, into the mod and out of it', () => {
     const s = start(layout('Sword\\Black'));
-    const into = move(s, 'Sword\\README.txt', 'Sword\\Black\\bin64');
+    const into = move(s, ['Sword\\README.txt'], 'Sword\\Black\\bin64')!;
     expect(layoutOf(into).moved).toEqual([{ from: 'Sword\\README.txt', to: 'bin64\\README.txt' }]);
-    expect(layoutOf(move(s, 'Sword\\Black\\bin64\\x.ini', 'Sword'))).toEqual(
+    expect(layoutOf(move(s, ['Sword\\Black\\bin64\\x.ini'], 'Sword')!)).toEqual(
       layout('Sword\\Black', ['Sword\\Black\\bin64\\x.ini']),
     );
     const { sorting, id } = makeFolder(s, 'Sword\\Black', 'ui');
     expect(layoutOf(sorting), 'an empty folder is nothing').toEqual(layout('Sword\\Black'));
-    expect(layoutOf(move(sorting, 'Sword\\Gold\\bin64', id)).moved).toEqual([
+    expect(layoutOf(move(sorting, ['Sword\\Gold\\bin64'], id)!).moved).toEqual([
       { from: 'Sword\\Gold\\bin64', to: 'ui\\bin64' },
     ]);
   });
 
   it('knows where nothing can go', () => {
     const s = start();
-    expect(canMove(s, 'Sword', 'Sword\\Black')).toBe(false);
-    expect(canMove(s, 'Sword\\Gold\\bin64', 'Sword\\Black')).toBe(false); // (there is a bin64 already)
-    expect(canMove(s, 'Sword\\README.txt', 'Sword')).toBe(false);
-    expect(canMove(s, 'Sword\\README.txt', 'Sword\\Black\\bin64\\x.asi')).toBe(false);
-    expect(canMove(s, 'Sword\\README.txt', TOP)).toBe(true);
+    expect(move(s, ['Sword'], 'Sword\\Black')).toBeNull();
+    expect(move(s, ['Sword\\Gold\\bin64'], 'Sword\\Black')).toBeNull(); // (there is a bin64 already)
+    expect(move(s, ['Sword\\README.txt'], 'Sword')).toBeNull();
+    expect(move(s, ['Sword\\README.txt'], 'Sword\\Black\\bin64\\x.asi')).toBeNull();
+    expect(move(s, ['Sword\\README.txt'], TOP)).not.toBeNull();
+  });
+
+  it('moves and leaves out several at once', () => {
+    const s = start();
+    // (a folder takes what is in it along, also when that is picked too)
+    const both = move(s, ['Sword\\Gold', 'Sword\\Gold\\bin64', 'Sword\\README.txt'], TOP)!;
+    expect([...both.items.values()].filter((i) => i.parent === TOP && i.id !== TOP).map((i) => i.id)).toEqual([
+      'Sword',
+      'Sword\\Gold',
+      'Sword\\README.txt',
+    ]);
+    expect(both.items.get('Sword\\Gold\\bin64')!.parent).toBe('Sword\\Gold');
+    // (one that can't go keeps them all)
+    expect(move(s, ['Sword\\README.txt', 'Sword\\Gold\\bin64'], 'Sword\\Black')).toBeNull();
+    const off = toggle(s, ['Sword\\README.txt', 'Sword\\Gold']);
+    expect(off.off.has('Sword\\README.txt')).toBe(true);
+    expect(toggle(off, ['Sword\\README.txt', 'Sword\\Black']).off.has('Sword\\README.txt')).toBe(false);
   });
 
   it('shows a layout as it was left', () => {

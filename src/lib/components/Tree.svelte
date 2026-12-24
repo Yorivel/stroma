@@ -62,8 +62,8 @@
     multiple?: boolean;
     /** A row's button was pressed. */
     onaction?: (row: Row) => void;
-    /** A row's checkbox was pressed. */
-    oncheck?: (row: Row) => void;
+    /** A row's checkbox was pressed, or Space on it: then with those selected with it. */
+    oncheck?: (row: Row, all: Row[]) => void;
     /** Rows can be dragged (those that are to move): where `row` lands with the pointer over `over` (null: under the last
      *  row), in its lower half or not; null: nowhere. And putting it there. `all`: the rows selected with it, itself too. */
     drop?: {
@@ -217,7 +217,7 @@
     else if (key === 'ArrowRight') {
       if (open && rows[at + 1]?.depth === row.depth + 1) list.focus(rows[at + 1].key);
     } else if (key === ' ') {
-      if (oncheck) oncheck(row);
+      if (oncheck) oncheck(row, picked(row));
       else fold(row);
     } else return false;
     return true;
@@ -326,7 +326,7 @@
             disabled={row.check === 'none'}
             onclick={(e) => {
               e.stopPropagation();
-              oncheck?.(row);
+              oncheck?.(row, [row]);
             }}
             ondblclick={(e) => e.stopPropagation()}
           >
