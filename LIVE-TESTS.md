@@ -156,3 +156,38 @@ Remarks:
 Ignored one file between Mod 000 and Mod 280: gone from the view on both sides, the count went from 2 to 1. It survives a restart, and
 follows the rename of Mod 000 in `Load order.toml`. Show Ignored Conflicts shows it again, dimmed. passed. (A file in an archive, and
 that the game still gets the same winner: not tested.)
+
+## On the real setup, looking only
+
+An optimised build of the same commit on the user's own library. Nothing was started, installed, deleted or switched.
+
+| Test                                                                                                                              | What happened                                                                       | Result |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------ |
+| Start                                                                                                                             | Up in 1.1 s                                                                         | passed |
+| Two games (78 and 66 rows shown), away and back eight times                                                                       | Worst gap between two frames 6 ms, the place kept                                   | passed |
+| Arrow key held in Downloads (47 and 356 of them)                                                                                  | Worst gap 12 and 6 ms                                                               | passed |
+| 954 entries compared before and after: load orders, `Mod.toml`, Generated, notes and DLLs in the game folders, Stroma's own files | Only `State.toml` (the interface's state) had changed; the earlier one was put back | passed |
+
+## Parity checks against VS Code (`tools/parity/checks`, the `*_bg.py` ones)
+
+Run on the invisible desktop with a throwaway library, 27 in all. **A finished run is not a pass:** most only print values from both apps, and
+those were not all compared.
+
+- **Finished (17):** activity_centre, contextmenus, frame, hovers, keybindings, menus, modal, onboarding, palette, panel,
+  scrollbar_reveal, settings, sidebar, statusbar, tabs, theme_dump, tokens. tokens gives a verdict of its own: 145 match, 0 differ.
+- **Stopped, the test setup doesn't have what they need (5):** checkboxes, drag, find and modlist want the dev library with its
+  "Parity" profile, accounts the dev server. Not tested.
+- **Stopped, cause not looked into (5):** layout, scrollbars, sidebar_keys (script error in the page), motion (an element to click
+  wasn't there), notifications (no toast came). Either the test setup or a real difference; not tested.
+- The checks that take over the screen were not run.
+
+## Not tested
+
+- **Needs a game or a tool started, so the user's word first:** the warning that the mods didn't come in, the running card, a slow
+  start, a launcher, Stroma's DLL gone, tools, saves after a game, Launch right after a delete, commands greyed out while it runs,
+  Own Settings' first start.
+- **Needs another machine or setup:** Cancel in the uninstaller, a drive pulled out, restoring from the Recycle Bin and the bin's size
+  limits (it is off here), display scale 150 %.
+- **Would use the user's account:** pause and resume a download, Mod Manager Download, Update on several.
+- **Not done:** Narrator by ear, files dragged in from Explorer, snap layouts, Move Game with its tabs open, conflicts inside archives,
+  two games with the same mod number, dropping while the list changes.
