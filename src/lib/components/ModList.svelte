@@ -353,6 +353,11 @@
     list.focus(keys[0], 'alone');
     list.select(keys);
   }
+  /** The profile's mods as the list shows them: in its order, without those a filter or a folded separator hides. */
+  export const shownMods = (): Entry[] =>
+    showsAvailable ? [] : rows.flatMap((r) => (r.part || r.entry.isSeparator || r.key === OUTPUT_KEY ? [] : [r.entry]));
+  /** Makes mod `name` the active row; the keyboard stays where it is. */
+  export const activate = (name: string) => show(name, false);
   /** Whether separator `name` is folded. */
   export const isFolded = (name: string) => !filtering && !!collapsed[name];
   /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). `said`: what a

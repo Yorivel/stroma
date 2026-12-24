@@ -39,6 +39,7 @@ function host(entries: Entry[], edits: [string, Record<string, unknown>][] = [])
     edit: async (command, args) => void edits.push([command, args]),
     tools: { problem: () => null, modProgram: async () => {} } as unknown as Tools,
     opened: () => {},
+    went: () => {},
   };
   return { h, state };
 }
@@ -183,5 +184,21 @@ describe('ModWindowArea', () => {
     const files = { source: 'A', paths: ['d\\a.txt'], cut: true };
     expect(movesOf('paste_mod_files', { name: 'B', into: '', files })[0].now).toEqual({ mod: 'B', path: 'a.txt' });
     expect(movesOf('paste_mod_files', { name: 'B', into: '', files: { ...files, cut: false } })).toEqual([]);
+  });
+
+  it('goes through the mods as the list shows them, and keeps the tab', async () => {
+    const [a, b, c] = [{ ...mod('A'), nexusId: 1 } as Entry, mod('B'), mod('C')];
+    const area = new ModWindowArea(host([a, b, c]).h);
+    await area.show(a, 'notes');
+    const shown = area.navigation([c, a]);
+    expect([shown?.current, shown?.total]).toEqual([1, 2]);
+    shown?.go(0);
+    await vi.waitFor(() => expect(area.open).toMatchObject({ name: 'C', tab: 'notes' }));
+    expect(area.navigation([a, b])).toMatchObject({ current: 2, total: 3 });
+    await area.show(a, 'nexus');
+    area.navigation([])?.go(1);
+    await vi.waitFor(() => expect(area.open).toMatchObject({ name: 'B', tab: 'files' }));
+    await area.show(null);
+    expect(area.navigation([a])).toBeUndefined();
   });
 });

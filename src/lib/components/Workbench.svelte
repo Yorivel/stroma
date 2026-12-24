@@ -657,6 +657,7 @@
       nexusTab.reset();
       if (mod?.nexusId != null) downloads.readPage(mod.nexusId);
     },
+    went: (mod) => void modList?.activate(mod.name),
   });
   const openModWindow = (mod: Entry | null, tab?: ModWindowTab) => void modWindow.show(mod, tab);
   const closeMod: () => Promise<boolean> = modWindow.close;
@@ -847,12 +848,12 @@
     if (picked.length > 1) return conflictsMenu(row, picked);
     const output = row.mod === OUTPUT;
     const path = row.path;
-    const entries: MenuEntry[] = [
     const places = [
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }]),
       ...otherEntries(row),
     ];
-      ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }, 'separator' as const]),
+    const entries: MenuEntry[] = [
+      ...(places.length ? [...places, 'separator' as const] : []),
       ...(output ? [] : winEntries(row.mod, row.winners ?? [])),
       ...ignoreEntries(row),
       ...(path || !output
@@ -864,7 +865,6 @@
     return entries.length ? entries : null;
   }
 
-  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
   /** The way from a shared file to the mods it is shared with, and out of losing it: "Move Below 'Gamma'". */
   function otherEntries({ mod, others = [], losesTo }: ConflictRow): MenuEntry[] {
     const goTo = others
@@ -885,6 +885,7 @@
     ];
   }
 
+  /** The menu of several rows: what can be done to all of them; Reveal is for the one it was opened on. */
   function conflictsMenu(row: ConflictRow, picked: ConflictRow[]): MenuEntry[] | null {
     const paths = picked.flatMap((r) => r.path ?? []);
     const entries: MenuEntry[] = [
@@ -4622,6 +4623,7 @@
   <Modal
     title={mod?.name ?? OUTPUT}
     icon={mod ? 'extensions' : 'output'}
+    navigation={modWindow.navigation(modList?.shownMods() ?? [])}
     bind:place={modalPlace}
     onclose={() => void closeMod()}
   >

@@ -458,6 +458,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   page in the side bar (app.css `.mod-page`).
 - Opened by a double-click on the mod or Enter, as an extension's page is from the Extensions view. Where it was dragged
   and its size are the modal's, as for Settings.
+- Previous and Next with "3 of 12" in the middle of its title (`modalEditorPart.ts:301-331`, `:418-427`; Alt+Up / Alt+Down,
+  `editorCommands.ts:1687-1725`): through the mods as the list shows them, or all of the profile's when the open one is
+  hidden there. The tab stays, unsaved text is asked about as on closing, and the list's active row follows.
 - Files: the shared tree, with several rows selected as in the Explorer (Ctrl and Shift clicks, Shift with the arrows,
   Ctrl+A). Stroma's own: the eye at a row's end (`eye` / `eye-closed`, as the layout picks' buttons), shown while the
   pointer is on the row, always on a hidden file, which is dimmed with all that is in it.
