@@ -19,6 +19,7 @@ use crate::error::{io as io_error, Error, Result};
 use crate::files::{self, FolderName};
 use crate::games::{ManagedGame, GAME_FILE};
 use crate::libraries::Library;
+use crate::library::GameSetup;
 use crate::user_data::UserData;
 
 /// What goes into a backup besides the mods (which always do).
@@ -225,7 +226,8 @@ pub fn game_of(archive: &Path) -> Result<(crate::games::GameFile, bool)> {
 }
 
 /// Imports the backup `archive` into `library` as the folder of the game it holds, refused when the library has a
-/// folder of that name. `cancel` and `progress` as for [`back_up`]. The game's folder name, or None if cancelled.
+/// folder of that name with more in it than the downloads kept when the game was removed: those stay, the backup's
+/// beside them. `cancel` and `progress` as for [`back_up`]. The game's folder name, or None if cancelled.
 pub fn import(
     archive: &Path,
     library: &Library,
@@ -234,19 +236,59 @@ pub fn import(
 ) -> Result<Option<FolderName>> {
     let name = game_in(archive)?;
     let target = library.dir.join(name.as_str());
-    if target.exists() {
+    let kept = target.exists();
+    if kept && !crate::games::is_left_behind(&target) {
         return Err(Error::exists("Game folder", target.display().to_string()));
     }
     let partial = library.dir.join(format!("{name}.importing"));
     let _ = std::fs::remove_dir_all(&partial);
     let extracted = extract(archive, &partial, cancel, progress);
     if let Ok(true) = extracted {
-        std::fs::rename(&partial, &target).map_err(io_error("rename", &partial))?;
+        if kept {
+            let joined = join(&partial, &target);
+            let _ = std::fs::remove_dir_all(&partial);
+            joined?;
+        } else {
+            files::rename(&partial, &target).map_err(io_error("rename", &partial))?;
+        }
         log::info!("backup: imported {} into {}", archive.display(), library.dir.display());
         return Ok(Some(name));
     }
     let _ = std::fs::remove_dir_all(&partial);
     extracted.map(|_| None)
+}
+
+/// Moves the unpacked game `from` into `to`, the folder with its kept downloads. Those aren't touched: a download that
+/// is in both stays the kept one. `Game.toml`, which makes the folder a game, goes last, and when something can't be
+/// moved, what was goes back.
+fn join(from: &Path, to: &Path) -> Result<()> {
+    let children = |dir: &Path| -> Result<Vec<PathBuf>> {
+        Ok(std::fs::read_dir(dir).map_err(io_error("read", dir))?.flatten().map(|e| e.path()).collect())
+    };
+    let (new, kept) = (GameSetup::at(from).downloads_dir(), GameSetup::at(to).downloads_dir());
+    let mut paths = children(from)?;
+    if new.is_dir() && kept.is_dir() {
+        paths.retain(|path| !crate::libraries::same_dir(path, &new));
+        paths.extend(children(&new)?);
+    }
+    paths.sort_by_key(|path| path.ends_with(GAME_FILE));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for path in paths {
+        let target = to.join(path.strip_prefix(from).unwrap_or(&path));
+        if target.exists() {
+            continue;
+        }
+        if let Err(e) = files::rename(&path, &target) {
+            for (path, target) in moved.iter().rev() {
+                if let Err(e) = files::rename(target, path) {
+                    log::warn!("backup: {} stays: {e}", target.display());
+                }
+            }
+            return Err(io_error("move", &path)(e));
+        }
+        moved.push((path, target));
+    }
+    Ok(())
 }
 
 /// Unpacks `archive`'s top folder into `into` (each path checked to stay inside it).
@@ -347,6 +389,40 @@ mod tests {
         let with_dll = tmp.path().join("with dll.zip");
         assert!(back_up(&data, &game, include, &with_dll, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
         assert!(game_of(&with_dll).unwrap().1);
+    }
+
+    #[test]
+    fn a_backup_joins_the_downloads_kept_when_its_game_was_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = UserData { dir: tmp.path().join("AppData") };
+        data.create_folders().unwrap();
+        let library = crate::libraries::add(&data, &tmp.path().join("A")).unwrap();
+        let app = crate::games::tests::steam_app(&tmp, 7, "Game");
+        let added = crate::games::add_steam_game_to(&data, &library, &[app], 7).unwrap();
+        let game = ManagedGame::open(&data, &added.id).unwrap();
+        let dir = game.setup.dir.clone();
+        crate::testing::files(&dir, &[("Mods\\A\\a.bin", "a"), ("Downloads\\a.zip", "old"), ("Downloads\\b.zip", "b")]);
+        let to = tmp.path().join("backup.zip");
+        let import = || super::import(&to, &library, &AtomicBool::new(false), &mut |_, _| {});
+        let include = Include { profiles: true, downloads: true };
+        assert!(back_up(&data, &game, include, &to, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
+        game.remove(&data, true, &crate::games::delete_for_good).unwrap();
+        crate::testing::files(&dir, &[("Downloads\\a.zip", "kept"), ("Downloads\\c.zip", "c")]);
+        std::fs::remove_file(dir.join("Downloads\\b.zip")).unwrap();
+
+        // (something of the user's beside them: not taken over)
+        std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+        assert!(import().is_err());
+        assert!(!dir.join(GAME_FILE).exists());
+        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+
+        assert_eq!(import().unwrap().unwrap().as_str(), "Game");
+        let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
+        assert_eq!(read("Mods\\A\\a.bin"), "a");
+        assert_eq!(["a.zip", "b.zip", "c.zip"].map(|f| read(&format!("Downloads\\{f}"))), ["kept", "b", "c"]);
+        assert!(ManagedGame::open(&data, &added.id).is_ok());
+        assert!(!library.dir.join("Game.importing").exists());
+        assert!(import().is_err(), "(a game again)");
     }
 
     #[test]

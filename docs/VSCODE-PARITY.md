@@ -973,7 +973,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   its progress. Import Backup... (the split button's arrow, a library's menu) opens Windows' file picker, then a
   library pick (the drive's free space), then the progress. Several games picked (or Back Up All Games..., a library's
   menu and the palette) ask the same question once, then Windows' folder picker (`pick_folder`, as VS Code's Open
-  Folder), one `<game> <date>.zip` each.
+  Folder), one `<game> <date>.zip` each. A folder of the game's name that holds only the downloads kept when it was removed is
+  taken over, as Add a Game does: they stay, the backup's beside them.
 - Make Default for This Drive (a library's menu) is a checked item, as VS Code's toggles in context menus; the drive's
   own StromaLibrary shows it checked and disabled while no other library holds it (nothing to turn off).
 - Move to Library... (the mockup's pick): "Move <game> (<size>) to" with the other libraries (free space; disabled

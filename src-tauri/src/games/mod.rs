@@ -789,8 +789,8 @@ pub(crate) fn delete_for_good(path: &Path) -> Result<()> {
 }
 
 /// Whether the folder `dir` holds nothing but the downloads kept when its game was removed ([`remove_folder`]): the game
-/// added again takes it over.
-fn is_left_behind(dir: &Path) -> bool {
+/// added again takes it over, or its backup.
+pub(crate) fn is_left_behind(dir: &Path) -> bool {
     let setup = GameSetup::at(dir);
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.into_iter().all(|e| e.is_ok_and(|e| libraries::same_dir(&e.path(), &setup.downloads_dir())))
