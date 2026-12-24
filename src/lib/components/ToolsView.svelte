@@ -6,6 +6,7 @@
    * reorder, Delete removes one. Which tool the title's ▷ runs is chosen there (ToolStart) or by a click on a row.
    */
   import LoadState from './LoadState.svelte';
+  import Welcome from './Welcome.svelte';
   import { type Loaded } from '#lib/loaded.ts';
   import RenameBox from '#lib/components/RenameBox.svelte';
   import Tree from '#lib/components/Tree.svelte';
@@ -28,6 +29,7 @@
     onoutput,
     onshowmod,
     onreveal,
+    emptyActions,
   }: {
     /** The game's name (its row's label). */
     game: string;
@@ -54,6 +56,8 @@
     onshowmod: (name: string) => void;
     /** Show the program of the game (-1) or tool `index` in File Explorer. */
     onreveal: (index: number) => void;
+    /** What the view offers while there are no tools. */
+    emptyActions: MenuEntry[];
   } = $props();
 
   interface ToolRow extends TreeRow {
@@ -217,10 +221,10 @@
   {#if read.state !== 'there'}
     <LoadState of={read} what="the tools" />
   {:else if !tools.length}
-    <p class="view-message">
-      Add the programs you run for {game} (save editors, mod tools, configurators) with the + above. Each runs from here,
-      seeing the game's folder with the mods as the game does.
-    </p>
+    <Welcome actions={emptyActions}>
+      Add the programs you run for {game} (save editors, mod tools, configurators). Each runs from here, seeing the game's
+      folder with the mods as the game does.
+    </Welcome>
   {/if}
 </div>
 

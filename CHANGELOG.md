@@ -36,6 +36,8 @@ All notable changes to Stroma are recorded here. The format follows
 - A downloaded file has its own right-click menu on its mod's page: Choose Files..., Reveal in File Explorer, and Delete for that one archive.
 - The sections of Collections can be hidden and stay folded, and the searches in Nexus Mods and Collections stay while another tab or view shows.
 - Duplicate Profile..., Rename Profile... and Delete Profile... in the Command Palette.
+- Empty views offer what to do next as buttons: Browse Nexus Mods, Install Mod from File..., Open Mods Folder, Change Downloads Folder..., Add Tool....
+- In the Command Palette: Set Log Level..., Refresh Explorer, Collapse Folders in Explorer, Open Mods Folder, and Welcome, which opens the first start's pages again (also in Help).
 
 ### Changed
 
@@ -72,6 +74,7 @@ All notable changes to Stroma are recorded here. The format follows
 - In a narrow window the mod list keeps room for the names; the other columns give way first.
 - A mod's installer works with the keyboard as Windows' own dialogs do: the arrow keys choose in a pick-one group, which is one Tab stop, the focused option shows its picture, and Escape asks before your choices are lost.
 - The same action has the same name everywhere: Delete for a mod (its window said Uninstall), Play Vanilla, Add a Game..., Remove Game from Stroma..., Choose Parts..., Duplicate, Rename and Delete Profile..., Reveal in File Explorer. Browse Nexus Mods is found in the Command Palette by that name.
+- A click on a text file in the Explorer shows it, in a tab the next one takes; a double click or typing in it keeps the tab, as in VS Code.
 
 ### Fixed
 

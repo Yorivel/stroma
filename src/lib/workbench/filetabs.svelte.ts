@@ -12,7 +12,7 @@ import { leaveTexts, saveText, type UnsavedTexts } from './texts';
 /** What the workbench gives the file tabs besides the shared context. */
 export interface FileTabsHost extends Workbench {
   /** Opens (or shows) an editor tab, the modal closing (the file opens in the editor behind it). */
-  openTab(tab: Tab): void;
+  openTab(tab: Tab, preview: boolean): void;
   /** Gives open tabs other ids (`to`: a tab's new one, or its own). */
   renameTabs(to: (id: string) => string, describe: (id: string) => string | undefined): void;
   /** Reads the games again (a Game.toml saved). */
@@ -67,7 +67,8 @@ export class FileTabs {
     this.#host = host;
   }
 
-  #open(opened: Omit<FileTab, 'key'>, description?: string) {
+  /** `preview`: in the tab the next one takes, the focus staying where it is. */
+  #open(opened: Omit<FileTab, 'key'>, description?: string, preview = false) {
     const id = tabId(opened.file);
     const tab = { ...opened, key: this.tabs[id]?.key ?? ++this.#keys };
     // (bound to its editor: never undefined, which a prop with a fallback refuses)
@@ -75,13 +76,14 @@ export class FileTabs {
     this.tabs = { ...this.tabs, [id]: tab };
     const title = 'path' in tab.file ? [description, tab.file.path] : [description, tab.name];
     if (tab.file.kind === 'in-game') title.shift(); // (its path has the folder)
-    this.#host.openTab({
+    const shown = {
       id,
       label: tab.name,
       icon: tab.readOnly ? 'lock' : 'file',
       description,
       title: title.filter(Boolean).join(' · '),
-    });
+    };
+    this.#host.openTab(shown, preview);
   }
 
   settings = () =>
@@ -113,7 +115,7 @@ export class FileTabs {
     );
 
   /** A file of the game's folder that is the game's own: read only (mods never change those). */
-  inGame = (game: string, path: string, name: string) =>
+  inGame = (game: string, path: string, name: string, preview = false) =>
     this.#open(
       {
         file: { kind: 'in-game', game, path },
@@ -122,10 +124,11 @@ export class FileTabs {
         readOnly: true,
       },
       path.includes('\\') ? path.slice(0, path.lastIndexOf('\\')) : undefined,
+      preview,
     );
 
   /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
-  inMod = (game: string, mod: string, path: string, name: string) =>
+  inMod = (game: string, mod: string, path: string, name: string, preview = false) =>
     this.#open(
       {
         file: { kind: 'mod', game, mod, path },
@@ -134,6 +137,7 @@ export class FileTabs {
         readOnly: false,
       },
       mod,
+      preview,
     );
 
   /** What a file tab's menu offers beside closing it (editor.contribution.ts EditorTitleContext). */

@@ -20,6 +20,7 @@
    * sections' room takes dropped views (`data-drop-container`, lib/viewdrag.svelte.ts).
    */
   import LoadState from './LoadState.svelte';
+  import Welcome from './Welcome.svelte';
   import { type Loaded } from '#lib/loaded.ts';
   import { tick, untrack } from 'svelte';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -84,6 +85,7 @@
     downloadKey = () => false,
     game = '',
     downloadsMore = [],
+    downloadsEmpty = [],
     downloadsSort = 'name',
     onopendownloads,
     onbrowse,
@@ -159,6 +161,8 @@
     game?: string;
     /** The Downloads view's "..." menu. */
     downloadsMore?: MenuEntry[];
+    /** What the Downloads view offers while it is empty. */
+    downloadsEmpty?: MenuEntry[];
     /** What the Downloads view is sorted by. */
     downloadsSort?: DownloadsSort;
     /** Open Downloads Folder. */
@@ -477,7 +481,7 @@
     >
       {#if view === 'downloads' && downloadsRead}<LoadState of={downloadsRead} what="the downloads" />{/if}
       {#if view === 'downloads' && downloads && !downloads.downloads.length}
-        <p class="view-message">There are no downloads in {downloads.folder}.</p>
+        <Welcome actions={downloadsEmpty}>There are no downloads in {downloads.folder}.</Welcome>
       {/if}
       {#each order as id (id)}
         {#if isMovable(id)}

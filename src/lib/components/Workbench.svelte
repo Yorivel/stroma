@@ -138,7 +138,7 @@
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
   import { log } from '#lib/log.ts';
-  import { OutputState, STROMA } from '#lib/output.svelte.ts';
+  import { LEVELS, OutputState, type Level, STROMA } from '#lib/output.svelte.ts';
   import { Operations } from '#lib/workbench/operations.svelte.ts';
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
@@ -1949,10 +1949,10 @@
     showInModList: (name) => void showInModList(name),
     hasConflicts: (name) => !!conflictCounts[name],
     showConflicts: (name) => void showConflicts(name),
-    viewText: (path, name) => current && fileTabs.inGame(current.game.id, path, name),
-    editText(name, path) {
+    viewText: (path, name, preview) => current && fileTabs.inGame(current.game.id, path, name, preview),
+    editText(name, path, preview) {
       if (!current) return;
-      if (name !== null) return fileTabs.inMod(current.game.id, name, path, baseName(shownPath(path)));
+      if (name !== null) return fileTabs.inMod(current.game.id, name, path, baseName(shownPath(path)), preview);
       // (Game Output's own files: its window, which can make a mod of them)
       void modWindow.show(null, 'text').then(() => {
         if (modWindow.shown && modWindow.open.name === null) modWindow.open.file = path;
@@ -2294,6 +2294,20 @@
       date: builtOn === undefined ? null : new Date(builtOn).toISOString().slice(0, 10),
     });
     if (text) await copyText(text);
+  }
+
+  /** Set Log Level... (logsActions.ts): how much Stroma writes into its log. */
+  function pickLogLevel() {
+    quick = {
+      placeholder: 'Select log level',
+      active: output.level,
+      items: LEVELS.map(({ id, label }) => ({
+        id,
+        label,
+        description: id === output.level ? 'Current' : undefined,
+      })),
+      onpick: ({ id }) => void output.setLevel(id as Level),
+    };
   }
 
   /** The commands run from the palette, by id, newest first (commandsQuickAccess.ts: VS Code keeps 50). */
@@ -2964,7 +2978,10 @@
   /** Shows a tab, opening it again if it was closed: right of the open one (VS Code's workbench.editor.openPositioning
    *  "right"). A `preview` takes the place of the preview tab there is (closing it); opened as no preview, an open
    *  preview is kept. */
+  /** The file tab opened by a click in the Explorer: it shows without taking the focus. */
+  let quietTab = $state<string | null>(null);
   function openTab(tab: Tab, preview = false) {
+    quietTab = null;
     if (isOpen(tab.id)) {
       if (!preview) editorTabs?.keep(tab.id);
     } else {
@@ -3029,8 +3046,12 @@
       return current;
     },
     ask: (request) => (quick = request),
-    openTab(tab) {
-      void showModal(null).then((shown) => shown && openTab(tab));
+    openTab(tab, preview) {
+      void showModal(null).then((shown) => {
+        if (!shown) return;
+        openTab(tab, preview);
+        if (preview) quietTab = tab.id;
+      });
     },
     renameTabs,
     refresh,
@@ -3059,6 +3080,8 @@
   $effect(() => {
     void { ...fileTabs.dirty };
     untrack(() => {
+      // (a preview typed in is kept, as VS Code's)
+      for (const [id, dirty] of Object.entries(fileTabs.dirty)) if (dirty) editorTabs?.keep(id);
       const next = fileTabs.dotted(tabs);
       if (next !== tabs) tabs = next;
     });
@@ -3326,8 +3349,7 @@
         run: () => game.install && void copyText(game.install),
       },
       'separator',
-      { label: 'Refresh Explorer', run: () => void gameFolder.load() },
-      { label: 'Collapse Folders in Explorer', run: () => gameFolder.collapseAll() },
+      ...entries(['refresh-explorer', 'collapse-explorer']),
     ];
   }
 
@@ -3487,6 +3509,13 @@
       menuLabel: 'Track All Installed Mods',
       enabled: () => hasGame && downloads.tracked !== null,
       run: () => void downloads.trackAllInstalled(),
+    },
+    {
+      id: 'open-mods-folder',
+      label: 'Mods: Open Mods Folder',
+      menuLabel: 'Open Mods Folder',
+      enabled: () => hasGame,
+      run: () => void call('reveal_mod', { game: current?.game.id, name: null }),
     },
     {
       id: 'open-downloads-folder',
@@ -3870,6 +3899,21 @@
       run: () => void browse.open(),
     },
     {
+      id: 'refresh-explorer',
+      label: 'File: Refresh Explorer', // (workbench.files.action.refreshFilesExplorer)
+      menuLabel: 'Refresh Explorer',
+      enabled: () => hasGame,
+      run: () => void gameFolder.load(),
+    },
+    {
+      id: 'collapse-explorer',
+      label: 'File: Collapse Folders in Explorer', // (workbench.files.action.collapseExplorerFolders)
+      menuLabel: 'Collapse Folders in Explorer',
+      enabled: () => hasGame,
+      run: () => gameFolder.collapseAll(),
+    },
+    { id: 'log-level', label: 'Developer: Set Log Level...', run: pickLogLevel }, // (workbench.action.setLogLevel)
+    {
       id: 'output',
       label: 'View: Toggle Output', // (workbench.action.output.toggleOutput; the View menu's "Output")
       menuLabel: 'Output',
@@ -3940,6 +3984,7 @@
       enabled: () => appUpdate.enabled && (appUpdate.state.state === 'none' || appUpdate.state.state === 'available'),
       run: () => appUpdate.check(),
     },
+    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) }, // (workbench.action.openWalkthrough)
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
     {
@@ -4150,7 +4195,7 @@
       'check-game-files',
       ...(current ? storage.outsideEntry(current.game) : []),
     ]),
-    menu('Help', ['release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
+    menu('Help', ['welcome', '-', 'release-notes', '-', ...(appUpdate.entry ? [appUpdate.entry, '-'] : []), 'about']),
   ]);
 
   // --- The status bar
@@ -4544,6 +4589,7 @@
         downloadKey={downloads.key}
         game={current?.game.id}
         {downloadsSort}
+        downloadsEmpty={entries(['browse-nexus', 'install-mod', 'change-downloads-folder'])}
         downloadsMore={[
           {
             label: 'Sort By',
@@ -4734,6 +4780,7 @@
           </Breadcrumbs>
           <ModList
             bind:this={modList}
+            emptyActions={entries(['browse-nexus', 'install-mod', 'open-mods-folder'])}
             entries={current.entries}
             ontoggle={(name, on) => edit('set_mod_enabled', { names: [name], enabled: on })}
             place={`mods|${profileTab}`}
@@ -4850,7 +4897,7 @@
             bind:this={fileTabs.editors[id]}
             bind:dirty={fileTabs.dirty[id]}
             name={tab.name}
-            active={activeTab === id}
+            active={activeTab === id && quietTab !== id}
             readOnly={tab.readOnly}
             note={tab.note}
             read={() => fileTabs.read(tab)}
@@ -5017,6 +5064,7 @@
           folder={gameFolder}
           place={`explorer|${profileTab}`}
           onopen={gameFolder.open}
+          onpreview={gameFolder.preview}
         />{/if}
       {#if c === 'conflicts'}<ConflictsTree
           bind:this={conflictsTree}
@@ -5064,6 +5112,7 @@
       {#if c === 'tools'}
         {#if current}<ToolsView
             bind:this={tools.view}
+            emptyActions={entries(['add-tool'])}
             game={current.game.name}
             read={tools.read}
             gameExe={tools.list.gameExe}

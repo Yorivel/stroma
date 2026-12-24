@@ -21,9 +21,9 @@ export interface GameFolderHost extends Workbench {
   /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
   showConflicts(name: string): void;
   /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's, in its window. */
-  editText(mod: string | null, path: string): void;
+  editText(mod: string | null, path: string, preview: boolean): void;
   /** Shows one of the game's own text files (`path` in the game's folder), read only. */
-  viewText(path: string, name: string): void;
+  viewText(path: string, name: string, preview: boolean): void;
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
 }
@@ -170,10 +170,16 @@ export class GameFolder {
     else this.#reveal(entry);
   };
 
-  #edit(entry: FolderEntry) {
-    if (!entry.mod) return this.#host.viewText(entry.path, entry.name);
+  /** A click on a text file shows it, the tree keeping the focus, in the tab the next one takes (listService.ts
+   *  ResourceNavigator). Game Output's open in its window: not on a click. */
+  preview = ({ entry }: FolderRow) => {
+    if (this.#editable(entry) && entry.mod !== OUTPUT) this.#edit(entry, true);
+  };
+
+  #edit(entry: FolderEntry, preview = false) {
+    if (!entry.mod) return this.#host.viewText(entry.path, entry.name, preview);
     const output = entry.mod === OUTPUT;
-    this.#host.editText(output ? null : entry.mod, (output ? entry.path : entry.inMod) ?? entry.path);
+    this.#host.editText(output ? null : entry.mod, (output ? entry.path : entry.inMod) ?? entry.path, preview);
   }
 
   /** A row's right-click menu: VS Code's Explorer's Reveal and Copy Path entries, with the file's mod's. */

@@ -5,7 +5,9 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { log } from './log';
 import { unlisten } from './tauri';
+import type { SettingValues } from './types';
 
 /** A log line as the core sends it (logging.rs `LogLine`). */
 export interface LogLine {
@@ -18,6 +20,18 @@ export interface LogLine {
 /** The levels, in the filter menu's order (VS Code's). */
 export const LOG_LEVELS = ['trace', 'debug', 'info', 'warning', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** How much Stroma writes into its log: from this level on. */
+export type Level = SettingValues['log-level'];
+/** VS Code's levels and their names (logsActions.ts), for the gear's menu and Set Log Level.... */
+export const LEVELS: { id: Level; label: string }[] = [
+  { id: 'trace', label: 'Trace' },
+  { id: 'debug', label: 'Debug' },
+  { id: 'info', label: 'Info' },
+  { id: 'warning', label: 'Warning' },
+  { id: 'error', label: 'Error' },
+  { id: 'off', label: 'Off' },
+];
 
 /** The channel of Stroma's own log; every other is a game's id. */
 export const STROMA = 'stroma';
@@ -83,6 +97,14 @@ function passes(text: string, filter: ReturnType<typeof parseFilter>): boolean {
 
 /** The Output view's state. */
 export class OutputState {
+  /** How much is logged now (Set Log Level...). */
+  level = $state<Level>('info');
+
+  async setLevel(level: Level) {
+    await invoke('set_log_level', { level });
+    this.level = level;
+  }
+
   /** What is shown: {@link STROMA}, or a game's id. */
   channel = $state(STROMA);
   /** The games with a log, by id. */
@@ -108,6 +130,9 @@ export class OutputState {
         else this.add([e.payload]);
       }),
     );
+    invoke<Level>('log_level')
+      .then((now) => (this.level = now))
+      .catch((e) => log.warn(`log level: ${e}`));
     invoke<LogLine[]>('log_lines')
       .then((lines) => {
         const last = lines.at(-1)?.time ?? 0;

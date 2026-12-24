@@ -52,6 +52,7 @@
    * Enter or leaving it keeps the name, Escape drops it), Delete deletes the selection, Shift+Alt+R reveals the focused
    * mod in File Explorer.
    */
+  import Welcome from './Welcome.svelte';
   import { say } from '#lib/aria.ts';
   import { finds } from '#lib/finds.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
@@ -119,6 +120,7 @@
     onparts,
     onconfigure,
     menu,
+    emptyActions,
     onrename,
     onnotes,
     onnewseparator,
@@ -162,6 +164,8 @@
     onconfigure: (entry: Entry) => void;
     /** The right-click menu: for the row `at` (null: the empty area) with the rows selected (`at` among them). */
     menu: (at: Entry | null, selected: Entry[]) => MenuEntry[] | null;
+    /** What an empty list offers. */
+    emptyActions: MenuEntry[];
     /** A mod or separator renamed in place (the name checked here first, and changed). */
     onrename: (entry: Entry, name: string) => void;
     /** A mod's note typed in its cell. */
@@ -1227,8 +1231,10 @@
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
   {#if shownEntries.length === 0 && !output}
     <div class="empty" {@attach contextmenu(() => menu(null, []))}>
-      <p>No mods in this profile yet.</p>
-      <p class="muted">Install one from its archive (drop it here), or put mod folders into this game's Mods folder.</p>
+      <Welcome actions={emptyActions}>
+        No mods in this profile yet. Get one from Nexus Mods, install one from its archive (or drop it here), or put mod
+        folders into this game's Mods folder.
+      </Welcome>
     </div>
   {:else}
     <ModListHeader

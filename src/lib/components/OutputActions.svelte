@@ -14,11 +14,9 @@
   import Select from './Select.svelte';
   import { hover } from '#lib/hover.ts';
   import { toolbar } from '#lib/keys.ts';
-  import { STROMA, type OutputState } from '#lib/output.svelte.ts';
+  import { LEVELS, type Level, STROMA, type OutputState } from '#lib/output.svelte.ts';
   import { invoke } from '@tauri-apps/api/core';
   import type { MenuEntry, SettingValues } from '#lib/types.ts';
-
-  type Level = SettingValues['log-level'];
 
   let {
     output,
@@ -53,26 +51,14 @@
     menu = { of, entries, x: r.right, y: r.bottom, keyboard };
   }
 
-  /** VS Code's levels and their names in the gear's menu (logLevelActions, setLogLevel). */
-  const LEVELS: [Level, string][] = [
-    ['trace', 'Trace'],
-    ['debug', 'Debug'],
-    ['info', 'Info'],
-    ['warning', 'Warning'],
-    ['error', 'Error'],
-    ['off', 'Off'],
-  ];
-  /** The level logged now (only this menu changes it while Stroma runs), read once from the core. */
-  let level = $state<Level>('info');
-  invoke<Level>('log_level').then((now) => (level = now));
   const levelEntries = (): MenuEntry[] => [
-    ...LEVELS.map(([value, label]) => ({
+    ...LEVELS.map(({ id, label }) => ({
       label,
-      checked: value === level,
-      run: () => invoke('set_log_level', { level: value }).then(() => (level = value)),
+      checked: id === output.level,
+      run: () => output.setLevel(id),
     })),
     'separator',
-    { label: 'Set As Default', disabled: level === defaultLevel, run: () => onsetdefault(level) },
+    { label: 'Set As Default', disabled: output.level === defaultLevel, run: () => onsetdefault(output.level) },
   ];
 
   /** The game whose log is shown (null: Stroma's). */
