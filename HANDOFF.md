@@ -92,6 +92,21 @@ shows falsely. Report problems instead of changing code: another agent works on 
 (commit tested, steps, expected, what happened, passed / failed / not tested, log lines), without the user's name, email,
 keys or full personal paths. Commit only that file, pull before you push, and never force-push.
 
+## Test again (2026-12-24, after your live tests)
+
+Thank you for `LIVE-TESTS.md`: all three failures were real and are repaired. The user says when to start. Add the
+results to `LIVE-TESTS.md` under a heading of their own, with the commit.
+
+1. **Recycle Bin turned off**, as on this PC: the steps are the first entry under "Phase 4" below.
+2. **Double click on Install** in Downloads, with several archives under 1 KB: one is installed, not the next as well.
+   A click on another Install half a second later still works.
+3. **Command Palette > Refresh** with Downloads open and a new archive in the folder: it is listed.
+4. **Cancel an install:** the log says "was cancelled", without an ERROR.
+5. **A mod's files:** copy a file into another folder of the same mod, then install a new version with Keep My Changes:
+   both are there. Make a file in a hidden folder, then the same. Delete a file that is open in a tab with text not
+   saved: the question says that the text is lost.
+6. View > Zoom In by mouse, then an arrow key: the mod list still has the keyboard.
+
 ## Phase 1 of the UX audit: built (2026-12-23)
 
 "Nothing goes wrong, nothing is lost." Each finding was checked in the code first. `CHANGELOG.md` under Unreleased says
