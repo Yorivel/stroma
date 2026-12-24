@@ -500,6 +500,16 @@ log during the run (Unlock first) and after it, started from Stroma and from Ste
 mods write into Game Output, and what tools print (that changes how tools are started; ones with a console window need
 care).
 
+## Left out of the audit's fixes
+
+None of it blocks the retest. Ask the user before starting on any of it; undo is the one to suggest first.
+
+- Undo of file changes inside a mod, and of changes in the Fix Files window (the mod list has undo).
+- Fix Files: renaming, cut and paste.
+- Ctrl+drag to copy a file inside a mod.
+- An `.exe` dropped on the Tools list to add it.
+- Logs of mods, and the output of tools, in Game Output.
+
 ## Next
 
 1. The checks above, in this order: "Test again", "Phase 5", "Phase 6". The UX audit's six phases are built.
