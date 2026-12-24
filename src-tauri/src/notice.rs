@@ -836,7 +836,10 @@ mod win32 {
                 let detail = if doing.is_empty() { works.detail.clone() } else { doing.to_owned() };
                 tell(window, Says { detail, progress: Some(mille), ..works.clone() });
             });
-            let worked = work(&|done, doing| told.tell(done, doing));
+            let worked = work(&|done, doing| {
+                told.tell(done, doing);
+                Ok(())
+            });
             post(window, OVER, worked.into());
         });
     }

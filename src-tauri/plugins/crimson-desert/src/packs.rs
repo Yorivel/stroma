@@ -63,7 +63,7 @@ pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<
         let index = group.join("0.pamt");
         let bytes = std::fs::read(&index).map_err(io("read", &index))?;
         let found = find_in(&bytes, group, names).ok_or_else(|| unknown(&index));
-        step(progress, [0.0, 1.0], looked.fetch_add(1, Ordering::Relaxed) + 1, groups.len(), "");
+        step(progress, [0.0, 1.0], looked.fetch_add(1, Ordering::Relaxed) + 1, groups.len(), "")?;
         found
     };
     let each: Vec<Result<Vec<(String, Packed)>>> = std::thread::scope(|scope| {
@@ -414,8 +414,9 @@ pub(crate) mod tests {
         group(&game.join("0001"), &[("ui/Menu/Hud.css", b"old", 0), ("ui/x.xml", &text, COMPRESSED | 0x30)]);
         group(&game.join("0002"), &[("ui/menu/hud.css", b"new", 0), ("gamedata/hud.css", &text, COMPRESSED)]);
         group(&game.join(r"dlc\dlc_01\0000"), &[("ui/x.xml", b"the DLC's", 0x30)]);
-        let find =
-            |names: &[&str]| super::find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| ()).unwrap();
+        let find = |names: &[&str]| {
+            super::find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| Ok(())).unwrap()
+        };
         assert_eq!((find(&["*.css"])["*.css"].len(), find(&["h*.css"]).len(), find(&["x*.css"]).len()), (2, 1, 0));
         assert_eq!(find(&["*.css", "hud.css"]).len(), 2, "one asked for twice");
         let found = find(&["hud.css", "gone.xml"]);
@@ -433,7 +434,7 @@ pub(crate) mod tests {
         assert_eq!(read("x.xml"), [(r"ui\x.xml".into(), text)]);
 
         std::fs::write(game.join(r"0001\0.pamt"), b"another layout").unwrap();
-        let error = super::find(game, &HashSet::from(["x.xml".into()]), &|_, _| ()).unwrap_err();
+        let error = super::find(game, &HashSet::from(["x.xml".into()]), &|_, _| Ok(())).unwrap_err();
         assert!(error.to_string().contains("laid out"), "{error}");
     }
 
@@ -445,7 +446,7 @@ pub(crate) mod tests {
         let game = Path::new(&exe).ancestors().nth(2).expect("(in bin64)");
         let names = ["hudoverpanel.css", "phm_description_player_kliff.xml", "common_lower_branchset.paac"];
         let start = std::time::Instant::now();
-        let found = find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| ()).unwrap();
+        let found = find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| Ok(())).unwrap();
         println!("found in {:?}", start.elapsed());
         let start = std::time::Instant::now();
         let tops = tops(game).unwrap();

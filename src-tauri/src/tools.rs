@@ -58,14 +58,27 @@ impl Tools {
         SEVEN_ZIP_FILES.iter().all(|f| self.seven_zip_dir().join(f).is_file())
     }
 
-    /// 7-Zip's `7z.exe`, fetched first if it isn't there.
-    pub async fn seven_zip(&self, app: &AppHandle) -> Result<PathBuf> {
-        let _busy = self.busy.lock().await;
-        if !self.has_seven_zip() {
+    /// 7-Zip's `7z.exe`, fetched first if it isn't there. [`Error::Stopped`] once `stop` is set: the next one who needs
+    /// it fetches it anew.
+    pub async fn seven_zip(&self, app: &AppHandle, stop: Option<&AtomicBool>) -> Result<PathBuf> {
+        const LOOK_AGAIN: Duration = Duration::from_millis(100);
+        let fetched = async {
+            let _busy = self.busy.lock().await;
+            if self.has_seven_zip() {
+                return Ok(());
+            }
+            let _shown = Shown(app);
             progress::report(app, TASK, TITLE, Some("Downloading".into()));
-            let result = self.fetch_seven_zip(app).await;
-            progress::done(app, TASK);
-            result?;
+            self.fetch_seven_zip(app).await
+        };
+        let stopped = async {
+            while !stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+                tokio::time::sleep(LOOK_AGAIN).await;
+            }
+        };
+        tokio::select! {
+            result = fetched => result?,
+            () = stopped => return Err(Error::Stopped),
         }
         Ok(self.seven_zip_dir().join("7z.exe"))
     }
@@ -94,6 +107,15 @@ impl Tools {
         .map_err(|e| Error::seven_zip("installing", e.to_string()))??;
         log::info!("7-Zip set up in {}", crate::error::shown(&self.seven_zip_dir()));
         Ok(())
+    }
+}
+
+/// Setting up 7-Zip in the status bar, for as long as this is held.
+struct Shown<'a>(&'a AppHandle);
+
+impl Drop for Shown<'_> {
+    fn drop(&mut self) {
+        progress::done(self.0, TASK);
     }
 }
 
@@ -188,7 +210,7 @@ pub fn start(app: &tauri::App, folder: PathBuf) {
             if missing {
                 let app = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = app.state::<Tools>().seven_zip(&app).await {
+                    if let Err(e) = app.state::<Tools>().seven_zip(&app, None).await {
                         log::warn!("{} (tried again when a rar archive is installed)", e.log_line());
                     }
                 });

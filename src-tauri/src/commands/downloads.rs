@@ -553,7 +553,7 @@ pub async fn install_mods(
     };
     let task = Cancellable::start(task);
     // (without it only the archives that need it fail)
-    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path)).await;
+    let seven_zip = seven_zip_for(&app, archives.iter().map(std::path::PathBuf::as_path), Some(&task)).await;
     tauri::async_runtime::spawn_blocking(move || {
         let (mut pending, mut failed) = (Vec::new(), Vec::new());
         let mut changes = Changes::default();
@@ -620,12 +620,13 @@ fn failure(archive: &std::path::Path, reason: String, replaces: Option<String>) 
 async fn seven_zip_for(
     app: &tauri::AppHandle,
     mut archives: impl Iterator<Item = &std::path::Path>,
+    task: Option<&Cancellable>,
 ) -> Answer<Option<std::path::PathBuf>> {
     use tauri::Manager;
     if !archives.any(crate::library::install::needs_seven_zip) {
         return Ok(None);
     }
-    Ok(Some(answer(app.state::<crate::tools::Tools>().seven_zip(app).await)?))
+    Ok(Some(answer(app.state::<crate::tools::Tools>().seven_zip(app, task.map(|t| &*t.1)).await)?))
 }
 
 /// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
@@ -644,9 +645,9 @@ pub async fn sort_files(
     let managed = answer(state.game(&game))?;
     let name = answer(name.map(|name| managed.setup.existing_mod(&name)).transpose())?;
     let source = archive.clone().or_else(|| managed.setup.mod_info(name.as_ref()?).source);
-    let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new)).await?;
-    let apps = state.steam_apps(false);
     let task = Cancellable::start(task);
+    let seven_zip = seven_zip_for(&app, source.iter().map(std::path::Path::new), Some(&task)).await?;
+    let apps = state.steam_apps(false);
     tauri::async_runtime::spawn_blocking(move || {
         let waiting = app.state::<PendingInstalls>();
         let steps = Steps::new(&progress, std::path::Path::new(source.as_deref().unwrap_or_default()), (1, 1));
@@ -693,7 +694,7 @@ pub async fn unpack_in_install(
     path: String,
 ) -> Answer<Vec<crate::library::mod_files::FileView>> {
     use tauri::Manager;
-    let seven_zip = seven_zip_for(&app, [std::path::Path::new(&path)].into_iter()).await?;
+    let seven_zip = seven_zip_for(&app, [std::path::Path::new(&path)].into_iter(), None).await?;
     tauri::async_runtime::spawn_blocking(move || {
         answer(app.state::<PendingInstalls>().with(id, |staged| {
             staged.unpack_inside(&path, Unpacker { seven_zip: seven_zip.as_deref(), ..Unpacker::default() })?;
@@ -832,9 +833,9 @@ pub async fn change_options(
         let reason = "the archive it was installed from is gone: download it again to change its options";
         return Err(Error::refused("Mod", name.as_str(), reason).to_string());
     };
-    let seven_zip = seven_zip_for(&app, [archive.as_path()].into_iter()).await?;
-    let apps = state.steam_apps(false);
     let task = Cancellable::start(task);
+    let seven_zip = seven_zip_for(&app, [archive.as_path()].into_iter(), Some(&task)).await?;
+    let apps = state.steam_apps(false);
     tauri::async_runtime::spawn_blocking(move || {
         let steps = Steps::new(&progress, &archive, (1, 1));
         let told = |done| steps.tell(done);
@@ -1043,6 +1044,7 @@ fn place(hwnd: isize, game: &ManagedGame, staged: Staged, choice: Option<Choice>
     let before = changes.installed.len();
     put(hwnd, game, staged, &name, choice, changes)?;
     let placed = changes.installed.len() > before;
+    let _alone = alone(&game.id.to_string());
     // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
     for (old, new) in named.siblings.iter().filter(|_| placed) {
         if let Err(e) = game.setup.rename_mod(old.as_str(), new.as_str()) {

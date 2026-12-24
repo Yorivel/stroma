@@ -138,7 +138,7 @@ pub fn make(
         let short = target.rsplit(['/', '\\']).next().unwrap_or(&target);
         let (name, end) = short.rsplit_once('.').unwrap_or((short, ""));
         let changes = Changes { of, name: name.to_owned() };
-        step(progress, [0.0, 1.0], done, all, &format!("Editing {name}"));
+        step(progress, [0.0, 1.0], done, all, &format!("Editing {name}"))?;
         match end {
             "pabgb" | "staticinfobody" => made.extend(info(name, &changes, game, &mut exe, notes)?),
             "paloc" => {
@@ -355,7 +355,7 @@ mod tests {
         let exe = std::env::var("STROMA_GAME_EXE").expect("STROMA_GAME_EXE names the game's exe");
         let game = Path::new(&exe).ancestors().nth(2).expect("(in bin64)");
         let asked = ["*.staticinfoheader", "*.staticinfobody", ALL_TEXTS].map(str::to_owned);
-        let found = crate::packs::find(game, &asked.clone().into(), &|_, _| ()).unwrap();
+        let found = crate::packs::find(game, &asked.clone().into(), &|_, _| Ok(())).unwrap();
         for file in &found[ALL_TEXTS] {
             assert!(texts::read(&file.read().unwrap()).is_some(), "{}", file.path);
         }

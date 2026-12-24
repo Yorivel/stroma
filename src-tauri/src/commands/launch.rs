@@ -102,7 +102,10 @@ pub async fn launch_game(
                 );
                 return Ok(Ok(Vec::new()));
             }
-            let ready = prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin)?;
+            let ready = match prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin) {
+                Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
+                ready => ready?,
+            };
             // (a game with a folder DLL gets its mods through it however it starts: put in for this run, and taken out
             // again when it ends unless the player wants mods outside Stroma, #75: `running::ended`, `follow`)
             if let Some(dll) = dll {
@@ -136,7 +139,8 @@ pub async fn launch_game(
 }
 
 /// Builds the index of the mods the game (or a tool, #65) runs with ([`crate::folder_dll::LAUNCH_INDEX`]), telling
-/// its progress as "Preparing Mods" (`prepare-progress` and the status bar); its notes are logged.
+/// its progress as "Preparing Mods" (`prepare-progress` and the status bar); its notes are logged. [`Error::Stopped`]
+/// once it is cancelled (`cancel_task`).
 pub(super) fn prepare_mods(
     app: &tauri::AppHandle,
     name: &str,
@@ -155,7 +159,14 @@ pub(super) fn prepare_mods(
             crate::progress::report(app, PREPARE_TASK, "Preparing Mods", Some(how_far));
         }
     });
-    let progress = |done: f32, doing: &str| told.tell(done, doing);
+    let task = Cancellable::start(PREPARE_TASK.to_owned());
+    let progress = |done: f32, doing: &str| {
+        if task.stopped() {
+            return Err(stroma_game_api::Error::Stopped);
+        }
+        told.tell(done, doing);
+        Ok(())
+    };
     let launched = crate::folder_dll::LAUNCH_INDEX;
     let ready = crate::session::prepare(setup, order, profile, folder, Some(plugin), launched, &progress);
     crate::progress::done(app, PREPARE_TASK);
@@ -268,9 +279,14 @@ pub async fn clean_up_game_files(
 
 /// Make a Mod of a clean-up's folder in `Found in Game Folder` (`folder`, else the newest); answers with the mod's name.
 #[tauri::command]
-pub fn make_mod_from_found(state: State, game: String, folder: Option<String>) -> Answer<String> {
+pub async fn make_mod_from_found(state: State<'_>, game: String, folder: Option<String>) -> Answer<String> {
     let (managed, _) = answer(super::game_check::open_at(&state, &game, None))?;
-    answer(managed.setup.mod_from_found(folder.as_deref()).map(|name| name.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = alone(&managed.id.to_string());
+        answer(managed.setup.mod_from_found(folder.as_deref()).map(|name| name.to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A new `Found in Game Folder\<date>\` in the game's library folder (` (2)` and on when one exists already).

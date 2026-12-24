@@ -21,6 +21,10 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// The user stopped it: nothing failed.
+    #[error("stopped")]
+    Stopped,
+
     /// The Recycle Bin doesn't take a file or folder: too large for it, a drive without one (a network's), or something
     /// has it open. The interface offers to delete it for good (`files::allow_for_good`).
     #[error("couldn't move {} to the Recycle Bin: {reason}", shown(.path))]
@@ -214,7 +218,8 @@ impl Error {
             | Self::Serialize { .. }
             | Self::NoUserData { .. } => log::Level::Error,
             Self::Nexus { .. } | Self::Update { .. } | Self::Tool { .. } => log::Level::Warn,
-            Self::InvalidName { .. }
+            Self::Stopped
+            | Self::InvalidName { .. }
             | Self::Exists { .. }
             | Self::NotFound { .. }
             | Self::Refused { .. }
@@ -269,6 +274,7 @@ impl From<stroma_game_api::Error> for Error {
         match e {
             stroma_game_api::Error::Io { action, path, source } => Self::Io { action, path, source },
             stroma_game_api::Error::Refused { what, name, reason } => Self::Refused { what, name, reason },
+            stroma_game_api::Error::Stopped => Self::Stopped,
         }
     }
 }

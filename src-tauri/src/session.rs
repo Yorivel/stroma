@@ -98,7 +98,7 @@ pub fn build(
     folder: &Path,
     plugin: Option<&dyn GamePlugin>,
 ) -> Result<Built> {
-    let index = prepare(setup, order, profile, folder, plugin, INDEX, &|_, _| ())?.index;
+    let index = prepare(setup, order, profile, folder, plugin, INDEX, &|_, _| Ok(()))?.index;
     let (mut deployed, mut served, mut unserved) = (Vec::new(), 0, Vec::new());
     for file in index.files() {
         if plugin.is_some_and(|p| p.deploys(&file.path)) {
@@ -139,7 +139,7 @@ pub fn prepare(
     // (the parts of the work, roughly by how long they take)
     const COMPILED: f32 = 0.1;
     const MADE_ALL: f32 = 0.8;
-    progress(0.0, "Reading the mods");
+    progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
     let layers = layers(setup, &order);
     let mut index = compile_layers(setup, &layers, folder)?;
@@ -152,11 +152,13 @@ pub fn prepare(
         }
         None => Making::default(),
     };
+    progress(MADE_ALL, "")?; // (the last time it can be stopped: nothing is written yet)
     let from: std::collections::BTreeSet<&str> = made.iter().flat_map(|m| &m.from).map(String::as_str).collect();
     let stamps = made::describe(folder, from).map_err(io("read", folder))?;
     let mut keep = HashSet::new();
     for (done, file) in made.iter().enumerate() {
-        step(progress, [MADE_ALL, 1.0], done, made.len(), "Writing the prepared files");
+        // (from here on it isn't stopped: files half written would no longer fit the index beside them)
+        let _ = step(progress, [MADE_ALL, 1.0], done, made.len(), "Writing the prepared files");
         let path = dir.join(&file.path);
         match &file.content {
             Content::Bytes(bytes) if std::fs::read(&path).ok().as_ref() == Some(bytes) => {}
@@ -180,7 +182,7 @@ pub fn prepare(
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
     crate::profile_folders::write(plugin, profile, &path)?;
-    progress(1.0, "");
+    let _ = progress(1.0, "");
     left.extend(notes);
     if let Some(first) = unready.first() {
         let (files, they) = if unready.len() == 1 { ("file", "it goes") } else { ("files", "they go") };
@@ -473,7 +475,7 @@ mod tests {
             &game,
             plugin,
             "Test Index.bin",
-            &|_, _| {},
+            &|_, _| Ok(()),
         )
         .unwrap();
         println!("ready in {:?}; {:#?}", start.elapsed(), ready.notes);
@@ -599,7 +601,7 @@ mod tests {
             &game,
             Some(&Makes),
             name,
-            &|_, _| (),
+            &|_, _| Ok(()),
         )
         .unwrap()
         .index;
@@ -613,6 +615,15 @@ mod tests {
         crate::testing::files(&game, &[("data\\a.pak", "another pak")]);
         assert_eq!(stroma_vfs::made::changed(&written, &game).as_deref(), Some("data\\a.pak"));
 
+        // Stopped before it writes: what was prepared before stays whole.
+        crate::testing::files(&setup.mods_dir().join("A"), &[("data\\x.txt", "new")]);
+        let profile = setup.profiles_dir().join(crate::library::FIRST_PROFILE);
+        let stop = |done: f32, _: &str| if done < 0.8 { Ok(()) } else { Err(stroma_game_api::Error::Stopped) };
+        let stopped = prepare(&setup, &order, &profile, &game, Some(&Makes), name, &stop);
+        assert!(matches!(stopped, Err(Error::Stopped)));
+        assert_eq!(std::fs::read_to_string(&made).unwrap(), "A a, Game Output the game's");
+        assert_eq!(std::fs::read(&written).unwrap(), index.to_bytes());
+
         order.set_enabled("A", false).unwrap();
         std::fs::remove_dir_all(setup.output_dir()).unwrap();
         prepare(
@@ -622,7 +633,7 @@ mod tests {
             &game,
             Some(&Makes),
             name,
-            &|_, _| (),
+            &|_, _| Ok(()),
         )
         .unwrap();
         assert!(!made.exists(), "what isn't made any more goes");

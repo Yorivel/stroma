@@ -207,7 +207,7 @@
       </button>
       <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onlaunch}>Play</button>
     {:else if check.phase === 'checking'}
-      {#if !(check.launch && read)}
+      {#if preparing || !(check.launch && read)}
         <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={oncancel}>Cancel</button>
       {/if}
     {:else if check.phase === 'cleaned'}

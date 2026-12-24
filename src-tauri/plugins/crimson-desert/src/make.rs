@@ -99,7 +99,7 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
     let mut textures = HashSet::new();
     let all = targets.len();
     for (done, (key, target)) in targets.iter_mut().enumerate() {
-        step(progress, [LOOKED, PLACED], done, all, &target.doing());
+        step(progress, [LOOKED, PLACED], done, all, &target.doing())?;
         target.files.sort_by_key(|f| f.0.order);
         if extension(key) == "dds" {
             textures.insert(texture_key(key));
@@ -113,9 +113,9 @@ pub fn make(game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> 
         }));
     }
     change_tables(game, &places, &targets, &changes, &mut making, &|done, doing| {
-        progress(PLACED + done * (1.0 - PLACED), doing);
+        progress(PLACED + done * (1.0 - PLACED), doing)
     })?;
-    progress(1.0, "Fitting the game's texture tables");
+    progress(1.0, "Fitting the game's texture tables")?;
     texture_tables(game, files, &textures, &mut making.made)?;
     if !targets.is_empty() && files.iter().any(|f| f.path.to_ascii_lowercase().ends_with(".asi")) {
         making.made.push(dmm_list(&targets, &making.made, into));
@@ -316,7 +316,7 @@ fn spellings(path: &str) -> [String; 3] {
 pub(crate) fn has_place(game: &Path, name: &str, beside: &[String]) -> Result<bool> {
     let names = beside.iter().map(String::as_str).chain([name]).flat_map(spellings).collect();
     let target = name.strip_suffix(".merge").or_else(|| name.strip_suffix(".patch")).unwrap_or(name);
-    Ok(Places::named(game, names, &|_, _| ())?.of(target, Does::Replace).0.contains('\\'))
+    Ok(Places::named(game, names, &|_, _| Ok(()))?.of(target, Does::Replace).0.contains('\\'))
 }
 
 /// `name` without its `cd_`, or with one.
@@ -691,7 +691,7 @@ mod tests {
                     .collect(),
             });
             let files = files.collect::<Vec<_>>();
-            make(&self.game(), &files, Path::new(r"C:\Made"), &|_, _| ())
+            make(&self.game(), &files, Path::new(r"C:\Made"), &|_, _| Ok(()))
         }
     }
 

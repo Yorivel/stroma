@@ -393,6 +393,8 @@ pub enum Error {
         /// Why.
         reason: String,
     },
+    /// The user stopped it ([`Progress`] says so): nothing failed.
+    Stopped,
 }
 
 impl std::fmt::Display for Error {
@@ -400,6 +402,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::Io { action, path, source } => write!(f, "couldn't {action} {}: {source}", path.display()),
             Self::Refused { what, name, reason } => write!(f, "{what} \"{name}\": {reason}"),
+            Self::Stopped => f.write_str("stopped"),
         }
     }
 }
@@ -408,7 +411,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::Refused { .. } => None,
+            Self::Refused { .. } | Self::Stopped => None,
         }
     }
 }
@@ -418,13 +421,18 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Told how far something is, from 0 to 1, and what is being done from now on, in a few words for the user ("Merging
 /// ui\\menu.xml"); from any thread. The launch's card and the notice's pill show both.
-pub type Progress<'a> = &'a (dyn Fn(f32, &str) + Sync);
+///
+/// It answers [`Error::Stopped`] once the user wants the work stopped: pass that on with `?`.
+pub type Progress<'a> = &'a (dyn Fn(f32, &str) -> Result<()> + Sync);
 
 /// Tells `progress` of a step that takes it `from` somewhere `to` somewhere, when `done` of the step's `all` parts are,
 /// and what it is `doing`.
+///
+/// # Errors
+/// [`Error::Stopped`], as [`Progress`].
 #[allow(clippy::cast_precision_loss)] // (for a bar on a screen)
-pub fn step(progress: Progress, [from, to]: [f32; 2], done: usize, all: usize, doing: &str) {
-    progress(from + (to - from) * if all == 0 { 1.0 } else { done as f32 / all as f32 }, doing);
+pub fn step(progress: Progress, [from, to]: [f32; 2], done: usize, all: usize, doing: &str) -> Result<()> {
+    progress(from + (to - from) * if all == 0 { 1.0 } else { done as f32 / all as f32 }, doing)
 }
 
 /// For `.map_err`: an I/O error while doing `action` to `path`.

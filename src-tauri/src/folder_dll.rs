@@ -350,7 +350,7 @@ pub fn keep_current(
 ) {
     let Ok(Some(record)) = Record::read(&setup.generated_dir().join(RECORD)) else { return };
     let index = crate::session::INDEX;
-    if let Err(e) = crate::session::prepare(setup, order, profile, &record.game, plugin, index, &|_, _| ()) {
+    if let Err(e) = crate::session::prepare(setup, order, profile, &record.game, plugin, index, &|_, _| Ok(())) {
         log::warn!("folder DLL: the default profile's mods can't be made ready ({e}); none until they can");
         let _ = std::fs::remove_file(setup.generated_dir().join(crate::session::INDEX));
     }
