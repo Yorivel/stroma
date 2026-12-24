@@ -430,7 +430,7 @@ pub fn recycle(path: &Path) -> Result<()> {
     #[cfg(test)] // (the tests' files don't go into the user's Recycle Bin)
     return if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(io("delete", path));
     #[cfg(not(test))]
-    trash::delete(path).map_err(|e| refuse(path, e.to_string()))
+    crate::recycle_bin::put(path).map_err(|reason| refuse(path, reason))
 }
 
 /// Moves several files and folders to the Recycle Bin as one deletion ([`recycle`]); what is gone already is left out.

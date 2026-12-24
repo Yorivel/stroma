@@ -7,7 +7,6 @@ the following open-source work:
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), code under MIT. https://github.com/microsoft/vscode-codicons
 - **Tauri** (MIT / Apache-2.0), **Svelte** and **SvelteKit** (MIT), **Vite** (MIT): build and runtime frameworks.
 - **notify** (CC0-1.0) and **notify-debouncer-mini** (MIT / Apache-2.0): watching Settings.toml for hand edits.
-- **trash** (MIT): moving a deleted profile, or a mod being replaced, to the Recycle Bin.
 - **zip** (MIT) and **sevenz-rust2** (Apache-2.0): unpacking mods from zip and 7z archives.
 - **7-Zip** (© Igor Pavlov; GNU LGPL, with the unRAR licence restriction for its RAR code): not shipped with Stroma.
   Stroma downloads 7-Zip's own release and keeps `7z.exe`, `7z.dll` and 7-Zip's `License.txt` together in
@@ -319,7 +318,6 @@ Every package built into Stroma.exe, with its licence (SPDX). Their licence text
 | tracing-core | 0.1.36 | MIT |
 | tracing-log | 0.2.0 | MIT |
 | tracing-subscriber | 0.3.24 | MIT |
-| trash | 5.4.0 | MIT |
 | tray-icon | 0.25.1 | MIT OR Apache-2.0 |
 | try-lock | 0.2.5 | MIT |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |

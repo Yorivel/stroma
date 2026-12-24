@@ -39,6 +39,7 @@ mod notice;
 mod plugins;
 mod profile_folders;
 mod progress;
+mod recycle_bin;
 mod running;
 mod session;
 mod setup;

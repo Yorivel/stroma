@@ -174,6 +174,7 @@ All notable changes to Stroma are recorded here. The format follows
 - F3 with the find box closed started at the first match again; it goes on from the last one.
 - Switching to another program, or scrolling the row away, while a name was typed applied the half typed name.
 - After a menu that opens under a button, and after the title bar's search box, the keyboard is back where it was instead of nowhere.
+- With the Recycle Bin turned off, or on a drive without one, Stroma asks before it deletes something for good, as VS Code does. It deleted at once, and said it could be restored.
 
 ## [0.50.0] - 2026-12-22
 
