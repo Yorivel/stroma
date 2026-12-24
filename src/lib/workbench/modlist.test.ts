@@ -66,6 +66,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
     openModWindow: () => {},
     choosePage: () => {},
     conflictEntries: () => [],
+    logEntries: () => [],
     modUpdate: () => [],
     openRecord: () => {},
     unsavedIn: () => [],

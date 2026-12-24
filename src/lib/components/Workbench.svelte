@@ -1420,6 +1420,12 @@
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
       ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
+    logEntries: (mod) => {
+      const game = current?.game.id;
+      if (!game || !output.games.includes(game)) return [];
+      const run = () => (output.showOf(game, mod.name), void openView('output', true));
+      return [{ label: 'Show in Game Log', run }];
+    },
     choosePage: (mod) => void choosePage(pageHost, mod),
     modUpdate: (name) => modUpdate(name),
     unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),

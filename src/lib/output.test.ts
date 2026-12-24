@@ -56,6 +56,16 @@ describe('OutputState', () => {
     expect(shown(state)).toEqual(['mod from Nexus']);
   });
 
+  it("shows a game's log filtered to a mod", () => {
+    const state = output();
+    state.showOf('lib/Alba', 'Alpha');
+    expect([state.channel, state.filter]).toEqual(['lib/Alba', 'Alpha']);
+    state.showOf('lib/Alba', 'Swords, and Shields');
+    expect(state.filter).toBe('and Shields');
+    state.showOf('lib/Alba', '!Important');
+    expect(state.filter).toBe('Important');
+  });
+
   describe("a game's log", () => {
     const part = (messages: string[], end: number, afresh = false) => ({
       lines: messages.map((message) => ({ level: 'info', message })),

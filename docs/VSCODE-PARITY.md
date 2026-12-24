@@ -1028,6 +1028,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   links in the log.
 - Commands: "View: Toggle Panel Visibility" (Ctrl+J; View > Panel) and "View: Toggle Output" (Ctrl+Shift+U; View >
   Output), both putting the focus in the log when they show it.
+- Show in Game Log in a mod's menu (the nearest VS Code has is an extension's Runtime Status): the Output on the game's
+  channel, the filter the mod's name. Only offered while the game has a log.
 
 ## Keyboard Shortcuts (#22)
 

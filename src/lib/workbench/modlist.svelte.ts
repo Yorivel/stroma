@@ -53,6 +53,8 @@ export interface ModListHost extends Workbench {
   openModWindow(mod: Entry | null, tab?: ModWindowTab): void;
   /** A mod's conflict entries: Show Conflicts, and (`one`: a single mod) its packed files' winners. */
   conflictEntries(mod: Entry, one: boolean): MenuEntry[];
+  /** "Show in Game Log": what the game's last run did with a mod; empty when the game has no log. */
+  logEntries(mod: Entry): MenuEntry[];
   /** Asks which page of Nexus Mods a mod is from. */
   choosePage(mod: Entry): void;
   /** "Update to ..." of a mod with an update; empty without one. */
@@ -169,6 +171,7 @@ export class ModListActions {
             ...this.nexusEntries(at, one),
             'separator' as const,
             ...host.conflictEntries(at, one),
+            ...(one ? host.logEntries(at) : []),
             ...(at.updateNote && one
               ? [{ label: 'Dismiss Update Note', run: () => void host.edit('dismiss_update_note', { name: at.name }) }]
               : []),

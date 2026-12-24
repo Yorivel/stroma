@@ -156,6 +156,14 @@ export class OutputState {
     this.games = await invoke<string[]>('game_logs').catch(() => this.games);
   }
 
+  /** Shows what `game`'s log says with `name` in it, a mod's (a comma would part the filter into two terms, and a "!"
+   *  at its start leave the mod's lines out). */
+  showOf(game: string, name: string) {
+    this.channel = game;
+    const terms = name.split(',').map((term) => term.trim().replace(/^!+/, ''));
+    this.filter = terms.reduce((a, b) => (b.length > a.length ? b : a));
+  }
+
   /** `game` starts: its log is a new one, read from its start. */
   started(game: string) {
     const { [game]: _, ...others } = this.logs;
