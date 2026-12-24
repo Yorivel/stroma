@@ -62,8 +62,8 @@
   });
   const step = $derived(now.steps[Math.min(at, now.steps.length - 1)]);
   const last = $derived(at >= now.steps.length - 1);
-  const chosenIn = (stepName: string, group: string) =>
-    now.answers.find((a) => a.step === stepName && a.group === group)?.chosen ?? [];
+  const chosenIn = (stepName: string, group: string, answers = now.answers) =>
+    answers.find((a) => a.step === stepName && a.group === group)?.chosen ?? [];
 
   const HINTS = {
     exactlyOne: 'pick one',
@@ -77,7 +77,8 @@
     const kind = group.options.find((o) => o.name === option)?.kind;
     if (!step || kind === 'required' || kind === 'notUsable' || group.kind === 'all') return;
     touched = true;
-    const was = chosenIn(step.name, group.name);
+    // (what was ticked last, not what the core has answered to yet: two quick ticks both count)
+    const was = chosenIn(step.name, group.name, given);
     const on = was.includes(option);
     const chosen =
       group.kind === 'exactlyOne'
@@ -90,8 +91,10 @@
             ? was.filter((c) => c !== option)
             : [...was, option];
     given = merge(given, [{ step: step.name, group: group.name, chosen }]);
-    const next = await evaluate(given);
-    if (next) {
+    const asked = given;
+    const next = await evaluate(asked);
+    // (an answer to a tick before the last is out of date)
+    if (next && asked === given) {
       now = next;
       given = merge(given, next.answers);
     }

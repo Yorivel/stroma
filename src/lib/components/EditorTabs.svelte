@@ -8,7 +8,7 @@
    * (fill, edge, divider) so its box stays the full row for the pointer.
    * Behaviour (multiEditorTabsControl.ts): a tab opens on mouse-down and focus goes to the editor (1087-1130), as it
    * does on Enter / Space; middle-click closes; Left / Right / Home / End open the next tab and keep focus on the strip;
-   * the wheel scrolls the strip sideways. Closing the open tab opens the one used before it;
+   * the wheel scrolls the strip sideways; the open tab alone is a Tab stop (1930). Closing the open tab opens the one used before it;
    * closing the last leaves `active` empty (VS Code's empty editor group). A tab's context menu (right-click,
    * Shift+F10) has VS Code's Close, Close Others, Close to the Right and Close All, and Keep Open on a preview
    * (editorCommands.ts; Close Saved, Pin, Split and the window moves have no counterpart: every tab is saved and the
@@ -270,8 +270,9 @@
           data-id={t.id}
           data-view-id={dropPart ? t.id : undefined}
           onpointerdown={(e) => dropPart && viewDrag.press(e, t.id, e.currentTarget, dropPart)}
-          tabindex={!pane || t.id === active ? 0 : -1}
+          tabindex={t.id === active || (!active && i === 0) ? 0 : -1}
           aria-selected={t.id === active}
+          aria-label={[t.label, t.description].filter(Boolean).join(', ')}
           onmousedown={(e) => mousedown(e, t.id)}
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
@@ -291,6 +292,7 @@
             <span class="tab-actions">
               <button
                 class="icon-button small"
+                tabindex="-1"
                 aria-label="Close {t.label}"
                 {@attach hover({ text: closeTip })}
                 onclick={() => close(t.id)}
