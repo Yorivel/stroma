@@ -1,7 +1,7 @@
 # Handoff
 
 For the agent picking this up in VS Code on Windows. Branch `claude/kind-hopper-9t1a1w`, on top of 0.50.0 (`196b441`),
-written 2026-12-23. Not merged, no pull request, no release. **Delete this file before merging.**
+last updated 2026-12-24. Not merged, no pull request, no release. **Delete this file before merging.**
 
 It was made in a Linux container: Stroma itself never ran. The interface was driven in Chromium over a made-up core, so
 everything under "To check on Windows" is still open.
@@ -110,6 +110,15 @@ results to `LIVE-TESTS.md` under a heading of their own, with the commit.
    saved: the question says that the text is lost.
 6. Three quick clicks on the x of a tab close three tabs, as in VS Code.
 7. View > Zoom In by mouse, then an arrow key: the mod list still has the keyboard.
+8. **The leftovers of phases 1 to 4** (built after your tests):
+   - Cancel an install while 7-Zip is being set up, and a launch while the mods are being prepared.
+   - Open a few files of mods in tabs, restart Stroma: the tabs are back.
+   - The window's title in the taskbar and in Alt+Tab names what is open.
+   - Saves & Settings: the times of the saves are right. Narrator reads whole names of rows.
+   - Pause two downloads, clear their notifications: Resume Paused Downloads (Command Palette) goes on with both.
+   - Update several mods at once with a free account: it asks before it opens several pages.
+   - Close Stroma while a delete fails (a file of the mod open in another program): it stays open and says why.
+   - A game that isn't installed any more: its Conflicts and Explorer say so.
 
 ## Phase 1 of the UX audit: built (2026-12-23)
 
@@ -231,6 +240,43 @@ for each at once.
 - The same commands while the game runs: greyed out.
 - The mod's own `Mod.toml` still opens in 0.50.0 afterwards (it ignores the new tables, and drops them when it saves).
 
+## Phase 5 of the UX audit: built (2026-12-24)
+
+"Dragging." In short:
+
+- One engine for every list (`lib/drag.svelte.ts`). The label at the pointer says where it would land when the line can't,
+  and why a drop is refused.
+- Several selected mods are dragged together. A folded group opens when rested on. Dropping under the last row works.
+- **Installing at a place** (answer 15): a row of Downloads, a card of the Nexus Mods tab and an archive from Windows can
+  be dropped between two mods. `install_mods` and `finish_install` take a `place`, `LoadOrder::put_at` applies it. A row
+  in the list shows what is on its way.
+- Files from Windows: "Install into Cyberpunk 2077 · Default" over the editor, only for archives.
+- A mod's files dragged into its other folders. A game dragged onto another library.
+
+**None of it was seen on Windows,** and files dragged from Windows were only imitated. In a throwaway setup, try:
+
+- **An archive from Windows Explorer, first of all:** over the side bar the sheet shows its words; over the mod list the
+  line is exactly under the pointer, at 100 % and at 150 % display scale and with Stroma zoomed in. Dropped, the mod is at
+  the line, on, and selected. The list scrolls near its edges. Esc and leaving the window take the sheet away.
+- The same with a .txt, and with no game open: a few words at the pointer, and nothing happens on the drop.
+- An archive with an installer (FOMOD), and one that asks Replace or Keep Both, dropped between two mods: at the line.
+- Drop one above a mod, and delete that mod before its question is answered: it goes to the end of the group and the
+  notification says so.
+- A card: hold it on the profile's tab for 1.5 seconds, then drop it in the list. With a free account the row waits; press
+  Mod Manager Download on the page: the mod installs at the row by itself. Cancel on the row: the next link offers
+  Install, as before. This uses the user's Nexus account: ask first.
+- An installed mod's row from Downloads: it moves there, nothing is installed again.
+- Three mods selected, one of them dragged into a folded group: it opens, all three go in, in their order. The same in a
+  filtered list, and in one sorted by name (the label says what to do).
+- With a game running, a drag in the list says so.
+- A High Contrast theme: line, lit row and sheet can be seen.
+- A mod's window: drag two files into another folder, then update the mod with Keep My Changes: they are there.
+- Storage: drag a game onto a second (throwaway) library: it moves, with its progress.
+- More tabs than fit: a dragged tab scrolls the strip at its ends.
+
+Phase 6 (undo, Update All Mods, a losing file's menu, Previous and Next in the mod window, descriptions) isn't built. It
+waits for the user's word.
+
 ## Done
 
 1. **Ignore Conflict (#84)**, `8d93dc5`. A file in the Conflicts view (and in a mod window's Conflicts tab) has Ignore
@@ -341,8 +387,8 @@ Then, on the same setup: delete ten mods with thousands of files and see whether
 
 ## The user's answers to the UX audit (2026-12-23)
 
-Decided one at a time, from the audit's 19 questions. **Not built yet**, except
-what phase 1 needed of answers 1 and 13.
+Decided one at a time, from the audit's 19 questions. Built, except
+answers 4, 16, 17, 18 and 19, which are phase 6.
 
 1. **Deleting**: one rule. What is replaced or deleted goes to the Recycle Bin, what is replaced only after the new one
    is in place; nothing goes that isn't Stroma's; a question only when something is really lost.
