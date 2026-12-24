@@ -22,6 +22,7 @@
   import Keybinding from './Keybinding.svelte';
   import { tick, untrack } from 'svelte';
   import { reveal } from '#lib/dom.ts';
+  import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import { holdFocus } from '#lib/focus.ts';
   import { matchesFuzzy, type Match } from '#lib/filters.ts';
   import { pieces } from '#lib/find.ts';
@@ -264,12 +265,13 @@
 
 <!-- Escape closes it with the focus elsewhere too (VS Code's closeQuickOpen while inQuickOpen): only an input box that
      ignores focus out is open without the focus. -->
-<!-- It closes as the focus leaves it (quickInputController.ts:373-377), unless it ignores that. -->
+<!-- It closes as the focus leaves it (quickInputController.ts:373-377), unless it ignores that; its box's menu is part
+     of it (textInputActions.ts). -->
 <svelte:document
   onfocusin={(e) => {
     const [from, to] = [e.relatedTarget, e.target];
     const inside = (el: EventTarget | null) => el instanceof Node && !!widget?.contains(el);
-    if (request && !request.ignoreFocusOut && inside(from) && !inside(to)) close();
+    if (request && !request.ignoreFocusOut && inside(from) && !inside(to) && !contextMenu.open) close();
   }}
 />
 <svelte:window
@@ -278,7 +280,7 @@
   onkeyup={(e) => request?.whileCtrl && e.key === 'Control' && choose(active)}
   onblur={() => request?.whileCtrl && close()}
   onkeydowncapture={(e) => {
-    if (!request || e.key !== 'Escape' || widget?.contains(document.activeElement)) return;
+    if (!request || e.key !== 'Escape' || contextMenu.open || widget?.contains(document.activeElement)) return;
     e.preventDefault();
     e.stopPropagation();
     close();

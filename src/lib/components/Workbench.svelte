@@ -2201,6 +2201,22 @@
   /** The profile shown, and whether it is the game's main one. */
   const shownProfile = $derived(current?.profiles.find((p) => p.name === current?.game.profile));
 
+  /** The status bar's plug, which goes with what it stands for: said, with the way back. */
+  async function outsideOff() {
+    const game = current?.game;
+    const toggle = command('mods-outside');
+    if (!game) return;
+    if (toggle.enabled && !toggle.enabled())
+      return notify('info', `Close ${game.name} first to turn Mods Outside Stroma off.`);
+    await storage.toggleOutside(game);
+    const now = games.find((g) => g.id === game.id);
+    if (now?.outside === 'on') return;
+    notify('info', `Mods Outside Stroma is off for ${game.name}: started outside Stroma, it has no mods.`, '', {
+      label: 'Turn On',
+      run: () => now && void storage.toggleOutside(now),
+    });
+  }
+
   /** Set as Main Profile: what Launch on Home and a start outside Stroma play from the next start on. */
   async function setMainProfile(game: string, profile: string) {
     if (!(await call<GameView>('switch_profile', { game, profile }))) return;
@@ -2980,6 +2996,9 @@
    *  preview is kept. */
   /** The file tab opened by a click in the Explorer: it shows without taking the focus. */
   let quietTab = $state<string | null>(null);
+  $effect(() => {
+    if (activeTab !== quietTab) quietTab = null;
+  });
   function openTab(tab: Tab, preview = false) {
     quietTab = null;
     if (isOpen(tab.id)) {
@@ -2996,9 +3015,6 @@
   let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
   /** Whether a closed tab still has something to show: its game is still in Stroma. */
   const hasGameStill = ({ id }: Tab) => {
-  $effect(() => {
-    if (activeTab !== quietTab) quietTab = null;
-  });
     const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
@@ -4512,6 +4528,7 @@
 <!-- (VS Code's workbench is an application to screen readers: their keys go to it) -->
 <div class="app" role="application">
   <TitleBar
+    {fullScreen}
     {canGoBack}
     {canGoForward}
     label={commandCenterLabel}
@@ -5233,7 +5250,7 @@
       updates={(current && updatesOf[current.game.id]) || 0}
       onupdates={() => void showSide('downloads')}
       ongame={showHome}
-      onoutside={command('mods-outside').run}
+      onoutside={() => void outsideOff()}
       onprofile={command('open-profile').run}
       onenabled={command('open-mod-list').run}
       message={statusMessage}

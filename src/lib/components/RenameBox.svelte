@@ -2,10 +2,12 @@
   /*
    * A row's name typed in place (files/browser/views/explorerViewer.ts renderInputBox, measured live), for the mod list
    * and the profiles: the box runs from the name to the row's end and starts focused with the whole name selected.
-   * Enter or leaving it ends it keeping the name, Escape without. A problem shows under it once something was typed (VS
+   * Enter or leaving it ends it keeping the name, Escape or its row going out of sight without; its own menu and another
+   * program's window don't leave it (inlineEditInputBox.ts). A problem shows under it once something was typed (VS
    * Code's input box is idle until then).
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import type { NameProblem } from '#lib/format.ts';
 
   let {
@@ -34,9 +36,23 @@
     onend(keep);
   }
   let input: HTMLInputElement;
+  /** The box has its menu open, which has the focus meanwhile. */
+  let inMenu = $state(false);
+  function left() {
+    if (!document.hasFocus()) return; // (the focus comes back with the window)
+    if (contextMenu.open) inMenu = true;
+    // (after a box taken away, which loses the focus as well, has ended itself)
+    else queueMicrotask(() => end(true));
+  }
+  $effect(() => {
+    if (!inMenu || contextMenu.open) return;
+    inMenu = false;
+    void tick().then(() => document.activeElement !== input && end(true));
+  });
   onMount(() => {
     input.focus(); // (mounted: its value is in, to select)
     input.select();
+    return () => end(false);
   });
 </script>
 
@@ -55,7 +71,7 @@
         end(e.key === 'Enter');
       }
     }}
-    onblur={() => end(true)}
+    onblur={left}
     onclick={(e) => e.stopPropagation()}
     onpointerdown={(e) => e.stopPropagation()}
   />

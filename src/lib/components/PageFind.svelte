@@ -46,8 +46,11 @@
   });
   $effect(() => paint(matches, matches[current]));
 
+  /** The match last gone to: the box may be closed since. */
+  let lastMatch = -1;
   function go(index: number) {
     current = matches.length ? (index + matches.length) % matches.length : -1;
+    if (current >= 0) lastMatch = current;
     matches[current]?.startContainer.parentElement?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -58,10 +61,14 @@
     finder?.focus();
   }
   /** F3 with the keyboard in the page: the box opens (its text as it was) and the keyboard stays (findController.ts). */
-  function next(by: -1 | 1) {
-    if (!query) void show();
-    else if (open) go(current + by);
-    else open = true;
+  async function next(by: -1 | 1) {
+    if (!query) return show();
+    const from = lastMatch;
+    if (!open) {
+      open = true;
+      await tick();
+    }
+    go(from + by);
   }
   function close() {
     open = false;

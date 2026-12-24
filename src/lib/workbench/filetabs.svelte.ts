@@ -151,7 +151,7 @@ export class FileTabs {
       if (at) void copyText(at);
     };
     return [
-      { label: 'Copy Path', keybinding: 'Shift+Alt+C', run: () => void copy() },
+      { label: 'Copy Path', run: () => void copy() },
       { label: 'Copy Relative Path', run: () => void copyText(path) },
       'separator',
       { label: 'Reveal in File Explorer', run: () => void this.#host.call('reveal_editor_file', { file }) },

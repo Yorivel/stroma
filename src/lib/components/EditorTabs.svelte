@@ -109,10 +109,10 @@
   export const closeActive = () => active && close(active);
   export const closeAll = () => void closeTabs(tabs.map((t) => t.id));
 
-  /** The tabs, the one shown last first (Ctrl+Tab). */
+  /** The tabs, the one shown last first, those not shown yet at the end (Ctrl+Tab). */
   export const recent = (): Tab[] => {
-    const at = (t: Tab) => (used.indexOf(t.id) + tabs.length + 1) % (tabs.length + used.length + 1);
-    return [...tabs].sort((a, b) => at(a) - at(b));
+    const shown = used.flatMap((id) => tabs.find((t) => t.id === id) ?? []);
+    return [...shown, ...tabs.filter((t) => !shown.includes(t))];
   };
   /** Opens the tab at place `i`, or the next (1) or previous (-1) one, going round. */
   export const openAt = (i: number) => tabs[i] && void open(tabs[i].id);

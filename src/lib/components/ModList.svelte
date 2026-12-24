@@ -240,6 +240,8 @@
   let onlyMatches = $state(false);
   /** Index into `hitNames` of the current match, or -1. */
   let current = $state(-1);
+  /** The match last gone to: the box may be closed since. */
+  let lastMatch = -1;
   let finder = $state<FindWidget>();
 
   /** The filters ticked in the find box's funnel, and its menu while open. */
@@ -297,6 +299,7 @@
     const n = hitNames.length;
     if (n === 0) return;
     current = ((index % n) + n) % n;
+    lastMatch = current;
     await show(hitNames[current], false);
   }
 
@@ -349,11 +352,16 @@
     finder?.focus();
   }
 
-  /** F3 in the list: the next match, or the one before; the box opens with its text as it was when it is closed. */
-  function findNext(by: -1 | 1) {
-    if (!query) void openFind();
-    else if (findOpen) void go(current + by);
-    else findOpen = true;
+  /** F3 in the list: the next match, or the one before, from where the search was; a closed box opens with its text as
+   *  it was (findController.ts NextMatchFindAction). */
+  async function findNext(by: -1 | 1) {
+    if (!query) return openFind();
+    const from = lastMatch;
+    if (!findOpen) {
+      findOpen = true;
+      await tick();
+    }
+    void go(from + by);
   }
 
   /** Filter Mods...: the find box with its filters open. */
@@ -1005,10 +1013,10 @@
   </span>
 {/snippet}
 
-<!-- A separator: across the columns, its count after its name. -->
-{#snippet separatorRow(row: Row)}
+<!-- A separator: across the columns, its count after its name (typed in its own row, not in the `pinned` one). -->
+{#snippet separatorRow(row: Row, pinned: boolean)}
   {@render twistie(row)}
-  {#if renaming === row.key}
+  {#if renaming === row.key && !pinned}
     {@render renameBox(row.entry)}
   {:else}
     {@render label(row.entry, undefined)}
@@ -1217,7 +1225,7 @@
     ondblclick={(e) => rowDoubleClick(e, row)}
   >
     {#if entry.isSeparator}
-      {@render separatorRow(row)}
+      {@render separatorRow(row, pinned)}
     {:else if part}
       {@render partRow(entry, part)}
     {:else if entry === OUTPUT}

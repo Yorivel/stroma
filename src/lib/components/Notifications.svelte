@@ -207,9 +207,15 @@
     if (e.target === e.currentTarget && copyKey(e, n)) return;
     if (e.key === 'Delete' || e.key === 'Escape') {
       e.preventDefault();
+      // (now: the toast keeps the focus while it fades out, and then it is gone. The one after it, else the one before:
+      // notificationsToasts.ts removeToast)
+      const others = [...(toasts?.querySelectorAll<HTMLElement>(TOASTS) ?? [])];
+      const at = others.indexOf(e.currentTarget as HTMLElement);
+      const next = e.key === 'Delete' ? (others[at + 1] ?? others[at - 1]) : undefined;
       if (e.key === 'Delete') model.clear(n.id);
       else model.hideToasts();
-      focusContent(); // (now: the toast keeps the focus while it fades out, and then it is gone)
+      if (next) next.focus();
+      else focusContent();
     } else if (e.target !== e.currentTarget) return;
     else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();

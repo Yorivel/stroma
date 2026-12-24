@@ -75,6 +75,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's installer works with the keyboard as Windows' own dialogs do: the arrow keys choose in a pick-one group, which is one Tab stop, the focused option shows its picture, and Escape asks before your choices are lost.
 - The same action has the same name everywhere: Delete for a mod (its window said Uninstall), Play Vanilla, Add a Game..., Remove Game from Stroma..., Choose Parts..., Duplicate, Rename and Delete Profile..., Reveal in File Explorer. Browse Nexus Mods is found in the Command Palette by that name.
 - A click on a text file in the Explorer shows it, in a tab the next one takes; a double click or typing in it keeps the tab, as in VS Code.
+- The status bar's Mods Outside Stroma says what it turned off, with a way back.
 
 ### Fixed
 
@@ -166,6 +167,9 @@ All notable changes to Stroma are recorded here. The format follows
 - Launching and closing Stroma wait for saves being deleted or copied in the Saves view, as for the other edits.
 - A tool that ends right away with an error and wrote files still tells which files it wrote.
 - In a window half a screen wide the Update button lay over the search box and Help over the Back arrow. The box gives way now, and menus that don't fit, as when zoomed in, are under the menu bar's "...".
+- Ctrl+Tab right after a start did nothing with a tab open that hadn't been shown yet.
+- F3 with the find box closed started at the first match again; it goes on from the last one.
+- Switching to another program, or scrolling the row away, while a name was typed applied the half typed name.
 
 ## [0.50.0] - 2026-12-22
 
