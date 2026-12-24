@@ -14,6 +14,7 @@
   let {
     name,
     active,
+    quiet = false,
     readOnly,
     note,
     read,
@@ -25,6 +26,8 @@
     name: string;
     /** Its tab shows. */
     active: boolean;
+    /** It shows without taking the focus. */
+    quiet?: boolean;
     /** It can only be read (`note` says why). */
     readOnly: boolean;
     /** A line over the editor: what the file is, or why it can only be read. */
@@ -75,7 +78,7 @@
 
   $effect(() => ed?.updateOptions({ readOnly }));
   $effect(() => {
-    if (active) ed?.focus();
+    if (active && !quiet) ed?.focus();
   });
 
   /** Saves the changes; whether there are none left. */

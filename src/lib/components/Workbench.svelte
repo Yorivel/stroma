@@ -2996,6 +2996,9 @@
   let closedTabs = $state.raw<{ tab: Tab; at: number }[]>([]);
   /** Whether a closed tab still has something to show: its game is still in Stroma. */
   const hasGameStill = ({ id }: Tab) => {
+  $effect(() => {
+    if (activeTab !== quietTab) quietTab = null;
+  });
     const game = profileOf(id)?.game ?? collections.tabs[id]?.game ?? browse.tabs[id];
     return game === undefined || games.some((g) => g.id === game);
   };
@@ -3050,7 +3053,7 @@
       void showModal(null).then((shown) => {
         if (!shown) return;
         openTab(tab, preview);
-        if (preview) quietTab = tab.id;
+        if (preview) quietTab = tab.id; // (before the effects: its editor leaves the focus alone)
       });
     },
     renameTabs,
@@ -4897,7 +4900,8 @@
             bind:this={fileTabs.editors[id]}
             bind:dirty={fileTabs.dirty[id]}
             name={tab.name}
-            active={activeTab === id && quietTab !== id}
+            active={activeTab === id}
+            quiet={quietTab === id}
             readOnly={tab.readOnly}
             note={tab.note}
             read={() => fileTabs.read(tab)}
