@@ -57,6 +57,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Go to Mod (Ctrl+P) finds the game's files as well, and says which mod each one comes from. Enter shows the file in the Explorer view, the button at its end its mod in the mod list. The command is called Go to Mod or File now
 - A collection's tab and a game's Nexus Mods tab come back when Stroma starts, as the other tabs do. Each is read when it first shows
 - Show in Game Log in a mod's menu: the Output on the game's log, filtered to what the last run did with the mod
+- Compare with 'Gamma' for a text file that several mods have (Conflicts and the Explorer view): both files side by side with what differs marked, as VS Code's diff editor. The mod's own file is at the right and can be changed; Alt+F5 goes to the next change
 
 ### Changed
 

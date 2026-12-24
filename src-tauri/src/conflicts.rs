@@ -198,6 +198,14 @@ pub fn source(setup: &GameSetup, order: &LoadOrder, name: &str, path: &str) -> O
     })
 }
 
+/// The game's file `path` in the folder of mod `name`, when that is a file of the mod's own (the mod's text files
+/// open by it): Compare with another mod's.
+pub fn path_in_mod(setup: &GameSetup, order: &LoadOrder, name: &str, path: &str) -> Option<String> {
+    let file = source(setup, order, name, path)?;
+    let inside = file.strip_prefix(setup.mods_dir().join(name)).ok()?;
+    Some(inside.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,6 +239,9 @@ mod tests {
         assert_eq!(b.loses, a.loses, "spelt as the first mod spells it");
         assert_eq!(c.wins, [contest("data\\shared.xml", &["A", "B"])]);
         assert_eq!(output.wins, [contest("bin64\\x.ini", &["A", "B"])]);
+        let inside = |name: &str, path: &str| path_in_mod(&setup, &order, name, path).map(|p| p.to_lowercase());
+        assert_eq!(inside("B", "data\\shared.xml").as_deref(), Some("data\\shared.xml"));
+        assert_eq!((inside("B", "data\\a.xml"), inside("Game Output", "bin64\\x.ini")), (None, None));
         assert_eq!(
             found.iter().map(|m| m.overridden).collect::<Vec<_>>(),
             [false, true, false, false],

@@ -16,10 +16,11 @@ vi.mock('#lib/tauri.ts', () => ({ choose: async () => core.choice, confirm: asyn
 import { FileTabs } from './filetabs.svelte';
 import type { Game, Tab, TextView } from '#lib/types.ts';
 
-function host() {
+/** `answers`: the core's, by command. */
+function host(answers: Record<string, unknown> = {}) {
   const [opened, refreshed] = [[] as Tab[], [] as string[]];
   const files = new FileTabs({
-    call: async () => null,
+    call: async <T>(command: string) => (answers[command] ?? null) as T,
     notify: () => {},
     current: null,
     ask: () => {},
@@ -92,6 +93,23 @@ describe('the file tabs', () => {
     expect([id in files.tabs, id in files.dirty]).toEqual([false, false]);
     files.follow((file) => ('game' in file ? { ...file, game: 'm/G' } : file));
     expect(opened.map((t) => t.id)).toEqual(['file:mod:m/G:New:a.ini', 'file:mod:m/G:Other:b.ini']);
+  });
+
+  it("compares two mods' files in a tab of its own, which follows either mod's new name and comes back", async () => {
+    const { files, opened } = host({ paths_in_mods: ['r6\\a.ini', 'a.ini'] });
+    await files.compare({ game: 'l/G', profile: 'P' }, 'r6\\a.ini', 'New', 'Old');
+    const id = 'file:mod:l/G:New:r6\\a.ini:Old:a.ini';
+    expect(opened.map((t) => [t.id, t.label, t.description])).toEqual([[id, 'a.ini', 'Old ↔ New']]);
+    expect(files.tabs[id].note).toMatch(/^Left: Old's .* Right: New's/);
+    expect(files.other(files.tabs[id])).toBeTypeOf('function');
+    const next = host().files;
+    expect(next.restored(id, [{ id: 'l/G', name: 'G' } as Game])).toEqual(opened[0]);
+    files.renameMod('l/G', 'Old', 'Older');
+    expect(opened[0].description).toBe('Older ↔ New');
+    files.renameMod('l/G', 'New', 'Newer');
+    expect(opened[0].id).toBe('file:mod:l/G:Newer:r6\\a.ini:Older:a.ini');
+    files.inMod('l/G', 'Newer', 'r6\\a.ini', 'a.ini');
+    expect(files.other(files.tabs['file:mod:l/G:Newer:r6\\a.ini'])).toBeUndefined();
   });
 
   it('puts the dot on a tab with changes, and gives the same tabs when none changed', () => {

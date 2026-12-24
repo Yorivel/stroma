@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
 import { baseName, isAt, movedPath, shownPath } from '#lib/tree.ts';
 import type { Game, MenuEntry, Tab, TextView } from '#lib/types.ts';
-import type { Workbench } from './context';
+import type { Target, Workbench } from './context';
 import { leaveTexts, saveText, type UnsavedTexts } from './texts';
 
 /** What the workbench gives the file tabs besides the shared context. */
@@ -25,7 +25,8 @@ export type EditorFile =
   | { kind: 'settings' | 'keybindings' }
   | { kind: 'game'; game: string }
   | { kind: 'in-game'; game: string; path: string }
-  | { kind: 'mod'; game: string; mod: string; path: string };
+  /** `against`: another mod's file it is compared with. */
+  | { kind: 'mod'; game: string; mod: string; path: string; against?: { mod: string; path: string } };
 
 export interface FileTab {
   /** Stays when the file goes by another name: its editor, with what was typed, stays too. */
@@ -41,11 +42,20 @@ export interface FileTab {
 function tabId(file: EditorFile): string {
   if (file.kind === 'game') return `file:game:${file.game}`;
   if (file.kind === 'in-game') return `file:in-game:${file.game}:${file.path}`;
-  if (file.kind === 'mod') return `file:mod:${file.game}:${file.mod}:${file.path}`;
+  if (file.kind === 'mod') {
+    const against = file.against ? `:${file.against.mod}:${file.against.path}` : '';
+    return `file:mod:${file.game}:${file.mod}:${file.path}${against}`;
+  }
   return `file:${file.kind}`;
 }
 
-const modNote = (mod: string) => `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`;
+type ModFile = Extract<EditorFile, { kind: 'mod' }>;
+const modNote = ({ mod, against }: ModFile) =>
+  against
+    ? `Left: ${against.mod}'s file, only to be read here. Right: ${mod}'s, your changes are kept when the mod updates.`
+    : `${mod}'s file, the copy the game reads: your changes are kept when the mod updates.`;
+/** What a mod's file is told apart by in its tab. */
+const whose = ({ mod, against }: ModFile) => (against ? `${against.mod} ↔ ${mod}` : mod);
 
 /** What a file's id doesn't say. */
 interface About {
@@ -90,9 +100,9 @@ function describe(
     case 'mod':
       return {
         name: about.name ?? baseName(shownPath(file.path)),
-        note: modNote(file.mod),
+        note: modNote(file),
         readOnly: false,
-        description: file.mod,
+        description: whose(file),
       };
   }
 }
@@ -135,7 +145,7 @@ export class FileTabs {
     return {
       id,
       label: opened.name,
-      icon: opened.readOnly ? 'lock' : 'file',
+      icon: opened.readOnly ? 'lock' : file.kind === 'mod' && file.against ? 'compare-changes' : 'file',
       description,
       title: title.filter(Boolean).join(' · '),
     };
@@ -151,7 +161,10 @@ export class FileTabs {
     if (!game) return null;
     if (kind === 'game') return this.#take({ kind, game: at }, { game: game.name });
     if (kind === 'in-game' && rest.length === 1) return this.#take({ kind, game: at, path: rest[0] });
-    if (kind === 'mod' && rest.length === 2) return this.#take({ kind, game: at, mod: rest[0], path: rest[1] });
+    if (kind === 'mod' && (rest.length === 2 || rest.length === 4)) {
+      const against = rest.length === 4 ? { mod: rest[2], path: rest[3] } : undefined;
+      return this.#take({ kind, game: at, mod: rest[0], path: rest[1], against });
+    }
     return null;
   }
 
@@ -168,6 +181,15 @@ export class FileTabs {
   /** A mod's text file (`path` in its folder): the copy the game reads, editable as in its mod window. */
   inMod = (game: string, mod: string, path: string, name: string, preview = false) =>
     this.#open({ kind: 'mod', game, mod, path }, { name }, preview);
+
+  /** The game's file `path` of `mod` beside the one of mod `against` (fileCommands.ts COMPARE_RESOURCE_COMMAND_ID: what
+   *  is compared with at the left). */
+  async compare({ game, profile }: Target, path: string, mod: string, against: string) {
+    const names = [mod, against];
+    const paths = await this.#host.call<string[]>('paths_in_mods', { game, profile, names, path });
+    if (!paths) return;
+    this.#open({ kind: 'mod', game, mod, path: paths[0], against: { mod: against, path: paths[1] } });
+  }
 
   /** What a file tab's menu offers beside closing it (editor.contribution.ts EditorTitleContext). */
   menu(id: string): MenuEntry[] {
@@ -198,6 +220,13 @@ export class FileTabs {
     tab.file.kind === 'mod'
       ? invoke<TextView>('mod_text', { game: tab.file.game, name: tab.file.mod, path: tab.file.path })
       : invoke<TextView>('editor_file', { file: tab.file });
+
+  /** Reads the file a tab's is compared with; undefined: it is not compared. */
+  other = ({ file }: FileTab) => {
+    const against = file.kind === 'mod' ? file.against : undefined;
+    if (file.kind !== 'mod' || !against) return undefined;
+    return () => invoke<TextView>('mod_text', { game: file.game, name: against.mod, path: against.path });
+  };
 
   /** Saves a tab's text: its new stamp, null when it wasn't saved. */
   async write(tab: FileTab, text: string, view: TextView): Promise<string | null> {
@@ -248,7 +277,7 @@ export class FileTabs {
       const file = to(tab.file);
       ids.set(id, tabId(file));
       if (file.kind !== 'mod') return [tabId(file), { ...tab, file }];
-      return [tabId(file), { ...tab, file, name: baseName(shownPath(file.path)), note: modNote(file.mod) }];
+      return [tabId(file), { ...tab, file, name: baseName(shownPath(file.path)), note: modNote(file) }];
     });
     const renamed = [...ids].filter(([old, id]) => old !== id);
     if (!renamed.length) return;
@@ -262,7 +291,7 @@ export class FileTabs {
       (id) => ids.get(id) ?? id,
       (id) => {
         const tab = this.tabs[id];
-        return tab?.file.kind === 'mod' ? { label: tab.name, description: tab.file.mod } : {};
+        return tab?.file.kind === 'mod' ? { label: tab.name, description: whose(tab.file) } : {};
       },
     );
   }
@@ -295,8 +324,12 @@ export class FileTabs {
 
   /** A mod renamed: its open files go on under its new name. */
   renameMod(game: string, old: string, mod: string) {
-    const open = new Set(this.ofMod(game, old));
-    this.follow((file) => (file.kind === 'mod' && open.has(tabId(file)) ? { ...file, mod } : file));
+    const isIt = (name: string) => name.toLowerCase() === old.toLowerCase();
+    this.follow((file) => {
+      if (file.kind !== 'mod' || file.game !== game) return file;
+      const against = file.against && isIt(file.against.mod) ? { ...file.against, mod } : file.against;
+      return { ...file, mod: isIt(file.mod) ? mod : file.mod, against };
+    });
   }
 
   /** The editor tabs open now: a closed tab's file goes. */

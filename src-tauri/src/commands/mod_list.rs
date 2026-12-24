@@ -861,15 +861,44 @@ pub async fn reveal_conflict(
     path: String,
 ) -> Answer<()> {
     let file = answer((|| {
-        let mut managed = ManagedGame::open(state.user_data()?, &game)?;
-        if let Some(profile) = &profile {
-            managed.show_profile(profile)?;
-        }
-        let (order, _) = managed.load_order()?;
-        crate::conflicts::source(&managed.setup, &order, &name, &path)
+        let (setup, order) = order_of(&state, &game, profile.as_deref())?;
+        crate::conflicts::source(&setup, &order, &name, &path)
             .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
     })())?;
     reveal_in_windows(file).await
+}
+
+/// Where the game's file `path` is in the folder of each of the mods `names` (Compare with).
+#[tauri::command]
+pub fn paths_in_mods(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    names: Vec<String>,
+    path: String,
+) -> Answer<Vec<String>> {
+    answer((|| {
+        let (setup, order) = order_of(&state, &game, profile.as_deref())?;
+        let inside = |name: &String| {
+            crate::conflicts::path_in_mod(&setup, &order, name, &path)
+                .ok_or_else(|| Error::NotFound { what: "file", name: format!("{name}\\{path}") })
+        };
+        names.iter().map(inside).collect()
+    })())
+}
+
+/// A game's setup, and the load order of `profile` (else of the one in use).
+fn order_of(
+    state: &AppState,
+    game: &str,
+    profile: Option<&str>,
+) -> Result<(crate::library::GameSetup, crate::library::load_order::LoadOrder)> {
+    let mut managed = ManagedGame::open(state.user_data()?, game)?;
+    if let Some(profile) = profile {
+        managed.show_profile(profile)?;
+    }
+    let (order, _) = managed.load_order()?;
+    Ok((managed.setup.clone(), order))
 }
 
 /// Puts the first mod of each pair above the second, which then wins (a collection's rules, #64).

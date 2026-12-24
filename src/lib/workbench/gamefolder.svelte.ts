@@ -19,6 +19,8 @@ export interface GameFolderHost extends Workbench {
   showInModList(name: string): void;
   /** Whether mod `name` shares files with others (the mod list's conflicts flag; inside archives too). */
   hasConflicts(name: string): boolean;
+  /** "Compare with 'Gamma'" for a file of `mod` at `path` of the game's folder that `others` have too. */
+  compareEntries(path: string, mod: string, others: string[]): MenuEntry[];
   /** The Conflicts view, at mod `name` (the mod list's Show Conflicts). */
   showConflicts(name: string): void;
   /** Opens a mod's text file (`path`, in the mod's folder) in an editor tab; `mod` null: Game Output's, in its window. */
@@ -236,6 +238,7 @@ export class GameFolder {
           ...(this.#host.hasConflicts(mod)
             ? [{ label: 'Show Conflicts', run: () => this.#host.showConflicts(mod) }]
             : []),
+          ...this.#host.compareEntries(entry.path, mod, entry.beats),
           ...(entry.inMod !== null && mod !== OUTPUT
             ? [{ label: 'Hide in Mod', run: () => void this.#hide(entry) }]
             : []),

@@ -44,6 +44,7 @@ function host(game = { id: 'l/G', profile: 'P', install: 'C:\\G' } as GameView['
     ask: () => {},
     showInModList: (name) => void shown.push(name),
     hasConflicts: (name) => name === 'B',
+    compareEntries: (path, mod, others) => others.map((o) => ({ label: `Compare with '${o}'`, run: () => {} })),
     showConflicts: (name) => void shown.push(`conflicts ${name}`),
     editText: (mod, path) => void texts.push([mod, path]),
     viewText: (path) => void texts.push(['(game)', path]),

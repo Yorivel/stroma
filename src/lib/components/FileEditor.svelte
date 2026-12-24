@@ -24,6 +24,7 @@
     readOnly,
     note,
     read,
+    readOther,
     readAgain,
     write,
     onlink,
@@ -40,6 +41,8 @@
     /** A line over the editor: what the file is, or why it can only be read. */
     note: string;
     read: () => Promise<TextView>;
+    /** Reads the file it is compared with, at its left. */
+    readOther?: () => Promise<TextView>;
     /** Reads it once more, for Revert File; null: it couldn't be (the user knows why). */
     readAgain: () => Promise<TextView | null>;
     /** Saves it: its new stamp; null when it wasn't saved (the user knows why). */
@@ -53,6 +56,9 @@
   let box: HTMLDivElement;
   let ed = $state.raw<editor.IStandaloneCodeEditor>();
   let model: editor.ITextModel | undefined;
+  /** The file compared with, and the editor of both. */
+  let other: editor.ITextModel | undefined;
+  let diff: editor.IStandaloneDiffEditor | undefined;
   let view: TextView | undefined;
   let saved = 0;
   let failed = $state('');
@@ -60,33 +66,38 @@
   let gone = false;
 
   onMount(async () => {
+    let otherView: TextView | undefined;
     try {
       lib = await import('#lib/editor/monaco.ts');
-      view = await read();
+      [view, otherView] = await Promise.all([read(), readOther?.()]);
     } catch (e) {
       failed = String(e);
       return;
     }
     if (gone) return;
-    const made = lib.createEditor(box, onlink, note);
-    dispose = made.dispose;
     const { editor: monacoEditor, Uri } = lib.monaco;
-    model = monacoEditor.createModel(
-      view.text,
-      undefined,
-      Uri.from({ scheme: 'stroma', path: `/${opened++}/${name}` }),
-    );
+    const modelOf = (text: string) =>
+      monacoEditor.createModel(text, undefined, Uri.from({ scheme: 'stroma', path: `/${opened++}/${name}` }));
+    model = modelOf(view.text);
     saved = model.getAlternativeVersionId();
     // (undoing back to what was saved makes it unchanged again)
     model.onDidChangeContent(() => (dirty = model!.getAlternativeVersionId() !== saved));
-    made.editor.setModel(model);
-    ed = made.editor;
+    if (otherView) {
+      const made = lib.createDiff(box, onlink, note);
+      ({ dispose, diff, editor: ed } = made);
+      other = modelOf(otherView.text);
+      diff.setModel({ original: other, modified: model });
+    } else {
+      ({ dispose, editor: ed } = lib.createEditor(box, onlink, note));
+      ed.setModel(model);
+    }
     if (document.activeElement === box) ed.focus();
   });
   onDestroy(() => {
     gone = true;
     dispose();
     model?.dispose();
+    other?.dispose();
   });
 
   $effect(() => ed?.updateOptions({ readOnly }));
@@ -116,15 +127,29 @@
     dirty = false;
   }
 
-  const menu = (): MenuEntry[] | null =>
-    !ed || !lib
-      ? null
-      : lib.editorMenu(ed, readOnly, [
-          { label: 'Save', keybinding: 'Ctrl+S', disabled: !dirty || readOnly, run: () => void save() },
-          { label: 'Revert File', disabled: !dirty, run: () => void revert() },
-        ]);
+  const menu = (target: Element): MenuEntry[] | null => {
+    if (!ed || !lib) return null;
+    const changes: MenuEntry[] = diff
+      ? [
+          { label: 'Next Change', keybinding: 'Alt+F5', run: () => diff?.goToDiff('next') },
+          { label: 'Previous Change', keybinding: 'Shift+Alt+F5', run: () => diff?.goToDiff('previous') },
+          'separator',
+        ]
+      : [];
+    const original = diff?.getOriginalEditor();
+    if (original?.getDomNode()?.contains(target)) return lib.editorMenu(original, true, changes.slice(0, -1));
+    return lib.editorMenu(ed, readOnly, [
+      ...changes,
+      { label: 'Save', keybinding: 'Ctrl+S', disabled: !dirty || readOnly, run: () => void save() },
+      { label: 'Revert File', disabled: !dirty, run: () => void revert() },
+    ]);
+  };
 
   function onkeydown(e: KeyboardEvent) {
+    if (diff && e.key === 'F5' && e.altKey && !e.ctrlKey) {
+      e.preventDefault();
+      return diff.goToDiff(e.shiftKey ? 'previous' : 'next'); // (diffEditor.commands.ts)
+    }
     if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
     e.preventDefault();
     void save();

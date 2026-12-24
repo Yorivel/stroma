@@ -70,6 +70,7 @@
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { matchesFuzzy } from '#lib/filters.ts';
+  import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
@@ -871,6 +872,7 @@
     const places = [
       ...(output ? [] : [{ label: 'Show in Mod List', run: () => void showInModList(row.mod) }]),
       ...otherEntries(row),
+      ...(path && row.conflict?.file === path ? compareEntries(path, row.mod, row.others ?? []) : []),
     ];
     const entries: MenuEntry[] = [
       ...(places.length ? [...places, 'separator' as const] : []),
@@ -883,6 +885,16 @@
       ...(path ? ['separator' as const, { label: 'Copy Relative Path', run: () => void copyText(path) }] : []),
     ];
     return entries.length ? entries : null;
+  }
+
+  /** "Compare with 'Gamma'" for a text file of `mod` that others have too, in the diff editor. */
+  function compareEntries(path: string, mod: string, others: string[]): MenuEntry[] {
+    const target = targetOf(current);
+    if (!target || mod === OUTPUT || !isTextFile(path)) return [];
+    const names = others.filter((name) => name !== OUTPUT);
+    const run = (name: string) => () => void fileTabs.compare(target, path, mod, name);
+    if (names.length <= 3) return names.map((name) => ({ label: `Compare with '${name}'`, run: run(name) }));
+    return [{ label: 'Compare with', run: () => {}, submenu: names.map((name) => ({ label: name, run: run(name) })) }];
   }
 
   /** The way from a shared file to the mods it is shared with, and out of losing it: "Move Below 'Gamma'". */
@@ -2114,6 +2126,7 @@
     ask: (request) => (quick = request),
     showInModList: (name) => void showInModList(name),
     hasConflicts: (name) => !!conflictCounts[name],
+    compareEntries,
     showConflicts: (name) => void showConflicts(name),
     viewText: (path, name, preview) => current && fileTabs.inGame(current.game.id, path, name, preview),
     editText(name, path, preview) {
@@ -5200,6 +5213,7 @@
             readOnly={tab.readOnly}
             note={tab.note}
             read={() => fileTabs.read(tab)}
+            readOther={fileTabs.other(tab)}
             readAgain={() => fileTabs.readAgain(tab)}
             write={(text, view) => fileTabs.write(tab, text, view)}
             onlink={openLink}

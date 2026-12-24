@@ -611,6 +611,10 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma
   reads anyway (`nexus/pages.rs`, `modRequirements`) and are kept in each `Mod.toml` (`[[requirement]]`); DLCs and
   pages elsewhere are listed on the mod page only, never warned about.
+- Compare with 'Gamma' on a loose text file (here and in the Explorer view, whose file is compared with those it wins
+  over; more than three mods: a submenu): Monaco's diff editor with VS Code's defaults, in an editor tab
+  (fileCommands.ts COMPARE_RESOURCE_COMMAND_ID; the file compared with at the left). The right one is the row's mod's
+  and can be changed and saved, as in VS Code; Next / Previous Change (Alt+F5, Shift+Alt+F5) are in its menu.
 
 ## Find widget
 

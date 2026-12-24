@@ -9,6 +9,7 @@ import 'monaco-editor/features/caretOperations/register.js';
 import 'monaco-editor/features/clipboard/register.js';
 import 'monaco-editor/features/comment/register.js';
 import 'monaco-editor/features/cursorUndo/register.js';
+import 'monaco-editor/features/diffEditor/register.js';
 import 'monaco-editor/features/dnd/register.js';
 import 'monaco-editor/features/find/register.js';
 import 'monaco-editor/features/folding/register.js';
@@ -86,27 +87,23 @@ export function onFind(editor: monaco.editor.ICodeEditor, listener: (query: Matc
   });
 }
 
-/** Stroma's editor in `box`: Monaco as VS Code sets it up for a file (Stroma's own right-click menu, [`editorMenu`]),
- *  links handed to `onlink`, the page's theme; a right-click puts the cursor where it is unless on selected text
- *  (contextmenu.ts). `readOnlyMessage`: what typing into it while it can only be read says. Returns the editor and
- *  what disposes it. */
-export function createEditor(
-  box: HTMLElement,
-  onlink: (url: string) => void,
-  readOnlyMessage: string,
-): { editor: monaco.editor.IStandaloneCodeEditor; dispose: () => void } {
-  const editor = monaco.editor.create(box, {
-    model: null,
-    automaticLayout: true,
-    contextmenu: false, // (Stroma's own menu)
-    fixedOverflowWidgets: true,
-    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-editor'),
-    fontSize: 14,
-    minimap: { enabled: false },
-    readOnlyMessage: { value: readOnlyMessage },
-    unicodeHighlight: { ambiguousCharacters: false }, // (mods in other scripts)
-    unusualLineTerminators: 'off',
-  });
+/** What both editors are made with: as VS Code sets Monaco up for a file. `readOnlyMessage`: what typing into it while
+ *  it can only be read says. */
+const optionsFor = (readOnlyMessage: string) => ({
+  automaticLayout: true,
+  contextmenu: false, // (Stroma's own menu)
+  fixedOverflowWidgets: true,
+  fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-editor'),
+  fontSize: 14,
+  minimap: { enabled: false },
+  readOnlyMessage: { value: readOnlyMessage },
+  unicodeHighlight: { ambiguousCharacters: false }, // (mods in other scripts)
+  unusualLineTerminators: 'off' as const,
+});
+
+/** Follows the page's theme, hands links to `onlink`, and puts the cursor where a right-click is unless that is on
+ *  selected text (contextmenu.ts). What undoes it. */
+function settle(editors: monaco.editor.ICodeEditor[], onlink: (url: string) => void): () => void {
   const opener = monaco.editor.registerLinkOpener({
     open: (uri) => {
       onlink(uri.toString(true));
@@ -114,17 +111,51 @@ export function createEditor(
     },
   });
   const theme = followTheme();
-  editor.onContextMenu(({ target }) => {
-    editor.focus();
-    const { position } = target;
-    if (position && !editor.getSelections()?.some((s) => s.containsPosition(position))) editor.setPosition(position);
-  });
+  for (const editor of editors)
+    editor.onContextMenu(({ target }) => {
+      editor.focus();
+      const { position } = target;
+      if (position && !editor.getSelections()?.some((s) => s.containsPosition(position))) editor.setPosition(position);
+    });
+  return () => {
+    theme();
+    opener.dispose();
+  };
+}
+
+/** Stroma's editor in `box` ([`editorMenu`] is its right-click menu), and what disposes it. */
+export function createEditor(
+  box: HTMLElement,
+  onlink: (url: string) => void,
+  readOnlyMessage: string,
+): { editor: monaco.editor.IStandaloneCodeEditor; dispose: () => void } {
+  const editor = monaco.editor.create(box, { ...optionsFor(readOnlyMessage), model: null });
+  const undo = settle([editor], onlink);
   return {
     editor,
     dispose: () => {
-      theme();
-      opener.dispose();
+      undo();
       editor.dispose();
+    },
+  };
+}
+
+/** The diff editor in `box`, as VS Code's: the file compared with at the left, only to be read, the file at the right
+ *  (`editor`); one below the other where there is no room (its `diffEditor.*` defaults). */
+export function createDiff(
+  box: HTMLElement,
+  onlink: (url: string) => void,
+  readOnlyMessage: string,
+): { diff: monaco.editor.IStandaloneDiffEditor; editor: monaco.editor.IStandaloneCodeEditor; dispose: () => void } {
+  const diff = monaco.editor.createDiffEditor(box, { ...optionsFor(readOnlyMessage), originalEditable: false });
+  const editor = diff.getModifiedEditor();
+  const undo = settle([diff.getOriginalEditor(), editor], onlink);
+  return {
+    diff,
+    editor,
+    dispose: () => {
+      undo();
+      diff.dispose();
     },
   };
 }
