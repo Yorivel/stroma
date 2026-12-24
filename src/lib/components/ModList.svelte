@@ -352,16 +352,24 @@
     finder?.focus();
   }
 
-  /** F3 in the list: the next match, or the one before, from where the search was; a closed box opens with its text as
+  /** Where a search goes on from: `match`, or the active row (`active`) once that is another. */
+  function searchFrom(match: number, active: string | undefined, by: -1 | 1): number {
+    if (active === undefined || active === hitNames[match]) return match;
+    const at = listed.findIndex((e) => e.name === active);
+    const before = listed.slice(0, at).filter((e) => hits.has(e.name)).length;
+    return hits.has(active) || by === -1 ? before : before - 1;
+  }
+
+  /** F3 in the list: the next match, or the one before, from the active row; a closed box opens with its text as
    *  it was (findController.ts NextMatchFindAction). */
   async function findNext(by: -1 | 1) {
     if (!query) return openFind();
-    const from = lastMatch;
+    const [match, active] = [lastMatch, focusedEntry()?.name]; // (a box that opens goes to its first match)
     if (!findOpen) {
       findOpen = true;
       await tick();
     }
-    void go(from + by);
+    void go(searchFrom(match, active, by) + by);
   }
 
   /** Filter Mods...: the find box with its filters open. */
