@@ -388,9 +388,18 @@ export class NexusBrowse {
 
   /** Shows a card's page in the right card (its Details, Browse). */
   details(card: BrowseCard) {
+    this.#show(this.row(card), card.modId);
+  }
+
+  /** Shows a mod's page there by its number (a collection's mod). */
+  page(modId: number, name: string) {
+    this.#show(this.#host.downloads.rowOf(modId, name), modId);
+  }
+
+  #show(row: Download, modId: number) {
     const downloads = this.#host.downloads;
-    downloads.browse(this.row(card));
-    downloads.readPage(card.modId);
+    downloads.browse(row);
+    downloads.readPage(modId);
     this.#host.showDetails();
   }
 

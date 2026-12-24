@@ -1438,7 +1438,8 @@ downloads.rs`), from the notes and file names (`nexus/lookup.rs`: the notes win 
   page (the mod page's header and tabs, app.css `.mod-page`): the picture, the name, curator, endorsements,
   downloads and the revision (its page on Nexus); the summary; "N mods (n optional) · size"; then Mods (a table:
   mod, author, version, size, Optional marked) and Description (its Markdown written as BBCode, drawn by the mod
-  description's renderer). A mod's name opens its page in Stroma's mod window. Tested 2026-12-19 on the real setup.
+  description's renderer). The mods are a list as an extension pack's (openExtensionPack): a click or Enter opens the
+  mod's page in the Secondary Side Bar, as a Nexus Mods tab's card does (on Nexus Mods while another game is open). Tested 2026-12-19 on the real setup.
 - Install (the header's prominent label button, as the extension page's) asks in the quick pick: "New Profile:
   <name>" (Recommended) or "Current Profile: <profile>". Each row's State: Installed (dimmed), or the Downloads list's
   prominent Install / Download button (its file by id among the downloads' archives and installed mods).

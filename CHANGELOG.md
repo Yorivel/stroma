@@ -102,6 +102,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Tools show a line where a dragged tool goes, and files dropped onto a file in Sort Files go into its folder
 - The editor's tabs scroll when a tab is held at their edge
 - Archives dragged over the window say which game and profile they would go into; other files say that they can't be installed
+- A collection's mods are a list: select one with the mouse or the keyboard, and a click or Enter shows its page beside the collection
 
 ### Fixed
 

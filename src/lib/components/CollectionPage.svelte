@@ -18,8 +18,10 @@
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { copyText, fadeIn } from '#lib/dom.ts';
   import { takesFocus } from '#lib/focus.ts';
+  import { keepsFocus } from '#lib/focus.ts';
   import { bytes, plural } from '#lib/format.ts';
   import { hover } from '#lib/hover.ts';
+  import { ListState } from '#lib/list.svelte.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
   import type { CollectionChanges } from '#lib/collections.ts';
   import type {
@@ -50,6 +52,7 @@
     changes = null,
     onupdate,
     onshow,
+    onopen,
   }: {
     /** What the list knew of it: shown until its details come. */
     card: CollectionCard;
@@ -85,6 +88,8 @@
     onupdate?: () => void;
     /** An installed mod's Show in Mod List (the open profile's list, while it is the collection's game's). */
     onshow?: (mod: string) => void;
+    /** A mod opened: its page shows. */
+    onopen: (m: CollectionMember) => void;
   } = $props();
 
   /** Why nothing of it can be installed now. */
@@ -99,14 +104,38 @@
   const modUrl = (modId: number) => (nexusDomain ? `https://www.nexusmods.com/${nexusDomain}/mods/${modId}` : null);
   const optional = $derived(details?.members.filter((m) => m.optional).length ?? 0);
 
+  /** The Mods tab's rows, one list as an extension pack's (extensionEditor.ts openExtensionPack): a click or Enter opens
+   *  the mod's page. */
+  let table = $state<HTMLElement>();
+  const uid = $props.id();
+  const list = new ListState({
+    keys: () => details?.members.map((m) => String(m.fileId)) ?? [],
+    labels: () => details?.members.map((m) => m.name) ?? [],
+    page: () => Math.max(1, Math.floor((table?.closest('.collection-page')?.clientHeight ?? 240) / 24) - 1),
+    place: () => `collection:${card.slug}`,
+    reveal: (index) => table?.querySelectorAll('[data-file]')[index]?.scrollIntoView({ block: 'nearest' }),
+    onopen: (key) => open(memberOf(key)),
+  });
+  const memberOf = (key?: string | null) => details?.members.find((m) => String(m.fileId) === key);
+  /** The mod's page: beside this one, or on Nexus Mods while another game is open. */
+  function open(m?: CollectionMember) {
+    const url = m && modUrl(m.modId);
+    if (m && canInstall) onopen(m);
+    else if (url) onlink(url);
+  }
+
   /** A mod's right-click menu: what its button does (or its row in the mod list, once installed), and its page. */
-  function memberMenu(target: Element): MenuEntry[] | null {
-    const id = Number(target.closest<HTMLElement>('[data-file]')?.dataset.file);
-    const m = details?.members.find((x) => x.fileId === id);
+  function memberMenu(target: Element, keyboard: boolean): MenuEntry[] | null {
+    const m = memberOf(
+      keyboard && target === table ? list.focused : target.closest<HTMLElement>('[data-file]')?.dataset.file,
+    );
     if (!m) return null;
+    list.aim(String(m.fileId));
     const s = standing(m);
     const url = modUrl(m.modId);
     return [
+      { label: 'Open', keybinding: 'Enter', disabled: !canInstall && !url, run: () => open(m) },
+      'separator',
       s.kind === 'installed'
         ? { label: 'Show in Mod List', disabled: !canInstall || !onshow, run: () => onshow?.(s.name) }
         : { label: getButton(s), disabled: !canInstall, run: () => onget(m) },
@@ -215,7 +244,20 @@
         {/if}
         <Description source={markdownToBBCode(details.description)} {onlink} />
       {:else}
-        <div class="members" role="table" aria-label="Mods" {@attach contextmenu(memberMenu)}>
+        <div
+          class={['members list-rows', { 'element-focused': list.focused !== null }]}
+          role="grid"
+          aria-label="Mods"
+          aria-activedescendant={memberOf(list.focused) ? `${uid}-${list.focused}` : undefined}
+          tabindex="0"
+          bind:this={table}
+          onfocus={() => {
+            if (list.focused === null && details?.members[0]) list.focus(String(details.members[0].fileId));
+          }}
+          onkeydown={(e) => e.target === table && list.keydown(e)}
+          {@attach keepsFocus()}
+          {@attach contextmenu(memberMenu)}
+        >
           <div class="member head" role="row">
             <span role="columnheader">Mod</span><span role="columnheader">Author</span><span role="columnheader">
               Version
@@ -223,13 +265,22 @@
           </div>
           {#each details.members as m (m.fileId)}
             {const s = $derived(standing(m))}
-            <div class="member" role="row" data-file={m.fileId}>
+            {const key = $derived(String(m.fileId))}
+            <!-- svelte-ignore a11y_click_events_have_key_events (the table takes the keys) -->
+            <div
+              id="{uid}-{key}"
+              class={['member list-row', { selected: list.selection.has(key), focused: key === list.focused }]}
+              role="row"
+              aria-selected={list.selection.has(key)}
+              tabindex="-1"
+              data-file={m.fileId}
+              onclick={(e) => {
+                if ((e.target as Element).closest('button')) list.aim(key);
+                else if (list.click(e, key)) open(m);
+              }}
+            >
               <span role="cell" class="name">
-                {#if modUrl(m.modId)}
-                  <button class="link" onclick={() => onlink(modUrl(m.modId)!)} {@attach hover({ text: m.fileName })}>
-                    {m.name}
-                  </button>
-                {:else}{m.name}{/if}
+                <span {@attach hover({ text: m.fileName })}>{m.name}</span>
                 {#if m.optional}<span class="tag">Optional</span>{/if}
                 {#if changes?.added.has(m.fileId)}<span class="tag">New</span>{/if}
                 {#if changes?.changed.has(m.fileId)}<span
@@ -323,13 +374,17 @@
     margin: 0 0 16px;
     white-space: pre-wrap;
   }
-  /* The mods: a table as the settings' and keybindings' (22 px rows, the header dimmed). */
+  /* The mods: a table as the settings' and keybindings' (24 px rows, the header dimmed). */
   .members {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr) auto auto;
   }
   .member {
-    display: contents;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    border-radius: var(--radius-s);
+    user-select: none;
   }
   .member > span {
     padding: 0 8px;
@@ -358,6 +413,7 @@
     margin-left: 6px;
     padding: 0 4px;
     font-size: 11px;
+    line-height: 16px;
     border-radius: var(--radius-s);
     background: var(--badge-bg);
     color: var(--badge-fg);

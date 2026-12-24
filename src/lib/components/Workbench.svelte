@@ -5153,6 +5153,7 @@
               : null}
             onupdate={() => open.details && collections.update(open.game, open.details)}
             onshow={(mod) => void showInModList(mod)}
+            onopen={(m) => browse.page(m.modId, m.name)}
             nexusDomain={games.find((g) => g.id === open.game)?.nexusDomain ?? null}
             onlink={nexusTab.open}
           />

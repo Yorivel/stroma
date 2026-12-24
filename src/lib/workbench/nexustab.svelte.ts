@@ -39,21 +39,9 @@ export class NexusTabArea {
   /** The page that shows: the last followed, else the window's mod's own. */
   pageId = $derived.by(() => this.trail.at(-1) ?? this.#host.modWindow.mod?.nexusId ?? null);
   /** The page's mod as the Downloads view has it, or made up from the installed mods when it isn't there. */
-  download = $derived.by((): Download | null => {
-    const id = this.pageId;
-    if (id === null) return null;
-    const { downloads, current } = this.#host;
-    const listed = [...(downloads.view?.downloads ?? []), ...(downloads.trackedRows ?? [])].find((d) => d.modId === id);
-    if (listed) return listed;
-    const installed = current?.entries.filter((e) => !e.isSeparator && e.nexusId === id) ?? [];
-    return {
-      key: `page:${id}`,
-      modId: id,
-      name: installed[0]?.name ?? `Mod ${id}`,
-      archives: [],
-      installed: installed.map((e) => ({ name: e.name, version: e.version, fileId: null })),
-    };
-  });
+  download = $derived.by((): Download | null =>
+    this.pageId === null ? null : this.#host.downloads.rowOf(this.pageId),
+  );
 
   /** The window opened at another mod: its own page, on the description. */
   reset() {

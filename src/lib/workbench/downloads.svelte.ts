@@ -460,6 +460,20 @@ export class Downloads {
     for (const game of games) this.learn(game, { tracked: null, endorsed: null });
   }
 
+  /** A mod page's row: as the Downloads view has it, or made up from the installed mods when it isn't there. */
+  rowOf(modId: number, name?: string): Download {
+    const listed = [...(this.view?.downloads ?? []), ...(this.trackedRows ?? [])].find((d) => d.modId === modId);
+    if (listed) return listed;
+    const installed = this.#host.current?.entries.filter((e) => !e.isSeparator && e.nexusId === modId) ?? [];
+    return {
+      key: `page:${modId}`,
+      modId,
+      name: name ?? installed[0]?.name ?? `Mod ${modId}`,
+      archives: [],
+      installed: installed.map((e) => ({ name: e.name, version: e.version, fileId: null })),
+    };
+  }
+
   /** Shows a Nexus Mods tab card's row (#87) in the Secondary Side Bar. */
   browse(row: Download) {
     const game = this.#host.current?.game.id;

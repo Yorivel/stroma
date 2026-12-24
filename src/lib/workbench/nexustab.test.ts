@@ -19,7 +19,7 @@ function host(links: string[] = [], opened: [string, ModWindowTab][] = []): Nexu
     notify: () => {},
     current: { game: { id: 'lib/Alba' }, entries: [alpha, beta] } as unknown as GameView,
     ask: () => {},
-    downloads: { view: null, trackedRows: null } as unknown as Downloads,
+    downloads: { rowOf: (modId: number) => ({ modId }) } as unknown as Downloads,
     modWindow: { mod: alpha, shown: true, open: { tab: 'nexus' } } as unknown as ModWindowArea,
     nexusDomain: 'alba',
     openModWindow: (mod, tab) => void opened.push([mod.name, tab]),
@@ -31,10 +31,9 @@ describe('NexusTabArea', () => {
     const links: string[] = [];
     const tab = new NexusTabArea(host(links));
     expect(tab.pageId).toBe(1);
-    expect(tab.download?.installed.map((i) => i.name)).toEqual(['Alpha']);
     tab.follow(page(7, 'files'));
     expect([tab.pageId, tab.subTab]).toEqual([7, 'files']);
-    expect(tab.download?.name).toBe('Mod 7');
+    expect(tab.download?.modId).toBe(7);
     tab.follow(page(7, 'logs'));
     expect(tab.trail).toEqual([7]);
     expect(tab.subTab).toBe('changelog');

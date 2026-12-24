@@ -81,6 +81,17 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
 const labels = (entries: MenuEntry[]) => entries.map((e) => (typeof e === 'object' ? e.label : '-'));
 
 describe('Downloads', () => {
+  it("gives a mod page's row: the downloaded one, else one made up from the installed mods", async () => {
+    const at = host();
+    at.current!.entries[0].nexusId = 1;
+    core.answers.downloads = { downloads: [download('beta', 2)] };
+    const d = new Downloads(at);
+    await d.load();
+    expect(d.rowOf(2).key).toBe('beta');
+    expect(d.rowOf(1)).toMatchObject({ name: 'Alpha', installed: [{ name: 'Alpha', version: '1.2' }] });
+    expect([d.rowOf(7).name, d.rowOf(7, 'Gamma').name]).toEqual(['Mod 7', 'Gamma']);
+  });
+
   it('deletes one archive of several, and only it', async () => {
     const log: string[] = [];
     const d = new Downloads(host([], log));
