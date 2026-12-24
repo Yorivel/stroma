@@ -173,6 +173,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Ctrl+Tab right after a start did nothing with a tab open that hadn't been shown yet.
 - F3 with the find box closed started at the first match again; it goes on from the last one.
 - Switching to another program, or scrolling the row away, while a name was typed applied the half typed name.
+- After a menu that opens under a button, and after the title bar's search box, the keyboard is back where it was instead of nowhere.
 
 ## [0.50.0] - 2026-12-22
 

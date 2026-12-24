@@ -12,10 +12,13 @@ const TAKES = 'data-takes-focus';
 /** What holds a view or a window: focused itself while what is in it is still being read. */
 const FRAME = '[aria-modal="true"], [data-view-frame]';
 
+/** Whether `at` can have the keyboard: hidden in its place (the title bar's search box) it can't either. */
+const canFocus = (at: Element) => at.checkVisibility({ visibilityProperty: true });
+
 /** Whether no part of the window has the keyboard: what had it is gone or hidden. */
 export function nothingFocused(): boolean {
   const at = document.activeElement;
-  return !at || at === document.body || !at.checkVisibility();
+  return !at || at === document.body || !canFocus(at);
 }
 
 /** Puts the focus into the open tab: on what its content marked with {@link takesFocus}. A window that is open over it
@@ -42,7 +45,7 @@ export function holdFocus(): (own?: Element | null) => void {
   const before = document.activeElement;
   return (own) => {
     if (!nothingFocused() && !own?.contains(document.activeElement)) return;
-    if (before instanceof HTMLElement && before !== document.body && before.isConnected && before.checkVisibility())
+    if (before instanceof HTMLElement && before !== document.body && before.isConnected && canFocus(before))
       before.focus();
     else focusContent(own);
   };

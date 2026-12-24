@@ -18,7 +18,9 @@
    * at the menu's inner edge), its top 4 px above the item's (the menu's padding), on the left and bottom-aligned when
    * it doesn't fit (calculateSubmenuMenuLayout; measured live).
    */
+  import { untrack } from 'svelte';
   import Self from './Menu.svelte';
+  import { holdFocus } from '#lib/focus.ts';
   import { rove } from '#lib/keys.ts';
   import type { MenuEntry } from '#lib/types.ts';
 
@@ -78,6 +80,15 @@
     /** Its element (a parent menu keeps presses in its submenu from closing it). */
     element?: HTMLElement;
   } = $props();
+
+  /** Gives the focus back to what had it, however the menu closes (contextMenuHandler.ts focusToReturn). A submenu's goes
+   *  to its item, and the menu bar gives back its own. */
+  const giveBack = untrack(() => beside || menubar) ? null : holdFocus();
+  function close(by = onclose) {
+    const own = document.activeElement?.closest(`[data-menu-tree="${tree}"]`); // (or its submenu)
+    by();
+    giveBack?.(own);
+  }
 
   /** VS Code's submenu timings: hovering opens one after this long, the focus leaving closes it after that long. */
   const SUBMENU_SHOW_MS = 250;
@@ -174,7 +185,7 @@
     if (e.timeStamp <= openedAt) return;
     const target = e.target;
     const inTree = target instanceof Element && target.closest(`[data-menu-tree="${tree}"]`) !== null;
-    if (target instanceof Node && !inTree && !keep?.contains(target)) onclose();
+    if (target instanceof Node && !inTree && !keep?.contains(target)) close();
   }
 
   /** The focus went elsewhere (a shortcut opened something): it closes, as VS Code's (contextMenuHandler.ts, the menu's
@@ -183,7 +194,7 @@
     const [from, to] = [e.relatedTarget, e.target];
     const inTree = (el: EventTarget | null) =>
       el instanceof Element && el.closest(`[data-menu-tree="${tree}"]`) !== null;
-    if (inTree(from) && !inTree(to) && !(to instanceof Node && keep?.contains(to))) onclose();
+    if (inTree(from) && !inTree(to) && !(to instanceof Node && keep?.contains(to))) close();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -201,7 +212,7 @@
     ) {
       focused.click();
     } else if (e.key === 'Escape') {
-      (oncancel ?? onclose)();
+      close(oncancel);
       if (passEscape) return;
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onside?.(e.key === 'ArrowLeft' ? -1 : 1);
     else return;
@@ -212,7 +223,7 @@
   function run(entry: Exclude<MenuEntry, 'separator'>, index: number, item: HTMLElement, keyboard: boolean) {
     if (entry.disabled) return;
     if (entry.submenu) return openSubmenu(index, entry.submenu, item, keyboard);
-    onclose();
+    close();
     entry.run();
   }
 </script>
@@ -220,7 +231,7 @@
 <!-- The window losing focus closes it too. -->
 <!-- (the press outside on the document: a menu's button sees it first, on the window: lib/menubutton.ts) -->
 <svelte:document onpointerdowncapture={pressOutside} onfocusin={focusOutside} />
-<svelte:window onblur={onclose} />
+<svelte:window onblur={() => close()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
@@ -285,7 +296,7 @@
     bind:element={subElement}
     onclose={() => {
       sub = null;
-      onclose();
+      close();
     }}
     oncancel={closeSubmenu}
     onside={(direction) => direction === -1 && closeSubmenu()}

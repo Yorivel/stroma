@@ -161,7 +161,13 @@
           <span class="codicon codicon-arrow-right"></span>
         </button>
       </span>
-      <button class="command-center-center" {@attach hover({ text: `Search ${label}` })} onclick={onsearch}>
+      <!-- (a press doesn't take the focus: it goes back to the list it was in; actionViewItems.ts) -->
+      <button
+        class="command-center-center"
+        {@attach hover({ text: `Search ${label}` })}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={onsearch}
+      >
         <span class="search-label">{label}</span>
       </button>
     </div>

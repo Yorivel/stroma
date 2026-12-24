@@ -6,7 +6,6 @@
  */
 import { attachment } from './attach';
 import { copyText } from './dom';
-import { holdFocus } from './focus';
 import { log } from './log';
 import type { MenuEntry } from './types';
 
@@ -16,23 +15,17 @@ export interface OpenContextMenu {
   x: number;
   y: number;
   keyboard: boolean;
-  /** Gives the focus back to what had it. */
-  giveBack: ReturnType<typeof holdFocus>;
 }
 
 class ContextMenuState {
   open = $state<OpenContextMenu | null>(null);
 
   show(entries: MenuEntry[], x: number, y: number, keyboard: boolean) {
-    // (one menu in another's place: what had the focus before the first gets it)
-    const giveBack = this.open?.giveBack ?? holdFocus();
-    this.open = { entries, x, y, keyboard, giveBack };
+    this.open = { entries, x, y, keyboard };
   }
 
   close() {
-    const giveBack = this.open?.giveBack;
     this.open = null;
-    giveBack?.(document.activeElement?.closest('.monaco-menu-container'));
   }
 }
 
