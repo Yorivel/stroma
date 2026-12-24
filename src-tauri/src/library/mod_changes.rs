@@ -158,6 +158,28 @@ fn typed(path: &str) -> Result<String> {
     Ok(names.collect::<Result<Vec<_>>>()?.join("\\"))
 }
 
+/// What moves when `path` of a mod goes into the folder `at` of `dir`, into `going` with the folder each goes into: itself,
+/// or, where there is a folder of its name, what is in it, among the files there (`merged`: the folders left empty).
+fn among(
+    (from, path): (&Path, &str),
+    (dir, at): (&Path, &str),
+    going: &mut Vec<(String, String)>,
+    merged: &mut Vec<String>,
+) -> Result<()> {
+    let to = join(at, split(path).1);
+    let (old, new) = (from.join(path), dir.join(&to));
+    if !old.is_dir() || !new.is_dir() || (from == dir && (same_name(&to, path) || below(at, path).is_some())) {
+        going.push((path.to_owned(), at.to_owned()));
+        return Ok(());
+    }
+    merged.push(path.to_owned());
+    for entry in std::fs::read_dir(&old).map_err(io("read", &old))? {
+        let name = entry.map_err(io("read", &old))?.file_name();
+        among((from, &join(path, &name.to_string_lossy())), (dir, &to), going, merged)?;
+    }
+    Ok(())
+}
+
 /// `name` in the folder `folder` of a mod (empty: at its top).
 pub(super) fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
@@ -412,11 +434,21 @@ impl GameSetup {
         let same = name == origin;
         // (what is in a folder that goes too goes with it)
         let within = |path: &String| paths.iter().any(|p| below(path, p).is_some_and(|rest| !rest.is_empty()));
-        let paths: Vec<&String> = paths.iter().filter(|p| !within(p)).collect();
+        let mut merged = Vec::new();
+        let mut going_in = Vec::new();
+        for path in paths.iter().filter(|p| !within(p)) {
+            if cut && replace {
+                Self::may_change(&giving, path)?;
+                let from = (from_dir.as_path(), path.as_str());
+                among(from, (&dir, at), &mut going_in, &mut merged)?;
+            } else {
+                going_in.push((path.clone(), at.to_owned()));
+            }
+        }
         if cut && replace {
             // (all at once and before anything moves: what the Recycle Bin refuses is asked about, and this is called again)
             let mut going = Vec::new();
-            for path in &paths {
+            for (path, at) in &going_in {
                 let shown = shown_path(&join(at, split(path).1));
                 Self::may_change(&info, &shown)?;
                 if from_dir.join(path).is_file() && !(same && same_name(&shown, &shown_path(path))) {
@@ -433,11 +465,11 @@ impl GameSetup {
             }
             recycled?;
         }
-        let mut paste = |path: &String| -> Result<()> {
+        let mut paste = |path: &str, at: &str| -> Result<()> {
             Self::may_change(&giving, path)?;
             let from = from_dir.join(path);
             if same && below(&shown_path(at), &shown_path(path)).is_some() {
-                return Err(Error::refused("Folder", path.as_str(), "it can't go into itself"));
+                return Err(Error::refused("Folder", path, "it can't go into itself"));
             }
             let mut to = join(at, split(path).1);
             if cut {
@@ -476,7 +508,11 @@ impl GameSetup {
             }
             Ok(())
         };
-        let result = paths.iter().try_for_each(|path| paste(path));
+        let result = going_in.iter().try_for_each(|(path, at)| paste(path, at));
+        for folder in merged.iter().rev() {
+            // (its files are in the other one now; what couldn't go keeps it)
+            let _ = std::fs::remove_dir(from_dir.join(folder));
+        }
         // (some may have gone in before one failed)
         info.write(&dir.join(mod_info::FILE))?;
         if cut && !same {
@@ -485,7 +521,7 @@ impl GameSetup {
         log::info!(
             "{name}: {} {} from {origin}",
             if cut { "moved in" } else { "copied in" },
-            paths.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
+            paths.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
         );
         result
     }
@@ -631,6 +667,26 @@ mod tests {
         assert_eq!(files_in(&setup.mods_dir().join(&other)), ["d\\a.txt", "d\\b.txt", "z.txt"]);
         assert_eq!(setup.mod_info(&name).moved, [moved("d", None)]);
         assert_eq!(setup.mod_info(&other).edited.len(), 2);
+    }
+
+    #[test]
+    fn a_folder_moved_onto_one_of_its_name_goes_in_among_its_files() {
+        let (_tmp, setup, name) =
+            setup(&[("d\\a.txt", b"old"), ("d\\b.txt", b"2"), ("x\\d\\a.txt", b"new"), ("x\\d\\s\\c.txt", b"3")]);
+        let paste = |replace| setup.paste_mod_files("A", "", "A", &["x\\d".into()], true, replace);
+        assert!(paste(false).is_err());
+        paste(true).unwrap();
+        let dir = setup.mods_dir().join(&name);
+        assert_eq!(files_in(&dir), ["d\\a.txt", "d\\b.txt", "d\\s\\c.txt"]);
+        assert_eq!(std::fs::read(dir.join("d\\a.txt")).unwrap(), b"new");
+        assert!(!dir.join("x\\d").exists());
+        let other = FolderName::new("B").unwrap();
+        crate::testing::files(&setup.mods_dir().join(&other), &[("d\\b.txt", b"5"), ("d\\z.txt", b"4")]);
+        setup.paste_mod_files("B", "", "A", &["d".into()], true, true).unwrap();
+        let theirs = setup.mods_dir().join(&other);
+        assert_eq!(files_in(&theirs), ["d\\a.txt", "d\\b.txt", "d\\s\\c.txt", "d\\z.txt"]);
+        assert_eq!(std::fs::read(theirs.join("d\\b.txt")).unwrap(), b"2");
+        assert!(!dir.join("d").exists());
     }
 
     #[test]
