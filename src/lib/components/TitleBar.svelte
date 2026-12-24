@@ -10,6 +10,7 @@
    * search box and the window buttons, nothing.
    */
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -129,10 +130,29 @@
     win.isMaximized().then((m) => (maximized = m));
     return unlisten(win.onResized(async () => (maximized = await win.isMaximized())));
   });
+
+  // Windows 11 offers its window layouts over the Maximize button: a window of the core's lies over it
+  // (maximize_button.rs), which takes the pointer, so it says when the button is hovered and pressed.
+  let maximizeButton = $state<HTMLElement>();
+  let pointer = $state<'away' | 'over' | 'pressed' | 'clicked'>('away');
+  let barHeight = $state(0);
+  $effect(() => unlisten(listen<typeof pointer>('maximize-button', (e) => (pointer = e.payload))));
+  $effect(() => {
+    void [barWidth, barHeight, maximized]; // (it moves with the window's edge, and with its zoom)
+    const { left, top, width, height } = maximizeButton?.getBoundingClientRect() ?? {};
+    const at = fullScreen || !width ? null : [left, top, width, height].map((v) => Math.round(v! * devicePixelRatio));
+    invoke('place_maximize_button', { at }).catch((e) => log.warn(`maximize button: ${e}`));
+  });
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header bind:clientWidth={barWidth} class="titlebar" oncontextmenu={windowMenu} {@attach contextmenu(menu)}>
+<header
+  bind:clientWidth={barWidth}
+  bind:clientHeight={barHeight}
+  class="titlebar"
+  oncontextmenu={windowMenu}
+  {@attach contextmenu(menu)}
+>
   <div class="drag-region" data-tauri-drag-region></div>
   <div class="left">
     <div class="app-icon" data-tauri-drag-region><Logo /></div>
@@ -225,7 +245,13 @@
       <div class="controls" hidden={fullScreen}>
         <button aria-label="Minimise" tabindex="-1" onclick={() => win.minimize()}>&#xE921;</button>
         <!-- (ChromeRestore / ChromeMaximize as entities, like the others: raw private-use glyphs get lost in edits) -->
-        <button aria-label={maximized ? 'Restore' : 'Maximise'} tabindex="-1" onclick={() => win.toggleMaximize()}>
+        <button
+          bind:this={maximizeButton}
+          class={{ over: pointer === 'over' || pointer === 'clicked', pressed: pointer === 'pressed' }}
+          aria-label={maximized ? 'Restore' : 'Maximise'}
+          tabindex="-1"
+          onclick={() => win.toggleMaximize()}
+        >
           {#if maximized}&#xE923;{:else}&#xE922;{/if}
         </button>
         <!-- (the focus stays where it is: closing may be called off, where there is something to save) -->
@@ -394,11 +420,11 @@
     font-size: 10px;
     color: var(--controls-fg, var(--title-fg));
   }
-  .controls button:hover {
+  .controls button:is(:hover, .over, .pressed) {
     background: var(--window-button-hover);
     transition: background-color 150ms ease-out;
   }
-  .controls button:active {
+  .controls button:is(:active, .pressed) {
     background: var(--window-button-pressed);
   }
   .controls .close:hover {

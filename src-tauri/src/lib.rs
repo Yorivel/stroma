@@ -33,6 +33,7 @@ mod libraries;
 mod library;
 mod locations;
 mod logging;
+mod maximize_button;
 mod net;
 mod nexus;
 mod notice;
@@ -316,6 +317,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::download_update,
         commands::restart_to_update,
         commands::window_ready,
+        commands::place_maximize_button,
     ]
 }
 

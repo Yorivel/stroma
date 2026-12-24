@@ -71,3 +71,22 @@ pub async fn restart_to_update(
 pub fn window_ready(window: tauri::WebviewWindow, incoming: tauri::State<crate::handoff::Incoming>) {
     crate::handoff::finish(&window, &incoming);
 }
+
+/// Where the title bar's Maximize button is (physical pixels in the window; None: the window has none now), so that
+/// Windows 11 offers its layouts there (`maximize_button.rs`). `maximize-button` events say how it is to be drawn.
+#[tauri::command]
+pub fn place_maximize_button(window: tauri::WebviewWindow, at: Option<crate::maximize_button::Place>) -> Answer<()> {
+    use crate::maximize_button::Told;
+    use tauri::Emitter as _;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    let tell = move |told: Told| {
+        if told == Told::Clicked {
+            let done = if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() };
+            if let Err(e) = done {
+                log::warn!("maximize button: {e}");
+            }
+        }
+        let _ = window.emit("maximize-button", told);
+    };
+    crate::maximize_button::place(hwnd, at, tell).map_err(|e| e.to_string())
+}

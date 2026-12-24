@@ -97,6 +97,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `tools/parity/checks/titlebar.py`: 46 x 33px from the window's top edge; hover `#3C3C3C` blended toward white by
   34/255 (86), pressed by 65/255 (110); close `#E81123`, pressed at 60%; the hover fades in over ~150ms (ease-out)
   and goes at once; the glyph stays `#CCCCCC` (white on the close red). Pointer: the arrow.
+- Windows 11's layouts over Maximize (VS Code has them from Windows' own buttons, `titleBarOverlay`): a window of nothing
+  over the page's button answers Windows' `WM_NCHITTEST` with `HTMAXBUTTON` (`maximize_button.rs`, as Windows Terminal
+  does), takes the click and tells the page when to draw the button hovered or pressed. Not seen on Windows 11 yet.
 - Checked live with the tool (2026-11-15): bar `#3C3C3C`; menu title hover 38 x 22 at the same row, fill
   69,70,70, rounded; the search box has no hover fill, hand pointer; layout toggle hover box and tooltip identical.
 - Right-click (checked live): on the empty bar, Windows' own window menu at the pointer (Restore greyed and Maximize
