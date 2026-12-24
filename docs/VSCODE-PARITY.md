@@ -775,7 +775,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   pointers grab (header padding), text (field), hand (rows); the text sits on the same rows (line-height 17 vs
   18.2 px makes no difference); no open animation. As in VS Code it is the quick
   open in command mode (`>`): without it the box searches the open profile's mods (VS Code's files), and the title
-  bar's box says both on top (`openQuickAccessWithModes`); a game not open leaves only the commands.
+  bar's box says both on top (`openQuickAccessWithModes`); a game not open leaves only the commands. What is typed also finds the files of the
+  game's folder as the game sees it (after the mods, headed "game files"; `anythingQuickAccess.ts` has its symbols and
+  history in one list too): every word has to be in the path, 50 at most, each with the mod it comes from. The core looks
+  in the Explorer view's compiled index (`find_game_files`), 100 ms after the last key. Enter shows the file in the
+  Explorer view; the row's button shows its mod.
 - Top 6px, width `min(62vw, 600px)`, radius 8, border `#303031`, shadow-xl, glass `#252526`; title background
   `rgba(255,255,255,.105)`; header padding `6px 6px 4px`; input `padding 4px 6px`, `#3C3C3C`, radius 4, focus outline
   `#007FD4`; message `padding 5px`, border `#BE1100`, background `#5A1D1D`, square; list `padding 0 6px 7px`, max

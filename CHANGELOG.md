@@ -54,6 +54,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Check for Mod Updates, and the number of mods with an update on the Downloads icon
 - Install Another Version... and Reinstall in a mod's menu: the versions still downloaded, then the page's others. A mod you put on another version is taken off Auto Update
 - Choose Nexus Page... in a mod's menu, for a mod Stroma couldn't match: search for it or paste its link, then say which file it is, and its updates, requirements and description show. A mod folder copied from Mod Organizer 2 brings its page along
+- Go to Mod (Ctrl+P) finds the game's files as well, and says which mod each one comes from. Enter shows the file in the Explorer view, the button at its end its mod in the mod list. The command is called Go to Mod or File now
 
 ### Changed
 

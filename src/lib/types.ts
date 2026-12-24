@@ -237,6 +237,13 @@ export interface FolderEntry {
   inMod: string | null;
 }
 
+/** A file of the game's folder a search found (core: virtual_folder::Found). */
+export interface FoundFile {
+  path: string;
+  /** The mod the game gets it from; null: the game's own. */
+  mod: string | null;
+}
+
 /** A save or settings file, as the Saves view lists it (core: profile_folders::Item). */
 export interface SaveItem {
   name: string;
@@ -806,8 +813,6 @@ export interface PickItem {
   ariaLabel?: string;
   /** A button at the row's right end, shown on the active or hovered row (VS Code's item buttons). */
   button?: { icon: string; tooltip: string };
-  /** Only while nothing is typed (the title bar box's modes: Go to Mod, Show and Run Commands). */
-  whileEmpty?: boolean;
   /** In a multi-select pick: checked when it opens (VS Code's `picked`). */
   picked?: boolean;
 }

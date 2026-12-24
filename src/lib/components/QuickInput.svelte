@@ -120,7 +120,6 @@
     if (!items) return [];
     const out: { item: PickItem; hits: Match[]; descriptionHits: Match[]; order: number }[] = [];
     items.forEach((item, order) => {
-      if (q && item.whileEmpty) return;
       const hits = q ? matchesFuzzy(q, item.label) : [];
       // (VS Code's matchOnDescription: the description is searched too, its matches highlighted)
       const inDescription =

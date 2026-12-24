@@ -36,6 +36,17 @@ pub struct Entry {
     pub in_mod: Option<String>,
 }
 
+/// A file of the game's folder a search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// Its path in the game's folder.
+    pub path: String,
+    /// The mod the game gets it from, as an [`Entry`]'s.
+    #[serde(rename = "mod")]
+    pub from: Option<String>,
+}
+
 /// One profile's compiled index.
 pub struct Compiled {
     /// The game's id and the profile it was compiled for.
@@ -48,6 +59,8 @@ pub struct Compiled {
     plugin: Option<&'static dyn GamePlugin>,
     /// The game's mods folder.
     mods: PathBuf,
+    /// Every file of the merged folder and its layer, once a search asked for them.
+    files: std::sync::OnceLock<Vec<(String, Option<usize>)>>,
 }
 
 impl Compiled {
@@ -70,6 +83,7 @@ impl Compiled {
             owners,
             plugin,
             mods: setup.mods_dir(),
+            files: std::sync::OnceLock::new(),
         })
     }
 
@@ -115,6 +129,64 @@ impl Compiled {
             .collect();
         entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| stroma_vfs::name::compare(&a.name, &b.name)));
         Ok(entries)
+    }
+
+    /// Every file of the merged folder, with its layer (none: the game's own). A folder that can't be read is left out.
+    fn files(&self) -> &[(String, Option<usize>)] {
+        self.files.get_or_init(|| {
+            let (mut files, mut folders) = (Vec::new(), vec![String::new()]);
+            while let Some(folder) = folders.pop() {
+                let join = |name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}\\{name}") };
+                if let Some(children) = self.index.list(&folder) {
+                    for child in children {
+                        let path = join(&child.name);
+                        if child.dir {
+                            folders.push(path);
+                        } else {
+                            let layer = self.index.file(&path).map(|p| p.winner);
+                            files.push((path, layer));
+                        }
+                    }
+                    continue;
+                }
+                let Ok(read) = std::fs::read_dir(self.folder.join(&folder)) else { continue };
+                for entry in read.flatten() {
+                    let path = join(&entry.file_name().to_string_lossy());
+                    // (a link is neither: it could lead round in a circle)
+                    match entry.file_type() {
+                        Ok(kind) if kind.is_dir() => folders.push(path),
+                        Ok(kind) if kind.is_file() => files.push((path, None)),
+                        _ => {}
+                    }
+                }
+            }
+            files
+        })
+    }
+
+    /// The first `most` files whose path has every word of `typed`: those whose name starts with the first word, then
+    /// those whose name has them all, then the others; mods' files before the game's own, short paths first.
+    pub fn find(&self, typed: &str, most: usize) -> Vec<Found> {
+        let typed = typed.replace('/', "\\").to_lowercase();
+        let words: Vec<&str> = typed.split_whitespace().collect();
+        let Some(first) = words.first() else { return Vec::new() };
+        let mut found: Vec<_> = self
+            .files()
+            .iter()
+            .filter_map(|(path, layer)| {
+                let lower = path.to_lowercase();
+                if !words.iter().all(|w| lower.contains(w)) {
+                    return None;
+                }
+                let (_, name) = stroma_vfs::name::split(&lower);
+                let elsewhere = !words.iter().all(|w| name.contains(w));
+                Some(((elsewhere, !name.starts_with(first), layer.is_none(), lower.len(), lower), path, *layer))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.truncate(most);
+        let owner = |layer: usize| self.owners[layer].clone();
+        found.into_iter().map(|(_, path, layer)| Found { path: path.clone(), from: layer.map(owner) }).collect()
     }
 
     /// The entry at `path`, when the merged folder has it (what the Explorer's actions take, so a path from the
@@ -185,6 +257,7 @@ mod tests {
             owners: vec!["A".into(), "B".into()],
             plugin: None,
             mods: mods.clone(),
+            files: std::sync::OnceLock::new(),
         };
         let root = compiled.list("").unwrap();
         let names: Vec<_> = root.iter().map(|e| (e.name.as_str(), e.dir)).collect();
@@ -201,6 +274,14 @@ mod tests {
         assert_eq!(docs[0].real.as_deref(), Some(game.join(r"docs\readme.txt").as_path()), "(a folder no mod adds to)");
         assert!(compiled.entry(r"data\a.ini").is_ok());
         assert!(compiled.entry(r"data\nope.ini").is_err());
+        let find = |typed: &str| -> Vec<(String, Option<String>)> {
+            compiled.find(typed, 2).into_iter().map(|f| (f.path, f.from)).collect()
+        };
+        assert_eq!(find("A.ini"), [(r"data\a.ini".to_owned(), Some("B".to_owned()))]);
+        assert_eq!(find("docs/read"), [(r"docs\readme.txt".to_owned(), None)], "(a folder no mod adds to)");
+        // ("a": a.ini starts with it, base.pak has it, game.exe is the game's own)
+        assert_eq!(find("a").iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), [r"data\a.ini", r"data\base.pak"]);
+        assert!(find("nothing").is_empty() && find(" ").is_empty());
         for out in ["..", r"docs\..\..", r"C:\Windows", r"\Windows"] {
             assert!(compiled.list(out).is_err(), "{out}: out of the game's folder");
         }

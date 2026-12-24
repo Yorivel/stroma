@@ -53,6 +53,7 @@
     baseName,
     entryRef,
     fileCount,
+    folderOf,
     packedWinners,
     pathIn,
     shownPath,
@@ -68,6 +69,7 @@
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
+  import { matchesFuzzy } from '#lib/filters.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
   import { findHere, findNextHere } from '#lib/finds.ts';
@@ -801,33 +803,59 @@
     await modList?.showNew(names);
   }
 
-  /** VS Code's Go to File (Ctrl+P; quickaccess's file picker) for a mod list: the open profile's mods, each with its
-   *  separator, the pick shown in the mod list. */
+  /** VS Code's Go to File (Ctrl+P; quickaccess's file picker): the open profile's mods, each with its separator, the
+   *  pick shown in the mod list; then the files of the game's folder as the game sees it, each with the mod it comes
+   *  from, the pick shown in the Explorer (`gameFolder.search` finds them). */
   function modPicks(modes: boolean): QuickRequest {
     let group = '';
-    const items: PickItem[] = modes
+    const first: PickItem[] = modes
       ? (['go-to-mod', 'command-palette'] as const).map((id) => ({
           id: `mode:${id}`,
-          label: id === 'go-to-mod' ? 'Go to Mod' : 'Show and Run Commands >',
+          label: id === 'go-to-mod' ? 'Go to Mod or File' : 'Show and Run Commands >',
           keybinding: keyOf(id),
-          whileEmpty: true,
         }))
       : [];
-    const first = items.length;
-    if (!current) return { placeholder: '', items };
+    if (!current) return { placeholder: '', items: first };
+    const mods: PickItem[] = [];
     for (const e of current.entries) {
       if (e.isSeparator) group = e.name;
-      else items.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
+      else mods.push({ id: e.name, label: e.name, description: group || undefined, icon: 'layers' });
     }
-    if (modes && items[first]) items[first].separator = 'mods';
+    const headed = (items: PickItem[], separator: string) =>
+      items.map((item, i) => (i ? item : { ...item, separator }));
     return {
-      placeholder: `Search ${current.game.name}'s mods by name (type > for commands)`,
-      noMatches: 'No matching mods',
-      items,
+      placeholder: `Search ${current.game.name}'s mods and files by name (type > for commands)`,
+      noMatches: 'No matching mods or files',
+      find: (typed) => {
+        if (!typed) return [...first, ...(modes ? headed(mods, 'mods') : mods)];
+        const found = mods
+          .flatMap(
+            (item) =>
+              matchesFuzzy(typed, item.label)
+                ?.map(({ start }) => ({ item, start }))
+                .slice(0, 1) ?? [],
+          )
+          .sort((a, b) => a.start - b.start)
+          .map((m) => m.item);
+        const files = gameFolder.found(typed).map(({ path, mod }): PickItem => ({
+          id: `file:${path}`,
+          label: baseName(path),
+          description: [mod ?? "the game's own", folderOf(path)].filter(Boolean).join(', '),
+          icon: 'file',
+          button: mod && mod !== OUTPUT ? { icon: 'layers', tooltip: `Show '${mod}' in Mod List` } : undefined,
+        }));
+        return [...headed(found, 'mods'), ...headed(files, 'game files')];
+      },
       onpick: ({ id }) => {
         if (id === 'mode:go-to-mod') quickAccess('');
         else if (id === 'mode:command-palette') openPalette();
+        else if (id.startsWith('file:')) void revealInExplorer(id.slice(5));
         else void showInModList(id);
+      },
+      onbutton: ({ id }) => {
+        const mod = gameFolder.modOf(id.slice(5));
+        quick = null;
+        if (mod) void showInModList(mod);
       },
     };
   }
@@ -2102,6 +2130,7 @@
 
   /** VS Code's Reveal in Explorer View: the Explorer, unfolded down to file `path` of the game's folder, at it. */
   async function revealInExplorer(path: string) {
+    if (!(await closeMod())) return;
     await showSide('explorer');
     const key = await gameFolder.unfoldTo(path);
     await tick();
@@ -2470,6 +2499,7 @@
     const inCommands = value.startsWith(COMMANDS) || !current;
     const ontype = (typed: string) => {
       if (typed.startsWith(COMMANDS) !== inCommands && current) quickAccess(typed, modes);
+      else if (!inCommands) gameFolder.search(typed);
     };
     quick = inCommands ? { ...commandPicks(), value, ontype } : { ...modPicks(modes), value, prefix: '', ontype };
   }
@@ -3794,7 +3824,7 @@
     },
     {
       id: 'go-to-mod',
-      label: 'Go to Mod...', // (VS Code's workbench.action.quickOpen, Go to File...)
+      label: 'Go to Mod or File...', // (VS Code's workbench.action.quickOpen, Go to File...)
       icon: 'go-to-file',
       keys: ['Ctrl+P', 'Ctrl+E'],
       enabled: () => !!current,

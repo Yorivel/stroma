@@ -8,9 +8,10 @@ import { load, READING, valueOf, type Loaded, notInstalled } from '#lib/loaded.t
 import { byName } from '#lib/format.ts';
 import { copyText } from '#lib/dom.ts';
 import { pressOf } from '#lib/keybindings.ts';
+import { log } from '#lib/log.ts';
 import { isTextFile } from '#lib/textfiles.ts';
 import type { TreeRow } from '#lib/tree.ts';
-import type { FolderEntry, MenuEntry } from '#lib/types.ts';
+import type { FolderEntry, FoundFile, GameView, MenuEntry } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 
 /** What the Explorer needs of the workbench besides the shared context. */
@@ -27,6 +28,10 @@ export interface GameFolderHost extends Workbench {
   /** A change to the shown game, answered with its view (Workbench's `edit`). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<unknown>;
 }
+
+/** A search waits this long after a key. */
+const TYPING_MS = 100;
+const wordsOf = (typed: string) => typed.replaceAll('/', '\\').toLowerCase().split(/\s+/).filter(Boolean);
 
 /** A row of the Explorer: a file or folder of the game's folder. */
 export interface FolderRow extends TreeRow {
@@ -150,6 +155,43 @@ export class GameFolder {
     const read = Object.values(this.listed).flat().find(is);
     return this.unfoldTo(read?.path ?? path, is);
   }
+
+  /** The files the last search found, and what was typed for it. */
+  #found = $state.raw<{ words: string[]; files: FoundFile[] }>({ words: [], files: [] });
+  /** The view the last search's index was compiled for: another one's mods may differ. */
+  #searched: GameView | null = null;
+  #typing: ReturnType<typeof setTimeout> | undefined;
+
+  /** The files whose path has the words of `typed`: of those found last, until the core's answer is in. */
+  found(typed: string): FoundFile[] {
+    const words = wordsOf(typed);
+    if (!words.length || !this.#found.words.length) return [];
+    return this.#found.files.filter((f) => words.every((w) => f.path.toLowerCase().includes(w)));
+  }
+
+  /** The mod a found file comes from. */
+  modOf = (path: string) => this.#found.files.find((f) => f.path === path)?.mod;
+
+  /** Asks the core for the files with the words of `typed`, a moment after the last key. */
+  search(typed: string) {
+    clearTimeout(this.#typing);
+    const { current } = this.#host;
+    const words = wordsOf(typed);
+    if (!current?.game.install || !words.length) return void (this.#found = { words: [], files: [] });
+    this.#typing = setTimeout(async () => {
+      const { id: game, profile } = current.game;
+      const fresh = this.#searched !== current;
+      this.#searched = current;
+      const files = await invoke<FoundFile[]>('find_game_files', { game, profile, typed, fresh }).catch((e) => {
+        log.warn(`files of ${game}: ${e}`);
+        return [];
+      });
+      // (another key came meanwhile: its own answer is on its way)
+      if (this.#host.current?.game.id === game && this.#asked === typed) this.#found = { words, files };
+    }, TYPING_MS);
+    this.#asked = typed;
+  }
+  #asked = '';
 
   /** Folds every folder (Collapse Folders in Explorer). */
   collapseAll() {

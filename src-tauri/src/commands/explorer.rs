@@ -38,20 +38,49 @@ pub async fn game_folder(
     path: String,
     fresh: bool,
 ) -> Answer<Vec<crate::virtual_folder::Entry>> {
-    let (managed, folder) = answer(super::game_check::open_at(&state, &game, profile.as_deref()))?;
-    let folders = folders.inner().clone();
-    let listed = tauri::async_runtime::spawn_blocking(move || {
+    compiled(&state, folders.inner(), game, profile, fresh, move |c| c.list(&path)).await
+}
+
+/// How many files [`find_game_files`] gives.
+const FOUND: usize = 50;
+
+/// The files of the game's folder, as [`game_folder`] has it, whose path has the words of `typed` (Ctrl+P): which mod
+/// each comes from.
+#[tauri::command]
+pub async fn find_game_files(
+    state: State<'_>,
+    folders: tauri::State<'_, crate::virtual_folder::Folders>,
+    game: String,
+    profile: Option<String>,
+    typed: String,
+    fresh: bool,
+) -> Answer<Vec<crate::virtual_folder::Found>> {
+    compiled(&state, folders.inner(), game, profile, fresh, move |c| Ok(c.find(&typed, FOUND))).await
+}
+
+/// What `read` reads of a profile's compiled index (`fresh`: compiled again).
+async fn compiled<T: Send + 'static>(
+    state: &AppState,
+    folders: &crate::virtual_folder::Folders,
+    game: String,
+    profile: Option<String>,
+    fresh: bool,
+    read: impl FnOnce(&crate::virtual_folder::Compiled) -> Result<T> + Send + 'static,
+) -> Answer<T> {
+    let (managed, folder) = answer(super::game_check::open_at(state, &game, profile.as_deref()))?;
+    let folders = folders.clone();
+    let answered = tauri::async_runtime::spawn_blocking(move || {
         let profile = managed.profile().to_owned();
         let plugin = managed.plugin();
         let compiled = folders.get(&game, &profile, fresh, || {
             let (order, _) = managed.load_order()?;
             crate::virtual_folder::Compiled::new(&game, &profile, &managed.setup, &order, &folder, plugin)
         })?;
-        compiled.list(&path)
+        read(&compiled)
     })
     .await
     .map_err(|e| e.to_string())?;
-    answer(listed)
+    answer(answered)
 }
 
 /// Shows the real file behind `path` of the game's folder (one [`game_folder`] listed for the profile last listed)

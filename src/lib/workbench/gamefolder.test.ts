@@ -150,4 +150,32 @@ describe('the Explorer: the game’s folder as the game sees it', () => {
     await Promise.resolve();
     expect(edits).toEqual([['hide_mod_files', { name: 'B', paths: ['data\\a.ini'], hidden: true }]]);
   });
+
+  it('finds files by the words of their path, once per pause in the typing, and says which mod they are from', async () => {
+    vi.useFakeTimers();
+    const { folder, calls } = host();
+    const answer = core.call!;
+    core.call = async (command, args) => {
+      const other = await answer(command, args);
+      if (command !== 'find_game_files') return other;
+      return [
+        { path: 'data\\a.ini', mod: 'B' },
+        { path: 'data\\abc.ini', mod: null },
+      ];
+    };
+    folder.search('d');
+    folder.search('data/a');
+    await vi.advanceTimersByTimeAsync(200);
+    const asked = () => calls.filter(([c]) => c === 'find_game_files').map(([, a]) => [a?.typed, a?.fresh]);
+    expect(asked()).toEqual([['data/a', true]]);
+    expect(folder.found('data/a')).toHaveLength(2);
+    expect(folder.found('data/ab').map((f) => f.path)).toEqual(['data\\abc.ini']);
+    expect(folder.modOf('data\\a.ini')).toBe('B');
+    folder.search('data/ab');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked()[1]).toEqual(['data/ab', false]); // (the same mods: the index is kept)
+    folder.search('');
+    expect(folder.found('data')).toEqual([]);
+    vi.useRealTimers();
+  });
 });
