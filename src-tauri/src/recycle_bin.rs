@@ -19,7 +19,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{
     FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
-    SHCreateItemFromParsingName, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FOF_NO_UI, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    SHCreateItemFromParsingName, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FOF_NO_UI, FOF_WANTNUKEWARNING,
+    TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 
 /// Moves a file or folder to the Recycle Bin, whole. An error says why it didn't go in.
@@ -50,7 +51,8 @@ fn operate(path: &Path, why: &Rc<RefCell<Option<String>>>) -> Result<()> {
     // SAFETY: COM is set up (`put`); `name` is NUL-terminated and outlives the calls.
     unsafe {
         let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-        operation.SetOperationFlags(FOF_NO_UI | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE)?;
+        // (the last: what would be destroyed instead, as it is too large, asks first; without a window it is left)
+        operation.SetOperationFlags(FOF_NO_UI | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING)?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
         let sink: IFileOperationProgressSink = OnlyRecycled { why: Rc::clone(why) }.into();
         operation.DeleteItem(&item, &sink)?;
@@ -92,7 +94,11 @@ impl IFileOperationProgressSink_Impl for OnlyRecycled_Impl {
         self.because(|| "it is turned off, missing on this drive, or too small".to_owned());
         Err(Error::from_hresult(E_ABORT))
     }
-    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, result: HRESULT, _: Ref<IShellItem>) -> Result<()> {
+    fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, result: HRESULT, in_bin: Ref<IShellItem>) -> Result<()> {
+        if result.is_ok() && in_bin.is_none() {
+            // (it is too late to ask; a report has to show it)
+            log::error!("Windows deleted something for good that was to go to the Recycle Bin");
+        }
         if result.is_err() {
             self.because(|| {
                 let said = result.message();
