@@ -52,6 +52,7 @@
     entryRef,
     fileCount,
     packedWinners,
+    pathIn,
     shownPath,
     withoutIgnored,
     type ConflictRow,
@@ -160,6 +161,7 @@
     DownloadsSort,
     DownloadUpdate,
     Entry,
+    FileView,
     ModWindowTab,
     Game,
     GameUpdate,
@@ -640,6 +642,7 @@
       return isRunning;
     },
     edit,
+    unsavedTab: (mod, path) => !!current && fileTabs.at(current.game.id, mod, path).some((id) => fileTabs.dirty[id]),
     get tools(): Tools {
       return tools;
     },
@@ -1404,7 +1407,12 @@
     const view = await answer;
     if (view && tab !== profileTab) await takeView(view);
     if (view) followMods(command, args, target.game);
-    else if (command === 'delete_mods') await refresh(); // (some may be gone before the one that couldn't)
+    // (some may be gone, or have moved, before the one that couldn't)
+    else if (['delete_mods', 'delete_mod_files', 'paste_mod_files'].includes(command)) {
+      await refresh();
+      modWindow.readAgain();
+      if (command !== 'delete_mods') await followMoved(command, args, target.game);
+    }
     return view;
   }
 
@@ -1418,6 +1426,22 @@
         for (const id of fileTabs.at(game, String(args.name), path)) closeTab(id);
     if (command === 'rename_mod_file' || command === 'paste_mod_files')
       for (const { old, now } of movesOf(command, args)) fileTabs.movePath(game, old, now);
+  }
+
+  /** After a command that did only some of its work: the open files of what did move, or go, follow ({@link followMods}). */
+  async function followMoved(command: string, args: Record<string, unknown>, game: string) {
+    const there = await call<FileView[]>('mod_files', { game, name: args.name });
+    if (!there) return;
+    const has = (path: string) => there.some((f) => shownPath(f.path).toLowerCase() === shownPath(path).toLowerCase());
+    if (command === 'delete_mod_files')
+      followMods(command, { ...args, paths: (args.paths as string[]).filter((path) => !has(path)) }, game);
+    const { paths = [], ...files } = (args.files ?? {}) as { paths?: string[]; cut?: boolean };
+    if (files.cut)
+      followMods(
+        command,
+        { ...args, files: { ...files, paths: paths.filter((path) => has(pathIn(String(args.into), baseName(path)))) } },
+        game,
+      );
   }
 
   // Restart to Update: the new Stroma quit before taking over (handoff.rs), so this one stays and says so.

@@ -1158,7 +1158,7 @@
         {#if entry.changes}{@render flag(
             'edit',
             '',
-            `Changed by you: ${entry.changes} ${entry.changes === 1 ? 'file' : 'files'}`,
+            `Its files were changed by you (${entry.changes} ${entry.changes === 1 ? 'change' : 'changes'})`,
           )}{/if}
         {#if f.tracked}{@render flag('eye', '', 'Tracked on Nexus Mods')}{/if}
         {#if f.endorsed}{@render flag('thumbsup', '', 'Endorsed on Nexus Mods')}{/if}

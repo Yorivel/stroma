@@ -19,6 +19,8 @@ import { targetOf, type Target, type Workbench } from './context';
 
 /** What the mod window needs of the workbench besides the shared context. */
 export interface ModWindowHost extends Workbench {
+  /** Whether a file of a mod has text not saved in a tab of its own. */
+  unsavedTab: (mod: string, path: string) => boolean;
   /** The window is the open modal. */
   readonly shown: boolean;
   show(): void;
@@ -34,6 +36,9 @@ export interface ModWindowHost extends Workbench {
 }
 
 const fileName = (path: string) => baseName(shownPath(path));
+
+/** What a command made in the files: its path, or one that wasn't there before (`files`: those of now, as they show). */
+export type Made = string | ((files: string[]) => string | undefined);
 
 /** A file or folder of a mod that goes by another path. */
 export interface FileMove {
@@ -154,6 +159,9 @@ export class ModWindowArea {
     return () => (gone = true);
   }
 
+  /** Reads the files again: something was done to them that the core doesn't tell. */
+  readAgain = () => void (this.#again += 1);
+
   readText = (path: string) =>
     invoke<TextView>('mod_text', { game: this.#host.current?.game.id, name: this.open.name, path });
 
@@ -249,6 +257,8 @@ export class ModWindowArea {
     if (naming.path === null) {
       const path = pathIn(naming.parent, to);
       const made = await this.#host.edit('new_mod_file', { name, path, folder: naming.kind === 'folder' });
+      // (a new file opens, fileActions.ts openExplorerAndCreate)
+      if (made && naming.kind === 'file' && isTextFile(path)) this.open = { ...this.open, tab: 'text', file: path };
       return made ? shownPath(path) : null;
     }
     if (to === fileName(naming.path)) return null;
@@ -275,7 +285,7 @@ export class ModWindowArea {
 
   /** Pastes into the folder of `row` (itself, when it is one; null: the top): what was cut asks before it takes the
    *  place of other files. The path to show then. */
-  paste = async (row: FileRow | null): Promise<string | null> => {
+  paste = async (row: FileRow | null): Promise<Made | null> => {
     const { clip } = this;
     const { name } = this.open;
     if (!clip || !this.canPaste || name === null) return null;
@@ -305,9 +315,9 @@ export class ModWindowArea {
     }
     const files = { source, paths, cut };
     const view = await this.#host.edit('paste_mod_files', { name, into, files, replace: cut });
+    if (cut) this.clip = null; // (also when some couldn't go: fileActions.ts pasteFileHandler)
     if (!view) return null;
-    if (cut) this.clip = null;
-    return cut ? to[0] : null;
+    return cut ? to[0] : (now) => now.find((path) => !before.has(path));
   };
 
   /** Deletes a mod's files and folders, asked first. */
@@ -316,13 +326,15 @@ export class ModWindowArea {
     if (!files.length || name === null || this.#host.running) return;
     const paths = files.map((f) => f.path);
     const [first] = files;
-    const unsaved = this.unsaved.filter((path) => paths.some((p) => isAt(path, p)));
+    const unsaved =
+      this.unsaved.some((path) => paths.some((p) => isAt(path, p))) ||
+      paths.some((p) => this.#host.unsavedTab(name, p));
     const sure = await confirm(
       files.length > 1
         ? `Are you sure you want to delete the following ${files.length} files or folders?`
         : `Are you sure you want to delete '${fileName(first.path)}'${first.dir ? ' and its contents' : ''}?`,
       `${files.length > 1 ? nameLines(paths.map(shownPath), 'file') + '\n\n' : ''}${
-        unsaved.length ? "What you typed there and didn't save is lost. " : ''
+        unsaved ? "What you typed there and didn't save is lost. " : ''
       }${fromBin(files.length)}`,
       TO_BIN,
     );
@@ -343,7 +355,7 @@ export class ModWindowArea {
   }
 
   /** The keys of VS Code's Explorer on a row of a mod's files. What the window does then: `show` the path. */
-  fileKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[], show: (path: string | null) => void): boolean => {
+  fileKey = (e: KeyboardEvent, row: FileRow, selected: FileRow[], show: (made: Made | null) => void): boolean => {
     const files = selected.map((r) => r.file);
     const press = pressOf(e);
     const { running } = this.#host;
@@ -362,7 +374,7 @@ export class ModWindowArea {
   };
 
   /** What the window's empty space offers: a mod's top folder. */
-  blankMenu = (show: (path: string | null) => void): MenuEntry[] =>
+  blankMenu = (show: (made: Made | null) => void): MenuEntry[] =>
     this.open.name === null
       ? []
       : [
@@ -378,7 +390,7 @@ export class ModWindowArea {
       { label: 'New Folder...', disabled, run: () => this.startNew('folder', parent) },
     ];
   };
-  #pasteEntry = (row: FileRow | null, show: (path: string | null) => void): MenuEntry => ({
+  #pasteEntry = (row: FileRow | null, show: (made: Made | null) => void): MenuEntry => ({
     label: 'Paste',
     keybinding: 'Ctrl+V',
     disabled: !this.canPaste,
@@ -387,7 +399,7 @@ export class ModWindowArea {
 
   /** The right-click menu of a file in the window: VS Code's Explorer's, with what its eye does, or where Game Output's
    *  file can go. */
-  fileMenu = (row: FileRow, selected: FileRow[], show?: (path: string | null) => void): MenuEntry[] => {
+  fileMenu = (row: FileRow, selected: FileRow[], show?: (made: Made | null) => void): MenuEntry[] => {
     const { open } = this;
     const { tools, running } = this.#host;
     const files = selected.map((r) => r.file);
@@ -408,7 +420,7 @@ export class ModWindowArea {
       open.name === null || !show
         ? []
         : [
-            'separator',
+            ...(one ? ['separator' as const] : []), // (Reveal is one file's)
             { label: 'Cut', keybinding: 'Ctrl+X', disabled: running, run: () => this.take(files, true) },
             { label: 'Copy', keybinding: 'Ctrl+C', run: () => this.take(files, false) },
             ...(dir && one ? [this.#pasteEntry(row, show)] : []),

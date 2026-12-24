@@ -35,6 +35,7 @@ function host(entries: Entry[], edits: [string, Record<string, unknown>][] = [])
     show: () => (state.shown = true),
     hide: () => (state.shown = false),
     running: false,
+    unsavedTab: () => false,
     edit: async (command, args) => void edits.push([command, args]),
     tools: { problem: () => null, modProgram: async () => {} } as unknown as Tools,
     opened: () => {},

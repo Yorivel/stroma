@@ -416,6 +416,10 @@
      list.invalidItemForeground). */
   .missing .name,
   .missing .icon,
+  .decoration {
+    color: var(--list-invalid-fg);
+  }
+  /* What the user changed in a mod's file: the Git extension's letter at the row's end. */
   .mark {
     flex-shrink: 0;
     width: 12px;
@@ -438,9 +442,6 @@
   /* (on the selection the row's own colour, as VS Code's) */
   .monaco-list:focus .selected :is(.edited, .new) {
     color: inherit;
-  }
-  .decoration {
-    color: var(--list-invalid-fg);
   }
   .decoration {
     margin-left: auto;
