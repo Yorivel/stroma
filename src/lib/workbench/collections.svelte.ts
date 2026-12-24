@@ -249,7 +249,7 @@ export class Collections {
         answers: answers && { [state.file]: answers },
         target: into.target,
       });
-    else await this.#host.getFile(m.modId, m.fileId, { answers, into });
+    else await this.#host.getFile(m.modId, m.fileId, { answers, into, name: m.name });
   }
 
   /** Install: into a new profile named after the collection or the one in use (asked), then its optional mods
@@ -416,7 +416,7 @@ export class Collections {
         const first = here.length + i;
         show(first, 1, 0);
         try {
-          const options = { answers: answers[m.fileId], into, within: within(first) };
+          const options = { answers: answers[m.fileId], into, name: m.name, within: within(first) };
           failed(await host.getFile(m.modId, m.fileId, options), () => m.name);
         } catch (e) {
           reasons.set(m.name, String(e)); // (the others go on)

@@ -61,6 +61,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
+    cardName: () => undefined,
     pageOpened: () => void log.push('page opened'),
   };
 }
@@ -157,7 +158,7 @@ describe('Downloads', () => {
       nexus_description: null,
       downloads: { folder: '', chosen: false, downloads: [] },
     };
-    for (const of of [d.filesOf(5), d.descriptionOf(5), d.read]) if (of.state === 'failed') of.retry();
+    for (const of of [d.filesOf(5), d.descriptionOf(5), d.read]) if (of.state === 'failed') of.retry?.();
     await new Promise((done) => setTimeout(done));
     expect(states()).toEqual(['there', 'there', 'there']);
   });

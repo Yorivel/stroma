@@ -41,6 +41,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A mod's files can be worked on in its window as in VS Code's Explorer: New File, New Folder, Rename (F2), Cut, Copy and Paste (from one mod into another too), Delete to the Recycle Bin, and Copy Path.
 - What you changed in a mod shows: a letter on each file (M changed, A added, R moved or renamed), and a pencil among the mod's flags.
 - Setting up 7-Zip for an install, and preparing the mods at a launch, can be cancelled.
+- Downloads: Resume Paused Downloads, in the view's menu and the Command Palette, for one whose notification was cleared
 
 ### Changed
 
@@ -83,6 +84,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Saves & Settings shows the time of files written today or yesterday, and the full date in the tooltip; Storage backs up all the games you selected.
 - The window is named after the open profile and game in the taskbar and Alt+Tab, greyed buttons say why, and screen readers hear one name for each row.
 - Files open in tabs of their own are open again after a restart, as profiles and Home are
+- Update on several downloads with a free account asks before it opens a page for each
 
 ### Fixed
 
@@ -181,6 +183,7 @@ All notable changes to Stroma are recorded here. The format follows
 - With the Recycle Bin turned off, or on a drive without one, Stroma asks before it deletes something for good, as VS Code does. It deleted at once, and said it could be restored.
 - A double click on Install no longer installs the next download as well, and Refresh reads the open Downloads and Saves & Settings again.
 - The mod list keeps its search when you look at another tab, Ctrl+A no longer selects the text of the whole window, and Tab passes the open tabs in one step.
+- A download from a card or a collection says the mod's name instead of "a file"
 
 ## [0.50.0] - 2026-12-22
 

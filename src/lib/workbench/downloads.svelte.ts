@@ -46,6 +46,8 @@ export interface DownloadsHost extends Workbench {
   /** A mod's Auto Update and Ignore Updates (#46). */
   updateEntries(name: string, updates: ModUpdates | null | undefined): MenuEntry[];
   showInModList(name: string): void;
+  /** The name the Nexus Mods tab's cards have for a page of `game`. */
+  cardName(game: string, modId: number): string | undefined;
   /** A mod's page opened in the browser for its download (a free account's way). */
   pageOpened(): void;
 }
@@ -105,6 +107,8 @@ export interface GetOptions {
   answers?: FomodAnswer[];
   /** The profile it is for: the open one unless given. */
   into?: Place | null;
+  /** The mod's name, where its page may not have been read yet. */
+  name?: string;
   /** A step of other work (a collection): a failure is thrown to it. */
   within?: Within;
 }
@@ -445,7 +449,7 @@ export class Downloads {
    *  unless given. */
   async getFile(modId: number, fileId?: number, options: GetOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    const { into = this.openPlace(), replace, answers, within } = options;
+    const { into = this.openPlace(), replace, answers, within, name } = options;
     if (!into) return null;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
@@ -453,10 +457,10 @@ export class Downloads {
         game,
         `nxm://${domain}/mods/${modId}/files/${fileId}`,
         () => void this.getFile(modId, fileId, { ...options, into }),
-        within,
+        { within, name },
       );
       if (!path) return null;
-      const subject = { modId, fileId, name: this.#of(game.id).pages[modId]?.name };
+      const subject = { modId, fileId, name: this.#nameOf(game.id, modId) ?? name };
       return host.installing.install([path], {
         replace,
         answers: answers && { [path]: answers },
@@ -470,6 +474,9 @@ export class Downloads {
     host.pageOpened();
     return null;
   }
+
+  /** A mod page's name, from what was read of it. */
+  #nameOf = (game: string, modId: number) => this.#of(game).pages[modId]?.name ?? this.#host.cardName(game, modId);
 
   /** The Nexus pages whose files are being asked for, for their Install (`game|page id`). */
   #asking = $state.raw<string[]>([]);
@@ -528,6 +535,25 @@ export class Downloads {
    *  back (Nexus gives free accounts no download without its page's key). `auto`: Auto Update's (no page to open). */
   update(d: Download, auto = false): Promise<void> {
     return this.#updater(d, auto)();
+  }
+  /** Several updates one after the other. A free account's open a page each, so it is asked first
+   *  (openerService.ts; explorer's "Are you sure you want to open {0} files?"). */
+  async updateAll(downloads: Download[]) {
+    const updates = downloads.map((d) => this.#updater(d));
+    const pages = this.#host.premium
+      ? 0
+      : downloads.filter((d) => {
+          const file = this.rowUpdates[d.key]?.file;
+          return file && !d.archives.some((a) => a.fileId === file.fileId);
+        }).length;
+    const goOn =
+      pages < 2 ||
+      (await confirm(
+        `Do you want to open ${pages} pages on Nexus Mods?`,
+        'With a free account each update is downloaded from its page, with Mod Manager Download.',
+        '&Open Pages',
+      ));
+    if (goOn) for (const update of updates) await update();
   }
   /** The same, made now and done when its turn comes: in the profile open now, whatever is opened meanwhile. */
   #updater(d: Download, auto = false): () => Promise<void> {
@@ -765,9 +791,7 @@ export class Downloads {
         ? [
             {
               label: 'Update',
-              run: async () => {
-                for (const update of updates.map((d) => this.#updater(d))) await update();
-              },
+              run: () => void this.updateAll(updates),
             },
           ]
         : []),
@@ -812,11 +836,16 @@ export class Downloads {
   /** Downloads a link's file into the game's downloads (the core's task `download:<game>:<file id>`: several run at
    *  once); the file's path (null when cancelled, paused, refused or already downloading: said already). `again`: all
    *  of what the file is wanted for, for Retry and Resume. `within`: a step of other work. */
-  async downloadFile(game: Game, link: string, again: () => void, within?: Within): Promise<string | null> {
+  async downloadFile(
+    game: Game,
+    link: string,
+    again: () => void,
+    { within, name: given }: Pick<GetOptions, 'within' | 'name'> = {},
+  ): Promise<string | null> {
     const host = this.#host;
     const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
     const task = `download:${game.id}:${fileId}`;
-    const name = this.#of(game.id).pages[Number(modId)]?.name;
+    const name = this.#nameOf(game.id, Number(modId)) ?? given;
     const { operations } = host;
     if (operations.runs(task)) {
       host.notify('info', `${name ? `'${name}'` : 'That file'} is downloading already.`);

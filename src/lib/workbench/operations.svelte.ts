@@ -237,6 +237,13 @@ export class Operations {
     });
   }
 
+  /** Whether any is paused. */
+  get anyPaused(): boolean {
+    return this.all.some((o) => o.paused && this.#again.has(o.id));
+  }
+  /** Resumes all that are paused (one whose notification was cleared has no other way back). */
+  resumeAll = () => this.all.filter((o) => o.paused).forEach((o) => this.resume(o.id));
+
   /** Resumes the paused `id`. */
   resume(id: string) {
     if (this.find(id)?.paused) this.#again.get(id)?.();

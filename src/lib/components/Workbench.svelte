@@ -1180,6 +1180,7 @@
       explained = [...explained, 'nexus-page'];
       notify(
         'info',
+    cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
         "Press 'Mod Manager Download' on the page that opened: the file comes to Stroma by itself.",
         'Nexus Mods lets only Premium accounts download without the page.',
       );
@@ -3407,7 +3408,13 @@
     const { game } = current;
     if (view === 'mods') return [...of('new-profile'), 'separator', ...of('refresh')];
     if (view === 'downloads')
-      return [...of('install-mod'), 'separator', ...of('open-downloads-folder'), 'separator', ...of('refresh')];
+      return [
+        ...of('install-mod', 'resume-downloads'),
+        'separator',
+        ...of('open-downloads-folder'),
+        'separator',
+        ...of('refresh'),
+      ];
     if (view === 'tools') return of('add-tool');
     if (view === 'saves') return [{ label: 'Refresh', run: () => void loadSaves() }];
     if (view === 'conflicts')
@@ -3608,6 +3615,13 @@
     {
       id: 'change-downloads-folder',
       label: 'Downloads: Change Downloads Folder...',
+    {
+      id: 'resume-downloads',
+      label: 'Downloads: Resume Paused Downloads',
+      menuLabel: 'Resume Paused Downloads',
+      enabled: () => operations.anyPaused,
+      run: operations.resumeAll,
+    },
       menuLabel: 'Change Downloads Folder...',
       enabled: () => hasGame,
       run: () => downloads.chooseFolder(),
