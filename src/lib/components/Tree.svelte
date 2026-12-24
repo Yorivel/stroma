@@ -64,11 +64,11 @@
     /** A row's checkbox was pressed. */
     oncheck?: (row: Row) => void;
     /** Rows can be dragged (those that are to move): where `row` lands with the pointer over `over` (null: under the last
-     *  row), in its lower half or not; null: nowhere. And putting it there. */
+     *  row), in its lower half or not; null: nowhere. And putting it there. `all`: the rows selected with it, itself too. */
     drop?: {
       moves?: (row: Row) => boolean;
-      land: (row: Row, over: Row | null, lower: boolean) => TreeLanding | null;
-      put: (row: Row, landing: TreeLanding) => void;
+      land: (row: Row, over: Row | null, lower: boolean, all: Row[]) => TreeLanding | null;
+      put: (row: Row, landing: TreeLanding, all: Row[]) => void;
     };
     /** The row (by its key) whose name is typed, and the box for it. */
     edit?: { key: string; box: Snippet } | null;
@@ -126,10 +126,16 @@
     const { dragged } = drag;
     return dragged?.kind === 'row' && dragged.of === self ? rowOf(dragged.key) : undefined;
   };
+  /** The rows that go with `row`: those selected with it. */
+  const along = (row: Row) => list.picked(row.key).flatMap((key) => rowOf(key) ?? []);
   function press(e: PointerEvent, row: Row) {
     if (!drop || !(drop.moves?.(row) ?? true) || (e.target instanceof Element && e.target.closest('button, input')))
       return;
-    drag.press(e, () => ({ dragged: { kind: 'row', of: self, key: row.key }, label: row.label }));
+    drag.press(e, () => {
+      const all = along(row);
+      const label = all.length > 1 ? `${all.length} selected` : row.label;
+      return { dragged: { kind: 'row', of: self, key: row.key }, label };
+    });
   }
   const drops: DropPlace = {
     scrolls: 'y',
@@ -139,13 +145,13 @@
       const at = element.closest<HTMLElement>('[data-key]');
       const over = rowOf(at?.dataset.key) ?? null;
       const box = at?.getBoundingClientRect();
-      landing = (row && drop?.land(row, over, !!box && y > box.top + box.height / 2)) ?? null;
+      landing = (row && drop?.land(row, over, !!box && y > box.top + box.height / 2, along(row))) ?? null;
       const opens = row && over?.foldable && folded[over.key];
       return { accept: !!landing, open: opens ? { key: over.key, run: () => fold(over, true) } : undefined };
     },
     drop(dragged) {
       const row = dragged.kind === 'row' ? rowOf(dragged.key) : undefined;
-      if (row && landing) drop?.put(row, landing);
+      if (row && landing) drop?.put(row, landing, along(row));
     },
   };
   // (rows that opened or changed under a drag: it is aimed again; without its own row it ends)
@@ -224,7 +230,10 @@
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
-    class={['monaco-list tree-list twisties', { dragging: drag.dragged, 'element-focused': list.focused !== null }]}
+    class={[
+      'monaco-list tree-list twisties',
+      { dragging: drag.dragged, 'drop-target': landing?.key === '', 'element-focused': list.focused !== null },
+    ]}
     role="tree"
     aria-label={label}
     aria-multiselectable={multiple || undefined}

@@ -159,6 +159,21 @@ describe('ModWindowArea', () => {
     expect(await area.paste(null)).toBe('a.txt');
     expect(area.clip).toBeNull();
     expect(edits.splice(0)[0][1]).toMatchObject({ into: '', files: { cut: true }, replace: true });
+
+    // (dragged: not where it is, nor a folder into itself; what is cut stays cut)
+    area.take([files[2]], true);
+    asked.confirmed = true;
+    expect([area.canMove([files[1]], 'data'), area.canMove([files[0]], 'data'), area.canMove([files[1]], '')]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(await area.moveInto([files[2], files[1]], 'data')).toBe('data\\b.txt');
+    expect(edits.splice(0)[0][1]).toMatchObject({ into: 'data', files: { paths: ['b.txt.stromahidden'], cut: true } });
+    expect(area.clip).not.toBeNull();
+    asked.confirmed = false;
+    expect(await area.moveInto([files[2]], 'data')).toBeNull();
+    expect(edits).toEqual([]);
   });
 
   it('says where the files a command moved are', () => {

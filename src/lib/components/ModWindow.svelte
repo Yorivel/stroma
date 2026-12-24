@@ -22,7 +22,16 @@
   import type { NameProblem } from '#lib/format.ts';
   import type { Made, Naming } from '#lib/workbench/modwindow.svelte.ts';
   import { isTextFile } from '#lib/textfiles.ts';
-  import { fileRows, folderOf, ownConflictRows, pathIn, shownPath, type ConflictRow, type FileRow } from '#lib/tree.ts';
+  import {
+    fileRows,
+    folderOf,
+    ownConflictRows,
+    pathIn,
+    shownPath,
+    type ConflictRow,
+    type FileRow,
+    type TreeLanding,
+  } from '#lib/tree.ts';
   import type { Entry, FileView, MenuEntry, ModConflicts, ModWindowTab, NexusPage, TextView } from '#lib/types.ts';
 
   let {
@@ -45,6 +54,8 @@
     onnotes,
     fileMenu,
     fileKey,
+    canMove,
+    onmovefiles,
     blankMenu,
     naming,
     typed = $bindable(),
@@ -91,6 +102,9 @@
     /** The menu and the keys of a file, and the menu of the space around them; `show`: where what it made is. */
     fileMenu: (row: FileRow, selected: FileRow[], show?: (made: Made | null) => void) => MenuEntry[];
     fileKey: (e: KeyboardEvent, row: FileRow, selected: FileRow[], show: (made: Made | null) => void) => boolean;
+    /** Whether dragged files can go into a folder ('': the top), and the move; the path to show then. */
+    canMove: (files: FileView[], into: string) => boolean;
+    onmovefiles: (files: FileView[], into: string) => Promise<Made | null>;
     blankMenu: (show: (made: Made | null) => void) => MenuEntry[];
     /** The name being typed among the files, what is typed, what is wrong with it, and its end (the path to show). */
     naming: Naming | null;
@@ -178,6 +192,19 @@
       if (row) fileTree?.focus(row.key);
     });
   });
+  /** A file dragged onto a folder goes into it; onto a file, into the folder that is in; beside the rows, to the top
+   *  (explorerViewer.ts, TreeDragOverBubble.Up). */
+  function land(_: FileRow, over: FileRow | null, __: boolean, all: FileRow[]): TreeLanding | null {
+    const into = !over ? '' : over.file.dir ? over.file.path : folderOf(over.file.path);
+    if (!canMove(filesOf(all), into)) return null;
+    return { key: tree?.find((r) => r.file.path === into)?.key ?? '', edge: 'into' };
+  }
+  async function put(_: FileRow, { key }: TreeLanding, all: FileRow[]) {
+    const into = tree?.find((r) => r.key === key)?.file.path ?? '';
+    show(await onmovefiles(filesOf(all), into));
+  }
+  const filesOf = (all: FileRow[]) => all.map((r) => r.file);
+
   const count = $derived(files?.filter((f) => !f.dir).length ?? 0);
   const shared = $derived(conflicts ? ownConflictRows(conflicts, foldedConflicts) : []);
   const tabs: [ModWindowTab, string][] = $derived([
@@ -347,6 +374,7 @@
           } else onreveal(row);
         }}
         onkey={rowKey}
+        drop={mod && !running ? { moves: (row) => row.key !== NEW, land, put } : undefined}
         edit={named ? { key: named, box: nameBox } : null}
         onaction={(row) => onhide(row.file)}
       />

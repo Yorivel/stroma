@@ -921,6 +921,7 @@ html.dragging-view.drop-here * {
   background: var(--match-current-bg);
 }
 /* Dropping (listWidget.ts:1030-1050): onto a separator, or between rows. */
+.tree-list.drop-target,
 .tree-list .monaco-list-row.drop-target {
   background: var(--list-drop) !important;
 }
@@ -944,6 +945,7 @@ html.dragging-view.drop-here * {
 :root[data-theme$='-hc'] {
   --drop-line: var(--contrast-active-border);
 }
+:root[data-theme$='-hc'] .tree-list.drop-target,
 :root[data-theme$='-hc'] .tree-list .monaco-list-row.drop-target {
   outline: 1px dashed var(--contrast-active-border);
   outline-offset: -1px;

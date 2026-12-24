@@ -45,6 +45,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Dragging in the mod list moves every selected mod together; the label at the pointer says how many
 - Mods can be installed at a chosen place: drag a download, a card of the Nexus Mods tab (rest on the profile's tab to get to its list) or an archive from Windows between two mods. A row there shows how far it is, or that it waits for the download from Nexus Mods, with Cancel
 - Storage: a game dragged onto another library moves there
+- A mod's files can be dragged into another folder of the mod in its window, several at once
 
 ### Changed
 

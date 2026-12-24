@@ -4602,6 +4602,8 @@
         onnotes={async (notes) => !mod || (await saveNotes(mod.name, notes))}
         fileMenu={modWindow.fileMenu}
         fileKey={modWindow.fileKey}
+        canMove={modWindow.canMove}
+        onmovefiles={modWindow.moveInto}
         blankMenu={modWindow.blankMenu}
         naming={modWindow.naming}
         bind:typed={modWindow.typed}

@@ -403,7 +403,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
 - Stroma's own: Hide from the Game (the eye); nothing changes while the game runs; the folders of a mod's parts keep
   their names (profiles choose by them); the pencil among a mod's flags; and the question before an update, which makes
   the user's changes to the new version again.
-- Left out: undo of these (planned), dragging files (planned), Paste from Windows' own Explorer.
+- Dragged, with those selected, onto a folder, a file (its folder) or beside the rows (the top), after VS Code's question
+  (`explorerViewer.ts` FileDragAndDrop); its "Do not ask me again" and Ctrl for a copy are left out.
+- Left out: undo of these (planned), Paste from Windows' own Explorer.
 
 ## The mod list's table (#53)
 

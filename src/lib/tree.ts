@@ -516,7 +516,7 @@ export function landingEdge(
   return row.index < to && (!next || next.index > to) ? 'after' : null;
 }
 
-/** Where a row dragged in a tree lands: before or after the row `key`, or into it. */
+/** Where a row dragged in a tree lands: before or after the row `key`, or into it ('': the whole tree). */
 export interface TreeLanding {
   key: string;
   edge: 'before' | 'after' | 'into';

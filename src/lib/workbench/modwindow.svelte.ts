@@ -53,6 +53,9 @@ interface CutOrCopied {
   cut: boolean;
 }
 
+/** The files' paths, a folder's before those of what is in it. */
+const inOrder = (files: FileView[]): string[] => files.map((f) => f.path).sort((a, b) => a.length - b.length);
+
 /** What the commands that rename and paste a mod's files move, for the files open in tabs. */
 export function movesOf(command: string, args: Record<string, unknown>): FileMove[] {
   const mod = String(args.name);
@@ -279,8 +282,7 @@ export class ModWindowArea {
   take(files: FileView[], cut: boolean) {
     const { name } = this.open;
     const game = this.#host.current?.game.id;
-    if (name && game && files.length)
-      this.clip = { game, source: name, paths: files.map((f) => f.path).sort((a, b) => a.length - b.length), cut };
+    if (name && game && files.length) this.clip = { game, source: name, paths: inOrder(files), cut };
   }
   /** Whether what was cut or copied can go into this mod. */
   get canPaste(): boolean {
@@ -296,10 +298,43 @@ export class ModWindowArea {
     const { clip } = this;
     const { name } = this.open;
     if (!clip || !this.canPaste || name === null) return null;
-    const { source, paths, cut } = clip;
     let into = row ? (row.file.dir ? row.file.path : folderOf(row.file.path)) : '';
     // (a folder pasted on itself: beside it, fileActions.ts)
-    if (source === name && paths.includes(into)) into = folderOf(into);
+    if (clip.source === name && clip.paths.includes(into)) into = folderOf(into);
+    const made = await this.#put(name, clip, into);
+    if (clip.cut && made !== undefined) this.clip = null; // (also when some couldn't go: fileActions.ts pasteFileHandler)
+    return made ?? null;
+  };
+
+  /** Whether dragged files can go into the folder `into` ('': the top): there is one that isn't there, and none goes into
+   *  itself. */
+  canMove = (files: FileView[], into: string): boolean =>
+    this.open.name !== null &&
+    !this.#host.running &&
+    files.some((f) => folderOf(f.path) !== into) &&
+    !files.some((f) => f.dir && isAt(into, f.path));
+
+  /** Moves dragged files into the folder `into`, asked first (explorerViewer.ts FileDragAndDrop.drop). The path to show
+   *  then. */
+  moveInto = async (files: FileView[], into: string): Promise<Made | null> => {
+    const { name } = this.open;
+    const moving = files.filter((f) => folderOf(f.path) !== into);
+    if (name === null || !this.canMove(moving, into)) return null;
+    const paths = inOrder(moving);
+    const where = into ? `into '${fileName(into)}'` : `to the top of '${name}'`;
+    const sure = await confirm(
+      paths.length > 1
+        ? `Are you sure you want to move the following ${paths.length} files or folders ${where}?`
+        : `Are you sure you want to move '${fileName(paths[0])}' ${where}?`,
+      paths.length > 1 ? nameLines(paths.map(shownPath), 'file') : '',
+      '&Move',
+    );
+    return sure ? ((await this.#put(name, { source: name, paths, cut: true }, into)) ?? null) : null;
+  };
+
+  /** Copies or moves files into a folder of the mod `name`. The path to show then; undefined: the user said no; null: it
+   *  failed. */
+  async #put(name: string, { source, paths, cut }: CutOrCopied, into: string): Promise<Made | null | undefined> {
     const to = paths.map((path) => pathIn(shownPath(into), fileName(path)));
     const before = new Set(this.#shown());
     if (cut) {
@@ -314,7 +349,7 @@ export class ModWindowArea {
           `${one ? '' : nameLines(there, 'file') + '\n\n'}${fromBin(there.length)}`,
           '&Replace',
         ));
-      if (!sure) return null;
+      if (!sure) return undefined;
       if (source === name) {
         const from = paths.map(shownPath);
         this.lastMove = (at) => from.reduce((path, f, i) => movedPath(path, f, to[i]), shownPath(at));
@@ -322,10 +357,9 @@ export class ModWindowArea {
     }
     const files = { source, paths, cut };
     const view = await this.#host.edit('paste_mod_files', { name, into, files, replace: cut });
-    if (cut) this.clip = null; // (also when some couldn't go: fileActions.ts pasteFileHandler)
     if (!view) return null;
     return cut ? to[0] : (now) => now.find((path) => !before.has(path));
-  };
+  }
 
   /** Deletes a mod's files and folders, asked first. */
   async deleteFiles(files: FileView[]) {
