@@ -47,6 +47,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
       entries: [{ name: 'Alpha', isSeparator: false, version: '1.2' }],
     } as unknown as GameView,
     ask: () => {},
+    moveTo: async (names, place) => void log.push(`move ${names} above ${place.above?.name}`),
     pagesRead: (game, changed) => void (changed && noted.push(game)),
     premium,
     nexusDomain: 'alba',
@@ -58,6 +59,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
       runs: () => false,
+      all: [],
     } as never,
     updateEntries: () => [{ label: 'Ignore Updates', run: () => {} }],
     showInModList: (name) => void log.push(`show ${name}`),
@@ -88,6 +90,28 @@ describe('Downloads', () => {
     await d.getMod(7);
     expect(log[0]).toContain('/mods/7?tab=files&file_id=70');
     expect(log[1]).toBe('page opened');
+  });
+
+  it('puts what is dropped into the list at its place, and waits for the file of a free account', async () => {
+    const log: string[] = [];
+    core.answers.nexus_files = null;
+    const d = new Downloads(host([], log));
+    d.learn('lib/Alba', {
+      view: { folder: 'D:\\dl', chosen: false, downloads: [] } as unknown as DownloadsView,
+      files: { 7: [{ fileId: 70, category: 'MAIN', name: 'A' } as ModFile] },
+    });
+    const place = { above: { name: 'Alpha', separator: false }, group: null };
+    const missing = { ...download('c', 7), archives: [] };
+    const source = d.dragged([download('a', 1, ['Mine']), download('b', 2), missing])!;
+    expect(source.label).toBe('3 mods');
+    if (source.dragged.kind === 'mods') source.dragged.put(place);
+    await vi.waitFor(() => expect(log.at(-1)).toBe('page opened'));
+    expect(log[0]).toBe('move Mine above Alpha');
+    expect(log[1]).toBe('install D:\\dl\\b.zip over undefined');
+    expect(d.arriving.map((a) => [a.name, a.detail])).toEqual([['c', 'Waiting for the download from Nexus Mods']]);
+    expect(d.awaited('lib/Alba', 7)?.place).toEqual(place);
+    d.arriving[0].cancel?.();
+    expect(d.arriving).toEqual([]);
   });
 
   it("shows a tracked mod as its download's row where it is downloaded, and offers the rest", () => {

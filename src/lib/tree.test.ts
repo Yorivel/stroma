@@ -9,13 +9,16 @@ import {
   fileRows,
   groupEnd,
   groupOf,
+  indexAt,
   locationRows,
   movedEnd,
   nudgeTarget,
   ownConflictRows,
+  placeAt,
   revealTop,
   shownRange,
   TypeAhead,
+  withArriving,
   withoutIgnored,
   type Row,
 } from './tree';
@@ -387,5 +390,27 @@ describe('landingEdge', () => {
     const rows = [{ index: 0 }, { index: 1 }, { index: 1, part: {} }];
     expect(rows.map((_, i) => landingEdge(rows, i, 1))).toEqual([null, 'before', null]);
     expect(rows.map((_, i) => landingEdge(rows, i, 2))).toEqual([null, null, 'after']);
+  });
+});
+
+describe('a place for something new', () => {
+  const list = [mod('A'), sep('X'), mod('B'), mod('C'), sep('Y'), mod('D')];
+  it('is found again by its neighbours, or at the end of its group', () => {
+    const place = placeAt(list, 3);
+    expect(place).toEqual({ above: { name: 'C', separator: false }, group: 'X' });
+    expect(indexAt(list, place)).toBe(3);
+    const later = list.filter((e) => e.name !== 'C');
+    expect(indexAt(later, place)).toBe(3); // (above Y)
+    expect(indexAt([mod('D')], place)).toBe(1);
+    expect(placeAt(list, 6)).toEqual({ above: null, group: 'Y' });
+    expect(indexAt(list, placeAt(list, 6))).toBe(6);
+  });
+  it('has a row for what is on its way, unless its group is folded', () => {
+    const rows = (folded: Record<string, boolean>) => {
+      const arriving = [{ key: '1', name: 'New', place: placeAt(list, 3), detail: '' }];
+      return withArriving(buildRows(list, folded, null, {}), list, folded, arriving).map((r) => `${r.depth} ${r.key}`);
+    };
+    expect(rows({})).toEqual(['0 m:A', '0 s:X', '1 m:B', '1 a:1', '1 m:C', '0 s:Y', '1 m:D']);
+    expect(rows({ X: true })).toEqual(['0 m:A', '0 s:X', '0 s:Y', '1 m:D']);
   });
 });

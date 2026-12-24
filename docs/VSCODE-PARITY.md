@@ -430,6 +430,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   is one place: right below the row above it, what a filter or a folded group hides there coming after. The label at
   the pointer says so in a filtered list ("below Gamma"), and why a drop is refused ("Sort by Priority to put it in
   order", "Cyberpunk 2077 is running"); VS Code shows only the cursor.
+- Stroma's own: what is new goes in at a place. A row of Downloads, a card of the Nexus Mods tab or an archive from
+  Windows dropped between two mods is installed there (`load_order.rs` `put_at`, in the step that turns it on; a mod that
+  is installed already moves there). The place is kept as its neighbour's name, not a number, as the list may change
+  meanwhile; with the neighbour gone it is the end of its group, and the notification says so. Until the mod is there a row
+  stands in its place with what it waits for, and Cancel; with a free account that is the link from Nexus Mods, waited
+  for until Stroma closes. From the tab of the Nexus Mods page, a card rests on the profile's tab to get to its list.
 - Collapse All / Expand All: one button in the profile tab's title actions (after Launch), as Search's view title
   (searchActionsTopBar.ts): Collapse All while a separator is open, Expand All once all are collapsed, Collapse All
   disabled with none. Both are in the list's and a separator's right-click menus. Ctrl+Left still collapses all.
@@ -1271,7 +1277,10 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   "Completed installing mod." / "Completed installing mods.".
 - Files dragged over the window shade the editor area as VS Code's editor drop overlay (`editorDropTarget.ts`,
   `editordroptarget.css`: `editorGroup.dropBackground`, opacity over 150 ms ease-out; High Contrast a 2px dashed
-  `activeContrastBorder` outline); dropped archives install.
+  `activeContrastBorder` outline), with "Install into Cyberpunk 2077 · Default" on it (`.drop-into-prompt`). Over the mod
+  list there is its line instead. For files that aren't archives, and with no game open, the label at the pointer says
+  why nothing would happen. Tauri tells of the drag as it comes, moves, drops and leaves; `drag.enter` takes it to the
+  same targets as a drag inside the window.
 - A name already installed asks in the task dialog, as VS Code's explorer before replacing a file (warning type,
   "... already ... Do you want to replace it?"): Replace / Keep Both / Cancel.
 - Tested 2026-12-12 on a hidden desktop: drops (Tauri's drag events), the picker, Replace (kept on and in place),

@@ -19,6 +19,7 @@ import type {
   NexusFound,
   PartsView,
   PendingInstall,
+  ListPlace,
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
@@ -106,6 +107,8 @@ export interface InstallOptions {
   answers?: Record<string, FomodAnswer[]>;
   /** The profile it is for: the open one unless given. */
   target?: Target | null;
+  /** Where in the profile's mod list they go: the end unless given. */
+  place?: ListPlace;
   /** What the one archive is, when who installs it knows. */
   subject?: InstallSubject;
   /** A step of other work (a collection), which tells what came of it all. */
@@ -148,7 +151,7 @@ export class Installing {
    *  whatever its name. */
   async install(files?: string[], options: InstallOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    const { replace, answers, target = targetOf(host.current), within } = options;
+    const { replace, answers, target = targetOf(host.current), within, place } = options;
     if (!target) return null;
     const { game, profile } = target;
     // (a second click on Install while it goes in)
@@ -170,6 +173,7 @@ export class Installing {
           files: names,
           modIds: subjects.flatMap((s) => s.modId ?? []),
           fileIds: subjects.flatMap((s) => s.fileId ?? []),
+          arriving: place && { profile, name: names?.length === 1 ? (subjects[0]?.name ?? names[0]) : what, place },
         },
         failed: `Couldn't install ${what}`,
         again: () => void this.install(files, { ...options, target }),
@@ -185,6 +189,7 @@ export class Installing {
           files,
           replace: old,
           answers,
+          place,
           task: id,
           progress,
         });
@@ -201,7 +206,7 @@ export class Installing {
     const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames } };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
-      const placed = await this.#answer(target, pending);
+      const placed = await this.#answer(target, pending, { place });
       if (!placed) continue;
       view = placed.view;
       installed.push(...placed.installed);
@@ -209,14 +214,15 @@ export class Installing {
       Object.assign(changes.unhidden, placed.unhidden);
       Object.assign(changes.renames, placed.renames);
     }
-    if (!within) this.#tellInstalled(target, installed, view);
+    if (!within) this.#tellInstalled(target, installed, view, place);
     this.#tell(target, changes);
     if (installed.length) await host.installed(target);
     if (!within)
       this.#tellFailed(failed, async () => {
         const fresh = failed.filter((f) => !f.replaces).map((f) => f.file);
-        if (fresh.length) await this.install(fresh, { answers, target });
-        for (const f of failed) if (f.replaces) await this.install([f.file], { replace: f.replaces, answers, target });
+        if (fresh.length) await this.install(fresh, { answers, target, place });
+        for (const f of failed)
+          if (f.replaces) await this.install([f.file], { replace: f.replaces, answers, target, place });
       });
     await host.downloads.changed(game);
     return { installed, failed };
@@ -230,7 +236,7 @@ export class Installing {
 
   /** Names the mods that came in, with the way to them; the new ones are selected and in view when their profile is
    *  open. Those that start off (the `enable-new-mods` setting) can be enabled there. */
-  #tellInstalled(target: Target, installed: InstalledMod[], view: GameView) {
+  #tellInstalled(target: Target, installed: InstalledMod[], view: GameView, place?: ListPlace) {
     if (!installed.length) return;
     const host = this.#host;
     const names = installed.map((m) => m.name);
@@ -240,6 +246,13 @@ export class Installing {
     const here = open?.game === target.game && open.profile === target.profile;
     // (another profile open by now: said which one they went into)
     const into = here ? '' : ` in ${view.game.name}, ${target.profile}`;
+    // (what it was dropped above is gone by now: it is at its group's end)
+    const beside = place?.above;
+    const isThere = view.entries.some((e) => e.name === beside?.name && e.isSeparator === beside.separator);
+    const moved =
+      beside && !isThere
+        ? ` '${beside.name}' isn't there any more, so ${names.length === 1 ? 'it is' : 'they are'} at the end of the group.`
+        : '';
     const one = names.length === 1;
     const enable = {
       label: off.length === 1 && !one ? `Enable '${off[0]}'` : one ? 'Enable' : 'Enable Them',
@@ -248,7 +261,7 @@ export class Installing {
     const show = { label: 'Show in Mod List', run: () => host.showMods(target, names) };
     host.notify(
       'info',
-      `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.`,
+      `Completed installing ${one ? `'${names[0]}'` : `${names.length} mods`}${into}.${moved}`,
       '',
       [...(off.length ? [enable] : []), show],
       one || !here ? undefined : names,
@@ -307,7 +320,7 @@ export class Installing {
     const name = 'name' in of ? of.name : baseName(of.archive);
     const pending = await this.#unpack('sort_files', target.game, of, name, () => this.sortFiles(of));
     if (!pending) return;
-    const placed = await this.#answer(target, pending, true);
+    const placed = await this.#answer(target, pending, { sortAsked: true });
     if (!placed) return;
     this.#tellFailed(placed.failed, () => this.sortFiles(of));
     if (!placed.installed.length) return;
@@ -402,7 +415,11 @@ export class Installing {
   /** Asks what an archive waits for, then installs it: how its files are sorted, when the game would get nothing from
    *  them (#55), and which parts to use. `sortAsked`: the user asked to sort them. Null: cancelled (its unpacked files
    *  are dropped), or the game or profile is gone (told). */
-  async #answer(target: Target, pending: PendingInstall, sortAsked = false): Promise<InstallReport | null> {
+  async #answer(
+    target: Target,
+    pending: PendingInstall,
+    { sortAsked = false, place }: { sortAsked?: boolean; place?: ListPlace } = {},
+  ): Promise<InstallReport | null> {
     const host = this.#host;
     const { id } = pending;
     const answered = await this.#questions.take(() => this.#question(target.game, pending, sortAsked));
@@ -415,10 +432,15 @@ export class Installing {
       {
         id: `install:${++count}`,
         title: `Installing '${title}'`,
-        about: { game: target.game, doing: 'Installing', files: [baseName(pending.archive)] },
+        about: {
+          game: target.game,
+          doing: 'Installing',
+          files: [baseName(pending.archive)],
+          arriving: place && { profile: target.profile, name: title, place },
+        },
         failed: `Couldn't install '${title}'`,
       },
-      () => host.core<InstallReport>('finish_install', { ...target, id, ...answered }),
+      () => host.core<InstallReport>('finish_install', { ...target, id, ...answered, place }),
     );
     if (placed) await host.takeView(placed.view);
     else await host.refresh();

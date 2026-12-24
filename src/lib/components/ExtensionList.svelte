@@ -8,6 +8,7 @@
    * spacers stand for the rest, so a list of hundreds costs as much as one of a dozen. Used by the Downloads view's
    * sections and the Collections view.
    */
+  import { drag, type Dragged } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
   import { fadeIn, inView } from '#lib/dom.ts';
@@ -31,6 +32,7 @@
     onopen,
     actions,
     onend,
+    dragged,
   }: {
     /** The list's name, for screen readers. */
     label: string;
@@ -56,6 +58,8 @@
     actions?: Snippet<[Row, boolean]>;
     /** The list's end came into view (a list read in pages reads the next). */
     onend?: () => void;
+    /** What the rows are when they are dragged out of the list (lib/drag.svelte.ts); null: they can't be. */
+    dragged?: (rows: Row[]) => { dragged: Dragged; label: string } | null;
   } = $props();
 
   /** Pictures that couldn't be loaded (the placeholder shows instead). */
@@ -211,6 +215,9 @@
       tabindex="-1"
       data-row={k}
       {@attach inView()}
+      onpointerdown={(e) => {
+        if (dragged && !(e.target as Element).closest('button')) drag.press(e, () => dragged(picked(k)));
+      }}
       onclick={(e) => {
         if ((e.target as Element).closest('button')) model.aim(k);
         else if (model.click(e, k)) open(k);

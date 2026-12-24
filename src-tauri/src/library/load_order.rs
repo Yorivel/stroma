@@ -48,6 +48,15 @@ pub struct EntryRef {
     pub separator: bool,
 }
 
+/// A place in the list something new was given, by its neighbours: the list may be another by the time it is there.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Place {
+    /// The entry right below it (none: the end).
+    pub above: Option<EntryRef>,
+    /// The separator it is under (none: above the first).
+    pub group: Option<String>,
+}
+
 /// Which parts of a mod with parts a profile uses (their folder names).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -377,6 +386,25 @@ impl LoadOrder {
         Ok(())
     }
 
+    /// Moves the mods `names` together to `place`: above the entry that was below it, or, with that one gone, to the end
+    /// of its group (or the list's, with that gone too).
+    pub fn put_at(&mut self, names: &[&str], place: &Place) -> Result<()> {
+        let moving: Vec<EntryRef> =
+            names.iter().map(|&name| EntryRef { name: name.to_owned(), separator: false }).collect();
+        let above = match &place.above {
+            Some(above) if self.position(above).is_err() => place.group.as_deref().and_then(|group| self.after(group)),
+            above => above.clone(),
+        };
+        self.move_entries(&moving, above.as_ref())
+    }
+
+    /// The separator after the group of `label` (none: it is the last, or isn't there).
+    fn after(&self, label: &str) -> Option<EntryRef> {
+        let at = self.position_of_separator(label)?;
+        let next = self.entries[at + 1..].iter().find_map(Entry::separator)?;
+        Some(EntryRef { name: next.to_owned(), separator: true })
+    }
+
     /// Adds a separator at `at` (the end if past it).
     pub fn add_separator(&mut self, label: &str, at: usize) -> Result<()> {
         let label = self.free_label(label, None)?;
@@ -658,6 +686,25 @@ mod tests {
         };
         assert!(splits(&x, "D"), "into Y's mods");
         assert!(splits(&y, "A"), "above the mods before any group");
+    }
+
+    #[test]
+    fn what_is_new_goes_to_the_place_it_was_given() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "New"]));
+        order.add_separator("X", 1).unwrap();
+        order.add_separator("Y", 3).unwrap(); // A [X] B [Y] C New
+        let put = |above: Option<(&str, bool)>, group: Option<&str>| {
+            let mut order = order.clone();
+            let above = above.map(|(name, separator)| EntryRef { name: name.into(), separator });
+            order.put_at(&["New"], &Place { above, group: group.map(Into::into) }).unwrap();
+            order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(put(Some(("B", false)), Some("X")), "A X New B Y C");
+        assert_eq!(put(Some(("Gone", false)), Some("X")), "A X B New Y C", "its neighbour is gone: its group's end");
+        assert_eq!(put(Some(("Gone", false)), Some("Y")), "A X B Y C New");
+        assert_eq!(put(Some(("Gone", false)), Some("Gone too")), "A X B Y C New");
+        assert_eq!(put(None, None), "A X B Y C New");
     }
 
     #[test]

@@ -98,6 +98,14 @@ export class Links {
     if (collection) return void host.collections.openLink(game, collection);
     const path = await host.downloads.downloadFile(game, link, () => void this.download(link));
     if (!path) return;
+    // (one dropped into a mod list before its file was there: it goes in at once, where it was dropped)
+    const modId = Number(/\/mods\/(\d+)/i.exec(link)?.[1]);
+    const awaited = host.downloads.awaited(game.id, modId, true);
+    if (awaited) {
+      const { target, place, name } = awaited;
+      const fileId = Number(/\/files\/(\d+)/i.exec(link)?.[1]);
+      return void (await host.installing.install([path], { target, place, subject: { modId, fileId, name } }));
+    }
     const file = /\/files\/(\d+)/i.exec(link)?.[1];
     if (file && (await host.collections.arrived(game, Number(file), path))) return;
     const name = baseName(path);

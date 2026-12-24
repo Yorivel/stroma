@@ -61,7 +61,8 @@
   } from '#lib/tree.ts';
   import Notifications from '#lib/components/Notifications.svelte';
   import { NotificationsModel } from '#lib/notifications.svelte.ts';
-  import { bytes, plural } from '#lib/format.ts';
+  import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
+  import { bytes, isArchive, plural } from '#lib/format.ts';
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
@@ -149,6 +150,7 @@
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
+    ListPlace,
     SavesView,
     Tool,
     ToolsList,
@@ -1182,6 +1184,7 @@
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
     cardName: (game, modId) => browse.catalogues[game]?.cards.find((c) => c.modId === modId)?.name,
+    moveTo: (names, place) => modActions.moveTo(names, place),
     pageOpened: () => {
       if (explained.includes('nexus-page')) return;
       explained = [...explained, 'nexus-page'];
@@ -1350,18 +1353,41 @@
     openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),
   });
 
-  /** Files are dragged over the window while a game is open: the editor area shows it takes them (VS Code's editor
-   *  drop overlay, editorDropTarget.ts). */
-  let dropping = $state(false);
+  // --- Files dragged in from Windows (lib/drag.svelte.ts): into the mod list at a place, or anywhere over the window
+  /** The game and profile archives go into. */
+  const intoWhat = () => current && `${current.game.name} · ${current.game.profile}`;
+  const takesFiles: DropPlace = {
+    over(dragged) {
+      if (dragged.kind !== 'mods' || !dragged.files) return null;
+      return current && dragged.game === current.game.id
+        ? { accept: true, sheet: `Install into ${intoWhat()}` }
+        : { accept: false, says: noDrop };
+    },
+    drop: (dragged) => dragged.kind === 'mods' && dragged.put({ above: null, group: null }),
+  };
+  /** Why the files over the window can't be dropped. */
+  let noDrop = $state('');
+  /** What the sheet over the editor says (kept while it fades out). */
+  let sheet = $state('');
+  $effect(() => {
+    if (drag.reaction?.sheet) sheet = drag.reaction.sheet;
+  });
   $effect(() =>
     unlisten(
       getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (payload.type === 'enter') dropping = !!current;
-        else if (payload.type === 'leave') dropping = false;
-        else if (payload.type === 'drop') {
-          dropping = false;
-          if (current) installing.install(payload.paths);
+        if (payload.type === 'leave') return drag.end(false);
+        if (payload.type === 'enter') {
+          const { paths } = payload;
+          const target = targetOf(current);
+          noDrop = target ? 'Stroma installs .zip, .7z and .rar archives' : 'Open a game to install into';
+          const game = target && paths.some(isArchive) ? target.game : '';
+          const put = (place: ListPlace) =>
+            void installing.install(paths, { target: target ?? undefined, place: place.above ? place : undefined });
+          drag.enter({ kind: 'mods', files: true, game, put }, '');
         }
+        const { x, y } = payload.position.toLogical(window.devicePixelRatio);
+        drag.move(x, y);
+        if (payload.type === 'drop') drag.end(true);
       }),
     ),
   );
@@ -4618,7 +4644,7 @@
 {/if}
 
 <!-- (VS Code's workbench is an application to screen readers: their keys go to it) -->
-<div class="app" role="application">
+<div class="app" role="application" {@attach takesDrops(takesFiles)}>
   <TitleBar
     {fullScreen}
     {canGoBack}
@@ -4724,6 +4750,7 @@
         onopendownload={() => void openView('download')}
         updates={downloads.rowUpdates}
         onupdate={(d) => downloads.update(d)}
+        draggedDownloads={(d) => downloads.dragged(d)}
         profiles={current?.profiles ?? []}
         activeProfile={current?.game.profile ?? ''}
         modCount={current?.entries.filter((e) => !e.isSeparator).length ?? 0}
@@ -4786,7 +4813,7 @@
       end={crossing('s1', 'end')}
     />
     <main data-part="editor" class={['editor', { hidden: (panelVisible && panelMaximized) || secondaryMaximized }]}>
-      <div class={['drop-overlay', { dropping }]}></div>
+      <div class={['drop-overlay', { dropping: !!drag.reaction?.sheet }]}><span>{sheet}</span></div>
       <!-- (no tab open: no title row at all, tabs and actions both, as VS Code's empty group: editorgroupview.css:256) -->
       {#if tabs.length}<Guard what="The tabs">
           <EditorTabs
@@ -4899,6 +4926,8 @@
             onnudge={(entries, by) => void modActions.nudge(entries, by)}
             onmove={(entries, above) => void modActions.move(entries, above)}
             locked={isRunning ? `${current.game.name} is running` : undefined}
+            game={current.game.id}
+            arriving={downloads.arriving}
             onparts={(name, choice) => edit('choose_parts', { name, choice })}
             onconfigure={(e) => installing.configureParts(e)}
             menu={(at, selected) => modActions.menu(at, selected)}
@@ -5446,12 +5475,22 @@
     inset: 0;
     z-index: 50;
     pointer-events: none;
+    display: grid;
+    place-items: center;
     opacity: 0;
     background: var(--editor-drop);
     transition: opacity 150ms ease-out;
   }
   .drop-overlay.dropping {
     opacity: 1;
+  }
+  /* (editordroptarget.css .drop-into-prompt) */
+  .drop-overlay span {
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--fg);
+    background: var(--widget-bg);
   }
   :global(:root[data-theme$='-hc']) .drop-overlay {
     outline: 2px dashed var(--contrast-active-border);

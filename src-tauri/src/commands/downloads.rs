@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::library::install::Unpacker;
+use crate::library::load_order::Place;
 use std::collections::BTreeMap;
 
 /// The Downloads view's contents: the game's downloads folder and the downloads in it.
@@ -522,7 +523,7 @@ pub async fn nexus_lookup(
 /// rar archives take 7-Zip: fetched first when it isn't there yet (`tools.rs`).
 /// `replace`: an update of that installed mod, which the archive replaces without asking (its parts as chosen).
 /// `task` can be cancelled (`cancel_task`): what is in by then stays. New mods are turned on in the profile, unless the
-/// `enable-new-mods` setting is off.
+/// `enable-new-mods` setting is off. `place`: where in the profile's list they go, the end unless given.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // (each is the command's own argument, as the interface sends it)
 pub async fn install_mods(
@@ -533,6 +534,7 @@ pub async fn install_mods(
     files: Option<Vec<String>>,
     replace: Option<String>,
     answers: Option<HashMap<String, Vec<fomod::Answer>>>,
+    place: Option<Place>,
     task: String,
     progress: tauri::ipc::Channel<InstallStep>,
 ) -> Answer<InstallReport> {
@@ -593,7 +595,7 @@ pub async fn install_mods(
                     } else if staged.info.parts().is_some() {
                         pending.push(waiting.add(staged, None, false)?);
                     } else {
-                        place(hwnd, g, staged, None, &mut changes)?;
+                        put_new(hwnd, g, staged, None, &mut changes)?;
                     }
                     Ok(())
                 })();
@@ -603,7 +605,7 @@ pub async fn install_mods(
                     failed.push(failure(archive, reason, replace.clone()));
                 }
             }
-            enable_new(&app.state::<AppState>(), g, &changes)
+            settle_in(&app.state::<AppState>(), g, &changes, place.as_ref())
         })?;
         Ok(InstallReport { view, pending, failed, changes })
     })
@@ -718,6 +720,7 @@ pub async fn finish_install(
     id: u64,
     choice: Option<Choice>,
     answers: Option<Vec<fomod::Answer>>,
+    place: Option<Place>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -762,10 +765,10 @@ pub async fn finish_install(
                         crate::games::index_is_current();
                         put(hwnd, g, staged, &name, choice, &mut changes)
                     }
-                    _ => place(hwnd, g, staged, choice, &mut changes),
+                    _ => put_new(hwnd, g, staged, choice, &mut changes),
                 }
             })());
-            enable_new(&app.state::<AppState>(), g, &changes)
+            settle_in(&app.state::<AppState>(), g, &changes, place.as_ref())
         })?;
         let failed = placed.err().map(|reason| failure(&archive, reason, old));
         let failed = failed.into_iter().collect();
@@ -908,16 +911,22 @@ impl<'a> Steps<'a> {
     }
 }
 
-/// Turns the mods an install put in on in the profile, those that took another's place left as they are; with the
-/// `enable-new-mods` setting off none.
-fn enable_new(state: &AppState, game: &ManagedGame, changes: &Changes) -> Result<()> {
-    let mut new = changes.installed.iter().filter(|m| m.new).peekable();
-    if new.peek().is_none() || !state.settings().enable_new_mods {
+/// Turns the mods an install put in on in the profile, those that took another's place left as they are (with the
+/// `enable-new-mods` setting off none), and puts them all at `place` when one was given.
+fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Option<&Place>) -> Result<()> {
+    let enable = state.settings().enable_new_mods && changes.installed.iter().any(|m| m.new);
+    if changes.installed.is_empty() || !(enable || place.is_some()) {
         return Ok(());
     }
     let _alone = alone(&game.id.to_string());
     let (mut order, _) = game.load_order()?;
-    new.try_for_each(|m| order.set_enabled(&m.name, true))?;
+    if enable {
+        changes.installed.iter().filter(|m| m.new).try_for_each(|m| order.set_enabled(&m.name, true))?;
+    }
+    if let Some(place) = place {
+        let names: Vec<&str> = changes.installed.iter().map(|m| &*m.name).collect();
+        order.put_at(&names, place)?;
+    }
     game.save_load_order(&order)
 }
 
@@ -1017,7 +1026,13 @@ fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &Folder
 
 /// Puts a staged mod into `game` (named in `changes`, but for Cancel), asking first when its name is taken, or an installed mod came from the same download
 /// under another name (Windows' task dialog, as VS Code's explorer asks before replacing a file); `choice`: the parts every profile starts with.
-fn place(hwnd: isize, game: &ManagedGame, staged: Staged, choice: Option<Choice>, changes: &mut Changes) -> Result<()> {
+fn put_new(
+    hwnd: isize,
+    game: &ManagedGame,
+    staged: Staged,
+    choice: Option<Choice>,
+    changes: &mut Changes,
+) -> Result<()> {
     let named = game.setup.name_for(&staged, None)?;
     let mut name = named.name;
     let taken = if game.setup.has_mod(&name) { Some(name.clone()) } else { game.setup.same_download(&staged)? };

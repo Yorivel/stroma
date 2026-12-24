@@ -404,6 +404,9 @@ export class NexusBrowse {
   /** What runs on a card's mod now. */
   doing = (card: BrowseCard) => this.#host.downloads.doing({ modId: card.modId });
 
+  /** A card as it is dragged into the mod list. */
+  dragged = (card: BrowseCard) => (card.gone ? null : this.#host.downloads.dragged([this.row(card)]));
+
   /** Runs a card's button. */
   act(card: BrowseCard) {
     const host = this.#host;

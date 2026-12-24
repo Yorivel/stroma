@@ -94,6 +94,9 @@
     keyOf,
     landingAt,
     landingEdge,
+    NO_ENTRY,
+    placeAt,
+    withArriving,
     movedTogether,
     revealTop,
     shownRange as shownRangeOf,
@@ -101,7 +104,7 @@
     type Landing,
     type Row,
   } from '#lib/tree.ts';
-  import type { Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
+  import type { Arriving, Choice, Entry, MenuEntry, ModConflicts, ModWindowTab, Part, UpdateNote } from '#lib/types.ts';
   import { unmet, unmetText } from '#lib/types.ts';
   import { hover } from '#lib/hover.ts';
   import { contextmenu } from '#lib/contextmenu.svelte.ts';
@@ -148,6 +151,8 @@
     getLabel,
     doing,
     onget,
+    game,
+    arriving,
   }: {
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
@@ -213,6 +218,10 @@
     /** What runs on a mod or a file of it now, for its button. */
     doing: (mod: Subject) => Work | undefined;
     onget: (mod: Entry) => void;
+    /** The game it is the list of: only its mods can be dropped here. */
+    game: string;
+    /** The mods on their way to a place in it. */
+    arriving: Arriving[];
   } = $props();
 
   /** The room the rows leave for the find box while it is open (its 33 px, 4 above and below). */
@@ -410,17 +419,9 @@
     return at < 0 ? entries.length : at;
   }
   const addingAt = $derived(placeOf(adding?.above ?? null));
-  const placeholder: Entry = {
-    name: '',
-    isSeparator: true,
-    enabled: true,
-    priority: null,
-    version: null,
-    missing: false,
-    parts: null,
-  };
+  const placeholder: Entry = { ...NO_ENTRY, isSeparator: true };
   /** Game Output's row. */
-  const OUTPUT: Entry = { ...placeholder, name: 'Game Output', isSeparator: false };
+  const OUTPUT: Entry = { ...NO_ENTRY, name: 'Game Output' };
   const OUTPUT_KEY = 'o:';
   const shownEntries = $derived(
     adding ? [...entries.slice(0, addingAt), placeholder, ...entries.slice(addingAt)] : entries,
@@ -439,7 +440,8 @@
         .sort(compare ?? compareMods({ by: 'name', descending: false }, flagsOf, sizes));
       return mods.map((entry): Row => ({ entry, key: `t:${entry.nexusId}`, index: -1, depth: 0, group: [] }));
     }
-    const list = buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+    const built = buildRows(shownEntries, filtering ? {} : collapsed, filtering ? matches : null, openParts, compare);
+    const list = ordered && !filtering && !adding ? withArriving(built, entries, collapsed, arriving) : built;
     if (output && !filtering) list.push({ entry: OUTPUT, key: OUTPUT_KEY, index: -1, depth: 0, group: [] });
     return list;
   });
@@ -540,12 +542,23 @@
       list.focus(own.key, 'alone');
       return availableMenu(own.entry);
     }
+    if (own.arriving) {
+      list.focus(own.key, 'alone');
+      return arrivingMenu(own.arriving);
+    }
     if (own.entry === OUTPUT) {
       list.focus(own.key, 'alone');
       return outputMenu();
     }
     list.aim(own.key);
     return menu(own.entry, selectedEntries());
+  }
+
+  function arrivingMenu({ cancel, resume }: Arriving): MenuEntry[] {
+    return [
+      ...(resume ? [{ label: 'Resume', run: resume }] : []),
+      { label: 'Cancel', keybinding: 'Del', disabled: !cancel, run: () => cancel?.() },
+    ];
   }
 
   // --- Rename in place (explorerView.ts / explorerViewer.ts renderInputBox)
@@ -622,6 +635,8 @@
       oncollapsed({ ...collapsed, [entry.name]: open === undefined ? !collapsed[entry.name] : !open });
   }
 
+  /** The row stands for an entry of the load order. */
+  const isListed = (row: Row) => row.entry !== OUTPUT && !row.arriving && !showsAvailable;
   /** Whether a row can fold (a separator, a mod with parts) and is folded. */
   const foldable = (row: Row) => !row.part && (row.entry.isSeparator || !!row.entry.parts);
   const folded = (row: Row) =>
@@ -666,7 +681,7 @@
       fold(row.entry);
       return;
     }
-    const renames = !foldable(row) && !showsAvailable && row.entry !== OUTPUT;
+    const renames = !foldable(row) && isListed(row);
     if (pressedAgain && e.detail === 1 && renames && (e.target as Element).closest('.name'))
       slowClick(() => rename(row.entry));
     if (row.part) list.focus(row.key);
@@ -677,13 +692,14 @@
 
   /** Opens a mod's window, or Game Output's. */
   function open(row: Row, tab: ModWindowTab = 'files') {
-    if (!row.entry.isSeparator && !row.part && !showsAvailable) onopen(row.entry === OUTPUT ? null : row.entry, tab);
+    if (row.entry === OUTPUT) onopen(null, tab);
+    else if (!row.entry.isSeparator && !row.part && isListed(row)) onopen(row.entry, tab);
   }
   function rowDoubleClick(e: MouseEvent, row: Row) {
     const at = e.target as Element;
     if (e.ctrlKey || e.shiftKey || at.closest('button, input, .twistie')) return;
     const note = at.closest('.notes') !== null;
-    if (note && !row.entry.isSeparator && !row.part && row.entry !== OUTPUT && !showsAvailable) {
+    if (note && !row.entry.isSeparator && !row.part && isListed(row)) {
       if (!(row.entry.notes ?? '').includes('\n')) return startNote(row);
     }
     open(row, note ? 'notes' : 'files');
@@ -722,6 +738,7 @@
   function spoken(row: Row): string {
     const { entry, part } = row;
     if (part) return part.folder;
+    if (row.arriving) return `${entry.name}, ${row.arriving.detail}`;
     if (entry === OUTPUT || entry.isSeparator) return entry.name;
     const f = flagsOf(entry);
     const says = [
@@ -794,17 +811,18 @@
   function modKey(e: KeyboardEvent, row: Row): boolean {
     const press = pressOf(e);
     const isOutput = row.entry === OUTPUT;
-    const own = row.part || showsAvailable || isOutput ? null : row.entry;
+    const own = row.part || !isListed(row) ? null : row.entry;
     // (the selection when the row is in it, else the row alone: files.ts getContext. What is selected out of sight isn't
     // deleted by a key pressed on another row)
     const picked = own && (list.selection.has(row.key) ? selectedEntries() : [own]);
     if (press === 'f2' && own) void rename(own);
     else if (press === 'delete' && picked) ondelete(picked);
     else if (press === 'delete' && isOutput) ondeleteoutput();
+    else if (press === 'delete' && row.arriving) row.arriving.cancel?.();
     else if (press === 'shift+alt+r' && own && !own.isSeparator) onreveal(own);
     else if ((press === 'alt+up' || press === 'alt+down') && picked) {
       if (ordered && !filtering) onnudge(picked, press === 'alt+up' ? -1 : 1);
-    } else if (press === 'space' && !showsAvailable && !isOutput) {
+    } else if (press === 'space' && isListed(row)) {
       if (row.part) choosePart(row.entry, row.part);
       else if (row.entry.isSeparator) fold(row.entry);
       else toggleEntry(row.entry);
@@ -843,8 +861,7 @@
       list.selection.has(row.key);
     if (
       adding ||
-      row.entry === OUTPUT ||
-      showsAvailable ||
+      !isListed(row) ||
       row.part ||
       e.button !== 0 ||
       (e.target instanceof Element && e.target.closest('.checkbox, .actions'))
@@ -868,8 +885,10 @@
     leave: () => (landing = null),
     over(dragged, { y, element }) {
       landing = null;
-      if (dragged.kind === 'row' || showsAvailable || adding) return null;
-      if (locked) return { accept: false, says: locked };
+      if ((dragged.kind !== 'entries' && dragged.kind !== 'mods') || showsAvailable || adding) return null;
+      // (files are installed while the game runs too, at the end)
+      if (locked) return dragged.kind === 'mods' && dragged.files ? null : { accept: false, says: locked };
+      if (dragged.kind === 'mods' && dragged.game !== game) return { accept: false, says: 'From another game' };
       const over = element.closest<HTMLElement>('[data-key]');
       const i = rows.findIndex((r) => r.key === over?.dataset.key);
       const row = rows[i];
@@ -890,6 +909,10 @@
       }
       // (the rows aren't in the load order: between two of them means nothing, a separator means its group's end)
       const name = row?.entry.name;
+      if (!row?.entry.isSeparator && dragged.kind === 'mods') {
+        landing = { to: entries.length, into: null, says: 'at the end' };
+        return { accept: true, says: landing.says };
+      }
       if (!row?.entry.isSeparator || groups)
         return { accept: false, open, says: 'Sort by Priority to put it in order' };
       const to = groupEnd(entries, name);
@@ -899,10 +922,18 @@
     },
     drop(dragged) {
       if (!landing) return;
-      const above = entries[landing.to] ?? null;
-      if (dragged.kind === 'entries') onmove(dragged.entries, above);
-      else if (dragged.kind === 'install') dragged.install(above);
+      if (dragged.kind === 'entries') onmove(dragged.entries, entries[landing.to] ?? null);
+      else if (dragged.kind === 'mods') dragged.put(placeAt(entries, landing.to));
     },
+  };
+
+  /** The list with nothing in it yet takes what is new. */
+  const emptyDrops: DropPlace = {
+    over: (dragged) =>
+      dragged.kind === 'mods' && dragged.game === game && !dragged.files
+        ? { accept: true, says: 'into the profile' }
+        : null,
+    drop: (dragged) => dragged.kind === 'mods' && dragged.put(placeAt(entries, 0)),
   };
 
   // The rows changed under a drag (an install finished, Steam updated the game): it is aimed again; without what it drags
@@ -1149,6 +1180,41 @@
   {/each}
 {/snippet}
 
+<!-- A mod on its way to this place: what it waits for, or how far it is. -->
+{#snippet arrivingRow({ name, detail, cancel, resume }: Arriving)}
+  <div class="cell on"><span class="codicon codicon-cloud-download output-icon"></span></div>
+  <div class="cell">
+    <span class="name" {@attach hover({ text: name, whenCut: true })}>{name}</span>
+    <span class="label-description">{detail}</span>
+    <span class="spacer"></span>
+    <div class="actions">
+      {#if resume}
+        <button
+          class="icon-button"
+          tabindex="-1"
+          aria-label="Resume"
+          {@attach hover({ text: 'Resume' })}
+          onclick={resume}
+        >
+          <span class="codicon codicon-play"></span>
+        </button>
+      {/if}
+      {#if cancel}
+        <button
+          class="icon-button"
+          tabindex="-1"
+          aria-label="Cancel"
+          {@attach hover({ text: 'Cancel' })}
+          onclick={cancel}
+        >
+          <span class="codicon codicon-close"></span>
+        </button>
+      {/if}
+    </div>
+  </div>
+  {#each columns as id (id)}<div class="cell"></div>{/each}
+{/snippet}
+
 <!-- `pinned`: the sticky separator (its own row may be in the page too). -->
 {#snippet rowAt(row: Row, i: number, pinned: boolean)}
   {const entry = $derived(row.entry)}
@@ -1164,14 +1230,14 @@
         output: entry === OUTPUT,
         selected: list.selection.has(row.key),
         focused: list.focused === row.key,
+        arriving: row.arriving,
         'wins-over': !part && marks[entry.name] === 'wins',
         'loses-to': !part && marks[entry.name] === 'loses',
         'wins-and-loses': !part && marks[entry.name] === 'both',
         off: part
           ? !isChosen(entry, part)
           : !entry.isSeparator &&
-            entry !== OUTPUT &&
-            !showsAvailable &&
+            isListed(row) &&
             (!entry.enabled || entry.missing || !!entry.trouble || !!flagsOf(entry).conflicts?.overridden),
         'drop-target': landing?.into === entry.name && entry.isSeparator,
         'drop-target-before': edge === 'before',
@@ -1182,14 +1248,14 @@
     tabindex="-1"
     aria-hidden={pinned || undefined}
     aria-label={spoken(row)}
-    aria-checked={part || entry.isSeparator || entry === OUTPUT || showsAvailable ? undefined : entry.enabled}
+    aria-checked={part || entry.isSeparator || !isListed(row) ? undefined : entry.enabled}
     aria-selected={part ? undefined : list.selection.has(row.key)}
     aria-expanded={foldable(row) ? !folded(row) : undefined}
     aria-level={row.depth + 1}
     aria-setsize={rows.length}
     aria-posinset={i + 1}
     data-key={row.key}
-    data-index={part || entry === OUTPUT ? undefined : row.index}
+    data-index={part || row.index < 0 ? undefined : row.index}
     data-name={part ? undefined : entry.name}
     data-separator={entry.isSeparator}
     onpointerdown={(e) => pointerDown(e, row)}
@@ -1202,6 +1268,8 @@
       {@render partRow(entry, part)}
     {:else if entry === OUTPUT}
       {@render outputRow()}
+    {:else if row.arriving}
+      {@render arrivingRow(row.arriving)}
     {:else}
       {@render modRow(row)}
     {/if}
@@ -1209,8 +1277,8 @@
 {/snippet}
 
 <div class="mod-table" style:--columns={gridOf(columns, widths)} bind:clientWidth={areaWidth}>
-  {#if shownEntries.length === 0 && !output}
-    <div class="empty" {@attach contextmenu(() => menu(null, []))}>
+  {#if shownEntries.length === 0 && !output && !arriving.length}
+    <div class="empty" {@attach takesDrops(emptyDrops)} {@attach contextmenu(() => menu(null, []))}>
       <Welcome actions={emptyActions}>
         No mods in this profile yet. Get one from Nexus Mods, install one from its archive (or drop it here), or put mod
         folders into this game's Mods folder.
@@ -1507,6 +1575,9 @@
     padding: 0 7px;
     font-size: 11px;
     line-height: 16px;
+  }
+  .monaco-list-row.arriving:not(.selected) .name {
+    color: var(--fg-description);
   }
   .none {
     margin: 0;

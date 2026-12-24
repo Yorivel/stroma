@@ -25,6 +25,7 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import { tick, type Snippet } from 'svelte';
   import type { MenuEntry, Tab } from '#lib/types.ts';
+  import { takesDrops, type Reaction } from '#lib/drag.svelte.ts';
   import { fitTabs, viewDrag, type ViewPart } from '#lib/viewdrag.svelte.ts';
 
   let {
@@ -247,6 +248,10 @@
     scroller.scrollLeft += e.deltaY;
     e.preventDefault();
   }
+
+  /** A tab opens when something dragged rests on it (multiEditorTabsControl.ts DRAG_OVER_OPEN_TAB_THRESHOLD). */
+  const opensRested = (id: string): Reaction | null =>
+    id === active ? null : { accept: false, open: { key: id, after: 1500, run: () => (active = id) } };
 </script>
 
 <div class={['title', { pane, dropping }]} bind:this={strip}>
@@ -277,6 +282,7 @@
           onauxclick={(e) => e.button === 1 && !pane && close(t.id)}
           ondblclick={(e) => !pane && !(e.target instanceof Element && e.target.closest('.tab-actions')) && keep(t.id)}
           onkeydown={(e) => keydown(e, i)}
+          {@attach takesDrops({ over: () => opensRested(t.id), drop: () => {} })}
           {@attach hover({ text: tabTip(t) })}
         >
           {#if dropEdge(t.id, i)}<span class={[`drop-line ${dropEdge(t.id, i)}`, { first: i === 0 }]} data-drop-line

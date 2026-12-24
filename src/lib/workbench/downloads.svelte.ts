@@ -7,13 +7,15 @@
 import { untrack } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
 import { copyText } from '#lib/dom.ts';
-import { currentFiles, nameLines } from '#lib/format.ts';
+import type { Dragged } from '#lib/drag.svelte.ts';
+import { currentFiles, nameLines, plural } from '#lib/format.ts';
 import { pressOf } from '#lib/keybindings.ts';
 import { log } from '#lib/log.ts';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { confirm } from '#lib/tauri.ts';
 import { fromBin, TO_BIN } from './texts';
 import type {
+  Arriving,
   Download,
   DownloadArchive,
   DownloadUpdate,
@@ -21,6 +23,7 @@ import type {
   Entry,
   FomodAnswer,
   Game,
+  ListPlace,
   MenuEntry,
   ModFile,
   ModUpdates,
@@ -29,7 +32,15 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Installed, Installing, InstallSubject } from './installing.svelte';
-import { bytesTold, type Operations, type Subject, type Within, type Work } from './operations.svelte';
+import {
+  bytesTold,
+  type About,
+  type Operation,
+  type Operations,
+  type Subject,
+  type Within,
+  type Work,
+} from './operations.svelte';
 
 /** What the downloads need of the workbench besides the shared context. */
 export interface DownloadsHost extends Workbench {
@@ -48,6 +59,8 @@ export interface DownloadsHost extends Workbench {
   showInModList(name: string): void;
   /** The name the Nexus Mods tab's cards have for a page of `game`. */
   cardName(game: string, modId: number): string | undefined;
+  /** Moves installed mods of the open profile to a place in its list. */
+  moveTo(names: string[], place: ListPlace): Promise<unknown>;
   /** A mod's page opened in the browser for its download (a free account's way). */
   pageOpened(): void;
 }
@@ -109,8 +122,19 @@ export interface GetOptions {
   into?: Place | null;
   /** The mod's name, where its page may not have been read yet. */
   name?: string;
+  /** Where in the profile's mod list it goes: the end unless given. */
+  place?: ListPlace;
   /** A step of other work (a collection): a failure is thrown to it. */
   within?: Within;
+}
+
+/** A mod dropped into a mod list whose file only comes with a link from Nexus Mods (a free account). */
+interface Awaited {
+  game: string;
+  modId: number;
+  name: string;
+  target: Target;
+  place: ListPlace;
 }
 
 const NO_UPDATES: Record<string, DownloadUpdate> = {};
@@ -449,7 +473,7 @@ export class Downloads {
    *  unless given. */
   async getFile(modId: number, fileId?: number, options: GetOptions = {}): Promise<Installed | null> {
     const host = this.#host;
-    const { into = this.openPlace(), replace, answers, within, name } = options;
+    const { into = this.openPlace(), replace, answers, within, name, place } = options;
     if (!into) return null;
     const { game, target, domain } = into;
     if (fileId !== undefined && host.premium) {
@@ -457,7 +481,7 @@ export class Downloads {
         game,
         `nxm://${domain}/mods/${modId}/files/${fileId}`,
         () => void this.getFile(modId, fileId, { ...options, into }),
-        { within, name },
+        { within, name, arriving: this.#arriving(target, modId, name, place) },
       );
       if (!path) return null;
       const subject = { modId, fileId, name: this.#nameOf(game.id, modId) ?? name };
@@ -467,12 +491,91 @@ export class Downloads {
         target,
         within,
         subject,
+        place,
       });
+    }
+    if (place) {
+      const waits = { game: game.id, modId, name: this.#nameOf(game.id, modId) ?? name ?? 'A mod', target, place };
+      this.#awaited = [...this.#awaited.filter((a) => a.game !== game.id || a.modId !== modId), waits];
     }
     const url = `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files`;
     void host.call('open_link', { url: fileId === undefined ? url : `${url}&file_id=${fileId}` });
     host.pageOpened();
     return null;
+  }
+
+  /** The mods waited for, until their link comes or Stroma closes. */
+  #awaited = $state.raw<Awaited[]>([]);
+
+  /** What was waited for of a mod whose link came; `take`: it is there now. */
+  awaited(game: string, modId: number, take = false): Awaited | undefined {
+    const found = this.#awaited.find((a) => a.game === game && a.modId === modId);
+    if (take) this.#awaited = this.#awaited.filter((a) => a !== found);
+    return found;
+  }
+
+  #arriving = (target: Target, modId: number, name = 'A mod', place?: ListPlace) =>
+    place && { profile: target.profile, name: this.#nameOf(target.game, modId) ?? name, place };
+
+  /** The mods on their way to a place in the open profile's list. */
+  arriving = $derived.by((): Arriving[] => {
+    const target = targetOf(this.#host.current);
+    if (!target) return [];
+    const { operations } = this.#host;
+    const awaited = this.#awaited.filter((a) => a.game === target.game && a.target.profile === target.profile);
+    const runs = operations.all.flatMap((o) => {
+      const { game, arriving, modIds } = o.about ?? {};
+      if (game !== target.game || arriving?.profile !== target.profile) return [];
+      if (awaited.some((a) => modIds?.includes(a.modId))) return []; // (its own row says it)
+      return [{ ...arriving, ...this.#runningRow(o) }];
+    });
+    const waits = awaited.map((a) => {
+      const runs = operations.all.find((o) => o.about?.game === a.game && o.about.modIds?.includes(a.modId));
+      return {
+        name: a.name,
+        place: a.place,
+        ...(runs && this.#runningRow(runs)),
+        key: `${a.modId}`,
+        detail: runs ? this.#runningRow(runs).detail : 'Waiting for the download from Nexus Mods',
+        cancel: () => {
+          this.awaited(a.game, a.modId, true);
+          if (runs) operations.cancel(runs.id);
+        },
+      };
+    });
+    return [...waits, ...runs];
+  });
+  #runningRow(o: Operation) {
+    const { operations } = this.#host;
+    const says = o.detail || (o.paused ? '' : `${o.about?.doing ?? 'Installing'}...`);
+    return {
+      key: o.id,
+      detail: o.paused ? ['Paused', says].filter(Boolean).join(', ') : says,
+      cancel: () => operations.cancel(o.id),
+      resume: o.paused ? () => operations.resume(o.id) : undefined,
+    };
+  }
+
+  /** The mods of these rows as they are dragged into a mod list: those installed move there, the others are installed
+   *  there; null: nothing of them can be. */
+  dragged(rows: Download[]): { dragged: Dragged; label: string } | null {
+    const host = this.#host;
+    const target = targetOf(host.current);
+    const usable = rows.filter((d) => d.installed.length || d.archives.length || d.modId !== null);
+    if (!target || !usable.length) return null;
+    const put = async (place: ListPlace) => {
+      const installed = usable.flatMap((d) => d.installed.map((m) => m.name));
+      if (installed.length) await host.moveTo(installed, place);
+      const fresh = usable.filter((d) => !d.installed.length);
+      const files = fresh.filter((d) => d.archives.length).map((d) => this.archivePath(d));
+      if (files.length) await host.installing.install(files, { target, place });
+      for (const d of fresh) if (!d.archives.length) await this.getMod(d.modId!, { place, name: d.name });
+    };
+    const name = (d: Download) => (d.modId === null ? undefined : this.#nameOf(target.game, d.modId)) ?? d.name;
+    return {
+      dragged: { kind: 'mods', game: target.game, put: (place) => void put(place) },
+      label: usable.length === 1 ? name(usable[0]) : plural(usable.length, 'mod'),
+    };
   }
 
   /** A mod page's name, from what was read of it. */
@@ -500,7 +603,7 @@ export class Downloads {
 
   /** A mod not downloaded yet: its main file, asked which when its page has several. A free account gets that file's
    *  own page. */
-  async getMod(modId: number) {
+  async getMod(modId: number, { place, name }: Pick<GetOptions, 'place' | 'name'> = {}) {
     const host = this.#host;
     const into = this.openPlace();
     if (!into) return;
@@ -514,17 +617,17 @@ export class Downloads {
     }
     const files = this.#of(into.game.id).files[modId];
     if (!files) {
-      if (!host.premium) return void (await this.getFile(modId)); // (the page lists them)
+      if (!host.premium) return void (await this.getFile(modId, undefined, { into, place, name })); // (the page lists them)
       return void host.notify('error', "Nexus Mods couldn't be asked for the mod's files.");
     }
     const main = files.filter((f) => f.category === 'MAIN');
     const offered = main.length ? main : currentFiles(files);
     if (!offered.length) return void host.notify('info', 'The mod has no files to download on Nexus Mods.');
-    if (offered.length === 1) return void (await this.getFile(modId, offered[0].fileId, { into }));
+    if (offered.length === 1) return void (await this.getFile(modId, offered[0].fileId, { into, place, name }));
     host.ask({
       placeholder: `Which file should be ${host.premium ? 'installed' : 'downloaded'}?`,
       items: offered.map((f) => ({ id: `${f.fileId}`, label: f.name, icon: 'archive', description: f.version ?? '' })),
-      onpick: (item) => void this.getFile(modId, Number(item.id), { into }),
+      onpick: (item) => void this.getFile(modId, Number(item.id), { into, place, name }),
     });
   }
 
@@ -840,7 +943,7 @@ export class Downloads {
     game: Game,
     link: string,
     again: () => void,
-    { within, name: given }: Pick<GetOptions, 'within' | 'name'> = {},
+    { within, name: given, arriving }: Pick<GetOptions, 'within' | 'name'> & Pick<About, 'arriving'> = {},
   ): Promise<string | null> {
     const host = this.#host;
     const [, modId, fileId] = /\/mods\/(\d+)\/files\/(\d+)/.exec(link) ?? [];
@@ -857,7 +960,7 @@ export class Downloads {
       {
         id: task,
         title: `Downloading ${what}`,
-        about: { game: game.id, doing: 'Downloading', modIds: [Number(modId)], fileIds: [Number(fileId)] },
+        about: { game: game.id, doing: 'Downloading', modIds: [Number(modId)], fileIds: [Number(fileId)], arriving },
         failed: `Couldn't download ${what}`,
         again,
         cancel: cancel(false),

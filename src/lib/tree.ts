@@ -4,7 +4,7 @@
  * (tree.test.ts).
  */
 import { bytes } from './format';
-import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place } from './types';
+import type { Contest, Entry, FileView, LocatedFolder, ModConflicts, Part, Place, Arriving, ListPlace } from './types';
 
 /** A row's height (list.css:34-39). */
 export const ROW_HEIGHT = 22;
@@ -376,7 +376,20 @@ export interface Row {
   group: Entry[];
   /** For a mod's module or variant (a row under the mod; `entry` is the mod's): which part. */
   part?: Part;
+  /** For a mod on its way, which isn't in the load order yet (`entry` has its name only). */
+  arriving?: Arriving;
 }
+
+/** An entry with nothing known, for the rows that aren't in the load order. */
+export const NO_ENTRY: Entry = {
+  name: '',
+  isSeparator: false,
+  enabled: true,
+  priority: null,
+  version: null,
+  missing: false,
+  parts: null,
+};
 
 /** A row's key: separators and mods may share a name (the core keeps each kind's names unique). */
 export const keyOf = (e: Entry): string => (e.isSeparator ? 's:' : 'm:') + e.name;
@@ -442,6 +455,46 @@ export function groupEnd(entries: Entry[], separator: string | null): number {
   return next < 0 ? entries.length : next;
 }
 
+/** Where in the load order `place` is now: above the entry that was below it, or, with that one gone, at its group's end
+ *  (load_order.rs put_at). */
+export function indexAt(entries: Entry[], { above, group }: ListPlace): number {
+  if (!above) return entries.length;
+  const at = entries.findIndex((e) => e.isSeparator === above.separator && e.name === above.name);
+  if (at >= 0) return at;
+  return entries.some((e) => e.isSeparator && e.name === group) ? groupEnd(entries, group) : entries.length;
+}
+
+/** The place at `to` in the load order, by its neighbours. */
+export const placeAt = (entries: Entry[], to: number): ListPlace => ({
+  above: entries[to] ? entryRef(entries[to]) : null,
+  group: entries.slice(0, to).findLast((e) => e.isSeparator)?.name ?? null,
+});
+
+/** The rows with the mods on their way in between, each where it will be; those for a folded group don't show. */
+export function withArriving(
+  rows: Row[],
+  entries: Entry[],
+  folded: Record<string, boolean>,
+  arriving: Arriving[],
+): Row[] {
+  const out = [...rows];
+  for (const one of arriving) {
+    const to = indexAt(entries, one.place);
+    const { group } = placeAt(entries, to);
+    if (group !== null && folded[group]) continue;
+    const next = out.findIndex((r) => r.index >= to);
+    out.splice(next < 0 ? out.length : next, 0, {
+      entry: { ...NO_ENTRY, name: one.name },
+      key: `a:${one.key}`,
+      index: -1,
+      depth: group === null ? 0 : 1,
+      group: [],
+      arriving: one,
+    });
+  }
+  return out;
+}
+
 /** An entry as the core finds it (load_order.rs EntryRef): by what it is, never by its place, which may have changed. */
 export const entryRef = (entry: Entry) => ({ name: entry.name, separator: entry.isSeparator });
 
@@ -458,8 +511,9 @@ export function landingEdge(
   const row = rows[i];
   if (to < 0 || row.index < 0) return null;
   if (to === row.index) return row.part ? null : 'before';
-  const next = rows[i + 1];
-  return row.index < to && (!next || next.index < 0 || next.index > to) ? 'after' : null;
+  let next = rows[i + 1];
+  for (let n = i + 2; next && next.index < 0; n++) next = rows[n];
+  return row.index < to && (!next || next.index > to) ? 'after' : null;
 }
 
 /** Where a row dragged in a tree lands: before or after the row `key`, or into it. */
@@ -493,8 +547,10 @@ export function landingAt(
 ): Landing {
   const real = rows.filter((r) => r.index >= 0);
   if (!real.length) return { to: entries.length, into: null, says: 'at the end' };
+  // (a mod on its way, or Game Output, is right under the row before it)
   const row = rows[i]?.index >= 0 ? rows[i] : null;
-  const at = row ? real.indexOf(row) : real.length - 1;
+  const near = row ?? rows.slice(0, i + 1).findLast((r) => r.index >= 0);
+  const at = near ? real.indexOf(near) : real.length - 1;
   const { entry, index, part } = real[at];
   const quarter = row ? Math.min(3, Math.max(0, Math.floor(fraction * 4))) : 3;
   if (row && entry.isSeparator && !groups && (quarter === 1 || quarter === 2))

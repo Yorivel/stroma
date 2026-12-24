@@ -81,3 +81,6 @@ export const fullTime = (seconds: number): string => new Date(seconds * 1000).to
 /** How much room a download's archives take. */
 export const sizeOf = (download: { archives: { size: number }[] }): number =>
   download.archives.reduce((sum, a) => sum + a.size, 0);
+
+/** Whether Stroma installs a file, by its name (install.rs ARCHIVES). */
+export const isArchive = (path: string): boolean => /\.(zip|7z|rar)$/i.test(path);

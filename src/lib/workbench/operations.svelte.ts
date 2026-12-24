@@ -7,6 +7,7 @@
  */
 import { Channel } from '@tauri-apps/api/core';
 import { bytes } from '#lib/format.ts';
+import type { ListPlace } from '#lib/types.ts';
 import { log } from '#lib/log.ts';
 import type { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { InstallStep, Notice, NoticeAction } from '#lib/types.ts';
@@ -24,6 +25,8 @@ export interface About {
   fileIds?: number[];
   /** The archives' file names. */
   files?: string[];
+  /** Where in a profile's mod list it goes, when that was asked for. */
+  arriving?: { profile: string; name: string; place: ListPlace };
 }
 
 /** A mod, or one file of it (`fileId`), as its row or card knows it. */
@@ -109,8 +112,8 @@ export class Operations {
   #stopping = new Set<string>();
   /** How those running can be stopped. */
   #running = new Map<string, OperationOptions>();
-  /** What goes on with each paused one. */
-  #again = new Map<string, () => void>();
+  /** The paused ones. */
+  #kept = new Map<string, OperationOptions>();
 
   constructor(host: OperationsHost) {
     this.#host = host;
@@ -195,20 +198,35 @@ export class Operations {
     step.cancel?.();
   }
 
+  /** Stops one running, with its steps; `paused`: what is there is kept. */
+  #halt(o: OperationOptions, paused: boolean) {
+    this.#stopping.add(o.id);
+    this.#change(o.id, { paused });
+    (paused ? o.pause : o.cancel)?.();
+    for (const step of this.#running.values()) if (step.within?.id === o.id) this.#stop(step);
+  }
+
+  /** Cancels `id`, running or paused. */
+  cancel(id: string) {
+    const o = this.#running.get(id);
+    if (o?.cancel) this.#halt(o, false);
+    else if (!o) this.#letGo(id);
+  }
+
+  /** Lets go of the paused `id`: the core drops what it kept. */
+  #letGo(id: string) {
+    this.#kept.get(id)?.cancel?.();
+    this.#drop(id);
+  }
+
   /** The buttons of one running. */
   #notice(o: OperationOptions): Pick<Notice, 'message' | 'progress' | 'actions'> {
-    const stop = (how: (() => void) | undefined, paused: boolean) => () => {
-      this.#stopping.add(o.id);
-      this.#change(o.id, { paused });
-      how?.();
-      for (const step of this.#running.values()) if (step.within?.id === o.id) this.#stop(step);
-    };
     return {
       message: `${o.title}...`,
       progress: null,
       actions: [
-        ...(o.pause && o.again ? [{ label: 'Pause', run: stop(o.pause, true) }] : []),
-        ...(o.cancel ? [{ label: 'Cancel', run: stop(o.cancel, false) }] : []),
+        ...(o.pause && o.again ? [{ label: 'Pause', run: () => this.#halt(o, true) }] : []),
+        ...(o.cancel ? [{ label: 'Cancel', run: () => this.#halt(o, false) }] : []),
       ],
     };
   }
@@ -218,7 +236,7 @@ export class Operations {
     const { notifications } = this.#host;
     notifications.clear(noticeOf(o.id));
     const detail = this.find(o.id)?.detail;
-    if (o.again) this.#again.set(o.id, o.again);
+    this.#kept.set(o.id, o);
     notifications.add({
       id: noticeOf(o.id),
       severity: 'info',
@@ -226,27 +244,21 @@ export class Operations {
       suggestion: '',
       actions: [
         { label: 'Resume', run: () => this.resume(o.id) },
-        {
-          label: 'Cancel',
-          run: () => {
-            o.cancel?.();
-            this.#drop(o.id);
-          },
-        },
+        { label: 'Cancel', run: () => this.#letGo(o.id) },
       ],
     });
   }
 
   /** Whether any is paused. */
   get anyPaused(): boolean {
-    return this.all.some((o) => o.paused && this.#again.has(o.id));
+    return this.all.some((o) => o.paused && this.#kept.has(o.id));
   }
   /** Resumes all that are paused (one whose notification was cleared has no other way back). */
   resumeAll = () => this.all.filter((o) => o.paused).forEach((o) => this.resume(o.id));
 
   /** Resumes the paused `id`. */
   resume(id: string) {
-    if (this.find(id)?.paused) this.#again.get(id)?.();
+    if (this.find(id)?.paused) this.#kept.get(id)?.again?.();
   }
 
   #fail(o: OperationOptions, reason: string) {
@@ -264,7 +276,7 @@ export class Operations {
   }
 
   #drop(id: string) {
-    this.#again.delete(id);
+    this.#kept.delete(id);
     this.all = this.all.filter((o) => o.id !== id);
     this.#host.notifications.clear(noticeOf(id));
   }

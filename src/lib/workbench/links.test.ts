@@ -26,6 +26,10 @@ function host(log: string[] = [], options: { open?: boolean; pick?: string | nul
     },
     games: [game('Alba', 'alba'), game('Brin', 'alba'), game('Cyra', 'cyra')],
     downloads: {
+      awaited: (_game: string, modId: number) =>
+        modId === 9
+          ? { name: 'Nine', target: { game: 'Cyra', profile: 'Hard' }, place: { above: null, group: 'X' } }
+          : undefined,
       downloadFile: async (g: Game, link: string) => (log.push(`download ${link} for ${g.id}`), 'D:\\dl\\got.zip'),
     } as unknown as Downloads,
     installing: {
@@ -67,6 +71,12 @@ describe('Links', () => {
     await new Links(h).download('nxm://cyra/mods/1/files/2');
     install();
     expect(later.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');
+  });
+
+  it('installs what was dropped into a mod list before its file was there', async () => {
+    const log: string[] = [];
+    await new Links(host(log)).download('nxm://cyra/mods/9/files/2?key=x');
+    expect(log.at(-1)).toBe('install D:\\dl\\got.zip into Cyra');
   });
 
   it("opens a collection's link, and refuses a game that isn't here; a cancelled question does nothing", async () => {

@@ -225,6 +225,7 @@
       {menu}
       onopen={(c) => browse.details(c)}
       {onshown}
+      dragged={(c) => browse.dragged(c)}
     >
       {#snippet card(c, selected, active)}
         {const action = $derived(browse.action(c))}

@@ -501,6 +501,26 @@ export interface FailedInstall {
   replaces: string | null;
 }
 
+/** A place in a mod list something new is given, by its neighbours (core: load_order.rs Place). */
+export interface ListPlace {
+  /** The entry right below it (null: the end). */
+  above: { name: string; separator: boolean } | null;
+  /** The separator it is under (null: above the first). */
+  group: string | null;
+}
+
+/** A mod on its way to a place in the list. */
+export interface Arriving {
+  key: string;
+  name: string;
+  place: ListPlace;
+  /** How far it is, or what it waits for. */
+  detail: string;
+  cancel?: () => void;
+  /** It is paused: goes on with it. */
+  resume?: () => void;
+}
+
 /** A mod an install put in (core: commands::InstalledMod); `new`: it took no other's place. */
 export interface InstalledMod {
   name: string;

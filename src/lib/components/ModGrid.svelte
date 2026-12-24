@@ -7,6 +7,7 @@
    * (lib/list.svelte.ts); Enter opens the active card; the right-click menu is the card's.
    */
   import { untrack, type Snippet } from 'svelte';
+  import { drag, type Dragged } from '#lib/drag.svelte.ts';
   import { ListState } from '#lib/list.svelte.ts';
   import { keepsScroll } from '#lib/place.ts';
   import { keepsFocus, takesFocus } from '#lib/focus.ts';
@@ -29,6 +30,7 @@
     menu,
     onopen,
     onshown,
+    dragged,
   }: {
     items: T[];
     key: (item: T) => string | number;
@@ -51,6 +53,8 @@
     menu: (item: T) => MenuEntry[];
     onopen?: (item: T) => void;
     onshown?: (items: T[]) => void;
+    /** What a card is when it is dragged out of the grid (lib/drag.svelte.ts); null: it can't be. */
+    dragged?: (item: T) => { dragged: Dragged; label: string } | null;
   } = $props();
 
   /** Rows drawn above and below those in view. */
@@ -176,6 +180,9 @@
             gap}px)"
           style:width="calc((100% - {(columns - 1) * gap}px) / {columns})"
           style:height="{height}px"
+          onpointerdown={(e) => {
+            if (dragged && !(e.target as Element).closest('button, a')) drag.press(e, () => dragged(item));
+          }}
           onclick={() => choose(item)}
           ondblclick={() => onopen?.(item)}
         >

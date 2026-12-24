@@ -43,6 +43,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Setting up 7-Zip for an install, and preparing the mods at a launch, can be cancelled.
 - Downloads: Resume Paused Downloads, in the view's menu and the Command Palette, for one whose notification was cleared
 - Dragging in the mod list moves every selected mod together; the label at the pointer says how many
+- Mods can be installed at a chosen place: drag a download, a card of the Nexus Mods tab (rest on the profile's tab to get to its list) or an archive from Windows between two mods. A row there shows how far it is, or that it waits for the download from Nexus Mods, with Cancel
 
 ### Changed
 
@@ -89,6 +90,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Dragging in the mod list: a folded separator opens when rested on, the room under the last mod is the end, a filtered list says below which mod it goes, and a refused drop says why ("Sort by Priority to put it in order")
 - Tools show a line where a dragged tool goes, and files dropped onto a file in Sort Files go into its folder
 - The editor's tabs scroll when a tab is held at their edge
+- Archives dragged over the window say which game and profile they would go into; other files say that they can't be installed
 
 ### Fixed
 

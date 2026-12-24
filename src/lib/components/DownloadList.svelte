@@ -5,6 +5,7 @@
    * button) or, once installed, the Manage gear with its menu (also the row's right-click menu, as VS Code's).
    */
   import { bytes, shortDate, sizeOf } from '#lib/format.ts';
+  import type { Dragged } from '#lib/drag.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import ExtensionList from './ExtensionList.svelte';
   import WorkButton from './WorkButton.svelte';
@@ -27,6 +28,7 @@
     doing,
     updates = {},
     onupdate,
+    dragged,
   }: {
     /** The section's name, for screen readers. */
     label: string;
@@ -56,6 +58,8 @@
     updates?: Record<string, DownloadUpdate>;
     /** "Update to ..." was clicked. */
     onupdate?: (download: Download) => void;
+    /** What rows are when they are dragged out of the list. */
+    dragged?: (downloads: Download[]) => { dragged: Dragged; label: string } | null;
   } = $props();
 
   let list = $state<{ focus(): void }>();
@@ -99,6 +103,7 @@
   {menu}
   {onkey}
   {onopen}
+  {dragged}
 >
   {#snippet actions(d: Download, active: boolean)}
     {#if updates[d.key]?.updates === 'ignore'}

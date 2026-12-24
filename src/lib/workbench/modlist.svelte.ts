@@ -19,9 +19,10 @@ import {
   type PickItem,
   type Requirement,
   type RequirementAction,
+  type ListPlace,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
-import { entryRef, movedTogether, nudgeTarget } from '#lib/tree.ts';
+import { entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -411,6 +412,12 @@ export class ModListActions {
   /** Moves entries together above `above` (null: to the end): what a drag in the list does. */
   move(entries: Entry[], above: Entry | null): Promise<unknown> {
     return this.#moveMods(entries, (list) => (above ? indexOf(list, above) : list.length));
+  }
+
+  /** Moves mods, by name, to a place in the open profile's list. */
+  moveTo(names: string[], place: ListPlace): Promise<unknown> {
+    const mods = this.#host.current?.entries.filter((e) => !e.isSeparator && names.includes(e.name)) ?? [];
+    return this.#moveMods(mods, (list) => indexAt(list, place));
   }
 
   /** Moves entries together, in the order the list has them, to where `place` says in the list as it is (the index they go before; null: they

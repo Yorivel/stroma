@@ -44,6 +44,7 @@
     Profile,
   } from '#lib/types.ts';
   import { isMovable, sectionsOf } from '#lib/views.ts';
+  import type { Dragged } from '#lib/drag.svelte.ts';
   import { viewDrag } from '#lib/viewdrag.svelte.ts';
   import { keepsScroll } from '#lib/place.ts';
   import SearchBox from './SearchBox.svelte';
@@ -90,6 +91,7 @@
     onopendownloads,
     onbrowse,
     onopendownload,
+    draggedDownloads,
     updates = {},
     onupdate,
     container = view,
@@ -171,6 +173,8 @@
     onbrowse?: () => void;
     /** A download's page was asked for (its row clicked, or Enter). */
     onopendownload?: (download: Download) => void;
+    /** What downloads are when they are dragged into the mod list. */
+    draggedDownloads?: (downloads: Download[]) => { dragged: Dragged; label: string } | null;
     /** The installed downloads' updates, by download key. */
     updates?: Record<string, DownloadUpdate>;
     /** A download's "Update to ...". */
@@ -518,6 +522,7 @@
                 sort={downloadsSort}
                 {updates}
                 onupdate={(d) => onupdate?.(d)}
+                dragged={draggedDownloads}
                 bind:selected={selectedDownload}
                 oninstall={(d) => oninstalldownload?.(d)}
                 onmanage={(d, at) => (openMenu = { of: d.key, ...at })}
