@@ -22,7 +22,7 @@ import {
   type ListPlace,
 } from '#lib/types.ts';
 import type ModList from '#lib/components/ModList.svelte';
-import { entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
+import { changedBetween, entryRef, indexAt, movedTogether, nudgeTarget } from '#lib/tree.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
@@ -43,6 +43,8 @@ export interface ModListHost extends Workbench {
   readonly modList: ModList | undefined;
   /** An edit of the open profile's list (its command, with the game and profile added). */
   edit(command: string, args: Record<string, unknown>, target?: Target | null): Promise<GameView | null>;
+  /** Says that much changed in `target`, with Undo, until its next change. */
+  offerUndo(message: string, target: Target): void;
   /** A command's menu entry, with its key. */
   command(id: string): MenuEntry;
   /** Fold All / Unfold All. */
@@ -68,6 +70,9 @@ interface Moved {
   entries: Entry[];
 }
 const sameTarget = (a: Target, b: Target) => a.game === b.game && a.profile === b.profile;
+
+/** From how many mods on a change has a notification with Undo. */
+const MANY = 10;
 
 export class ModListActions {
   #host: ModListHost;
@@ -215,7 +220,28 @@ export class ModListActions {
 
   setEnabled(mods: Entry[], enabled: boolean) {
     const names = mods.filter((m) => m.enabled !== enabled).map((m) => m.name);
-    if (names.length) void this.#host.edit('set_mod_enabled', { names, enabled });
+    if (names.length) void this.#setEnabled(names, enabled);
+  }
+  async #setEnabled(names: string[], enabled: boolean, target = targetOf(this.#host.current)) {
+    if (!target || !(await this.#host.edit('set_mod_enabled', { names, enabled }, target))) return;
+    if (names.length >= MANY) this.#host.offerUndo(`Turned ${enabled ? 'on' : 'off'} ${names.length} mods.`, target);
+  }
+
+  /** Whether the open profile's last change can be undone, or with `redo` made again. */
+  canUndo(redo: boolean): boolean {
+    const { current, running } = this.#host;
+    return !running && !!(redo ? current?.canRedo : current?.canUndo);
+  }
+
+  /** Undoes the last change to `target`'s list, or with `redo` makes it again (the core keeps the last 50 until Stroma
+   *  closes); what it changed is selected and shown. */
+  async undo(redo = false, target = targetOf(this.#host.current)) {
+    if (!target || this.#host.running) return;
+    const before = this.#isOpen(target) ? this.#host.current?.entries : undefined;
+    const view = await this.#host.edit('undo', { redo }, target);
+    if (!view || !before || !this.#isOpen(target)) return;
+    const changed = changedBetween(before, view.entries);
+    if (changed.length) await this.#host.modList?.showMoved(changed, redo ? 'Redone' : 'Undone');
   }
 
   reveal(entry: Entry) {
@@ -234,8 +260,8 @@ export class ModListActions {
     if (!target) return;
     const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
     if (mods.length && !(await this.#sureToDelete(mods))) return;
-    for (const e of list.filter((e) => e.isSeparator))
-      await this.#host.edit('remove_separator', { label: e.name }, target);
+    const labels = list.filter((e) => e.isSeparator).map((e) => e.name);
+    if (labels.length) await this.#host.edit('remove_separators', { labels }, target);
     if (mods.length) await this.#host.edit('delete_mods', { names: mods }, target);
   }
 

@@ -872,7 +872,7 @@ pub fn choose_parts(
 ) -> Answer<GameView> {
     change_game(&state, &game, profile.as_deref(), |g| {
         let name = FolderName::new(&name)?;
-        g.setup.choose_parts(&name, Some(g.profile()), choice)?;
+        undoable(&state, g, |g| g.setup.choose_parts(&name, Some(g.profile()), choice))?;
         log::info!("{}, {}: parts of {name} chosen", g.name, g.profile());
         Ok(())
     })
@@ -914,6 +914,9 @@ impl<'a> Steps<'a> {
 /// Turns the mods an install put in on in the profile, those that took another's place left as they are (with the
 /// `enable-new-mods` setting off none), and puts them all at `place` when one was given.
 fn settle_in(state: &AppState, game: &ManagedGame, changes: &Changes, place: Option<&Place>) -> Result<()> {
+    for (old, new) in &changes.siblings {
+        renamed_in_histories(state, game, old, new);
+    }
     let enable = state.settings().enable_new_mods && changes.installed.iter().any(|m| m.new);
     if changes.installed.is_empty() || !(enable || place.is_some()) {
         return Ok(());
@@ -1062,8 +1065,9 @@ fn put_new(
     let _alone = alone(&game.id.to_string());
     // (the page's other file says which file it is now too: a failed rename keeps its name, logged)
     for (old, new) in named.siblings.iter().filter(|_| placed) {
-        if let Err(e) = game.setup.rename_mod(old.as_str(), new.as_str()) {
-            log::warn!("{}: {old} couldn't be named {new}: {e}", game.name);
+        match game.setup.rename_mod(old.as_str(), new.as_str()) {
+            Ok(new) => changes.siblings.push((old.to_string(), new)),
+            Err(e) => log::warn!("{}: {old} couldn't be named {new}: {e}", game.name),
         }
     }
     Ok(())

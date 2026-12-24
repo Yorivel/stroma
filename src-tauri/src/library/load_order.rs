@@ -159,7 +159,7 @@ impl Entry {
 
     /// What tells entries apart: whether it is a separator (mods and separators each have their own names), and its
     /// name without regard to case.
-    fn key(&self) -> (bool, String) {
+    pub(super) fn key(&self) -> (bool, String) {
         (self.separator().is_some(), name_key(self.name()))
     }
 }

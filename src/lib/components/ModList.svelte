@@ -118,6 +118,7 @@
     onmove,
     locked,
     onnudge,
+    onundo,
     place,
     onparts,
     onconfigure,
@@ -157,6 +158,8 @@
     entries: Entry[];
     ontoggle: (name: string, enabled: boolean) => void;
     /** Move entries one row up (-1) or down (1). */
+    /** Ctrl+Z, or with `redo` Ctrl+Y. */
+    onundo: (redo: boolean) => void;
     onnudge: (entries: Entry[], by: -1 | 1) => void;
     /** The name the list's place is kept under (lib/place.ts). */
     place: string;
@@ -352,13 +355,15 @@
   }
   /** Whether separator `name` is folded. */
   export const isFolded = (name: string) => !filtering && !!collapsed[name];
-  /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). */
-  export async function showMoved(moved: Entry[]) {
+  /** Entries that were moved: selected, the first that shows active and in view (fileActions.ts:1274). `said`: what a
+   *  screen reader is told happened to them. */
+  export async function showMoved(moved: Entry[], said = '') {
     await tick();
     const keys = moved.map(keyOf);
     const first = keys.find((k) => rowOf(k));
     if (first) list.focus(first, 'alone');
     list.select(keys);
+    if (said) return say(`${said}: ${moved.length > 1 ? plural(moved.length, 'row') : moved[0].name}`);
     const at = entries.filter((e) => !e.isSeparator).findIndex((e) => keyOf(e) === first) + 1;
     say(moved.length > 1 ? `${moved.length} moved` : at ? `${moved[0].name} moved to ${at}` : `${moved[0].name} moved`);
   }
@@ -803,7 +808,11 @@
     if (e.target !== tree) return;
     const at = rows.findIndex((r) => r.key === list.focused);
     const row = rows[at];
-    if ((row && modKey(e, row)) || foldKey(e, row, at)) e.preventDefault();
+    const press = pressOf(e);
+    if (press === 'ctrl+z' || press === 'ctrl+y' || press === 'ctrl+shift+z') {
+      e.preventDefault();
+      onundo(press !== 'ctrl+z');
+    } else if ((row && modKey(e, row)) || foldKey(e, row, at)) e.preventDefault();
     else list.keydown(e);
   }
 

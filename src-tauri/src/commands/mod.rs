@@ -57,6 +57,8 @@ pub struct AppState {
     leaving: std::sync::atomic::AtomicBool,
     /// What is being done to games' folders now, by the games' ids ([`AppState::work_on`], [`AppState::take_away`]).
     uses: Mutex<HashMap<String, Use>>,
+    /// The changes that can be undone, by game and profile.
+    histories: Mutex<HashMap<(String, String), crate::library::undo::History>>,
     /// What Stroma was started with for the interface (links, archives), until it takes them (`take_given`).
     given: Mutex<Given>,
 }
@@ -207,6 +209,7 @@ impl AppState {
             locks: Mutex::default(),
             leaving: std::sync::atomic::AtomicBool::new(false),
             uses: Mutex::default(),
+            histories: Mutex::default(),
             given: Mutex::default(),
         }
     }

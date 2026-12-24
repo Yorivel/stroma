@@ -555,6 +555,9 @@ export interface GameView {
   entries: Entry[];
   /** How many files Game Output holds. */
   output: number;
+  /** Whether the profile's last change can be undone, and one that was made again. */
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** A game on the Home page (core: commands::HomeGame). */

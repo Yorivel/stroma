@@ -438,6 +438,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   meanwhile; with the neighbour gone it is the end of its group, and the notification says so. Until the mod is there a row
   stands in its place with what it waits for, and Cancel; with a free account that is the link from Nexus Mods, waited
   for until Stroma closes. From the tab of the Nexus Mods page, a card rests on the profile's tab to get to its list.
+- Undo and Redo (`explorerService.ts` applyBulkEdit, `files.contribution.ts:685-710`: the Explorer's own Ctrl+Z): Ctrl+Z,
+  Ctrl+Y and Ctrl+Shift+Z in the mod list, and in the Command Palette. A profile's last 50 changes until Stroma closes
+  (`library/undo.rs`): order, on and off, separators, parts, winners in archives, ignored conflicts. Mods installed,
+  renamed or deleted since stay so. What came back is selected. Stroma's own: a notification with Undo after a change
+  to ten mods or more, gone with the next change. Not in the Edit menu, as the user decided.
 - Collapse All / Expand All: one button in the profile tab's title actions (after Launch), as Search's view title
   (searchActionsTopBar.ts): Collapse All while a separator is open, Expand All once all are collapsed, Collapse All
   disabled with none. Both are in the list's and a separator's right-click menus. Ctrl+Left still collapses all.

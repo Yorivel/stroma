@@ -16,6 +16,7 @@
 //! as Windows does: asking for profile `default` finds `Default`.
 //!
 //! - [`downloads`] lists the archives in the game's downloads folder.
+//! - [`undo`] takes back the last changes to a profile's load order.
 //! - [`install`] installs a mod from an archive.
 //! - [`fomod`] reads a FOMOD installer and works out its questions and files.
 //! - [`mod_info`] reads and writes `Mod.toml`.
@@ -37,6 +38,7 @@ pub mod mod_files;
 pub mod mod_info;
 pub mod mod_texts;
 pub mod tools;
+pub mod undo;
 
 /// The mods' folder's name, in a game's library folder.
 pub const MODS_DIR: &str = "Mods";

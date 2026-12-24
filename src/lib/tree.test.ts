@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRows,
+  changedBetween,
   anyIgnored,
   conflictRows,
   landingAt,
@@ -412,5 +413,18 @@ describe('a place for something new', () => {
     };
     expect(rows({})).toEqual(['0 m:A', '0 s:X', '1 m:B', '1 a:1', '1 m:C', '0 s:Y', '1 m:D']);
     expect(rows({ X: true })).toEqual(['0 m:A', '0 s:X', '0 s:Y', '1 m:D']);
+  });
+});
+
+describe('changedBetween', () => {
+  const names = (before: Entry[], after: Entry[]) => changedBetween(before, after).map((e) => e.name);
+  const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(mod);
+  it('names what an undo changed', () => {
+    expect(names([a, b, c, d], [d, a, b, c])).toEqual(['D']);
+    expect(names([a, b, c, d], [a, c, d, b])).toEqual(['B']);
+    expect(names([a, b, c, d], [c, d, a, b])).toEqual(['C', 'D']);
+    expect(names([a, b], [a, { ...b, enabled: false }])).toEqual(['B']);
+    expect(names([a, b], [a, sep('X'), b])).toEqual(['X']);
+    expect(names([a, sep('X'), b], [a, b])).toEqual([]);
   });
 });

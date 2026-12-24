@@ -464,6 +464,22 @@ export function indexAt(entries: Entry[], { above, group }: ListPlace): number {
   return entries.some((e) => e.isSeparator && e.name === group) ? groupEnd(entries, group) : entries.length;
 }
 
+/** The entries that are new in `after`, moved there or switched on or off: what an undo changed. Of a block that moved past
+ *  others, the shorter of the two. */
+export function changedBetween(before: Entry[], after: Entry[]): Entry[] {
+  const was = new Map(before.map((e) => [keyOf(e), e]));
+  const is = new Set(after.map(keyOf));
+  const other = after.filter((e) => was.get(keyOf(e))?.enabled !== e.enabled || !was.has(keyOf(e)));
+  if (other.length) return other;
+  const old = before.map(keyOf).filter((key) => is.has(key));
+  const now = after.map(keyOf);
+  const from = now.findIndex((key, i) => key !== old[i]);
+  if (from < 0) return [];
+  const to = now.findLastIndex((key, i) => key !== old[i]) + 1;
+  const at = now.indexOf(old[from], from);
+  return at - from <= to - at ? after.slice(from, at) : after.slice(at, to);
+}
+
 /** The place at `to` in the load order, by its neighbours. */
 export const placeAt = (entries: Entry[], to: number): ListPlace => ({
   above: entries[to] ? entryRef(entries[to]) : null,

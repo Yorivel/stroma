@@ -54,6 +54,7 @@ function host(log: string[] = [], answer?: (request: QuickRequest) => void, entr
       }
       return current;
     },
+    offerUndo: (message) => void log.push(`offer undo: ${message}`),
     command: (id) => ({ label: id, run: () => {} }),
     foldEntries: () => [{ label: 'Fold All', run: () => {} }],
     openModWindow: () => {},
@@ -190,7 +191,7 @@ describe('ModListActions', () => {
     await actions.delete([separator('Group')]);
     sure.answer = true;
     await actions.delete([mod('Alpha')]);
-    expect(log).toEqual(['remove_separator {"label":"Group"}', 'delete_mods {"names":["Alpha"]}']);
+    expect(log).toEqual(['remove_separators {"labels":["Group"]}', 'delete_mods {"names":["Alpha"]}']);
   });
 
   it('goes on deleting in the profile it was asked in, whatever is opened meanwhile', async () => {
@@ -259,5 +260,17 @@ describe('ModListActions', () => {
     log.length = 0;
     await run('Unmark as Tool');
     expect(log).toEqual(['set_mod_tool {"name":"Alpha","tool":null}', 'remove tools Alpha']);
+  });
+
+  it('offers Undo after a big change only', async () => {
+    const log: string[] = [];
+    const many = Array.from({ length: 10 }, (_, i) => mod(`M${i}`));
+    const actions = new ModListActions(host(log, undefined, many).h);
+    actions.setEnabled(many.slice(1), false);
+    actions.setEnabled(many, false);
+    await vi.waitFor(() => expect(log.at(-1)).toBe('offer undo: Turned off 10 mods.'));
+    expect(log).toHaveLength(3);
+    await actions.undo();
+    expect(log.at(-1)).toBe('undo {"redo":false}');
   });
 });

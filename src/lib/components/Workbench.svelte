@@ -1341,6 +1341,7 @@
       return modList;
     },
     edit: (command, args, target) => edit(command, args, target),
+    offerUndo: (message, target) => offerUndo(message, target),
     command: (id) => menuEntry(command(id), bindings),
     foldEntries: () => foldEntries(),
     openModWindow: (mod, tab) => openModWindow(mod, tab),
@@ -1352,6 +1353,19 @@
     unsavedIn: (names) => names.flatMap((name) => (current ? fileTabs.unsavedIn(current.game.id, name) : [])),
     openRecord: (mod) => current && fileTabs.inMod(current.game.id, mod.name, 'Mod.toml', 'Mod.toml'),
   });
+
+  /** A big change to a profile's list has a way back in a notification, which goes with the list's next change. */
+  const UNDO_NOTICE = 'undo';
+  function offerUndo(message: string, target: Target) {
+    notifications.clear(UNDO_NOTICE);
+    notifications.add({
+      id: UNDO_NOTICE,
+      severity: 'info',
+      message,
+      suggestion: '',
+      actions: [{ label: 'Undo', run: () => void modActions.undo(false, target) }],
+    });
+  }
 
   // --- Files dragged in from Windows (lib/drag.svelte.ts): into the mod list at a place, or anywhere over the window
   /** The game and profile archives go into. */
@@ -1450,6 +1464,7 @@
     if (!target) return null;
     const tab = profileTabId(target.game, target.profile);
     editorTabs?.keep(tab); // (an edit keeps a preview tab, as VS Code's first change to a previewed file)
+    notifications.clear(UNDO_NOTICE);
     const answer = inTurn(command, { ...target, ...args });
     if (tab === profileTab) await showView(answer, tab);
     const view = await answer;
@@ -1882,12 +1897,8 @@
     const { message, detail } = orderQuestion(tool, order);
     if (!(await confirm(message, detail, 'Use This Order'))) return;
     const { profile, picks } = order;
-    if (current?.game.id === game && current.game.profile === profile) return edit('use_tool_order', { picks });
-    // (another tab shows meanwhile: this one's list is read again when it does)
-    if (await call('use_tool_order', { game, profile, picks })) {
-      const { [profileTabId(game, profile)]: _old, ...others } = views;
-      views = others;
-    }
+    const target = { game, profile };
+    if (await edit('use_tool_order', { picks }, target)) offerUndo(`${tool}'s order is used.`, target);
   }
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
@@ -3701,6 +3712,18 @@
       run: () => void modList?.openFilters(),
     },
     {
+      id: 'undo-mod-list',
+      label: 'Mods: Undo Change to Mod List', // (Ctrl+Z and Ctrl+Y in the list itself: elsewhere they are a text's)
+      enabled: () => activeTab === profileTab && modActions.canUndo(false),
+      run: () => void modActions.undo(),
+    },
+    {
+      id: 'redo-mod-list',
+      label: 'Mods: Redo Change to Mod List',
+      enabled: () => activeTab === profileTab && modActions.canUndo(true),
+      run: () => void modActions.undo(true),
+    },
+    {
       id: 'go-to-mod',
       label: 'Go to Mod...', // (VS Code's workbench.action.quickOpen, Go to File...)
       icon: 'go-to-file',
@@ -4928,6 +4951,7 @@
             place={`mods|${profileTab}`}
             onnudge={(entries, by) => void modActions.nudge(entries, by)}
             onmove={(entries, above) => void modActions.move(entries, above)}
+            onundo={(redo) => void modActions.undo(redo)}
             locked={isRunning ? `${current.game.name} is running` : undefined}
             game={current.game.id}
             arriving={downloads.arriving}

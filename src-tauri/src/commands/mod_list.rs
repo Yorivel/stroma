@@ -167,6 +167,9 @@ pub struct GameView {
     entries: Vec<EntryView>,
     /// How many files `Game Output` holds.
     output: usize,
+    /// Whether the profile's last change can be undone, and whether one that was can be made again.
+    can_undo: bool,
+    can_redo: bool,
 }
 
 /// The mod list's lines for a load order; `info_of` reads a mod's `Mod.toml` (only asked for mods that are there),
@@ -281,7 +284,7 @@ pub(super) fn judge<'a>(apps: &'a [SteamApp], game: &ManagedGame) -> Judge<'a> {
 }
 
 /// The view of an opened game.
-fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
+fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameView> {
     // (The active profile first: bringing it in step with the mod folders may save it, which the counts then see.)
     let (order, report) = game.load_order()?;
     let notes = crate::games::update::notes(&game.setup).unwrap_or_else(|e| {
@@ -294,7 +297,16 @@ fn view(data: &UserData, apps: &[SteamApp], game: &ManagedGame) -> Result<GameVi
     let entries =
         entry_views(&order, &report, |name| game.setup.mod_info_to_change(name), trouble_of, includes, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
-    Ok(GameView { game: game.summary(data, apps)?, profiles: profile_views(game)?, entries, output })
+    let has = |redo| lock(&state.histories).get(&history_of(game)).is_some_and(|h| h.has(redo));
+    let (can_undo, can_redo) = (has(false), has(true));
+    Ok(GameView {
+        game: game.summary(data, apps)?,
+        profiles: profile_views(game)?,
+        entries,
+        output,
+        can_undo,
+        can_redo,
+    })
 }
 
 /// A game's profiles, each with how many mods it has on.
@@ -336,7 +348,7 @@ pub(super) fn change_game(
     let _alone = alone(name);
     answer(state.user_data().and_then(|data| {
         let (game, _at_work) = change_open(state, name, profile, change)?;
-        view(data, &state.steam_apps(false), &game)
+        view(state, data, &state.steam_apps(false), &game)
     }))
 }
 
@@ -386,7 +398,52 @@ pub(super) fn alone(game: &str) -> std::sync::MutexGuard<'static, ()> {
     lock(turn)
 }
 
-/// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view.
+/// Which history is the shown profile's.
+fn history_of(game: &ManagedGame) -> (String, String) {
+    (game.id.to_string(), game.profile().to_string())
+}
+
+/// Lets `change` change the active profile's load order; it can be undone.
+pub(super) fn undoable(
+    state: &AppState,
+    game: &ManagedGame,
+    change: impl FnOnce(&ManagedGame) -> Result<()>,
+) -> Result<()> {
+    let (before, _) = game.load_order()?;
+    change(game)?;
+    let (after, _) = game.load_order()?;
+    lock(&state.histories).entry(history_of(game)).or_default().changed(before, after);
+    Ok(())
+}
+
+/// A mod of `game` has another name now: what can be undone goes by it.
+pub(super) fn renamed_in_histories(state: &AppState, game: &ManagedGame, old: &str, new: &FolderName) {
+    let id = game.id.to_string();
+    lock(&state.histories).iter_mut().filter(|((of, _), _)| *of == id).for_each(|(_, h)| h.renamed(old, new));
+}
+
+/// A profile is gone: one made under its name starts without a history.
+fn forget_history(state: &AppState, game: &str, profile: &str) {
+    lock(&state.histories).retain(|(of, name), _| of != game || !crate::files::same_name(name, profile));
+}
+
+/// Undoes the profile's last change to its mod list, or with `redo` makes the one last undone again.
+#[tauri::command(async)]
+pub fn undo(state: State, game: String, profile: Option<String>, redo: bool) -> Answer<GameView> {
+    change_game(&state, &game, profile.as_deref(), |g| {
+        let (now, _) = g.load_order()?;
+        let mut histories = lock(&state.histories);
+        let Some(history) = histories.get_mut(&history_of(g)) else { return Ok(()) };
+        let Some(order) = history.back(&now, redo) else { return Ok(()) };
+        g.save_load_order(&order)?;
+        history.went(redo);
+        log::info!("{}, {}: last change {}", g.name, g.profile(), if redo { "made again" } else { "undone" });
+        Ok(())
+    })
+}
+
+/// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view. It can
+/// be undone.
 fn edit_order(
     state: &AppState,
     name: &str,
@@ -395,9 +452,11 @@ fn edit_order(
     edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
 ) -> Answer<GameView> {
     change_game(state, name, profile, |game| {
-        let (mut order, _) = game.load_order()?;
-        edit(&mut order)?;
-        game.save_load_order(&order)?;
+        undoable(state, game, |game| {
+            let (mut order, _) = game.load_order()?;
+            edit(&mut order)?;
+            game.save_load_order(&order)
+        })?;
         log::info!("{}, {}: {what}", game.name, game.profile());
         Ok(())
     })
@@ -488,6 +547,7 @@ pub fn rename_mod(state: State, game: String, profile: Option<String>, old: Stri
     change_game(&state, &game, profile.as_deref(), |g| {
         crate::games::index_is_current();
         let renamed = g.setup.rename_mod(&old, &new)?;
+        renamed_in_histories(&state, g, &old, &renamed);
         crate::games::update::rename(&g.setup, &old, renamed.as_str())
     })
 }
@@ -871,10 +931,12 @@ pub fn rename_separator(
     })
 }
 
-/// Removes a separator (its mods stay where they are).
+/// Removes separators (their mods stay where they are).
 #[tauri::command(async)]
-pub fn remove_separator(state: State, game: String, profile: Option<String>, label: String) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} removed"), |o| o.remove_separator(&label))
+pub fn remove_separators(state: State, game: String, profile: Option<String>, labels: Vec<String>) -> Answer<GameView> {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |o| {
+        labels.iter().try_for_each(|label| o.remove_separator(label))
+    })
 }
 
 /// Makes a profile the game's main one: what Launch on Home and a start outside Stroma play.
@@ -904,7 +966,11 @@ pub fn rename_profile(
     old: String,
     new: String,
 ) -> Answer<GameView> {
-    change_game(&state, &game, profile.as_deref(), |g| g.rename_profile(&old, &new))
+    change_game(&state, &game, profile.as_deref(), |g| {
+        g.rename_profile(&old, &new)?;
+        forget_history(&state, &game, &old);
+        Ok(())
+    })
 }
 
 /// Gives the profile `name` its own saves or settings (#74), started as `start` says, or has it share the game's again:
@@ -1111,7 +1177,11 @@ fn own_folders_plugin(g: &ManagedGame) -> Result<&'static dyn stroma_game_api::G
 /// Deletes a profile; the main one with the one the user picked to take over (`main`).
 #[tauri::command(async)]
 pub fn delete_profile(state: State, game: String, profile: String, main: Option<String>) -> Answer<GameView> {
-    change_game(&state, &game, None, |g| g.delete_profile(&profile, main.as_deref()))
+    change_game(&state, &game, None, |g| {
+        g.delete_profile(&profile, main.as_deref())?;
+        forget_history(&state, &game, &profile);
+        Ok(())
+    })
 }
 
 /// What an install did: the game's view afterwards, the mods installed, and the archives waiting for an
@@ -1148,6 +1218,9 @@ pub struct InstalledMod {
 #[derive(Debug, Default, Serialize)]
 pub struct Changes {
     pub(super) installed: Vec<InstalledMod>,
+    /// The mods from the same page that were named after their files then: the name before, the name now.
+    #[serde(skip)]
+    pub(super) siblings: Vec<(String, FolderName)>,
     /// Files hidden from the game in the mods replaced that the new ones don't have, by mod.
     pub(super) unhidden: std::collections::BTreeMap<String, Vec<String>>,
     /// The name an update's renamed file gives a mod that still carries the old file's name (#88), by mod: offered,
