@@ -17,6 +17,8 @@ again and again without end. `4e2cc56` fixed it. Go by the newest commit.
 `0f99548`), and in `cbed076` what is done to several rows at once could change the wrong profile when another one was
 opened meanwhile (fixed in `4c0523c`).
 
+**And not `9426a97` to `1e73ebb`:** closing a menu could take the whole window away (fixed in `3845cde`).
+
 CI passed on `10088ae` (interface, and the core's rustfmt, clippy and tests on Windows). See GitHub for later commits.
 
 **Before building anything, read "How a feature behaves" in `CONTRIBUTING.md`:** what the audit taught, for every new
@@ -105,6 +107,33 @@ mods are in when they aren't") now checks a repair: the failure should no longer
 
 Not done: cancelling "Setting up 7-Zip" and "Preparing Mods"; Update on many downloads with a free account opens a page
 for each at once.
+
+## Phase 4 of the UX audit: built (2026-12-24)
+
+"Words, keys, menus, hints." In short:
+
+- One name for each action in every menu and in the Command Palette, and one wording for every question before a deletion.
+- Menus where there were none: empty space, text boxes, notifications, archives, the Output. Buttons in empty views.
+- Sort By for Downloads and the mod list. Searches, folded sections and hidden sections are kept.
+- Zoom (Ctrl+= and Ctrl+-), full screen (F11), F3, F6, Ctrl+Tab, Ctrl+K chords. In a narrow window the menus go under "...".
+- One click shows a text file in the Explorer, a double click keeps its tab.
+- Installers by keyboard: arrows in a pick-one group, a question before choices are lost.
+- **A mod's files** can be made, renamed, moved, copied and deleted in its window. `Mod.toml` records it (`[[edited]]`,
+  `[[moved]]`), and an update does it again to the new version, after asking (`library/mod_changes.rs`).
+
+**None of it was seen on Windows; the Rust tests ran on CI.** To try:
+
+- Zoom at 100 % and 150 % display scale, and full screen: the window comes back at its size after a restart.
+- Right click in a text box > Paste: Windows may ask for the clipboard. In a rename box and the Command Palette too.
+- Help > About: a Windows box with the versions; Copy puts them on the clipboard.
+- **A mod's files, in a throwaway setup:** rename a file, delete one, add one and edit one. Install a new version of
+  the mod: it asks, "Keep My Changes" makes all four again, "Use the Mod's Files" none. Then the same with a renamed
+  folder, and with a file you hid.
+- Rename a file only in its letters' case (a.ini to A.ini). Delete a file, restore it from the Recycle Bin, update: it
+  must stay.
+- Cut a file in one mod and paste it into another; start the game: it gets the file from the second mod.
+- The same commands while the game runs: greyed out.
+- The mod's own `Mod.toml` still opens in 0.50.0 afterwards (it ignores the new tables, and drops them when it saves).
 
 ## Done
 
@@ -277,6 +306,6 @@ care).
 
 ## Next
 
-1. The checks above, then phases 4 to 6 of the UX audit.
+1. The checks above, then phases 5 and 6 of the UX audit.
 2. #85 (mod details in the right card): how it opens is decided in the issue's comment.
 3. #89 waits on its eight open questions. The Crimson Desert issues need the real game.

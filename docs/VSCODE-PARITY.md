@@ -163,6 +163,7 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Zen Mode, Centered Layout and its editor items aren't there. After Panel: Move Primary Side
   Bar Right (Left while it is right), then Activity Bar Position, Panel Position (Top, Left, Right, Bottom) and Align
   Panel (Center, Justify, Left, Right).
+- Menus that don't fit go into a last one, "..." (`menubar.ts` updateOverflowAction): the search box gives way first.
 - The menu bar opens a menu on click and switches on hover while one is open; Left / Right move between menus. The
   title bar's right-click menu: Menu Bar / Command Center / Layout Controls toggles (Alt+Space keeps Windows' own
   window menu).
@@ -376,17 +377,33 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   (`explorerView.ts:1123-1208`). Folders first, then files, by name (`explorer.sortOrder` default); all start folded.
 - Stroma's own, in the place of VS Code's file decorations: the winning mod at a file's end ("Mod B (over 1)" when it
   wins over others), the game's own files dimmed; the tooltip names the real file and the mods it wins over.
-- Keys: Shift+Alt+R reveals the real file, Shift+Alt+C copies its path, Ctrl+Shift+Alt+C the path in the game's folder
+- Keys: Shift+Alt+R reveals the real file, Shift+Alt+C and Ctrl+C copy its path, Ctrl+Shift+Alt+C the path in the game's folder
   (VS Code's Copy Relative Path). Right-click: Show in Mod List and Hide in Mod for a mod's file, then Reveal and the
   two Copy Paths, VS Code's order.
-- Enter or a double click on a text file opens it, as VS Code's Explorer opens a file: a mod's in its mod window's
-  Text Files tab, the game's own in a read-only editor tab (a lock icon, as VS Code's read-only editors).
+- A click on a text file shows it in a preview tab, the tree keeping the focus; a double click, Enter or typing in it
+  keeps the tab (`listService.ts` ResourceNavigator, `workbench.editor.enablePreview`): a mod's file to edit, the
+  game's own read only (a lock icon, as VS Code's read-only editors). Game Output's open in its window, on a double
+  click or Enter only.
 - Stroma's own files open in editor tabs (`FileEditor.svelte`), as VS Code opens settings.json, keybindings.json and
   the workspace's settings (Game.toml): a dot on the tab while there are changes (the close button on hover,
   `multieditortabscontrol.css`), VS Code's "Do you want to save the changes you made to ...?" before it closes.
 - The libraries and Stroma's folders it showed before: the breadcrumb's game picker still lists them; each game's
   menus (its tab, its Home card, the Storage page) have Open Folder (Game Folder, Mods, Downloads, Profiles, Game
   Output, Logs).
+
+## A mod's files (the mod window's Files tab)
+
+- VS Code's Explorer on the mod's folder (`fileActions.contribution.ts`): New File..., New Folder... (on a folder and in
+  the empty space; `\` or `/` in the name makes folders), Cut, Copy, Paste, Copy Path, Copy Relative Path, Rename... (F2,
+  the name selected but for its ending), Delete (to the Recycle Bin). A copy beside the original is "a copy.txt", then
+  "a copy 2.txt" (`incrementFileName`); cut files are dimmed until they are pasted, Escape gives them up. What was cut or
+  copied goes into another mod of the same game too. Open tabs follow a renamed file, with what was typed in them.
+- Its marks are the Git extension's decorations: M (changed), A (added), R (moved or renamed), a dot on a folder with
+  such files in it, in `gitDecoration.modifiedResourceForeground` and `untrackedResourceForeground`.
+- Stroma's own: Hide from the Game (the eye); nothing changes while the game runs; the folders of a mod's parts keep
+  their names (profiles choose by them); the pencil among a mod's flags; and the question before an update, which makes
+  the user's changes to the new version again.
+- Left out: undo of these (planned), dragging files (planned), Paste from Windows' own Explorer.
 
 ## The mod list's table (#53)
 
@@ -1036,8 +1053,8 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Ctrl+W) (Close Saved, Reopen Editor With, Keep Open, Pin, Split and the window moves have no counterpart); a
   profile tab adds its game where a file's tab has Copy Path and Reveal in File Explorer (checked live 2026-12-15):
   Launch '<profile>' (Ctrl+F5 on the open game's), Play Vanilla, Check Game Files, Mods Outside Stroma | the side
-  bar's profile actions on that profile (Set as Main Profile, Duplicate..., Rename..., Delete Profile...; the tab is
-  shown first) | Reveal in File Explorer (the game's folder in its library; #42), Open Folder, Open Game Settings
+  bar's profile actions on that profile (Set as Main Profile, Duplicate Profile..., Rename Profile..., Delete Profile...; the
+  tab is shown first) | Reveal in File Explorer (the game's folder in its library; #42), Open Folder, Open Game Settings
   (TOML). No Remove from Stroma: the tab is a profile, removing the game is Home's and Storage's; status
   bar Hide Status Bar | its items ticked | Hide '<item>'; side bar title the sections ticked | Hide Primary Side Bar;
   section header Hide '<section>' | the sections (the last one shown can't be hidden, as VS Code's); profile row as
@@ -1051,6 +1068,11 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   Select All; `textBoxMenus`), a notification (Copy Text, `notificationsList.ts`) and the Output (Copy, Select All,
   Clear Output). Ctrl+C in a list copies the names of its selected rows. Escape on a menu closes an open window with
   it, in all four windows.
+- One definition for each action that several menus offer (`TargetCommand` in `lib/commands.ts`, `workbench/gamecommands.ts`):
+  the same words and the same state everywhere, the Command Palette included.
+- An empty view offers what can be done as buttons (`Welcome.svelte`; VS Code's view welcome content, `viewPane.ts`).
+- Downloads and the mod list have Sort By in their menus; every archive has a menu; the Collections sections fold and
+  hide as the side bar's.
 - Tooltips show on the keyboard's focus too (`hoverService.ts` onFocus), and names that are cut off have one
   (`whenCut`).
 - Stroma's own rows (#42): every action also sits in the right-click menu of what it acts on, in VS Code's groups
@@ -1150,6 +1172,7 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   "Open Nexus Mods download links with Stroma" (unticked, naming the program, when another has them) and "Install
   with Stroma" on archives' right-click menu; `Stroma.exe --shell` writes both, the uninstaller's `--shell off` takes
   them back (the links to the program that had them). Updates stay Stroma's own exe swap (see Updates).
+- About is Windows' own message box with the versions and Copy, as VS Code's (`nativeDialogHandler.ts` about).
 - Uninstalling: Inno's uninstaller as VS Code's (its question "Are you sure you want to completely remove Stroma and
   all of its components?", the program, the shortcuts, the file type and the Apps list entry removed). VS Code keeps
   its user data and asks nothing more; Stroma keeps everything by default too and then asks once (`Stroma.exe
