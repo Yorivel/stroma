@@ -89,6 +89,13 @@ pub(crate) const GAME_ROOTS: &[&str] = &[
 /// A file or folder that can't be read or moved, or two of the archive's folders holding the same file.
 pub fn prepare(root: &Path) -> Result<Prepared> {
     let is_pack = root.join(PACK).is_file();
+    // (a mod called `UI`, its folder around `files` or `bin64`: not the game's `ui`)
+    if let [only] = &subfolders(root)?[..] {
+        let wraps_some = |f: &String| is_wrapper_name(&f.to_ascii_lowercase()) || f.eq_ignore_ascii_case(BIN64);
+        if is_game_root(only) && subfolders(&root.join(only))?.iter().any(wraps_some) {
+            unwrap(root, only, |_| Ok(()))?;
+        }
+    }
     let mut metadata = take_metadata(root)?;
     // (wrapper folders are never parts: a pack's are joined into it as anywhere)
     let mut folders: Vec<String> = subfolders(root)?.into_iter().filter(|f| !wraps(&root.join(f))).collect();
@@ -106,16 +113,13 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
         // (a single folder with nothing beside it is unwrapped where the archive's own place is kept: `install.rs`)
         let beside_others = subfolders(root)?.len() > 1;
         if let ([only], true) = (&folders[..], beside_others && are_mods(root, &folders)?) {
-            // (out of the way first: what is in it may have its name)
-            let (from, aside) = (root.join(only), root.join("Stroma unwraps"));
-            std::fs::rename(&from, &aside).map_err(io("move", &from))?;
-            let inner = take_metadata(&aside)?;
-            if metadata == Prepared::default() {
-                metadata = inner;
-            }
-            keep_both_documents(&aside, root, only)?;
-            merge_into(&aside, root, root)?;
-            std::fs::remove_dir(&aside).map_err(io("remove", &aside))?;
+            unwrap(root, only, |inside| {
+                let inner = take_metadata(inside)?;
+                if metadata == Prepared::default() {
+                    metadata = inner;
+                }
+                Ok(())
+            })?;
         }
         flatten(root)?;
         let beside = native_to_bin64(root, &[])?;
@@ -134,6 +138,17 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     Ok(metadata)
 }
 
+/// Moves what is in the folder `only` up to `root`, after `first` saw to it.
+fn unwrap(root: &Path, only: &str, first: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    // (out of the way first: what is in it may have its name)
+    let (from, aside) = (root.join(only), root.join("Stroma unwraps"));
+    std::fs::rename(&from, &aside).map_err(io("move", &from))?;
+    first(&aside)?;
+    keep_both_documents(&aside, root, only)?;
+    merge_into(&aside, root, root)?;
+    std::fs::remove_dir(&aside).map_err(io("remove", &aside))
+}
+
 /// One module or variant: its own metadata read and removed, its wrappers flattened.
 fn prepare_part(dir: &Path) -> Result<Prepared> {
     let metadata = take_metadata(dir)?;
@@ -142,7 +157,8 @@ fn prepare_part(dir: &Path) -> Result<Prepared> {
     Ok(metadata)
 }
 
-fn is_game_root(folder: &str) -> bool {
+/// Whether a folder's name is that of one of the game's own at the top (`ui`, `character`).
+pub(crate) fn is_game_root(folder: &str) -> bool {
     GAME_ROOTS.iter().any(|root| root.eq_ignore_ascii_case(folder))
 }
 

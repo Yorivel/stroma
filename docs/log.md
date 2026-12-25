@@ -37,6 +37,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## 2026-12-25
 
+### After the release issue: three faults found by the work on #50 and #92
+
+- **Repaired:** an archive whose only top folder is the game's own (`character`, `ui`) lost that folder. TESTED over the file lists of 601
+  Crimson Desert and 370 Witcher archives: two change (20454: none of 98 files was used before; 26689: one of 3 wasn't), both rightly.
+- **Repaired (`91c5bcc`):** a mod's own copy of the game's pack list or packs no longer goes over the game's; a file Nexus lists with size 0
+  downloads.
+- The work on #50 and #92 itself is on `feat/more-mod-forms`, which holds this branch; it isn't part of the release.
+
 ### The real Skyrim with the 51-mod list (1.7.104, SKSE 2.3.1), and what it showed
 
 - **OBSERVED:** main menu, a new game (Alternate Start's cell), a save, and out through the game's menu with exit code 0. The save lists the 45
