@@ -4,6 +4,8 @@
 //! properties, on a drive without one, for something larger than it. Its window would ask first, and Stroma shows none.
 //! So the operation is stopped before it deletes such an item, as VS Code's is (Electron's `MoveItemToTrash`,
 //! `platform_util_win.cc`: `PreDeleteItem` without `TSF_DELETE_RECYCLE_IF_POSSIBLE` aborts), and the user is asked.
+//! What is larger than the bin isn't given to Windows at all: it asks with a window of its own then (yes or no, the item
+//! stays), and Stroma's question would be a second one.
 #![allow(unsafe_code)] // (COM)
 #![allow(non_snake_case, clippy::ref_as_ptr, clippy::inline_always)] // (COM's names, and what `implement` writes)
 
@@ -25,36 +27,75 @@ use windows::Win32::UI::Shell::{
 
 /// Moves a file or folder to the Recycle Bin, whole. An error says why it didn't go in.
 pub fn put(path: &Path) -> std::result::Result<(), String> {
+    if too_large(path) {
+        return Err("it is larger than the bin of this drive".to_owned());
+    }
     // SAFETY: COM is set up for this thread and torn down after, once all that `operate` made is dropped.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
-    let why = Rc::default();
-    let done = operate(path, &why);
+    let told = Rc::default();
+    let done = operate(path, &told);
     if com {
         // SAFETY: as above.
         unsafe { CoUninitialize() };
     }
-    let why = why.take();
+    let Told { why, not_in_bin } = told.take();
+    // (what counts, whatever Windows answered: it calls an item it left deleted, too)
+    let there = std::fs::symlink_metadata(path).is_ok();
+    if not_in_bin && !there {
+        // (it is too late to ask; a report has to show it)
+        log::error!("Windows deleted something for good that was to go to the Recycle Bin");
+    }
     if let Some(why) = why {
         return Err(why);
     }
     done.map_err(|e| e.message())?;
-    // (what counts, whatever Windows answered)
-    if std::fs::symlink_metadata(path).is_ok() {
+    if there {
         return Err("Windows left it where it is".to_owned());
     }
     Ok(())
 }
 
-/// Lets Windows do it; `why` is told why an item stays.
-fn operate(path: &Path, why: &Rc<RefCell<Option<String>>>) -> Result<()> {
+/// Whether the bin of `path`'s drive is on, and smaller than what is there. What can't be found out is left to Windows.
+fn too_large(path: &Path) -> bool {
+    let holds = || {
+        let (volume, _) = crate::desktop::volume_of(&plain(path))?;
+        let id = &volume[volume.find('{')?..=volume.find('}')?];
+        let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{id}");
+        let bin = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key).ok()?;
+        // (turned off: Windows says so without a window)
+        (bin.get_value::<u32, _>("NukeOnDelete").ok()? == 0).then(|| bin.get_value("MaxCapacity").ok())?
+    };
+    holds().is_some_and(|megabytes: u32| exceeds(path, megabytes))
+}
+
+/// Whether a file, or a folder with all in it, is larger than so many MB (as Windows counts them).
+fn exceeds(path: &Path, megabytes: u32) -> bool {
+    let size = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => crate::files::size_of(path),
+        Ok(meta) => meta.len(),
+        Err(_) => 0,
+    };
+    size > u64::from(megabytes) << 20
+}
+
+/// What the operation told: why an item stays, and whether one was said to be deleted that the bin doesn't have.
+#[derive(Default)]
+struct Told {
+    why: Option<String>,
+    not_in_bin: bool,
+}
+
+/// Lets Windows do it; `told` is what it said meanwhile.
+fn operate(path: &Path, told: &Rc<RefCell<Told>>) -> Result<()> {
     let name: Vec<u16> = plain(path).as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: COM is set up (`put`); `name` is NUL-terminated and outlives the calls.
     unsafe {
         let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-        // (the last: what would be destroyed instead, as it is too large, asks first; without a window it is left)
+        // (the last, for what `too_large` missed: Windows asks before it destroys an item instead. Without the flag it
+        // may not say so, `PreDeleteItem` included)
         operation.SetOperationFlags(FOF_NO_UI | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING)?;
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
-        let sink: IFileOperationProgressSink = OnlyRecycled { why: Rc::clone(why) }.into();
+        let sink: IFileOperationProgressSink = OnlyRecycled { told: Rc::clone(told) }.into();
         operation.DeleteItem(&item, &sink)?;
         operation.PerformOperations()?;
         if operation.GetAnyOperationsAborted()?.as_bool() {
@@ -77,12 +118,12 @@ fn plain(path: &Path) -> PathBuf {
 /// Stops a deletion that wouldn't go to the bin, and keeps why an item wasn't deleted.
 #[implement(IFileOperationProgressSink)]
 struct OnlyRecycled {
-    why: Rc<RefCell<Option<String>>>,
+    told: Rc<RefCell<Told>>,
 }
 
 impl OnlyRecycled_Impl {
     fn because(&self, reason: impl FnOnce() -> String) {
-        self.why.borrow_mut().get_or_insert_with(reason);
+        self.told.borrow_mut().why.get_or_insert_with(reason);
     }
 }
 
@@ -96,8 +137,7 @@ impl IFileOperationProgressSink_Impl for OnlyRecycled_Impl {
     }
     fn PostDeleteItem(&self, _: u32, _: Ref<IShellItem>, result: HRESULT, in_bin: Ref<IShellItem>) -> Result<()> {
         if result.is_ok() && in_bin.is_none() {
-            // (it is too late to ask; a report has to show it)
-            log::error!("Windows deleted something for good that was to go to the Recycle Bin");
+            self.told.borrow_mut().not_in_bin = true;
         }
         if result.is_err() {
             self.because(|| {
@@ -191,6 +231,17 @@ mod tests {
     fn the_shell_gets_a_plain_path() {
         assert_eq!(plain(Path::new(r"\\?\C:\Mods/A")), Path::new(r"C:\Mods\A"));
         assert_eq!(plain(Path::new(r"\\?\UNC\pc\share\A")), Path::new(r"\\pc\share\A"));
+    }
+
+    #[test]
+    fn what_is_larger_than_the_bin_is_known_before() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("file");
+        std::fs::write(&file, vec![0; 1 << 20]).unwrap();
+        assert!(!exceeds(&file, 1) && !exceeds(tmp.path(), 1), "as large as the bin fits");
+        crate::testing::files(tmp.path(), &[(r"in it\more", b"1".as_slice())]);
+        assert!(!exceeds(&file, 1) && exceeds(tmp.path(), 1), "a folder counts with all in it");
+        assert!(!exceeds(&tmp.path().join("gone"), 0));
     }
 
     /// Run by hand, with the bin turned on and off (its properties): it leaves a small file and a folder in it.

@@ -221,6 +221,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Mods can't be deleted while their game runs, as their files can't: Delete in the mod list and Clean Up Unused Mods wait until it is closed. A mod's window had that already
 - New File... in a mod's window opens the file just made. The Text Files tab showed the mod's first text file instead
 - Choose Nexus Page... says that the list of mods is still being read, how far it is, or that it couldn't be, and finds what is there meanwhile. It said "No matching mods"
+- Deleting something larger than the Recycle Bin asks once, in Stroma. Windows' own question came up as well, and after a Yes there the log said that something was deleted for good although it was still there
 
 ## [0.50.0] - 2026-12-22
 
