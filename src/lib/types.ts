@@ -843,8 +843,10 @@ export interface QuickRequest {
   prefix?: string;
   /** The text changed: another mode may take over, with the text and the caret as they are. */
   ontype?: (value: string) => void;
-  /** The one row while nothing matches ("No matching commands"). */
-  noMatches?: string;
+  /** The one row while nothing matches ("No matching commands"); a function where that changes while it is open. */
+  noMatches?: string | (() => string);
+  /** More rows are on their way: the line under the box moves (VS Code's quickPick.busy). */
+  busy?: () => boolean;
   /** Opened by a key held with Ctrl (Ctrl+Tab): letting go of Ctrl picks the active row (quickNavigate). */
   whileCtrl?: boolean;
   /** For a typed value: what to type, shown under the field (VS Code's prompt). */

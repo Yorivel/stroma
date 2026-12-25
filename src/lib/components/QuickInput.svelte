@@ -21,6 +21,8 @@
   import { scrollbar } from '#lib/scrollbar.ts';
   import Keybinding from './Keybinding.svelte';
   import { tick, untrack } from 'svelte';
+  import LoadState from './LoadState.svelte';
+  import { READING } from '#lib/loaded.ts';
   import { reveal } from '#lib/dom.ts';
   import { contextMenu } from '#lib/contextmenu.svelte.ts';
   import { holdFocus } from '#lib/focus.ts';
@@ -129,6 +131,7 @@
     if (q) out.sort((a, b) => (a.hits[0]?.start ?? 0) - (b.hits[0]?.start ?? 0) || a.order - b.order);
     return out;
   });
+  const noMatches = $derived(typeof request?.noMatches === 'function' ? request.noMatches() : request?.noMatches);
   const active = $derived(wanted < 0 ? -1 : Math.min(wanted, Math.max(0, matches.length - 1)));
   const problem = $derived(request && !listed && request.validate ? request.validate(value) : null);
   /** Under a typed value's field: the problem, else the prompt with how to confirm, else just how to confirm
@@ -373,10 +376,12 @@
       {#if !listed}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>
     <!-- (VS Code's progress bar: 2 px between the header and the list, empty while nothing loads) -->
-    <div class="quick-input-progress"></div>
-    {#if listed && !matches.length && request.noMatches}
+    <div class="quick-input-progress">
+      {#if request.busy?.()}<LoadState of={READING} what="the list" />{/if}
+    </div>
+    {#if listed && !matches.length && noMatches}
       <div class="quick-input-list" role="status">
-        <div class="row focused"><span class="label">{request.noMatches}</span></div>
+        <div class="row focused"><span class="label">{noMatches}</span></div>
       </div>
     {:else if listed && matches.length}
       <!-- (Without a field the list takes the focus and the keys, as VS Code's: hideInput.) -->

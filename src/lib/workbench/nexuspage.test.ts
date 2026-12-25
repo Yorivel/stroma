@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { choosePage, pageIn, search, type NexusPageHost } from './nexuspage';
-import type { Entry, GameView, ModFile, NexusCard, QuickRequest } from '#lib/types.ts';
+import type { Catalogue, Entry, GameView, ModFile, NexusCard, QuickRequest } from '#lib/types.ts';
 
 const card = (modId: number, name: string, endorsements: number) =>
   ({ modId, name, author: 'Kim', endorsements }) as NexusCard;
@@ -20,6 +20,42 @@ describe('Choose Nexus Page...', () => {
     expect(search(cards, 'kim better').map((c) => c.modId)).toEqual([1]);
   });
 
+  it('says that the mods are still read, or could not be, before it says that none match', async () => {
+    const asked: QuickRequest[] = [];
+    let reads = 0;
+    const host = {
+      current: { game: { id: 'Alba', profile: 'P' }, entries: [] } as unknown as GameView,
+      ask: (request: QuickRequest) => void asked.push(request),
+      nexusDomain: 'alba',
+      catalogue: undefined as Catalogue | undefined,
+      reading: { state: 'reading' } as NexusPageHost['reading'],
+      readCards: async () => void reads++,
+    };
+    await choosePage(host as unknown as NexusPageHost, { name: 'hair', nexusId: null } as Entry);
+    const [{ busy, find, noMatches }] = asked;
+    const says = () => (noMatches as () => string)();
+    expect([reads, busy!(), says()]).toEqual([
+      1,
+      true,
+      'No matching mods yet: still reading the list. Paste the link of its page, or wait',
+    ]);
+    host.reading = { state: 'there', value: null };
+    host.catalogue = { cards: [cards[2]], scanned: null, failed: null, scanning: [3, 120] };
+    expect(find!('hair')).toEqual([]);
+    expect(says()).toContain('still reading the list (3 of 120)');
+    host.catalogue = { ...host.catalogue, cards }; // (what came in meanwhile shows)
+    expect(find!('hair').map((i) => i.label)).toEqual(['Hair Pack', 'Better Hair']);
+    host.catalogue = { ...host.catalogue, scanning: null, failed: 'No connection' };
+    expect([busy!(), says()]).toEqual([
+      false,
+      "The list of mods couldn't be read to its end. Paste the link of its page",
+    ]);
+    host.catalogue = { cards: [], scanned: null, failed: null, scanning: null };
+    expect(says()).toContain("isn't read yet");
+    host.catalogue = { cards, scanned: 1, failed: null, scanning: null };
+    expect(says()).toBe('No matching mods. Paste the link of its page');
+  });
+
   it('asks for the page, then its file, and says both to the core', async () => {
     const asked: QuickRequest[] = [];
     const log: string[] = [];
@@ -33,7 +69,8 @@ describe('Choose Nexus Page...', () => {
       current: { game: { id: 'Alba', profile: 'P' }, entries: [] } as unknown as GameView,
       ask: (request) => void asked.push(request),
       nexusDomain: 'alba',
-      cards: () => cards,
+      catalogue: { cards, scanned: 1, failed: null, scanning: null },
+      reading: null,
       readCards: async () => {},
       filesOf: async () => files,
       edit: async (command, args) => {

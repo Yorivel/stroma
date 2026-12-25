@@ -220,6 +220,7 @@ All notable changes to Stroma are recorded here. The format follows
 - Go to Mod or File (Ctrl+P) no longer shows the files of the game or profile that was open before, until the search in the new one is done
 - Mods can't be deleted while their game runs, as their files can't: Delete in the mod list and Clean Up Unused Mods wait until it is closed. A mod's window had that already
 - New File... in a mod's window opens the file just made. The Text Files tab showed the mod's first text file instead
+- Choose Nexus Page... says that the list of mods is still being read, how far it is, or that it couldn't be, and finds what is there meanwhile. It said "No matching mods"
 
 ## [0.50.0] - 2026-12-22
 

@@ -1107,7 +1107,12 @@
     get nexusDomain() {
       return nexusDomain;
     },
-    cards: () => (current && browse.catalogues[current.game.id]?.cards) || null,
+    get catalogue() {
+      return current ? browse.catalogues[current.game.id] : undefined;
+    },
+    get reading() {
+      return current ? (browse.reads[current.game.id] ?? null) : null;
+    },
     readCards: async () => {
       if (current && nexusDomain) await browse.ready(nexusDomain, current.game.id);
     },
@@ -3766,14 +3771,14 @@
       id: 'clean-up-unused',
       label: 'Mods: Clean Up Unused Mods...',
       menuLabel: 'Clean Up Unused Mods...',
-      enabled: () => hasGame,
+      enabled: () => hasGame && !isRunning,
       run: () => void modActions.cleanUpUnused(),
     },
     {
       id: 'rename-to-pages',
       label: 'Mods: Rename Mods to Their Nexus Pages...',
       menuLabel: 'Rename Mods to Their Nexus Pages...',
-      enabled: () => hasGame && !isRunning,
+      enabled: () => hasGame,
       run: () => void modActions.renameToPages(),
     },
     {
