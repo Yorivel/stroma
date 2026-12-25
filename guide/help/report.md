@@ -14,7 +14,7 @@ Reports go to [GitHub](https://github.com/Yorivel/stroma/issues/new/choose). You
 4. **The log.** Paste this into the address bar of a Windows folder and drag `stroma.log` into the report:
 
 ```
-%LOCALAPPDATA%\com.yorivel.stroma\logs
+%APPDATA%\Stroma\Logs
 ```
 
 One problem per report, please. Then each gets its own answer.

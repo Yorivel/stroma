@@ -37,7 +37,7 @@ Your mods stay in their own folders and are layered over the game when it starts
 [*][b]Crimson Desert[/b]: launches with mods, also when started from Steam or a shortcut. It reads mods made for DMM (Definitive Mod Manager) as they are: replaced files, JSON data changes, [font=Consolas].merge[/font] and [font=Consolas].patch[/font] files, and ASI plugins.
 [*][b]Cyberpunk 2077[/b]: launches with mods, also when started from Steam or a shortcut. Cyber Engine Tweaks, redscript, RED4ext, ArchiveXL, TweakXL and the rest work as usual.
 [*][b]The Witcher: Enhanced Edition[/b]: launches with mods, also when started from Steam or a shortcut. Loose files go where the game looks for them.
-[*][b]Skyrim Special Edition[/b]: launches through SKSE when you have it as a mod. Each profile has its own plugin order, conflicts inside .bsa archives show, and LOOT, SSEEdit and other tools set themselves up.
+[*][b]Skyrim Special Edition[/b]: launches through SKSE when you have it as a mod, also from Steam after one step there. Each profile has its own plugin order, conflicts inside .bsa archives show, and LOOT, SSEEdit and other tools set themselves up.
 [*][b]Every other Steam game[/b]: install, organise and back up its mods, with Nexus Mods downloads, updates and collections. Launching with mods comes game by game: [url=https://github.com/Yorivel/stroma/issues/new]ask for yours on GitHub[/url].
 [/list]
 
@@ -130,9 +130,9 @@ While a game runs, however it was started, Stroma locks itself so nothing change
 
 [size=4][b]Coming from another mod manager[/b][/size]
 [list]
-[*][i]Import from Another Mod Manager...[/i] brings in a setup of Mod Organizer 2 or Vortex: mods with their versions, Nexus pages and notes, and each profile with its order, separators and what is on. Mod Organizer 2's Overwrite folder comes along as a mod.
+[*][i]Import from Another Mod Manager...[/i] brings in a setup of Mod Organizer 2 or Vortex: mods with their versions, Nexus pages and notes, and each profile with its order, separators, what is on and Skyrim's plugin order. Mod Organizer 2's Overwrite folder comes along as a mod.
 [*]The other manager's files are only read, never changed. Import again and only what is missing is copied.
-[*]Not brought over: plugin orders, Vortex's choices for single files, and Mod Organizer 2's own saves for each profile.
+[*]Not brought over: Vortex's choices for single files, and Mod Organizer 2's own saves for each profile.
 [/list]
 
 [size=4][b]A game folder that already has mods[/b][/size]
@@ -206,7 +206,7 @@ Stroma updates itself: it tells you when a new version is ready and installs it 
 
 [size=5][color=#3794ff]Status[/color][/size]
 
-Stroma is in early development (version 0.x) and changes quickly. Check the [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md]changelog[/url] for what's new. Please report bugs on [url=https://github.com/Yorivel/stroma/issues/new]GitHub[/url], with the log from [font=Consolas]%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log[/font] attached.
+Stroma is in early development (version 0.x) and changes quickly. Check the [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md]changelog[/url] for what's new. Please report bugs on [url=https://github.com/Yorivel/stroma/issues/new]GitHub[/url], with the log from [font=Consolas]%APPDATA%\Stroma\Logs\stroma.log[/font] attached.
 
 [line]
 

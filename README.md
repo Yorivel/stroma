@@ -28,7 +28,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 How the code is organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The rules it follows (commits, comments,
 logging): [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Logs: `%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log`.
+Logs: `%APPDATA%\Stroma\Logs\stroma.log`.
 
 ## Conventions
 

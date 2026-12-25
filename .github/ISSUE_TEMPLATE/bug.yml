@@ -40,7 +40,7 @@ body:
     attributes:
       label: Log
       description: |
-        Drag `stroma.log` here from `%LOCALAPPDATA%\com.yorivel.stroma\logs\` (or Output > Stroma in the app). It lists your games, mod names and folders, but never your Nexus Mods sign-in.
+        Drag `stroma.log` here from `%APPDATA%\Stroma\Logs\` (or Output > Stroma in the app). It lists your games, mod names and folders, but never your Nexus Mods sign-in.
   - type: textarea
     id: mods
     attributes:
