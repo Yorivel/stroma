@@ -8,7 +8,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Branch `feat/skyrim`, pushed:** support for Skyrim Special Edition, all 5 steps built, reviewed (11 faults, all repaired) and tried in the
   real game. `main` has the UX audit, not released. Both come out as **one release**; merging and releasing wait for the user's OK.
 - **Last done:** the real Skyrim with 51 mods, and what it showed (the day's entry below).
-- **Next:** the plan for #89 (conflict rules), nothing built before the user's OK. Then #50.
+- **Waiting for the user:** #93 (merge and release both, recommended) and #89 (the plan for the conflict rules; nothing built).
+- **Next:** what they decide; meanwhile #50, or small accessibility findings.
 - **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
   ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
 - **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
