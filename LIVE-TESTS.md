@@ -390,12 +390,38 @@ A path without spaces is wider than the notification (462 px in 386 px) and is c
 
 The part is kept and used, but nothing shows it: no paused download, and the button says Install.
 
+### With the Recycle Bin on (2026-12-25)
+
+Turned on for one drive with the user's OK, off again after. On the invisible desktop, in the test libraries.
+
+| Test                                                | What happened                                                                                          | Result |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------ |
+| A mod deleted                                       | One question, "Move to Recycle Bin", says it can be restored; it is in the bin; the next row is active | passed |
+| Restored from the bin in Windows, then Refresh      | Every file back, letters like ü and ł too. The mod is at the bottom of the list and off                | passed |
+| Three mods at once                                  | One question that names them; three entries in the bin                                                 | passed |
+| One file in a mod's window                          | One question; the file is in the bin                                                                   | passed |
+| Reinstall a mod                                     | No question; the old version is in the bin                                                             | passed |
+| A mod larger than the bin (a sparse file of 120 GB) | Two questions, one after the other. Nothing is deleted before Stroma's own is answered with yes        | FAILED |
+
+Not tried: Delete Permanently in that last case, a restore while the mod's name is taken again.
+
+#### FAILED (small): two questions for something larger than the Recycle Bin
+
+Windows shows its own first ("This folder is too big to recycle. Do you want to permanently delete it?", Yes or No). Whatever the answer,
+Stroma then asks "Failed to delete using the Recycle Bin. Do you want to permanently delete instead?". After No, its reason reads "Windows'
+error 0x80270000"; after Yes, the log says "Windows deleted something for good", though everything was still there. In `recycle_bin.rs`,
+`FOF_WANTNUKEWARNING` brings up Windows' question in spite of `FOF_NO_UI`; the comment there expects none without a window.
+
+#### To think about: where a restored mod goes
+
+It comes back at the bottom of the load order and off. Its old place is gone from every profile, as the question says ("It leaves every
+profile").
+
 ### Still open
 
 - **With a game started:** a start slower than ten seconds, a launcher of its own (none of the games Stroma can start with mods opens one on
   this PC), Cancel while mods are prepared, a save made in the
   game, the file commands of a mod's window greyed out, Show in Game Log, Own Settings' first start.
-- **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
 - **The user's account:** what is named under "Not tried" above.
 - **Not done:** Narrator by ear, 150 % display scale, a drive pulled out, the parity checks
   that need the dev server.
