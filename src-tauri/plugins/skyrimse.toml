@@ -14,6 +14,10 @@ through = ['skse64_loader.exe']
 [mods]
 # (ENB and ReShade lie beside the exe, with their folders there)
 folders = ["Data", "enbseries", "reshade-shaders"]
+# Most archives start in Data, and all in them belongs there. At the top beside the exe: DLLs that take the place of the
+# game's (ENB's d3d11.dll, SSE Engine Fixes' d3dx9_42.dll), and ENB's and ReShade's settings.
+inside = 'Data'
+top-files = ["*.dll", "*enblocal.ini", "*enbseries.ini", "*enbgrasscollisions.ini", "*enbraindrops.dds", "*reshade.ini", "*reshadepreset.ini"]
 
 # Files that lie loose in a mod's archive, and the folder they belong in. A plugin's .ini goes with it by its name; an ENB's
 # stays beside the exe.
@@ -23,6 +27,8 @@ folders = ["Data", "enbseries", "reshade-shaders"]
 "*.esl" = 'Data'
 "*.bsa" = 'Data'
 "*.modgroups" = 'Data'
+"*.psc" = 'Data\Source\Scripts'
+"*.pex" = 'Data\Scripts'
 # (settings that SKSE plugins look for in Data by the end of their names: SPID, KID, Base Object Swapper, AnimObject Swapper,
 # FormList Manipulator)
 "*_DISTR.ini" = 'Data'
@@ -52,6 +58,8 @@ grass = 'Data\grass'
 lodsettings = 'Data\lodsettings'
 trees = 'Data\trees'
 dialogueviews = 'Data\dialogueviews'
+translations = 'Data\interface\translations'
+Seasons = 'Data\Seasons'
 # (those of SKSE's plugins and of tools)
 SKSE = 'Data\SKSE'
 MCM = 'Data\MCM'

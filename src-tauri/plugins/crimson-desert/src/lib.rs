@@ -6,7 +6,8 @@
 use std::path::Path;
 
 use stroma_game_api::{
-    FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress, Result, Use,
+    is_leftover, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress,
+    Result, Use,
 };
 
 pub mod dmm;
@@ -87,7 +88,7 @@ impl GamePlugin for CrimsonDesert {
 
     /// XML, partial files and JSON changes are merged; readmes are nothing to the game.
     fn shares(&self, path: &str) -> bool {
-        make::shares(path)
+        is_leftover(path) || make::shares(path)
     }
 
     /// `bin64\`, the folders of the packs, and what becomes a packed file ([`mod@uses`]).

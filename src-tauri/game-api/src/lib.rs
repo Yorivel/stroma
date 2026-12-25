@@ -242,8 +242,21 @@ pub enum Start<'a> {
 /// own (in its folders), it is the game's all the same.
 #[must_use]
 pub fn is_document(path: &str) -> bool {
-    const KINDS: &[&str] = &["txt", "md", "rtf", "pdf", "url", "png", "jpg", "jpeg", "gif", "webp"];
+    const KINDS: &[&str] = &[
+        "txt", "md", "rtf", "pdf", "doc", "docx", "odt", "xlsx", "url", "png", "jpg", "jpeg", "gif", "webp", "psd",
+        "xcf",
+    ];
     path.rsplit_once('.').is_some_and(|(_, end)| KINDS.iter().any(|kind| end.eq_ignore_ascii_case(kind)))
+}
+
+/// Whether the file at `path` in a mod is a mod manager's or a computer's, which no game reads: the installer's folder,
+/// Mod Organizer's and Vortex's notes, what macOS and git leave behind. Mods share these names without a conflict.
+#[must_use]
+pub fn is_leftover(path: &str) -> bool {
+    const FILES: &[&str] = &["meta.ini", "vortex_override_instructions.json", "desktop.ini", ".gitignore", ".ds_store"];
+    const FOLDERS: &[&str] = &["fomod", "__macosx", ".git", ".github", ".vscode"];
+    let (among, name) = path.split_once('\\').map_or((FILES, path), |(top, _)| (FOLDERS, top));
+    among.iter().any(|known| known.eq_ignore_ascii_case(name))
 }
 
 /// What a game does with a mod's file ([`GamePlugin::uses`]).

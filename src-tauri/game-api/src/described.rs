@@ -17,6 +17,9 @@
 //!
 //! [mods]
 //! folders = ["archive", "bin"]            # the game's folders mods add to
+//! inside = 'Data'                         # most archives start in this folder: with a top folder or a loose file of it,
+//!                                         # all else at the archive's top goes there too, but documents and top files
+//! top-files = ["*.dll", "*enblocal.ini"]  # files that belong beside the exe, at the game folder's top
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go, and with each the files of its name
 //!                                         # (`a.ini` beside `a.esp`; not a readme); also by more of the name, "*_KID.ini"
@@ -72,8 +75,8 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Needs, Official,
-    PluginFiles, Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
+    check_profile_path, io, is_document, is_leftover, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Needs,
+    Official, PluginFiles, Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -169,6 +172,9 @@ struct StartTable {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct ModsTable {
     folders: Vec<String>,
+    inside: Option<String>,
+    #[serde(default)]
+    top_files: Vec<String>,
     #[serde(default)]
     loose_files: BTreeMap<String, String>,
     #[serde(default)]
@@ -205,6 +211,10 @@ pub struct Described {
     content: Vec<&'static str>,
     /// The endings of loose files (`.archive`), each with the folder they go to.
     loose_files: Vec<(String, String)>,
+    /// The folder most archives start in.
+    inside: Option<String>,
+    /// The endings of the files that belong at the game folder's top.
+    top_files: Vec<String>,
     /// Folders at a mod's top (`Override`), each with the folder it belongs in (`Data\Override`).
     top_folders: Vec<(String, String)>,
     packed: Option<Archives>,
@@ -266,6 +276,24 @@ fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, Str
     Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list) })
 }
 
+/// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
+fn folder_dll(file: &File) -> std::result::Result<(), String> {
+    let Some(dll) = &file.start.folder_dll else { return Ok(()) };
+    // (the loader would start a game that has the virtual file system twice: not built, as no game needs it)
+    if !file.start.through.is_empty() {
+        return Err(format!("\"{dll}\" can't be the folder DLL of a game started through a loader"));
+    }
+    let (folder, name) = dll.rsplit_once('\\').unwrap_or(("", dll));
+    let exe_folder = file.game.exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
+    if !FOLDER_DLLS.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+        return Err(format!("\"{dll}\" can't be the folder DLL: Stroma's is built as {}", FOLDER_DLLS.join(" or ")));
+    }
+    if !folder.eq_ignore_ascii_case(exe_folder) {
+        return Err(format!("\"{dll}\" can't be the folder DLL: it goes beside the exe, which imports it"));
+    }
+    Ok(())
+}
+
 impl Described {
     /// Reads the file's `text`.
     ///
@@ -279,6 +307,7 @@ impl Described {
         let known = file.requirements.iter().flat_map(|r| r.by_file.keys());
         paths
             .chain(known)
+            .chain(&file.mods.inside)
             .chain(&file.rebuilt.folders)
             .chain(&file.start.through)
             .chain(packed)
@@ -294,23 +323,7 @@ impl Described {
                 inside(&path)
             })?;
         }
-        if let Some(dll) = &file.start.folder_dll {
-            // (the loader would start a game that has the virtual file system twice: not built, as no game needs it)
-            if !file.start.through.is_empty() {
-                return Err(format!("\"{dll}\" can't be the folder DLL of a game started through a loader"));
-            }
-            let (folder, name) = dll.rsplit_once('\\').unwrap_or(("", dll));
-            let exe_folder = file.game.exe.rsplit_once('\\').map_or("", |(folder, _)| folder);
-            if !FOLDER_DLLS.iter().any(|known| known.eq_ignore_ascii_case(name)) {
-                return Err(format!(
-                    "\"{dll}\" can't be the folder DLL: Stroma's is built as {}",
-                    FOLDER_DLLS.join(" or ")
-                ));
-            }
-            if !folder.eq_ignore_ascii_case(exe_folder) {
-                return Err(format!("\"{dll}\" can't be the folder DLL: it goes beside the exe, which imports it"));
-            }
-        }
+        folder_dll(&file)?;
         if let Some(name) = file.mods.top_folders.keys().find(|name| inside(name).is_err() || name.contains('\\')) {
             return Err(format!("\"{name}\" isn't a folder's name, like Override"));
         }
@@ -356,6 +369,8 @@ impl Described {
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
+            inside: file.mods.inside,
+            top_files: file.mods.top_files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?,
             top_folders: file.mods.top_folders.into_iter().collect(),
             packed: file.packed.map(archives).transpose()?,
             rebuilt: file.rebuilt.folders.into_iter().map(keep).collect(),
@@ -374,6 +389,81 @@ impl Described {
     }
 }
 
+/// The names in `dir`, each with whether it is a folder.
+fn names(dir: &Path) -> Result<Vec<(String, bool)>> {
+    let entry = |e: std::io::Result<std::fs::DirEntry>| {
+        let e = e.map_err(io("read", dir))?;
+        Ok((e.file_name().to_string_lossy().into_owned(), e.path().is_dir()))
+    };
+    std::fs::read_dir(dir).map_err(io("read", dir))?.map(entry).collect()
+}
+
+/// Whether anything in `dir` is more than a document (a folder of screenshots has nothing else).
+fn has_content(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        if e.path().is_dir() {
+            has_content(&e.path())
+        } else {
+            !is_document(&e.file_name().to_string_lossy())
+        }
+    })
+}
+
+impl Described {
+    /// The folder that files named `name` go to when they lie loose.
+    fn loose_place(&self, name: &str) -> Option<&String> {
+        let name = name.to_ascii_lowercase();
+        self.loose_files.iter().find(|(end, _)| name.ends_with(end)).map(|(_, folder)| folder)
+    }
+
+    /// Whether a file named `name` belongs at the game folder's top.
+    fn is_top_file(&self, name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        self.top_files.iter().any(|end| lower.ends_with(end))
+            || self.through.iter().any(|t| t.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether these names, a folder's, are a tool's: it has a program that isn't the script extender's loader.
+    fn is_tool(&self, names: &[(String, bool)]) -> bool {
+        names.iter().any(|(name, dir)| !dir && name.to_ascii_lowercase().ends_with(".exe") && !self.is_top_file(name))
+    }
+
+    /// Whether the archive's files at `root` start in the `inside` folder: something of it is there, and neither a tool
+    /// nor any of the game's own top folders.
+    fn starts_inside(&self, root: &Path) -> bool {
+        let Ok(names) = names(root) else { return false };
+        let is_in = |folder: &str, name: &str| folder.eq_ignore_ascii_case(name);
+        !self.is_tool(&names)
+            && !names.iter().any(|(name, dir)| *dir && self.folders.iter().any(|f| is_in(f, name)))
+            && names.iter().any(|(name, dir)| {
+                if *dir {
+                    self.top_folders.iter().any(|(top, _)| is_in(top, name))
+                } else {
+                    self.loose_place(name).is_some()
+                }
+            })
+    }
+
+    /// Moves what is at `root` into its folder `inside`, but documents, top files, and what has a place of its own.
+    fn gather(&self, root: &Path, inside: &str) -> Result<()> {
+        for (name, dir) in names(root)? {
+            let stays = if dir {
+                is_leftover(&format!("{name}\\"))
+                    || self.top_folders.iter().any(|(top, _)| top.eq_ignore_ascii_case(&name))
+                    || !has_content(&root.join(&name))
+            } else {
+                is_leftover(&name) || is_document(&name) || self.is_top_file(&name) || self.loose_place(&name).is_some()
+            };
+            if !stays {
+                let to = root.join(inside).join(&name);
+                std::fs::create_dir_all(root.join(inside)).map_err(io("create", root.join(inside)))?;
+                std::fs::rename(root.join(&name), &to).map_err(io("move", root.join(&name)))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl GamePlugin for Described {
     fn game(&self) -> &Game {
         &self.game
@@ -389,6 +479,9 @@ impl GamePlugin for Described {
 
     /// Puts the top folders and the loose files at the archive's top into their folders.
     fn prepare(&self, root: &Path) -> Result<Prepared> {
+        if let Some(inside) = self.inside.as_ref().filter(|_| self.starts_inside(root)) {
+            self.gather(root, inside)?;
+        }
         for entry in std::fs::read_dir(root).map_err(io("read", root))? {
             let entry = entry.map_err(io("read", root))?;
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -405,10 +498,7 @@ impl GamePlugin for Described {
             }
         }
         let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_lowercase();
-        let place = |name: &str| {
-            let name = name.to_ascii_lowercase();
-            self.loose_files.iter().find(|(end, _)| name.ends_with(end)).map(|(_, folder)| folder)
-        };
+        let place = |name: &str| self.loose_place(name);
         let known: BTreeMap<String, &String> = loose.iter().filter_map(|n| Some((stem(n), place(n)?))).collect();
         for name in &loose {
             // (`a.ini` goes with `a.esp`: it is that plugin's)
@@ -422,7 +512,7 @@ impl GamePlugin for Described {
     }
 
     fn shares(&self, path: &str) -> bool {
-        !path.contains('\\') && is_document(path)
+        is_leftover(path) || !path.contains('\\') && is_document(path)
     }
 
     fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
@@ -443,8 +533,16 @@ impl GamePlugin for Described {
         Ok(Making { made, ..Making::default() })
     }
 
-    fn uses(&self, path: &str, _: &Path, game: Option<&Path>) -> Use {
+    fn uses(&self, path: &str, file: &Path, game: Option<&Path>) -> Use {
         let top = path.split('\\').next().unwrap_or(path);
+        if is_leftover(path) {
+            return Use::Nothing;
+        }
+        // (a program with its DLLs is a tool: the DLLs aren't the game's)
+        let of_a_tool = || self.is_tool(&file.parent().and_then(|dir| names(dir).ok()).unwrap_or_default());
+        if !path.contains('\\') && self.is_top_file(path) && !of_a_tool() {
+            return Use::Used;
+        }
         // (what the game has at its top is its own, also when the file here doesn't name it)
         if path.contains('\\') && self.folders.iter().any(|f| f.eq_ignore_ascii_case(top))
             || game.is_some_and(|game| game.join(top).exists())
@@ -614,6 +712,71 @@ mod tests {
         {
             assert!(tmp.path().join(file).is_file(), "{file}");
         }
+    }
+
+    #[test]
+    fn an_archive_that_starts_in_the_data_folder_goes_there_whole() {
+        let text = TEXT
+            .replace("[mods]", "[mods]\ninside = 'Data'\ntop-files = ['*.dll']")
+            .replace(r#""archive", "bin""#, r#""Data", "enb""#)
+            .replace(
+                r#"{ "*.Archive" = 'archive\mod' }"#,
+                r"{ '*.esp' = 'Data' }
+top-folders = { Meshes = 'Data\meshes' }",
+            );
+        let game = Described::read(&text).unwrap();
+        let laid = |files: &[&str]| {
+            let tmp = tempfile::tempdir().unwrap();
+            for file in files {
+                let path = tmp.path().join(file);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, "").unwrap();
+            }
+            game.prepare(tmp.path()).unwrap();
+            move |file: &str| tmp.path().join(file).is_file()
+        };
+        let there = laid(&[
+            "a.esp",
+            "other.ini",
+            r"Seasons\a.ini",
+            r"meshes\b.nif",
+            r"Pictures\c.png",
+            r"fomod\info.xml",
+            "d.dll",
+            "readme.txt",
+        ]);
+        for file in [
+            r"Data\a.esp",
+            r"Data\other.ini",
+            r"Data\Seasons\a.ini",
+            r"Data\meshes\b.nif",
+            r"Pictures\c.png",
+            r"fomod\info.xml",
+            "d.dll",
+            "readme.txt",
+        ] {
+            assert!(there(file), "{file}");
+        }
+        // (it starts at the game's folder; and nothing says where it starts)
+        assert!(laid(&["a.ini", r"enb\b.fx", r"meshes\c.nif"])("a.ini"));
+        assert!(laid(&["a.ini", r"Option\b.nif"])(r"Option\b.nif"));
+        assert!(laid(&["Tool.exe", "Tool.ini", r"meshes\b.nif"])("Tool.ini"));
+    }
+
+    #[test]
+    fn a_dll_beside_the_exe_is_used_but_not_a_tools() {
+        let text = TEXT.replace("[mods]", "[start]\nthrough = ['loader.exe']\n[mods]\ntop-files = ['*.dll']");
+        let game = Described::read(&text).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let used = |file: &str| game.uses(file, &tmp.path().join(file), None);
+        for file in ["loader.exe", "a.dll"] {
+            std::fs::write(tmp.path().join(file), "").unwrap();
+            assert_eq!(used(file), Use::Used, "{file}");
+        }
+        std::fs::write(tmp.path().join("Tool.exe"), "").unwrap();
+        assert_eq!(used("a.dll"), Use::Elsewhere);
+        assert_eq!(used("meta.ini"), Use::Nothing);
+        assert!(game.shares("meta.ini") && game.shares(r"fomod\ModuleConfig.xml") && !game.shares(r"bin\meta.ini"));
     }
 
     #[test]

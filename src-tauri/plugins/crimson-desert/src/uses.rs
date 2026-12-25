@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use stroma_game_api::{is_document, Use};
+use stroma_game_api::{is_document, is_leftover, Use};
 
 use crate::dmm::GAME_ROOTS;
 use crate::make::{extension, has_place, is_xml, read};
@@ -15,6 +15,9 @@ use crate::xml::Doc;
 
 /// What the game does with a mod's `file` at `path`; `game` is its folder, when known.
 pub fn uses(path: &str, file: &Path, game: Option<&Path>) -> Use {
+    if is_leftover(path) {
+        return Use::Nothing;
+    }
     let end = extension(path);
     let place = place::of(path);
     match (place, path.split_once('\\')) {
@@ -113,6 +116,7 @@ mod tests {
         }
         assert_eq!(asked("README.md", ""), Use::Nothing);
         assert_eq!(asked("settings.json", "{}"), Use::Nothing);
+        assert_eq!(asked(r"fomod\ModuleConfig.xml", "<a/>"), Use::Nothing);
         assert!(broken(asked("x.json", "{ oops")));
         assert!(broken(asked(r"ui\x.xml", "<a")));
         assert!(broken(asked(r"ui\x.dds.merge", "")));
