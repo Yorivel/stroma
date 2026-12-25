@@ -47,6 +47,13 @@ pub struct Unpacker<'a> {
     pub told: Option<&'a dyn Fn(f32)>,
 }
 
+impl Unpacker<'_> {
+    /// Whether it can unpack the archive at `path`.
+    fn reads(&self, path: &str) -> bool {
+        self.seven_zip.is_some() || !needs_seven_zip(Path::new(path))
+    }
+}
+
 /// An archive unpacked and prepared, waiting to go into `Mods\` ([`GameSetup::finish`]). Dropped unfinished, its
 /// staging folder is removed.
 #[derive(Debug)]
@@ -202,9 +209,10 @@ impl Staged {
     }
 
     /// Lays it out as Stroma finds it: from the folder its files start in. When the game gets nothing from it so, from
-    /// the one folder in there (a leftover wrapper, a folder too many), or the one archive, and on inwards; when that
-    /// doesn't help either, as at first.
-    fn lay_out_itself(&mut self, judge: Judge, unpacker: Unpacker) -> Result<()> {
+    /// the one folder in there (a leftover wrapper, a folder too many), or the one archive, and on inwards; with
+    /// `several`, archives side by side become folders, for the plugin to find the mod's variants or modules in (#92).
+    /// When that doesn't help either, as at first.
+    fn lay_out_itself(&mut self, judge: Judge, unpacker: Unpacker, several: bool) -> Result<()> {
         let first = content_root(&self.all(), judge);
         let mut root = first.clone();
         loop {
@@ -215,6 +223,12 @@ impl Staged {
             }
             let Some(next) = self.only_one_inside(&root, unpacker)? else { break };
             root = next;
+        }
+        if several && self.unpack_side_by_side(&root, judge, unpacker)? {
+            self.lay_out(&self.own.clone(), judge)?;
+            if self.look.trouble.is_none() {
+                return Ok(());
+            }
         }
         self.own = Layout::of(first.clone());
         if root == first {
@@ -227,18 +241,52 @@ impl Staged {
     /// The only folder in the archive's folder `root`, whatever files are beside it; without one, the only archive in
     /// it, unpacked.
     fn only_one_inside(&self, root: &str, unpacker: Unpacker) -> Result<Option<String>> {
-        let inside = |f: &&FileView| f.path.rsplit_once('\\').map_or("", |(dir, _)| dir) == root;
-        let files = self.files()?;
-        let (dirs, plain): (Vec<_>, Vec<_>) = files.iter().filter(inside).partition(|f| f.dir);
-        let archives: Vec<_> = plain.into_iter().filter(|f| is_archive(Path::new(&f.path))).collect();
+        let (dirs, archives) = self.folders_and_archives(root)?;
         Ok(match (&dirs[..], &archives[..]) {
-            ([only], _) => Some(only.path.clone()),
-            ([], [only]) if unpacker.seven_zip.is_some() || !needs_seven_zip(Path::new(&only.path)) => {
-                self.unpack_inside(&only.path, unpacker)?;
-                Some(only.path.clone())
+            ([only], _) => Some(only.clone()),
+            ([], [only]) if unpacker.reads(only) => {
+                self.unpack_inside(only, unpacker)?;
+                Some(only.clone())
             }
             _ => None,
         })
+    }
+
+    /// The paths of the folders and of the archives right in the archive's folder `root`.
+    fn folders_and_archives(&self, root: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let inside = |f: &FileView| f.path.rsplit_once('\\').map_or("", |(dir, _)| dir) == root;
+        let here = self.files()?.into_iter().filter(inside);
+        let (dirs, plain): (Vec<_>, Vec<_>) = here.partition(|f| f.dir);
+        let paths = |files: Vec<FileView>| files.into_iter().map(|f| f.path);
+        Ok((paths(dirs).collect(), paths(plain).filter(|p| is_archive(Path::new(p))).collect()))
+    }
+
+    /// Unpacks the archives side by side in the archive's folder `root`, when there are several and no folder: each into
+    /// a folder named after it, without the wrapper it may have. Whether it did.
+    fn unpack_side_by_side(&self, root: &str, judge: Judge, unpacker: Unpacker) -> Result<bool> {
+        let (dirs, archives) = self.folders_and_archives(root)?;
+        if !dirs.is_empty() || archives.len() < 2 || !archives.iter().all(|a| unpacker.reads(a)) {
+            return Ok(false);
+        }
+        for path in archives {
+            self.unpack_inside(&path, unpacker)?;
+            let folder = self.all().join(mod_files::inside(&path)?);
+            // (a folder of the game's own, `ui`, isn't one: the game uses what is in there)
+            let wrapper = content_root(&folder, judge);
+            if !wrapper.is_empty() && judge.look(&folder, &ModInfo::default()).trouble.is_some() {
+                let into = self.staging.join("Unpacking");
+                std::fs::rename(folder.join(&wrapper), &into).map_err(io("move", folder.join(&wrapper)))?;
+                std::fs::remove_dir(&folder).map_err(io("remove", &folder))?;
+                std::fs::rename(&into, &folder).map_err(io("move into place", &folder))?;
+            }
+            // (Windows takes no name that ends in a dot or a space)
+            let name = folder.file_stem().unwrap_or_default().to_string_lossy();
+            let named = folder.with_file_name(name.trim_end_matches(['.', ' ']));
+            if named.parent() == folder.parent() && !named.exists() {
+                std::fs::rename(&folder, &named).map_err(io("rename", &folder))?;
+            }
+        }
+        Ok(true)
     }
 
     /// Unpacks the archive at `path` among the archive's files: a folder of its name takes its place. Nothing when there
@@ -257,7 +305,14 @@ impl Staged {
 
     /// Lays it out as the user sorted an earlier version (`kept`), when this one is like it, else as Stroma finds it.
     fn sort(&mut self, kept: Option<&Layout>, judge: Judge, unpacker: Unpacker) -> Result<()> {
-        self.lay_out_itself(judge, unpacker)?;
+        if let Some(kept) = kept {
+            // (what the user picked may be in one of several archives, by the archive's name)
+            self.lay_out_itself(judge, unpacker, false)?;
+            if self.lay_out_as_before(kept, judge, unpacker)? {
+                return Ok(());
+            }
+        }
+        self.lay_out_itself(judge, unpacker, true)?;
         if let Some(kept) = kept {
             self.lay_out_as_before(kept, judge, unpacker)?;
         }
@@ -272,7 +327,7 @@ impl Staged {
         for path in layout.paths() {
             // (what is in an archive inside the archive)
             for (end, _) in path.match_indices('\\').chain([(path.len(), "")]) {
-                if !path.is_empty() && (unpacker.seven_zip.is_some() || !needs_seven_zip(Path::new(&path[..end]))) {
+                if !path.is_empty() && unpacker.reads(&path[..end]) {
                     self.unpack_inside(&path[..end], unpacker)?;
                 }
             }
@@ -478,6 +533,19 @@ pub fn archives_named() -> String {
 /// Whether unpacking `path` takes 7-Zip (a rar archive).
 pub fn needs_seven_zip(path: &Path) -> bool {
     extension(path).as_deref() == Some("rar")
+}
+
+/// Whether a zip or 7z archive has one inside that only 7-Zip unpacks.
+pub fn holds_one_for_seven_zip(path: &Path) -> bool {
+    let is_one = |name: &str| needs_seven_zip(Path::new(name));
+    match extension(path).as_deref() {
+        Some("zip") => std::fs::File::open(path)
+            .ok()
+            .and_then(|file| zip::ZipArchive::new(file).ok())
+            .is_some_and(|zip| zip.file_names().flatten().any(|name| is_one(&name))),
+        Some("7z") => sevenz_rust2::Archive::open(path).is_ok_and(|a| a.files.iter().any(|f| is_one(f.name()))),
+        _ => false,
+    }
 }
 
 fn extension(path: &Path) -> Option<String> {
@@ -1346,6 +1414,57 @@ mod tests {
         assert_eq!(laid(&staged), ["ui\\x.css"]);
         assert_eq!(staged.layout().root, "Inner.zip\\Inner");
         assert_eq!(staged.info.layout, None, "found by Stroma itself");
+    }
+
+    /// Stages a Crimson Desert archive that holds the archives `inner`, in a folder and beside a readme.
+    fn stage_several(lib: &GameSetup, dir: &Path, file: &str, inner: &[(&str, &[(&str, &str)])]) -> Staged {
+        let outer = dir.join(file);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&outer).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("Pick/readme.txt", options).unwrap();
+        for (name, entries) in inner {
+            let made = dir.join(name);
+            zip_with(&made, entries);
+            zip.start_file(format!("Pick/{name}"), options).unwrap();
+            zip.write_all(&std::fs::read(&made).unwrap()).unwrap();
+        }
+        zip.finish().unwrap();
+        lib.stage(&outer, CRIMSON, Unpacker::default(), None).unwrap()
+    }
+
+    #[test]
+    fn archives_side_by_side_are_the_mods_variants_or_modules() {
+        let (dir, lib) = library();
+        let parts = |staged: &Staged| {
+            let parts = staged.info.parts().expect("it has parts");
+            (parts.kind, parts.list.iter().map(|p| p.folder.clone()).collect::<Vec<_>>())
+        };
+        // (the same file in each, one of them in a wrapper; a name that ends in a space without its extension)
+        let same: &[(&str, &[(&str, &str)])] =
+            &[("Black .zip", &[("Black/ui/x.css", "b")]), ("White 1.2.zip", &[("ui/x.css", "w")])];
+        let staged = stage_several(&lib, dir.path(), "same.zip", same);
+        assert_eq!(staged.look().trouble, None);
+        assert_eq!(parts(&staged), (stroma_game_api::PartsKind::Variants, vec!["Black".into(), "White 1.2".into()]));
+        assert_eq!(staged.info.layout, None, "found by Stroma itself");
+
+        let other: &[(&str, &[(&str, &str)])] = &[("A.zip", &[("ui/a.css", "a")]), ("B.zip", &[("ui/b.css", "b")])];
+        let staged = stage_several(&lib, dir.path(), "other.zip", other);
+        assert_eq!(parts(&staged).0, stroma_game_api::PartsKind::Modules);
+        assert!(!holds_one_for_seven_zip(&dir.path().join("other.zip")));
+        zip_with(&dir.path().join("rar.zip"), &[("Pick/A.rar", "")]);
+        assert!(holds_one_for_seven_zip(&dir.path().join("rar.zip")));
+
+        // (the game's own folder at an archive's top is no wrapper; the outer archive's neither)
+        let staged = stage(&lib, dir.path(), "top.zip", &[("ui/x.css", "x")]);
+        assert_eq!((&staged.look().trouble, laid(&staged)), (&None, vec!["ui\\x.css".to_string()]));
+
+        // (one the user sorted by hand, by the archive's name, is found the same way in the next version)
+        let mut by_hand = lib.stage(&dir.path().join("same.zip"), CRIMSON, Unpacker::default(), None).unwrap();
+        by_hand.info.layout = Some(Layout::of("Pick\\White 1.2.zip".into()));
+        let name = by_hand.name().unwrap();
+        lib.finish(by_hand, &name, true).unwrap();
+        let again = lib.stage(&dir.path().join("same.zip"), CRIMSON, Unpacker::default(), Some(&name)).unwrap();
+        assert_eq!((laid(&again), again.info.parts().is_none()), (vec!["ui\\x.css".to_string()], true));
     }
 
     #[test]

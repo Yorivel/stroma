@@ -637,17 +637,28 @@ fn failure(archive: &std::path::Path, reason: String, replaces: Option<String>) 
     Failed { file: archive.display().to_string(), reason, replaces }
 }
 
-/// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it.
+/// 7-Zip, fetched when it isn't there yet, if one of `archives` needs it, or one inside it does (then without an error
+/// when it can't be had: the rest installs).
 async fn seven_zip_for(
     app: &tauri::AppHandle,
-    mut archives: impl Iterator<Item = &std::path::Path>,
+    archives: impl Iterator<Item = &std::path::Path>,
     task: Option<&Cancellable>,
 ) -> Answer<Option<std::path::PathBuf>> {
+    use crate::library::install;
     use tauri::Manager;
-    if !archives.any(crate::library::install::needs_seven_zip) {
+    let archives: Vec<&std::path::Path> = archives.collect();
+    let needed = archives.iter().any(|a| install::needs_seven_zip(a));
+    if !needed && !archives.iter().any(|a| install::holds_one_for_seven_zip(a)) {
         return Ok(None);
     }
-    Ok(Some(answer(app.state::<crate::tools::Tools>().seven_zip(app, task.map(|t| &*t.1)).await)?))
+    match app.state::<crate::tools::Tools>().seven_zip(app, task.map(|t| &*t.1)).await {
+        Ok(path) => Ok(Some(path)),
+        Err(e) if !needed => {
+            log::warn!("{e}");
+            Ok(None)
+        }
+        Err(e) => answer(Err(e)),
+    }
 }
 
 /// Gets a mod's files ready for the user to sort (#55): those of `archive` ("Choose Files..." on a download), or of the
