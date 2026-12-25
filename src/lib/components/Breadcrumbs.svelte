@@ -36,6 +36,7 @@
   const ARROW = 8;
 
   async function toggle(e: MouseEvent & { currentTarget: HTMLElement }, index: number) {
+    if (items[index].run) return items[index].run();
     if (open?.index === index) return close(true);
     open = null;
     if (!items[index].picker) return;

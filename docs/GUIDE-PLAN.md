@@ -63,8 +63,9 @@ followed once **as the page says it**, in the build that is going to be released
 
 **The guide in Stroma**
 
-- [ ] Once the guide is public: Help > Guide, Help > Search Guide..., and a guide row of the Command Palette open the right page and, for a
-      section, the right place on it.
+- [ ] Help > Guide, Help > Search Guide..., a guide row of the Command Palette, and Learn More in Get Started open the right page, with its
+      pictures.
+- [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
 
 **Your games**
 
@@ -90,8 +91,9 @@ followed once **as the page says it**, in the build that is going to be released
 
 - A GitBook space connected to this repository (Git Sync, branch `main`), once the guide is merged.
 - Until Nexus Mods gives Stroma its own sign-in (#32), Quick Setup explains the API key; it changes with that.
-- The Command Palette's guide rows and Help > Guide open `https://strahlimeier.gitbook.io/stroma/` (`GUIDE` in `src/lib/guide.ts`): the
-  guide has to be public there **before** a release with them. If GitBook gives it another address, change `GUIDE`.
+- The guide is built into Stroma too (Help > Guide), pictures included: the placeholders have to be replaced **before** a release, and
+  GIFs kept small, as they make the download bigger. `src/lib/guide.test.ts` fails when a link or a picture leads nowhere, or a page uses
+  Markdown Stroma can't show. GitBook doesn't have to be public for it.
 - Known Issues (`guide/help/known-issues.md`): a fixed one goes out in the commit that fixes it. The warning about 0.50.0 stays while people may still have it.
 
 ## The Nexus Mods page

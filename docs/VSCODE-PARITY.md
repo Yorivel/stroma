@@ -1281,11 +1281,20 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   `tools/parity/checks/onboarding_bg.py` 2026-12-13: every shared part matches (boxes, type, colours). The first
   start also adds libraries found where Stroma makes them (`X:\Stroma`, `X:\<folder>\Stroma`) on the PC's drives:
   a reinstall, or libraries brought from another PC.
-- The guide (`src/lib/guide.ts`): Help > Guide is VS Code's Help > Documentation (the browser). Stroma's own: Search Guide..., and
-  guide rows in the Command Palette, in a group under the matching commands as VS Code's "similar commands" are. VS Code's palette
-  doesn't search its documentation; a mod manager's user doesn't know the words yet. At most three rows, from three letters on, never
-  above a command, and only pages called so (else the one that says most of it), so that the palette stays a list of commands. The
-  pages of `guide/` are built in: no network until one is opened, and nothing typed leaves the PC.
+- Get Started (`GetStarted.svelte`, `workbench/getstarted.svelte.ts`; the user's choice of two mockups, `docs/mockups/get-started.html`,
+  2026-12-25): VS Code's walkthrough page (`contrib/welcomeGettingStarted`): steps at the left, one open at a time, a circle that
+  becomes a tick, the open step's picture at the right. Opened after the onboarding on a first start without games, and by Help > Get
+  Started. Stroma's differences: three steps and no list of walkthroughs (a newcomer isn't to be flooded); a step is ticked by what is
+  there, not by its button having been pressed; a game added from the page leaves the page in front, with the next step; another
+  manager's setup turns the second step into the import.
+- The guide (`src/lib/guide.ts`, `GuidePage.svelte`): Help > Guide is VS Code's Help > Documentation, in a tab instead of the browser (the
+  user's wish: nobody is sent away, it needs no network, and it is this version's). The tab is VS Code's Markdown preview: its styles
+  (`Markdown.svelte`, shared with the release notes), links to pages turn the same tab, Ctrl+F. Stroma's own: breadcrumbs to the
+  chapter, and Go Back / Go Forward through the pages read.
+- Stroma's own too: Search Guide..., and guide rows in the Command Palette, in a group under the matching commands as VS Code's "similar
+  commands" are. VS Code's palette doesn't search its documentation; a mod manager's user doesn't know the words yet. At most three
+  rows, from three letters on, never above a command, and only pages called so (else the one that says most of it), so that the palette
+  stays a list of commands.
 - The game-file check's card (`GameCheck.svelte`, the user's request 2026-12-15; Stroma's own, VS Code has no such
   check): the onboarding's card (`OnboardingCard.svelte`, shared with the onboarding) and its sign-in step's layout,
   a large codicon where the logo is. It locks the window while a check or a clean-up runs (no close button, Escape

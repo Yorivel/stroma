@@ -70,7 +70,7 @@
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
   import { Collections, tabId as collectionTabId } from '#lib/workbench/collections.svelte.ts';
   import { bestFirst } from '#lib/filters.ts';
-  import { findInGuide, GUIDE } from '#lib/guide.ts';
+  import { findInGuide, GUIDE_HOME, GUIDE_ROW, guidePage, placeParts } from '#lib/guide.ts';
   import { isTextFile } from '#lib/textfiles.ts';
   import { choosePage, type NexusPageHost } from '#lib/workbench/nexuspage.ts';
   import { NexusBrowse, tabId as browseTabId, type BrowseCard } from '#lib/workbench/browse.svelte.ts';
@@ -115,7 +115,10 @@
   import SideBar from '#lib/components/SideBar.svelte';
   import StatusBar from '#lib/components/StatusBar.svelte';
   import TitleBar from '#lib/components/TitleBar.svelte';
+  import GetStartedPage from '#lib/components/GetStarted.svelte';
+  import GuidePage from '#lib/components/GuidePage.svelte';
   import ReleaseNotes from '#lib/components/ReleaseNotes.svelte';
+  import { GET_STARTED, GetStarted } from '#lib/workbench/getstarted.svelte.ts';
   import { focusContent, nothingFocused } from '#lib/focus.ts';
   import FileEditor from '#lib/components/FileEditor.svelte';
   import { changelogSection, isMajorMinorUpdate, releaseDate } from '#lib/markdown.ts';
@@ -1931,6 +1934,9 @@
   });
   function takeRuns(now: RunningGame[]) {
     for (const r of now) if (!running.includes(r.game)) output.started(r.game);
+    // (Get Started's last step: its mods are in the game)
+    if (!explained.includes('launch') && now.some((r) => r.modded && !r.tool && r.arrived))
+      explained = [...explained, 'launch'];
     runs = now;
     unlocked = unlocked.filter((id) => now.some((r) => r.game === id));
   }
@@ -2322,6 +2328,8 @@
   /** Add Game's second question: where the game's mods live, its drive's library (the default) or a folder of the
    *  user's own (core: libraries::own_folder), which another PC has to add by hand (its notice says so once). */
   async function askPlace(appId: number, name: string, then?: (game: Game) => void) {
+    // (added from Get Started: that stays in front, with its next step)
+    const guided = activeTab === GET_STARTED.id;
     const place = await call<GamePlace>('game_place', { appId });
     if (!place) return;
     const free = place.free === null ? '' : ` · ${bytes(place.free)} free`;
@@ -2351,10 +2359,15 @@
         if (view) {
           views = { ...views, [profileTabId(game.id, view.game.profile)]: view };
           openProfile(game.id, view.game.profile);
+          if (guided) {
+            await tick(); // (its game is the one shown)
+            openTab(GET_STARTED);
+          }
         }
         if (then) then(game);
         // (its folder checked at once: a game modded by other means is told before its first launch)
-        else void checkGameFiles(game).then(() => offerImport(game));
+        // (Get Started has the import as its next step)
+        else void checkGameFiles(game).then(() => (guided ? undefined : offerImport(game)));
         askNext = game.outside === 'unasked';
         // (a folder of one's own: its notice, unless dismissed; the other libraries' were told at start)
         if (own) {
@@ -2656,7 +2669,7 @@
         return [...found, ...guide.map((row, i) => (i ? row : { ...row, separator: 'guide' }))];
       },
       onpick: ({ id }) => {
-        if (id.startsWith(GUIDE)) return openLink(id);
+        if (id.startsWith(GUIDE_ROW)) return openGuide(id.slice(GUIDE_ROW.length));
         recentCommands = [id, ...recentCommands.filter((c) => c !== id)].slice(0, COMMANDS_KEPT);
         command(id).run();
       },
@@ -2667,13 +2680,13 @@
     };
   }
 
-  /** Search Guide...: the guide's pages, and what is in them as it is typed; the one picked opens in the browser. */
+  /** Search Guide...: the guide's pages, and what is in them as it is typed; the one picked opens in the guide's tab. */
   function searchGuide() {
     quick = {
       placeholder: 'Search the guide',
       noMatches: 'Nothing in the guide',
       find: (typed) => findInGuide(typed),
-      onpick: ({ id }) => openLink(id),
+      onpick: ({ id }) => openGuide(id.slice(GUIDE_ROW.length)),
     };
   }
 
@@ -3169,8 +3182,8 @@
       explained,
       'zoom-level': zoomLevel,
       'status-bar': { visible: statusBarVisible, 'hidden-items': hiddenStatusItems },
-      tabs: tabs.map((t) => t.id),
-      'active-tab': activeTab,
+      tabs: tabs.map((t) => shownIn(t.id)),
+      'active-tab': shownIn(activeTab),
       'tab-names': Object.fromEntries(tabs.filter((t) => collections.tabs[t.id]).map((t) => [t.id, t.label])),
       ...(palettePlace ? { palette: palettePlace } : {}),
       ...(modalPlace ? { modal: modalPlace } : {}),
@@ -3242,11 +3255,28 @@
   $effect(() => appUpdate.followState());
   /** VS Code's "Release Notes: <version>" tab (releaseNotesEditor.ts; its product icon). */
   const RELEASE_NOTES = $derived<Tab>({ id: 'release-notes', label: `Release Notes: ${appVersion}`, logo: true });
+  // --- The guide (GuidePage.svelte): one tab that turns to the page asked for, and Go Back / Go Forward through the pages
+  // read. Its place among the tabs (State.toml, the history) says the page: guide:mods/conflicts.md
+  const GUIDE_TAB: Tab = { id: 'guide', label: 'Guide', icon: 'book' };
+  let guide = $state<{ file: string; to: string | null }>({ file: GUIDE_HOME, to: null });
+  /** Opens the guide: at a place in it, or where it was left. */
+  function openGuide(place?: string) {
+    if (place) {
+      const [file, to] = placeParts(place);
+      guide = { file, to };
+    }
+    openTab(GUIDE_TAB);
+  }
+  /** A tab with what it shows. */
+  const shownIn = (id: string) => (id === GUIDE_TAB.id ? GUIDE_ROW + guide.file : id);
+  /** The tab of {@link shownIn}. */
+  const tabOf = (shown: string) => (shown.startsWith(GUIDE_ROW) ? GUIDE_TAB.id : shown);
+
   /** A saved tab's id as this version knows it: the single "Mod List" tab of 0.1 became the shown profile's, the
    *  Welcome page (until 0.9) Home. */
   const savedTabId = (id: string) => {
     if (id === 'modlist' && current) return profileTabId(current.game.id, current.game.profile);
-    return id === 'welcome' ? HOME.id : id;
+    return id === 'welcome' ? HOME.id : tabOf(id);
   };
   let tabs = $state<Tab[]>([]);
   let activeTab = $state('');
@@ -3290,12 +3320,16 @@
         if (isHome(id)) return { ...HOME, id };
         if (profileOf(id)) return isThere(id) ? { id, label: '', icon: 'layers' } : null;
         if (id === RELEASE_NOTES.id) return releaseNotes ? RELEASE_NOTES : null;
+        if (id === GET_STARTED.id) return GET_STARTED;
+        if (id === GUIDE_TAB.id) return GUIDE_TAB;
         return (
           fileTabs.restored(id, games) ??
           browse.restored(id, games) ??
           collections.restored(id, games, saved?.names[id])
         );
       };
+      const read = saved?.tabs.find((id) => id.startsWith(GUIDE_ROW))?.slice(GUIDE_ROW.length);
+      if (read && guidePage(read)) guide = { file: read, to: null };
       tabs = [...new Set((saved?.tabs ?? []).map(savedTabId))].flatMap((id) => restoredTab(id) ?? []);
       const active = saved && savedTabId(saved.active);
       activeTab = active && isOpen(active) ? active : (tabs[0]?.id ?? '');
@@ -3479,7 +3513,7 @@
   // (read as it shows, and while it does when the games or what runs change)
   $effect(() => {
     void [games, runs.length];
-    if (homeShown) untrack(() => void loadHome());
+    if (homeShown || activeTab === GET_STARTED.id) untrack(() => void loadHome());
   });
 
   /** How many of each game's mods have an update, by game: asked once a run, then as Downloads has the open
@@ -3610,13 +3644,43 @@
 
   // Back / forward through the tabs shown (the title bar's arrows).
   const history = new TabHistory();
-  $effect(() => history.visit(activeTab));
-  const canGoBack = $derived(history.can(-1, isOpen));
-  const canGoForward = $derived(history.can(1, isOpen));
+  const isShown = (shown: string) => isOpen(tabOf(shown));
+  $effect(() => history.visit(shownIn(activeTab)));
+  const canGoBack = $derived(history.can(-1, isShown));
+  const canGoForward = $derived(history.can(1, isShown));
   function step(direction: -1 | 1) {
-    const id = history.step(direction, isOpen);
-    if (id) activeTab = id;
+    const shown = history.step(direction, isShown);
+    if (!shown) return;
+    if (shown.startsWith(GUIDE_ROW)) guide = { file: shown.slice(GUIDE_ROW.length), to: null };
+    activeTab = tabOf(shown);
   }
+
+  // --- Get Started (lib/workbench/getstarted.svelte.ts)
+  const getStarted = new GetStarted({
+    get game() {
+      return current?.game ?? null;
+    },
+    get mods() {
+      return mods.length;
+    },
+    get running() {
+      return running;
+    },
+    get launched() {
+      return explained.includes('launch');
+    },
+    setups: () => call<OtherSetup[]>('other_setups'),
+    addGame: () => void addGame(),
+    browse: () => command('browse-nexus').run(),
+    installFile: () => command('install-mod').run(),
+    importMods: (game) => void otherManagers.start(game),
+    launch: () => command('launch-game').run(),
+  });
+  $effect(() => {
+    if (activeTab !== GET_STARTED.id) return;
+    void [current?.game.id, mods.length];
+    untrack(() => void getStarted.look());
+  });
 
   // --- Keyboard shortcuts (#22): the command table's keys with Keybindings.toml's entries over them
   let userKeybindings = $state.raw<UserKeybinding[]>([]);
@@ -4421,8 +4485,9 @@
       enabled: () => appUpdate.enabled && (appUpdate.state.state === 'none' || appUpdate.state.state === 'available'),
       run: () => appUpdate.check(),
     },
-    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) }, // (workbench.action.openWalkthrough)
-    { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openLink(GUIDE) }, // (openDocumentationUrl)
+    { id: 'welcome', label: 'Help: Welcome', menuLabel: 'Welcome', run: () => (onboarding = true) },
+    { id: 'get-started', label: 'Help: Get Started', menuLabel: 'Get Started', run: () => openTab(GET_STARTED) }, // (workbench.action.openWalkthrough)
+    { id: 'guide', label: 'Help: Guide', menuLabel: 'Guide', run: () => openGuide() }, // (openDocumentationUrl: VS Code's is a web page)
     { id: 'search-guide', label: 'Help: Search Guide...', menuLabel: 'Search Guide...', run: searchGuide },
     { id: 'about', label: 'About Stroma', run: about },
     { id: 'exit', label: 'Exit', systemKey: 'Alt+F4', run: () => getCurrentWindow().close() },
@@ -4640,6 +4705,8 @@
     ]),
     menu('Help', [
       'welcome',
+      'get-started',
+      '-',
       'guide',
       'search-guide',
       '-',
@@ -4728,6 +4795,8 @@
     ondone={() => {
       onboarding = false;
       nexus.keyAsk = null; // (skipped while the key was asked: no dialog takes over)
+      // (the first start: on to the first game, unless a library with games was found)
+      if (!lastVersion && !games.length) openTab(GET_STARTED);
     }}
   />
 {/if}
@@ -5366,6 +5435,18 @@
           <LoadState of={listRead?.id === activeTab ? listRead.read : READING} what="the mod list" />
         {:else if !loading && activeTab === RELEASE_NOTES.id && releaseNotes}
           <ReleaseNotes version={appVersion} source={releaseNotes} onlink={openLink} />
+        {:else if !loading && activeTab === GUIDE_TAB.id}
+          <GuidePage file={guide.file} bind:to={guide.to} onopen={openGuide} onlink={openLink} />
+        {:else if !loading && activeTab === GET_STARTED.id}
+          <GetStartedPage
+            guide={getStarted}
+            game={current?.game ?? null}
+            {mods}
+            {candidates}
+            onadd={(c) => void askPlace(c.appId, c.name)}
+            onlearn={openGuide}
+            onclose={() => closeTab(GET_STARTED.id)}
+          />
         {/if}
       </Guard>
       <!-- (open while their tabs are, shown while active: what was typed stays) -->

@@ -72,7 +72,8 @@ pub struct UiState {
     pub hidden_sections: Vec<String>,
     /// What the Downloads view is sorted by (the interface owns the names).
     pub downloads_sort: String,
-    /// What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma).
+    /// What was explained once, by name (`nexus-page`: how a free account's download comes back to Stroma;
+    /// `launch`: a game ran with its mods, Get Started's last step).
     pub explained: Vec<String>,
     /// The status bar: shown, and its items hidden.
     pub status_bar: StatusBarState,

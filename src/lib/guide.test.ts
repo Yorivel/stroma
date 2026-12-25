@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { findInGuide, GUIDE, readGuide, searchGuide } from './guide';
+import {
+  anchorOf,
+  findInGuide,
+  GUIDE_ROW,
+  guideCrumbs,
+  guidePage,
+  guidePicture,
+  linkedPlace,
+  placeParts,
+  readGuide,
+  searchGuide,
+} from './guide';
+import { parse, type Block, type Inline } from './markdown';
 
 const FILES = {
   'SUMMARY.md':
@@ -15,16 +27,22 @@ const parts = readGuide(FILES);
 const found = (typed: string) => searchGuide(parts, typed).map((p) => p.section ?? p.page);
 
 describe('the guide', () => {
-  it('has its pages and sections at the addresses GitBook gives them', () => {
-    expect(parts.map((p) => p.url.slice(GUIDE.length))).toEqual([
-      '',
-      'setup',
-      'setup#id-1.-install-it',
-      'setup#what-doesnt-matter',
-      'mods',
-      'mods/conflicts',
-      'mods/conflicts#change-who-wins',
+  it('has its pages and sections in the order of its contents', () => {
+    expect(parts.map((p) => p.place)).toEqual([
+      'README.md',
+      'start/setup.md',
+      'start/setup.md#id-1.-install-it',
+      'start/setup.md#what-doesnt-matter',
+      'mods/README.md',
+      'mods/conflicts.md',
+      'mods/conflicts.md#change-who-wins',
     ]);
+  });
+
+  it('follows links from page to page', () => {
+    expect(linkedPlace('play/launch.md', '../mods/install.md#x')).toBe('mods/install.md#x');
+    expect(linkedPlace('README.md', 'mods/README.md')).toBe('mods/README.md');
+    expect(linkedPlace('mods/install.md', '#x')).toBe('mods/install.md#x');
   });
 
   it('finds what is called so before what only mentions it, each page once', () => {
@@ -58,19 +76,58 @@ describe("Stroma's own guide", () => {
   });
 
   it.each([
-    ['conflict', 'mods/conflicts'],
-    ['vortex', 'coming-from'],
-    ['put back', 'play/clean-folder'],
-    ['own saves', 'play/profiles'],
-    ['separators', 'mods/mod-list'],
-    ['skse', 'games/skyrim'],
-    ['shortcuts', 'setup/window'],
-    ['backup', 'setup/storage'],
-    ['premium', 'nexus/downloads'],
-    ['ban', 'play/outside'],
-    ['uninstall', 'setup/update-uninstall'],
+    ['conflict', 'mods/conflicts.md'],
+    ['vortex', 'start/coming-from.md'],
+    ['put back', 'play/clean-folder.md'],
+    ['own saves', 'play/profiles.md'],
+    ['separators', 'mods/mod-list.md'],
+    ['skse', 'games/skyrim.md'],
+    ['shortcuts', 'setup/window.md'],
+    ['backup', 'setup/storage.md'],
+    ['premium', 'nexus/downloads.md'],
+    ['ban', 'play/outside.md'],
+    ['uninstall', 'setup/update-uninstall.md'],
   ])('answers "%s" with %s among the first three', (typed, page) => {
     const first = findInGuide(typed).slice(0, 3);
-    expect(first.map((r) => r.id.slice(GUIDE.length).split('#')[0])).toContain(page);
+    expect(first.map((r) => r.id.slice(GUIDE_ROW.length).split('#')[0])).toContain(page);
+  });
+
+  const files = findInGuide('').map((row) => row.id.slice(GUIDE_ROW.length));
+
+  it.each(files)('%s shows whole: every link and picture leads somewhere, no mark is left over', (file) => {
+    const wrong: string[] = [];
+    const runs = (list: Inline[]) => {
+      for (const run of list) {
+        if (run.kind === 'page') follow(run.href);
+        else if (run.kind === 'bold' || run.kind === 'slanted') runs(run.text);
+        else if (run.kind === 'text' && /\*\*|`|\]\(|\{%|<\/?[a-z]+>|^#+ /.test(run.text)) wrong.push(run.text);
+      }
+    };
+    const follow = (href: string) => {
+      const [page, anchor] = placeParts(linkedPlace(file, href));
+      const text = guidePage(page);
+      const names = [...(text ?? '').matchAll(/^#+ (.+)$/gm)].map((m) => anchorOf(m[1]));
+      if (!text || (anchor && !names.includes(anchor))) wrong.push(href);
+    };
+    const read = (blocks: Block[]) => {
+      for (const block of blocks) {
+        if (block.kind === 'heading' || block.kind === 'paragraph') runs(block.text);
+        else if (block.kind === 'list') block.items.forEach((item) => runs(item.text));
+        else if (block.kind === 'table') [block.head, ...block.rows].flat().forEach(runs);
+        else if (block.kind === 'hint' || block.kind === 'fold') read(block.blocks);
+        else if (block.kind === 'pages') block.links.forEach((link) => follow(link.href));
+        else if (block.kind === 'picture' && !guidePicture(file, block.src)) wrong.push(block.src);
+      }
+    };
+    read(parse(guidePage(file)!));
+    expect(wrong).toEqual([]);
+  });
+
+  it('knows the way to a page', () => {
+    const way = (file: string) => guideCrumbs(file, () => {}).map((c) => c.label);
+    expect(way('README.md')).toEqual(['Guide']);
+    expect(way('mods/README.md')).toEqual(['Guide', 'Mods']);
+    expect(way('mods/conflicts.md')).toEqual(['Guide', 'Mods', 'Conflicts']);
+    expect(way('start/quick-setup.md')).toEqual(['Guide', 'Quick Setup']);
   });
 });

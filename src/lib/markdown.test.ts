@@ -43,7 +43,7 @@ describe('the release notes Markdown', () => {
       { kind: 'text', text: 'a ' },
       { kind: 'code', text: 'b' },
       { kind: 'text', text: ' ' },
-      { kind: 'bold', text: 'c' },
+      { kind: 'bold', text: [{ kind: 'text', text: 'c' }] },
       { kind: 'text', text: ' ' },
       { kind: 'link', text: 'd', href: 'https://e.f' },
       { kind: 'text', text: ' ' },
@@ -59,6 +59,58 @@ describe('the release notes Markdown', () => {
     expect(list.items[0].text.at(-1)).toEqual({ kind: 'text', text: ' over two lines.' });
     expect(list.items[0].items[0].text[1]).toEqual({ kind: 'link', text: 'a link', href: 'https://example.com' });
     expect(blocks[4]).toEqual({ kind: 'paragraph', text: [{ kind: 'text', text: 'A closing paragraph.' }] });
+  });
+
+  it("reads the guide's tables, code, pictures, hints, folds and page links", () => {
+    const blocks = parse(
+      [
+        '1. One',
+        '2. Two',
+        '',
+        '| A | B |',
+        '| - | - |',
+        '| **`x`** | [y](../y.md#z) |',
+        '',
+        '```',
+        '# not a heading',
+        '```',
+        '![Alt](a/b.png)',
+        '{% hint style="info" %}',
+        'Some _slanted_ snake_case_word',
+        '{% endhint %}',
+        '<details>',
+        '<summary>More</summary>',
+        '',
+        '- In it',
+        '',
+        '</details>',
+        '{% content-ref url="a.md" %}',
+        '[A](a.md)',
+        '{% endcontent-ref %}',
+        '',
+        '{% content-ref url="b.md" %}',
+        '[B](b.md)',
+        '{% endcontent-ref %}',
+      ].join('\n'),
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(['list', 'table', 'code', 'picture', 'hint', 'fold', 'pages']);
+    expect(blocks[0]).toMatchObject({ ordered: true, items: [{ items: [] }, { items: [] }] });
+    expect(blocks[1]).toMatchObject({
+      rows: [
+        [[{ kind: 'bold', text: [{ kind: 'code', text: 'x' }] }], [{ kind: 'page', text: 'y', href: '../y.md#z' }]],
+      ],
+    });
+    expect(blocks[2]).toEqual({ kind: 'code', text: '# not a heading' });
+    expect(blocks[4]).toMatchObject({
+      style: 'info',
+      blocks: [{ text: [{}, { kind: 'slanted' }, { text: ' snake_case_word' }] }],
+    });
+    expect(blocks[5]).toMatchObject({ blocks: [{ kind: 'list' }] });
+    expect(blocks[6]).toMatchObject({ links: [{ href: 'a.md' }, { href: 'b.md' }] });
+  });
+
+  it('never stops at a line it has no name for', () => {
+    expect(parse('{% unknown %}\n| lonely\n</details>\n2. two').length).toBeGreaterThan(0);
   });
 
   it('opens the notes on major and minor updates only, as VS Code', () => {

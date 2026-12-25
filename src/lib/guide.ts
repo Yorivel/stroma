@@ -1,16 +1,18 @@
 /*
- * The user guide's search (Help: Search Guide..., and the Command Palette's "guide" rows): `guide/`'s own pages, built into
- * Stroma, so it finds what this version's guide says, without the network. A row opens its page, or its section, on
- * GitBook in the browser.
+ * The user guide in Stroma: `guide/`'s own pages, built in, so that what shows is this version's and needs no network. Its
+ * tab (GuidePage.svelte), and its search (Help: Search Guide..., and the Command Palette's "guide" rows). GitBook has the
+ * same pages on the web. A place in it is a page's path in `guide/`, with `#` and a section's anchor or without:
+ * `mods/conflicts.md#see-who-wins`.
  */
-import type { PickItem } from './types';
+import type { Crumb, PickItem } from './types';
 
-/** Where GitBook publishes `guide/`. */
-export const GUIDE = 'https://strahlimeier.gitbook.io/stroma/';
+/** The guide's first page. */
+export const GUIDE_HOME = 'README.md';
 
 /** A page of the guide, or one of its sections. */
 export interface GuidePart {
-  url: string;
+  /** Where it is. */
+  place: string;
   /** The page's title, and the section's (none: the page itself, up to its first section). */
   page: string;
   section?: string;
@@ -21,7 +23,7 @@ export interface GuidePart {
 }
 
 /** What GitBook makes of a heading for a link to it (seen in its pages: "id-1.-install-stroma", "ignore-what-doesnt-matter"). */
-function anchorOf(heading: string): string {
+export function anchorOf(heading: string): string {
   const id = heading
     .toLowerCase()
     .replace(/[^\p{L}\p{N}. -]/gu, '')
@@ -41,24 +43,22 @@ const plain = (markdown: string) =>
     .trim()
     .toLowerCase();
 
+/** A page without its front matter. */
+const bodyOf = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
+
 /** The guide's parts in its own order: `files` by their path in `guide/`, SUMMARY.md among them. */
 export function readGuide(files: Record<string, string>): GuidePart[] {
   const listed = [...(files['SUMMARY.md'] ?? '').matchAll(/^\s*[-*] \[(.+?)\]\((.+?\.md)\)/gm)];
   return listed.flatMap(([, page, file]) => {
     const text = files[file];
     if (text === undefined) return [];
-    // (a folder with a page of its own is in the address; one without only sorts the files)
-    const [folder, name] = file.includes('/') ? file.split('/') : ['', file];
-    const inFolder = folder && files[`${folder}/README.md`] !== undefined ? folder : '';
-    const own = name === 'README.md' ? '' : name.replace(/\.md$/, '');
-    const url = GUIDE + [inFolder, own].filter(Boolean).join('/');
     const about = /^description: *(.+)$/m.exec(text)?.[1] ?? '';
-    const [first, ...sections] = text.replace(/^---\n[\s\S]*?\n---\n/, '').split(/^## /m);
+    const [first, ...sections] = bodyOf(text).split(/^## /m);
     return [
-      { url, page, about, text: plain(first) },
+      { place: file, page, about, text: plain(first) },
       ...sections.map((part) => {
         const section = part.slice(0, part.indexOf('\n')).trim();
-        return { url: `${url}#${anchorOf(section)}`, page, section, about, text: plain(part) };
+        return { place: `${file}#${anchorOf(section)}`, page, section, about, text: plain(part) };
       }),
     ];
   });
@@ -110,23 +110,71 @@ export function searchGuide(parts: GuidePart[], typed: string, few = false): Gui
   return (few ? (named.length ? named.slice(0, 3) : found.slice(0, 1)) : found).map((f) => f.part);
 }
 
-/** A part as a row of the quick pick; picked, {@link GuidePart.url} (its id) opens. */
-export const guideRow = (part: GuidePart): PickItem => ({
-  id: part.url,
-  label: part.section?.replace(/^\d+\. /, '') ?? part.page,
-  description: part.section ? part.page : part.about,
-  icon: 'book',
+/** The page and the anchor of a place. */
+export function placeParts(place: string): [file: string, anchor: string] {
+  const [file, anchor = ''] = place.split('#');
+  return [file, anchor];
+}
+
+/** Where a link on `file` leads: `../mods/install.md#x` on `play/launch.md` is `mods/install.md#x`. */
+export function linkedPlace(file: string, href: string): string {
+  const [to, anchor] = placeParts(href);
+  const path = to ? file.split('/').slice(0, -1) : file.split('/');
+  for (const part of to ? to.split('/') : []) {
+    if (part === '..') path.pop();
+    else if (part !== '.') path.push(part);
+  }
+  return path.join('/') + (anchor && `#${anchor}`);
+}
+
+/** The id a guide row has in the Command Palette, beside the commands'. */
+export const GUIDE_ROW = 'guide:';
+
+/** Stroma's own guide, read as it is first asked for. */
+let own: { files: Record<string, string>; parts: GuidePart[] } | undefined;
+function guide() {
+  if (!own) {
+    const built = import.meta.glob<string>('/guide/**/*.md', { eager: true, query: '?raw', import: 'default' });
+    const files = Object.fromEntries(
+      Object.entries(built).map(([path, text]) => [path.replace('/guide/', ''), text.replace(/\r\n/g, '\n')]),
+    );
+    own = { files, parts: readGuide(files) };
+  }
+  return own;
+}
+const pictures = import.meta.glob<string>('/guide/.gitbook/assets/*', {
+  eager: true,
+  query: '?url',
+  import: 'default',
 });
 
-/** Stroma's own guide. */
-let guide: GuidePart[] | undefined;
-export function findInGuide(typed: string, few = false): PickItem[] {
-  guide ??= readGuide(
-    Object.fromEntries(
-      Object.entries(import.meta.glob<string>('/guide/**/*.md', { eager: true, query: '?raw', import: 'default' })).map(
-        ([path, text]) => [path.replace('/guide/', ''), text.replace(/\r\n/g, '\n')],
-      ),
-    ),
-  );
-  return searchGuide(guide, typed, few).map(guideRow);
+/** What {@link searchGuide} finds in Stroma's guide, as rows of the quick pick: {@link GUIDE_ROW} and the place. */
+export const findInGuide = (typed: string, few = false): PickItem[] =>
+  searchGuide(guide().parts, typed, few).map((part) => ({
+    id: GUIDE_ROW + part.place,
+    label: part.section?.replace(/^\d+\. /, '') ?? part.page,
+    description: part.section ? part.page : part.about,
+    icon: 'book',
+  }));
+
+/** A page of Stroma's guide in Markdown; undefined: there is none (a tab saved by another version). */
+export const guidePage = (file: string): string | undefined => {
+  const text = file === 'SUMMARY.md' ? undefined : guide().files[file];
+  return text && bodyOf(text);
+};
+
+/** The address of a picture on a page of the guide. */
+export const guidePicture = (file: string, src: string): string | undefined =>
+  pictures[`/guide/${linkedPlace(file, src)}`];
+
+/** The way to a page: the guide, its chapter, the page; `open` shows one. */
+export function guideCrumbs(file: string, open: (place: string) => void): Crumb[] {
+  const { parts } = guide();
+  const crumb = (at: string): Crumb[] => {
+    const part = parts.find((p) => p.place === at);
+    return part ? [{ label: part.page, run: () => open(at) }] : [];
+  };
+  const chapter = file.replace(/[^/]+$/, GUIDE_HOME);
+  const way = [...new Set([chapter, file])].filter((at) => at !== GUIDE_HOME);
+  return [{ label: 'Guide', icon: 'book', run: () => open(GUIDE_HOME) }, ...way.flatMap(crumb)];
 }
