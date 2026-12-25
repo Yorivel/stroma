@@ -14,7 +14,7 @@ describe('the view layout', () => {
   it('starts with Output in the panel and the download page in the secondary side bar', () => {
     const l = defaultLayout();
     expect(l.order).toEqual({
-      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves', 'tools', 'collections'],
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'plugins', 'saves', 'tools', 'collections'],
       panel: ['output'],
       secondary: ['download'],
     });
@@ -48,6 +48,7 @@ describe('the view layout', () => {
       'downloads',
       'output',
       'conflicts',
+      'plugins',
       'saves',
       'tools',
       'collections',
@@ -62,6 +63,7 @@ describe('the view layout', () => {
       'explorer',
       'downloads',
       'conflicts',
+      'plugins',
       'saves',
       'mods',
       'tools',
@@ -89,7 +91,7 @@ describe('the view layout', () => {
       views: { output: ['output', 'download', 'output'], downloads: ['Installed', 'Tracked', 'zzz'] },
     });
     expect(l.order).toEqual({
-      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'saves', 'tools', 'collections'],
+      sidebar: ['explorer', 'mods', 'downloads', 'conflicts', 'plugins', 'saves', 'tools', 'collections'],
       panel: ['output'],
       secondary: [],
     });

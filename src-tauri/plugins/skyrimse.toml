@@ -74,6 +74,14 @@ tools = [1946180]
 unpacked = { 'Data\Scripts.zip' = 'Data' }
 written = ['CreationKitPrefs.ini', 'CreationKitCustom.ini', 'Debug.log', 'Logs\*']
 
+# Its plugins: its own and the Creations load by themselves, the others by Plugins.txt.
+[plugin-files]
+folder = 'Data'
+files = ["*.esm", "*.esl", "*.esp"]
+always = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"]
+always-listed = 'Skyrim.ccc'
+list = '%LOCALAPPDATA%\Skyrim Special Edition\Plugins.txt'
+
 # Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]
 saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']

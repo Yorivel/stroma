@@ -600,6 +600,49 @@ export interface ModConflicts {
   overridden: boolean;
 }
 
+/** What is wrong with a plugin that is on (core: plugin_files::Trouble), and in words. */
+export interface PluginTrouble {
+  kind: 'missing' | 'off' | 'late' | 'damaged';
+  /** The plugins it needs that aren't there, are off or load after it (a damaged one's: none). */
+  masters: string[];
+  text: string;
+}
+
+/** A plugin file of the game (core: commands/plugin_list.rs `PluginView`). */
+export interface PluginFile {
+  name: string;
+  /** The mod it is of; null: it is in the game's folder. */
+  owner: string | null;
+  enabled: boolean;
+  /** The game always loads it itself, first. */
+  fixed: boolean;
+  /** It loads with the master files, before the others. */
+  master: boolean;
+  /** It takes none of the full plugins' places. */
+  light: boolean;
+  /** The plugins it needs. */
+  masters: string[];
+  author: string;
+  description: string;
+  /** Its place as the game counts ("0A", "FE 01C"); null while it is off. */
+  number: string | null;
+  troubles: PluginTrouble[];
+}
+
+/** The Plugins view's list (core: `PluginsView`), in the order the game loads them. */
+export interface PluginsList {
+  /** The folder they are in, in the game's. */
+  folder: string;
+  plugins: PluginFile[];
+  /** How many full and light ones are on, and how many the game takes. */
+  full: number;
+  light: number;
+  maxFull: number;
+  maxLight: number;
+  /** Which mod that is off has each plugin that is needed and missing. */
+  offered: Record<string, string>;
+}
+
 /** How serious a notification is: its icon, how long it stays, and its buttons. */
 export type Severity = 'info' | 'warning' | 'error';
 

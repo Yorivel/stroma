@@ -585,6 +585,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
   profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`), there once something is ignored, off by default and remembered (`State.toml`): they show
   dimmed, Ignore Conflict ticked. Not offered for packed files without a name: nothing would tell them apart.
+- The Plugins view (Stroma's own; its model is Mod Organizer 2's plugin list, on VS Code's tree with checkboxes) is only on the
+  activity bar for a game that has plugin files. What the game loads by itself is folded under a heading and can't be changed; a
+  drop that the game wouldn't keep (a master file under the others) says why at the pointer.
 - No status bar item (unlike VS Code's problems item): conflicts aren't problems to resolve, and the mod list's flags
   show them already (the user's call, 2026-12-20).
 - The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,

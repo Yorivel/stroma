@@ -153,6 +153,11 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// The game's own plugin files, loaded in an order of their own (Skyrim's `.esp`). None by default.
+    fn plugin_files(&self) -> Option<&PluginFiles> {
+        None
+    }
+
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
@@ -171,6 +176,22 @@ pub struct Official {
     pub unpacked: Vec<(String, String)>,
     /// What the game or its tools write: files, and folders with all in them (ending in `\*`).
     pub written: Vec<String>,
+}
+
+/// Plugin files a game loads by a list of its own ([`GamePlugin::plugin_files`]): Bethesda's `Plugins.txt`, a name in each
+/// line, `*` before one that is on. Their first record is a `TES4`, naming the ones each needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginFiles {
+    /// The folder they are in, in the game's.
+    pub folder: String,
+    /// Their endings, lower case (`.esp`).
+    pub endings: Vec<String>,
+    /// Those the game loads itself, always and first, in its order.
+    pub always: Vec<String>,
+    /// Its list of more of those (`Skyrim.ccc`), a file in its folder.
+    pub always_listed: Option<String>,
+    /// The game's list on this PC, by a path as [`ProfileFolders`] has them.
+    pub list: &'static str,
 }
 
 /// Files a game downloads itself, by a list of its own that Steam installs with it.

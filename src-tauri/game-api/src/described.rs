@@ -47,6 +47,15 @@
 //! written = ['Debug.log', 'Logs\*']       # what the game or its tools write
 //! ```
 //!
+//! ```toml
+//! [plugin-files]                          # the game's own plugins, which load by a list ([`PluginFiles`])
+//! folder = 'Data'
+//! files = ["*.esm", "*.esl", "*.esp"]
+//! always = ["Game.esm"]                   # those it loads itself, first, and its list of more of them
+//! always-listed = 'Game.ccc'
+//! list = '%LOCALAPPDATA%\Game\Plugins.txt'
+//! ```
+//!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
 use std::collections::BTreeMap;
@@ -56,8 +65,8 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Official, Prepared,
-    ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
+    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Official, PluginFiles,
+    Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -74,6 +83,18 @@ struct File {
     #[serde(default)]
     profile_folders: ProfileFoldersTable,
     official: Option<OfficialTable>,
+    plugin_files: Option<PluginFilesTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct PluginFilesTable {
+    folder: String,
+    files: Vec<String>,
+    #[serde(default)]
+    always: Vec<String>,
+    always_listed: Option<String>,
+    list: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -171,6 +192,7 @@ pub struct Described {
     rebuilt: Vec<&'static str>,
     profile_folders: ProfileFolders,
     official: Option<Official>,
+    plugin_files: Option<PluginFiles>,
 }
 
 /// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
@@ -200,6 +222,30 @@ fn keep(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
 
+/// Whether `path` is one in the game's folder.
+fn inside(path: &String) -> std::result::Result<(), String> {
+    let ok = !path.is_empty()
+        && !path.contains([':', '/'])
+        && path.split('\\').all(|p| !["", "."].contains(&p) && p != "..");
+    ok.then_some(()).ok_or_else(|| format!("\"{path}\" isn't a path in the game's folder, like bin\\x64"))
+}
+
+/// The end of the names `pattern` means, lower case (`*.archive`: `.archive`).
+fn ending(pattern: &str) -> std::result::Result<String, String> {
+    match pattern.strip_prefix('*') {
+        Some(end) if end.contains('.') && !end.ends_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
+        _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
+    }
+}
+
+fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, String> {
+    let PluginFilesTable { folder, files, always, always_listed, list } = table;
+    [&folder].into_iter().chain(&always_listed).try_for_each(inside)?;
+    check_profile_path(&list)?;
+    let endings = files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
+    Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list) })
+}
+
 impl Described {
     /// Reads the file's `text`.
     ///
@@ -207,12 +253,6 @@ impl Described {
     /// What is wrong with it, and where.
     pub fn read(text: &str) -> std::result::Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
-        let inside = |path: &String| {
-            let ok = !path.is_empty()
-                && !path.contains([':', '/'])
-                && path.split('\\').all(|p| !["", "."].contains(&p) && p != "..");
-            ok.then_some(()).ok_or_else(|| format!("\"{path}\" isn't a path in the game's folder, like bin\\x64"))
-        };
         let paths = [&file.game.exe].into_iter().chain(&file.start.folder_dll).chain(&file.mods.folders);
         let paths = paths.chain(file.mods.loose_files.values()).chain(file.mods.top_folders.values());
         let packed = file.packed.iter().flat_map(|p| [&p.folder, &p.order]);
@@ -250,10 +290,6 @@ impl Described {
         }
         let profile = &file.profile_folders;
         profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
-        let ending = |pattern: &str| match pattern.strip_prefix('*') {
-            Some(end) if end.contains('.') && !end.ends_with('.') && !end.contains('*') => Ok(end.to_ascii_lowercase()),
-            _ => Err(format!("\"{pattern}\" isn't a kind of file, like *.archive")),
-        };
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
         let archives = |p: PackedTable| {
             let ending = ending(&p.files)?;
@@ -302,6 +338,7 @@ impl Described {
                 settings: Vec::leak(file.profile_folders.settings.into_iter().map(keep).collect()),
             },
             official: file.official.map(official).transpose()?,
+            plugin_files: file.plugin_files.map(plugin_files).transpose()?,
         })
     }
 }
@@ -401,6 +438,10 @@ impl GamePlugin for Described {
         self.official.as_ref()
     }
 
+    fn plugin_files(&self) -> Option<&PluginFiles> {
+        self.plugin_files.as_ref()
+    }
+
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
     /// virtual file system there, as in a launch from Stroma.
     fn folder_dll(&self) -> Option<FolderDll> {
@@ -437,6 +478,20 @@ mod tests {
         ] {
             let e = Described::read(&TEXT.replace(from, to)).unwrap_err();
             assert!(e.contains(says), "{e}");
+        }
+    }
+
+    #[test]
+    fn plugin_files_load_by_a_list_in_the_users_folders() {
+        assert_eq!(Described::read(TEXT).unwrap().plugin_files(), None);
+        let table = "folder = 'Data'\nfiles = ['*.ESM', '*.esp']\nalways-listed = 'G.ccc'\nlist = '%LOCALAPPDATA%\\G\\Plugins.txt'";
+        let with = |table: &str| Described::read(&format!("{TEXT}\n[plugin-files]\n{table}"));
+        let game = with(table).unwrap();
+        let read = game.plugin_files().unwrap();
+        assert_eq!((read.folder.as_str(), read.list), ("Data", r"%LOCALAPPDATA%\G\Plugins.txt"));
+        assert_eq!((read.endings.as_slice(), read.always.len()), (&[".esm".to_owned(), ".esp".to_owned()][..], 0));
+        for (from, to) in [("'Data'", r"'..\Data'"), ("%LOCALAPPDATA%", "C:"), ("*.esp", "esp")] {
+            assert!(with(&table.replace(from, to)).is_err(), "{to}");
         }
     }
 

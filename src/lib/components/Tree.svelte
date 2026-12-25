@@ -70,6 +70,8 @@
       moves?: (row: Row) => boolean;
       land: (row: Row, over: Row | null, lower: boolean, all: Row[]) => TreeLanding | null;
       put: (row: Row, landing: TreeLanding, all: Row[]) => void;
+      /** Why it can't land there, for the label at the pointer. */
+      refuses?: (row: Row, over: Row | null, lower: boolean, all: Row[]) => string | undefined;
     };
     /** Files from Windows can be dropped: the key of the row they go into with the pointer over `over` (null: beside the
      *  rows; '': the whole tree), what the label says of it, and putting them there. */
@@ -154,13 +156,12 @@
       const over = rowOf(at?.dataset.key) ?? null;
       const box = at?.getBoundingClientRect();
       const into = files?.into(over);
-      landing = into
-        ? { key: into.key, edge: 'into' }
-        : ((row && drop?.land(row, over, !!box && y > box.top + box.height / 2, along(row))) ?? null);
+      const lower = !!box && y > box.top + box.height / 2;
+      landing = into ? { key: into.key, edge: 'into' } : ((row && drop?.land(row, over, lower, along(row))) ?? null);
       const opens = (row || files) && over?.foldable && folded[over.key];
       return {
         accept: !!landing,
-        says: into?.says,
+        says: into?.says ?? (row && !landing ? drop?.refuses?.(row, over, lower, along(row)) : undefined),
         open: opens ? { key: over.key, run: () => fold(over, true) } : undefined,
       };
     },
@@ -483,8 +484,14 @@
   .new {
     color: var(--git-added);
   }
+  .warning {
+    color: var(--warning);
+  }
+  .error {
+    color: var(--list-invalid-fg);
+  }
   /* (on the selection the row's own colour, as VS Code's) */
-  .monaco-list:focus .selected :is(.edited, .new) {
+  .monaco-list:focus .selected :is(.edited, .new, .warning, .error) {
     color: inherit;
   }
   .decoration {

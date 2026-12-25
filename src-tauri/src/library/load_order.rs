@@ -173,6 +173,18 @@ pub struct LoadOrder {
     /// The conflicts the user doesn't want to see (#84).
     #[serde(default, rename = "ignored-conflict", skip_serializing_if = "Vec::is_empty")]
     pub ignored: Vec<IgnoredConflict>,
+    /// The order of the game's own plugin files, those of its mods (`plugin_files.rs`): empty until the user changes it.
+    #[serde(default, rename = "plugin", skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PluginEntry>,
+}
+
+/// A plugin file (Skyrim's `.esp`) at its place in the order the game loads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginEntry {
+    /// The file's name.
+    pub name: String,
+    /// Whether the game loads it.
+    pub enabled: bool,
 }
 
 /// A conflict over one file between two mods that isn't shown (#84). Which mod wins stays as it is.
@@ -211,7 +223,8 @@ and whether the game gets it (enabled = true or false; a mod without it is off).
 Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.
 A mod's wins-over names mods it wins over inside packed files (archives), where the game's own order decides instead of
 this one. Each [[ignored-conflict]] is a file two mods share that the Conflicts view and the mod list don't show; the
-game still gets the winner's.";
+game still gets the winner's.
+Each [[plugin]] is a plugin file of the game (Skyrim's .esp), in the order the game loads them: later ones win.";
 }
 
 impl LoadOrder {

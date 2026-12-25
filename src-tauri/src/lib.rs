@@ -37,6 +37,7 @@ mod maximize_button;
 mod net;
 mod nexus;
 mod notice;
+mod plugin_files;
 mod plugins;
 mod profile_folders;
 mod progress;
@@ -179,6 +180,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::save_editor_file,
         commands::let_mod_win,
         commands::ignore_conflicts,
+        commands::plugin_files,
+        commands::set_plugins_enabled,
+        commands::move_plugins,
         commands::use_tool_order,
         commands::game_update,
         commands::take_given,

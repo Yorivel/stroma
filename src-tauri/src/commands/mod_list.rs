@@ -444,17 +444,17 @@ pub fn undo(state: State, game: String, profile: Option<String>, redo: bool) -> 
 
 /// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view. It can
 /// be undone.
-fn edit_order(
+pub(super) fn edit_order(
     state: &AppState,
     name: &str,
     profile: Option<&str>,
     what: &str,
-    edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
+    edit: impl FnOnce(&ManagedGame, &mut LoadOrder) -> Result<()>,
 ) -> Answer<GameView> {
     change_game(state, name, profile, |game| {
         undoable(state, game, |game| {
             let (mut order, _) = game.load_order()?;
-            edit(&mut order)?;
+            edit(game, &mut order)?;
             game.save_load_order(&order)
         })?;
         log::info!("{}, {}: {what}", game.name, game.profile());
@@ -478,7 +478,9 @@ pub fn set_mod_enabled(
     enabled: bool,
 ) -> Answer<GameView> {
     let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
-    edit_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| {
+        names.iter().try_for_each(|n| o.set_enabled(n, enabled))
+    })
 }
 
 /// Lets a mod win over the mods `over` inside packed files, or leaves it to the game's order again (`win` off; #58).
@@ -492,7 +494,7 @@ pub fn let_mod_win(
     win: bool,
 ) -> Answer<GameView> {
     let what = format!("{name} {} {}", if win { "wins over" } else { "no longer wins over" }, over.join(", "));
-    edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| o.set_wins_over(&name, &over, win))
 }
 
 /// A conflict: mod `name` and each of `others` share `file`.
@@ -520,7 +522,7 @@ pub fn ignore_conflicts(
     if conflicts.len() > NAMED {
         said.push(format!("{} more", conflicts.len() - NAMED));
     }
-    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |_, o| {
         for c in &conflicts {
             o.ignore_conflict(&c.file, &c.name, &c.others, ignore);
         }
@@ -538,7 +540,7 @@ pub fn use_tool_order(
 ) -> Answer<GameView> {
     let said: Vec<String> = picks.iter().map(|p| format!("{} wins over {}", p.name, p.over.join(", "))).collect();
     let what = format!("a tool's order used: {}", said.join("; "));
-    edit_order(&state, &game, profile.as_deref(), &what, |o| crate::tool_order::apply(o, &picks))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| crate::tool_order::apply(o, &picks))
 }
 
 /// Renames a mod: its folder and its entry in every profile.
@@ -943,7 +945,7 @@ pub fn put_mods_before(
     pairs: Vec<(String, String)>,
 ) -> Answer<GameView> {
     let what = format!("{} mod(s) ordered as a collection asks", pairs.len());
-    edit_order(&state, &game, profile.as_deref(), &what, |o| {
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| {
         o.put_before(&pairs);
         Ok(())
     })
@@ -960,7 +962,7 @@ pub fn move_entries(
 ) -> Answer<GameView> {
     let place = above.as_ref().map_or("to the end".to_owned(), |above| format!("above {}", above.name));
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", names.join(", ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", names.join(", ")), |_, o| {
         o.move_entries(&entries, above.as_ref())
     })
 }
@@ -974,7 +976,7 @@ pub fn add_separator(
     label: String,
     above: Option<EntryRef>,
 ) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added"), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added"), |_, o| {
         o.add_separator(&label, o.place_above(above.as_ref())?)
     })
 }
@@ -988,7 +990,7 @@ pub fn rename_separator(
     old: String,
     new: String,
 ) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |_, o| {
         o.rename_separator(&old, &new)
     })
 }
@@ -996,7 +998,7 @@ pub fn rename_separator(
 /// Removes separators (their mods stay where they are).
 #[tauri::command(async)]
 pub fn remove_separators(state: State, game: String, profile: Option<String>, labels: Vec<String>) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |_, o| {
         labels.iter().try_for_each(|label| o.remove_separator(label))
     })
 }

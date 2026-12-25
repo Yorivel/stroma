@@ -141,7 +141,7 @@ pub fn prepare(
     const MADE_ALL: f32 = 0.8;
     progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
-    let layers = layers(setup, &order);
+    let mut layers = layers(setup, &order);
     let mut index = compile_layers(setup, &layers, folder)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
@@ -176,14 +176,20 @@ pub fn prepare(
     if !made.is_empty() {
         log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
         let over = Layer { name: "Generated".into(), dir, target: String::new(), skip: Vec::new() };
-        index = compile_layers(setup, &[layers, vec![over]].concat(), folder)?;
+        layers.push(over);
+        index = compile_layers(setup, &layers, folder)?;
     }
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
-    crate::profile_folders::write(plugin, profile, &path)?;
+    let listed = plugin
+        .and_then(GamePlugin::plugin_files)
+        .map(|files| crate::plugin_files::write(files, folder, &order, (&index, &layers), &path));
+    let (first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+    crate::profile_folders::write(plugin, profile, first, &path)?;
     let _ = progress(1.0, "");
     left.extend(notes);
+    left.extend(plugin_notes);
     if let Some(first) = unready.first() {
         let (files, they) = if unready.len() == 1 { ("file", "it goes") } else { ("files", "they go") };
         left.push(format!(

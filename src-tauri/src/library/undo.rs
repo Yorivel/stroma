@@ -93,6 +93,10 @@ fn turned(now: &LoadOrder, from: &LoadOrder, to: &LoadOrder) -> LoadOrder {
     if now.ignored != from.ignored {
         order.ignored.clone_from(&now.ignored);
     }
+    // (another change than this one's: it stays. Plugins that came since are found again, last)
+    if from.plugins == to.plugins {
+        order.plugins.clone_from(&now.plugins);
+    }
     for name in gone {
         order.remove_mod(&name);
     }
@@ -159,6 +163,24 @@ mod tests {
         p.change(|o| o.rename_separator("X", "Y").unwrap());
         assert!(!p.history.has(true), "another change: those undone are gone");
         assert_eq!(p.go(false), "A X: B* C");
+    }
+
+    #[test]
+    fn plugins_go_back_only_with_their_own_change() {
+        let plugins = |names: &[&str]| {
+            let entry = |n: &&str| super::super::load_order::PluginEntry { name: (*n).into(), enabled: true };
+            names.iter().map(entry).collect::<Vec<_>>()
+        };
+        let mut p = Profile { now: order(&["A", "B"]), history: History::default() };
+        p.change(|o| o.plugins = plugins(&["a.esp", "b.esp"]));
+        p.change(|o| o.set_enabled("B", true).unwrap());
+        p.now.plugins = plugins(&["b.esp", "a.esp"]); // (by a tool, say)
+        assert_eq!(p.go(false), "A B");
+        assert_eq!(p.now.plugins, plugins(&["b.esp", "a.esp"]), "(the mod's change didn't touch them)");
+        p.go(false);
+        assert_eq!(p.now.plugins, []);
+        p.go(true);
+        assert_eq!(p.now.plugins, plugins(&["a.esp", "b.esp"]));
     }
 
     #[test]

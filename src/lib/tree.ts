@@ -89,9 +89,9 @@ export interface TreeRow {
   action?: { icon?: string; text?: boolean; label: string; always?: boolean };
   /** Its checkbox (`mixed`: some of what is in it); `none`: only the checkbox's room. */
   check?: 'on' | 'off' | 'mixed' | 'none';
-  /** What the user did to it, at its end in its colour as Git's in VS Code's Explorer; a folder with such files in it
+  /** What is wrong with it (`warning`, `error`), or what the user did to it, at its end in its colour as Git's in VS Code's Explorer; a folder with such files in it
    *  has a dot. */
-  mark?: { letter: string; kind: 'edited' | 'new'; title: string };
+  mark?: { letter: string; kind: 'edited' | 'new' | 'warning' | 'error'; title: string };
   /** A word in a badge after its label. */
   tag?: string;
   foldable: boolean;

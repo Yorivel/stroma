@@ -66,7 +66,7 @@ pub struct Pair {
 }
 
 /// The real paths `path` names on this PC: its user's folder, then each part; a `*` part is each folder there.
-fn real(path: &str) -> Vec<PathBuf> {
+pub(crate) fn real(path: &str) -> Vec<PathBuf> {
     let mut parts = path.split('\\');
     let Some(root) = parts.next().and_then(crate::desktop::known_folder) else { return Vec::new() };
     parts.fold(vec![root], |found, part| match part {
@@ -193,13 +193,14 @@ pub fn mappings(plugin: &dyn GamePlugin, profile: &Path) -> Result<Vec<Mapping>>
     Ok(maps)
 }
 
-/// Writes the profile's mappings beside `index` ([`file_for`]), or removes that file when it has none.
-pub fn write(plugin: Option<&dyn GamePlugin>, profile: &Path, index: &Path) -> Result<()> {
+/// Writes the profile's mappings beside `index` ([`file_for`]), or removes that file when it has none. `first`: other
+/// files it plays with, which count before them (the game's list of plugins, also where its own settings hold one).
+pub fn write(plugin: Option<&dyn GamePlugin>, profile: &Path, first: Vec<Mapping>, index: &Path) -> Result<()> {
     let at = file_for(index);
-    let maps = match plugin {
-        Some(plugin) => mappings(plugin, profile)?,
-        None => Vec::new(),
-    };
+    let mut maps = first;
+    if let Some(plugin) = plugin {
+        maps.extend(mappings(plugin, profile)?);
+    }
     if maps.is_empty() {
         return files::missing_ok(std::fs::remove_file(&at)).map(drop).map_err(io("remove", &at));
     }
@@ -493,9 +494,9 @@ mod tests {
             ]
         );
         let index = tmp.path().join("Index.bin");
-        write(Some(&game), &p, &index).unwrap();
+        write(Some(&game), &p, Vec::new(), &index).unwrap();
         assert!(std::fs::read_to_string(file_for(&index)).unwrap().contains(r"a.ini*>"));
-        write(Some(&game), &q, &index).unwrap();
+        write(Some(&game), &q, Vec::new(), &index).unwrap();
         assert!(!file_for(&index).exists(), "(a profile sharing them: none)");
 
         // (its own saves go to Q, which shares the game's: into the shared ones)
