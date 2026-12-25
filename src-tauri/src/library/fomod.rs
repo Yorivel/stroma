@@ -12,13 +12,16 @@
 //! again ([`Installer::fits`]) and Change Options... starts from them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use stroma_game_api::GamePlugin;
 
 use crate::error::{io, Error, Result};
 use crate::files::{name_key, same_name};
+use crate::library::check::Judge;
 use crate::library::layout::{inside, join};
+use crate::library::load_order::{Entry as Line, LoadOrder};
 
 /// Where the installer is, in the folder its files start in, and what it says of the mod.
 const CONFIG: &str = "fomod\\ModuleConfig.xml";
@@ -62,6 +65,37 @@ pub enum FileState {
     Active,
     Inactive,
     Missing,
+}
+
+/// What a file a mod's installer asks about is, by its path as the installer has it: used by the game, being in its folder
+/// or in a mod of `mods` that is on in `order`; not used, as its mod is off or it is a plugin file that is off; or nowhere.
+pub fn file_state<'a>(judge: Judge<'a>, order: &LoadOrder, mods: &Path) -> impl Fn(&str) -> FileState + 'a {
+    let mods: Vec<(PathBuf, bool)> = order
+        .entries
+        .iter()
+        .filter_map(|line| match line {
+            Line::Mod { name, enabled, .. } => Some((mods.join(name), *enabled)),
+            Line::Separator { .. } => None,
+        })
+        .collect();
+    let plugins: HashMap<String, bool> = order.plugins.iter().map(|p| (name_key(&p.name), p.enabled)).collect();
+    let start = judge.plugin.and_then(GamePlugin::mods_start_in);
+    let folder = judge.plugin.and_then(GamePlugin::plugin_files).map(|files| files.folder.as_str());
+    move |path| {
+        // (some name it from the game's folder all the same)
+        let places = [start.map(|start| join(start, path)), Some(path.to_owned())];
+        let found = places.iter().flatten().find_map(|path| {
+            let there = |dir: &Path| dir.join(path).is_file();
+            let on = |name: &str| plugins.get(&name_key(name)).is_none_or(|on| *on);
+            let is_on = folder.and_then(|folder| inside(path, folder)).is_none_or(on);
+            if judge.game.is_some_and(there) || mods.iter().any(|(dir, on)| *on && there(dir)) {
+                Some(if is_on { FileState::Active } else { FileState::Inactive })
+            } else {
+                mods.iter().any(|(dir, _)| there(dir)).then_some(FileState::Inactive)
+            }
+        });
+        found.unwrap_or(FileState::Missing)
+    }
 }
 
 /// A file or folder to install: where it is (in the installer's folder) and where it goes.
@@ -175,6 +209,8 @@ pub struct OptionView {
 pub struct State {
     pub steps: Vec<StepView>,
     pub answers: Vec<Answer>,
+    /// They install no file (patches for other mods, none chosen).
+    pub nothing: bool,
 }
 
 /// A path as the installer's conditions are matched: `\` between names, no case.
@@ -182,9 +218,9 @@ fn key(path: &str) -> String {
     name_key(path.replace('/', "\\").trim_matches('\\'))
 }
 
-/// A path the installer names, as the archive's are written.
+/// A path the installer names, as the archive's are written; `.` in it is the folder it is in already.
 fn tidy(path: &str) -> String {
-    path.replace('/', "\\").trim_matches('\\').to_owned()
+    path.split(['/', '\\']).filter(|part| !matches!(*part, "" | ".")).collect::<Vec<_>>().join("\\")
 }
 
 fn is(node: roxmltree::Node, name: &str) -> bool {
@@ -254,10 +290,16 @@ fn entries(files: Option<roxmltree::Node>) -> Vec<Entry> {
     files
         .children()
         .filter(|n| is(*n, "file") || is(*n, "folder"))
-        .map(|n| Entry {
-            source: tidy(attr(n, "source").unwrap_or_default()),
-            destination: attr(n, "destination").map(tidy),
-            folder: is(n, "folder"),
+        .map(|n| (n, is(n, "folder"), tidy(attr(n, "source").unwrap_or_default())))
+        .map(|(n, folder, source)| Entry {
+            destination: attr(n, "destination").map(|to| {
+                // (a file sent to a folder keeps its name, as in other mod managers)
+                let into = !folder && matches!(to.rsplit(['/', '\\']).next(), Some("" | "."));
+                let name = source.rsplit('\\').next().filter(|_| into).unwrap_or_default();
+                join(&tidy(to), name)
+            }),
+            source,
+            folder,
             priority: attr(n, "priority").and_then(|p| p.trim().parse().ok()).unwrap_or(0),
             always: yes(n, "alwaysInstall"),
             if_usable: yes(n, "installIfUsable"),
@@ -546,7 +588,9 @@ impl Installer {
     /// The steps shown for `given` answers, and the answers as they hold; a group without one gets the installer's
     /// suggestion (its required and recommended options, or the first it can take).
     pub fn state(&self, given: &[Answer]) -> State {
-        self.walk(given).0
+        let (mut state, flags) = self.walk(given);
+        state.nothing = self.chosen(&state, &flags).is_empty();
+        state
     }
 
     /// [`Self::state`], and the flags the answers set.
@@ -603,7 +647,7 @@ impl Installer {
             flags.extend(set);
             steps.push(StepView { name: step.name.clone(), groups });
         }
-        (State { steps, answers }, flags)
+        (State { steps, answers, nothing: false }, flags)
     }
 
     /// Whether earlier answers (`kept`) answer every question as it is asked now, each option they name still there:
@@ -621,26 +665,41 @@ impl Installer {
         })
     }
 
-    /// Where the archive's files go for `answers`: each of `paths` (the archive's files) that is installed, with its
-    /// path in the mod. Of two that go to one place, the one of higher priority wins, then the one named later.
-    pub fn plan(&self, answers: &[Answer], paths: &[String]) -> Vec<(String, String)> {
-        let (state, flags) = self.walk(answers);
+    /// What its options, whichever are chosen, would install and isn't among the archive's `paths`.
+    #[cfg(test)]
+    pub fn unfound(&self, paths: &[String]) -> Vec<String> {
+        let options = self.steps.iter().flat_map(|s| &s.groups).flat_map(|g| &g.options).flat_map(|o| &o.files);
+        let all = self.required.iter().chain(options).chain(self.conditional.iter().flat_map(|(_, files)| files));
+        let sources = all.map(|entry| join(&self.base, &entry.source));
+        sources.filter(|source| !paths.iter().any(|path| inside(path, source).is_some())).collect()
+    }
+
+    /// What is installed for a walk's answers and flags, in the order it is named.
+    fn chosen(&self, state: &State, flags: &BTreeMap<String, String>) -> Vec<&Entry> {
         let mut chosen: Vec<&Entry> = self.required.iter().collect();
         for step in self.steps.iter().filter(|s| state.steps.iter().any(|v| v.name == s.name)) {
             for group in &step.groups {
                 let answer = state.answers.iter().find(|a| a.step == step.name && a.group == group.name);
                 for option in &group.options {
                     let on = answer.is_some_and(|a| a.chosen.contains(&option.name));
-                    let usable = self.kind(option, &flags) != OptionKind::NotUsable;
+                    let usable = self.kind(option, flags) != OptionKind::NotUsable;
                     chosen.extend(option.files.iter().filter(|e| on || e.always || (e.if_usable && usable)));
                 }
             }
         }
         for (condition, files) in &self.conditional {
-            if self.holds(condition, &flags) {
+            if self.holds(condition, flags) {
                 chosen.extend(files);
             }
         }
+        chosen
+    }
+
+    /// Where the archive's files go for `answers`: each of `paths` (the archive's files) that is installed, with its
+    /// path in the mod. Of two that go to one place, the one of higher priority wins, then the one named later.
+    pub fn plan(&self, answers: &[Answer], paths: &[String]) -> Vec<(String, String)> {
+        let (state, flags) = self.walk(answers);
+        let mut chosen = self.chosen(&state, &flags);
         chosen.sort_by_key(|e| e.priority); // (stable: the order named stays within a priority)
         let mut placed: BTreeMap<String, (String, String)> = BTreeMap::new();
         for entry in chosen {
@@ -650,7 +709,6 @@ impl Installer {
                 let to = match (&entry.destination, entry.folder) {
                     (None, _) => join(&entry.source, rest),
                     (Some(d), true) => join(d, rest),
-                    (Some(d), false) if d.is_empty() => entry.source.clone(),
                     (Some(d), false) => d.clone(),
                 };
                 if !to.is_empty() && (entry.folder || rest.is_empty()) {
@@ -786,6 +844,29 @@ mod tests {
     }
 
     #[test]
+    fn places_a_file_as_other_managers_do() {
+        let config = r#"<config><requiredInstallFiles><folder source="Core" destination="."/>
+            <file source="./b.esp" destination=".\meshes//b.nif"/><file source="One\c.esp" destination=""/>
+            <file source="One\c.esp" destination="SKSE\"/><file source="One\c.esp" destination="."/>
+            <file source="One\c.esp"/></requiredInstallFiles></config>"#;
+        let it = Installer::parse(config, String::new()).unwrap();
+        let plan = it.plan(&[], &["Core\\a.esp", "b.esp", "One\\c.esp"].map(str::to_owned));
+        let to: Vec<&str> = plan.iter().map(|(_, to)| to.as_str()).collect();
+        assert_eq!(to, ["a.esp", "c.esp", "meshes\\b.nif", "One\\c.esp", "SKSE\\c.esp"]);
+    }
+
+    #[test]
+    fn says_when_the_answers_install_nothing() {
+        let patches = r#"<config><installSteps><installStep name="Patches"><optionalFileGroups>
+            <group name="Patches" type="SelectAny"><plugins><plugin name="One"><files><file source="1.esp"/></files>
+            </plugin></plugins></group></optionalFileGroups></installStep></installSteps></config>"#;
+        let it = Installer::parse(patches, String::new()).unwrap();
+        assert!(it.state(&[]).nothing);
+        assert!(!it.state(&[answer("Patches", "Patches", &["One"])]).nothing);
+        assert!(!installer(false).state(&[]).nothing, "files always installed count");
+    }
+
+    #[test]
     fn plans_files_by_answers_priority_and_flags() {
         let clean = plan(&installer(false), &[]);
         assert_eq!(
@@ -872,5 +953,36 @@ mod tests {
         planned.sort();
         planned.dedup();
         assert_eq!(planned, ["blue.txt", "small.txt"]);
+    }
+
+    #[test]
+    fn a_file_is_looked_for_where_the_games_mods_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, mods) = (dir.path().join("Game"), dir.path().join("Mods"));
+        for file in [
+            "Game\\Data\\Skyrim.esm",
+            "Game\\SkyrimSE.exe",
+            "Mods\\On\\Data\\On.esp",
+            "Mods\\On\\Data\\Switched off.esp",
+            "Mods\\On\\Data\\Interface\\a.swf",
+            "Mods\\Off\\Data\\Off.esp",
+        ] {
+            let file = dir.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let order: LoadOrder = toml::from_str(
+            "[[entry]]\nmod = 'On'\nenabled = true\n[[entry]]\nmod = 'Off'\nenabled = false\n\
+             [[plugin]]\nname = 'switched off.esp'\nenabled = false\n",
+        )
+        .unwrap();
+        let judge = Judge { plugin: crate::plugins::for_steam(489_830), game: Some(&game) };
+        let state = file_state(judge, &order, &mods);
+        for path in ["Skyrim.esm", "On.esp", "Interface\\a.swf", "Data\\On.esp", "SkyrimSE.exe"] {
+            assert_eq!(state(path), FileState::Active, "{path}");
+        }
+        assert_eq!(state("Off.esp"), FileState::Inactive);
+        assert_eq!(state("Switched off.esp"), FileState::Inactive);
+        assert_eq!(state("Nowhere.esp"), FileState::Missing);
     }
 }

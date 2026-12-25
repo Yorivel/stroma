@@ -971,32 +971,10 @@ fn stage_one(
     if let Some(given) = given {
         staged.answer_with(given);
     }
-    staged.fomod_ready(file_state(game, judge(apps, game).game), judge(apps, game))?;
-    Ok(staged)
-}
-
-/// What a file a mod's installer asks about is in `game` (a game path): in the game's folder or a mod that is on in
-/// the active profile, in a mod that is off, or nowhere.
-fn file_state<'a>(game: &ManagedGame, folder: Option<&'a std::path::Path>) -> impl Fn(&str) -> FileState + 'a {
     let order = game.load_order().map_or_else(|_| LoadOrder::default(), |(order, _)| order);
-    let mods: Vec<(std::path::PathBuf, bool)> = order
-        .entries
-        .iter()
-        .filter_map(|e| match e {
-            Entry::Mod { name, enabled, .. } => Some((game.setup.mods_dir().join(name), *enabled)),
-            Entry::Separator { .. } => None,
-        })
-        .collect();
-    move |path| {
-        let there = |dir: &std::path::Path| dir.join(path).is_file();
-        if folder.is_some_and(there) || mods.iter().any(|(dir, on)| *on && there(dir)) {
-            FileState::Active
-        } else if mods.iter().any(|(dir, _)| there(dir)) {
-            FileState::Inactive
-        } else {
-            FileState::Missing
-        }
-    }
+    let judge = judge(apps, game);
+    staged.fomod_ready(fomod::file_state(judge, &order, &game.setup.mods_dir()), judge)?;
+    Ok(staged)
 }
 
 /// Before `staged` replaces the installed mod `name`: whether it is to have what the user changed in that one's files,

@@ -49,6 +49,12 @@ pub trait GamePlugin: Sync {
         false
     }
 
+    /// The folder most mods' archives start in, when it isn't the game's own (Skyrim's `Data`): the paths a mod's
+    /// installer names are from there too. None by default.
+    fn mods_start_in(&self) -> Option<&str> {
+        None
+    }
+
     /// Lays out an unpacked mod archive whose content starts at `root` (one wrapping folder already removed) so its
     /// files are at their game paths, and says what the archive told about the mod. Plain archives (the files as the
     /// game sees them) need nothing: the default leaves them as they are.

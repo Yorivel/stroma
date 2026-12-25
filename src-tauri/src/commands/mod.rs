@@ -21,7 +21,7 @@ use crate::folder_dll::Plays;
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::check::{Judge, Look, Trouble};
-use crate::library::fomod::{self, FileState};
+use crate::library::fomod;
 use crate::library::install::Staged;
 use crate::library::layout::Layout;
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};

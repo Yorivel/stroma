@@ -635,6 +635,10 @@ impl GamePlugin for Described {
             || self.other_place(folder).is_some_and(|(start, _)| !start.is_empty())
     }
 
+    fn mods_start_in(&self) -> Option<&str> {
+        self.inside.as_deref()
+    }
+
     /// Finds the archive's parts, and puts what lies at its top (each part's) into the folders the game looks in.
     fn prepare(&self, root: &Path) -> Result<Prepared> {
         let Some((kind, folders)) = self.parts(root)? else {

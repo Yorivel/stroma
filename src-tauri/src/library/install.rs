@@ -316,6 +316,37 @@ impl Staged {
         Ok(installer.state(answers))
     }
 
+    /// Everything its installer offers, chosen: of the groups that take one, the last.
+    #[cfg(test)]
+    pub fn everything(&self) -> Vec<fomod::Answer> {
+        let mut answers: Vec<fomod::Answer> = Vec::new();
+        for _ in 0..20 {
+            let state = self.fomod_state(&answers).unwrap();
+            let groups = state.steps.iter().flat_map(|step| step.groups.iter().map(move |group| (step, group)));
+            let all: Vec<fomod::Answer> = groups
+                .map(|(step, group)| {
+                    let mut chosen: Vec<String> = group.options.iter().map(|o| o.name.clone()).collect();
+                    if matches!(group.kind, fomod::GroupKind::ExactlyOne | fomod::GroupKind::AtMostOne) {
+                        chosen.drain(..chosen.len().saturating_sub(1));
+                    }
+                    fomod::Answer { step: step.name.clone(), group: group.name.clone(), chosen }
+                })
+                .collect();
+            if all == answers {
+                break;
+            }
+            answers = all; // (they can show more steps)
+        }
+        answers
+    }
+
+    /// What its installer names and the archive doesn't have.
+    #[cfg(test)]
+    pub fn unfound(&self) -> Vec<String> {
+        let paths: Vec<String> = self.files().unwrap().into_iter().map(|f| f.path).collect();
+        self.fomod.as_ref().map_or_default(|i| i.unfound(&paths))
+    }
+
     /// A picture of its installer's (a path in the archive): the file's bytes.
     pub fn fomod_image(&self, path: &str) -> Result<Vec<u8>> {
         let file = self.all().join(mod_files::inside(path)?);
@@ -905,6 +936,23 @@ mod tests {
         let lib = GameSetup::at(dir.path().join("Game"));
         lib.create_folders().unwrap();
         (dir, lib)
+    }
+
+    #[test]
+    fn a_zip_packed_another_way_is_read_too() {
+        let (dir, lib) = library();
+        let methods = [zip::CompressionMethod::Bzip2, zip::CompressionMethod::Xz, zip::CompressionMethod::Ppmd];
+        for (n, method) in methods.into_iter().enumerate() {
+            let archive = dir.path().join(format!("Mod {n}.zip"));
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            zip.start_file("a.txt", zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+            zip.write_all(b"the same text, the same text").unwrap();
+            zip.finish().unwrap();
+            let name = mod_name(&archive, None).unwrap();
+            install(&lib, &archive, &name).unwrap();
+            let text = std::fs::read_to_string(lib.mods_dir().join(name).join("a.txt")).unwrap();
+            assert_eq!(text, "the same text, the same text", "{method}");
+        }
     }
 
     #[test]

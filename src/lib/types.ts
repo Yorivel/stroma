@@ -493,6 +493,8 @@ export interface FomodState {
     }[];
   }[];
   answers: FomodAnswer[];
+  /** They install no file. */
+  nothing: boolean;
 }
 
 /** What a FOMOD installer asks (core: library::fomod::Question): its name for the mod and picture, and its steps. */

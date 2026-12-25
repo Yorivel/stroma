@@ -120,6 +120,10 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- A mod's installer in Skyrim finds the mods it asks about: patches for mods you have are chosen beforehand, as its author meant. It looked for their files in the wrong folder and never found them. A plugin that is off counts as off
+- An installer's files land where other mod managers put them: a file with no destination, or only a folder, keeps its own name there, and `.` is the folder itself
+- An installer in which nothing is chosen says so and can't be finished, where it installed a mod without files before
+- Zip archives packed with LZMA, XZ, PPMd or BZip2, as 7-Zip can, are installed too
 - Lists to tick (what a mod needs, Update All Mods): the arrows go into the list, where Space ticks and unticks; before, that took the mouse. Tab stays in the box
 - A mod's installer: Enter goes on to the next step, or installs. It picked the step's first option before, even with another one chosen
 - The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now

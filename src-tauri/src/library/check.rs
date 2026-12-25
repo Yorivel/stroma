@@ -291,17 +291,30 @@ mod tests {
             }
             println!("all in {:?}", start.elapsed());
         }
+        let seven = var("STROMA_7ZIP");
         let tmp = tempfile::tempdir().unwrap();
         let setup = GameSetup::at(tmp.path().join("Game"));
         for file in var("STROMA_ARCHIVES").into_iter().flat_map(|dir| std::fs::read_dir(dir).unwrap()) {
             let file = file.unwrap().path();
-            if !is_archive(&file) || super::super::install::needs_seven_zip(&file) {
+            if !is_archive(&file) || (seven.is_none() && super::super::install::needs_seven_zip(&file)) {
                 continue;
             }
             let start = std::time::Instant::now();
             let archive = file.file_name().unwrap().to_string_lossy().into_owned();
-            let line = match setup.stage(&file, judge, crate::library::install::Unpacker::default(), None) {
-                Ok(staged) => {
+            let unpacker = crate::library::install::Unpacker { seven_zip: seven.as_deref(), ..Default::default() };
+            let ready = setup.stage(&file, judge, unpacker, None).and_then(|mut staged| {
+                let state = crate::library::fomod::file_state(judge, &LoadOrder::default(), &setup.mods_dir());
+                staged.fomod_ready(state, judge)?;
+                let asked = staged.question();
+                if asked.is_some() {
+                    // (its own suggestions, or everything it offers)
+                    let all = std::env::var_os("STROMA_ALL").map_or_default(|_| staged.everything());
+                    staged.answer_fomod(&all, judge)?;
+                }
+                Ok((staged, asked))
+            });
+            let line = match ready {
+                Ok((staged, asked)) => {
                     let (look, root) = (staged.look(), staged.root());
                     // (each part's files are at their paths in it)
                     let parts = staged.info.parts();
@@ -322,7 +335,7 @@ mod tests {
                     });
                     serde_json::json!({ "archive": archive, "root": staged.layout().root, "used": look.used,
                         "some": look.some, "trouble": look.trouble, "dead": dead,
-                        "parts": parts.map(|p| (p.kind, p.list.into_iter().map(|p| p.folder).collect::<Vec<_>>())), "installer": staged.question().is_some(),
+                        "parts": parts.map(|p| (p.kind, p.list.into_iter().map(|p| p.folder).collect::<Vec<_>>())), "installer": asked.is_some(), "answers": staged.info.fomod, "unfound": staged.unfound(),
                         "ms": u64::try_from(start.elapsed().as_millis()).unwrap() })
                 }
                 Err(e) => serde_json::json!({ "archive": archive, "error": e.to_string() }),
