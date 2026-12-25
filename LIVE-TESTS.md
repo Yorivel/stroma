@@ -362,18 +362,18 @@ experimental game file that isn't in this repository. Nothing was endorsed, trac
 | Choose Nexus Page: a name, the catalogue never read before                 | "No matching mods" for 25 s                                                                                 | FAILED    |
 | Check for Mod Updates, Update All Mods with one update (12 to 13)          | Said, listed and ticked, installed; the old version's deletion asked about (no Recycle Bin here)            | passed    |
 | Reinstall; Install Another Version, down to 12 and up again                | The downloaded ones first, "installed" at the right one, downloaded and installed in place                  | passed    |
-| The Nexus Mods tab of a game with 148,000 mods                             | The first cards at once, usable while the rest is read; goes on at the next start                           | passed    |
+| The Nexus Mods tab of a game with about 148,000 mods                       | The first cards at once, usable while the rest is read; goes on at the next start                           | passed    |
 | A mod's page: description, Read More, Show Less                            | 200 px, all of it with its pictures                                                                         | passed    |
 | Download 176 MB: Pause, Resume                                             | Stops at 4.7 MB with Resume and Cancel, the page's button says Resume; goes on from 4.7 MB                  | passed    |
 | Stroma ended by force at 156 MB, started again                             | Install on the page goes on from 156 MB. Resume Paused Downloads isn't offered                              | see below |
 | Closing while it downloads                                                 | "Do you want to close Stroma while it is still working?", names it; Cancel: it goes on                      | passed    |
 | Cancel                                                                     | No file left                                                                                                | passed    |
-| Nexus Mods answers a download with 500                                     | "Couldn't download ...", Retry, Show Output; Retry worked                                                   | passed    |
+| Nexus Mods answers a download with 500                                     | "Couldn't download ...", Retry, Show Output; Retry not pressed, a new Install worked                        | passed    |
 | Mod Manager Download (the link given to a second start), another game open | Downloads into the right game, offers Install, the open game stays                                          | passed    |
 | The same for a game that isn't in Stroma                                   | Passed on to the program that had the links before, as meant                                                | passed    |
 | Collections view, a collection's page                                      | Listed; revision, size, mods and description show. None was installed                                       | passed    |
 
-Not tried: a free account, Update All with several mods, Auto Update, installing a collection, a click on the website itself.
+Not tried: Retry after a failed download, a free account, Update All with several mods, Auto Update, installing a collection, a click on the website itself.
 
 #### FAILED (small): Choose Nexus Page finds nothing while the catalogue is read for the first time
 
