@@ -200,7 +200,7 @@ pub fn prepare(
         let (files, they) = if unready.len() == 1 { ("file", "it goes") } else { ("files", "they go") };
         left.push(format!(
             "{} {files} of the mods can't reach the game (the first: {first}): Stroma doesn't know where {they}, or \
-             can't use the kind (prebuilt packs).",
+             can't use the kind.",
             unready.len()
         ));
     }

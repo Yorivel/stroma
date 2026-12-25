@@ -293,8 +293,10 @@ game's folder, which the game loads itself, and the mods reach the game however 
   (a texture table without some rows), it fits only that version: `Index.made-from` keeps each one's size and time, and
   after a game update `StromaVFS.dll` serves nothing until Stroma has made them again (its next launch does).
   The default profile's are made on a thread of their own after each change (`ManagedGame::keep_index_current`).
-- **Not served yet:** prebuilt packs; a launch with such a mod says so and doesn't start. A table edit that can't be
-  made is left out and said at the launch.
+- **Prebuilt packs** (`plugins/crimson-desert/src/prebuilt.rs`): a mod's `0036\0.pamt` and `0.paz` are taken apart at the
+  install, so its files are served like any other's. A pack that can't be read, or a changed copy of one of the game's
+  own `.paz` files, stays out of the index (`Layer::skip`), as does a mod's `meta\0.papgt`: laid over the game's list of
+  packs, an old one hides the game's files. A table edit that can't be made is left out and said at the launch.
 
 ## Mapped folders: a profile's own saves and settings (#74, 2026-12-20)
 

@@ -6,7 +6,7 @@
 //! - **Wrapper folders:** `files\` (a "browser" mod's files folder), `raw\`, and 4-digit pack groups (`0012\`, the
 //!   game's group a file belongs to): `files\0012\ui\hud.css` is `ui\hud.css` in the game. The group isn't needed:
 //!   the game's index finds a path in whichever group holds it. A folder holding packed archives (`.pamt` / `.paz`) is
-//!   a prebuilt pack and stays as it is. A DLC's files (`dlc_01\gamedata\..\storeinfo.dlc_01.staticinfobody`) have the
+//!   a prebuilt pack: its files are taken out of it first (`prebuilt.rs`); one that can't be read stays as it is. A DLC's files (`dlc_01\gamedata\..\storeinfo.dlc_01.staticinfobody`) have the
 //!   path without its folder, as its packs list them; `mods\` is where another loader reads game paths.
 //! - **Metadata:** `manifest.json`, `mod.json` or `modinfo.json` at the mod's top: title, version, author,
 //!   description. Read into `Mod.toml`, then dropped (every DMM mod has one: kept, they would all collide).
@@ -37,6 +37,7 @@ use stroma_game_api::{
 };
 
 use crate::partial::{self, Json};
+use crate::prebuilt;
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
 const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
@@ -88,6 +89,7 @@ pub(crate) const GAME_ROOTS: &[&str] = &[
 /// # Errors
 /// A file or folder that can't be read or moved, or two of the archive's folders holding the same file.
 pub fn prepare(root: &Path) -> Result<Prepared> {
+    prebuilt::unpack(root, |group| pack_home(root, group), |home| Ok(game_paths(home)?.into_iter().collect()))?;
     let is_pack = root.join(PACK).is_file();
     let mut metadata = take_metadata(root)?;
     // (wrapper folders are never parts: a pack's are joined into it as anywhere)
@@ -132,6 +134,15 @@ pub fn prepare(root: &Path) -> Result<Prepared> {
     native_to_bin64(root, &list)?;
     metadata.parts = Some(Parts { kind, list });
     Ok(metadata)
+}
+
+/// Where the files of the pack in `group` go: the first folder above it that isn't a wrapper or a DLC's.
+fn pack_home(root: &Path, group: &Path) -> PathBuf {
+    let is_mods = |dir: &&Path| {
+        let name = dir.file_name().map_or_default(|n| n.to_string_lossy().to_ascii_lowercase());
+        *dir == root || !(is_wrapper_name(&name) || name == "dlc")
+    };
+    group.ancestors().skip(1).find(is_mods).unwrap_or(root).to_owned()
 }
 
 /// One module or variant: its own metadata read and removed, its wrappers flattened.
@@ -528,14 +539,14 @@ mod tests {
     }
 
     #[test]
-    fn reads_modinfo_with_a_bom_and_keeps_game_paths_and_packs() {
+    fn reads_modinfo_with_a_bom_and_keeps_game_paths_and_packs_it_cant_read() {
         let dir = tempfile::tempdir().unwrap();
         write(
             dir.path(),
             &[
                 ("modinfo.json", "\u{feff}{\"name\":\"DamiElf\",\"version\":2.4,\"description\":\"Body\"}"),
                 ("character/model/x.pac", "pac"),
-                ("0036/0.pamt", "pamt"),
+                ("0036/0.pamt", "no pack"),
                 ("0036/0.paz", "paz"),
                 ("Kliff.json", "{\"patches\":[]}"),
             ],
@@ -552,6 +563,60 @@ mod tests {
             }
         );
         assert_eq!(tree(dir.path()), ["0036/0.pamt", "0036/0.paz", "Kliff.json", "character/model/x.pac"]);
+    }
+
+    #[test]
+    fn prebuilt_packs_become_the_files_in_them() {
+        use crate::packs::tests::{group, old_group};
+        let text = "<a/>\r\n".repeat(50);
+        let look = "character/appearance/kliff.app_xml";
+        // (two looks, each a pack with the game's list of packs)
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for (look_of, content) in [("Red", text.as_str()), ("Blue", "<b/>")] {
+            old_group(&root.join(look_of).join("0036"), &[(look, content.as_bytes(), 0x32)]);
+            write(root, &[(&format!("{look_of}/meta/0.papgt"), "old")]);
+        }
+        let parts = prepare(root).unwrap().parts.unwrap();
+        assert_eq!((parts.kind, parts.list.len()), (PartsKind::Variants, 2));
+        assert_eq!(tree(root), [format!("Blue/{look}"), format!("Red/{look}")]);
+        assert_eq!(std::fs::read_to_string(root.join("Red").join(look)).unwrap(), text);
+
+        // (what the mod has as a file too is that file's, the newest pack wins, a DLC's go to the same place)
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Mod");
+        old_group(&root.join("0036"), &[(look, b"packed", 0), ("ui/a.css", b"36", 2)]);
+        old_group(&root.join("0037"), &[("ui/a.css", b"37", 0)]);
+        group(&root.join(r"dlc\dlc_01\0020"), &[("gamedata/x.dlc_01.paloc", b"text", 0x30)]);
+        write(&root, &[(&format!("files/0009/{look}"), "loose"), ("manifest.json", r#"{"title":"Two"}"#)]);
+        assert_eq!(prepare(&root).unwrap().title.as_deref(), Some("Two"));
+        assert_eq!(tree(&root), [look, "gamedata/x.dlc_01.paloc", "ui/a.css"]);
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+        assert_eq!([read(look), read("ui/a.css"), read("gamedata/x.dlc_01.paloc")], ["loose", "37", "text"]);
+    }
+
+    #[test]
+    fn a_pack_that_cant_be_taken_apart_stays_whole() {
+        use crate::packs::tests::old_group;
+        for (path, flags, cut) in [
+            ("ui/../../../evil.css", 0, false), // (out of the mod)
+            ("ui/c:evil.css", 0, false),
+            ("ui/a.css", 0, true),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("Mod");
+            old_group(&root.join("0036"), &[("ui/fine.css", b"fine", 0), (path, b"some content", flags)]);
+            if cut {
+                std::fs::write(root.join(r"0036\0.paz"), "fine").unwrap();
+            }
+            prepare(&root).unwrap();
+            assert_eq!(tree(tmp.path()), ["Mod/0036/0.pamt", "Mod/0036/0.paz"], "{path}");
+        }
+        // (one of the game's own packs, changed: no index says what is in it)
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), &[("0009/0.paz", "")]);
+        prepare(tmp.path()).unwrap();
+        assert_eq!(tree(tmp.path()), ["0009/0.paz"]);
     }
 
     #[test]

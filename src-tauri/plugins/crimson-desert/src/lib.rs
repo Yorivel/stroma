@@ -17,6 +17,7 @@ mod merge;
 pub mod packs;
 mod partial;
 pub mod place;
+mod prebuilt;
 pub mod tables;
 mod uses;
 mod xml;

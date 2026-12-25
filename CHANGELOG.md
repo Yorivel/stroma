@@ -7,6 +7,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Added
 
+- Crimson Desert: mods that come as prebuilt packs (`0036\0.pamt` with `0.paz`) work (#50). Their files are taken out of the pack when they are installed, so they merge and show in Conflicts like any other mod's; a translation that brings changed copies of the game's packs gives only what it changed. A mod made of tables from before the game's version 2, which the game no longer reads, says so instead of counting as working
 - Skyrim Special Edition: Launch starts it through SKSE when the profile has SKSE as a mod, and follows the game until it ends; without SKSE, the game itself starts. Mods' files go where the game looks for them, those packed without a Data folder too: when an archive starts inside Data, all of it goes there, as in Mod Organizer, while ENB's, ReShade's and other DLLs stay beside the game's exe
 - An archive with a folder for each version of a mod ("Red", "Blue"; "16% Faster", "20% Faster") asks which one to use, for every game: as its variants, which can be changed later without installing it again. Folders that go together are its modules. So far that worked for Crimson Desert only
 - The Witcher: folders of a mod's own (`zzz_DM_Mod`, `Misc Fixes`) go into Data or its Override folder, as their pages say, and more kinds of loose files (quests, cutscenes, voices, adventures) have their place. ReShade's presets and shaders go beside the exe, also for Cyberpunk 2077

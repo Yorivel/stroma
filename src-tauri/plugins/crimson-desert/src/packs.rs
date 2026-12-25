@@ -14,6 +14,9 @@
 //!
 //! A file's bytes lie in `<n>.paz`, LZ4-compressed (flag 2) and encrypted (flags 0x30: `ChaCha20`, the key made from the
 //! file's name).
+//!
+//! Until version 2 of the game an index had no extensions (they were in the files' names), and its names were linked:
+//! u32 where the beginning is (all bits set: none), u8 length, text. Mods' prebuilt packs still come so (`prebuilt.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -81,41 +84,51 @@ pub fn find(game: &Path, names: &HashSet<String>, progress: Progress) -> Result<
     Ok(found)
 }
 
-/// The folders at the packs' top, lower case. Kept for this run, until the game changes.
+/// What the game's packs hold.
+#[derive(Debug, Clone, Default)]
+pub struct Kinds {
+    /// The folders at their top, lower case.
+    pub tops: HashSet<String>,
+    /// Their files' extensions, lower case, without the dot.
+    pub extensions: HashSet<String>,
+}
+
+/// What the packs of `game` hold. Kept for this run, until the game changes.
 ///
 /// # Errors
 /// As [`find`].
-pub fn tops(game: &Path) -> Result<HashSet<String>> {
-    type Known = (PathBuf, Option<SystemTime>, HashSet<String>);
+pub fn kinds(game: &Path) -> Result<Kinds> {
+    type Known = (PathBuf, Option<SystemTime>, Kinds);
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
     let written = std::fs::metadata(game.join(GROUPS)).and_then(|m| m.modified()).ok();
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((of, at, tops)) = known.as_ref() {
+    if let Some((of, at, kinds)) = known.as_ref() {
         if of == game && *at == written {
-            return Ok(tops.clone());
+            return Ok(kinds.clone());
         }
     }
-    let mut tops = HashSet::new();
+    let mut kinds = Kinds::default();
     for group in groups(game)? {
         let index = group.join("0.pamt");
         let bytes = std::fs::read(&index).map_err(io("read", &index))?;
-        tops.extend(tops_in(&bytes).ok_or_else(|| unknown(&index))?);
+        kinds_in(&bytes, &mut kinds).ok_or_else(|| unknown(&index))?;
     }
-    *known = Some((game.to_owned(), written, tops.clone()));
-    Ok(tops)
+    *known = Some((game.to_owned(), written, kinds.clone()));
+    Ok(kinds)
 }
 
-/// [`tops`] of one group's `index`; None when it isn't laid out as known.
-fn tops_in(index: &[u8]) -> Option<HashSet<String>> {
+/// Adds those of one group's `index` to `kinds`; None when it isn't laid out as known.
+fn kinds_in(index: &[u8], kinds: &mut Kinds) -> Option<()> {
     let parts = Parts::of(index)?;
-    let mut tops = HashSet::new();
     for folder in 0..parts.folders {
         let mut path = String::new();
         spell(parts.folder_names, size(index, parts.folders_at + 4 + folder * 16 + 4)?, &mut path)?;
         let top = path.trim_start_matches('/').split('/').next().unwrap_or_default();
-        tops.extend((!top.is_empty()).then(|| top.to_ascii_lowercase()));
+        kinds.tops.extend((!top.is_empty()).then(|| top.to_ascii_lowercase()));
     }
-    Some(tops)
+    let ends = parts.extensions.iter().filter_map(|end| end.rsplit('.').next().filter(|end| !end.is_empty()));
+    kinds.extensions.extend(ends.map(str::to_ascii_lowercase));
+    Some(())
 }
 
 fn unknown(path: &Path) -> Error {
@@ -143,10 +156,22 @@ fn size(index: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
+fn short(index: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(index.get(at..at + 2)?.try_into().ok()?))
+}
+
+/// An index's names, of its folders or files.
+#[derive(Clone, Copy)]
+struct Names<'a> {
+    bytes: &'a [u8],
+    /// Laid out as before version 2 of the game.
+    linked: bool,
+}
+
 /// Where the parts of a group's index are (see the module notes).
 struct Parts<'a> {
-    folder_names: &'a [u8],
-    file_names: &'a [u8],
+    folder_names: Names<'a>,
+    file_names: Names<'a>,
     folders_at: usize,
     folders: usize,
     files_at: usize,
@@ -154,8 +179,13 @@ struct Parts<'a> {
 }
 
 impl<'a> Parts<'a> {
-    /// Those of `index`; None when it isn't laid out as known.
+    /// Those of the game's own `index`; None when it isn't laid out as known.
     fn of(index: &'a [u8]) -> Option<Self> {
+        Self::and_rest(index).filter(|(parts, rest)| *rest == 0 && !parts.file_names.linked).map(|(parts, _)| parts)
+    }
+
+    /// Those of any `index`, an older one's too, and how many bytes come after them.
+    fn and_rest(index: &'a [u8]) -> Option<(Self, usize)> {
         // (a count of things `each` bytes long, then those)
         let part = |at: usize, each: usize| index.get(at + 4..size(index, at)?.checked_mul(each)?.checked_add(at + 4)?);
         let at = size(index, 4)?.checked_mul(12)?.checked_add(12)?;
@@ -166,21 +196,22 @@ impl<'a> Parts<'a> {
         let folders = part(folders_at, 16)?.len() / 16;
         let files_at = folders_at + 4 + folders * 16;
         let files = part(files_at, 20)?.len() / 20;
-        let extensions = part(files_at + 4 + files * 20, 1)?;
-        if files_at + 4 + files * 20 + 4 + extensions.len() != index.len() {
-            return None;
-        }
+        let end = files_at + 4 + files * 20;
+        let linked = end == index.len();
+        let extensions = if linked { &[][..] } else { part(end, 1)? };
+        let rest = if linked { 0 } else { index.len() - (end + 4 + extensions.len()) };
         let extensions = std::str::from_utf8(extensions).ok()?.split('\0').collect();
-        Some(Self { folder_names, file_names, folders_at, folders, files_at, extensions })
+        let names = |bytes| Names { bytes, linked };
+        let (folder_names, file_names) = (names(folder_names), names(file_names));
+        Some((Self { folder_names, file_names, folders_at, folders, files_at, extensions }, rest))
     }
 }
 
 /// [`find`] in one group's `index`; None when it isn't laid out as known.
 fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(String, Packed)>> {
     let mut found = Vec::new();
-    let word = |at: usize| Some(u32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?));
     let size = |at: usize| size(index, at);
-    let short = |at: usize| Some(u16::from_le_bytes(index.get(at..at + 2)?.try_into().ok()?));
+    let short = |at: usize| short(index, at);
     let Parts { folder_names, file_names, folders_at, folders, files_at, extensions } = Parts::of(index)?;
     let patterns: Vec<_> = names.iter().filter_map(|n| n.split_once('*').map(|ends| (n, ends))).collect();
     let mut name = String::new();
@@ -202,28 +233,76 @@ fn find_in(index: &[u8], group: &Path, names: &HashSet<String>) -> Option<Vec<(S
             let mut path = String::new();
             spell(folder_names, size(folder + 4)?, &mut path)?;
             let path = format!("{}\\{name}", path.trim_matches('/').replace('/', "\\").to_ascii_lowercase());
-            let file = Packed {
-                path: path.trim_start_matches('\\').to_owned(),
-                paz: group.join(format!("{}.paz", short(file + 16)?)),
-                offset: word(file + 4)?,
-                stored: word(file + 8)?,
-                size: word(file + 12)?,
-                flags: flags & 0xFF,
-            };
+            let file = record(index, file, path.trim_start_matches('\\'), group)?;
             found.extend(asked.into_iter().map(|asked| (asked.clone(), file.clone())));
         }
     }
     Some(found)
 }
 
+/// The file `path`, by its record at `at` in the index of `group`.
+fn record(index: &[u8], at: usize, path: &str, group: &Path) -> Option<Packed> {
+    let word = |at: usize| size(index, at).and_then(|v| u32::try_from(v).ok());
+    Some(Packed {
+        path: path.to_owned(),
+        paz: group.join(format!("{}.paz", short(index, at + 16)?)),
+        offset: word(at + 4)?,
+        stored: word(at + 8)?,
+        size: word(at + 12)?,
+        flags: short(index, at + 18)? & 0xFF,
+    })
+}
+
+/// Every file of the mod's pack in `group`, with `index`, whose `.paz` is there too (a changed copy of one of the
+/// game's groups brings only the `.paz` it changed); None when the index isn't laid out in a way known.
+pub(crate) fn list(index: &[u8], group: &Path) -> Option<Vec<Packed>> {
+    let (parts, _) = Parts::and_rest(index)?;
+    let mut there: HashMap<u16, bool> = HashMap::new();
+    let mut files = Vec::new();
+    for folder in (0..parts.folders).map(|folder| parts.folders_at + 4 + folder * 16) {
+        let mut home = String::new();
+        spell(parts.folder_names, size(index, folder + 4)?, &mut home)?;
+        let first = size(index, folder + 8)?;
+        for file in first..first.checked_add(size(index, folder + 12)?)? {
+            let at = parts.files_at.checked_add(4 + file.checked_mul(20)?)?;
+            let paz = short(index, at + 16)?;
+            if !*there.entry(paz).or_insert_with(|| group.join(format!("{paz}.paz")).is_file()) {
+                continue;
+            }
+            let mut path = format!("{home}/");
+            spell(parts.file_names, size(index, at)?, &mut path)?;
+            path.push_str(parts.extensions.get(usize::from(short(index, at + 18)? >> 8))?);
+            files.push(record(
+                index,
+                at,
+                &path.trim_start_matches('/').replace('/', "\\").to_ascii_lowercase(),
+                group,
+            )?);
+        }
+    }
+    Some(files)
+}
+
 /// Appends the name at `at` in an index's `names` to `name`.
-fn spell(names: &[u8], mut at: usize, name: &mut String) -> Option<()> {
+fn spell(names: Names, mut at: usize, name: &mut String) -> Option<()> {
     const DEEPEST: usize = 64;
-    if at == u32::MAX as usize {
+    const NONE: usize = u32::MAX as usize;
+    if at == NONE {
         return Some(()); // (the top folder)
     }
+    let Names { bytes: names, linked } = names;
     let (mut texts, mut depth) = ([""; DEEPEST], 0);
     loop {
+        if linked {
+            let len = usize::from(*names.get(at + 4)?);
+            *texts.get_mut(depth)? = std::str::from_utf8(names.get(at + 5..at + 5 + len)?).ok()?;
+            depth += 1;
+            at = size(names, at)?;
+            if at == NONE {
+                break;
+            }
+            continue;
+        }
         let (mut back, mut shift, mut next) = (0, 0, at);
         loop {
             let byte = *names.get(next)?;
@@ -247,13 +326,24 @@ fn spell(names: &[u8], mut at: usize, name: &mut String) -> Option<()> {
 }
 
 impl Packed {
+    /// Whether [`Self::read`] gives its whole content: some models are compressed in parts, a way not known here.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.flags & COMPRESSED != 0 || self.size == self.stored
+    }
+
     /// Its bytes, as the game gets them.
     ///
     /// # Errors
     /// The pack can't be read, or the file isn't stored as this version knows.
     pub fn read(&self) -> Result<Vec<u8>> {
-        let mut bytes = vec![0; self.stored as usize];
         let mut pack = std::fs::File::open(&self.paz).map_err(io("open", &self.paz))?;
+        let there = pack.metadata().map_err(io("read", &self.paz))?.len();
+        // (LZ4 makes at most 255 bytes of one: a size beyond that is damaged, and would only take memory)
+        let too_large = self.flags & COMPRESSED != 0 && u64::from(self.size) > u64::from(self.stored) * 255;
+        if u64::from(self.offset) + u64::from(self.stored) > there || too_large {
+            return Err(unknown(Path::new(&self.path)));
+        }
+        let mut bytes = vec![0; self.stored as usize];
         pack.seek(SeekFrom::Start(u64::from(self.offset)))
             .and_then(|_| pack.read_exact(&mut bytes))
             .map_err(io("read", &self.paz))?;
@@ -406,6 +496,45 @@ pub(crate) mod tests {
         std::fs::write(dir.join("0.paz"), paz).unwrap();
     }
 
+    /// [`group`] as packs were laid out before version 2 of the game, a folder's name in two pieces.
+    pub(crate) fn old_group(dir: &Path, files: &[(&str, &[u8], u16)]) {
+        let len = |v: usize| u32::try_from(v).unwrap();
+        let entry = |names: &mut Vec<u8>, from: u32, text: &str| {
+            let at = len(names.len());
+            names.extend(from.to_le_bytes());
+            names.push(u8::try_from(text.len()).unwrap());
+            names.extend(text.bytes());
+            at
+        };
+        std::fs::create_dir_all(dir).unwrap();
+        let (mut folder_names, mut file_names, mut folders, mut records) = (vec![], vec![], vec![], vec![]);
+        let mut paz = Vec::new();
+        for (i, (path, content, flags)) in files.iter().enumerate() {
+            let (folder, name) = path.rsplit_once('/').unwrap();
+            let (first, second) = folder.split_at(folder.len() / 2);
+            let first = entry(&mut folder_names, u32::MAX, first);
+            let folder = entry(&mut folder_names, first, second);
+            let mut stored =
+                if flags & COMPRESSED == 0 { content.to_vec() } else { lz4_flex::block::compress(content) };
+            if flags & ENCRYPTED != 0 {
+                decrypt(&mut stored, hash(name.as_bytes(), SEED));
+            }
+            let name = entry(&mut file_names, u32::MAX, name);
+            folders.extend([0, folder, len(i), 1].map(u32::to_le_bytes).concat());
+            let record = [name, len(paz.len()), len(stored.len()), len(content.len())];
+            records.extend(record.map(u32::to_le_bytes).concat());
+            records.extend([0, *flags].map(u16::to_le_bytes).concat());
+            paz.extend(stored);
+        }
+        let mut index = [[0; 4], 1_u32.to_le_bytes(), [0; 4], [0; 4], [0; 4], [0; 4]].concat();
+        for (part, each) in [(folder_names, 1), (file_names, 1), (folders, 16), (records, 20)] {
+            index.extend(len(part.len() / each).to_le_bytes());
+            index.extend(part);
+        }
+        std::fs::write(dir.join("0.pamt"), index).unwrap();
+        std::fs::write(dir.join("0.paz"), paz).unwrap();
+    }
+
     #[test]
     fn a_file_is_found_by_its_name_and_read() {
         let tmp = tempfile::tempdir().unwrap();
@@ -449,7 +578,7 @@ pub(crate) mod tests {
         let found = find(game, &names.iter().map(ToString::to_string).collect(), &|_, _| Ok(())).unwrap();
         println!("found in {:?}", start.elapsed());
         let start = std::time::Instant::now();
-        let tops = tops(game).unwrap();
+        let tops = kinds(game).unwrap().tops;
         println!("tops in {:?}: {tops:?}", start.elapsed());
         for known in crate::dmm::GAME_ROOTS {
             assert!(tops.contains(*known), "{known}");

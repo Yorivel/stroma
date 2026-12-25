@@ -10,6 +10,7 @@ A plugin implements `GamePlugin` from `stroma-game-api` (`src-tauri\game-api`):
 - `game()`: which game it is. The Steam app id, the exe inside the install folder, and its names on Nexus Mods.
 - `prepare(root)`: how an unpacked mod archive is laid out for this game. Crimson Desert's mods come in DMM's format
   (`src/dmm.rs`): wrapper folders such as `files\0012\`, a `manifest.json`, packs of modules and sets of variants,
+  prebuilt packs, whose files are taken out of them (`src/prebuilt.rs`),
   and native files (`.asi`, `.dll`) that belong in `bin64\`. A game whose archives hold the files as the game sees them
   needs no `prepare` at all: the default leaves them alone.
 - `uses(path, file, game)`: what the game does with a mod's file where it is now (`src/uses.rs`): uses it, has no use for

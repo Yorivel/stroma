@@ -202,7 +202,7 @@ fn unserved(name: &str, count: usize, first: Option<&(impl std::fmt::Display + ?
         name,
         format!(
             "{count} of its mods' files can't reach it yet (the first: {first}): Stroma doesn't \
-             know where they go, or can't use their kind (prebuilt packs). Turn their mods off to launch it"
+             know where they go, or can't use their kind. Turn their mods off to launch it"
         ),
     ))
 }
