@@ -18,12 +18,68 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 All of `guide/SUMMARY.md` is written, from the code of the version that brings the UX update, the import and Skyrim. None of it
 has been followed step by step in the real app yet. Skyrim's page is written from `feat/skyrim`: check it again once that is merged.
 
-## To try in the real app
+## To check in the real app
 
-- Quick Setup from start to end on a clean Windows user: the installer's boxes, the sign-in, the first check, the first launch.
-- On a throwaway modded setup: the import from Mod Organizer 2 and Vortex, each choice of Clean Up, Put Back, Play Anyway.
-- Profiles' own saves on and off, the notice of a start from Steam, a backup and its import, the uninstaller's questions.
-- Skyrim: SKSE, the Plugins view's fixes, LOOT with Undo.
+For the agent on the user's PC. The pages were written from the code, without a running Stroma, so each step below has to be
+followed once **as the page says it**, in the build that is going to be released (UX update and Skyrim merged).
+
+- Only on throwaway setups: a test profile, test mods, a copied or spare game folder, a spare library. Never the user's own mods, saves
+  or Mod Organizer 2 and Vortex setups. Where only the real thing would do, ask the user first.
+- Where page and app differ, the page is corrected in the same commit; if the app is what's wrong, it goes into an issue or the log.
+- Tick a line when it was seen working, and note what couldn't be tried and why. The pictures of `docs/GUIDE-MEDIA.md` can be
+  taken on the way.
+
+**Start here**
+
+- [ ] `start/quick-setup.md`: from start to end on a clean Windows user. The installer's boxes, the sign-in, the card after the first
+      check, the question about Mods Outside Stroma (does it come last?), the first launch.
+- [ ] `start/coming-from.md`: the import from Mod Organizer 2 and from Vortex, cancelled halfway and done again; the offer when a game
+      is added; Filter Mods > Needs Fixing after it. Are Mod Organizer 2's and Vortex's own words in the two tables right?
+- [ ] `start/how-it-works.md`: Game Output's row and its menu. Does the DLL come and go as `play/outside.md` says: Mods Outside
+      Stroma on, off, Play Vanilla, the game removed?
+
+**Mods**
+
+- [ ] All pages of `mods/`: every button and menu name, dragging an archive between two mods, Undo, Install Another Version.
+
+**Nexus Mods**
+
+- [ ] `nexus/downloads.md`: the account menu, pause and resume on the notification, Resume Paused Downloads and the folder commands in the
+      view's menu. Free and Premium, as far as the account allows.
+- [ ] `nexus/browse.md`: Show, Filter and Sort, Hide from Browser and back, Track and Endorse from all three places.
+- [ ] `nexus/collections.md`: the website's button for mod managers opens the collection in Stroma (not confirmed), New Profile, an
+      optional mod, Continue, Finish Without the Rest, a newer revision.
+
+**Play**
+
+- [ ] `play/launch.md`: Launch on Home and above the list, Unlock, Don't Lock Again and back, Show in Game Log.
+- [ ] `play/outside.md`: a start from Steam, the notice and its buttons, a start after a game update (if one comes along).
+- [ ] `play/profiles.md`: Own Saves and Own Settings on (each start) and off (each answer), Copy Saves To. That Steam Cloud leaves a
+      profile's own saves alone was read in the code only.
+- [ ] `play/clean-folder.md`: each choice of Clean Up, Put Back with Replace and Skip These Files, Make a Mod, Play Anyway also where
+      another program's DLL is in the way, Steam restoring files, Read Every File.
+- [ ] `play/game-update.md`: the "Was Updated" card. If no update comes, say that it wasn't seen.
+- [ ] `play/tools.md`: Add Tool, Mark as Tool, a tool with Sees the Mods off while the game runs, an output mod.
+
+**Your games**
+
+- [ ] `games/crimson-desert.md`: an ASI plugin without a loader, two JSON mods on one file, modules and variants.
+- [ ] `games/cyberpunk-2077.md`: the launcher and the first screen are skipped, Let This Mod Win.
+- [ ] `games/the-witcher.md`: a mod of loose files lands in `Data\Override`; no Own Settings in its profiles' menus.
+- [ ] `games/skyrim.md`: written from `feat/skyrim`, read it again after the merge. SKSE as a mod, the fixes in a plugin's menu, LOOT
+      with Undo, a second drive's tools offered by Add Tool.
+
+**Your setup, When it's wrong**
+
+- [ ] `setup/storage.md`: a backup and its import on another library, the list of backups, a drive taken out and back, a library
+      opened by its file.
+- [ ] `setup/window.md`, `setup/settings.md`: every shortcut and every setting by its name on the page.
+- [ ] `setup/update-uninstall.md`: the uninstaller's question and its three answers, on the clean Windows user only.
+- [ ] `help/`: About's Copy, the log's folder, and whether each line of `known-issues.md` still holds.
+
+**The Nexus Mods page**
+
+- [ ] Every line of `docs/nexus-page.bbcode`, as the section below says.
 
 ## For the user
 
