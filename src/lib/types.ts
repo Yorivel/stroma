@@ -77,7 +77,7 @@ export interface VersionUpdate {
 /** The game-file check's card (GameCheck.svelte): which game, and where the check is. */
 export interface GameCheckState {
   game: Game;
-  /** A launch waits for it (the game starts once its folder is as Steam installed it). */
+  /** A launch waits for it (a folder that isn't as Steam installed it is asked about first, once). */
   launch: boolean;
   /** Every file read, not just the ones changed since the last check. */
   full: boolean;
@@ -94,6 +94,8 @@ export interface GameCheckState {
   update?: VersionUpdate;
   /** What the check found (the result). */
   report?: VanillaReport;
+  /** Another program's file where Stroma's own goes: Play Anyway moves it out (a launch). */
+  inTheWay?: string | null;
   /** How many files Clean Up moved. */
   moved?: number;
 }

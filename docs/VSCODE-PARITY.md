@@ -1190,6 +1190,14 @@ Profiles" in the sandbox (`.profiles-editor`, every box relative to it, equal to
   rows): bar 8px at the edge, slider radius 4 and fills, arrow pointer, fade 0.05s / gone 0.82s (VS Code 0.05 /
   0.83), one notch 50px (both), the top shadow, a track click centring the slider on it (both).
 
+## A game whose files were changed
+
+- VS Code checks its own files at start and, when they were changed, says so and goes on ("Your Code installation
+  appears to be corrupt", with Don't Show Again: `integrityService`). Stroma does the same with a game's folder: a launch
+  goes on, and only what is new there is told, with Check Game Files.
+- Differs: the first launch of such a game asks (Play Anyway, Clean Up...), as the files belong to a game, not to
+  Stroma, and one of them may have to move for Stroma's own.
+
 ## Behaviour audit (#17)
 
 - Every part's pointers, hovers, clicks, keys, drags and focus are checked live by the checks in `tools/parity/checks/`

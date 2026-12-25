@@ -87,7 +87,13 @@ check they still hold with what we know now; change them here when they don't.
   folder DLL (the user, #44):** a game whose plugin allows it gets Stroma's one small DLL and its note in its folder,
   so its mods reach it however it is started; Crimson Desert's launch uses it in place of the session method (built
   2026-12-15, docs/VFS.md "The folder DLL"), Play Vanilla runs it without mods.
-- **Vanilla check, refusing (changed 2026-12-14, #41):** the expected files come from Steam's own manifest of the
+- **Vanilla check, asking once (changed 2026-12-25, the user: more lenient on modded setups):** a folder that isn't as
+  Steam installed it no longer refuses the launch. The first one asks (Play Anyway, Clean Up); from then on a launch
+  isn't stopped, and only what is new there is told, until the folder is clean again. The mods are prepared from the
+  folder as it is, so they go on top of what is in it. The one file that can't stay is another program's in the folder
+  DLL's place: Play Anyway says so and moves it into `Found in Game Folder`. Without Steam's record the game starts
+  unchecked. What the check compares and Clean Up does is as follows.
+- **Vanilla check, refusing (changed 2026-12-14, #41; the refusing until 2026-12-25):** the expected files come from Steam's own manifest of the
   installed build (`depotcache`, a SHA-1 per file, no account). A modified, missing or extra file stops the launch;
   the cleanup moves extra and modified files into the game's library folder (original paths mirrored) to put back or
   make into a mod, and Steam's repair (`steam://validate/<appid>`) restores the rest. Files a game writes itself (crash

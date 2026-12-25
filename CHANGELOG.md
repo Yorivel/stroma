@@ -64,6 +64,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- A game whose folder isn't as Steam installed it can be played: Play Anyway, asked once before its first start, puts your mods on top of what is there. From then on a start is never stopped, and only what is new in the folder is told. When another program's file is where Stroma's own goes, Play Anyway moves that one into the game's library folder. Clean Up is still there
+- A game Steam has no list of files for on this PC starts all the same; it was refused
 - Go to Mod and Filter Mods are in the Edit menu, beside Find, instead of View
 - Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else

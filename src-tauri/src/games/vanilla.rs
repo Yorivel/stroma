@@ -8,6 +8,8 @@
 //! - [`check`]: every file compared. Changed (size or SHA-1), missing, or extra (on disk, in no installed depot).
 //!   Quick mode hashes only the files whose size or modified time differ from the last check that found them
 //!   unchanged ([`Verified`], this PC's record per game); a full check hashes all.
+//! - [`Verified::accept`]: a folder that isn't, played as it is once the user said so (Play Anyway): from then on only
+//!   what is new in it is told, and no launch is stopped.
 //! - [`clean_up`]: the extra and changed files moved out of the game's folder into the game's folder in its library
 //!   (`Found in Game Folder\<when>\`, their paths kept), to put back or make into a mod; Steam's own repair
 //!   (`steam://validate/<app id>`) then restores the changed and missing ones. The one time Stroma writes into a
@@ -29,6 +31,8 @@ use crate::files::{literal, name_key, Document};
 
 /// The manifest's file list section (`ContentManifestPayload`), as `SteamKit` names it.
 const PAYLOAD_MAGIC: u32 = 0x71F6_17D0;
+/// What an error says isn't there when Steam has no list of the installed build's files ([`expected`]).
+pub const RECORD: &str = "Steam's record of the installed files of";
 /// The section after it (`ContentManifestMetadata`): whether the names are encrypted.
 const METADATA_MAGIC: u32 = 0x1F48_12BE;
 
@@ -155,7 +159,7 @@ fn take<'a>(bytes: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
 /// Verify brings it back.
 pub fn expected(steam: &Path, app: &SteamApp) -> Result<HashMap<String, ManifestFile>> {
     if app.depots.is_empty() {
-        return Err(Error::not_found("Steam's record of the installed files of", &app.name));
+        return Err(Error::not_found(RECORD, &app.name));
     }
     let mut all = HashMap::new();
     for (depot, manifest) in &app.depots {
@@ -163,7 +167,7 @@ pub fn expected(steam: &Path, app: &SteamApp) -> Result<HashMap<String, Manifest
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::not_found("Steam's record of the installed files of", &app.name));
+                return Err(Error::not_found(RECORD, &app.name));
             }
             Err(e) => return Err(io("read", &path)(e)),
         };
@@ -202,6 +206,24 @@ impl Report {
     pub fn is_vanilla(&self) -> bool {
         self.changed.is_empty() && self.missing.is_empty() && self.extra.is_empty()
     }
+
+    /// What was found, each path with what is up with it.
+    fn found(&self) -> impl Iterator<Item = (&String, Kind)> {
+        let of = |list, kind| <[String]>::iter(list).map(move |path| (path, kind));
+        of(&self.extra, Kind::Extra).chain(of(&self.changed, Kind::Changed)).chain(of(&self.missing, Kind::Missing))
+    }
+}
+
+/// What is up with a file a [`check`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// It isn't Steam's.
+    Extra,
+    /// It differs from what Steam installed.
+    Changed,
+    /// It is Steam's, and not there.
+    Missing,
 }
 
 /// This PC's record of a game's files the last check found unchanged: each one's size and modified time, so a quick
@@ -213,6 +235,36 @@ pub struct Verified {
     pub build: Option<String>,
     /// Path (as [`name_key`]) to `[size, modified]`, modified in seconds since 1970.
     pub files: BTreeMap<String, (u64, u64)>,
+    /// The same for the files it read and found changed, so a folder played as it is isn't read at each launch.
+    pub changed: BTreeMap<String, (u64, u64)>,
+    /// What wasn't as Steam installed it when the user played the game anyway, as of its last launch; empty: never, or
+    /// the folder was clean since. Kept over the game's updates.
+    pub accepted: BTreeMap<String, Kind>,
+    /// The build Steam had no record of, which the user was told.
+    pub unrecorded: Option<String>,
+}
+
+impl Verified {
+    /// The record for `build`: another build's files are read anew.
+    pub fn of_build(self, build: Option<&String>) -> Self {
+        if self.build.as_ref() == build {
+            return self;
+        }
+        Self { build: build.cloned(), accepted: self.accepted, ..Self::default() }
+    }
+
+    /// Whether a game whose folder is as `report` says may start: it is clean, or was played as it was before, or the
+    /// user says so now (`anyway`). Answers what is new since the last time, which the user is told then (nothing when
+    /// they were just shown it); None: they are asked first.
+    pub fn accept(&mut self, report: &Report, anyway: bool) -> Option<Vec<String>> {
+        if !report.is_vanilla() && self.accepted.is_empty() && !anyway {
+            return None;
+        }
+        let is_new = |(path, kind): &(&String, Kind)| !anyway && self.accepted.get(&name_key(path)) != Some(kind);
+        let new = report.found().filter(is_new).map(|(path, _)| path.clone()).collect();
+        self.accepted = report.found().map(|(path, kind)| (name_key(path), kind)).collect();
+        Some(new)
+    }
 }
 
 impl Document for Verified {
@@ -223,6 +275,9 @@ next check reads every file).";
     const NOTES: &'static [(&'static str, &'static str)] = &[
         ("build", "The game's build these are of."),
         ("files", "Each file: [size in bytes, modified time in seconds since 1970]."),
+        ("changed", "The same for the files that weren't as Steam installed them."),
+        ("accepted", "What wasn't as Steam installed it when you played the game anyway: only new ones are told."),
+        ("unrecorded", "The build Steam had no list of files for, which you were told."),
     ];
 }
 
@@ -253,6 +308,8 @@ pub fn check(
             verified.files.remove(key);
         } else if *size == 0 {
             // (an empty file has no SHA-1 in Steam's record, only zeros: its size is all there is to compare)
+        } else if mode == Mode::Quick && verified.changed.get(key) == Some(&(*size, *modified)) {
+            report.changed.push(file.path.clone());
         } else if mode == Mode::Full || verified.files.get(key) != Some(&(*size, *modified)) {
             to_hash.push((key, file, path, *size, *modified));
         }
@@ -266,9 +323,11 @@ pub fn check(
         let Some(sha1) = sha1_of(path, cancel, |n| progress(done + n, total))? else { return Ok(None) };
         if sha1 == file.sha1 {
             verified.files.insert(key.clone(), (size, modified));
+            verified.changed.remove(key);
         } else {
             report.changed.push(file.path.clone());
             verified.files.remove(key);
+            verified.changed.insert(key.clone(), (size, modified));
         }
         done += size;
     }
@@ -315,8 +374,13 @@ fn sha1_of(path: &Path, cancel: &AtomicBool, mut read: impl FnMut(u64)) -> Resul
 /// Moves the extra and changed files of `report` out of the game's `folder` into `into`, each at its path inside the
 /// folder (`into\bin64\x.ini`); folders left empty by it are removed. How many files were moved.
 pub fn clean_up(folder: &Path, report: &Report, into: &Path) -> Result<usize> {
+    move_out(folder, report.extra.iter().chain(&report.changed), into)
+}
+
+/// Moves the files at `paths` as [`clean_up`] does.
+pub fn move_out<'a>(folder: &Path, paths: impl Iterator<Item = &'a String>, into: &Path) -> Result<usize> {
     let mut moved = 0;
-    for path in report.extra.iter().chain(&report.changed) {
+    for path in paths {
         let (from, to) = (folder.join(path), into.join(path));
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(io("create", parent))?;
@@ -427,7 +491,12 @@ mod tests {
         // (a quick check again hashes only what changed since; a full one hashes all)
         let mut hashed = 0;
         check(&game, &expected, Mode::Quick, &mut verified, &go, |_, total| hashed = total).unwrap();
-        assert_eq!(hashed, 2, "(only b.dll, still not recorded)");
+        assert_eq!(hashed, 0, "(b.dll is known to be changed)");
+        write(r"bin64\b.dll", "bb");
+        verified.changed.insert(name_key(r"bin64\b.dll"), (2, 0));
+        let mended = check(&game, &expected, Mode::Quick, &mut verified, &go, |_, _| {}).unwrap().unwrap();
+        assert!(mended.changed.is_empty() && verified.changed.is_empty(), "(another time: read again)");
+        write(r"bin64\b.dll", "XX");
         check(&game, &expected, Mode::Full, &mut verified, &go, |_, total| hashed = total).unwrap();
         assert_eq!(hashed, 4);
         let stop = AtomicBool::new(true);
@@ -444,5 +513,35 @@ mod tests {
         assert_eq!(clean_up(&game, &report, &out).unwrap(), 1);
         assert!(std::fs::metadata(literal(&game.join("nul"))).is_err());
         std::fs::remove_file(literal(&out.join("nul"))).expect("(moved there)");
+    }
+
+    /// A folder that isn't as Steam installed it is asked about once; from then on only what is new is told.
+    #[test]
+    fn a_modded_folder_is_asked_about_once() {
+        let paths = |list: &[&str]| list.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let of = |extra: &[&str], changed: &[&str]| Report {
+            extra: paths(extra),
+            changed: paths(changed),
+            ..Report::default()
+        };
+        let mut verified = Verified { build: Some("1".into()), ..Verified::default() };
+        assert_eq!(verified.accept(&of(&[], &[]), false), Some(Vec::new()), "clean");
+        let modded = of(&["dxgi.dll"], &["a.paz"]);
+        assert_eq!(verified.accept(&modded, false), None, "asked first");
+        assert_eq!(verified.accept(&modded, false), None, "asked again: they didn't say yes");
+        assert_eq!(verified.accept(&modded, true), Some(Vec::new()), "they saw what there is");
+        assert_eq!(verified.accept(&modded, false), Some(Vec::new()));
+        let more = of(&["DXGI.dll", "a.paz", "new.ini"], &[]);
+        assert_eq!(
+            verified.accept(&more, false),
+            Some(paths(&["a.paz", "new.ini"])),
+            "new, or another way than before"
+        );
+        assert_eq!(verified.accept(&more, false), Some(Vec::new()), "told once");
+
+        let mut verified = verified.of_build(Some(&"2".into()));
+        assert_eq!(verified.accept(&more, false), Some(Vec::new()), "kept over an update");
+        assert_eq!(verified.accept(&of(&[], &[]), false), Some(Vec::new()));
+        assert_eq!(verified.accept(&modded, false), None, "clean since: asked again");
     }
 }

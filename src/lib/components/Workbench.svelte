@@ -2002,21 +2002,40 @@
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
    *  the running game's takes its place. A game updated since its mods were last played is asked about first
-   *  (`updated`: the user said to go on). */
-  async function launchGame(game: Game, updated = false) {
+   *     *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`). */
+  async function launchGame(game: Game, { updated = false, anyway = false } = {}) {
     // (its button says it already; the keys and menus come here)
     const problem = launchProblem(game, running);
     if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
-      | { kind: 'started'; notes: string[] }
+      | { kind: 'started'; notes: string[]; folder: { new: string[]; unchecked: boolean } }
       | { kind: 'cancelled' }
       | { kind: 'updated'; update: VersionUpdate }
-      | { kind: 'notVanilla'; report: VanillaReport }
-    >('launch_game', { game: game.id, profile: game.profile, updated });
+      | { kind: 'notVanilla'; report: VanillaReport; inTheWay: string | null }
+    >('launch_game', { game: game.id, profile: game.profile, updated, anyway });
     if (answer?.kind === 'updated') gameCheck = { ...gameCheck, phase: 'updated', update: answer.update };
-    else gameCheck = answer?.kind === 'notVanilla' ? { ...gameCheck, phase: 'result', report: answer.report } : null;
-    if (answer?.kind === 'started' && answer.notes.length)
+    else if (answer?.kind === 'notVanilla')
+      gameCheck = { ...gameCheck, phase: 'result', report: answer.report, inTheWay: answer.inTheWay };
+    else gameCheck = null;
+    if (answer?.kind !== 'started') return;
+    const { new: found, unchecked } = answer.folder;
+    if (found.length)
+      notify(
+        'info',
+        `${found.length === 1 ? `'${found[0]}'` : plural(found.length, 'file')} in ${game.name}'s folder ${
+          found.length === 1 ? "isn't" : "aren't"
+        } as Steam installed ${found.length === 1 ? 'it' : 'them'}, and ${found.length === 1 ? 'is' : 'are'} new since the last start.`,
+        'The game starts with it as it is.',
+        { label: 'Check Game Files', run: () => void checkGameFiles(game) },
+      );
+    if (unchecked)
+      notify(
+        'info',
+        `Steam has no list of ${game.name}'s files on this PC, so Stroma couldn't check its folder.`,
+        "The game starts all the same. Steam's Verify integrity of game files brings the list back.",
+      );
+    if (answer.notes.length)
       notify(
         'warning',
         answer.notes.length === 1
@@ -4554,7 +4573,8 @@
       if (gameCheck) void storage.makeModFromFound(gameCheck.game);
       gameCheck = null;
     }}
-    onlaunch={() => gameCheck && void launchGame(gameCheck.game, true)}
+    onlaunch={() => gameCheck && void launchGame(gameCheck.game, { updated: true })}
+    onanyway={() => gameCheck && void launchGame(gameCheck.game, { updated: true, anyway: true })}
     onvanilla={() => {
       if (gameCheck) playVanilla(gameCheck.game);
       gameCheck = null;

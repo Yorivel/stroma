@@ -4,12 +4,14 @@ use super::*;
 
 /// What a launch answers.
 #[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Launch {
     /// Steam was asked to start it; `games-running` says when it runs, `game-ended` when it has ended.
     Started {
         /// What of its mods couldn't be used (the log has them too).
         notes: Vec<String>,
+        /// What isn't as Steam installed it in the game's folder.
+        folder: Folder,
     },
     /// The vanilla check was cancelled, so it wasn't started.
     Cancelled,
@@ -18,15 +20,93 @@ pub enum Launch {
         /// The update.
         update: crate::games::version::Updated,
     },
-    /// The game's folder isn't as Steam installed it, so it wasn't started (the vanilla check's report).
+    /// The game's folder isn't as Steam installed it, so it wasn't started: the user is asked first, once
+    /// (`vanilla::Verified::accept`).
     NotVanilla {
         /// What the check found.
         report: crate::games::vanilla::Report,
+        /// Another program's file where Stroma's folder DLL goes, moved out when the user plays anyway.
+        in_the_way: Option<String>,
     },
 }
 
+/// What a launch tells of a game's folder it didn't stop at.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    /// What is new in a folder the user plays as it is.
+    new: Vec<String>,
+    /// Steam has no list of the installed build's files here, so it wasn't checked (told once per build).
+    unchecked: bool,
+}
+
+/// The vanilla check of a launch. A folder that isn't as Steam installed it is asked about before the first launch, and
+/// played as it is once the user said so (`anyway`); the one file in the way of the folder DLL moves out then.
+/// Err: what the launch answers instead.
+fn check_folder(
+    app: &tauri::AppHandle,
+    data: &UserData,
+    managed: &ManagedGame,
+    steam_app: &SteamApp,
+    steam: &std::path::Path,
+    anyway: bool,
+) -> Result<std::result::Result<Folder, Launch>> {
+    use crate::games::vanilla::{self, Verified};
+    let name = managed.name.as_str();
+    let report = check_files(app, data, name, steam_app, steam, false);
+    crate::progress::done(app, VANILLA_TASK);
+    let record = data.verified_file(steam_app.app_id);
+    let read = || Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
+    let mut report = match report {
+        Ok(Some(report)) => report,
+        Ok(None) => return Ok(Err(Launch::Cancelled)),
+        // (Steam's cache was cleared: nothing to compare with is no reason not to play)
+        Err(e @ Error::NotFound { what: vanilla::RECORD, .. }) => {
+            log::warn!("{name}: started without checking its folder: {e}");
+            let mut verified = read();
+            let build = steam_app.build_id.clone().unwrap_or_default();
+            let unchecked = verified.unrecorded.replace(build.clone()) != Some(build);
+            if unchecked {
+                verified.write(&record)?;
+            }
+            return Ok(Ok(Folder { unchecked, ..Folder::default() }));
+        }
+        Err(e) => return Err(e),
+    };
+    let dll = managed.plugin().and_then(stroma_game_api::GamePlugin::folder_dll);
+    let in_the_way = match dll {
+        Some(dll) if crate::folder_dll::in_the_way(&managed.setup, &steam_app.folder, dll)? => Some(dll.path),
+        _ => None,
+    };
+    if let Some(path) = in_the_way {
+        if !report.extra.iter().any(|p| crate::files::name_key(p) == crate::files::name_key(path)) {
+            report.extra.insert(0, path.to_owned()); // (over Stroma's own, which the check leaves out)
+        }
+        if !anyway {
+            return Ok(Err(Launch::NotVanilla { report, in_the_way: Some(path.to_owned()) }));
+        }
+        let into = found_folder(&managed.setup.dir);
+        vanilla::move_out(&steam_app.folder, std::iter::once(&path.to_owned()), &into)?;
+        log::info!("{name}: moved {path} to {}: Stroma's folder DLL goes there", into.display());
+        report.extra.retain(|p| crate::files::name_key(p) != crate::files::name_key(path));
+    }
+    let mut verified = read();
+    let was = verified.accepted.clone();
+    let Some(new) = verified.accept(&report, anyway) else {
+        return Ok(Err(Launch::NotVanilla { report, in_the_way: None }));
+    };
+    if verified.accepted != was {
+        verified.write(&record)?;
+    }
+    if !report.is_vanilla() {
+        log::info!("{name}: played though its folder isn't as Steam installed it");
+    }
+    Ok(Ok(Folder { new, unchecked: false }))
+}
+
 /// Runs a game modded (docs/ROADMAP.md, "How Stroma runs Crimson Desert"): a session left by a crash is ended first,
-/// then the game's folder must be as Steam installed it (the quick vanilla check) and the mods are compiled. A game
+/// then the game's folder is compared with what Steam installed (the quick vanilla check, [`check_folder`]: `anyway`
+/// is the user's word to play it as it is) and the mods are compiled. A game
 /// with a folder DLL (#44, `folder_dll.rs`) gets it, and the virtual file system serves the mods; another has what
 /// its plugin puts into the folder put there for a session. Then Steam starts the game, or Stroma its exe
 /// (`running.rs`; the virtual file system serves the mods then too), and when it has ended, a session ends: `game-ended` says what went to Game Output. A game updated since its mods were last played
@@ -39,6 +119,7 @@ pub async fn launch_game(
     game: String,
     profile: Option<String>,
     updated: bool,
+    anyway: bool,
 ) -> Answer<Launch> {
     use crate::session;
     let (data, mut managed, steam_app, steam) = answer(vanilla_target(&state, &game))?;
@@ -68,7 +149,7 @@ pub async fn launch_game(
         let (data, managed, steam_app) = (data.clone(), managed.clone(), steam_app.clone());
         let (setup, folder) = (managed.setup.clone(), steam_app.folder.clone());
         // (Err: what the launch answers instead of starting the game)
-        move || -> Result<std::result::Result<Vec<String>, Launch>> {
+        move || -> Result<std::result::Result<(Vec<String>, Folder), Launch>> {
             let (order, _) = managed.load_order()?;
             let profile_dir = setup.profiles_dir().join(managed.profile());
             if !updated {
@@ -80,12 +161,10 @@ pub async fn launch_game(
             if let Some(ended) = session::end(&setup)? {
                 log::warn!("{name}: the last session hadn't ended (a crash?); ended now: {ended:?}");
             }
-            let report = check_files(&app, &data, &name, &steam_app, &steam, false);
-            crate::progress::done(&app, VANILLA_TASK);
-            let Some(report) = report? else { return Ok(Err(Launch::Cancelled)) };
-            if !report.is_vanilla() {
-                return Ok(Err(Launch::NotVanilla { report }));
-            }
+            let checked = match check_folder(&app, &data, &managed, &steam_app, &steam, anyway)? {
+                Ok(checked) => checked,
+                Err(instead) => return Ok(Err(instead)),
+            };
             // (from here on no edit is at work: the order as the last one left it, and its files stay until they are listed)
             let _alone = alone(&managed.id.to_string());
             let (order, _) = managed.load_order()?;
@@ -100,7 +179,7 @@ pub async fn launch_game(
                     built.deployed.len(),
                     built.served
                 );
-                return Ok(Ok(Vec::new()));
+                return Ok(Ok((Vec::new(), checked)));
             }
             let ready = match prepare_mods(&app, &name, &setup, &order, &profile_dir, &folder, plugin) {
                 Err(Error::Stopped) => return Ok(Err(Launch::Cancelled)),
@@ -114,7 +193,7 @@ pub async fn launch_game(
             crate::games::version::accept(&setup, &steam_app, plugin)?;
             managed.keep_index_current(); // (for the starts outside Stroma after it)
             log::info!("{name}: {} file(s) served by the virtual file system", ready.index.files().count());
-            Ok(Ok(ready.notes))
+            Ok(Ok((ready.notes, checked)))
         }
     })
     .await
@@ -124,8 +203,8 @@ pub async fn launch_game(
         crate::running::play_default(&data, &managed);
         e
     };
-    let notes = match answer(prepared.map_err(put_back))? {
-        Ok(notes) => notes,
+    let (notes, checked) = match answer(prepared.map_err(put_back))? {
+        Ok(ready) => ready,
         Err(instead) => return Ok(instead),
     };
     let started = match plugin.start() {
@@ -135,7 +214,7 @@ pub async fn launch_game(
         }),
     };
     answer(started.map_err(put_back))?;
-    Ok(Launch::Started { notes })
+    Ok(Launch::Started { notes, folder: checked })
 }
 
 /// Builds the index of the mods the game (or a tool, #65) runs with ([`crate::folder_dll::LAUNCH_INDEX`]), telling

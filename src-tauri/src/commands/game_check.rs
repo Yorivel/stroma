@@ -243,10 +243,7 @@ pub(super) fn check_files(
     let task = Cancellable::start(VANILLA_TASK.to_owned());
     let expected = vanilla::expected(steam, steam_app)?;
     let record = data.verified_file(steam_app.app_id);
-    let mut verified = Verified::read_or_default(&record);
-    if verified.build != steam_app.build_id {
-        verified = Verified { build: steam_app.build_id.clone(), ..Verified::default() };
-    }
+    let mut verified = Verified::read_or_default(&record).of_build(steam_app.build_id.as_ref());
     let mode = if full { Mode::Full } else { Mode::Quick };
     let (mut shown, mut sent) = (None, None);
     let checked = vanilla::check(&steam_app.folder, &expected, mode, &mut verified, &task.1, |done, total| {

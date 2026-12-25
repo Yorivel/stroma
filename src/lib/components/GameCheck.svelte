@@ -6,7 +6,8 @@
    * cancelled; its result stays in the card (a clean folder, or the files found with Clean Up...), as the sign-in step
    * turns into the account. The status bar shows the check too.
    *
-   * At a launch it also asks first when the game was updated since its mods were last played, and after the check it
+   * At a launch it asks about a changed folder once: Play Anyway starts the game, and from then on the launch only says
+   * what is new there. It also asks first when the game was updated since its mods were last played, and after the check it
    * shows how far the mods are. (Started outside Stroma, the notice's pill does both: notice.rs.)
    */
   import { tick } from 'svelte';
@@ -24,6 +25,7 @@
     onopenfound,
     onmakemod,
     onlaunch,
+    onanyway,
     onvanilla,
     onclose,
   }: {
@@ -42,6 +44,8 @@
     onmakemod: () => void;
     /** Launch, though the game was updated. */
     onlaunch: () => void;
+    /** Play Anyway, though the game's folder isn't as Steam installed it. */
+    onanyway: () => void;
     /** Play Vanilla, as the game was updated. */
     onvanilla: () => void;
     onclose: () => void;
@@ -178,9 +182,18 @@
           <p class="onboarding-a-signin-subtitle wrap">
             {check.launch ? 'Its folder has ' : 'It has '}{found
               .map(([kind, paths]) => `${files(paths.length)} ${kind}`)
-              .join(', ')}. Clean Up moves the extra and changed files into its library folder, where you can put them
-            back or make a mod of them; Steam then restores its own.
+              .join(', ')}. {#if check.launch}Play Anyway starts it as it is: your mods go on top, and Stroma only tells
+              you when something else changes there.{/if} Clean Up moves the extra and changed files into its library folder,
+            where you can put them back or make a mod of them; Steam then restores its own.
           </p>
+          {#if check.launch && check.inTheWay}
+            <p class="onboarding-a-signin-subtitle wrap">
+              Stroma's own file goes where {check.inTheWay} is, so Play Anyway moves that one into the library folder.
+            </p>
+          {/if}
+          {#if check.launch && check.report?.missing.length}
+            <p class="onboarding-a-signin-subtitle wrap">With files missing, the game may not start.</p>
+          {/if}
           <ul class="found" aria-label="Files found">
             {#each found as [kind, paths] (kind)}
               {#each paths as path (path)}
@@ -224,7 +237,18 @@
         <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={dismiss}>Continue</button>
       {:else}
         <button class="onboarding-a-btn onboarding-a-btn-secondary" type="button" onclick={dismiss}>Not Now</button>
-        <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={oncleanup}>Clean Up...</button>
+        <button
+          class={['onboarding-a-btn', check.launch ? 'onboarding-a-btn-secondary' : 'onboarding-a-btn-primary']}
+          type="button"
+          onclick={oncleanup}
+        >
+          Clean Up...
+        </button>
+        {#if check.launch}
+          <button class="onboarding-a-btn onboarding-a-btn-primary" type="button" onclick={onanyway}>
+            Play Anyway
+          </button>
+        {/if}
       {/if}
     {/if}
   {/snippet}
