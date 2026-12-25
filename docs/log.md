@@ -8,7 +8,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **`main`** has the UX audit, phases 1 to 6, since 2026-12-25 (from `claude/kind-hopper-9t1a1w`, fast-forward), on top of 0.50.0. Not
   released: that waits for the user's word. The changelog's Unreleased says what is new.
 - **Last done:** the live tests on Windows, the seven small faults they found repaired and tried again, the merge.
-- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Built, 4 of 5 steps: the game check
+- **Now:** support for Skyrim Special Edition, approved by the user, on the branch `feat/skyrim`. Built, all 5 steps: the game check
   knows official content (`games/official.rs`); the game file, and Launch through SKSE's loader when a mod brings it (`[start] through`),
   followed on by the game it starts; the plugin list per profile (`plugin_files.rs`, the Plugins view, `[[plugin]]` in `Load order.toml`).
   Tried with the real game: SKSE in it, its end noticed, the profile's plugins read in their order, its own files unchanged.
@@ -49,9 +49,14 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   version 104 are only compared as stored.
 - **Clashes, off and undo** in the lists of Cyberpunk 2077, Crimson Desert and The Witcher: right. Left as issues: #91 (a save as a mod), #92
   (several archives in one).
-- **Next:** step 5 (known tools set up by themselves, LOOT's order taken over), then the review of the branch.
-- **Waits for the user:** what an install does about required mods that are missing (#90, `needs-user`); until then the recommended way
-  is built: asked once before the install, in one list.
+- **Step 5, second half:** known tools set themselves up (`[[tool]]` in `plugins/skyrimse.toml`, `KnownTool`, `library/tools.rs`), and an
+  archive with only a program is offered as a tool. Tried with the real archives of SSEEdit, DynDOLOD, BodySlide, SSE NIF Optimizer, LOOT
+  and Pandora: all start from Stroma. DynDOLOD refuses a library inside the user's profile, as the test's is. Not tried: a whole run of
+  DynDOLOD, Pandora or BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen, ESLifier; LOOT installed by its own installer.
+- **Next:** the review of the whole branch, then its result goes to the user.
+- **Release plan (the user, 2026-12-25):** one release with both, the UX update on `main` and Skyrim; `main` isn't released on its own.
+  Merging and releasing wait for the user's final OK, after the review.
+- **Decided:** what an install does about required mods that are missing (#90): asked once before the install, in one list, as built.
 - **That question, checked after building (ux-pass):** one and three missing mods, one off, keyboard only, unticking, Escape, an
   installer in between, a download cut in the middle and Retry, the checker. Repaired: rows couldn't be ticked with the keyboard, Tab left
   the box, Enter in an installer changed a choice, a retried mod would come in after the one that needs it. Not tried: a free account.

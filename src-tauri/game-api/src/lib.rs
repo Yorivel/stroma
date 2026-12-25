@@ -167,6 +167,11 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// Programs people run for the game, set up by themselves where they turn up. None by default.
+    fn known_tools(&self) -> &[KnownTool] {
+        &[]
+    }
+
     /// What is known of the mods other mods' pages list as required. Nothing by default.
     fn needs(&self) -> Option<&Needs> {
         None
@@ -368,6 +373,39 @@ pub fn check_profile_path(path: &str) -> std::result::Result<(), String> {
         && !path.contains([':', '/'])
         && rest.split('\\').all(|p| !["", ".", ".."].contains(&p) && (p == "*" || !p.contains('*')));
     fine.then_some(()).ok_or_else(wrong)
+}
+
+/// The game's install folder in a [`KnownTool`]'s paths and arguments.
+pub const GAME_ROOT: &str = "%GAME%";
+/// Where programs are installed for every user.
+pub const PROGRAMS_ROOT: &str = "%PROGRAMFILES%";
+
+/// Where a [`KnownTool`]'s files go.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolPlace {
+    /// They stay in a folder of its own as its archive has them, whatever their folders are called.
+    #[default]
+    Own,
+    /// Into the game as any mod's: they lie in folders of the game's (Skyrim's `CalienteTools`).
+    Game,
+    /// All into the folder most mods' files start in, its program too (Skyrim's `Data`).
+    Inside,
+}
+
+/// A program many people run for a game (Skyrim's LOOT and xEdit): known by its file, it gets its name and arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownTool {
+    /// Its name in the Tools view.
+    pub name: String,
+    /// Its file's names; of several that are there the first is meant.
+    pub programs: Vec<String>,
+    /// What it is given, as on a command line; [`GAME_ROOT`] stands for the game's folder.
+    pub arguments: String,
+    /// Where its files go when it is installed as a mod.
+    pub place: ToolPlace,
+    /// Where its installer puts it, each path starting at [`GAME_ROOT`], [`PROGRAMS_ROOT`] or one of [`PROFILE_ROOTS`].
+    pub installed: Vec<String>,
 }
 
 /// A plugin's in-game loader.

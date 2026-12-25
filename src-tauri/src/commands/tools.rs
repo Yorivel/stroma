@@ -9,18 +9,31 @@ pub struct ToolsView {
     /// The game's own program, as the tools file writes one (`%GAME%\\...`).
     game_exe: Option<String>,
     tools: Vec<crate::library::tools::Tool>,
+    /// The names of those whose program isn't there.
+    missing: Vec<String>,
 }
 
 /// The game's tools.
 #[tauri::command]
 pub async fn tools(state: State<'_>, game: String) -> Answer<ToolsView> {
+    use crate::library::tools as core;
     let data = answer(state.user_data())?.clone();
+    let apps = state.steam_apps(false);
     tauri::async_runtime::spawn_blocking(move || -> Result<ToolsView> {
         let managed = ManagedGame::open(&data, &game)?;
+        let folder = managed.steam_app_id().and_then(|id| apps.iter().find(|a| a.app_id == id)).map(|a| &a.folder);
         let game_exe = managed
             .plugin()
             .map(|p| format!("{}\\{}", crate::library::tools::GAME_PREFIX, p.game().exe.replace('/', "\\")));
-        Ok(ToolsView { game_exe, tools: crate::library::tools::tools(&managed.setup)? })
+        let tools = core::tools(&managed.setup)?;
+        // (one in the folder of a game that isn't installed: nothing to say of it)
+        let gone = |t: &&core::Tool| {
+            let base =
+                if t.exe.starts_with(core::GAME_PREFIX) { folder.cloned() } else { Some(std::path::PathBuf::new()) };
+            base.is_some_and(|base| !core::resolve(&managed.setup, &base, &t.exe).is_file())
+        };
+        let missing = tools.iter().filter(gone).map(|t| t.name.clone()).collect();
+        Ok(ToolsView { game_exe, tools, missing })
     })
     .await
     .map_err(|e| e.to_string())
@@ -43,10 +56,32 @@ pub async fn save_tools(state: State<'_>, game: String, tools: Vec<crate::librar
     .and_then(answer)
 }
 
-/// Windows' file picker for a tool's program; the program as the tools file writes it (`%GAME%\\...`, a path in the
-/// game's library folder, or in full), None if cancelled.
+/// A program picked to be a tool.
+#[derive(Debug, Serialize)]
+pub struct PickedTool {
+    tool: crate::library::tools::Tool,
+    /// Its name and arguments are known.
+    known: bool,
+}
+
+/// The tools known for the game that are installed on this PC and aren't among its tools yet.
 #[tauri::command]
-pub async fn pick_tool(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<Option<String>> {
+pub async fn installed_tools(state: State<'_>, game: String) -> Answer<Vec<crate::library::tools::Tool>> {
+    let data = answer(state.user_data())?.clone();
+    let managed = answer(ManagedGame::open(&data, &game))?;
+    let Some(plugin) = managed.plugin().filter(|p| !p.known_tools().is_empty()) else { return Ok(Vec::new()) };
+    let folder = answer(installed(&state, &managed, false))?.folder;
+    tauri::async_runtime::spawn_blocking(move || {
+        answer(crate::library::tools::installed(&managed.setup, plugin.known_tools(), &folder))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Windows' file picker for a tool's program; the tool it is, its program as the tools file writes it (`%GAME%\\...`, a
+/// path in the game's library folder, or in full). None if cancelled.
+#[tauri::command]
+pub async fn pick_tool(window: tauri::WebviewWindow, state: State<'_>, game: String) -> Answer<Option<PickedTool>> {
     let data = answer(state.user_data())?.clone();
     let managed = answer(ManagedGame::open(&data, &game))?;
     let folder = installed(&state, &managed, false).map_or_else(|_| std::path::PathBuf::new(), |app| app.folder);
@@ -54,7 +89,12 @@ pub async fn pick_tool(window: tauri::WebviewWindow, state: State<'_>, game: Str
     tauri::async_runtime::spawn_blocking(move || {
         let title = format!("Add a Tool for {}", managed.name.as_str());
         let picked = crate::desktop::pick_files(hwnd, &title, ("Programs", &["exe", "bat", "cmd"]), "&Add");
-        picked.first().map(|exe| crate::library::tools::written(&managed.setup, &folder, exe))
+        let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        picked.first().map(|exe| {
+            let exe = crate::library::tools::written(&managed.setup, &folder, exe);
+            let (tool, known) = crate::library::tools::of_program(known, exe);
+            PickedTool { tool, known }
+        })
     })
     .await
     .map_err(|e| e.to_string())
@@ -91,25 +131,21 @@ pub async fn run_tool(app: tauri::AppHandle, state: State<'_>, game: String, ind
 #[tauri::command]
 pub fn mod_program(state: State, game: String, name: String, path: String) -> Answer<crate::library::tools::Tool> {
     answer(state.user_data().and_then(|data| {
-        let setup = ManagedGame::open(data, &game)?.setup;
+        let managed = ManagedGame::open(data, &game)?;
+        let known = managed.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        let setup = managed.setup;
         let folder = setup.existing_mod(&name)?;
         let exe = setup.mods_dir().join(&folder).join(crate::library::mod_files::inside(&path)?);
-        let stem = exe.file_stem().map_or_else(|| path.clone(), |s| s.to_string_lossy().into_owned());
         let game = crate::library::tools::GAME_PREFIX;
         let start_in = if setup.mod_info(&folder).tool == Some(crate::library::mod_info::ToolFiles::Game) {
             path.rsplit_once('\\').map_or_else(|| game.to_owned(), |(place, _)| format!("{game}\\{place}"))
         } else {
             String::new()
         };
-        Ok(crate::library::tools::Tool {
-            name: stem,
-            // (in the library, never in the game's folder: no game folder needed)
-            exe: crate::library::tools::written(&setup, std::path::Path::new(""), &exe),
-            arguments: String::new(),
-            start_in,
-            sees_mods: true,
-            output: String::new(),
-        })
+        // (in the library, never in the game's folder: no game folder needed)
+        let exe = crate::library::tools::written(&setup, std::path::Path::new(""), &exe);
+        let (tool, _) = crate::library::tools::of_program(known, exe);
+        Ok(crate::library::tools::Tool { start_in, ..tool })
     }))
 }
 
@@ -137,7 +173,7 @@ pub async fn run_program(
     let start_in =
         if tool.start_in.trim().is_empty() { exe.parent().map(Into::into) } else { Some(resolve(&tool.start_in)) };
     let start_in = start_in.unwrap_or_else(|| steam_app.folder.clone());
-    let arguments = crate::library::tools::split_arguments(&tool.arguments);
+    let arguments = crate::library::tools::arguments(&tool, &steam_app.folder);
     let name = managed.name.to_string();
     if !tool.sees_mods {
         answer(

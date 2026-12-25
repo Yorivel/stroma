@@ -125,6 +125,17 @@ impl Staged {
         Ok(())
     }
 
+    /// Makes it a tool that runs from its own folder: its files as the archive has them, from the folder `top` (None: as they
+    /// are laid out), none put where the game would look for it.
+    pub fn keep_as_tool(&mut self, top: Option<String>) -> Result<()> {
+        let layout = top.map_or_else(|| self.layout.clone(), Layout::of);
+        self.put_in_place(&layout)?;
+        self.layout = layout;
+        self.info.set_parts(None);
+        self.info.tool = Some(mod_info::ToolFiles::Own);
+        Ok(())
+    }
+
     /// Has the game's plugin do its part on the mod as it is laid out (`again` lays it out anew, when the plugin
     /// stopped half way), and sees what the game gets from it.
     fn prepare(&mut self, judge: Judge, again: impl Fn(&Self) -> Result<()>) -> Result<()> {
@@ -768,7 +779,7 @@ impl GameSetup {
         let kept = ModInfo {
             updates: old.updates,
             notes: old.notes,
-            tool: old.tool,
+            tool: old.tool.or(staged.info.tool),
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
             edited,
@@ -1206,6 +1217,20 @@ mod tests {
         assert!(!mod_dir.join("manifest.json").exists() && !mod_dir.join("files").exists());
         let info = lib.mod_info(&name);
         assert_eq!((info.version.as_deref(), info.author.as_deref()), (Some("1.2"), Some("A")));
+    }
+
+    #[test]
+    fn a_tools_files_stay_as_its_archive_has_them() {
+        let (tmp, lib) = library();
+        let files =
+            [("Tool 1\\Tool.exe", ""), ("Tool 1\\ui\\x.css", ""), ("Tool 1\\meta\\1.paz", ""), ("note.txt", "")];
+        let mut staged = stage(&lib, tmp.path(), "tool.zip", &files);
+        staged.keep_as_tool(Some("Tool 1".into())).unwrap();
+        assert_eq!(laid(&staged), [r"meta\1.paz", "Tool.exe", r"ui\x.css"]);
+        assert_eq!((staged.info.tool, staged.info.layout.is_none()), (Some(mod_info::ToolFiles::Own), true));
+        let name = FolderName::new("Tool").unwrap();
+        lib.finish(staged, &name, false).unwrap();
+        assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
     }
 
     #[test]

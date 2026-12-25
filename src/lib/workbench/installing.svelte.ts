@@ -23,6 +23,7 @@ import type {
 } from '#lib/types.ts';
 import { targetOf, type Target, type Workbench } from './context';
 import type { Downloads } from './downloads.svelte';
+import type { Tools } from './tools.svelte';
 import type { NeededMods } from './needed';
 import { stepsTold, type Operations, type Within } from './operations.svelte';
 
@@ -30,6 +31,9 @@ import { stepsTold, type Operations, type Within } from './operations.svelte';
 export interface InstallingHost extends Workbench {
   readonly downloads: Downloads;
   readonly needed: NeededMods;
+  readonly tools: Tools;
+  /** Shows the Tools view. */
+  showTools(): void;
   readonly operations: Operations;
   /** Calls the core as `call`, but a failure is the caller's to tell. */
   core<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -139,7 +143,7 @@ export class Installing {
     game: string;
     pending: PendingInstall;
     asked: boolean;
-    answer: (laid: { parts: PartsView | null } | null) => void;
+    answer: (laid: { parts: PartsView | null; tool?: boolean } | null) => void;
   } | null>(null);
   /** The questions, one window at a time (VS Code's dialogs wait their turn too: common/dialogs.ts). */
   #questions = new Turns();
@@ -219,7 +223,7 @@ export class Installing {
     const installed = [...done.installed];
     const failed = [...done.failed];
     let view = done.view;
-    const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames } };
+    const changes = { unhidden: { ...done.unhidden }, renames: { ...done.renames }, tools: [...done.tools] };
     // (those waiting for an answer, one after the other)
     for (const pending of done.pending) {
       const placed = await this.#answer(target, pending, { place });
@@ -229,6 +233,7 @@ export class Installing {
       failed.push(...placed.failed);
       Object.assign(changes.unhidden, placed.unhidden);
       Object.assign(changes.renames, placed.renames);
+      changes.tools.push(...placed.tools);
     }
     if (!within) this.#tellInstalled(target, installed, view, place);
     this.#tell(target, changes);
@@ -398,8 +403,10 @@ export class Installing {
     return updates?.find((u) => u.file?.fileId === id)?.modName;
   }
 
-  /** What the updates changed: the hidden files they don't have any more, and the new names their files offer. */
-  #tell(target: Target, { unhidden, renames }: Pick<InstallReport, 'unhidden' | 'renames'>) {
+  /** What the installs changed besides: the hidden files updates don't have any more, the new names their files offer,
+   *  and the tools that joined the game's. */
+  #tell(target: Target, { unhidden, renames, tools }: Pick<InstallReport, 'unhidden' | 'renames' | 'tools'>) {
+    if (tools.length) this.#host.tools.tellAdded(tools);
     for (const [name, files] of Object.entries(unhidden))
       this.#host.notify(
         'info',
@@ -463,6 +470,10 @@ export class Installing {
     );
     if (placed) await host.takeView(placed.view);
     else await host.refresh();
+    // (a tool that isn't known: its program, or the one picked, joins the tools as Mark as Tool does)
+    const [mod] = placed?.installed ?? [];
+    if (answered.asTool && mod && !placed!.tools.length && host.current?.game.id === target.game)
+      await host.tools.addModTool(mod.name);
     return placed;
   }
 
@@ -471,7 +482,7 @@ export class Installing {
     game: string,
     pending: PendingInstall,
     sortAsked: boolean,
-  ): Promise<{ choice: Choice | null; answers?: FomodAnswer[] } | null> {
+  ): Promise<{ choice: Choice | null; answers?: FomodAnswer[]; asTool?: boolean } | null> {
     const host = this.#host;
     const { id, title, replaces } = pending;
     // (a dialog opens at once; Nexus answers into it while it is open. A mod installed already is known)
@@ -490,9 +501,10 @@ export class Installing {
     if (pending.sort) {
       const sorted = await asked<
         { game: string; pending: PendingInstall; asked: boolean },
-        { parts: PartsView | null } | null
+        { parts: PartsView | null; tool?: boolean } | null
       >((q) => (this.sorting = q), { game, pending, asked: sortAsked });
       if (!sorted) return null;
+      if (sorted.tool) return { choice: null, asTool: true };
       parts = sorted.parts;
     }
     // (a mod that is replaced keeps its profiles' choices)

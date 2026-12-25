@@ -53,7 +53,7 @@ const running = (tool: string | null): RunningGame => ({
 describe('Tools', () => {
   it('lets a tool that sees the mods wait while its game runs, and others go', () => {
     const tools = new Tools(host([running(null)]));
-    tools.list = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Notepad', false)] };
+    tools.list = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Notepad', false)], missing: [] };
     expect(tools.problem(-1)).toBe('Alba is running');
     expect(tools.problem(0)).toMatch(/^Alba is running: a tool that sees the mods starts once it has ended/);
     expect(tools.problem(1)).toBeNull();
@@ -67,7 +67,7 @@ describe('Tools', () => {
     const h = host();
     h.call = async <T>(command: string) => (asked.push(command), null as T);
     const tools = new Tools(h);
-    tools.list = { gameExe: null, tools: [tool('Editor')] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
     await Promise.all([tools.run(0), tools.run(0)]);
     expect(asked).toEqual(['run_tool']);
     await tools.run(0);
@@ -77,7 +77,7 @@ describe('Tools', () => {
   it('keeps the chosen tool chosen where it moved, and the game when it is gone', async () => {
     const saved: Tool[][] = [];
     const tools = new Tools(host([], saved));
-    tools.list = { gameExe: null, tools: [tool('A'), tool('B')] };
+    tools.list = { gameExe: null, tools: [tool('A'), tool('B')], missing: [] };
     tools.chosen = 1;
     await tools.save([tool('B'), tool('A')]);
     expect(tools.chosen).toBe(0);
@@ -97,19 +97,19 @@ describe('Tools', () => {
     const alba = h.current;
     const tools = new Tools(h);
     core.call = h.call;
-    tools.list = { gameExe: null, tools: [tool('Editor')] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
     await tools.run(0);
     expect(said).toEqual(["Not all of Alba's mods could be used. A is broken."]);
     (h as { current: GameView | null }).current = alba;
     const saving = tools.save([]);
-    tools.list = { gameExe: null, tools: [tool('Of Brin')] };
+    tools.list = { gameExe: null, tools: [tool('Of Brin')], missing: [] };
     await saving; // (refused: Alba's old list doesn't come back over Brin's)
     expect(tools.list.tools.map((t) => t.name)).toEqual(['Of Brin']);
   });
 
   it('names the game and tools for the run buttons', () => {
     const tools = new Tools(host());
-    tools.list = { gameExe: null, tools: [tool('Editor')] };
+    tools.list = { gameExe: null, tools: [tool('Editor')], missing: [] };
     expect([tools.runLabel(-1), tools.runLabel(0)]).toEqual(['Launch Alba', 'Run Editor']);
   });
   it('adds a mod marked as a tool: its one program, or the one picked; unmarked, its programs go (#56)', async () => {
@@ -122,7 +122,7 @@ describe('Tools', () => {
     const h = host([], saved);
     h.call = async <T>(command: string, args?: Record<string, unknown>) => {
       if (command === 'save_tools') saved.push(args?.tools as Tool[]);
-      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [tool('Editor')] } as T;
+      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [tool('Editor')], missing: [] } as T;
       if (command === 'mod_files') return files as T;
       if (command === 'mod_program') {
         return { ...tool('x'), name: 'Checker', exe: `Mods\\${args?.name}\\${args?.path}` } as T;
@@ -153,8 +153,43 @@ describe('Tools', () => {
     await tools.removeModTools('check');
     expect(saved.at(-1)?.map((t) => t.exe)).toEqual(['Editor.exe']);
   });
+  it('offers the known tools that are installed first, and any other program', async () => {
+    const saved: Tool[][] = [];
+    let there = [{ ...tool('LOOT'), arguments: '--sort' }];
+    const h = host([], saved);
+    const commands: string[] = [];
+    h.call = async <T>(command: string, args?: Record<string, unknown>) => {
+      commands.push(command);
+      if (command === 'save_tools') saved.push(args?.tools as Tool[]);
+      if (command === 'tools') return { gameExe: 'Alba.exe', tools: [], missing: [] } as T;
+      if (command === 'installed_tools') return there as T;
+      if (command === 'pick_tool') return { tool: tool('Mine'), known: false } as T;
+      return true as T;
+    };
+    let pick = 0;
+    h.ask = (request) => {
+      expect(request.items?.map((i) => i.label)).toEqual(['LOOT', 'Browse...']);
+      request.onpick?.(request.items![pick]);
+    };
+    core.call = h.call;
+    const settled = () => new Promise((done) => setTimeout(done));
+    const tools = new Tools(h);
+    await tools.add();
+    await settled();
+    expect(saved.at(-1)?.[0]).toMatchObject({ name: 'LOOT', arguments: '--sort' });
+    pick = 1;
+    await tools.add();
+    await settled();
+    expect(saved.at(-1)?.map((t) => t.name)).toEqual(['LOOT', 'Mine']);
+    there = [];
+    commands.length = 0;
+    await tools.add(); // (nothing to choose from: the file picker at once)
+    await settled();
+    expect(commands).toContain('pick_tool');
+  });
+
   it('lets a save win over a read of the tools begun before it', async () => {
-    const both = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Checker')] };
+    const both = { gameExe: 'Alba.exe', tools: [tool('Editor'), tool('Checker')], missing: [] };
     let answer: () => void = () => {};
     let reads = 0;
     const h = host();

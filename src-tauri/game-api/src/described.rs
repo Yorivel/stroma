@@ -70,6 +70,15 @@
 //! by-file = { 'skse64_loader.exe' = 30379 } # a mod known by a file, wherever it was downloaded
 //! ```
 //!
+//! ```toml
+//! [[tool]]                                # a program people run for the game ([`KnownTool`]), one table for each
+//! name = "Checker"
+//! programs = ["Checker64.exe", "Checker.exe"] # its file's names, the first that is there is meant
+//! arguments = '--game-path="%GAME%"'
+//! place = "game"                          # where its files go ([`ToolPlace`]); left out: a folder of its own
+//! installed = ['%LOCALAPPDATA%\Programs\Checker\Checker.exe'] # where its installer puts it
+//! ```
+//!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,8 +89,8 @@ use serde::Deserialize;
 use crate::packed::{Archives, Contest, Format, Order};
 use crate::{
     are_variants, check_profile_path, io, is_document, is_leftover, is_reshade_preset, subfolders, FolderDll, Game,
-    GamePlugin, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
-    ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
+    GamePlugin, KnownTool, Listed, Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared,
+    ProfileFolders, Progress, Result, Start, ToolPlace, Use, FOLDER_DLLS, GAME_ROOT, PROGRAMS_ROOT,
 };
 
 /// The file, as it is written.
@@ -100,6 +109,21 @@ struct File {
     official: Option<OfficialTable>,
     plugin_files: Option<PluginFilesTable>,
     requirements: Option<RequirementsTable>,
+    #[serde(default, rename = "tool")]
+    tools: Vec<ToolTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ToolTable {
+    name: String,
+    programs: Vec<String>,
+    #[serde(default)]
+    arguments: String,
+    #[serde(default)]
+    place: ToolPlace,
+    #[serde(default)]
+    installed: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,6 +256,7 @@ pub struct Described {
     official: Option<Official>,
     plugin_files: Option<PluginFiles>,
     needs: Option<Needs>,
+    tools: Vec<KnownTool>,
 }
 
 /// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
@@ -283,6 +308,23 @@ fn plugin_files(table: PluginFilesTable) -> std::result::Result<PluginFiles, Str
     check_profile_path(&list)?;
     let endings = files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?;
     Ok(PluginFiles { folder, endings, always, always_listed, list: keep(list) })
+}
+
+/// A known tool, its names and paths looked at.
+fn known_tool(table: ToolTable) -> std::result::Result<KnownTool, String> {
+    let ToolTable { name, programs, arguments, place, installed } = table;
+    let is_program = |p: &String| inside(p).is_ok() && !p.contains('\\') && p.to_ascii_lowercase().ends_with(".exe");
+    if programs.is_empty() || !programs.iter().all(is_program) {
+        return Err(format!("the tool \"{name}\" has no program's names, like Checker.exe"));
+    }
+    for path in &installed {
+        let rest = path.split_once('\\').filter(|(root, _)| [GAME_ROOT, PROGRAMS_ROOT].contains(root));
+        match rest {
+            Some((_, rest)) => inside(&rest.to_owned())?,
+            None => check_profile_path(path)?,
+        }
+    }
+    Ok(KnownTool { name, programs, arguments, place, installed })
 }
 
 /// Whether the folder DLL is one Stroma carries, beside the exe of a game it starts itself.
@@ -404,6 +446,7 @@ impl Described {
                 elsewhere: r.elsewhere.into_iter().collect(),
                 by_file: r.by_file.into_iter().collect(),
             }),
+            tools: file.tools.into_iter().map(known_tool).collect::<std::result::Result<_, _>>()?,
         })
     }
 }
@@ -464,9 +507,16 @@ impl Described {
         self.game.exe.rsplit_once('\\').map_or_default(|(folder, _)| folder)
     }
 
-    /// Whether these names, a folder's, are a tool's: it has a program that isn't the script extender's loader.
+    /// Whether these names, a folder's, are a tool's: it has a program that isn't the script extender's loader, nor one
+    /// that goes where the mods' files go.
     fn is_tool(&self, names: &[(String, bool)]) -> bool {
-        names.iter().any(|(name, dir)| !dir && name.to_ascii_lowercase().ends_with(".exe") && !self.is_top_file(name))
+        let inside = |name: &String| {
+            let mut all = self.tools.iter().filter(|t| t.place == ToolPlace::Inside).flat_map(|t| &t.programs);
+            all.any(|p| p.eq_ignore_ascii_case(name))
+        };
+        names.iter().any(|(name, dir)| {
+            !dir && name.to_ascii_lowercase().ends_with(".exe") && !self.is_top_file(name) && !inside(name)
+        })
     }
 
     /// Whether the archive's files at `root` start in the `inside` folder: something of it is there, and neither a tool
@@ -748,6 +798,10 @@ impl GamePlugin for Described {
         self.needs.as_ref()
     }
 
+    fn known_tools(&self) -> &[KnownTool] {
+        &self.tools
+    }
+
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the
     /// virtual file system there, as in a launch from Stroma.
     fn folder_dll(&self) -> Option<FolderDll> {
@@ -784,6 +838,18 @@ mod tests {
         ] {
             let e = Described::read(&TEXT.replace(from, to)).unwrap_err();
             assert!(e.contains(says), "{e}");
+        }
+    }
+
+    #[test]
+    fn known_tools_have_a_program_and_places_of_their_own() {
+        let tool = "name = 'T'\nprograms = ['T.exe']\ninstalled = ['%GAME%\\T.exe', '%PROGRAMFILES%\\T\\T.exe', '%APPDATA%\\T.exe']";
+        let with = |tool: &str| Described::read(&format!("{TEXT}\n[[tool]]\n{tool}"));
+        assert_eq!(with(tool).unwrap().known_tools()[0].programs, ["T.exe"]);
+        for (from, to) in
+            [("'T.exe']", "'x\\T.exe']"), ("'T.exe']", "]"), ("%GAME%\\", "%GAME%\\..\\"), ("%APPDATA%", "C:")]
+        {
+            assert!(with(&tool.replacen(from, to, 1)).is_err(), "{to}");
         }
     }
 
@@ -976,6 +1042,18 @@ top-folders = { Meshes = 'Data\meshes' }",
         let mut there: Vec<String> = files_in(tmp.path()).unwrap().into_iter().collect();
         there.sort();
         (there, parts.map(|p| (p.kind, p.list.into_iter().map(|p| p.folder).collect())))
+    }
+
+    #[test]
+    fn a_tool_that_goes_where_mods_go_takes_its_files_along() {
+        let text = TEXT.replace("[mods]", "[mods]\ninside = 'archive'\ntop-folders = { Engine = 'archive\\Engine' }");
+        let files = [r"Engine\a.txt", "T.exe", "T.dat"];
+        let laid = |place: &str| {
+            let tool = format!("{text}\n[[tool]]\nname = 'T'\nprograms = ['T.exe']\n{place}");
+            laid_out(&Described::read(&tool).unwrap(), &files).0
+        };
+        assert_eq!(laid("place = 'inside'"), [r"archive\engine\a.txt", r"archive\t.dat", r"archive\t.exe"]);
+        assert!(laid("").contains(&"t.exe".to_owned()));
     }
 
     #[test]

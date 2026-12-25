@@ -107,6 +107,82 @@ by-stroma = [6194]
 elsewhere = { "silverlock.org" = 30379 }
 by-file = { 'skse64_loader.exe' = 30379 }
 
+# Programs people run for it, set up when their archive is installed as a mod. Without a place they stay in their own folder.
+[[tool]]
+name = "LOOT"
+programs = ["LOOT.exe"]
+arguments = '--game="Skyrim Special Edition" --game-path="%GAME%"'
+installed = ['%LOCALAPPDATA%\Programs\LOOT\LOOT.exe', '%PROGRAMFILES%\LOOT\LOOT.exe']
+
+[[tool]]
+name = "SSEEdit"
+programs = ["SSEEdit64.exe", "SSEEdit.exe", "xTESEdit64.exe", "xTESEdit.exe"]
+arguments = '-sse -D:"%GAME%\Data"'
+
+[[tool]]
+name = "SSEEdit Quick Auto Clean"
+programs = ["SSEEditQuickAutoClean.exe"]
+arguments = '-sse -D:"%GAME%\Data"'
+
+[[tool]]
+name = "DynDOLOD"
+programs = ["DynDOLODx64.exe", "DynDOLOD.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "TexGen"
+programs = ["TexGenx64.exe", "TexGen.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "xLODGen"
+programs = ["xLODGenx64.exe", "xLODGen.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "BodySlide"
+programs = ["BodySlide x64.exe", "BodySlide.exe"]
+place = "game"
+
+[[tool]]
+name = "Outfit Studio"
+programs = ["OutfitStudio x64.exe", "OutfitStudio.exe"]
+place = "game"
+
+[[tool]]
+name = "Nemesis"
+programs = ["Nemesis Unlimited Behavior Engine.exe"]
+place = "game"
+
+[[tool]]
+name = "Pandora"
+programs = ["Pandora Behaviour Engine+.exe"]
+place = "inside"
+arguments = '--tesv:"%GAME%"'
+
+[[tool]]
+name = "Synthesis"
+programs = ["Synthesis.exe"]
+
+[[tool]]
+name = "Wrye Bash"
+programs = ["Wrye Bash.exe"]
+arguments = '-o "%GAME%"'
+
+[[tool]]
+name = "Cathedral Assets Optimizer"
+programs = ["Cathedral_Assets_Optimizer.exe"]
+
+[[tool]]
+name = "ESLifier"
+programs = ["ESLifier.exe"]
+
+[[tool]]
+name = "Creation Kit"
+programs = ["CreationKit.exe"]
+place = "game"
+installed = ['%GAME%\CreationKit.exe']
+
 # Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]
 saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']

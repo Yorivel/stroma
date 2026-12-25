@@ -19,6 +19,7 @@
     read,
     gameExe,
     tools,
+    missing,
     chosen = $bindable(-1),
     canRun,
     onrun,
@@ -38,6 +39,8 @@
     /** The game's own program, as the tools file writes one; null: no plugin knows it. */
     gameExe: string | null;
     tools: Tool[];
+    /** The names of those whose program isn't there. */
+    missing: string[];
     /** The tool the title's ▷ runs: -1 the game, else its index. */
     chosen?: number;
     /** Why the row can't run now (the game runs, ...), else null. */
@@ -91,7 +94,9 @@
       icon: 'tools',
       description: t.exe,
       aside: t.seesMods ? undefined : 'Without Mods',
-      title: `${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
+      dim: missing.includes(t.name),
+      mark: missing.includes(t.name) ? { letter: '!', kind: 'warning', title: "Its program isn't there." } : undefined,
+      title: `${missing.includes(t.name) ? "Its program isn't there: " : ''}${t.exe}${t.arguments ? ` ${t.arguments}` : ''}${t.seesMods ? ` (writes to ${t.output || 'Game Output'})` : ' (runs without the mods)'}`,
       action: { icon: 'play', label: `Run ${t.name}` },
     })),
   ]);

@@ -1315,6 +1315,8 @@ pub struct Changes {
     /// The name an update's renamed file gives a mod that still carries the old file's name (#88), by mod: offered,
     /// never taken by itself.
     pub(super) renames: std::collections::BTreeMap<String, String>,
+    /// The known tools the new mods brought, now among the game's.
+    pub(super) tools: Vec<String>,
 }
 
 /// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).
@@ -1332,6 +1334,8 @@ pub struct PendingView {
     parts: Option<PartsView>,
     /// What the window that sorts its files starts with (#55); none: they don't need it.
     sort: Option<SortView>,
+    /// The game gets nothing from it, and there is a program in it: a tool, most likely.
+    program: bool,
     /// What its FOMOD installer asks (#61); none: it has none, or it was answered.
     fomod: Option<fomod::Question>,
     /// The installed mod it replaces, when that is known.
@@ -1383,6 +1387,9 @@ impl PendingInstalls {
             description: staged.info.description.clone(),
             archive: staged.archive().display().to_string(),
             parts: parts_of(&staged),
+            program: sort
+                .as_ref()
+                .is_some_and(|s| s.look.trouble.is_some() && s.files.iter().any(|f| is_program(&f.path))),
             fomod: staged.question(),
             sort,
             replaces: replaces.as_ref().map(ToString::to_string),
@@ -1411,6 +1418,13 @@ impl PendingInstalls {
     pub(super) fn picture_url(&self, id: u64) -> Option<String> {
         lock(&self.found).get(&id).and_then(|f| f.picture_url.clone())
     }
+}
+
+/// Whether a file at `path` is a program that is no part of an installer.
+fn is_program(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let stem = path.file_stem().map_or_default(|s| s.to_string_lossy().to_ascii_lowercase());
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && !stem.starts_with("unins")
 }
 
 /// The parts of a staged mod, as every profile starts with them.

@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { load, READING, there, valueOf, type Loaded } from '#lib/loaded.ts';
 import { tick } from 'svelte';
 import { launchProblem } from '#lib/home.ts';
-import type { FileView, Game, MenuEntry, RunningGame, Tool, ToolsList } from '#lib/types.ts';
+import type { FileView, Game, MenuEntry, PickedTool, RunningGame, Tool, ToolsList } from '#lib/types.ts';
 import { baseName } from '#lib/tree.ts';
 import type ToolsView from '#lib/components/ToolsView.svelte';
 import type { Workbench } from './context';
@@ -34,7 +34,7 @@ export const PROGRAM = /\.(exe|bat|cmd)$/i;
 
 export class Tools {
   /** The open game's exe and tools. */
-  list = $state<ToolsList>({ gameExe: null, tools: [] });
+  list = $state<ToolsList>({ gameExe: null, tools: [], missing: [] });
   /** How the reading of it stands. */
   read = $state.raw<Loaded<unknown>>(READING);
   /** What the ▷ runs: -1 the game, else a tool's index. */
@@ -60,7 +60,7 @@ export class Tools {
     if (game !== this.#game) {
       this.#game = game;
       this.chosen = -1;
-      this.list = { gameExe: null, tools: [] };
+      this.list = { gameExe: null, tools: [], missing: [] };
       this.read = READING;
     } else if (this.read.state === 'failed') this.read = READING;
     const read = await load(
@@ -83,7 +83,10 @@ export class Tools {
     if (!current) return;
     const chosen = this.list.tools[this.chosen];
     const before = this.list;
-    this.list = { ...this.list, tools };
+    // (one renamed or given another program is looked at again when the list is next read)
+    const same = (t: Tool) => before.tools.some((b) => b.name === t.name && b.exe === t.exe);
+    const missing = before.missing.filter((name) => tools.some((t) => t.name === name && same(t)));
+    this.list = { ...this.list, tools, missing };
     // (the chosen tool stays chosen where it moved; gone, the game is)
     this.chosen = chosen ? tools.findIndex((t) => t.name === chosen.name) : -1;
     this.#saves += 1;
@@ -160,21 +163,46 @@ export class Tools {
     );
   }
 
-  /** Add Tool...: a program picked from the disk, named after its file, then its name typed in its row. */
+  /** Add Tool...: one of those known for the game and installed on this PC, or a program picked from the disk. */
   add = async () => {
     const current = this.#host.current;
     if (!current) return;
-    const exe = await this.#host.call<string | null>('pick_tool', { game: current.game.id });
-    if (!exe) return;
-    const name =
-      exe
-        .split(/[\\/]/)
-        .pop()
-        ?.replace(/\.[^.]*$/, '') || 'Tool';
-    await this.#append({ name, exe, arguments: '', startIn: '', seesMods: true });
-    await tick();
-    this.view?.rename(this.list.tools.length - 1);
+    const there = (current.game.install && (await this.#installed(current.game.id))) || [];
+    if (!there.length) return void this.#pick();
+    this.#host.ask({
+      title: 'Add Tool',
+      placeholder: 'Select a tool installed on this PC, or browse for another',
+      items: [
+        ...there.map((t, i) => ({ id: String(i), label: t.name, icon: 'tools', description: t.exe })),
+        { id: '', label: 'Browse...', icon: 'folder-opened', description: 'Choose any program' },
+      ],
+      onpick: (item) => void (item.id ? this.#append(there[Number(item.id)]) : this.#pick()),
+    });
   };
+  /** (asked past `call`: when they can't be told, the file picker has to do) */
+  #installed = (game: string) => invoke<Tool[]>('installed_tools', { game }).catch(() => []);
+
+  /** A program picked from the disk; one that isn't known is named after its file, its name then typed in its row. */
+  async #pick() {
+    const current = this.#host.current;
+    if (!current) return;
+    const picked = await this.#host.call<PickedTool | null>('pick_tool', { game: current.game.id });
+    if (!picked) return;
+    await this.#append(picked.tool);
+    await tick();
+    const index = this.list.tools.length - 1;
+    if (picked.known) this.view?.reveal(index);
+    else this.view?.rename(index);
+  }
+
+  /** Says which known tools an install brought. */
+  tellAdded(names: string[]) {
+    const which = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    this.#host.notify('info', `${which} ${names.length > 1 ? 'are' : 'is'} set up in Tools.`, '', {
+      label: 'Show Tools',
+      run: () => this.#host.showTools(),
+    });
+  }
 
   /** The open game's tools read, when `list` holds none yet or another game's: what is saved starts from them. */
   async #ready() {
@@ -240,8 +268,11 @@ export class Tools {
   async changeProgram(index: number) {
     const current = this.#host.current;
     if (!current) return;
-    const exe = await this.#host.call<string | null>('pick_tool', { game: current.game.id });
-    if (exe) await this.change(index, { exe });
+    const picked = await this.#host.call<PickedTool | null>('pick_tool', { game: current.game.id });
+    if (!picked) return;
+    const { exe, arguments: known } = picked.tool;
+    // (what the user gave it stays)
+    await this.change(index, { exe, arguments: this.list.tools[index].arguments || known });
   }
 
   /** The tool's arguments or start folder, typed (VS Code's input box). */
@@ -254,7 +285,8 @@ export class Tools {
             title: `Arguments of ${tool.name}`,
             placeholder: 'Arguments (none)',
             value: tool.arguments,
-            prompt: 'As typed after the program in a command prompt; quotes keep spaces together.',
+            prompt:
+              "As typed after the program in a command prompt; quotes keep spaces together, %GAME% is the game's folder.",
             onsubmit: (value) => void this.change(index, { arguments: value }),
           }
         : {

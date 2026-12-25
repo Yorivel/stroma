@@ -471,6 +471,8 @@ export interface PendingInstall {
   parts: PartsView | null;
   /** What its FOMOD installer asks (#61), while unanswered. */
   fomod: FomodQuestion | null;
+  /** The game gets nothing from it, and there is a program in it: a tool, most likely. */
+  program: boolean;
   /** Its files, when they are to be sorted first (#55). */
   sort: { files: FileView[]; layout: Partial<Layout>; look: Look } | null;
   /** The installed mod it replaces, when that is known. */
@@ -578,6 +580,8 @@ export interface InstallReport {
   unhidden: Record<string, string[]>;
   /** The name an update's renamed file gives a mod still carrying the old file's name (#88), by mod: offered only. */
   renames: Record<string, string>;
+  /** The known tools the new mods brought, now among the game's. */
+  tools: string[];
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */
@@ -965,10 +969,18 @@ export interface Tool {
   output?: string;
 }
 
+/** A program picked to be a tool; `known`: its name and arguments are (core: commands/tools.rs). */
+export interface PickedTool {
+  tool: Tool;
+  known: boolean;
+}
+
 /** The Tools view's list (core: commands/tools.rs `ToolsView`): the game's own program first, then its tools. */
 export interface ToolsList {
   gameExe: string | null;
   tools: Tool[];
+  /** The names of those whose program isn't there. */
+  missing: string[];
 }
 
 export type MenuEntry =

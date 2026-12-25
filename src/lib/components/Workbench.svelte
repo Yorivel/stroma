@@ -1283,6 +1283,10 @@
     get needed(): NeededMods {
       return needed;
     },
+    get tools(): Tools {
+      return tools;
+    },
+    showTools: () => void showTools(),
     installed: (target) => collections.settle(target),
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
@@ -5547,6 +5551,7 @@
             read={tools.read}
             gameExe={tools.list.gameExe}
             tools={tools.list.tools}
+            missing={tools.list.missing}
             bind:chosen={tools.chosen}
             canRun={tools.problem}
             onrun={(i) => void tools.run(i)}

@@ -603,9 +603,10 @@ pub async fn install_mods(
                     let known = page.and_then(|(domain, id)| app.state::<Nexus>().page_name(domain, id));
                     staged.page_name = known.or(staged.page_name.take());
                     crate::games::index_is_current();
+                    let tool = takes_as_tool(g, &mut staged, old.as_ref())?;
                     if staged.question().is_some() {
                         pending.push(waiting.add(staged, old, false)?);
-                    } else if staged.look().trouble.is_some() {
+                    } else if staged.look().trouble.is_some() && !tool {
                         pending.push(waiting.add(staged, old, true)?);
                     } else if let Some(name) = old {
                         // (an update: it takes the mod's place, its parts as each profile chose them)
@@ -739,6 +740,7 @@ pub async fn finish_install(
     choice: Option<Choice>,
     answers: Option<Vec<fomod::Answer>>,
     place: Option<Place>,
+    as_tool: Option<bool>,
 ) -> Answer<InstallReport> {
     use tauri::Manager;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
@@ -764,6 +766,11 @@ pub async fn finish_install(
             placed = answer((|| {
                 if let Some(answers) = &answers {
                     staged.answer_fomod(answers, judge(&app.state::<AppState>().steam_apps(false), g))?;
+                }
+                let own = Some(crate::library::mod_info::ToolFiles::Own);
+                let was = replaces.as_ref().and_then(|name| g.setup.mod_info(name).tool);
+                if as_tool == Some(true) || (was == own && answers.is_none()) {
+                    staged.keep_as_tool(None)?;
                 }
                 if let Some(found) = found {
                     staged.info.nexus_id = Some(found.mod_id);
@@ -977,6 +984,23 @@ fn stage_one(
     Ok(staged)
 }
 
+/// Whether `staged` is a tool: the mod it replaces is one, or it has the program of a tool known for the game that stays in
+/// a folder of its own. Its files are kept there as the archive has them, unless the user has them go into the game.
+fn takes_as_tool(game: &ManagedGame, staged: &mut Staged, replaces: Option<&FolderName>) -> Result<bool> {
+    use crate::library::mod_info::ToolFiles;
+    let was = replaces.and_then(|old| game.setup.mod_info(old).tool);
+    if staged.question().is_some() || was == Some(ToolFiles::Game) {
+        return Ok(was.is_some());
+    }
+    let known = game.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+    let top = if known.is_empty() { None } else { crate::library::tools::own_folder(known, &staged.files()?) };
+    let is_one = top.is_some() || was.is_some();
+    if is_one {
+        staged.keep_as_tool(top)?;
+    }
+    Ok(is_one)
+}
+
 /// Before `staged` replaces the installed mod `name`: whether it is to have what the user changed in that one's files,
 /// asked when they did (none: cancelled).
 fn keeps_changes(hwnd: isize, game: &ManagedGame, staged: &Staged, name: &FolderName) -> Option<bool> {
@@ -1091,6 +1115,14 @@ fn put(
         game.setup.choose_parts(name, None, choice)?;
     }
     log::info!("{}: installed {name} from {}", game.name, archive.display());
+    if new {
+        // (the mod is in, whatever becomes of its tools)
+        let known = game.plugin().map_or(&[][..], stroma_game_api::GamePlugin::known_tools);
+        match crate::library::tools::add_known(&game.setup, known, name) {
+            Ok(added) => changes.tools.extend(added),
+            Err(e) => log::warn!("{}: {name}'s programs couldn't join the tools: {e}", game.name),
+        }
+    }
     changes.installed.push(InstalledMod { name: name.to_string(), new });
     Ok(())
 }

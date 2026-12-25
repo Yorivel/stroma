@@ -559,6 +559,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   and its row says "Tool" as a dim label description after its name (its hover says where the files go). In a mod's
   window, a program (`.exe`, `.bat`, `.cmd`, not hidden) has Run and Add to Tools first in its menu, as text files have
   Edit; Add to Tools says so in a notification with Show Tools.
+- Add Tool... first lists the known tools that are installed (as Add Configuration... lists its templates), then Browse...; with none, the
+  file picker opens at once. One picked that is known gets its name and arguments, any other has its name typed in its row.
+- An archive with a program and nothing for the game: the window that sorts files has Install as Tool as its first button. A tool the
+  game's file knows (`[[tool]]`) is installed as one without a question, told in a notification with Show Tools.
+- A tool whose program isn't there is dimmed, with a warning mark at its row's end.
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
   launch the game), Launch Profile (Run Without Debugging, Ctrl+F5: the profile shown), Tools: Select and Run... (Select and Start
   Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them, with Check Game Files
