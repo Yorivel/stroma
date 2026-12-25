@@ -543,6 +543,14 @@ impl GamePlugin for Described {
         if !path.contains('\\') && self.is_top_file(path) && !of_a_tool() {
             return Use::Used;
         }
+        // (the game looks for its plugins in their folder, not in one there: an author's other version of it)
+        if self.plugin_files.as_ref().is_some_and(|p| {
+            let name = path.to_ascii_lowercase();
+            p.endings.iter().any(|end| name.ends_with(end))
+                && !name.rsplit_once('\\').is_some_and(|(folder, _)| folder.eq_ignore_ascii_case(&p.folder))
+        }) {
+            return Use::Elsewhere;
+        }
         // (what the game has at its top is its own, also when the file here doesn't name it)
         if path.contains('\\') && self.folders.iter().any(|f| f.eq_ignore_ascii_case(top))
             || game.is_some_and(|game| game.join(top).exists())
@@ -618,10 +626,13 @@ mod tests {
     fn plugin_files_load_by_a_list_in_the_users_folders() {
         assert_eq!(Described::read(TEXT).unwrap().plugin_files(), None);
         let table = "folder = 'Data'\nfiles = ['*.ESM', '*.esp']\nalways-listed = 'G.ccc'\nlist = '%LOCALAPPDATA%\\G\\Plugins.txt'";
-        let with = |table: &str| Described::read(&format!("{TEXT}\n[plugin-files]\n{table}"));
+        let with =
+            |table: &str| Described::read(&format!("{}\n[plugin-files]\n{table}", TEXT.replace("bin\"]", "Data\"]")));
         let game = with(table).unwrap();
         let read = game.plugin_files().unwrap();
         assert_eq!((read.folder.as_str(), read.list), ("Data", r"%LOCALAPPDATA%\G\Plugins.txt"));
+        let used = |path: &str| game.uses(path, Path::new(""), None);
+        assert_eq!((used(r"data\a.esp"), used(r"Data\esp\a.esp")), (Use::Used, Use::Elsewhere));
         assert_eq!((read.endings.as_slice(), read.always.len()), (&[".esm".to_owned(), ".esp".to_owned()][..], 0));
         for (from, to) in [("'Data'", r"'..\Data'"), ("%LOCALAPPDATA%", "C:"), ("*.esp", "esp")] {
             assert!(with(&table.replace(from, to)).is_err(), "{to}");
