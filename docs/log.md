@@ -5,22 +5,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-25)
 
-- **Branch `feat/skyrim`, pushed:** support for Skyrim Special Edition, all 5 steps built, reviewed (11 faults, all repaired) and tried in the
-  real game. `main` has the UX audit, not released. Both come out as **one release**; merging and releasing wait for the user's OK.
-- **Last done:** the real Skyrim with 51 mods, and what it showed (the day's entry below).
-- **Waiting for the user:** #93 (merge and release both, recommended) and #89 (the plan for the conflict rules; nothing built).
-- **Next:** what they decide; meanwhile #50, or small accessibility findings.
-- **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
-  ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
-- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
-  closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
-- **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
-  `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
-- **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
-  nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
-- **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
-  slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
-- **Left as it was found:** "Mods Outside Stroma" is on again for The Witcher 1 after the tests. No test copy is running.
+- **This branch, `feat/more-mod-forms`, waits for a later release** (the user, #93): 0.51.0 comes from `claude/kind-hopper-9t1a1w` first.
+  It holds `feat/skyrim` up to `6cb8361`.
+- **Done here:** #50, prebuilt packs and the table changes real mods use; #92, several archives in one (the entry below).
+- **Left of #50:** the speed of changes to all records that match was reworked last, and its longest case (`Trust100`, 276 such changes,
+  over 2 minutes a launch) wasn't timed again. The new build has to be compared with the old one over the 214 real mods once more, the
+  ignored tests with the installed game run, and prebuilt packs tried in the running game. What still isn't made: field names only DMM
+  guesses (`raw_12`, `lookup_b`), texts of a kind the game doesn't have, places in a list that don't exist.
+- **Then:** #91 (a save as a mod), after it #89, which the user approved with an addition (its last comment).
+- **Merge the release into this branch before going on:** mod lists are documents there.
 
 ## The user's decisions on the UX audit (2026-12-23), all built
 
@@ -36,6 +29,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   an `.exe` dropped on Tools; logs of mods and tools in Game Output.
 
 ## 2026-12-25
+
+### The table changes real mods use (#50) and several archives in one (#92)
+
+- **#50:** `add`, `list_extend`, `list_merge`, `new_record` with a template, and `match` with `$in`, `$nin`, `$gt`, `$contains`, `$ncontains` and
+  `$and`: all that 214 real mods use. Changes to one record are made together, records are read on up to 4 threads.
+- TESTED, 214 real mods with the build before and the first one with the new forms: no result differs but where a change is made now that
+  wasn't before. 31,277 changes: 84 s before, 19 s after. The rework for `match` after it passes the tests of the plugin only.
+- **#92:** each archive becomes a folder, the plugin finds variants or modules in them; a rar inside a zip fetches 7-Zip, as a rar does.
+  TESTED through the window with five real ones: two of Crimson Desert, three of The Witcher.
 
 ### After the release issue: three faults found by the work on #50 and #92
 
