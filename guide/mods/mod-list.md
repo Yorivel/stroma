@@ -1,5 +1,5 @@
 ---
-description: On and off, order, separators, flags and undo
+description: On and off, order, separators, saving, undo and flags
 ---
 
 # The Mod List
@@ -42,6 +42,18 @@ A list that stays easy to read:
 - **Patches** — made to win over the mods they fix, so they go last
 
 </details>
+
+## Save
+
+A dot on the list's tab means you changed something that isn't saved yet. Press `Ctrl+S`. When you close the tab or Stroma first, it asks whether to save, and **Don't Save** brings the list back as it was.
+
+- **Launch Profile** saves for you
+- Started from Steam, the game plays the list as you last saved it
+- Installing, renaming and deleting mods happens at once. There is nothing to save
+
+{% hint style="info" %}
+**Rather not think about it?** Turn on **Auto Save Mod Lists** in the File menu.
+{% endhint %}
 
 ## Undo
 

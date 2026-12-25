@@ -19,7 +19,7 @@ Download `StromaSetup.exe` from the [latest release](https://github.com/Yorivel/
 
 ![The first start](../.gitbook/assets/first-start.png)
 
-Press **Continue with Nexus Mods**. Your browser opens; copy your **Personal API Key** there, paste it into Stroma and press **Sign In**. Then pick a theme and press **Get Started**.
+Press **Continue with Nexus Mods**. Your browser opens; copy your **Personal API Key** there, paste it into Stroma and press **Sign In**. Then pick a theme and press **Get Started**: Stroma walks you through the next steps.
 
 No account yet? **Continue without Signing In** works too.
 

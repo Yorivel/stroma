@@ -61,6 +61,29 @@ followed once **as the page says it**, in the build that is going to be released
 - [ ] `play/game-update.md`: the "Was Updated" card. If no update comes, say that it wasn't seen.
 - [ ] `play/tools.md`: Add Tool, Mark as Tool, a tool with Sees the Mods off while the game runs, an output mod.
 
+**The guide in Stroma**
+
+- [ ] Help > Guide, Help > Search Guide..., a guide row of the Command Palette, and Learn More in Get Started open the right page, with its
+      pictures.
+- [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
+
+**Merging this with `feat/skyrim`** (saved mod lists, `library/saved_order.rs`)
+
+- [ ] `commands/launch.rs`, `commands/mod_list.rs`, `lib.rs`, `library/install.rs` and the changelog conflict: keep both sides. In
+      `launch.rs`, `save_mod_list` comes right before the order is read.
+- [ ] The plugin order is part of the list, so a change to it has to be unsaved as well: every command that changes it goes through
+      `undoable`. `turned` compares the saved list with the one there is, so a plugin that only came with an install must be put into the
+      saved list too (`change_saved`), or the dot stays after undoing. Add a test for both.
+
+**Saving a mod list**
+
+- [ ] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
+      Stroma.
+- [ ] With unsaved changes: start the game from Steam (Mods Outside Stroma on) and see the saved list; Launch Profile saves and plays the
+      new one, and the dot goes.
+- [ ] With unsaved changes: install, rename and delete a mod, then Don't Save. The list is as before, those three stay done.
+- [ ] End Stroma in the Task Manager with unsaved changes: they are back at the next start, with the dot.
+
 **Your games**
 
 - [ ] `games/crimson-desert.md`: an ASI plugin without a loader, two JSON mods on one file, modules and variants.
@@ -85,6 +108,9 @@ followed once **as the page says it**, in the build that is going to be released
 
 - A GitBook space connected to this repository (Git Sync, branch `main`), once the guide is merged.
 - Until Nexus Mods gives Stroma its own sign-in (#32), Quick Setup explains the API key; it changes with that.
+- The guide is built into Stroma too (Help > Guide), pictures included: the placeholders have to be replaced **before** a release, and
+  GIFs kept small, as they make the download bigger. `src/lib/guide.test.ts` fails when a link or a picture leads nowhere, or a page uses
+  Markdown Stroma can't show. GitBook doesn't have to be public for it.
 - Known Issues (`guide/help/known-issues.md`): a fixed one goes out in the commit that fixes it. The warning about 0.50.0 stays while people may still have it.
 
 ## The Nexus Mods page
