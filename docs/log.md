@@ -11,7 +11,7 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   0.50.0 setup (entries below).
 - **Pictures:** 18 of 23 are in the guide. Left, as they need the real screen or a started game: `install-from-nexus.gif`,
   `drop-archive.gif`, `files-from-windows.gif`, `running.png`, `outside-start.png`.
-- **Next:** each game's "Your First Mod" and the rest of `docs/GUIDE-PLAN.md`, as far as it goes without Steam and the screen.
+- **Next:** what is left in `docs/GUIDE-PLAN.md` without Steam and the screen, a last release build, then the report to the user.
 - **Not tested:** Skyrim from Steam. Asked for on 12-26, the user said no for now; nothing in Steam was changed.
 - **Parked for the release after:** `feat/more-mod-forms` (#50, #92), then #91 and #89 (approved).
 - **Gap to decide on:** Cyberpunk's REDmods aren't loaded; the guide says so.
@@ -47,6 +47,13 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Read against the app:** all names in `setup/settings.md` are right. Corrected: "Duplicate Profile...", and that profiles can be seen side
   by side (there is one group of tabs); the live Nexus page says so too and changes with the release.
 - **The Command Palette's order** is VS Code's (checked in its code): the ones used last first, the others by name.
+- **A stand-in game, for what moves or deletes files:** a test-only build reads a made-up Steam folder and opens no `steam://` link (two lines, never
+  committed); a tiny program plays The Witcher's exe. Passed with it: Clean Up (all three choices, Found Files, Put Back, Make a Mod), Play
+  Anyway with another program's DLL in the way, the lock, Play Vanilla, tools, own saves, backup, removing a game and importing it again
+  without a difference, a start outside Stroma with its notice.
+- **Fixed, found with it:** a clean-up's and a backup's name had UTC's day; with the lock off, a start cancelled in Steam left the game as running
+  until Stroma was closed (Stop Waiting is in the menus now); "default profile" where all else says main profile.
+- **Not a fault:** Escape in a right-click menu inside a window closes the window too, as VS Code's does.
 - **Seen working:** the menus named in the guide's pages; a collection's files installed one by one (Install, Install This File, Replace); Show, Filter, Sort and Hide from Browser
   in the Nexus Mods tab have the guide's words.
 

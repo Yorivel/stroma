@@ -40,7 +40,8 @@ followed once **as the page says it**, in the build that is going to be released
 
 **Mods**
 
-- [ ] All pages of `mods/`: every button and menu name, dragging an archive between two mods, Undo, Install Another Version.
+- [ ] All pages of `mods/`: dragging an archive from Windows between two mods. Seen working: every button and menu name, Undo, Fix Files, the
+      mod window's tabs and letters.
 
 **Nexus Mods**
 
@@ -53,14 +54,13 @@ followed once **as the page says it**, in the build that is going to be released
 
 **Play**
 
-- [ ] `play/launch.md`: Launch on Home and above the list, Unlock, Don't Lock Again and back, Show in Game Log.
+- [x] `play/launch.md`: Launch on Home and above the list, Unlock, Don't Lock Again, Stop Waiting, Play Vanilla. With a stand-in game.
 - [ ] `play/outside.md`: a start from Steam, the notice and its buttons, a start after a game update (if one comes along).
-- [ ] `play/profiles.md`: Own Saves and Own Settings on (each start) and off (each answer), Copy Saves To. That Steam Cloud leaves a
-      profile's own saves alone was read in the code only.
-- [ ] `play/clean-folder.md`: each choice of Clean Up, Put Back with Replace and Skip These Files, Make a Mod, Play Anyway also where
-      another program's DLL is in the way, Steam restoring files, Read Every File.
+- [ ] `play/profiles.md`: Own Settings, Copy Saves To, and that Steam Cloud leaves a profile's own saves alone (read in the code only). Seen
+      working: Own Saves on (empty, the kept ones) and off (kept aside, deleted).
 - [ ] `play/game-update.md`: the "Was Updated" card. If no update comes, say that it wasn't seen.
-- [ ] `play/tools.md`: Add Tool, Mark as Tool, a tool with Sees the Mods off while the game runs, an output mod.
+- [ ] `play/tools.md`: Mark as Tool, a file written into the output mod. Seen working: Add Tool, a tool with the mods, one with Sees the Mods
+      off beside the running game, Choose Output Mod.
 
 **The guide in Stroma**
 
@@ -123,9 +123,9 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
 
 **Your setup, When it's wrong**
 
-- [ ] `setup/storage.md`: a backup and its import on another library, the list of backups, a drive taken out and back, a library
-      opened by its file.
-- [ ] `setup/window.md`, `setup/settings.md`: every shortcut and every setting by its name on the page.
+- [ ] `setup/storage.md`: a drive taken out and back, a library opened by its file. Seen working: a backup, the list of backups, a game
+      removed and brought back from its backup without a difference.
+- [x] `setup/window.md`, `setup/settings.md`: every shortcut and every setting by its name on the page.
 - [ ] `setup/update-uninstall.md`: the uninstaller's question and its three answers, on the clean Windows user only.
 - [ ] `help/`: About's Copy, the log's folder, and whether each line of `known-issues.md` still holds.
 
