@@ -141,6 +141,7 @@ All notable changes to Stroma are recorded here. The format follows
 ### Fixed
 
 - Skyrim Special Edition is called so when it is added; it was "TESV - Skyrim", the name in its exe. A game that was moved since is recognized in Mod Organizer 2's and Vortex's setups by that name too
+- With the lock turned off, a start cancelled in Steam left the game as running until Stroma was closed: its menu has Stop Waiting now, and Home says Starting
 - What Clean Up takes out, and a backup's name, have your calendar's day; around midnight it could be the day before or after
 - Undoing the move of mods that stood apart selects those mods again, not everything between them
 - The game's version in a file's name stays in the mod's ("... - Game version 2.51")

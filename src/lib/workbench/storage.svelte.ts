@@ -12,7 +12,7 @@ import { bytes, plural } from '#lib/format.ts';
 import { baseName, folderOf } from '#lib/tree.ts';
 import type { BackupView, Game, GameSizes, LibraryView, MenuEntry, Place, StorageGame } from '#lib/types.ts';
 import type { Workbench } from './context';
-import type { GameCommands } from './gamecommands';
+import { playEntries, type GameCommands } from './gamecommands';
 import { bytesTold, type Operations } from './operations.svelte';
 
 /** What the libraries need of the workbench besides the shared context. */
@@ -323,10 +323,10 @@ export class Storage {
     const one = picked.length === 1;
     const game = () => host.games.find((g) => g.id === picked[0]?.id);
     const runs = one && host.running.includes(picked[0].id);
-    const { launch, playVanilla, checkFiles } = host.gameCommands;
+    const { checkFiles } = host.gameCommands;
     const target = game();
     // (they act on one game)
-    const plays = one && target ? [entryOf(launch, target), entryOf(playVanilla, target), 'separator' as const] : [];
+    const plays = one && target ? [...playEntries(host.gameCommands, target), 'separator' as const] : [];
     return [
       ...plays,
       { label: 'Reveal in File Explorer', disabled: !one, run: () => this.revealFolder(library.id, picked[0].name) },

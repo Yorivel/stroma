@@ -52,7 +52,10 @@ export function movedTo(ids: string[], from: number, to: number): string[] {
 export function launchProblem(
   game: Pick<Game, 'id' | 'name' | 'install' | 'supported'>,
   running: string[],
+  starting: string[] = [],
 ): string | undefined {
+  if (starting.includes(game.id))
+    return `Steam is starting ${game.name}. Cancelled it there? Choose Stop Waiting in the game's menu`;
   if (running.includes(game.id)) return `${game.name} is running`;
   if (!game.install) return `${game.name} isn't installed on this PC`;
   if (!game.supported)

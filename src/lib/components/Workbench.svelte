@@ -154,7 +154,13 @@
     shownKey,
     type Command,
   } from '#lib/commands.ts';
-  import { gameCommands, profileCommands, type ProfileTarget } from '#lib/workbench/gamecommands.ts';
+  import {
+    gameCommands,
+    playEntries,
+    profileCommands,
+    vanillaEntries,
+    type ProfileTarget,
+  } from '#lib/workbench/gamecommands.ts';
   import { findHistory, TabHistory } from '#lib/history.svelte.ts';
   import { hover } from '#lib/hover.ts';
   import { pressOf, resolve, type KeybindingEdit, type UserKeybinding } from '#lib/keybindings.ts';
@@ -2027,6 +2033,8 @@
   /** The games starting or running now, however they were started (core: running.rs). */
   let runs = $state<RunningGame[]>([]);
   const running = $derived(runs.map((r) => r.game));
+  /** Those Steam was asked to start and hasn't yet (one cancelled there stays so until Stop Waiting). */
+  const starting = $derived(runs.filter((r) => r.phase === 'starting').map((r) => r.game));
   /** The games whose lock was opened (Unlock), for the rest of their run. */
   let unlocked = $state<string[]>([]);
   /** The run that locks the window (GameRunning.svelte). */
@@ -2128,7 +2136,7 @@
    *     *  (`updated`: the user said to go on), and so is one whose folder isn't as Steam installed it (`anyway`). */
   async function launchGame(game: Game, { updated = false, anyway = false } = {}) {
     // (its button says it already; the keys and menus come here)
-    const problem = launchProblem(game, running);
+    const problem = launchProblem(game, running, starting);
     if (problem) return notify('info', problem);
     gameCheck = { game, launch: true, full: false, phase: 'checking', progress: null };
     const answer = await call<
@@ -2171,11 +2179,16 @@
 
   /** Play Vanilla (#44): the game without its mods (its folder DLL starts nothing). */
   const playVanilla = (game: Game) => void call('play_vanilla', { game: game.id });
+  const stopWaiting = (game: string) => void call('stop_waiting', { game });
   /** What can be done with a game and with a profile, the same in every menu (lib/workbench/gamecommands.ts). */
   const ofGame = gameCommands({
     get running() {
       return running;
     },
+    get starting() {
+      return starting;
+    },
+    stopWaiting: (game) => stopWaiting(game.id),
     launchGame: (game) => void launchGame(game),
     playVanilla,
     checkGameFiles: (game) => void checkGameFiles(game),
@@ -2385,8 +2398,7 @@
     const profile = game.profile;
     const target = profileTarget(view);
     return [
-      entryOf(ofGame.launch, game, id === profileTab ? keyOf('launch-game') : undefined),
-      entryOf(ofGame.playVanilla, game),
+      ...playEntries(ofGame, game, id === profileTab ? keyOf('launch-game') : undefined),
       entryOf(ofGame.checkFiles, game),
       browseEntry(game, profile),
       ...storage.outsideEntry(game),
@@ -3751,7 +3763,7 @@
           run: () => !p.main && void setMainProfile(game.id, p.name),
         })),
       },
-      entryOf(ofGame.playVanilla, game),
+      ...vanillaEntries(ofGame, game),
       'separator',
       entryOf(ofGame.checkFiles, game),
       browseEntry(game, profiles.find((p) => p.main)?.name ?? game.profile),
@@ -4020,6 +4032,12 @@
       label: 'Play Vanilla',
       icon: 'play-circle',
       ...onTarget(ofGame.playVanilla, () => current?.game),
+    },
+    {
+      id: 'stop-waiting',
+      label: 'Stop Waiting',
+      icon: 'debug-stop',
+      ...onTarget(ofGame.stopWaiting, () => current?.game),
     },
     {
       id: 'mods-outside',
@@ -4949,7 +4967,7 @@
     run={lockedBy}
     onunlock={() => (unlocked = [...unlocked, id])}
     onnever={() => changeSetting('lock-while-running', false)}
-    onstopwaiting={() => void call('stop_waiting', { game: id })}
+    onstopwaiting={() => stopWaiting(id)}
   />
 {/if}
 {#if gameCheck}
@@ -5039,9 +5057,9 @@
   >
     {#snippet icon()}<span class="codicon codicon-warning"></span>{/snippet}
     <div class="dialog-message-detail">
-      Started from Steam, a shortcut or a launcher, {name} then plays its default profile's mods, as from Stroma: a small
-      DLL of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn
-      this off (the plug on its picture, or its right-click menu) or use Play Vanilla.
+      Started from Steam, a shortcut or a launcher, {name} then plays its main profile's mods, as from Stroma: a small DLL
+      of Stroma's stays in its folder.<br /><br />Online modes can ban modded games. Before playing online, turn this
+      off (the plug on its picture, or its right-click menu) or use Play Vanilla.
     </div>
   </Dialog>
 {/if}
@@ -5578,6 +5596,7 @@
             view={settings['home-view']}
             order={settings['home-order']}
             {running}
+            {starting}
             updates={updatesOf}
             shortcuts={['command-palette', 'toggle-sidebar'].map(command)}
             {keyOf}
