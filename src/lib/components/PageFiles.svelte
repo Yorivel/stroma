@@ -70,6 +70,7 @@
     missing: 'Not installed',
     ignored: 'Ignored',
     included: 'Included in this mod',
+    'by-stroma': 'Not needed: Stroma does this itself',
     unchecked: 'Not checked',
   };
   const ICONS: Record<Requirement['state'], string> = {
@@ -78,6 +79,7 @@
     missing: 'circle-large-outline',
     ignored: 'circle-slash',
     included: 'check',
+    'by-stroma': 'check',
     unchecked: 'info',
   };
 
@@ -246,6 +248,7 @@
   .requirement-missing,
   .requirement-ignored,
   .requirement-included,
+  .requirement-by-stroma,
   .requirement-unchecked {
     color: var(--fg-description);
   }

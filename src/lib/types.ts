@@ -317,9 +317,10 @@ export interface Requirement {
   optional: boolean;
   /** met: a mod from its page is on; off: installed, all switched off (the one that warns); ignored: off, and the
    *  user said not to warn; missing: not installed (only listed: pages list alternatives and related mods as
-   *  required too); included: off, but the mod has every file of it itself; unchecked: a DLC or a page elsewhere,
+   *  required too); included: off, but the mod has every file of it itself; by-stroma: a program whose work Stroma
+   *  does (another mod manager); unchecked: a DLC or a page elsewhere,
    *  only listed. */
-  state: 'met' | 'off' | 'missing' | 'ignored' | 'included' | 'unchecked';
+  state: 'met' | 'off' | 'missing' | 'ignored' | 'included' | 'by-stroma' | 'unchecked';
   /** The installed mod from its page (the first in the load order), when there is one. */
   installed: string | null;
 }

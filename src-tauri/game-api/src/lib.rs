@@ -158,6 +158,11 @@ pub trait GamePlugin: Sync {
         None
     }
 
+    /// What is known of the mods other mods' pages list as required. Nothing by default.
+    fn needs(&self) -> Option<&Needs> {
+        None
+    }
+
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
@@ -176,6 +181,15 @@ pub struct Official {
     pub unpacked: Vec<(String, String)>,
     /// What the game or its tools write: files, and folders with all in them (ending in `\*`).
     pub written: Vec<String>,
+}
+
+/// What is known of the mods other mods' pages list as required ([`GamePlugin::needs`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Needs {
+    /// The Nexus pages of programs whose work Stroma does itself (another mod manager): nothing is missing without them.
+    pub by_stroma: Vec<u64>,
+    /// Mods that pages often name by an address of their own (`skse.silverlock.org`), each with its Nexus page.
+    pub elsewhere: Vec<(String, u64)>,
 }
 
 /// Plugin files a game loads by a list of its own ([`GamePlugin::plugin_files`]): Bethesda's `Plugins.txt`, a name in each

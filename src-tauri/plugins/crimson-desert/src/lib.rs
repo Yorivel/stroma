@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use stroma_game_api::{
-    FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, ProfileFolders, Progress, Result, Use,
+    FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress, Result, Use,
 };
 
 pub mod dmm;
@@ -98,6 +98,14 @@ impl GamePlugin for CrimsonDesert {
     /// The mods' packed files at their places, merged and patched, in the packs' form ([`make`](mod@make)).
     fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
         make::make(game, files, into, progress)
+    }
+
+    /// The mod managers its mods' pages ask for, as their formats are theirs: DMM, JSON Mod Manager, CDUMM, Ultimate JSON
+    /// Mod Manager and Crimson Sharp.
+    fn needs(&self) -> Option<&Needs> {
+        static KNOWN: std::sync::LazyLock<Needs> =
+            std::sync::LazyLock::new(|| Needs { by_stroma: vec![633, 113, 207, 2454, 84], ..Needs::default() });
+        Some(&KNOWN)
     }
 
     /// The exe, and the list of the pack groups.

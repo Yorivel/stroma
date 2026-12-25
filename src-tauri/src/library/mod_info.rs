@@ -93,28 +93,85 @@ pub struct Requirement {
     /// A DLC of the game.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dlc: bool,
+    /// A program whose work Stroma does itself (another mod manager, an ASI loader).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_stroma: bool,
 }
 
 impl Requirement {
-    /// Whether its author's note calls it optional: "Optional - for better logging", "RECOMMENDED", "Recommended not
-    /// required", "required only if you want to use the poses in AMM". Pages list such mods with the required ones.
+    /// Whether its author's note says that not everyone needs it: "Optional - for better logging", "RECOMMENDED",
+    /// "required only if you want to use the poses in AMM", "Pick one", "or Nemesis", "for VR version". Pages list such
+    /// mods with the required ones. (The words are those of the 900 notes on the most endorsed mods' pages of Stroma's
+    /// games, 2026-12-25. "Required for the MCM to work" counts as required: when in doubt it is.)
     pub fn optional(&self) -> bool {
-        const SAYS: [&str; 9] = [
+        const SAYS: [&str; 34] = [
+            // (it can be left out)
             "optional",
             "recommend",
+            "suggest",
+            "advised",
+            "soft req",
             "not required",
+            "not a requirement",
+            "not a hard",
             "not needed",
+            "not mandatory",
+            "functions without",
+            "works without",
+            "need it unless",
+            "need this unless",
+            "no need for",
+            "may or may not",
+            // (some need it)
+            "if you",
+            "if u ",
+            "if using",
+            "if this",
+            "only for",
             "only if",
+            "only when",
             "only needed",
-            "if you want",
-            "if you install",
-            "if you use",
+            "only users",
+            "needed only",
+            "for users",
+            "for mod makers",
+            "compatibility",
+            // (one of several does)
+            "alternative",
+            "pick one",
+            "choose one",
+            "only one",
+            "one of ",
         ];
         self.notes.as_deref().is_some_and(|n| {
             let n = n.to_lowercase();
-            SAYS.iter().any(|s| n.contains(s))
+            let vr = || n.contains("for") && n.split(|c: char| !c.is_alphanumeric()).any(|word| word == "vr");
+            n.trim_start().starts_with("or ") || SAYS.iter().any(|s| n.contains(s)) || vr()
         })
     }
+
+    /// Recognises it, as pages also name mods by an address: one of `domain`'s pages on Nexus Mods, a mod the game's
+    /// `plugin` knows by its own site, or a program whose work Stroma does.
+    pub fn recognised(mut self, domain: &str, plugin: Option<&dyn stroma_game_api::GamePlugin>) -> Self {
+        let needs = plugin.and_then(stroma_game_api::GamePlugin::needs);
+        if let Some(url) = self.url.as_deref().map(str::to_ascii_lowercase) {
+            let known = || needs?.elsewhere.iter().find(|(site, _)| url.contains(site.as_str())).map(|(_, id)| *id);
+            self.nexus_id = self.nexus_id.or_else(|| page_in(&url, domain)).or_else(known);
+            // (Stroma's folder DLL loads ASI mods itself)
+            let loads_asi =
+                plugin.and_then(stroma_game_api::GamePlugin::folder_dll).is_some_and(|dll| dll.asi_exe.is_some());
+            self.by_stroma = loads_asi && url.contains("/ultimate-asi-loader");
+        }
+        self.by_stroma |= self.nexus_id.is_some_and(|id| needs.is_some_and(|n| n.by_stroma.contains(&id)));
+        self
+    }
+}
+
+/// The number of the page of `domain`'s that `url` (lower case) opens on Nexus Mods.
+fn page_in(url: &str, domain: &str) -> Option<u64> {
+    let (_, path) = url.split_once("nexusmods.com/")?;
+    let id = path.strip_prefix(domain)?.strip_prefix("/mods/")?;
+    id[..id.find(|c: char| !c.is_ascii_digit()).unwrap_or(id.len())].parse().ok().filter(|&id| id > 0)
 }
 
 /// A file of the mod the user edited (`mod_texts.rs`) or put there (`mod_changes.rs`).
@@ -306,13 +363,45 @@ mod tests {
             "Recommended not required :)",
             "required only if you want to use the poses in AMM",
             "Mandatory, if you want to get my clothes mods with cet codes",
+            "Pick one",
+            "or Nemesis or Pandora. This is required for animations added by other mods.",
+            "MANDATORY (For VR)",
+            "SOFT REQ - only for JUDY body rig (Dont need this it if u use BODY MOD 2.0)",
+            "This or one of the other body mods.",
         ] {
             assert!(noted(note).optional(), "{note}");
         }
-        for note in ["Version 1.5.0+ REQUIRED.", "Required for UV4", ""] {
+        for note in [
+            "Version 1.5.0+ REQUIRED.",
+            "Required for UV4",
+            "Required for the MCM to work",
+            "You don't need the scripts. Only skeletons are required.",
+            "",
+        ] {
             assert!(!noted(note).optional(), "{note}");
         }
         assert!(!Requirement::default().optional());
+    }
+
+    #[test]
+    fn a_requirement_named_by_an_address_is_recognised() {
+        let skyrim = crate::plugins::for_steam(489_830);
+        let at = |url: &str| {
+            let r = Requirement { name: "X".into(), url: Some(url.into()), ..Requirement::default() };
+            r.recognised("skyrimspecialedition", skyrim)
+        };
+        assert_eq!(at("https://www.nexusmods.com/skyrimspecialedition/mods/33746?tab=files").nexus_id, Some(33746));
+        assert_eq!(at("http://skse64.silverlock.org/").nexus_id, Some(30379));
+        for other in ["https://www.nexusmods.com/skyrim/mods/1", "https://enbdev.com", "https://www.nexusmods.com/"] {
+            assert_eq!(at(other).nexus_id, None, "{other}");
+        }
+        let asi = "https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases";
+        assert!(!at(asi).by_stroma, "Skyrim has no folder DLL");
+        let crimson: Option<&dyn stroma_game_api::GamePlugin> = Some(&stroma_crimson_desert::PLUGIN);
+        let of = |r: Requirement| r.recognised("crimsondesert", crimson).by_stroma;
+        assert!(of(Requirement { url: Some(asi.into()), ..Requirement::default() }));
+        assert!(of(Requirement { nexus_id: Some(633), ..Requirement::default() }), "DMM");
+        assert!(!of(Requirement { nexus_id: Some(5), ..Requirement::default() }));
     }
 
     #[test]

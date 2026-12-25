@@ -83,7 +83,7 @@ fn requirements<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<V
         name: given(o.mod_name).unwrap_or_default(),
         url: given(o.url).filter(|_| o.external_requirement),
         notes: given(o.notes),
-        dlc: false,
+        ..Requirement::default()
     });
     let dlcs = answer.dlc_requirements.into_iter().map(|d| Requirement {
         name: given(d.game_expansion.and_then(|e| e.name)).unwrap_or_default(),
@@ -113,15 +113,20 @@ pub async fn fetch(client: &Client, domain: &str, ids: &[u64]) -> Result<Vec<Pag
                          modId name summary author endorsements version pictureUrl thumbnailUrl status \
                          modRequirements { nexusRequirements { nodes { modId modName notes url externalRequirement } } \
                          dlcRequirements { gameExpansion { name } notes } } } } }";
+    let plugin = crate::plugins::installed().find(|p| p.game().nexus_domain == domain);
     let mut pages = Vec::new();
     for batch in ids.chunks(BATCH) {
         let ids: Vec<_> = batch.iter().map(|id| serde_json::json!({ "gameDomain": domain, "modId": id })).collect();
         let variables = serde_json::json!({ "ids": ids, "count": BATCH });
         let answer = client.graphql("reading mod pages", QUERY, variables, None).await?;
         let nodes = answer.pointer("/legacyModsByDomain/nodes").cloned().unwrap_or_default();
-        pages.extend(
-            serde_json::from_value::<Vec<Page>>(nodes).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?,
-        );
+        let mut read: Vec<Page> =
+            serde_json::from_value(nodes).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?;
+        for page in &mut read {
+            let named = std::mem::take(&mut page.requirements);
+            page.requirements = named.into_iter().map(|r| r.recognised(domain, plugin)).collect();
+        }
+        pages.append(&mut read);
     }
     Ok(pages)
 }

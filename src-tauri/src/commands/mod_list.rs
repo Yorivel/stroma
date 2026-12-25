@@ -101,6 +101,8 @@ pub enum Stands {
     Ignored,
     /// Switched off, but this mod has every file of it itself (a mod built on another one that ships it whole).
     Included,
+    /// Its work is done by Stroma itself (another mod manager, an ASI loader).
+    ByStroma,
     /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
     Unchecked,
 }
@@ -120,6 +122,7 @@ pub(super) fn requirement_views(
             // (only a switched-off one warns, so only it can be ignored: pages list alternatives and related mods
             // as required too, so one that isn't installed is only listed)
             let state = match (r.nexus_id, page) {
+                _ if r.by_stroma => Stands::ByStroma,
                 (None, _) => Stands::Unchecked,
                 (Some(_), Some((true, _))) => Stands::Met,
                 (Some(_), Some((false, name))) if includes(name) => Stands::Included,

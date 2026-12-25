@@ -56,6 +56,12 @@
 //! list = '%LOCALAPPDATA%\Game\Plugins.txt'
 //! ```
 //!
+//! ```toml
+//! [requirements]                          # what mods' Nexus pages list as required ([`Needs`])
+//! by-stroma = [633]                       # pages of programs whose work Stroma does: nothing is missing without them
+//! elsewhere = { "skse.silverlock.org" = 30379 } # a mod named by an address of its own: its Nexus page
+//! ```
+//!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
 use std::collections::BTreeMap;
@@ -65,8 +71,8 @@ use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Official, PluginFiles,
-    Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
+    check_profile_path, io, is_document, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Needs, Official,
+    PluginFiles, Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -84,6 +90,16 @@ struct File {
     profile_folders: ProfileFoldersTable,
     official: Option<OfficialTable>,
     plugin_files: Option<PluginFilesTable>,
+    requirements: Option<RequirementsTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct RequirementsTable {
+    #[serde(default)]
+    by_stroma: Vec<u64>,
+    #[serde(default)]
+    elsewhere: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -193,6 +209,7 @@ pub struct Described {
     profile_folders: ProfileFolders,
     official: Option<Official>,
     plugin_files: Option<PluginFiles>,
+    needs: Option<Needs>,
 }
 
 /// Moves the folder `from` to `to`, into what is there already (a file of the same name there gives way).
@@ -339,6 +356,9 @@ impl Described {
             },
             official: file.official.map(official).transpose()?,
             plugin_files: file.plugin_files.map(plugin_files).transpose()?,
+            needs: file
+                .requirements
+                .map(|r| Needs { by_stroma: r.by_stroma, elsewhere: r.elsewhere.into_iter().collect() }),
         })
     }
 }
@@ -440,6 +460,10 @@ impl GamePlugin for Described {
 
     fn plugin_files(&self) -> Option<&PluginFiles> {
         self.plugin_files.as_ref()
+    }
+
+    fn needs(&self) -> Option<&Needs> {
+        self.needs.as_ref()
     }
 
     /// `folder-dll`: the mods' DLLs that take the place of the exe's imports (`RED4ext`'s `winmm.dll`) load with the

@@ -67,6 +67,7 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Changed
 
+- Requirements on a mod's page: another mod manager or an ASI loader says that Stroma does its work itself; a mod the page names by an address (SKSE's own site, a Nexus Mods link) is recognised; and many more of the authors' notes are understood as optional ("Pick one", "for VR", "only when...")
 - Go to Mod and Filter Mods are in the Edit menu, beside Find, instead of View
 - Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else

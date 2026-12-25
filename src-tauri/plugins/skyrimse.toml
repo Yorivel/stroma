@@ -82,6 +82,11 @@ always = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Drago
 always-listed = 'Skyrim.ccc'
 list = '%LOCALAPPDATA%\Skyrim Special Edition\Plugins.txt'
 
+# SKSE's own site, which most mods' pages name, is the mod SKSE64 on Nexus Mods. Mod Organizer 2 has a page there too.
+[requirements]
+by-stroma = [6194]
+elsewhere = { "silverlock.org" = 30379 }
+
 # Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
 [profile-folders]
 saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']
