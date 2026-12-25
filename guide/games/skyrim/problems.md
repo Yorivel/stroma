@@ -4,15 +4,16 @@ description: What to do when a mod or the game misbehaves
 
 # Skyrim Problems
 
-| What you see                                | What to do                                                                                    |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| No mods in the game                         | Did you start it from Steam? For now, Skyrim only gets its mods when you start it from Stroma |
-| SKSE isn't found                            | Look for its tick in the mod list, and use the version made for your version of the game      |
-| A message about the Address Library         | It is missing or too old for your version of the game. Install or update it                   |
-| The game closes before the menu             | Look for marks in the **Plugins** view: a plugin without the one it needs does that           |
-| The game can't start with too many plugins  | The top of the Plugins view counts them. Turn some off, or use light versions of them         |
-| A plugin can't be dragged higher            | Master files load before the others. The label at the pointer says so                         |
-| Characters stand with their arms spread out | The animations aren't built. Run Nemesis or Pandora again, and turn on its output mod         |
+| What you see                                | What to do                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| No mods when started from Steam             | Look for the plug on its picture, and for Stroma's line in Steam's Launch Options: see [Start It from Steam](README.md#start-it-from-steam) |
+| Steam can't start the game                  | Did you uninstall Stroma? Take its line out of the Launch Options in Steam                                                                  |
+| SKSE isn't found                            | Look for its tick in the mod list, and use the version made for your version of the game                                                    |
+| A message about the Address Library         | It is missing or too old for your version of the game. Install or update it                                                                 |
+| The game closes before the menu             | Look for marks in the **Plugins** view: a plugin without the one it needs does that                                                         |
+| The game can't start with too many plugins  | The top of the Plugins view counts them. Turn some off, or use light versions of them                                                       |
+| A plugin can't be dragged higher            | Master files load before the others. The label at the pointer says so                                                                       |
+| Characters stand with their arms spread out | The animations aren't built. Run Nemesis or Pandora again, and turn on its output mod                                                       |
 
 {% content-ref url="plugins.md" %}
 [Plugins](plugins.md)
