@@ -5,6 +5,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-26
+
 ### Added
 
 - Clean Up says why Stroma needs a clean game folder, and lets you choose: tick the files, then Move to Found Files, Move to Game Output (the game gets them through Stroma from then on; a copy stays in Found Files), or Delete for Good for a fresh start. Files from Vortex, logs, settings without a mod beside them and what looks like a save start unticked, and saves are never deleted
