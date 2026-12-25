@@ -118,6 +118,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Lists to tick (what a mod needs, Update All Mods): the arrows go into the list, where Space ticks and unticks; before, that took the mouse. Tab stays in the box
+- A mod's installer: Enter goes on to the next step, or installs. It picked the step's first option before, even with another one chosen
 - The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now
 - Keyboard Shortcuts: a command without a shortcut had Add Keybinding... twice in its right-click menu
 - Reveal in File Explorer is off for a mod whose folder is gone

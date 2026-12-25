@@ -793,7 +793,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   extension (Parity: Show Test Pick Many), every box equal relative to the widget: the toggle-all checkbox (15 px) before
   the field, the field 5 px after it, "N Selected" in the badge 4 px from the filter's right end (10 px text, 4 x 6
   padding, fully rounded: Modern UI), OK 6 px after the field (24 px), rows with a 15 px checkbox 4 px down and the
-  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts.
+  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts. The arrows take the
+  focus into the list, where Space toggles the active row (`quickInput.ts` `QuickPick.focus`; read in the installed
+  VS Code 2026-12-25). Ours alone: a letter typed there goes to the field again.
 - Checked in the background (`tools/parity/checks/palette_bg.py`, 2026-11-15): the width is the content's
   (`min(62%, 600px)` plus the 1px border: 602px in all); a 2px progress strip between the header and the list; the list
   at most `floor(0.4 * window height / 44) * 44 + 6` px tall (quickInputController.ts:1020, quickInputList.ts:1388),

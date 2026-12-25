@@ -23,9 +23,15 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **The mod round, so far:** the sample is chosen from Nexus's most endorsed mods and, for Skyrim, from large collections (real mod
   lists), as the user asked. Nexus tells what is in each archive without a download (`modFileContents`), so the rules are first tried on
   the lists (test `real_mods` in `library/check.rs`, `STROMA_PLUGIN`, `STROMA_ARCHIVES`), then on downloads. One request at a time: two
-  at once were refused (429). No result yet, nothing installed yet.
+  at once were refused (429). Skyrim: of 1,003 archives without an installer 968 are right, 6 partly, 29 not, nearly all of those tools
+  and source code. Repaired for it: an archive that starts in Data goes there whole (`inside`), files beside the exe (`top-files`),
+  mod managers' leftovers. The lists of the other three games are collected, not yet looked at.
 - **Next:** those lists for all four games, what they show repaired, then downloads, clashes, requirements and patches.
-- **Waits for the user:** what an install does about required mods that are missing (issue, `needs-user`); until then the recommended way is built.
+- **Waits for the user:** what an install does about required mods that are missing (#90, `needs-user`); until then the recommended way
+  is built: asked once before the install, in one list.
+- **That question, checked after building (ux-pass):** one and three missing mods, one off, keyboard only, unticking, Escape, an
+  installer in between, a download cut in the middle and Retry, the checker. Repaired: rows couldn't be ticked with the keyboard, Tab left
+  the box, Enter in an installer changed a choice, a retried mod would come in after the one that needs it. Not tried: a free account.
 - **The Plugins view, checked after building (ux-pass):** 304 plugins, keyboard only, Escape in a drag, menus on every kind of row, a
   damaged plugin, undo, the empty list, the checker: no fault of its own.
 - **Not tried for Skyrim:** its main menu and playing, an SKSE that doesn't fit the game's version, ENB, the Plugins view when

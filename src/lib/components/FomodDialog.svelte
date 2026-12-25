@@ -44,12 +44,14 @@
   let given = $state<FomodAnswer[]>([]);
   let at = $state(0);
   let choices = $state<HTMLElement>();
-  /** Another step starts at its top, on its first choice. */
+  /** Another step starts at its top, on what is chosen in its first group. */
   function goTo(next: number) {
     at = next;
     void tick().then(() => {
       choices?.scrollTo(0, 0);
-      choices?.querySelector<HTMLElement>('.choice:not([aria-disabled="true"])')?.focus();
+      const usable = [...(choices?.querySelectorAll<HTMLElement>('.choice:not([aria-disabled="true"])') ?? [])];
+      const group = usable[0]?.parentElement;
+      (usable.find((c) => c.parentElement === group && c.ariaChecked === 'true') ?? usable[0])?.focus();
     });
   }
   /** The option under the pointer, and the one with the focus: its picture shows. */
