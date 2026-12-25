@@ -71,3 +71,7 @@ That's it! Stroma locks itself while the game runs, so nothing changes under it,
 | "Open a game to install the archive into" | Open the game in Stroma, then choose **Install with Stroma** again                                 |
 
 </details>
+
+{% content-ref url="../mods/README.md" %}
+[Mods](../mods/README.md)
+{% endcontent-ref %}

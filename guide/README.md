@@ -16,6 +16,10 @@ Every mod stays in a folder of its own, and Stroma lays them over the game while
 [Quick Setup](start/quick-setup.md)
 {% endcontent-ref %}
 
+{% content-ref url="mods/README.md" %}
+[Mods](mods/README.md)
+{% endcontent-ref %}
+
 ## Supported Games
 
 | Game                          | Starts with mods | Keeps and sorts mods |
