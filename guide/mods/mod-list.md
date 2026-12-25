@@ -1,0 +1,80 @@
+---
+description: On and off, order, separators, flags and undo
+---
+
+# The Mod List
+
+One list, one simple rule: **the lower mod wins**. When two mods change the same file, the game gets it from the one further down.
+
+![The mod list](../.gitbook/assets/mod-list.png)
+
+## On and Off
+
+Tick a mod to use it, untick it to leave it out. Nothing is installed or removed, so it's quick to try things. `Space` does the same from the keyboard.
+
+## Order
+
+Drag a mod to where you want it. A line shows where it lands. Pick several first with `Ctrl` or `Shift` and a click, and they move together.
+
+![Order by dragging](../.gitbook/assets/order.gif)
+
+| Without dragging    | How                                                                           |
+| ------------------- | ----------------------------------------------------------------------------- |
+| One step up or down | `Alt+Up`, `Alt+Down`                                                          |
+| Far away            | Right-click, **Move To**, then **Top**, **Bottom** or **Mod or Separator...** |
+
+{% hint style="info" %}
+**Can't drag?** Sort the list by **Priority** first. In any other order, "between these two mods" has no meaning.
+{% endhint %}
+
+## Separators
+
+A separator is a heading you can fold. Right-click the list, choose **New Separator...**, and drag mods under it.
+
+<details>
+<summary>Example</summary>
+
+A list that stays easy to read:
+
+- **Frameworks** — what other mods need
+- **Gameplay**
+- **Looks** — textures and models
+- **Patches** — made to win over the mods they fix, so they go last
+
+</details>
+
+## Undo
+
+`Ctrl+Z` takes back your last change: order, on and off, separators and mod options. `Ctrl+Y` does it again. Stroma remembers the last 50 changes to each profile until you close it.
+
+{% hint style="warning" %}
+**Undo doesn't bring back deleted mods.** Those go to Windows' Recycle Bin instead. See [Delete & Clean Up](delete.md).
+{% endhint %}
+
+## Flags
+
+Small icons beside a mod tell you something about it. Rest on one to read what.
+
+| Flag           | It means                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Arrows, green  | The mod wins files that other mods have too                                                                         |
+| Arrows, red    | Other mods win files from it                                                                                        |
+| Arrows, yellow | Some of both                                                                                                        |
+| Warning        | It needs a look: a missing requirement, files that don't fit the game, or a game update that touched the same files |
+| Pencil         | You changed its files yourself                                                                                      |
+
+There are flags for updates and for mods you track or endorsed on Nexus Mods, too.
+
+## Find a Mod
+
+- **`Ctrl+F`** searches this list
+- **`Ctrl+P`** jumps to any mod, and to any file of the game
+- **Filter Mods**, in the Edit menu, shows only some of them: updates, conflicts, switched off, and more
+
+{% content-ref url="conflicts.md" %}
+[Conflicts](conflicts.md)
+{% endcontent-ref %}
+
+{% content-ref url="mod-window.md" %}
+[A Mod's Window](mod-window.md)
+{% endcontent-ref %}

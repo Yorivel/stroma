@@ -1,0 +1,226 @@
+[center][img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/banner.png[/img]
+
+[size=4][color=#cccccc]A mod manager for PC games that looks and works like [b]Visual Studio Code[/b].
+Your mods stay in their own folders and are layered over the game when it starts, so the game folder stays vanilla.[/color][/size]
+
+[size=3][url=https://github.com/Yorivel/stroma/releases/latest][color=#3794ff][b]Download[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma][color=#3794ff][b]Source code[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md][color=#3794ff][b]Changelog[/b][/color][/url][/size][/center]
+
+[line]
+
+[center][size=4][color=#3794ff][b]Bugs, feedback and ideas: on GitHub, please[/b][/color][/size]
+[size=3][color=#cccccc]Posts and bug reports on this page are closed. Everything goes to Stroma's GitHub, where each report gets its own thread, a label and a link to the fix and the release that brings it, so nothing gets lost in a comment feed.[/color][/size]
+
+[size=3][url=https://github.com/Yorivel/stroma/issues/new][color=#3794ff][b]Report a bug or suggest an idea[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues][color=#3794ff][b]Open issues[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues?q=is%3Aissue+is%3Aclosed][color=#3794ff][b]Fixed and done[/b][/color][/url][/size][/center]
+
+[line]
+
+[size=5][color=#3794ff]Why Stroma[/color][/size]
+
+[list]
+[*][b]Start your game however you like.[/b] From Stroma, from Steam or from a desktop shortcut: your mods are there. Stroma doesn't even have to be open.
+[*][b]Your mods stay out of the game's folder.[/b] Stroma's own virtual file system shows the game its mods while it runs. The game's own files are never replaced.
+[*][b]Familiar from the first click.[/b] If you have used VS Code, you already know Stroma: the activity bar, side bars, panel, tabs, command palette ([font=Consolas][color=#cccccc]Ctrl+Shift+P[/color][/font]), keyboard shortcuts, settings and colour themes all work the same way.
+[*][b]Bring your setup along.[/b] Stroma copies your mods, profiles and order from Mod Organizer 2 or Vortex, and leaves the other manager as it is.
+[*][b]Hard to break.[/b] [font=Consolas][color=#cccccc]Ctrl+Z[/color][/font] undoes changes to your mod list, deleted mods go to the Recycle Bin, and an update asks before it goes over files you changed.
+[*][b]Built around Nexus Mods.[/b] Mod Manager Download links, update checks, tracked and endorsed mods, requirements, collections, and Premium downloads that install themselves.
+[*][b]Fast with big mod lists.[/b] Hundreds of mods scroll as smoothly as ten.
+[*][b]Free and open source[/b] under the Mozilla Public License 2.0.
+[/list]
+
+[line]
+
+[size=5][color=#3794ff]Supported games[/color][/size]
+
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/supported-games.png[/img]
+
+[list]
+[*][b]Crimson Desert[/b]: launches with mods, also when started from Steam or a shortcut. It reads mods made for DMM (Definitive Mod Manager) as they are: replaced files, JSON data changes, [font=Consolas].merge[/font] and [font=Consolas].patch[/font] files, and ASI plugins.
+[*][b]Cyberpunk 2077[/b]: launches with mods, also when started from Steam or a shortcut. Cyber Engine Tweaks, redscript, RED4ext, ArchiveXL, TweakXL and the rest work as usual.
+[*][b]The Witcher: Enhanced Edition[/b]: launches with mods, also when started from Steam or a shortcut. Loose files go where the game looks for them.
+[*][b]Skyrim Special Edition[/b]: launches through SKSE when you have it as a mod. Each profile has its own plugin order, conflicts inside .bsa archives show, and LOOT, SSEEdit and other tools set themselves up.
+[*][b]Every other Steam game[/b]: install, organise and back up its mods, with Nexus Mods downloads, updates and collections. Launching with mods comes game by game: [url=https://github.com/Yorivel/stroma/issues/new]ask for yours on GitHub[/url].
+[/list]
+
+[line]
+
+[size=5][color=#3794ff]Start it from anywhere[/color][/size]
+
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/outside-start.png[/img]
+
+Press Play in Steam, double-click a desktop shortcut, or let another launcher start it: the game still plays the mods of the profile you picked in Stroma. Stroma asks for each game whether you want that, and one click on Home turns it off again. A small notice in the corner of the screen says which profile is playing and how much of it loaded, then shrinks to an icon. It never shows over the game.
+
+[list]
+[*]For that, one small DLL of Stroma's own, and a note beside it, stay in the game folder. The DLL loads the mods into the game while it runs. Nothing else of Stroma's goes into the game folder. Both leave it for a [i]Play Vanilla[/i] run, and for good when you remove the game from Stroma.
+[*]Online modes can ban modded games. Turn it off, or use [i]Play Vanilla[/i], before you play online.
+[*]Change your mods in Stroma and the next start from Steam already has them. A mod list that can't work right now isn't played half-way: the game starts without mods instead.
+[*]After a game update, the notice asks before the game starts with mods made for the old version, and gets them ready for the new one.
+[/list]
+
+[size=4][b]Locked while you play[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/running.png[/img]
+While a game runs, however it was started, Stroma locks itself so nothing changes under it: removing or updating a mod the game is using can crash it. The card says which profile is playing and what loaded. [i]Unlock[/i] opens Stroma for the rest of that run, and [i]Don't Lock Again[/i] turns the lock off. Tools that see your mods (save editors and the like) lock Stroma the same way while they run.
+
+[line]
+
+[size=5][color=#3794ff]Features[/color][/size]
+
+[size=4][b]The mod list[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/mod-list.png[/img]
+[list]
+[*]One table per profile, each profile in its own tab. Open several side by side, of one game or several.
+[*]Separators that fold, drag and drop of several mods at once, [i]Move To[/i], sortable columns (Version, Priority, Nexus ID, Author, Installed, Size, Notes).
+[*]Flags at a glance: an update on Nexus Mods, a file conflict, a missing requirement, a game update to check, tracked and endorsed mods.
+[*]Undo and redo: the last 50 changes to your list.
+[*]Drop an archive or a download between two mods and it installs right there.
+[*]Find and filter as in VS Code ([font=Consolas]Ctrl+F[/font]), or go to any mod or game file with [font=Consolas]Ctrl+P[/font].
+[/list]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/order.gif[/img]
+
+[size=4][b]Conflicts you can see[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/conflicts.png[/img]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/compare.png[/img]
+[list]
+[*]Select a mod: the mods it beats turn red, the mods that beat it turn green, right in the list.
+[*]The Conflicts view lists every file a mod wins or loses, also inside Cyberpunk 2077's [font=Consolas].archive[/font] and Skyrim's [font=Consolas].bsa[/font] files.
+[*][i]Let This Mod Win[/i] settles an archive conflict without reordering your list.
+[*]Compare two mods' text files side by side, and ignore conflicts you don't care about.
+[*]A mod whose every file is overridden is dimmed, so you know it does nothing.
+[/list]
+
+[size=4][b]Downloads and updates[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/downloads.png[/img]
+[list]
+[*]The Downloads view works like VS Code's Extensions view: every archive with its picture, summary and author from Nexus Mods, and Install or Update buttons.
+[*]Click one to read its Nexus page beside your list: description, files, changelog and requirements (installed or not).
+[*][i]Mod Manager Download[/i] on Nexus Mods downloads straight into Stroma. Downloads resume where they stopped and are checked against Nexus's size and MD5.
+[*]Updates are found for every installed mod, also when its archive is gone. With Premium, [i]Update[/i] downloads and installs the new file in one click, and [i]Auto Update[/i] keeps chosen mods current.
+[*][i]Install Another Version...[/i] goes back when an update doesn't work for you.
+[*]A mod that needs others asks first: one list, and they go in before it.
+[*]Browse a game's Nexus Mods page in a tab of its own ([font=Consolas]Ctrl+Shift+N[/font]), with tracked mods and endorsements.
+[/list]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/nexus-mods.png[/img]
+
+[size=4][b]Collections[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/collections.png[/img]
+[list]
+[*]Browse and search a game's Nexus Mods collections in their own view ([font=Consolas]Ctrl+Shift+X[/font]).
+[*]Each collection's page shows every mod and where it stands for you: installed, downloaded or still to get.
+[*]Install into a new profile or the current one. Optional mods are asked about one by one, installers get the curator's choices, and the list is put in the curator's order.
+[/list]
+
+[size=4][b]Every mod has its own window[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/mod-window.png[/img]
+[list]
+[*]Double-click a mod for its files, conflicts, Nexus page and your own notes.
+[*]Works like a file explorer: rename, cut, copy, paste, new files and folders, and files dropped straight from Windows.
+[*]Files you changed are marked, and an update asks before it goes over them.
+[*][b]Text Files[/b]: read and edit a mod's settings and configs in VS Code's own editor, with syntax colours.
+[/list]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/files-from-windows.gif[/img]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/text-files.png[/img]
+
+[size=4][b]Installing mods[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/drop-archive.gif[/img]
+[list]
+[*]zip, 7z and rar archives, from Nexus Mods, from a file, or with [i]Install with Stroma[/i] in File Explorer's right-click menu.
+[*]FOMOD installers with their pictures and choices. [i]Change Options...[/i] asks again later, and updates reuse your answers.
+[*]Archives with several versions or parts in them ask which you want.
+[*]Mods Stroma can't place on its own open in a window where you sort their files yourself.
+[/list]
+
+[size=4][b]Coming from another mod manager[/b][/size]
+[list]
+[*][i]Import from Another Mod Manager...[/i] brings in a setup of Mod Organizer 2 or Vortex: mods with their versions, Nexus pages and notes, and each profile with its order, separators and what is on. Mod Organizer 2's Overwrite folder comes along as a mod.
+[*]The other manager's files are only read, never changed. Import again and only what is missing is copied.
+[*]Not brought over: plugin orders, Vortex's choices for single files, and Mod Organizer 2's own saves for each profile.
+[/list]
+
+[size=4][b]A game folder that already has mods[/b][/size]
+[list]
+[*]Stroma compares the folder with Steam's record of it and shows what doesn't belong: extra, changed and missing files. Steam restores its own.
+[*]You choose what happens to the rest: [i]Move to Found Files[/i], [i]Move to Game Output[/i] so the game gets them through Stroma, or [i]Delete for Good[/i] for a fresh start. Files that look like saves are never deleted.
+[*]Found Files, in the Explorer, puts files back where they were or makes a mod of them.
+[*]Like your folder as it is? [i]Play Anyway[/i] puts your mods on top of it.
+[/list]
+
+[size=4][b]Skyrim's plugins[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/plugins.png[/img]
+[list]
+[*]A Plugins view with each profile's own load order: drag, turn on and off, undo.
+[*]A plugin whose masters are missing or off says so.
+[*]When LOOT or the game changes the order, the profile takes it over, with Undo.
+[/list]
+
+[size=4][b]Tools[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/tools.png[/img]
+[list]
+[*]A Tools view ([font=Consolas]Ctrl+Shift+D[/font]) for save editors, configurators and other programs. Each one sees the game folder with your mods in it, just like the game does.
+[*]Anything a tool writes can go into a mod of your choice instead of the game folder.
+[/list]
+
+[size=4][b]Home, libraries and backups[/b][/size]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/home.png[/img]
+[list]
+[*]Home shows all your games as covers, banners or a list. Launch a game, switch its profile, and see its updates from there.
+[*]Mods live in a [font=Consolas]StromaLibrary[/font] folder on the drive you choose. The Explorer view shows the game's folder as the game sees it, and which mod each file comes from.
+[*][b]Storage[/b]: back up games to a plain .zip and find your backups in one list, move games' mods to another drive, and see what takes up space.
+[*]A profile can have its own saves and settings, apart from the other profiles.
+[*]After a game update, Stroma tells you which mods replace files the update changed.
+[*]Games whose anti-cheat may ban for mods get a warning before you launch them.
+[/list]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/explorer.png[/img]
+
+[size=4][b]Make it yours, the VS Code way[/b][/size]
+[list]
+[*]Drag views between the side bars and the panel, move the side bar or the panel, and use [i]Customize Layout[/i].
+[*]Dark+, Light+ and both High Contrast themes, previewed live as you pick.
+[*]Command palette, keyboard shortcuts you can rebind (chords included), notifications centre with Do Not Disturb.
+[*]Settings in a searchable editor, or by hand in a commented [font=Consolas]Settings.toml[/font].
+[/list]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/layout.gif[/img]
+[img]https://raw.githubusercontent.com/Yorivel/stroma/nexus/media/themes.gif[/img]
+
+[line]
+
+[size=5][color=#3794ff]Installation[/color][/size]
+
+[list=1]
+[*]Download [font=Consolas]StromaSetup.exe[/font] from the [url=https://github.com/Yorivel/stroma/releases/latest]latest release[/url].
+[*]Run it. Like VS Code's User Setup it installs for your Windows account only, no admin rights needed.
+[*]On first start, sign in to Nexus Mods and pick a colour theme. Stroma finds your Steam games, and [i]Add a Game...[/i] sets one up. Did you use Mod Organizer 2 or Vortex for it? Stroma offers to bring that setup in.
+[/list]
+
+Stroma updates itself: it tells you when a new version is ready and installs it when you restart or quit. Uninstalling keeps your mods, profiles and settings unless you ask to remove them.
+
+[line]
+
+[size=5][color=#3794ff]Requirements[/color][/size]
+
+[list]
+[*]Windows 11, 64-bit. Windows 10 should work too when the Microsoft Edge WebView2 Runtime is installed.
+[*]Games installed through Steam.
+[*]A Nexus Mods account for downloads and updates. Premium adds one-click downloads and updates, but everything works with a free account.
+[/list]
+
+[line]
+
+[size=5][color=#3794ff]Status[/color][/size]
+
+Stroma is in early development (version 0.x) and changes quickly. Check the [url=https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md]changelog[/url] for what's new. Please report bugs on [url=https://github.com/Yorivel/stroma/issues/new]GitHub[/url], with the log from [font=Consolas]%LOCALAPPDATA%\com.yorivel.stroma\logs\stroma.log[/font] attached.
+
+[line]
+
+[size=5][color=#3794ff]Credits[/color][/size]
+
+[list]
+[*]The interface follows [url=https://github.com/microsoft/vscode]Visual Studio Code[/url] (MIT) and uses its [url=https://github.com/microsoft/vscode-codicons]Codicons[/url] and the [url=https://github.com/microsoft/monaco-editor]Monaco editor[/url].
+[*]Built with [url=https://tauri.app]Tauri[/url], Rust and [url=https://svelte.dev]Svelte[/url]. 7-Zip unpacks rar archives.
+[*]Every third-party licence is listed in [url=https://github.com/Yorivel/stroma/blob/main/THIRD_PARTY_NOTICES.md]THIRD_PARTY_NOTICES.md[/url].
+[/list]
+
+[line]
+
+[center][size=4][color=#3794ff][b]Bugs, feedback and ideas: on GitHub, please[/b][/color][/size]
+[size=3][color=#cccccc]Posts and bug reports on this page are closed. Everything goes to Stroma's GitHub, where each report gets its own thread, a label and a link to the fix and the release that brings it, so nothing gets lost in a comment feed.[/color][/size]
+
+[size=3][url=https://github.com/Yorivel/stroma/issues/new][color=#3794ff][b]Report a bug or suggest an idea[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues][color=#3794ff][b]Open issues[/b][/color][/url]  [color=#6e7681]|[/color]  [url=https://github.com/Yorivel/stroma/issues?q=is%3Aissue+is%3Aclosed][color=#3794ff][b]Fixed and done[/b][/color][/url][/size][/center]
