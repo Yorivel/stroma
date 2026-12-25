@@ -902,7 +902,9 @@
       if ((dragged.kind !== 'entries' && dragged.kind !== 'mods') || showsAvailable || adding) return null;
       // (files are installed while the game runs too, at the end)
       if (locked) return dragged.kind === 'mods' && dragged.files ? null : { accept: false, says: locked };
-      if (dragged.kind === 'mods' && dragged.game !== game) return { accept: false, says: 'From another game' };
+      // (files without an archive among them are of no game: the window says why they can't be installed)
+      if (dragged.kind === 'mods' && dragged.game !== game)
+        return dragged.files ? null : { accept: false, says: 'From another game' };
       const over = element.closest<HTMLElement>('[data-key]');
       const i = rows.findIndex((r) => r.key === over?.dataset.key);
       const row = rows[i];
