@@ -9,7 +9,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   no pull request, no release: each waits for the user's word.
 - **Last done:** the seven small faults the live tests found are repaired, a commit each (`1a0f828` to `9f7aa8b`), and tried in the running
   program: "The seven small failures, repaired" in `LIVE-TESTS.md`.
-- **Next:** the user's word on merging. No known fault is open. Tests that are left are in "Still open" in `LIVE-TESTS.md`; none of them
+- **Next:** the user's word on merging. Known and open: four small accessibility findings
+  (contrast, roles). Tests that are left are in "Still open" in `LIVE-TESTS.md`; none of them
   needs to hold up the branch.
 - **One part not tried:** something larger than the Recycle Bin with the bin turned on (it is off on this PC; the user's setting).
 - **After this branch is merged:** support for Skyrim Special Edition, approved by the user. Nothing of it is in this repository yet.
