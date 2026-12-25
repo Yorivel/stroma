@@ -752,7 +752,7 @@
       ...modUpdate(mod.name).map((update) => ({ ...update, prominent: true })),
       { label: mod.enabled ? 'Disable' : 'Enable', run: () => modActions.setEnabled([mod], !mod.enabled) },
       ...modActions.reinstallEntry(mod).map((again) => ({ ...again, why: runs })),
-      { ...entryOf(modActions.commands.delete, [mod]), disabled: isRunning, why: runs },
+      { ...entryOf(modActions.commands.delete, [mod]), why: runs },
     ];
   });
   /** The window's Manage menu, while open. */
@@ -3773,7 +3773,7 @@
       id: 'rename-to-pages',
       label: 'Mods: Rename Mods to Their Nexus Pages...',
       menuLabel: 'Rename Mods to Their Nexus Pages...',
-      enabled: () => hasGame,
+      enabled: () => hasGame && !isRunning,
       run: () => void modActions.renameToPages(),
     },
     {

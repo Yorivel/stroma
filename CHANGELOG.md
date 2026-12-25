@@ -218,6 +218,7 @@ All notable changes to Stroma are recorded here. The format follows
 - A file from Windows that isn't an archive, held over the mod list, says that Stroma installs .zip, .7z and .rar archives. It said "From another game"
 - A long path in a notification goes on in the next line instead of running out of it
 - Go to Mod or File (Ctrl+P) no longer shows the files of the game or profile that was open before, until the search in the new one is done
+- Mods can't be deleted while their game runs, as their files can't: Delete in the mod list and Clean Up Unused Mods wait until it is closed. A mod's window had that already
 
 ## [0.50.0] - 2026-12-22
 

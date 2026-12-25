@@ -107,7 +107,12 @@ export class ModListActions {
       enabled: (mod: Entry) => !mod.missing,
       run: (mod: Entry) => this.reveal(mod),
     },
-    delete: { label: 'Delete', run: (mods: Entry[]) => void this.delete(mods) },
+    // (mods stay while the game reads them; a separator has no files)
+    delete: {
+      label: 'Delete',
+      enabled: (mods: Entry[]) => !this.#host.running || mods.every((m) => m.isSeparator),
+      run: (mods: Entry[]) => void this.delete(mods),
+    },
   };
 
   /** The list's right-click menu: on `at` with `selected` (null: the empty area). */
@@ -365,10 +370,19 @@ export class ModListActions {
     const target = targetOf(this.#host.current);
     if (!target) return;
     const mods = list.filter((e) => !e.isSeparator).map((e) => e.name);
+    if (mods.length && this.#waitsForGame(target)) return;
     if (mods.length && !(await this.#sureToDelete(mods))) return;
     const labels = list.filter((e) => e.isSeparator).map((e) => e.name);
     if (labels.length) await this.#host.edit('remove_separators', { labels }, target);
     if (mods.length) await this.#host.edit('delete_mods', { names: mods }, target);
+  }
+
+  /** Whether deleting mods waits for the game to end, which is said then (the Del key has no greyed entry). */
+  #waitsForGame(target: Target): boolean {
+    const { running, current } = this.#host;
+    if (!running || !current || current.game.id !== target.game) return false;
+    this.#host.notify('info', `${current.game.name} is running: its mods can be deleted once it is closed.`);
+    return true;
   }
 
   /** Clean Up Unused Mods: the mods no profile has on, as VS Code's multi-select quick pick. A tick deletes: those an
@@ -383,6 +397,7 @@ export class ModListActions {
     const old = (n: string) => outdated?.[n];
     if (outdated && !names.some(old)) return;
     if (!names.length) return host.notify('info', 'Every mod is on in a profile: none to clean up.');
+    if (this.#waitsForGame(target)) return;
     const sorted = [...names.filter(old), ...names.filter((n) => !old(n))];
     const ticked = await new Promise<PickItem[] | null>((resolve) =>
       host.ask({

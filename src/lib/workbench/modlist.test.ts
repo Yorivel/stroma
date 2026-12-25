@@ -220,6 +220,23 @@ describe('ModListActions', () => {
     ]);
   });
 
+  it('keeps the mods while their game runs, and says so; a separator still goes', async () => {
+    const log: string[] = [];
+    const { h, list } = host(log, (request) => request.onaccept?.(request.items as PickItem[]));
+    const actions = new ModListActions({ ...h, running: true });
+    sure.asked = [];
+    const [alpha, group] = list;
+    expect(labels(actions.menu(alpha, [alpha]))).toContain('Delete (off)');
+    expect(labels(actions.menu(group, [group]))).toContain('Delete');
+    await actions.delete([group, alpha]);
+    await actions.cleanUpUnused();
+    expect(sure.asked).toEqual([]);
+    expect(log).toHaveLength(2);
+    expect(log[0]).toContain('is running: its mods can be deleted once it is closed.');
+    await actions.delete([group]);
+    expect(log[2]).toBe('remove_separators {"labels":["Group"]}');
+  });
+
   it('cleans up the ticked unused mods, outdated ones first and ticked; after an update only when one is unused', async () => {
     const log: string[] = [];
     let items: string[] = [];
