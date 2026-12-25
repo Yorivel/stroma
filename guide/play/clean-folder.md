@@ -18,7 +18,7 @@ You see a list of the files: extra ones, changed ones, missing ones. Tick the on
 | **Move to Game Output** | The game still gets them, but from Stroma. A copy stays in Found Files. The game's own files that were changed only go there | A setup you want to keep playing   |
 | **Delete for Good**     | They are gone, without a copy                                                                                                | A fresh start                      |
 
-Then press **Clean Up**. If the game's own files were changed or are missing, Steam restores them. Wait until it's done, then press **Check Again**.
+Then press **Clean Up** (for Delete for Good, it says **Delete...**). If the game's own files were changed or are missing, Steam restores them. Wait until it's done, then press **Check Again**.
 
 {% hint style="warning" %}
 **Delete for Good can't be undone,** not even from the Recycle Bin. Files that look like saves always stay.
@@ -37,7 +37,7 @@ If something doesn't work later, clean up first.
 What was moved out is in **Found Files**, at the bottom of the **Explorer** view. It's folded at first, and only there if there is something in it. Right-click a file, or a whole clean-up:
 
 - **Put Back** returns it to where it was. Stroma asks before it replaces anything
-- **Make a Mod** turns it into a mod you can switch on and off
+- **Make a Mod**, for a whole clean-up, turns it into a mod you can switch on and off
 - **Reveal in File Explorer** shows it in Windows
 - **Delete** moves it to the Recycle Bin
 

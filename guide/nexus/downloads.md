@@ -6,7 +6,7 @@ description: Free and Premium, download links, pause and resume
 
 ## Sign In
 
-Press the account icon at the bottom left and choose **Sign in with Nexus Mods**. The same menu has **Account Status...**, which lists what your account can do, and **Sign Out**.
+Press the account icon at the bottom left and choose **Sign in with Nexus Mods**. From then on that menu has your name, with **Account Status...**, which lists what your account can do, and **Sign Out**.
 
 |                                         | Free                                                      | Premium                          |
 | --------------------------------------- | --------------------------------------------------------- | -------------------------------- |

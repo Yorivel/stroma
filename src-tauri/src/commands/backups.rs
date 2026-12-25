@@ -124,7 +124,7 @@ pub async fn back_up_game(
     answer(state.hold(&data, &managed))?;
     let _at_work = answer(state.work_on(&managed))?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
+    let today = crate::clock::today();
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>> {
         let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
         let name = format!("{} {today}.zip", managed.name);
@@ -164,7 +164,7 @@ pub async fn back_up_games(
     }
     let _at_work = answer(managed.iter().map(|g| state.work_on(g)).collect::<Result<Vec<_>>>())?;
     let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
-    let today = crate::library::install::now().date.map_or_default(|d| d.to_string());
+    let today = crate::clock::today();
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<Vec<String>>> {
         let start = crate::desktop::known_folder("%DOCUMENTS%").unwrap_or_default();
         let title = format!("Back Up {} Games To", managed.len());

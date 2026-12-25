@@ -504,7 +504,7 @@ pub async fn make_mod_from_found(state: State<'_>, game: String, folder: Option<
 
 /// A new `Found in Game Folder\<date>\` in the game's library folder (` (2)` and on when one exists already).
 fn found_folder(game_dir: &std::path::Path) -> std::path::PathBuf {
-    let date = crate::library::install::now().date.map_or_else(|| "found".to_owned(), |d| d.to_string());
+    let date = crate::clock::today();
     let base = game_dir.join(crate::library::FOUND_DIR);
     let mut dir = base.join(&date);
     let mut n = 2;

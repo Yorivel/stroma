@@ -15,7 +15,7 @@ Select it and press `Del`. Stroma asks first, because the mod leaves **every** p
 It goes to Windows' Recycle Bin, so you can restore it there.
 
 {% hint style="warning" %}
-**Is your Recycle Bin turned off?** Then deleting is for good. Stroma tells you so in the question, before anything happens.
+**Is your Recycle Bin turned off?** Then deleting is for good. Stroma asks a second time before it does that.
 {% endhint %}
 
 ## Clean Up Unused Mods
