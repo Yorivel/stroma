@@ -128,6 +128,8 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Crimson Desert: a mod with a prebuilt pack often brings the game's list of packs as an older version of the game had it (`meta\0.papgt`). Stroma laid it over the game's own list, which could keep the game from finding its files, and counted the mod as working. Neither it nor the packs reach the game now, and the mod says what is wrong with it
+- A file Nexus Mods lists with a size of 0 bytes, though it has more, can be downloaded; Stroma refused it as damaged
 - A question in the quick pick at the top (which file, which game, which mods to install with it) that another one takes the place of counts as cancelled. What waited for its answer could stay waiting until Stroma was restarted
 - Games start faster with many mods, and open files faster while they run: Stroma's file system went through its whole list of modded files at every file the game opened. Skyrim with 51 mods (11,600 files) now takes 4 seconds to its window, before 14
 - A mod list with thousands of files in one folder opens its Conflicts and Plugins views, and launches, many times faster

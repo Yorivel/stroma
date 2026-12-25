@@ -16,8 +16,8 @@ pub struct Layer {
     pub dir: PathBuf,
     /// The folder in the game its contents go to (`""`: the game folder; `bin64` for Crimson Desert's ASIs).
     pub target: String,
-    /// Names at the top of its folder that aren't the game's files (the manager's own notes, a mod's parts that are
-    /// layers of their own), compared without regard to case.
+    /// Paths in its folder that aren't the game's (the manager's own notes, a mod's parts that are layers of their own,
+    /// files the game can't use), a folder with all in it, compared without regard to case.
     pub skip: Vec<String>,
 }
 
@@ -228,8 +228,8 @@ impl Index {
     }
 }
 
-/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the top-level names in `skip`, as paths relative to it (`\` between parts) and whether
-/// each is a folder; folders before what is in them.
+/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the paths in `skip`, as paths relative to it
+/// (`\` between parts) and whether each is a folder; folders before what is in them.
 fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
     let mut found = Vec::new();
     let mut pending = vec![String::new()];
@@ -237,13 +237,13 @@ fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
         for entry in std::fs::read_dir(dir.join(&relative))? {
             let entry = entry?;
             let file_name = entry.file_name().to_string_lossy().into_owned();
-            if relative.is_empty() && skip.iter().any(|s| name::compare(s, &file_name).is_eq()) {
-                continue;
-            }
             if name::is_hidden(&file_name) {
                 continue;
             }
             let path = name::join(&relative, &file_name);
+            if skip.iter().any(|s| name::compare(s, &path).is_eq()) {
+                continue;
+            }
             let is_dir = entry.file_type()?.is_dir();
             if is_dir {
                 pending.push(path.clone());
@@ -320,13 +320,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_layer_leaves_out_what_it_skips_at_its_top_only() {
+    fn a_layer_leaves_out_the_paths_it_skips() {
         let tmp = tempfile::tempdir().expect("(a temp folder)");
         let root = tmp.path();
         files(&root.join("game"), &["readme.txt"]);
-        files(&root.join("A"), &["Mod.toml", "Part 1\\x.dds", "data\\mod.toml", "y.dds"]);
+        files(&root.join("A"), &["Mod.toml", "Part 1\\x.dds", "data\\mod.toml", "data\\z.dds", "y.dds"]);
         let mut a = layer(root, "A", "");
-        a.skip = vec!["mod.toml".into(), "PART 1".into()];
+        a.skip = vec!["mod.toml".into(), "PART 1".into(), "Data\\Z.dds".into()];
         let index = Index::compile(&root.join("game"), &[a]).expect("(it compiles)");
         let paths: Vec<_> = index.files().map(|p| p.path.as_str()).collect();
         assert_eq!(paths, ["data\\mod.toml", "y.dds"]);

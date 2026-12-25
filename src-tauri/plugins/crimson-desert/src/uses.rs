@@ -26,7 +26,9 @@ pub fn uses(path: &str, file: &Path, game: Option<&Path>) -> Use {
         _ if ["zip", "7z", "rar"].contains(&end.as_str()) => Use::Elsewhere,
         (Place::Packed, None) => Use::Used, // (`paconfig.txt`)
         (Place::Packed | Place::Unready, Some((top, _))) => {
-            if ["paz", "pamt"].contains(&end.as_str()) {
+            if path.eq_ignore_ascii_case(place::PACK_LIST) {
+                Use::Broken("is the list of the game's packs as one version of the game had it".into())
+            } else if ["paz", "pamt"].contains(&end.as_str()) {
                 Use::Broken("is a prebuilt pack, which Stroma can't use".into())
             } else if !is_top(top, game) {
                 if is_document(path) {
@@ -120,7 +122,9 @@ mod tests {
         assert!(broken(asked("x.json", "{ oops")));
         assert!(broken(asked(r"ui\x.xml", "<a")));
         assert!(broken(asked(r"ui\x.dds.merge", "")));
-        assert!(broken(asked(r"0036\0.paz", "")));
+        for pack in [r"0036\0.paz", r"meta\0.papgt", r"dlc\dlc_01\0020\0.pamt"] {
+            assert!(broken(asked(pack, "")), "{pack}");
+        }
     }
 
     #[test]

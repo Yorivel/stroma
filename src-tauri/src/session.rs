@@ -173,10 +173,16 @@ pub fn prepare(
             std::fs::remove_file(&old).map_err(io("remove", &old))?;
         }
     }
+    // (a stale list of the game's packs, laid over the game's own, could keep it from finding its files)
+    for layer in layers.iter_mut().filter(|_| !unready.is_empty()) {
+        layer.skip.extend(unready.iter().cloned());
+    }
     if !made.is_empty() {
         log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
         let over = Layer { name: "Generated".into(), dir, target: String::new(), skip: Vec::new() };
         layers.push(over);
+    }
+    if !made.is_empty() || !unready.is_empty() {
         index = compile_layers(setup, &layers, folder)?;
     }
     let path = setup.generated_dir().join(name);
@@ -562,6 +568,25 @@ mod tests {
         );
         assert!(!setup.generated_dir().join(RECORD).exists());
         assert_eq!(end(&setup).unwrap(), None);
+    }
+
+    #[test]
+    fn what_the_plugin_cant_use_stays_out_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        crate::testing::files(&game, &[("meta\\0.papgt", "the game's"), ("bin64\\game.exe", "")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let stale = &[("0036\\0.paz", ""), ("meta\\0.papgt", "an old one"), ("bin64\\x.asi", "")];
+        crate::testing::files(&setup.mods_dir().join("Pack"), stale);
+        let profile = FolderName::new(crate::library::FIRST_PROFILE).unwrap();
+        let mut order = setup.load_order(&profile).unwrap().0;
+        order.set_enabled("Pack", true).unwrap();
+        let folder = setup.profiles_dir().join(crate::library::FIRST_PROFILE);
+        let plugin = Some(&stroma_crimson_desert::PLUGIN as &dyn GamePlugin);
+        let ready = prepare(&setup, &order, &folder, &game, plugin, INDEX, &|_, _| Ok(())).unwrap();
+        assert_eq!(ready.index.files().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["bin64\\x.asi"]);
+        assert!(ready.notes.iter().any(|n| n.contains("2 files")), "{:?}", ready.notes);
     }
 
     /// Makes one file from the game's `data\\a.pak` while a mod has `data\\x.txt`.
