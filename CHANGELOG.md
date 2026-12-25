@@ -16,6 +16,20 @@ All notable changes to Stroma are recorded here. The format follows
 - The guide in the Command Palette: type a word such as "conflicts", and up to three pages of the guide that are about it show under the commands. Help > Search Guide... searches all of it
 - Storage lists the backups made with Back Up... from now on: import one again, show it in File Explorer, or take it off the list
 - Import from Another Mod Manager..., in the File menu: brings in a setup of Mod Organizer 2 or Vortex. Its mods are copied with their versions, Nexus Mods pages and your notes, each profile keeps its order, separators and what is on, and Mod Organizer 2's Overwrite folder comes along as a mod. The other manager's files stay as they are. Importing again copies only what is missing. When you add a game one of them has mods for, Stroma says so
+- Skyrim Special Edition: Launch starts it through SKSE when the profile has SKSE as a mod, and follows the game until it ends; without SKSE, the game itself starts. Mods' files go where the game looks for them, those packed without a Data folder too: when an archive starts inside Data, all of it goes there, as in Mod Organizer, while ENB's, ReShade's and other DLLs stay beside the game's exe
+- An archive with a folder for each version of a mod ("Red", "Blue"; "16% Faster", "20% Faster") asks which one to use, for every game: as its variants, which can be changed later without installing it again. Folders that go together are its modules. So far that worked for Crimson Desert only
+- The Witcher: folders of a mod's own (`zzz_DM_Mod`, `Misc Fixes`) go into Data or its Override folder, as their pages say, and more kinds of loose files (quests, cutscenes, voices, adventures) have their place. ReShade's presets and shaders go beside the exe, also for Cyberpunk 2077
+- A ReShade preset goes beside the game's exe whatever its name is, for every game
+- Crimson Desert: mods packed side by side in one archive become its modules, each on or off; folders of pictures beside a mod no longer keep it from being used; files for the DLC (`mods\dlc_01\...`) reach the game; and what belongs to a plugin by its name (`Transmog_names.tsv`) goes with it
+- What a mod manager or a computer leaves in an archive (its `fomod` folder, `meta.ini`, `__MACOSX`...) no longer counts as a file the game doesn't use, nor as a conflict
+- Plugins, a view for games with plugin files of their own (Skyrim's .esp, .esm and .esl): each profile has its own order, changed by dragging, Alt+Up and Alt+Down, and each plugin is on or off; Undo works for both. A new plugin goes before those that need it. One whose masters are missing, off or loaded after it is marked, and its right-click menu puts that right. The game gets the profile's list; its own Plugins.txt stays as it is
+- Installing a mod asks first when it needs other mods that are missing or off (#90): one list of them, with what those need in turn, each with a tick to take away. Install brings them in before the mod, in the order they have to load; a mod its author calls optional starts without a tick. A mod manager's or an ASI loader's work is Stroma's own and isn't asked for. Mods a page lists only for a patch, for one version of the mod, or in a list no one needs all of (a patch collection's) aren't ticked
+- Skyrim: the Conflicts view knows the files inside the mods' archives (.bsa). The archive of the plugin that loads later wins, and a loose file wins over every archive, as in the game. A file's right-click menu turns it round: Load A.esp After B.esp
+- Skyrim's tools set themselves up: LOOT, SSEEdit, DynDOLOD, TexGen, xLODGen, BodySlide, Outfit Studio, Nemesis, Pandora, Synthesis, Wrye Bash and others get their name and arguments when they are installed as a mod or added in Tools, and those that must stay out of the game's folder do. Add Tool... offers the ones already installed on this PC
+- An archive that holds a program and nothing for the game is offered as a tool, for every game: Install as Tool keeps its files out of the game and adds its program to Tools. A tool updated from its archive stays one, without a question
+- Tools: one whose program isn't there any more is marked, and `%GAME%` in a tool's arguments stands for the game's folder
+- Skyrim: when a tool such as LOOT, or the game's own menu, changes the plugin list, the profile's Plugins take it over. A notification says what changed and has Undo
+- Ctrl+Z and Ctrl+Y work in the Conflicts view too
 - Ignore Conflict (#84), in the right-click menu of a file in the Conflicts view and a mod's window: that file between those mods no longer shows there, nor in the mod list's arrows and separator counts. The game still gets the same mod's copy. Show Ignored Conflicts (the eye in the view's title, there once something is ignored) shows them dimmed, to look at or to stop ignoring them. Kept per profile, in its load order file
 - Menus: Browse Nexus Mods in View; Storage, Back Up All Games, Import Backup and Preferences in File; Check Game Files and Mods Outside Stroma in Run; Browse Nexus Mods and Open Game Settings in a game's right-click menu on Home. Import Backup is in the command palette too
 - The Output view's list has a log of each game besides Stroma's: what its last run did with the mods (what loaded and what didn't, which mod's files it opened), as it happens while it runs. A tool that sees the mods writes there too
@@ -70,11 +84,13 @@ All notable changes to Stroma are recorded here. The format follows
 - Windows 11 offers its window layouts when the pointer rests on Maximize, as in other programs
 - Files and folders from Windows go into a mod: dropped on its files in the mod window, onto the folder under the pointer, or copied in Windows and pasted there. The originals stay, files of the same name are asked about, and an update asks before it goes over them
 - Fix Files... and Choose Files...: several files at once (Ctrl or Shift and a click), dragged into a folder together or left out with Space or the menu
+- The start of support for Skyrim Special Edition. The check of its files knows what is official though Steam's record of the game doesn't have it: the Creations it downloads, and the Creation Kit with its script sources and logs
 
 ### Changed
 
 - A game whose folder isn't as Steam installed it can be played: Play Anyway, asked once before its first start, puts your mods on top of what is there. From then on a start is never stopped, and only what is new in the folder is told. When another program's file is where Stroma's own goes, Play Anyway moves that one into the game's library folder. Clean Up is still there
 - A game Steam has no list of files for on this PC starts all the same; it was refused
+- Requirements on a mod's page: another mod manager or an ASI loader says that Stroma does its work itself; a mod the page names by an address (SKSE's own site, a Nexus Mods link) is recognised; and many more of the authors' notes are understood as optional ("Pick one", "for VR", "only when...")
 - Go to Mod and Filter Mods are in the Edit menu, beside Find, instead of View
 - Recount Sizes is no longer in a game's menu on Home, which shows no sizes; the Storage page has it
 - A collection's mods say Open on Nexus Mods in their menu, as everywhere else
@@ -123,6 +139,18 @@ All notable changes to Stroma are recorded here. The format follows
 
 ### Fixed
 
+- Crimson Desert: a mod whose archive starts with one of the game's own folders (`character`, `ui`) and nothing beside it lost that folder at the install, and the game got little or nothing of it. Installing it again puts it right
+- Crimson Desert: a mod with a prebuilt pack often brings the game's list of packs as an older version of the game had it (`meta\0.papgt`). Stroma laid it over the game's own list, which could keep the game from finding its files, and counted the mod as working. Neither it nor the packs reach the game now, and the mod says what is wrong with it
+- A file Nexus Mods lists with a size of 0 bytes, though it has more, can be downloaded; Stroma refused it as damaged
+- A question in the quick pick at the top (which file, which game, which mods to install with it) that another one takes the place of counts as cancelled. What waited for its answer could stay waiting until Stroma was restarted
+- Games start faster with many mods, and open files faster while they run: Stroma's file system went through its whole list of modded files at every file the game opened. Skyrim with 51 mods (11,600 files) now takes 4 seconds to its window, before 14
+- A mod list with thousands of files in one folder opens its Conflicts and Plugins views, and launches, many times faster
+- A mod's installer in Skyrim finds the mods it asks about: patches for mods you have are chosen beforehand, as its author meant. It looked for their files in the wrong folder and never found them. A plugin that is off counts as off
+- An installer's files land where other mod managers put them: a file with no destination, or only a folder, keeps its own name there, and `.` is the folder itself
+- An installer in which nothing is chosen says so and can't be finished, where it installed a mod without files before, and the keyboard starts at its first choice
+- Zip archives packed with LZMA, XZ, PPMd or BZip2, as 7-Zip can, are installed too
+- Lists to tick (what a mod needs, Update All Mods): the arrows go into the list, where Space ticks and unticks; before, that took the mouse. Tab stays in the box
+- A mod's installer: Enter goes on to the next step, or installs. It picked the step's first option before, even with another one chosen
 - The Explorer's "..." button opened an empty menu, and the Conflicts, Tools and Collections views' offered the Mods view's entries: views with nothing of their own for it have no such button now
 - Keyboard Shortcuts: a command without a shortcut had Add Keybinding... twice in its right-click menu
 - Reveal in File Explorer is off for a mod whose folder is gone
@@ -233,6 +261,8 @@ All notable changes to Stroma are recorded here. The format follows
 - New File... in a mod's window opens the file just made. The Text Files tab showed the mod's first text file instead
 - Choose Nexus Page... says that the list of mods is still being read, how far it is, or that it couldn't be, and finds what is there meanwhile. It said "No matching mods"
 - Deleting something larger than the Recycle Bin asks once, in Stroma. Windows' own question came up as well, and after a Yes there the log said that something was deleted for good although it was still there
+- A `.ini` packed loose beside a plugin or archive of the same name goes into the game with it
+- A tool mod put into the game finds the game beside itself also when it asks Windows for its place in the old way. SKSE's loader does, and said that it couldn't find Skyrim
 
 ## [0.50.0] - 2026-12-22
 

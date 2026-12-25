@@ -1,7 +1,7 @@
 //! The index compiled from a profile's mods: which file wins each path a mod provides, which mods lost it, and the
 //! merged listing of every folder a mod adds to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -16,8 +16,8 @@ pub struct Layer {
     pub dir: PathBuf,
     /// The folder in the game its contents go to (`""`: the game folder; `bin64` for Crimson Desert's ASIs).
     pub target: String,
-    /// Names at the top of its folder that aren't the game's files (the manager's own notes, a mod's parts that are
-    /// layers of their own), compared without regard to case.
+    /// Paths in its folder that aren't the game's (the manager's own notes, a mod's parts that are layers of their own,
+    /// files the game can't use), a folder with all in it, compared without regard to case.
     pub skip: Vec<String>,
 }
 
@@ -99,9 +99,10 @@ impl Index {
         let mut index = Self::default();
         // (the layer that first made each folder: one side of a clash)
         let mut made_by: BTreeMap<Vec<u16>, usize> = BTreeMap::new();
+        let mut listed = HashSet::new();
         for (at, layer) in layers.iter().enumerate() {
             let target = name::normalize(&layer.target);
-            index.add_dir(&target, true, Some(&layer.dir));
+            index.add_dir(&mut listed, &target, true, Some(&layer.dir));
             for (relative, dir) in walk(&layer.dir, &layer.skip)? {
                 let path = name::join(&target, &relative);
                 let key = name::key(&path);
@@ -120,7 +121,7 @@ impl Index {
                 if let Some((file, folder)) = clash {
                     index.clashes.push(Clash { path: path.clone(), file, folder });
                 }
-                index.add_dir(&path, dir, Some(&layer.dir.join(&relative)));
+                index.add_dir(&mut listed, &path, dir, Some(&layer.dir.join(&relative)));
                 if !dir {
                     index.provide(game, &path, &layer.dir.join(&relative), at);
                 }
@@ -162,8 +163,9 @@ impl Index {
     }
 
     /// Records that `path` (a folder when `dir`, in a mod at `source`) exists in the virtual tree: in its folder's
-    /// listing, and every folder above it as a folder a mod adds to.
-    fn add_dir(&mut self, path: &str, dir: bool, source: Option<&Path>) {
+    /// listing, and every folder above it as a folder a mod adds to. `listed`: the keys of the paths that are there already
+    /// (a folder can have tens of thousands of files: its listing isn't searched for each).
+    fn add_dir(&mut self, listed: &mut HashSet<Vec<u16>>, path: &str, dir: bool, source: Option<&Path>) {
         if dir {
             let entry = self.dirs.entry(name::key(path)).or_insert_with(|| Dir {
                 path: path.to_owned(),
@@ -174,15 +176,13 @@ impl Index {
                 entry.source = source.map(Path::to_path_buf);
             }
         }
-        if path.is_empty() {
+        if path.is_empty() || !listed.insert(name::key(path)) {
             return;
         }
         let (parent, last) = name::split(path);
-        self.add_dir(parent, true, None);
-        let children = &mut self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)").children;
-        if !children.iter().any(|c| name::compare(&c.name, last).is_eq()) {
-            children.push(Child { name: last.to_owned(), dir });
-        }
+        self.add_dir(listed, parent, true, None);
+        let parent = self.dirs.get_mut(&name::key(parent)).expect("(the parent was added just above)");
+        parent.children.push(Child { name: last.to_owned(), dir });
     }
 
     /// Layer `at` provides `path` from `source`: it wins it, the previous winner (if any) lost it.
@@ -210,12 +210,14 @@ impl Index {
             let real = game.join(path.as_str());
             if real.is_dir() {
                 *source = None;
+                let places: HashMap<Vec<u16>, usize> =
+                    children.iter().enumerate().map(|(at, c)| (name::key(&c.name), at)).collect();
                 for entry in std::fs::read_dir(&real)? {
                     let entry = entry?;
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let dir = entry.file_type()?.is_dir();
-                    match children.iter_mut().find(|c| name::compare(&c.name, &name).is_eq()) {
-                        Some(child) => child.name = name,
+                    match places.get(&name::key(&name)) {
+                        Some(&at) => children[at].name = name,
                         None => children.push(Child { name, dir }),
                     }
                 }
@@ -226,8 +228,8 @@ impl Index {
     }
 }
 
-/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the top-level names in `skip`, as paths relative to it (`\` between parts) and whether
-/// each is a folder; folders before what is in them.
+/// Everything under `dir` but what is hidden ([`name::is_hidden`]) and the paths in `skip`, as paths relative to it
+/// (`\` between parts) and whether each is a folder; folders before what is in them.
 fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
     let mut found = Vec::new();
     let mut pending = vec![String::new()];
@@ -235,13 +237,13 @@ fn walk(dir: &Path, skip: &[String]) -> io::Result<Vec<(String, bool)>> {
         for entry in std::fs::read_dir(dir.join(&relative))? {
             let entry = entry?;
             let file_name = entry.file_name().to_string_lossy().into_owned();
-            if relative.is_empty() && skip.iter().any(|s| name::compare(s, &file_name).is_eq()) {
-                continue;
-            }
             if name::is_hidden(&file_name) {
                 continue;
             }
             let path = name::join(&relative, &file_name);
+            if skip.iter().any(|s| name::compare(s, &path).is_eq()) {
+                continue;
+            }
             let is_dir = entry.file_type()?.is_dir();
             if is_dir {
                 pending.push(path.clone());
@@ -318,13 +320,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_layer_leaves_out_what_it_skips_at_its_top_only() {
+    fn a_layer_leaves_out_the_paths_it_skips() {
         let tmp = tempfile::tempdir().expect("(a temp folder)");
         let root = tmp.path();
         files(&root.join("game"), &["readme.txt"]);
-        files(&root.join("A"), &["Mod.toml", "Part 1\\x.dds", "data\\mod.toml", "y.dds"]);
+        files(&root.join("A"), &["Mod.toml", "Part 1\\x.dds", "data\\mod.toml", "data\\z.dds", "y.dds"]);
         let mut a = layer(root, "A", "");
-        a.skip = vec!["mod.toml".into(), "PART 1".into()];
+        a.skip = vec!["mod.toml".into(), "PART 1".into(), "Data\\Z.dds".into()];
         let index = Index::compile(&root.join("game"), &[a]).expect("(it compiles)");
         let paths: Vec<_> = index.files().map(|p| p.path.as_str()).collect();
         assert_eq!(paths, ["data\\mod.toml", "y.dds"]);

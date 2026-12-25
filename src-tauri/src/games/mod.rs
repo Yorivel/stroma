@@ -10,9 +10,11 @@
 //! changes a game's profiles goes through it, so `Game.toml` always names a profile that exists.
 //!
 //! - [`steam`]: Steam's libraries and installed games.
+//! - [`vanilla`]: the check of a game's files against Steam's record; [`official`]: what is official beside it.
 //! - [`vdf`]: Valve's text format, which Steam's files use.
 
 pub mod lock;
+pub mod official;
 pub mod steam;
 pub mod update;
 pub mod vanilla;
@@ -322,6 +324,16 @@ impl ManagedGame {
     /// The game's plugin, when Stroma has one: how its mods' archives are laid out, its names on Nexus Mods.
     pub fn plugin(&self) -> Option<&'static dyn GamePlugin> {
         self.file.plugin()
+    }
+
+    /// The Nexus page of the mod `name`: its own, or that of a mod the plugin knows by a file (SKSE from its own site).
+    pub fn page_of(&self, name: &str, info: &crate::library::mod_info::ModInfo) -> Option<u64> {
+        let known = || {
+            let dir = self.setup.mods_dir().join(name);
+            let files = &self.plugin()?.needs()?.by_file;
+            files.iter().find(|(file, _)| dir.join(file).is_file()).map(|(_, id)| *id)
+        };
+        info.nexus_id.or_else(known)
     }
 
     /// The game's name on Nexus Mods, when Stroma knows it.
@@ -875,6 +887,24 @@ pub(crate) mod tests {
 
     pub(crate) fn id(library: &Library, game: &str) -> String {
         format!("{}/{game}", library.id)
+    }
+
+    #[test]
+    fn a_mod_known_by_a_file_has_its_page_wherever_it_came_from() {
+        use crate::library::mod_info::ModInfo;
+        let (tmp, data, library) = setup();
+        let apps = [steam_app(&tmp, 489_830, "Skyrim")];
+        add_steam_game_to(&data, &library, &apps, 489_830).unwrap();
+        let name = std::fs::read_dir(&library.dir).unwrap().flatten().find(|e| e.path().join(GAME_FILE).is_file());
+        let game = ManagedGame::open(&data, &id(&library, &name.unwrap().file_name().to_string_lossy())).unwrap();
+        crate::testing::files(&game.setup.mods_dir(), &[("SKSE\\skse64_loader.exe", ""), ("Other\\Data\\a.esp", "")]);
+        assert_eq!(game.page_of("SKSE", &ModInfo::default()), Some(30379));
+        assert_eq!(
+            game.page_of("SKSE", &ModInfo { nexus_id: Some(5), ..ModInfo::default() }),
+            Some(5),
+            "its own first"
+        );
+        assert_eq!(game.page_of("Other", &ModInfo::default()), None);
     }
 
     #[test]

@@ -172,16 +172,19 @@ pub fn refresh(data: &UserData, setup: &GameSetup, dll: FolderDll, plays: Plays)
 /// gets them through it (the launch put it in, with the note naming that index): the exe starts as it is, which a DRM
 /// wrapper wants (The Witcher's). Any other has the virtual file system put into it from the start, nothing in its
 /// folder. It knows its `app_id`, so Steam counts it as the game, and gets Steam's overlay before the mods' DLLs, as
-/// when Steam starts it.
+/// when Steam starts it. `loader`: the mods' program that starts the exe itself ([`mods_loader`]), run in its place.
 pub fn start_exe(
     data: &UserData,
     setup: &GameSetup,
     folder: &Path,
     plugin: &dyn GamePlugin,
     arguments: &[&str],
+    loader: Option<&ModsLoader>,
 ) -> Result<Process> {
     let game = plugin.game();
-    let exe = folder.join(game.exe);
+    let game_exe = folder.join(game.exe);
+    let dir = game_exe.parent().unwrap_or(folder);
+    let exe = loader.map_or_else(|| game_exe.clone(), |l| l.source.clone());
     let app_id = game.steam_app_id.to_string();
     let dll = vfs_for(data, &exe)?;
     let vfs = Vfs {
@@ -200,7 +203,9 @@ pub fn start_exe(
         ("SteamOverlayGameId", app_id.as_str()),
     ];
     vars.extend(overlay.as_deref().map(|dll| (stroma_vfs::launch::OVERLAY_VAR, dll)));
-    let dir = exe.parent().unwrap_or(folder);
+    // (it lies in its mod's folder, but looks for the game beside itself)
+    let place = loader.map(|l| folder.join(&l.path).to_string_lossy().into_owned());
+    vars.extend(place.as_deref().map(|place| (stroma_vfs::launch::SELF_VAR, place)));
     if plugin.folder_dll().is_some() {
         // (its note has the profile's folders)
         return stroma_vfs::launch::start(&exe, &arguments, dir, &vars).map_err(io("start", &exe));
@@ -208,6 +213,21 @@ pub fn start_exe(
     let folders = launch_folders(setup);
     vars.extend(folders.as_deref().map(|f| (stroma_vfs::launch::FOLDERS_VAR, f)));
     stroma_vfs::launch::launch(&exe, &arguments, dir, &vars, &vfs).map_err(io("start", &exe))
+}
+
+/// A loader the mods bring, which starts the game itself (SKSE's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModsLoader {
+    /// Its place in the game's folder.
+    pub path: String,
+    /// The mod's file.
+    pub source: PathBuf,
+}
+
+/// The first of the loaders `through` (paths in the game's folder) that the mods in `index` bring.
+pub fn mods_loader(through: &[&str], index: &stroma_vfs::Index) -> Option<ModsLoader> {
+    let brought = |path: &&str| index.files().find(|f| f.path.eq_ignore_ascii_case(path));
+    through.iter().find_map(brought).map(|f| ModsLoader { path: f.path.clone(), source: f.source.clone() })
 }
 
 /// A tool to start ([`start_tool`]).
@@ -506,6 +526,20 @@ mod tests {
         let game = dir.path().join("game");
         std::fs::create_dir_all(game.join("bin64")).expect("(made)");
         (dir, data, setup, game)
+    }
+
+    #[test]
+    fn the_first_loader_the_mods_bring_starts_the_game() {
+        let (dir, _data, _setup, game) = setup();
+        let folder = dir.path().join("SKSE");
+        std::fs::create_dir_all(&folder).expect("(made)");
+        std::fs::write(folder.join("SKSE_Loader.exe"), "").expect("(written)");
+        let layer =
+            stroma_vfs::Layer { name: "SKSE".into(), dir: folder.clone(), target: String::new(), skip: Vec::new() };
+        let index = stroma_vfs::Index::compile(&game, &[layer]).expect("(it compiles)");
+        let found = mods_loader(&["other.exe", "skse_loader.exe"], &index).expect("(the mod's)");
+        assert_eq!(found.source, folder.join("SKSE_Loader.exe"));
+        assert_eq!(mods_loader(&["other.exe"], &index), None, "(the exe itself is started)");
     }
 
     #[test]

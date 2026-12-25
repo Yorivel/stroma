@@ -5,6 +5,8 @@ vi.mock('#lib/log.ts', () => ({ log: { info: () => {} } }));
 
 import { Installing, type InstallingHost } from './installing.svelte';
 import type { Downloads } from './downloads.svelte';
+import type { NeededMods } from './needed';
+import type { Tools } from './tools.svelte';
 import { Operations } from './operations.svelte';
 import { NotificationsModel } from '#lib/notifications.svelte.ts';
 import type { Entry, GameView, InstallReport, PartsView, PendingInstall } from '#lib/types.ts';
@@ -18,6 +20,7 @@ const report = (names: string[], pending: PendingInstall[] = [], unhidden = {}, 
     failed: [],
     unhidden,
     renames,
+    tools: [] as string[],
   }) as InstallReport;
 const parts = { groups: [] } as unknown as PartsView;
 
@@ -50,6 +53,12 @@ function host(answers: Record<string, unknown> = {}, running = false) {
     current: view,
     ask: () => {},
     downloads,
+    needed: {} as NeededMods,
+    tools: {
+      addModTool: async (mod: string) => void log.push(`add tool ${mod}`),
+      added: (_game: string, names: string[]) => void log.push(`tools ${names.join(', ')}`),
+    } as unknown as Tools,
+    showTools: () => {},
     running,
     takeView: async (v) => void log.push(`view ${v.game.id}`),
     keepProfileTab: (t) => void log.push(`keep ${t.game}|${t.profile}`),
@@ -75,6 +84,23 @@ describe('Installing', () => {
       'new Mod',
       'downloads Alba',
     ]);
+  });
+
+  it('installs an archive with a program and nothing for the game as a tool, when asked to', async () => {
+    const pending = { id: 3, title: 'Checker', archive: 'c.zip', parts: null, fomod: null, sort: {}, program: true };
+    const waiting = { ...report([]), pending: [pending as unknown as PendingInstall] };
+    const { h, calls, log } = host({ install_mods: waiting, finish_install: report(['Checker']) });
+    const installing = new Installing(h);
+    const done = installing.install(['D:\\dl\\c.zip']);
+    while (!installing.sorting) await tick();
+    installing.sorting.answer({ parts: null, tool: true });
+    await done;
+    expect(calls.find(([c]) => c === 'finish_install')?.[1]).toMatchObject({ id: 3, asTool: true });
+    expect(log).toContain('add tool Checker');
+    // (one that is known joined the tools in the core)
+    const known = host({ install_mods: { ...report(['LOOT']), tools: ['LOOT'] } });
+    await new Installing(known.h).install(['D:\\dl\\l.zip']);
+    expect(known.log).toContain('tools LOOT');
   });
 
   it('installs an archive once however often Install is clicked, and shows it is at it', async () => {

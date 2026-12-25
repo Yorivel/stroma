@@ -28,6 +28,7 @@ use crate::error::{Error, Result};
 use crate::files::FolderName;
 use crate::folder_dll::{self, Plays};
 use crate::games::ManagedGame;
+use crate::plugin_files::{Given, Rewritten};
 use crate::user_data::settings::{self, Watch};
 use crate::user_data::UserData;
 
@@ -90,6 +91,13 @@ struct ToolOrder {
     proposal: crate::tool_order::Proposal,
 }
 
+/// What a run changed in the game's plugin list, for the profile it ran with.
+#[derive(Debug, Clone, Serialize)]
+struct RunPlugins {
+    profile: String,
+    changed: Rewritten,
+}
+
 /// What the `game-ended` event carries.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,6 +121,8 @@ struct GameEnded {
     output_mod: Option<String>,
     /// The tool wrote an order for the mods' archives that changes who wins (it was taken out again).
     order: Option<ToolOrder>,
+    /// What it changed in the game's plugin list (Skyrim's Plugins.txt).
+    plugins: Option<RunPlugins>,
 }
 
 /// What is known of a run that is over.
@@ -169,7 +179,11 @@ fn tell(app: &tauri::AppHandle) {
 pub struct Launching {
     game: String,
     log: PathBuf,
+    /// The game's exe, in its folder.
+    exe: Option<&'static str>,
     app_id: u32,
+    /// The index its mods are in, for a game with a plugin list beside it.
+    index: Option<PathBuf>,
     started: bool,
 }
 
@@ -196,11 +210,16 @@ impl Launching {
             app_id,
             own: false,
         });
-        Ok(Self { game, log: session_log(managed), app_id, started: false })
+        let exe = managed.plugin().map(|p| p.game().exe);
+        let index = managed
+            .plugin()
+            .and_then(stroma_game_api::GamePlugin::plugin_files)
+            .map(|_| managed.setup.generated_dir().join(folder_dll::LAUNCH_INDEX));
+        Ok(Self { game, log: session_log(managed), exe, app_id, index, started: false })
     }
 
     /// Starts the game itself, or the `tool` seeing its mods (`run`), with the mods of `profile`, and follows its
-    /// process until it has ended.
+    /// process until it has ended. A program that starts the game and ends (SKSE's loader) is followed by the game.
     ///
     /// # Errors
     /// It can't be started.
@@ -216,16 +235,26 @@ impl Launching {
         if let Some(g) = games().iter_mut().find(|g| g.game == self.game) {
             g.tool = tool.as_ref().map(|t| t.name.clone());
         }
+        let given = self.index.as_deref().and_then(Given::note);
         let process = run()?;
         self.started = true;
         let what = tool.as_ref().map_or_else(|| self.game.clone(), |t| format!("{}: tool {}", self.game, t.name));
         log::info!("{what}: started (process {})", process.pid);
         tell(app);
         let (app, game, profile) = (app.clone(), self.game.clone(), profile.to_owned());
-        let started = Instant::now();
+        let exe = self.exe.and_then(|exe| Path::new(exe).file_name());
+        let mut started = Instant::now();
         watch_arrival(&app, &game, None);
         std::thread::spawn(move || {
-            let code = match process.wait() {
+            let mut process = process;
+            let mut code = process.wait();
+            while let Some(next) = exe.and_then(|exe| process.started(exe)) {
+                log::info!("{what}: its program ended ({code:?}); the game it started is process {}", next.pid);
+                started = Instant::now();
+                process = next;
+                code = process.wait();
+            }
+            let code = match code {
                 Ok(code) => {
                     log::info!("{what}: ended (exit code {code:#x})");
                     Some((code, started.elapsed()))
@@ -237,7 +266,7 @@ impl Launching {
             };
             let over = games().iter().find(|g| g.game == game).map(|g| g.over(code));
             games().retain(|g| g.game != game);
-            ended(&app, &data, &game, over, tool.map(|t| (t, profile)));
+            ended(&app, &data, &game, over, tool.map(|t| (t, profile)), given);
             tell(&app);
         });
         Ok(())
@@ -395,7 +424,7 @@ pub fn stop_waiting(app: &tauri::AppHandle, data: &UserData, game: &str) -> bool
     };
     if waiting {
         log::info!("{game}: no longer waiting for Steam to start it");
-        ended(app, data, game, None, None);
+        ended(app, data, game, None, None, None);
         tell(app);
     }
     waiting
@@ -504,7 +533,7 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
     }
     for (game, over) in over {
         log::info!("{game}: ended");
-        ended(app, data, &game, Some(over), None);
+        ended(app, data, &game, Some(over), None, None);
     }
     if changed {
         tell(app);
@@ -524,9 +553,24 @@ fn follow(app: &tauri::AppHandle, data: &UserData, running: &[u32], before: bool
 /// A game's run, or a `tool`'s, is over (none: Stroma stopped waiting for it): its session (files put into its
 /// folder) ends, and its next start is the default profile's.
 ///
-/// `tool` comes with the profile it ran with.
-fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, over: Option<Over>, tool: Option<(Tool, String)>) {
+/// `tool` comes with the profile it ran with; `given` is the plugin list the run was given.
+fn ended(
+    app: &tauri::AppHandle,
+    data: &UserData,
+    game: &str,
+    over: Option<Over>,
+    tool: Option<(Tool, String)>,
+    given: Option<Given>,
+) {
     stop_following(game);
+    let changed = given.and_then(|given| {
+        given.rewritten().unwrap_or_else(|e| {
+            log::warn!("{game}: what the run changed in the plugin list isn't taken over: {e}");
+            None
+        })
+    });
+    let plugins = changed.zip(over.as_ref().and_then(|over| over.profile.clone()));
+    let plugins = plugins.map(|(changed, profile)| RunPlugins { profile, changed });
     // (first: nothing may be made ready for the game with it)
     let output_mod = tool.as_ref().and_then(|(tool, _)| tool.output.clone());
     let (tool, written) = match tool {
@@ -582,6 +626,7 @@ fn ended(app: &tauri::AppHandle, data: &UserData, game: &str, over: Option<Over>
         output,
         output_mod: output_mod.map(|m| m.to_string()),
         order,
+        plugins,
     };
     if let Err(e) = app.emit("game-ended", ended) {
         log::warn!("game-ended: {e}");

@@ -21,7 +21,7 @@ use crate::folder_dll::Plays;
 use crate::games::steam::{self, SteamApp};
 use crate::games::{self, Candidate, Game, ManagedGame};
 use crate::library::check::{Judge, Look, Trouble};
-use crate::library::fomod::{self, FileState};
+use crate::library::fomod;
 use crate::library::install::Staged;
 use crate::library::layout::Layout;
 use crate::library::load_order::{Choice, Entry, LoadOrder, SyncReport};
@@ -294,6 +294,10 @@ mod other_managers;
 #[allow(clippy::wildcard_imports)]
 mod output;
 #[allow(clippy::wildcard_imports)]
+mod plugin_list;
+#[allow(clippy::wildcard_imports)]
+mod requirements;
+#[allow(clippy::wildcard_imports)]
 mod shortcuts;
 #[allow(clippy::wildcard_imports)]
 mod storage_page;
@@ -315,6 +319,8 @@ pub use launch::*;
 pub use mod_list::*;
 pub use other_managers::*;
 pub use output::*;
+pub use plugin_list::*;
+pub use requirements::*;
 pub use shortcuts::*;
 pub use storage_page::*;
 pub use tools::*;

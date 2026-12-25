@@ -49,6 +49,16 @@ folders = ["Data", "System"]
 "*.ltr" = 'Data\Override'
 "*.lip" = 'Data\Override'
 "*.wav" = 'Data\Override'
+"*.ogg" = 'Data\Override'
+"*.say" = 'Data\Override'
+"*.qst" = 'Data\Override'
+"*.cut" = 'Data\Override'
+"*.wfx" = 'Data\Override'
+"*.ndb" = 'Data\Override'
+"*.spn" = 'Data\Override'
+"*.npc" = 'Data\Override'
+"*.lua" = 'Data\Override'
+"*.adv" = 'Data\Modules'
 # The game's dialogue text, packed resources and movies are at Data's top.
 "*.tlk" = 'Data'
 "*.bif" = 'Data'
@@ -57,11 +67,22 @@ folders = ["Data", "System"]
 # Its programs' DLLs and compiled scripts.
 "*.dll" = 'System'
 "*.luc" = 'System\Scripts'
+"*reshade.ini" = 'System'
+"*enbseries.ini" = 'System'
+"*reshadepreset.ini" = 'System'
 
 # Folders at a mod's top that belong in Data (mods are often packed as if Data were their top).
 [mods.top-folders]
 Override = 'Data\Override'
 Modules = 'Data\Modules'
+reshade-shaders = 'System\reshade-shaders'
+
+# The game reads the folders in Data whatever their names: mods bring their own (their pages say to put
+# `zzz_DM_Mod` into Data, one like `Misc Fixes` into Override).
+[mods.other-folders]
+"z_*" = 'Data'
+"zz*" = 'Data'
+"*" = 'Data\Override'
 
 # Where it keeps its saves (a profile can have its own). Its settings are in the registry: they stay shared.
 [profile-folders]

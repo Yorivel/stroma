@@ -5,7 +5,8 @@
    * archive's whole tree (sortfiles.ts): "Use as Game Folder" makes a folder's contents the mod's, the tick boxes leave
    * files out, dragging puts them into another folder, and archives in it can be unpacked. Each change is laid out by
    * the core at once (one at a time, the last one last) and the line under the tree says what the game gets. With
-   * nothing to get, the button is Install Anyway: the mod is marked then, and launches leave it out.
+   * nothing to get, the button is Install Anyway: the mod is marked then, and launches leave it out. An archive with a
+   * program and nothing for the game is offered as a tool first: its files stay out of the game.
    */
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
@@ -29,12 +30,12 @@
     /** The user asked for it (else Stroma couldn't place the files). */
     asked: boolean;
     /** Laid out as it is to be installed, with the parts it has then; null: cancelled. */
-    onanswer: (laid: { parts: PartsView | null } | null) => void;
+    onanswer: (laid: { parts: PartsView | null; tool?: boolean } | null) => void;
   } = $props();
 
   // (the window is for this one archive: what it starts with doesn't change)
   // svelte-ignore state_referenced_locally
-  const { id, title, archive, replaces } = pending;
+  const { id, title, archive, replaces, program } = pending;
   // svelte-ignore state_referenced_locally
   const start = pending.sort!;
   const full = (l: Partial<Layout>): Layout => ({ root: '', without: [], moved: [], ...l });
@@ -74,7 +75,7 @@
   let tree = $state<{ focus: () => void }>();
   // (its first button is Install Anyway when the game can't use the files: Enter shouldn't do that at once)
   onMount(() => {
-    if (!good) tree?.focus();
+    if (!good && !program) tree?.focus();
   });
   const found = $derived(
     `Looks right: the game gets ${plural(look.used, 'file')} (${look.some.join(', ')}${
@@ -92,17 +93,22 @@
 
   // svelte-ignore state_referenced_locally
   const heading =
-    start.look.trouble && !asked ? `Stroma can't tell how to install ${title}` : `Choose the files of ${title}`;
+    start.look.trouble && program
+      ? `${title} looks like a tool`
+      : start.look.trouble && !asked
+        ? `Stroma can't tell how to install ${title}`
+        : `Choose the files of ${title}`;
   const why = start.look.trouble;
-  const help =
-    why && why.kind !== 'misplaced' && why.kind !== 'archive'
+  const help = program
+    ? 'It has a program, and nothing the game would use. Installed as a tool it runs from its own folder, and its program is in the Tools view. If it is a mod, pick the folder whose contents belong in the game.'
+    : why && why.kind !== 'misplaced' && why.kind !== 'archive'
       ? 'You can install it anyway: launches leave it out until its files are fixed.'
       : "Pick the folder whose contents belong in the game's folder, and untick what you don't want. Files can be dragged into other folders.";
 
-  async function answer(yes: boolean) {
+  async function answer(yes: boolean, tool = false) {
     if (!yes) return onanswer(null);
     await laying;
-    onanswer({ parts });
+    onanswer({ parts: tool ? null : parts, tool });
   }
 
   // --- The tree
@@ -174,6 +180,9 @@
   title={heading}
   width={640}
   buttons={[
+    ...(program && !good
+      ? [{ label: `${replaces ? 'Save' : 'Install'} as Tool`, run: () => void answer(true, true) }]
+      : []),
     {
       label: `${replaces ? 'Save' : 'Install'}${good ? '' : ' Anyway'}`,
       secondary: !good,
@@ -183,9 +192,10 @@
   oncancel={() => void answer(false)}
 >
   {#snippet icon()}
-    <span class="codicon {why && !asked ? 'codicon-warning warning' : 'codicon-package'}"></span>
+    <span class="codicon {program ? 'codicon-tools' : why && !asked ? 'codicon-warning warning' : 'codicon-package'}"
+    ></span>
   {/snippet}
-  <div class="dialog-message-detail">{why ? `${why.why} ` : ''}{help}</div>
+  <div class="dialog-message-detail">{why && !program ? `${why.why} ` : ''}{help}</div>
   <div class="tree">
     <Tree
       bind:this={tree}

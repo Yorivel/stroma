@@ -15,19 +15,23 @@
 
 use std::ffi::{c_void, OsStr, OsString};
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Memory::{
     VirtualAllocEx, VirtualProtectEx, MEM_COMMIT, MEM_RESERVE, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_BASIC_INFORMATION, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_BASIC_INFORMATION, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOW,
 };
 
 /// The DLL's file name, as the import names it.
@@ -217,6 +221,35 @@ impl Process {
             GetExitCodeProcess(self.handle, &raw mut code).map_err(io::Error::other)?;
             Ok(code)
         }
+    }
+
+    /// The process of an exe called `name` that this one started and that still runs: a loader's game. Also once this
+    /// one has ended: its id stays its own while its handle is open.
+    pub fn started(&self, name: &OsStr) -> Option<Self> {
+        let mut entry = PROCESSENTRY32W {
+            dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: the snapshot's handle is closed once, here; the entry is an initialised local of the size it says.
+        let pid = unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut more = Process32FirstW(snapshot, &raw mut entry).is_ok();
+            let mut found = None;
+            while more && found.is_none() {
+                let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                let exe = OsString::from_wide(&entry.szExeFile[..end]);
+                if entry.th32ParentProcessID == self.pid && exe.eq_ignore_ascii_case(name) {
+                    found = Some(entry.th32ProcessID);
+                }
+                more = Process32NextW(snapshot, &raw mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+            found?
+        };
+        // SAFETY: a plain call; the handle is closed when the process is dropped.
+        let handle =
+            unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        Some(Self { handle, pid })
     }
 }
 
@@ -584,5 +617,17 @@ mod tests {
         let value = folders_value(&[map(r"C:\Users\a\Saved Games\Game\", &saves.to, false), settings.clone()]);
         assert_eq!(folders(&value.to_string_lossy()), [saves, settings]);
         assert!(folders(r"nonsense|relative>C:\y|C:\x>").is_empty(), "(only pairs of full paths)");
+    }
+
+    #[test]
+    fn the_game_a_loader_started_is_followed_after_the_loader_ended() {
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("(Windows)")).join("System32");
+        let args = ["/c", "start", "/b", "ping.exe", "-n", "4", "127.0.0.1"].map(OsStr::new);
+        let loader = start(&system.join("cmd.exe"), &args, &system, &[]).expect("(it starts)");
+        loader.wait().expect("(it ends)");
+        assert!(loader.started(OsStr::new("other.exe")).is_none());
+        let game = loader.started(OsStr::new("PING.EXE")).expect("(still running)");
+        assert_eq!(game.wait().expect("(it ends)"), 0);
+        assert!(loader.started(OsStr::new("ping.exe")).is_none(), "(over)");
     }
 }

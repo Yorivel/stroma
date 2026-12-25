@@ -55,6 +55,9 @@ pub struct Place {
     pub above: Option<EntryRef>,
     /// The separator it is under (none: above the first).
     pub group: Option<String>,
+    /// The Nexus Mods pages of the mods that need it: right before the first of them that is in the list, else as above.
+    #[serde(default)]
+    pub before: Vec<u64>,
 }
 
 /// Which parts of a mod with parts a profile uses (their folder names).
@@ -173,6 +176,18 @@ pub struct LoadOrder {
     /// The conflicts the user doesn't want to see (#84).
     #[serde(default, rename = "ignored-conflict", skip_serializing_if = "Vec::is_empty")]
     pub ignored: Vec<IgnoredConflict>,
+    /// The order of the game's own plugin files, those of its mods (`plugin_files.rs`): empty until the user changes it.
+    #[serde(default, rename = "plugin", skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PluginEntry>,
+}
+
+/// A plugin file (Skyrim's `.esp`) at its place in the order the game loads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginEntry {
+    /// The file's name.
+    pub name: String,
+    /// Whether the game loads it.
+    pub enabled: bool,
 }
 
 /// A conflict over one file between two mods that isn't shown (#84). Which mod wins stays as it is.
@@ -211,7 +226,8 @@ and whether the game gets it (enabled = true or false; a mod without it is off).
 Stroma is closed: move entries to reorder, flip enabled, add or rename separators. Each name may appear once.
 A mod's wins-over names mods it wins over inside packed files (archives), where the game's own order decides instead of
 this one. Each [[ignored-conflict]] is a file two mods share that the Conflicts view and the mod list don't show; the
-game still gets the winner's.";
+game still gets the winner's.
+Each [[plugin]] is a plugin file of the game (Skyrim's .esp), in the order the game loads them: later ones win.";
 }
 
 impl LoadOrder {
@@ -388,9 +404,21 @@ impl LoadOrder {
 
     /// Moves the mods `names` together to `place`: above the entry that was below it, or, with that one gone, to the end
     /// of its group (or the list's, with that gone too).
-    pub fn put_at(&mut self, names: &[&str], place: &Place) -> Result<()> {
+    /// `page`: a mod's page on Nexus Mods.
+    pub fn put_at(&mut self, names: &[&str], place: &Place, page: impl Fn(&str) -> Option<u64>) -> Result<()> {
         let moving: Vec<EntryRef> =
             names.iter().map(|&name| EntryRef { name: name.to_owned(), separator: false }).collect();
+        let needs_it = |name: &&str| {
+            !names.iter().any(|n| same_name(n, name)) && page(name).is_some_and(|page| place.before.contains(&page))
+        };
+        let mut mods = self.entries.iter().filter_map(|e| match e {
+            Entry::Mod { name, .. } => Some(name.as_str()),
+            Entry::Separator { .. } => None,
+        });
+        let first = if place.before.is_empty() { None } else { mods.find(needs_it) };
+        if let Some(first) = first.map(|name| EntryRef { name: name.to_owned(), separator: false }) {
+            return self.move_entries(&moving, Some(&first));
+        }
         let above = match &place.above {
             Some(above) if self.position(above).is_err() => place.group.as_deref().and_then(|group| self.after(group)),
             above => above.clone(),
@@ -689,6 +717,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_mod_needs_goes_before_it() {
+        let mut order = LoadOrder::default();
+        order.sync(&folders(&["A", "B", "C", "New"]));
+        let place = |before: &[u64]| Place { above: None, group: None, before: before.to_vec() };
+        // (page 1 is of two mods, one of them the new one)
+        let page = |name: &str| [("B", 1), ("New", 1), ("C", 2)].iter().find(|(n, _)| *n == name).map(|(_, id)| *id);
+        let mods = |order: &LoadOrder| order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ");
+        order.put_at(&["New"], &place(&[2, 1]), page).unwrap();
+        assert_eq!(mods(&order), "A New B C", "before the first of them");
+        order.put_at(&["New"], &place(&[7]), page).unwrap();
+        assert_eq!(mods(&order), "A B C New", "none is there: where it was given");
+    }
+
+    #[test]
     fn what_is_new_goes_to_the_place_it_was_given() {
         let mut order = LoadOrder::default();
         order.sync(&folders(&["A", "B", "C", "New"]));
@@ -697,7 +739,9 @@ mod tests {
         let put = |above: Option<(&str, bool)>, group: Option<&str>| {
             let mut order = order.clone();
             let above = above.map(|(name, separator)| EntryRef { name: name.into(), separator });
-            order.put_at(&["New"], &Place { above, group: group.map(Into::into) }).unwrap();
+            order
+                .put_at(&["New"], &Place { above, group: group.map(Into::into), before: Vec::new() }, |_| None)
+                .unwrap();
             order.entries.iter().map(Entry::name).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(put(Some(("B", false)), Some("X")), "A X New B Y C");

@@ -19,6 +19,7 @@
 pub mod described;
 pub mod packed;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,10 +42,17 @@ pub trait GamePlugin: Sync {
     /// Which game it is for.
     fn game(&self) -> &Game;
 
-    /// Folders a mod's content can start with: one of them alone in an archive is kept, not taken for a wrapping
-    /// folder around the mod (Crimson Desert's `bin64\`). None by default.
-    fn content_folders(&self) -> &[&'static str] {
-        &[]
+    /// Whether a mod's content can start with a folder of this name: alone in an archive it is kept, not taken for a
+    /// wrapping folder around the mod (Crimson Desert's `bin64\`). None by default.
+    fn is_content(&self, folder: &str) -> bool {
+        let _ = folder;
+        false
+    }
+
+    /// The folder most mods' archives start in, when it isn't the game's own (Skyrim's `Data`): the paths a mod's
+    /// installer names are from there too. None by default.
+    fn mods_start_in(&self) -> Option<&str> {
+        None
     }
 
     /// Lays out an unpacked mod archive whose content starts at `root` (one wrapping folder already removed) so its
@@ -82,9 +90,10 @@ pub trait GamePlugin: Sync {
 
     /// The files inside the mods' packed files (archives) that differ between mods, and which the game takes: told by
     /// what it knows of their format and order, with the user's choices ([`ModCopy::over`]) in. `game` is the game's
-    /// folder, `files` as [`make`](Self::make) gets them. None by default.
-    fn packed(&self, game: &Path, files: &[ModFile]) -> Vec<packed::Contest> {
-        let _ = (game, files);
+    /// folder, `files` as [`make`](Self::make) gets them, `plugins` the game's plugins that are on, in their order
+    /// ([`plugin_files`](Self::plugin_files)). None by default.
+    fn packed(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<packed::Contest> {
+        let _ = (game, files, plugins);
         Vec::new()
     }
 
@@ -147,10 +156,84 @@ pub trait GamePlugin: Sync {
         ProfileFolders::default()
     }
 
+    /// What is official in the game's folder though Steam's record of the game doesn't have it, or not as it is. None by
+    /// default: a game's folder holds what Steam installed.
+    fn official(&self) -> Option<&Official> {
+        None
+    }
+
+    /// The game's own plugin files, loaded in an order of their own (Skyrim's `.esp`). None by default.
+    fn plugin_files(&self) -> Option<&PluginFiles> {
+        None
+    }
+
+    /// Programs people run for the game, set up by themselves where they turn up. None by default.
+    fn known_tools(&self) -> &[KnownTool] {
+        &[]
+    }
+
+    /// What is known of the mods other mods' pages list as required. Nothing by default.
+    fn needs(&self) -> Option<&Needs> {
+        None
+    }
+
     /// Files in the game's folder that its updates write anew (one changed: the game was updated). Its exe by default.
     fn version_files(&self) -> Vec<&'static str> {
         vec![self.game().exe]
     }
+}
+
+/// Official files that Steam's record of a game doesn't have ([`GamePlugin::official`]), so the vanilla check neither calls
+/// them foreign nor moves them out. Paths are in the game's folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Official {
+    /// What the game downloads itself (Skyrim's Creations).
+    pub listed: Option<Listed>,
+    /// Steam apps that put their files into this folder (the Creation Kit), by their id.
+    pub tools: Vec<u32>,
+    /// Zip archives of those, each with the folder they are unpacked to.
+    pub unpacked: Vec<(String, String)>,
+    /// What the game or its tools write: files, and folders with all in them (ending in `\*`).
+    pub written: Vec<String>,
+}
+
+/// What is known of the mods other mods' pages list as required ([`GamePlugin::needs`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Needs {
+    /// The Nexus pages of programs whose work Stroma does itself (another mod manager): nothing is missing without them.
+    pub by_stroma: Vec<u64>,
+    /// Mods that pages often name by an address of their own (`skse.silverlock.org`), each with its Nexus page.
+    pub elsewhere: Vec<(String, u64)>,
+    /// Mods known by a file at their game path (`skse64_loader.exe`), each with its Nexus page: one that didn't come
+    /// from Nexus Mods is recognised all the same.
+    pub by_file: Vec<(String, u64)>,
+}
+
+/// Plugin files a game loads by a list of its own ([`GamePlugin::plugin_files`]): Bethesda's `Plugins.txt`, a name in each
+/// line, `*` before one that is on. Their first record is a `TES4`, naming the ones each needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginFiles {
+    /// The folder they are in, in the game's.
+    pub folder: String,
+    /// Their endings, lower case (`.esp`).
+    pub endings: Vec<String>,
+    /// Those the game loads itself, always and first, in its order.
+    pub always: Vec<String>,
+    /// Its list of more of those (`Skyrim.ccc`), a file in its folder.
+    pub always_listed: Option<String>,
+    /// The game's list on this PC, by a path as [`ProfileFolders`] has them.
+    pub list: &'static str,
+}
+
+/// Files a game downloads itself, by a list of its own that Steam installs with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The list: a file's name in each line (`Skyrim.ccc`).
+    pub list: String,
+    /// The folder they are in.
+    pub folder: String,
+    /// The endings of the files that belong to a listed one, its own included (`.bsa` beside `.esl`).
+    pub endings: Vec<String>,
 }
 
 /// How Stroma starts a game with its mods ([`GamePlugin::start`]).
@@ -163,6 +246,9 @@ pub enum Start<'a> {
     Exe {
         /// What the exe is given.
         arguments: &'a [&'static str],
+        /// Loaders that start the exe themselves, by their paths in the game's folder (a script extender's,
+        /// `skse64_loader.exe`): the first one the mods bring is started in the exe's place.
+        through: &'a [&'static str],
     },
 }
 
@@ -170,8 +256,58 @@ pub enum Start<'a> {
 /// own (in its folders), it is the game's all the same.
 #[must_use]
 pub fn is_document(path: &str) -> bool {
-    const KINDS: &[&str] = &["txt", "md", "rtf", "pdf", "url", "png", "jpg", "jpeg", "gif", "webp"];
+    const KINDS: &[&str] = &[
+        "txt", "md", "rtf", "pdf", "doc", "docx", "odt", "xlsx", "html", "htm", "url", "png", "jpg", "jpeg", "gif",
+        "webp", "bmp", "psd", "xcf",
+    ];
     path.rsplit_once('.').is_some_and(|(_, end)| KINDS.iter().any(|kind| end.eq_ignore_ascii_case(kind)))
+}
+
+/// Whether the file is a preset for `ReShade`, whatever its name: an `.ini` that lists the effects it turns on.
+/// `ReShade` looks for its presets beside the game's exe.
+#[must_use]
+pub fn is_reshade_preset(file: &Path) -> bool {
+    use std::io::Read;
+    let ini = file.extension().is_some_and(|end| end.eq_ignore_ascii_case("ini"));
+    // (the list is in the first lines, before the effects' settings)
+    let mut start = Vec::new();
+    ini && std::fs::File::open(file).is_ok_and(|f| f.take(256 * 1024).read_to_end(&mut start).is_ok())
+        && String::from_utf8_lossy(&start)
+            .lines()
+            .any(|line| line.trim_start_matches('\u{feff}').to_ascii_lowercase().starts_with("techniques="))
+}
+
+/// Whether folders of an archive replace each other, one of them to be used: each has a file another one has too. `each`
+/// is a folder's name and its files' paths in it, lower case (without readmes). A file named after its folder counts as
+/// the same one as the others' (`Red\coat_red.dds` and `Blue\coat_blue.dds`).
+#[must_use]
+pub fn are_variants(each: &[(String, BTreeSet<String>)]) -> bool {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric() || r"\/.".contains(*c)).collect::<String>();
+    let files: Vec<BTreeSet<String>> = each
+        .iter()
+        .map(|(folder, paths)| {
+            let name = plain(&folder.to_lowercase()).replace('.', "");
+            // (one letter is in names by chance)
+            paths.iter().map(|p| if name.len() < 2 { plain(p) } else { plain(p).replace(&name, "") }).collect()
+        })
+        .collect();
+    files.len() > 1 && (0..files.len()).all(|i| (0..files.len()).any(|j| i != j && !files[i].is_disjoint(&files[j])))
+}
+
+/// Whether the file at `path` in a mod is a mod manager's or a computer's, which no game reads: the installer's folder,
+/// Mod Organizer's and Vortex's notes, what macOS and git leave behind. Mods share these names without a conflict.
+#[must_use]
+pub fn is_leftover(path: &str) -> bool {
+    const FILES: &[&str] = &["meta.ini", "vortex_override_instructions.json", ".gitignore"];
+    const FOLDERS: &[&str] = &["fomod", "__macosx", ".git", ".github", ".vscode"];
+    // (Windows' and macOS's own, in every folder that was looked at there)
+    const ANYWHERE: &[&str] = &["thumbs.db", "desktop.ini", ".ds_store"];
+    let last = path.rsplit('\\').next().unwrap_or(path);
+    if ANYWHERE.iter().any(|known| known.eq_ignore_ascii_case(last)) {
+        return true;
+    }
+    let (among, name) = path.split_once('\\').map_or((FILES, path), |(top, _)| (FOLDERS, top));
+    among.iter().any(|known| known.eq_ignore_ascii_case(name))
 }
 
 /// What a game does with a mod's file ([`GamePlugin::uses`]).
@@ -237,6 +373,39 @@ pub fn check_profile_path(path: &str) -> std::result::Result<(), String> {
         && !path.contains([':', '/'])
         && rest.split('\\').all(|p| !["", ".", ".."].contains(&p) && (p == "*" || !p.contains('*')));
     fine.then_some(()).ok_or_else(wrong)
+}
+
+/// The game's install folder in a [`KnownTool`]'s paths and arguments.
+pub const GAME_ROOT: &str = "%GAME%";
+/// Where programs are installed for every user.
+pub const PROGRAMS_ROOT: &str = "%PROGRAMFILES%";
+
+/// Where a [`KnownTool`]'s files go.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolPlace {
+    /// They stay in a folder of its own as its archive has them, whatever their folders are called.
+    #[default]
+    Own,
+    /// Into the game as any mod's: they lie in folders of the game's (Skyrim's `CalienteTools`).
+    Game,
+    /// All into the folder most mods' files start in, its program too (Skyrim's `Data`).
+    Inside,
+}
+
+/// A program many people run for a game (Skyrim's LOOT and xEdit): known by its file, it gets its name and arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownTool {
+    /// Its name in the Tools view.
+    pub name: String,
+    /// Its file's names; of several that are there the first is meant.
+    pub programs: Vec<String>,
+    /// What it is given, as on a command line; [`GAME_ROOT`] stands for the game's folder.
+    pub arguments: String,
+    /// Where its files go when it is installed as a mod.
+    pub place: ToolPlace,
+    /// Where its installer puts it, each path starting at [`GAME_ROOT`], [`PROGRAMS_ROOT`] or one of [`PROFILE_ROOTS`].
+    pub installed: Vec<String>,
 }
 
 /// A plugin's in-game loader.

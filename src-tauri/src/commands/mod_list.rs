@@ -101,6 +101,8 @@ pub enum Stands {
     Ignored,
     /// Switched off, but this mod has every file of it itself (a mod built on another one that ships it whole).
     Included,
+    /// Its work is done by Stroma itself (another mod manager, an ASI loader).
+    ByStroma,
     /// Not a page of the game's on Nexus Mods (a DLC, or a page elsewhere): listed, never checked.
     Unchecked,
 }
@@ -120,6 +122,7 @@ pub(super) fn requirement_views(
             // (only a switched-off one warns, so only it can be ignored: pages list alternatives and related mods
             // as required too, so one that isn't installed is only listed)
             let state = match (r.nexus_id, page) {
+                _ if r.by_stroma => Stands::ByStroma,
                 (None, _) => Stands::Unchecked,
                 (Some(_), Some((true, _))) => Stands::Met,
                 (Some(_), Some((false, name))) if includes(name) => Stands::Included,
@@ -139,6 +142,22 @@ pub(super) fn requirement_views(
             }
         })
         .collect()
+}
+
+/// The Nexus pages the mods of `order` come from (`page_of` a mod): whether one of its mods is on, and the first of them.
+pub(super) fn pages_of(
+    order: &LoadOrder,
+    page_of: impl Fn(&FolderName) -> Option<u64>,
+) -> std::collections::HashMap<u64, (bool, String)> {
+    let mut pages = std::collections::HashMap::new();
+    for entry in &order.entries {
+        let Entry::Mod { name, enabled, .. } = entry else { continue };
+        if let Some(id) = page_of(name) {
+            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
+            page.0 |= *enabled;
+        }
+    }
+    pages
 }
 
 /// A mod's parts for the mod list and the install dialog.
@@ -200,13 +219,16 @@ pub(super) fn entry_views(
             _ => None,
         })
         .collect();
-    let mut pages: std::collections::HashMap<u64, (bool, String)> = std::collections::HashMap::new();
-    for (e, info) in order.entries.iter().zip(&infos) {
-        if let (Entry::Mod { name, enabled, .. }, Some(id)) = (e, info.as_ref().and_then(|i| i.nexus_id)) {
-            let page = pages.entry(id).or_insert_with(|| (false, name.to_string()));
-            page.0 |= *enabled;
-        }
-    }
+    let ids: std::collections::HashMap<&FolderName, u64> = order
+        .entries
+        .iter()
+        .zip(&infos)
+        .filter_map(|(e, info)| match e {
+            Entry::Mod { name, .. } => Some((name, info.as_ref()?.nexus_id?)),
+            Entry::Separator { .. } => None,
+        })
+        .collect();
+    let pages = pages_of(order, |name| ids.get(name).copied());
     let mut priority = 0;
     order
         .entries
@@ -296,8 +318,11 @@ fn view(state: &AppState, data: &UserData, apps: &[SteamApp], game: &ManagedGame
     let judge = judge(apps, game);
     let trouble_of = |name: &FolderName, info: &ModInfo| judge.trouble(&game.setup.mods_dir().join(name), info);
     let includes = |outer: &str, inner: &str| mod_includes(&game.setup, outer, inner);
-    let entries =
-        entry_views(&order, &report, |name| game.setup.mod_info_to_change(name), trouble_of, includes, &notes);
+    let info_of = |name: &FolderName| {
+        let info = game.setup.mod_info_to_change(name)?;
+        Ok(ModInfo { nexus_id: game.page_of(name, &info), ..info })
+    };
+    let entries = entry_views(&order, &report, info_of, trouble_of, includes, &notes);
     let output = game.setup.output_files().map_or(0, |files| files.iter().filter(|f| !f.dir).count());
     let has = |redo| lock(&state.histories).get(&history_of(game)).is_some_and(|h| h.has(redo));
     let (can_undo, can_redo) = (has(false), has(true));
@@ -506,17 +531,17 @@ fn settle_order(
 
 /// Changes the active profile's load order with `edit` and saves it (logged as `what`), then answers with the view. It can
 /// be undone.
-fn edit_order(
+pub(super) fn edit_order(
     state: &AppState,
     name: &str,
     profile: Option<&str>,
     what: &str,
-    edit: impl FnOnce(&mut LoadOrder) -> Result<()>,
+    edit: impl FnOnce(&ManagedGame, &mut LoadOrder) -> Result<()>,
 ) -> Answer<GameView> {
     change_game(state, name, profile, |game| {
         undoable(state, game, |game| {
             let (mut order, _) = game.load_order()?;
-            edit(&mut order)?;
+            edit(game, &mut order)?;
             game.save_load_order(&order)
         })?;
         log::info!("{}, {}: {what}", game.name, game.profile());
@@ -540,7 +565,9 @@ pub fn set_mod_enabled(
     enabled: bool,
 ) -> Answer<GameView> {
     let what = format!("{} {}", names.join(", "), if enabled { "on" } else { "off" });
-    edit_order(&state, &game, profile.as_deref(), &what, |o| names.iter().try_for_each(|n| o.set_enabled(n, enabled)))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| {
+        names.iter().try_for_each(|n| o.set_enabled(n, enabled))
+    })
 }
 
 /// A collection's mods, as its revision has them: on, and those it no longer uses off.
@@ -567,7 +594,7 @@ pub fn let_mod_win(
     win: bool,
 ) -> Answer<GameView> {
     let what = format!("{name} {} {}", if win { "wins over" } else { "no longer wins over" }, over.join(", "));
-    edit_order(&state, &game, profile.as_deref(), &what, |o| o.set_wins_over(&name, &over, win))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| o.set_wins_over(&name, &over, win))
 }
 
 /// A conflict: mod `name` and each of `others` share `file`.
@@ -595,7 +622,7 @@ pub fn ignore_conflicts(
     if conflicts.len() > NAMED {
         said.push(format!("{} more", conflicts.len() - NAMED));
     }
-    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("conflicts {verb}: {}", said.join("; ")), |_, o| {
         for c in &conflicts {
             o.ignore_conflict(&c.file, &c.name, &c.others, ignore);
         }
@@ -613,7 +640,7 @@ pub fn use_tool_order(
 ) -> Answer<GameView> {
     let said: Vec<String> = picks.iter().map(|p| format!("{} wins over {}", p.name, p.over.join(", "))).collect();
     let what = format!("a tool's order used: {}", said.join("; "));
-    edit_order(&state, &game, profile.as_deref(), &what, |o| crate::tool_order::apply(o, &picks))
+    edit_order(&state, &game, profile.as_deref(), &what, |_, o| crate::tool_order::apply(o, &picks))
 }
 
 /// Renames a mod: its folder and its entry in every profile.
@@ -1035,7 +1062,7 @@ pub fn move_entries(
 ) -> Answer<GameView> {
     let place = above.as_ref().map_or("to the end".to_owned(), |above| format!("above {}", above.name));
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", names.join(", ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("{} moved {place}", names.join(", ")), |_, o| {
         o.move_entries(&entries, above.as_ref())
     })
 }
@@ -1049,7 +1076,7 @@ pub fn add_separator(
     label: String,
     above: Option<EntryRef>,
 ) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added"), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {label} added"), |_, o| {
         o.add_separator(&label, o.place_above(above.as_ref())?)
     })
 }
@@ -1063,7 +1090,7 @@ pub fn rename_separator(
     old: String,
     new: String,
 ) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {old} renamed {new}"), |_, o| {
         o.rename_separator(&old, &new)
     })
 }
@@ -1071,7 +1098,7 @@ pub fn rename_separator(
 /// Removes separators (their mods stay where they are).
 #[tauri::command(async)]
 pub fn remove_separators(state: State, game: String, profile: Option<String>, labels: Vec<String>) -> Answer<GameView> {
-    edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |o| {
+    edit_order(&state, &game, profile.as_deref(), &format!("separator {} removed", labels.join(", ")), |_, o| {
         labels.iter().try_for_each(|label| o.remove_separator(label))
     })
 }
@@ -1363,6 +1390,8 @@ pub struct Changes {
     /// The name an update's renamed file gives a mod that still carries the old file's name (#88), by mod: offered,
     /// never taken by itself.
     pub(super) renames: std::collections::BTreeMap<String, String>,
+    /// The known tools the new mods brought, now among the game's.
+    pub(super) tools: Vec<String>,
 }
 
 /// An archive unpacked and waiting for the user's answer (`finish_install` / `cancel_install`).
@@ -1380,6 +1409,8 @@ pub struct PendingView {
     parts: Option<PartsView>,
     /// What the window that sorts its files starts with (#55); none: they don't need it.
     sort: Option<SortView>,
+    /// The game gets nothing from it, and there is a program in it: a tool, most likely.
+    program: bool,
     /// What its FOMOD installer asks (#61); none: it has none, or it was answered.
     fomod: Option<fomod::Question>,
     /// The installed mod it replaces, when that is known.
@@ -1431,6 +1462,9 @@ impl PendingInstalls {
             description: staged.info.description.clone(),
             archive: staged.archive().display().to_string(),
             parts: parts_of(&staged),
+            program: sort
+                .as_ref()
+                .is_some_and(|s| s.look.trouble.is_some() && s.files.iter().any(|f| is_program(&f.path))),
             fomod: staged.question(),
             sort,
             replaces: replaces.as_ref().map(ToString::to_string),
@@ -1459,6 +1493,13 @@ impl PendingInstalls {
     pub(super) fn picture_url(&self, id: u64) -> Option<String> {
         lock(&self.found).get(&id).and_then(|f| f.picture_url.clone())
     }
+}
+
+/// Whether a file at `path` is a program that is no part of an installer.
+fn is_program(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let stem = path.file_stem().map_or_default(|s| s.to_string_lossy().to_ascii_lowercase());
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && !stem.starts_with("unins")
 }
 
 /// The parts of a staged mod, as every profile starts with them.

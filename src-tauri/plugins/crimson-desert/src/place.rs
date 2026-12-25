@@ -9,11 +9,15 @@ pub enum Place {
     /// The packed data, at this path in the packs: the loader's.
     Packed,
     /// Not packed data as it is: DMM's partial files (`.merge`, `.patch`, JSON) and a game file at the mod's top (its
-    /// folder found by its name) become some before a launch (`make.rs`); a prebuilt pack, nothing can use.
+    /// folder found by its name) become some before a launch (`make.rs`); a prebuilt pack or a list of the game's packs
+    /// (`meta\0.papgt`), nothing can use: laid over the game's own, it could no longer find its files.
     Unready,
     /// A readme, a picture: nothing the game reads.
     Document,
 }
+
+/// The game's list of its packs.
+pub const PACK_LIST: &str = r"meta\0.papgt";
 
 /// Where the file at `path` belongs.
 pub fn of(path: &str) -> Place {
@@ -31,10 +35,14 @@ pub fn of(path: &str) -> Place {
             Place::Unready
         };
     };
-    let pack_group = top.len() == 4 && top.bytes().all(|b| b.is_ascii_digit());
-    if is(top, &["bin64", "meta", "dlc"]) {
+    let is_group = |name: &str| name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit());
+    let of_a_dlc = is(top, &["dlc"]) && path.split('\\').nth(2).is_some_and(is_group);
+    let pack_group = is_group(top) || of_a_dlc || path.eq_ignore_ascii_case(PACK_LIST);
+    if pack_group {
+        Place::Unready
+    } else if is(top, &["bin64", "meta", "dlc"]) {
         Place::GameFolder
-    } else if pack_group || is(extension, &["merge", "patch"]) {
+    } else if is(extension, &["merge", "patch"]) {
         Place::Unready
     } else {
         Place::Packed
@@ -56,6 +64,9 @@ mod tests {
             (r"UI\hud.css.merge", Place::Unready),
             (r"ui\menu.xml.patch", Place::Unready),
             (r"0036\0.paz", Place::Unready),
+            (r"Meta\0.papgt", Place::Unready),
+            (r"dlc\dlc_01\0020\0.pamt", Place::Unready),
+            (r"dlc\dlc_01\x.bin", Place::GameFolder),
             ("paconfig.txt", Place::Packed),
             ("README.txt", Place::Document),
             ("LICENSE", Place::Document),

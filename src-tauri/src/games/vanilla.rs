@@ -461,7 +461,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A protobuf varint.
@@ -474,7 +474,7 @@ mod tests {
     }
 
     /// A manifest with `files` (path, content, flags) as Steam keeps one.
-    fn manifest(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    pub(crate) fn manifest(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
         let mut payload = Vec::new();
         for (path, content, flags) in files {
             let mut m = Vec::new();

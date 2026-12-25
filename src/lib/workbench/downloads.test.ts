@@ -17,11 +17,14 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 vi.mock('#lib/log.ts', () => ({ log: { warn: () => {} } }));
+/** Whether the question about what a mod needs is answered with OK. */
+const needs = { goOn: true };
 const sure = vi.hoisted(() => ({ answer: true }));
 vi.mock('#lib/tauri.ts', () => ({ confirm: async () => sure.answer }));
 
 import { Downloads, type DownloadsHost } from './downloads.svelte';
 import type { Installing } from './installing.svelte';
+import type { NeededMods } from './needed';
 import type {
   Download,
   DownloadUpdate,
@@ -64,6 +67,7 @@ function host(noted: string[] = [], log: string[] = [], premium = false): Downlo
         void log.push(`install ${files} over ${options?.replace}`),
       sortFiles: async () => {},
     } as unknown as Installing,
+    needed: { before: async () => needs.goOn } as unknown as NeededMods,
     operations: {
       run: async (_o: unknown, work: (tell: () => void) => unknown) => work(() => {}),
       runs: () => false,
@@ -90,6 +94,16 @@ describe('Downloads', () => {
     expect(d.rowOf(2).key).toBe('beta');
     expect(d.rowOf(1)).toMatchObject({ name: 'Alpha', installed: [{ name: 'Alpha', version: '1.2' }] });
     expect([d.rowOf(7).name, d.rowOf(7, 'Gamma').name]).toEqual(['Mod 7', 'Gamma']);
+  });
+
+  it('downloads nothing when the question about what the mod needs is cancelled', async () => {
+    const log: string[] = [];
+    needs.goOn = false;
+    await new Downloads(host([], log, true)).getFile(1, 2);
+    needs.goOn = true;
+    expect(log).toEqual([]);
+    await new Downloads(host([], log, true)).getFile(1, 2);
+    expect(log[0]).toMatch(/^download /);
   });
 
   it('deletes one archive of several, and only it', async () => {
@@ -134,6 +148,19 @@ describe('Downloads', () => {
     expect(d.awaited('lib/Alba', 7)?.place).toEqual(place);
     d.arriving[0].cancel?.();
     expect(d.arriving).toEqual([]);
+  });
+
+  it('puts a mod a free account fetches before the one that needs it, once that is there', async () => {
+    const at = host();
+    const d = new Downloads(at);
+    const place = { above: null, group: null, before: [9] };
+    await d.getFile(8, undefined, { name: 'Needed', place });
+    expect(d.arriving[0].place).toEqual(place);
+    at.current!.entries[0].nexusId = 9;
+    await d.getFile(8, undefined, { name: 'Needed', place });
+    expect(d.arriving.map((a) => a.place)).toEqual([{ above: { name: 'Alpha', separator: false }, group: null }]);
+    expect(d.awaited('lib/Alba', 8, true)?.place).toEqual(place); // (the core finds it, whichever profile is open)
+    expect(d.awaited('lib/Alba', 8)).toBeUndefined();
   });
 
   it("shows a tracked mod as its download's row where it is downloaded, and offers the rest", () => {

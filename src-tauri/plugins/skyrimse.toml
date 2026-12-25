@@ -1,0 +1,189 @@
+# Skyrim Special Edition for Stroma: what is in it is explained in src-tauri\game-api\src\described.rs.
+
+[game]
+name = "The Elder Scrolls V: Skyrim Special Edition"
+steam-app-id = 489830
+exe = 'SkyrimSE.exe'
+nexus-mods = "skyrimspecialedition"
+nexus-mods-id = 1704
+
+# SKSE's loader, when the profile has SKSE: it starts the game with SKSE in it.
+[start]
+through = ['skse64_loader.exe']
+
+[mods]
+# (ENB and ReShade lie beside the exe, with their folders there)
+folders = ["Data", "enbseries", "reshade-shaders"]
+# Most archives start in Data, and all in them belongs there. At the top beside the exe: DLLs that take the place of the
+# game's (ENB's d3d11.dll, SSE Engine Fixes' d3dx9_42.dll), and ENB's and ReShade's settings.
+inside = 'Data'
+top-files = ["*.dll", "*enblocal.ini", "*enbseries.ini", "*enbgrasscollisions.ini", "*enbraindrops.dds", "*reshade.ini", "*reshadepreset.ini"]
+
+# The files packed in the mods' archives: one loads with the plugin it is named after.
+[packed]
+folder = 'Data'
+files = "*.bsa"
+format = "bsa"
+
+# Files that lie loose in a mod's archive, and the folder they belong in. A plugin's .ini goes with it by its name; an ENB's
+# stays beside the exe.
+[mods.loose-files]
+"*.esp" = 'Data'
+"*.esm" = 'Data'
+"*.esl" = 'Data'
+"*.bsa" = 'Data'
+"*.modgroups" = 'Data'
+"*.psc" = 'Data\Source\Scripts'
+"*.pex" = 'Data\Scripts'
+# (settings that SKSE plugins look for in Data by the end of their names: SPID, KID, Base Object Swapper, AnimObject Swapper,
+# FormList Manipulator)
+"*_DISTR.ini" = 'Data'
+"*_KID.ini" = 'Data'
+"*_SWAP.ini" = 'Data'
+"*_ANIO.ini" = 'Data'
+"*_FLM.ini" = 'Data'
+
+# A mod's archive mostly starts inside Data.
+[mods.top-folders]
+# (the game's own)
+textures = 'Data\textures'
+meshes = 'Data\meshes'
+scripts = 'Data\scripts'
+source = 'Data\source'
+interface = 'Data\interface'
+sound = 'Data\sound'
+music = 'Data\music'
+video = 'Data\video'
+strings = 'Data\strings'
+seq = 'Data\seq'
+fonts = 'Data\fonts'
+materials = 'Data\materials'
+shaders = 'Data\shaders'
+shadersfx = 'Data\shadersfx'
+grass = 'Data\grass'
+lodsettings = 'Data\lodsettings'
+trees = 'Data\trees'
+dialogueviews = 'Data\dialogueviews'
+translations = 'Data\interface\translations'
+Seasons = 'Data\Seasons'
+# (those of SKSE's plugins and of tools)
+SKSE = 'Data\SKSE'
+MCM = 'Data\MCM'
+NetScriptFramework = 'Data\NetScriptFramework'
+DLLPlugins = 'Data\DLLPlugins'
+Platform = 'Data\Platform'
+CalienteTools = 'Data\CalienteTools'
+Nemesis_Engine = 'Data\Nemesis_Engine'
+Pandora_Engine = 'Data\Pandora_Engine'
+LightPlacer = 'Data\LightPlacer'
+MapMarkers = 'Data\MapMarkers'
+BaseObjectSwapper = 'Data\BaseObjectSwapper'
+HeadpartWhitelist = 'Data\HeadpartWhitelist'
+DynDOLOD = 'Data\DynDOLOD'
+BashTags = 'Data\BashTags'
+PBRNifPatcher = 'Data\PBRNifPatcher'
+"SkyProc Patchers" = 'Data\SkyProc Patchers'
+
+# What belongs to the game though Steam's record of it says nothing: the Creations it downloads from Bethesda, each with
+# its archive, by the game's own list; and the Creation Kit, a Steam app of its own that older versions put here, with its
+# script sources once unpacked and what it writes.
+[official]
+listed = { list = 'Skyrim.ccc', folder = 'Data', files = ["*.esm", "*.esl", "*.esp", "*.bsa"] }
+tools = [1946180]
+unpacked = { 'Data\Scripts.zip' = 'Data' }
+written = ['CreationKitPrefs.ini', 'CreationKitCustom.ini', 'Debug.log', 'Logs\*']
+
+# Its plugins: its own and the Creations load by themselves, the others by Plugins.txt.
+[plugin-files]
+folder = 'Data'
+files = ["*.esm", "*.esl", "*.esp"]
+always = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"]
+always-listed = 'Skyrim.ccc'
+list = '%LOCALAPPDATA%\Skyrim Special Edition\Plugins.txt'
+
+# SKSE's own site, which most mods' pages name, is the mod SKSE64 on Nexus Mods. Mod Organizer 2 has a page there too.
+[requirements]
+by-stroma = [6194]
+elsewhere = { "silverlock.org" = 30379 }
+by-file = { 'skse64_loader.exe' = 30379 }
+
+# Programs people run for it, set up when their archive is installed as a mod. Without a place they stay in their own folder.
+[[tool]]
+name = "LOOT"
+programs = ["LOOT.exe"]
+arguments = '--game="Skyrim Special Edition" --game-path="%GAME%"'
+installed = ['%LOCALAPPDATA%\Programs\LOOT\LOOT.exe', '%PROGRAMFILES%\LOOT\LOOT.exe']
+
+[[tool]]
+name = "SSEEdit"
+programs = ["SSEEdit64.exe", "SSEEdit.exe", "xTESEdit64.exe", "xTESEdit.exe"]
+arguments = '-sse -D:"%GAME%\Data"'
+
+[[tool]]
+name = "SSEEdit Quick Auto Clean"
+programs = ["SSEEditQuickAutoClean.exe"]
+arguments = '-sse -D:"%GAME%\Data"'
+
+[[tool]]
+name = "DynDOLOD"
+programs = ["DynDOLODx64.exe", "DynDOLOD.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "TexGen"
+programs = ["TexGenx64.exe", "TexGen.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "xLODGen"
+programs = ["xLODGenx64.exe", "xLODGen.exe"]
+arguments = '-sse'
+
+[[tool]]
+name = "BodySlide"
+programs = ["BodySlide x64.exe", "BodySlide.exe"]
+place = "game"
+
+[[tool]]
+name = "Outfit Studio"
+programs = ["OutfitStudio x64.exe", "OutfitStudio.exe"]
+place = "game"
+
+[[tool]]
+name = "Nemesis"
+programs = ["Nemesis Unlimited Behavior Engine.exe"]
+place = "game"
+
+[[tool]]
+name = "Pandora"
+programs = ["Pandora Behaviour Engine+.exe"]
+place = "inside"
+arguments = '--tesv:"%GAME%"'
+
+[[tool]]
+name = "Synthesis"
+programs = ["Synthesis.exe"]
+
+[[tool]]
+name = "Wrye Bash"
+programs = ["Wrye Bash.exe"]
+arguments = '-o "%GAME%"'
+
+[[tool]]
+name = "Cathedral Assets Optimizer"
+programs = ["Cathedral_Assets_Optimizer.exe"]
+
+[[tool]]
+name = "ESLifier"
+programs = ["ESLifier.exe"]
+
+[[tool]]
+name = "Creation Kit"
+programs = ["CreationKit.exe"]
+place = "game"
+installed = ['%GAME%\CreationKit.exe']
+
+# Local AppData has the plugin list (Plugins.txt); SKSE and its plugins write their logs and some settings beside the saves.
+[profile-folders]
+saves = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Saves']
+settings = ['%DOCUMENTS%\My Games\Skyrim Special Edition\Skyrim.ini', '%DOCUMENTS%\My Games\Skyrim Special Edition\SkyrimPrefs.ini', '%LOCALAPPDATA%\Skyrim Special Edition', '%DOCUMENTS%\My Games\Skyrim Special Edition\SKSE']

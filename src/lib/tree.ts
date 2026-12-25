@@ -89,9 +89,9 @@ export interface TreeRow {
   action?: { icon?: string; text?: boolean; label: string; always?: boolean };
   /** Its checkbox (`mixed`: some of what is in it); `none`: only the checkbox's room. */
   check?: 'on' | 'off' | 'mixed' | 'none';
-  /** What the user did to it, at its end in its colour as Git's in VS Code's Explorer; a folder with such files in it
+  /** What is wrong with it (`warning`, `error`), or what the user did to it, at its end in its colour as Git's in VS Code's Explorer; a folder with such files in it
    *  has a dot. */
-  mark?: { letter: string; kind: 'edited' | 'new'; title: string };
+  mark?: { letter: string; kind: 'edited' | 'new' | 'warning' | 'error'; title: string };
   /** A word in a badge after its label. */
   tag?: string;
   foldable: boolean;
@@ -110,6 +110,8 @@ export interface ConflictRow extends TreeRow {
   losesTo?: string;
   /** The mods that win over the row's files inside their archive: they can be told to lose them (#58). */
   winners?: string[];
+  /** Losing inside an archive that loads with a plugin: that plugin, and the one it has to load after to win. */
+  loadAfter?: { own: string; winner: string; cannot?: string };
   /** A file's conflict, to ignore (#84): the path that names it (its own, or the one inside its archive), the mods it
    *  is with, and whether it is ignored with all of them. None for files the archive doesn't name. */
   conflict?: { file: string; others: string[]; ignored: boolean };
@@ -137,10 +139,19 @@ export function withoutIgnored(mods: ModConflicts[]): ModConflicts[] {
 /** How many files `contests` are about. */
 export const fileCount = (contests: Contest[]): number => contests.reduce((n, c) => n + (c.inside?.files ?? 1), 0);
 
-/** The mods that win over `mod`'s files inside archives. */
+/** The mods that win over `mod`'s files inside archives by the archives' own order. */
 export const packedWinners = (loses: Contest[]): string[] => [
-  ...new Set(loses.filter((c) => c.inside).flatMap((c) => c.mods)),
+  ...new Set(loses.filter((c) => c.inside && !c.decided).flatMap((c) => c.mods)),
 ];
+
+/** For the tooltip of a file that loses inside an archive, where no order of archives says it: what does. */
+function whyItLoses({ mods, decided }: Contest): string {
+  if (!decided) return '';
+  if (decided.by === 'loose')
+    return `\n${mods[0]} has it outside an archive, and the game takes that before any archive's`;
+  const { own, winner, cannot } = decided;
+  return `\n${winner} loads after ${own}${cannot ? `, which can't be changed: ${cannot}` : ''}`;
+}
 
 /** The Conflicts tree's rows: each mod (all its shared files), its Winning and Losing groups (those it has), their
  *  files; under a key in `folded`, nothing. */
@@ -184,12 +195,13 @@ export function conflictRows(mods: ModConflicts[], folded: Record<string, boolea
           others: f.mods,
           losesTo: label === 'Losing' && !f.inside ? f.mods[0] : undefined,
           winners: label === 'Losing' ? packedWinners([f]) : [],
+          loadAfter: f.decided?.by === 'plugins' ? f.decided : undefined,
           conflict: unnamed ? undefined : { file: path, others: f.mods, ignored },
           dim: ignored,
           title: unnamed
             ? `${f.path}\nThe archive doesn't say what its files are called`
             : f.inside
-              ? `${path}\ninside ${f.path}`
+              ? `${path}\ninside ${f.path}${whyItLoses(f)}`
               : f.path,
           foldable: false,
         });

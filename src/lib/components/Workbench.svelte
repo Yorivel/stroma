@@ -44,6 +44,7 @@
   import ModList from '#lib/components/ModList.svelte';
   import ConflictsTree from '#lib/components/ConflictsTree.svelte';
   import ToolStart from '#lib/components/ToolStart.svelte';
+  import PluginsView from '#lib/components/PluginsView.svelte';
   import ToolsView from '#lib/components/ToolsView.svelte';
   import CollectionsView from '#lib/components/CollectionsView.svelte';
   import CollectionPage from '#lib/components/CollectionPage.svelte';
@@ -65,6 +66,7 @@
   import { drag, takesDrops, type DropPlace } from '#lib/drag.svelte.ts';
   import { bytes, isArchive, plural } from '#lib/format.ts';
   import { collectionChanges, newerRevision } from '#lib/collections.ts';
+  import { Plugins } from '#lib/workbench/plugins.svelte.ts';
   import { Tools } from '#lib/workbench/tools.svelte.ts';
   import { ModWindowArea, movesOf } from '#lib/workbench/modwindow.svelte.ts';
   import { Downloads, isWaiting } from '#lib/workbench/downloads.svelte.ts';
@@ -78,6 +80,7 @@
   import { focusPart } from '#lib/parts.ts';
   import { targetOf, type Target } from '#lib/workbench/context.ts';
   import { Installing } from '#lib/workbench/installing.svelte.ts';
+  import { NeededMods } from '#lib/workbench/needed.ts';
   import { API_ACCESS_PAGE, NexusAccount } from '#lib/workbench/nexusaccount.svelte.ts';
   import { renamePlaces } from '#lib/place.ts';
   import { ModListActions } from '#lib/workbench/modlist.svelte.ts';
@@ -161,6 +164,7 @@
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
+  import { listChanged } from '#lib/plugins.ts';
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
@@ -211,6 +215,7 @@
     GameCheckState,
     VersionUpdate,
     RunningGame,
+    RunPlugins,
     LocatedFolder,
     GameEnded,
   } from '#lib/types.ts';
@@ -429,6 +434,7 @@
     profileTab = id;
     void loadConflicts(view.game.id, view.game.profile, asked);
     void tools.load(view.game.id, () => asked === viewsAsked);
+    void plugins.load({ game: view.game.id, profile: view.game.profile }, () => asked === viewsAsked);
   }
 
   /** Takes a profile's view the core gave for work that may have been started a while ago: shown when that profile is
@@ -912,7 +918,7 @@
   }
 
   /** The way from a shared file to the mods it is shared with, and out of losing it: "Move Below 'Gamma'". */
-  function otherEntries({ mod, others = [], losesTo }: ConflictRow): MenuEntry[] {
+  function otherEntries({ mod, others = [], losesTo, loadAfter }: ConflictRow): MenuEntry[] {
     const goTo = others
       .filter((name) => name !== OUTPUT)
       .map((name) => ({ label: `Go to '${name}'`, run: () => void showInModList(name) }));
@@ -926,6 +932,16 @@
               disabled: isRunning,
               run: () => void modActions.moveBelow(mod, losesTo),
             },
+          ]
+        : []),
+      ...(loadAfter
+        ? [
+            {
+              label: `Load ${loadAfter.own} After ${loadAfter.winner}${loadAfter.cannot ? ` (${loadAfter.cannot})` : ''}`,
+              disabled: isRunning || !!loadAfter.cannot,
+              run: () => void edit('move_plugin_below', { name: loadAfter.own, below: loadAfter.winner }),
+            },
+            { label: `Show ${loadAfter.own} in Plugins`, run: () => void showPlugin(loadAfter.own) },
           ]
         : []),
     ];
@@ -985,8 +1001,12 @@
 
   /** Keys on a Conflicts row, the Explorer's: Shift+Alt+R reveals it. */
   function conflictKey(e: KeyboardEvent, row: ConflictRow): boolean {
-    if (pressOf(e) !== 'shift+alt+r') return false;
-    revealConflict(row);
+    const press = pressOf(e);
+    if (press === 'ctrl+z' || press === 'ctrl+y' || press === 'ctrl+shift+z') {
+      const redo = press !== 'ctrl+z';
+      if (modActions.canUndo(redo)) void modActions.undo(redo);
+    } else if (press === 'shift+alt+r') revealConflict(row);
+    else return false;
     return true;
   }
 
@@ -1012,6 +1032,32 @@
       () => void loadConflicts(game, profile, viewsAsked),
     );
     if (asked === viewsAsked) conflictsRead = found;
+  }
+
+  // --- The Plugins view (Skyrim's .esp): lib/workbench/plugins.svelte.ts
+  const plugins: Plugins = new Plugins({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    edit: (command, args) => edit(command, args),
+    get locked() {
+      return isRunning ? `${current?.game.name} is running` : undefined;
+    },
+    showInModList: (name) => void showInModList(name),
+    copyText: (text) => void copyText(text),
+    isMod: (name) => name !== OUTPUT,
+    pressOf,
+    undo: (redo) => modActions.canUndo(redo) && void modActions.undo(redo),
+  });
+  /** Plugin `name` in the Plugins view. */
+  const showPlugin = (name: string) => showSide('plugins', () => plugins.view?.reveal(name));
+  /** The mod list's "Show Plugins": the first of the mod's in the Plugins view. */
+  async function showPlugins(name: string) {
+    const first = plugins.ofMod(name)[0];
+    await showSide('plugins', () => first && plugins.view?.reveal(first.name));
   }
 
   // --- The Tools view (#65, #56): lib/workbench/tools.svelte.ts
@@ -1248,6 +1294,13 @@
     },
     takeView: (view) => takeView(view),
     keepProfileTab: (target) => editorTabs?.keep(profileTabId(target.game, target.profile)),
+    get needed(): NeededMods {
+      return needed;
+    },
+    get tools(): Tools {
+      return tools;
+    },
+    showTools: () => void showTools(),
     installed: (target) => collections.settle(target),
     refresh: () => refresh(),
     edit: (command, args, target) => edit(command, args, target),
@@ -1281,6 +1334,9 @@
     get installing(): Installing {
       return installing;
     },
+    get needed(): NeededMods {
+      return needed;
+    },
     operations,
     updateEntries: (name, updates) => modActions.updateEntries(name, updates),
     showInModList: (name) => void showInModList(name),
@@ -1297,6 +1353,22 @@
         'Nexus Mods lets only Premium accounts download without the page.',
       );
     },
+  });
+
+  /** What a mod needs, asked before it is installed: lib/workbench/needed.ts */
+  const needed: NeededMods = new NeededMods({
+    call,
+    notify,
+    get current() {
+      return current;
+    },
+    ask: (request) => (quick = request),
+    operations,
+    get premium() {
+      return !!nexus.account?.account?.premium;
+    },
+    edit: (command, args, target) => edit(command, args, target),
+    getFile: (modId, fileId, options) => downloads.getFile(modId, fileId, options),
   });
 
   // --- The games on Nexus Mods: a plugin names its game; the others are looked up once and kept (core: nexus/games.rs)
@@ -1452,6 +1524,9 @@
     openModWindow: (mod, tab) => openModWindow(mod, tab),
     conflictEntries: (mod, one) => [
       ...(conflictCounts[mod.name] ? [{ label: 'Show Conflicts', run: () => void showConflicts(mod.name) }] : []),
+      ...(one && plugins.ofMod(mod.name).length
+        ? [{ label: 'Show Plugins', run: () => void showPlugins(mod.name) }]
+        : []),
       ...(one ? winEntries(mod.name, packedWinners(allConflicts.find((c) => c.name === mod.name)?.loses ?? [])) : []),
     ],
     logEntries: (mod) => {
@@ -1987,6 +2062,7 @@
         else runEnded(payload, payload.tool ? `'${name}'` : name, here);
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
+        if (payload.plugins) void takeOverPlugins(payload.game, name, payload.plugins);
       }),
     ),
   );
@@ -2038,6 +2114,12 @@
     const { profile, picks } = order;
     const target = { game, profile };
     if (await edit('use_tool_order', { picks }, target)) offerUndo(`${tool}'s order is used.`, target);
+  }
+
+  /** A tool (LOOT) or the game's own menu changed the plugin list: that is what it was opened for, so it counts at once. */
+  async function takeOverPlugins(game: string, by: string, { profile, changed }: RunPlugins) {
+    const target = { game, profile };
+    if (await edit('take_over_plugins', { changed }, target)) offerUndo(listChanged(by, changed), target);
   }
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and
@@ -2906,6 +2988,7 @@
     mods: 'mods-view',
     downloads: 'downloads-view',
     conflicts: 'conflicts-view',
+    plugins: 'plugins-view',
     saves: 'saves-view',
     tools: 'tools',
     collections: 'collections',
@@ -2915,12 +2998,13 @@
     mods: { label: 'Mods', icon: 'layers' },
     downloads: { label: 'Downloads', icon: 'cloud-download' },
     conflicts: { label: 'Conflicts', icon: 'git-compare' },
+    plugins: { label: 'Plugins', icon: 'list-ordered' },
     saves: { label: 'Saves & Settings', icon: 'save' },
     tools: { label: 'Tools', icon: 'debug-alt' },
     collections: { label: 'Collections', icon: 'extensions' },
   };
   /** The built-in containers that show a tree of their own, not sections. */
-  const TREES = ['explorer', 'conflicts', 'saves', 'tools', 'collections'];
+  const TREES = ['explorer', 'conflicts', 'plugins', 'saves', 'tools', 'collections'];
   let layout = $state<Layout>(defaultLayout());
   /** The container the panel and the secondary side bar show. */
   let viewActive = $state<Record<PanePart, string>>({ panel: 'output', secondary: 'download' });
@@ -2928,7 +3012,9 @@
   const viewPresent = (id: string) => id !== 'download' || !!openDownload;
   /** A container's views that show (a built-in one's sections with them). */
   const shownViews = (c: string) => (layout.views[c] ?? []).filter((v) => !isMovable(v) || viewPresent(v));
-  const containerPresent = (c: string) => isBuiltIn(c) || shownViews(c).length > 0;
+  /** (Plugins only for a game that has some) */
+  const containerPresent = (c: string) =>
+    c === 'plugins' ? plugins.present : isBuiltIn(c) || shownViews(c).length > 0;
   /** A container's name: a built-in one's, else its first view's (a container takes its view's name). */
   const containerLabel = (c: string) =>
     BUILT_IN_ITEMS[c]?.label ?? VIEW_LABELS[c.replace(/-\d+$/, '')] ?? VIEW_LABELS[layout.views[c]?.[0]] ?? c;
@@ -2987,6 +3073,7 @@
     sideBar?.focus();
     const view = { explorer: gameFolderTree, conflicts: conflictsTree, saves: savesTree }[id];
     if (id === 'tools') tools.view?.focus();
+    else if (id === 'plugins') plugins.view?.focus();
     else if (id === 'collections') collections.view?.focus();
     else view?.focus();
   }
@@ -3818,6 +3905,7 @@
         ...of('refresh'),
       ];
     if (view === 'tools') return of('add-tool');
+    if (view === 'plugins') return [...of('undo-mod-list', 'redo-mod-list'), 'separator', ...of('refresh')];
     if (view === 'saves') return [{ label: 'Refresh', run: () => void loadSaves() }];
     if (view === 'conflicts')
       return [
@@ -4089,13 +4177,13 @@
     {
       id: 'undo-mod-list',
       label: 'Mods: Undo Change to Mod List', // (Ctrl+Z and Ctrl+Y in the list itself: elsewhere they are a text's)
-      enabled: () => activeTab === profileTab && modActions.canUndo(false),
+      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(false),
       run: () => void modActions.undo(),
     },
     {
       id: 'redo-mod-list',
       label: 'Mods: Redo Change to Mod List',
-      enabled: () => activeTab === profileTab && modActions.canUndo(true),
+      enabled: () => (activeTab === profileTab || viewShowing('plugins')) && modActions.canUndo(true),
       run: () => void modActions.undo(true),
     },
     {
@@ -4396,6 +4484,14 @@
       icon: 'git-compare',
       keys: ['Ctrl+Shift+F'],
       run: () => void showSide('conflicts'),
+    },
+    {
+      id: 'plugins-view',
+      label: 'View: Show Plugins',
+      menuLabel: 'Plugins',
+      icon: 'list-ordered',
+      enabled: () => plugins.present, // (a game that has some)
+      run: () => void showSide('plugins'),
     },
     {
       id: 'saves-view',
@@ -4751,6 +4847,7 @@
       'mods-view',
       'downloads-view',
       'conflicts-view',
+      'plugins-view',
       'saves-view',
       'tools',
       'collections',
@@ -5736,6 +5833,19 @@
           onkey={conflictKey}
           onopen={(row) => void showInModList(row.mod)}
         />{/if}
+      {#if c === 'plugins' && current}<PluginsView
+          bind:this={plugins.view}
+          game={current.game.name}
+          read={plugins.read}
+          list={plugins.list}
+          locked={isRunning ? `${current.game.name} is running` : undefined}
+          menu={plugins.menu}
+          ontoggle={plugins.toggle}
+          onmove={plugins.move}
+          onopen={plugins.open}
+          onkey={plugins.key}
+          place={`plugins|${profileTab}`}
+        />{/if}
       {#if c === 'saves'}
         {#if current}<SavesTree
             bind:this={savesTree}
@@ -5777,6 +5887,7 @@
             read={tools.read}
             gameExe={tools.list.gameExe}
             tools={tools.list.tools}
+            missing={tools.list.missing}
             bind:chosen={tools.chosen}
             canRun={tools.problem}
             onrun={(i) => void tools.run(i)}

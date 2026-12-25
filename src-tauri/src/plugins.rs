@@ -10,7 +10,11 @@ use stroma_game_api::described::Described;
 use stroma_game_api::GamePlugin;
 
 /// The games described by a file (`stroma_game_api::described`).
-const DESCRIBED: &[&str] = &[include_str!("../plugins/cyberpunk2077.toml"), include_str!("../plugins/witcher.toml")];
+const DESCRIBED: &[&str] = &[
+    include_str!("../plugins/cyberpunk2077.toml"),
+    include_str!("../plugins/witcher.toml"),
+    include_str!("../plugins/skyrimse.toml"),
+];
 
 /// The plugins linked in, read once.
 static INSTALLED: LazyLock<Vec<Box<dyn GamePlugin + Send>>> = LazyLock::new(|| {
@@ -44,5 +48,30 @@ mod tests {
             Described::read(text).unwrap();
         }
         assert_eq!(installed().count(), 1 + DESCRIBED.len());
+    }
+
+    #[test]
+    fn a_skyrim_mods_files_go_where_the_game_looks() {
+        let mod_dir = tempfile::tempdir().unwrap();
+        let sorted = [
+            ("My Mod.esp", r"Data\My Mod.esp"),
+            ("My Mod.ini", r"Data\My Mod.ini"),
+            ("My Mod_DISTR.ini", r"Data\My Mod_DISTR.ini"),
+            (r"Seq\My Mod.seq", r"Data\seq\My Mod.seq"),
+            (r"skse\plugins\a.dll", r"Data\SKSE\plugins\a.dll"),
+            (r"Nemesis_Engine\mod\a.txt", r"Data\Nemesis_Engine\mod\a.txt"),
+            ("enblocal.ini", "enblocal.ini"),
+            (r"enbseries\enbbloom.fx", r"enbseries\enbbloom.fx"),
+            ("skse64_loader.exe", "skse64_loader.exe"),
+        ];
+        for (from, _) in sorted {
+            let from = mod_dir.path().join(from);
+            std::fs::create_dir_all(from.parent().unwrap()).unwrap();
+            std::fs::write(from, "").unwrap();
+        }
+        for_steam(489_830).unwrap().prepare(mod_dir.path()).unwrap();
+        for (_, to) in sorted {
+            assert!(mod_dir.path().join(to).is_file(), "{to}");
+        }
     }
 }

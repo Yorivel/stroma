@@ -6,7 +6,8 @@
 use std::path::Path;
 
 use stroma_game_api::{
-    FolderDll, Game, GamePlugin, Loader, Making, ModFile, Prepared, ProfileFolders, Progress, Result, Use,
+    is_leftover, FolderDll, Game, GamePlugin, Loader, Making, ModFile, Needs, Prepared, ProfileFolders, Progress,
+    Result, Use,
 };
 
 pub mod dmm;
@@ -46,8 +47,8 @@ impl GamePlugin for CrimsonDesert {
     }
 
     /// DMM's `files\` and the game's `bin64\`.
-    fn content_folders(&self) -> &[&'static str] {
-        &["files", "bin64"]
+    fn is_content(&self, folder: &str) -> bool {
+        ["files", "bin64"].iter().any(|known| known.eq_ignore_ascii_case(folder)) || dmm::is_game_root(folder)
     }
 
     /// Crimson Desert's mods come in DMM's format: wrapper folders, a metadata file, modules and variants.
@@ -87,7 +88,7 @@ impl GamePlugin for CrimsonDesert {
 
     /// XML, partial files and JSON changes are merged; readmes are nothing to the game.
     fn shares(&self, path: &str) -> bool {
-        make::shares(path)
+        is_leftover(path) || make::shares(path)
     }
 
     /// `bin64\`, the folders of the packs, and what becomes a packed file ([`mod@uses`]).
@@ -98,6 +99,14 @@ impl GamePlugin for CrimsonDesert {
     /// The mods' packed files at their places, merged and patched, in the packs' form ([`make`](mod@make)).
     fn make(&self, game: &Path, files: &[ModFile], into: &Path, progress: Progress) -> Result<Making> {
         make::make(game, files, into, progress)
+    }
+
+    /// The mod managers its mods' pages ask for, as their formats are theirs: DMM, JSON Mod Manager, CDUMM, Ultimate JSON
+    /// Mod Manager and Crimson Sharp.
+    fn needs(&self) -> Option<&Needs> {
+        static KNOWN: std::sync::LazyLock<Needs> =
+            std::sync::LazyLock::new(|| Needs { by_stroma: vec![633, 113, 207, 2454, 84], ..Needs::default() });
+        Some(&KNOWN)
     }
 
     /// The exe, and the list of the pack groups.

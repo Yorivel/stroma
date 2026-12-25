@@ -64,8 +64,8 @@ notify-debouncer-mini = "0.8"
 minisign-verify = "0.2"
 # (downloads stream, for their progress: net.rs)
 futures-util = { version = "0.3", default-features = false }
-# (mods install from zip archives: library/install.rs)
-zip = { version = "9", default-features = false, features = ["deflate"] }
+# (mods install from zip archives: library/install.rs; 7-Zip packs them with these too)
+zip = { version = "9", default-features = false, features = ["deflate", "bzip2", "lzma", "xz", "ppmd"] }
 # (and from 7z archives: the methods 7-Zip uses, no encryption)
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
 # (Vortex keeps its state in a LevelDB: other_managers/vortex.rs)

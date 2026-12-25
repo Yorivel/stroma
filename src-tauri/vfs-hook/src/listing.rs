@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use stroma_vfs::name;
-use stroma_vfs::stored::Stored;
 use windows::Win32::Foundation::{HANDLE, NTSTATUS};
 use windows::Win32::System::Threading::SetEvent;
 
@@ -232,7 +231,7 @@ fn matches(pattern: &[u16], name: &[u16]) -> bool {
 /// `.`, `..` and the folder's merged listing with what this session made in it, each with its real file's
 /// information.
 fn read_entries(state: &State, path: &str) -> Vec<Entry> {
-    let Ok(stored) = Stored::new(&state.index) else { return Vec::new() };
+    let stored = &state.index;
     let made = |path: &str| crate::output::find(path).and_then(|_| crate::in_output(state, path));
     let real_folder = |path: &str| -> Vec<u16> {
         made(path).or_else(|| stored.folder_source(path)).unwrap_or_else(|| in_game(state, path))

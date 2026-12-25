@@ -5,16 +5,21 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 
 ## Where things stand (2026-12-25)
 
-- **`main`** has the UX audit, phases 1 to 6, since 2026-12-25 (from `claude/kind-hopper-9t1a1w`, fast-forward), on top of 0.50.0. Not
-  released: that waits for the user's word. The changelog's Unreleased says what is new.
-- **Last done:** the live tests on Windows, the seven small faults they found repaired and tried again, the merge.
-- **Next:** support for Skyrim Special Edition, approved by the user, on a branch of its own. Nothing of it is in this repository yet.
+- **Branch `feat/skyrim`, pushed:** support for Skyrim Special Edition, all 5 steps built, reviewed (11 faults, all repaired) and tried in the
+  real game. `main` has the UX audit, not released. Both come out as **one release**; merging and releasing wait for the user's OK.
+- **Last done:** the real Skyrim with 51 mods, and what it showed (the day's entry below).
+- **Waiting for the user:** #93 (merge and release both, recommended) and #89 (the plan for the conflict rules; nothing built).
+- **Next:** what they decide; meanwhile #50, or small accessibility findings.
+- **Not tried for Skyrim:** a real free Nexus account; whole runs of DynDOLOD, Pandora and BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen,
+  ESLifier; LOOT from its own installer; the game's own Creations menu; ENB; long play.
+- **Known of the plugin list:** Creations got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma is
+  closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
 - **Read back:** the audit, its handover and the full test report were `HANDOFF.md` and `LIVE-TESTS.md`, taken out before the merge;
   `git show e2f425b:LIVE-TESTS.md` (or `:HANDOFF.md`) shows them.
 - **Known and open:** four small accessibility findings (contrast, roles); a download cut off by a crash is kept and used, but
   nothing shows it; a mod restored from the Recycle Bin comes back at the bottom of the list and off.
-- **Not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
-  slower than ten seconds, a game with a launcher of its own, a save made in the game, Own Settings' first start.
+- **Left from the audit, not tested:** something larger than the Recycle Bin with the bin on; Narrator by ear; 150 % display scale; a drive pulled out; a start
+  slower than ten seconds, a game with a launcher of its own, Own Settings' first start.
 - **Left as it was found:** "Mods Outside Stroma" is on again for The Witcher 1 after the tests. No test copy is running.
 
 ## The user's decisions on the UX audit (2026-12-23), all built
@@ -31,6 +36,95 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   an `.exe` dropped on Tools; logs of mods and tools in Game Output.
 
 ## 2026-12-25
+
+### After the release issue: three faults found by the work on #50 and #92
+
+- **Repaired:** an archive whose only top folder is the game's own (`character`, `ui`) lost that folder. TESTED over the file lists of 601
+  Crimson Desert and 370 Witcher archives: two change (20454: none of 98 files was used before; 26689: one of 3 wasn't), both rightly.
+- **Repaired (`91c5bcc`):** a mod's own copy of the game's pack list or packs no longer goes over the game's; a file Nexus lists with size 0
+  downloads.
+- The work on #50 and #92 itself is on `feat/more-mod-forms`, which holds this branch; it isn't part of the release.
+
+### The real Skyrim with the 51-mod list (1.7.104, SKSE 2.3.1), and what it showed
+
+- **OBSERVED:** main menu, a new game (Alternate Start's cell), a save, and out through the game's menu with exit code 0. The save lists the 45
+  plugins of mods in the profile's order; saves and settings went into the profile, the user's own files are unchanged (compared).
+- **OBSERVED, who wins inside a .bsa:** two test mods with the menu's logo in their archives, one of them another object: the plugin that
+  loads later shows, both ways round, as Conflicts says.
+- **Repaired, the file system's speed:** every lookup checked the whole index again (`Stored::new`). It is checked once now, as the DLL starts.
+  Launch to the game's window: 13.8 s before, 3.9 s after (release builds, several runs each); a debug build over 3 minutes, now 10 s.
+- **Repaired, a false "changed the plugin list":** Skyrim writes the plugins that are off at the top of its list at every start; that
+  counted as moved, and they lost their place (`plugin_files.rs`, `changes`).
+- **Repaired:** a free account's needed mod goes before the mod that needs it also when its profile isn't open. Tried in the window with a
+  pretended free account, links from the site, another profile open. The menu says why a Load After isn't possible.
+- SKSE itself says when the Address Library is too old for the game; Stroma doesn't yet.
+- Closing the game's window while it still loads ends it with 0xc0000005, with the builds before and after this work alike.
+
+### Updating from 0.50.0, tried in a test copy
+
+- A library made by the official 0.50.0 (3 games, 18 mods, 3 profiles each), updated to the branch through Restart to Update, with test builds
+  signed by a throwaway key and a local server: every file kept (one mod's `Mod.toml` got a new line), the same order, on and off, notes,
+  own saves, tools, settings and shortcuts.
+- Cut short: a download cut off or damaged leaves 0.50.0 usable; killed at nine moments around the restart, 0.51.0 starts and the data is
+  whole; quitting with the update ready puts it in place; 0.50.0 still opens the data afterwards.
+- Left as an issue: the moment in the swap in which no `Stroma.exe` is there (`update.rs`, `swap`).
+- **For the next test with new user data:** a first start adds every `StromaLibrary` on the PC's drives, the real ones too. Write
+  `last-version` into `State.toml` first.
+
+### Skyrim, step by step
+
+- **Asked for on 2026-12-25, right after the plugin list and before the archives:** install many different mods of each supported game
+  (Skyrim, Cyberpunk 2077, Crimson Desert, The Witcher) from Nexus Mods in a test library, never the real one; compare where their files
+  went with what their pages and requirements say. Also together: mods that clash (who wins, shown and in the game), mods that need
+  another (missing, off, in the wrong order), compatibility patches (last, and with one of their mods missing; chosen in an installer),
+  and a whole list with mods turned off, updated, removed and undone. Repair the general rule behind each failure, with a test; report per game what
+  worked, what was repaired and what is open. Then steps 4 and 5, then a review of the branch. No merge or release without the user.
+- **The mod round, so far:** the sample is chosen from Nexus's most endorsed mods and, for Skyrim, from large collections (real mod
+  lists). Nexus tells what is in each archive without a download (`modFileContents`), so the rules are tried on the lists (test
+  `real_mods` in `library/check.rs`), then on real downloads. One request at a time: two at once were refused (429).
+
+  |                | Lists, without an installer: every file placed | Real archives installed through the window |
+  | -------------- | ---------------------------------------------- | ------------------------------------------ |
+  | Skyrim         | 967 of 1,003                                   | 145, with 138 installers: none failed      |
+  | Cyberpunk 2077 | 898 of 937                                     | 41 of 41                                   |
+  | Crimson Desert | 514 of 601 (503 before the last repair)        | 35 of 40 before it                         |
+  | The Witcher    | 314 of 370                                     | 30 of 34                                   |
+
+  What is left is nearly all tools, saves, prebuilt packs, pictures and several archives in one.
+
+- **Repaired in the round:** archives that start in Data, files beside the exe, managers' leftovers; installers (mods they ask about, files
+  without a destination name, bzip2/LZMA/PPMd archives, all choices empty); requirement notes (3,797 real ones read: patches and "one of
+  these" aren't ticked); compiling a mod with 8,000 files (31 s, now 0.6 s in a debug build); ReShade presets by their content;
+  Crimson Desert's bundles, DLC paths and plugins' own files.
+- **Tried with a list of 51 Skyrim mods (125 plugins):** order, a missing master named, USSEP off marks 6 plugins, undo, update, delete.
+- **The test program's rare access violations** (once 3 in 30 runs, for a while nearly every run): cause unknown. Under a debugger, safe code
+  returned to an address that was never written, which looks like the PC rather than Stroma. One processor core was suspected, but with
+  the core pinned, checked and read back the test ran through on it too. A list that ends early there has to be run again.
+- **Step 4, conflicts inside Skyrim's archives:** done (`game-api/src/packed/bsa.rs`, `[packed]` without an `order`: by the plugins). Tried on
+  the 51-mod list: 192 files in archives lose, read in 0.7 s; MCM Helper over SkyUI and loose files over USSEP as expected; turned
+  round with Load A.esp After B.esp, undone with Ctrl+Z. Archives of the older
+  version 104 are only compared as stored.
+- **Clashes, off and undo** in the lists of Cyberpunk 2077, Crimson Desert and The Witcher: right. Left as issues: #91 (a save as a mod), #92
+  (several archives in one).
+- **Step 5, second half:** known tools set themselves up (`[[tool]]` in `plugins/skyrimse.toml`, `KnownTool`, `library/tools.rs`), and an
+  archive with only a program is offered as a tool. Tried with the real archives of SSEEdit, DynDOLOD, BodySlide, SSE NIF Optimizer, LOOT
+  and Pandora: all start from Stroma. DynDOLOD refuses a library inside the user's profile, as the test's is. Not tried: a whole run of
+  DynDOLOD, Pandora or BodySlide; Nemesis, Synthesis, Wrye Bash, xLODGen, ESLifier; LOOT installed by its own installer.
+- **The review of the whole branch** (2026-12-25): eleven faults, all real, all repaired with tests: two questions about needed mods
+  at once, or another quick pick over one, left an install hanging; DMM's JSON patches named after a plugin went into bin64; Crimson
+  Desert's `ui\*.html` counted as readmes; "the game will crash if you don't have this" read as optional; a plugin moved behind one that
+  needs it; "Save as Tool" didn't stick on a tool kept in the game; a readme on two levels stopped a mod; tools an install brought were
+  overwritten when another profile was open; an installer's files outside Data; a tool's installer choices dropped; a free
+  account's needed mods came after the mod. The 2,911 file lists come out as before; of 3,797 requirement notes two read differently, both right.
+  The questions were tried in the window. Only tested in code: the way of a free account, and the others above.
+- **Decided:** what an install does about required mods that are missing (#90): asked once before the install, in one list, as built.
+- **That question, checked after building (ux-pass):** one and three missing mods, one off, keyboard only, unticking, Escape, an
+  installer in between, a download cut in the middle and Retry, the checker. Repaired: rows couldn't be ticked with the keyboard, Tab left
+  the box, Enter in an installer changed a choice, a retried mod would come in after the one that needs it. Not tried: a free account.
+- **The Plugins view, checked after building (ux-pass):** 304 plugins, keyboard only, Escape in a drag, menus on every kind of row, a
+  damaged plugin, undo, the empty list, the checker: no fault of its own.
+
+### The live tests and the merge
 
 - The seven small faults repaired, at the user's word, with tests for five of them; the drag's words and the notification's line break were only
   tried in the running program.

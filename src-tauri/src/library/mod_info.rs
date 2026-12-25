@@ -96,28 +96,164 @@ pub struct Requirement {
     /// A DLC of the game.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dlc: bool,
+    /// A program whose work Stroma does itself (another mod manager, an ASI loader).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_stroma: bool,
+    /// One of many its page lists, which nobody needs all of ([`one_of_many`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub of_many: bool,
+}
+
+/// Marks what a page called `page` lists for those who have it, not as needed by everyone: the mods a patch collection has
+/// patches for, or a list so long that nobody needs all of it. What is noted as required stays so, as does the mod the
+/// page is an addition to ("Cities of the North - Patch Collection").
+pub fn one_of_many(page: &str, listed: &mut [Requirement]) {
+    const PATCHES: [&str; 5] = ["patches", "patch collection", "patch hub", "patch compendium", "patch emporium"];
+    const NEEDS: [&str; 5] = ["requir", "mandatory", "must", "necess", "needed"];
+    let page = page.to_lowercase();
+    let mods = listed.iter().filter(|r| !r.dlc).count();
+    if mods < 4 || (mods < 15 && !PATCHES.iter().any(|p| page.contains(p))) {
+        return;
+    }
+    for one in listed.iter_mut().filter(|r| !r.dlc) {
+        let note = one.notes.as_deref().unwrap_or_default().to_lowercase();
+        let name = one.name.trim().to_lowercase();
+        one.of_many = !NEEDS.iter().any(|n| note.contains(n)) && (name.is_empty() || !page.starts_with(&name));
+    }
 }
 
 impl Requirement {
-    /// Whether its author's note calls it optional: "Optional - for better logging", "RECOMMENDED", "Recommended not
-    /// required", "required only if you want to use the poses in AMM". Pages list such mods with the required ones.
+    /// Whether its author's note says that not everyone needs it: "Optional - for better logging", "RECOMMENDED",
+    /// "required only if you want to use the poses in AMM", "Pick one", "or Nemesis", "for VR version". Pages list such
+    /// mods with the required ones. (The words are those of the 900 notes on the most endorsed mods' pages of Stroma's
+    /// games, 2026-12-25. "Required for the MCM to work" counts as required: when in doubt it is.)
     pub fn optional(&self) -> bool {
-        const SAYS: [&str; 9] = [
+        const SAYS: [&str; 42] = [
+            // (it can be left out)
             "optional",
             "recommend",
+            "suggest",
+            "advised",
+            "soft req",
             "not required",
+            "not a requirement",
+            "not a hard",
             "not needed",
+            "not mandatory",
+            "functions without",
+            "works without",
+            "need it unless",
+            "need this unless",
+            "no need for",
+            "may or may not",
+            // (some need it)
+            "if you",
+            "if u ",
+            "if using",
+            "if this",
+            "if the",
+            "needed if",
+            "required if",
+            "this if",
+            "only for",
             "only if",
+            "only when",
             "only needed",
-            "if you want",
-            "if you install",
-            "if you use",
+            "only users",
+            "needed only",
+            "for users",
+            "for mod makers",
+            "compatibility",
+            "inbuil",
+            // (one of several does)
+            "alternative",
+            "pick one",
+            "choose one",
+            "only one",
+            "one of ",
+            "one or the other",
+            "this or ",
+            "or nemesis",
         ];
-        self.notes.as_deref().is_some_and(|n| {
-            let n = n.to_lowercase();
-            SAYS.iter().any(|s| n.contains(s))
-        })
+        // (what happens without it is no condition: "the game will crash if you don't have this")
+        const WITHOUT: [&str; 9] = [
+            "if you don't have",
+            "if you dont have",
+            "if you do not have",
+            "if you don't install",
+            "if you dont install",
+            "if you do not install",
+            "if this isn't installed",
+            "if this is not installed",
+            "if this is missing",
+        ];
+        const MUST: [&str; 4] = ["mandatory", "hard req", "must have", "essential"];
+        // (one edition of the mod: "for the UV version", not "for the latest version")
+        const EVERY: [&str; 16] = [
+            "latest",
+            "current",
+            "new",
+            "game",
+            "your",
+            "all",
+            "any",
+            "supported",
+            "ae",
+            "se",
+            "sse",
+            "special",
+            "anniversary",
+            "flat",
+            "pancake",
+            "normal",
+        ];
+        self.of_many
+            || self.notes.as_deref().is_some_and(|n| {
+                let n = n.to_lowercase().replace('\u{2019}', "'");
+                let n = WITHOUT.iter().fold(n, |n, without| n.replace(without, "if missing"));
+                let must = MUST.iter().any(|must| n.trim_start().starts_with(must));
+                let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+                let is_for = |what: &str| words.contains(&"for") && words.contains(&what);
+                let edition = match words[..] {
+                    [.., which, "version" | "versions" | "edition" | "addon"] => {
+                        is_for(which) && !EVERY.contains(&which)
+                    }
+                    _ => false,
+                };
+                // (a patch for another mod, not "for all patches", nor the game's "patch 2.3")
+                let patch = !must
+                    && words.iter().enumerate().any(|(i, word)| {
+                        let number =
+                            words.get(i + 1).is_some_and(|next| next.starts_with(|c: char| c.is_ascii_digit()));
+                        matches!(*word, "patch" | "patches") && !number && (i == 0 || words[i - 1] != "all")
+                    });
+                let says = SAYS.iter().any(|s| n.contains(s));
+                n.trim_start().starts_with("or ") || says || is_for("vr") || edition || patch
+            })
     }
+
+    /// Recognises it, as pages also name mods by an address: one of `domain`'s pages on Nexus Mods, a mod the game's
+    /// `plugin` knows by its own site, or a program whose work Stroma does.
+    pub fn recognised(mut self, domain: &str, plugin: Option<&dyn stroma_game_api::GamePlugin>) -> Self {
+        let needs = plugin.and_then(stroma_game_api::GamePlugin::needs);
+        if let Some(url) = self.url.as_deref().map(str::to_ascii_lowercase) {
+            let known = || needs?.elsewhere.iter().find(|(site, _)| url.contains(site.as_str())).map(|(_, id)| *id);
+            self.nexus_id = self.nexus_id.or_else(|| page_in(&url, domain)).or_else(known);
+            // (Stroma's folder DLL loads ASI mods itself)
+            let loads_asi =
+                plugin.and_then(stroma_game_api::GamePlugin::folder_dll).is_some_and(|dll| dll.asi_exe.is_some());
+            self.by_stroma = loads_asi && url.contains("/ultimate-asi-loader");
+        }
+        self.by_stroma |= self.nexus_id.is_some_and(|id| needs.is_some_and(|n| n.by_stroma.contains(&id)));
+        self
+    }
+}
+
+/// The number of the page of `domain`'s that `url` (lower case) opens on Nexus Mods.
+fn page_in(url: &str, domain: &str) -> Option<u64> {
+    let (_, path) = url.split_once("nexusmods.com/")?;
+    let id = path.strip_prefix(domain)?.strip_prefix("/mods/")?;
+    id[..id.find(|c: char| !c.is_ascii_digit()).unwrap_or(id.len())].parse().ok().filter(|&id| id > 0)
 }
 
 /// A file of the mod the user edited (`mod_texts.rs`) or put there (`mod_changes.rs`).
@@ -302,6 +438,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nobody_needs_all_of_a_long_list_or_what_patches_are_for() {
+        let list = |count: usize| -> Vec<Requirement> {
+            let one = |i| Requirement { name: format!("Mod {i}"), nexus_id: Some(i), ..Requirement::default() };
+            (1..=count as u64).map(one).collect()
+        };
+        let optional = |page: &str, mut listed: Vec<Requirement>| {
+            one_of_many(page, &mut listed);
+            listed.iter().filter(|r| r.optional()).count()
+        };
+        assert_eq!(optional("A Mod", list(14)), 0);
+        assert_eq!(optional("A Shop", list(15)), 15);
+        assert_eq!(optional("Mod 1 - Patch Collection", list(5)), 4, "but for the mod it is a collection for");
+        assert_eq!(optional("Mod 1 - Mod 2 Patches", list(2)), 0);
+        let mut noted = list(20);
+        noted[0].notes = Some("Hard requirement".into());
+        assert_eq!(optional("Patches", noted), 19);
+    }
+
+    #[test]
     fn a_requirement_is_optional_when_its_note_says_so() {
         let noted = |note: &str| Requirement { notes: Some(note.into()), ..Requirement::default() };
         for note in [
@@ -310,13 +465,59 @@ mod tests {
             "Recommended not required :)",
             "required only if you want to use the poses in AMM",
             "Mandatory, if you want to get my clothes mods with cet codes",
+            "Pick one",
+            "or Nemesis or Pandora. This is required for animations added by other mods.",
+            "MANDATORY (For VR)",
+            "SOFT REQ - only for JUDY body rig (Dont need this it if u use BODY MOD 2.0)",
+            "This or one of the other body mods.",
+            "Required for the UV version.",
+            "Required for one of the patches",
+            "Patch for Ryn's Azura's Shrine",
+            "Patch available.",
+            "Needed if you don't have CBBE",
+            "Needed if the patch is choosen during installation",
         ] {
             assert!(noted(note).optional(), "{note}");
         }
-        for note in ["Version 1.5.0+ REQUIRED.", "Required for UV4", ""] {
+        for note in [
+            "Version 1.5.0+ REQUIRED.",
+            "Required for UV4",
+            "Required for the MCM to work",
+            "You don't need the scripts. Only skeletons are required.",
+            "Required for all patches",
+            "Use a version compatible with patch 2.5.",
+            "Get the one for the latest version",
+            "for your game version",
+            "MANDATORY, the game will crash if you don't have this",
+            "Numerals Get Commas won\u{2019}t have an effect if you don\u{2019}t have Redscript installed.",
+            "Mandatory. Load it before the patches",
+            "For Skyrim Special Edition",
+            "",
+        ] {
             assert!(!noted(note).optional(), "{note}");
         }
         assert!(!Requirement::default().optional());
+    }
+
+    #[test]
+    fn a_requirement_named_by_an_address_is_recognised() {
+        let skyrim = crate::plugins::for_steam(489_830);
+        let at = |url: &str| {
+            let r = Requirement { name: "X".into(), url: Some(url.into()), ..Requirement::default() };
+            r.recognised("skyrimspecialedition", skyrim)
+        };
+        assert_eq!(at("https://www.nexusmods.com/skyrimspecialedition/mods/33746?tab=files").nexus_id, Some(33746));
+        assert_eq!(at("http://skse64.silverlock.org/").nexus_id, Some(30379));
+        for other in ["https://www.nexusmods.com/skyrim/mods/1", "https://enbdev.com", "https://www.nexusmods.com/"] {
+            assert_eq!(at(other).nexus_id, None, "{other}");
+        }
+        let asi = "https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases";
+        assert!(!at(asi).by_stroma, "Skyrim has no folder DLL");
+        let crimson: Option<&dyn stroma_game_api::GamePlugin> = Some(&stroma_crimson_desert::PLUGIN);
+        let of = |r: Requirement| r.recognised("crimsondesert", crimson).by_stroma;
+        assert!(of(Requirement { url: Some(asi.into()), ..Requirement::default() }));
+        assert!(of(Requirement { nexus_id: Some(633), ..Requirement::default() }), "DMM");
+        assert!(!of(Requirement { nexus_id: Some(5), ..Requirement::default() }));
     }
 
     #[test]

@@ -180,6 +180,25 @@ mod tests {
         assert!(saved(&game, &p).unwrap().contains("New*"));
     }
 
+    /// The game's plugin files (Skyrim's) are part of the list.
+    #[test]
+    fn the_order_of_plugins_is_saved_with_the_list() {
+        use super::super::load_order::PluginEntry;
+        let plugins =
+            |names: &[&str]| names.iter().map(|n| PluginEntry { name: (*n).into(), enabled: true }).collect::<Vec<_>>();
+        let (_dir, game, p) = game();
+        change(&game, &p, |o| o.plugins = plugins(&["a.esp", "b.esp"]));
+        assert!(unsaved(&game, &p));
+        game.save_changes(&p).unwrap();
+        change(&game, &p, |o| o.plugins = plugins(&["b.esp", "a.esp"]));
+        std::fs::create_dir_all(game.mods_dir().join("New")).unwrap();
+        assert!(unsaved(&game, &p));
+        let (now, _) = game.load_order(&p).unwrap();
+        assert_eq!(game.saved_beside(&p, &now).unwrap().plugins, plugins(&["a.esp", "b.esp"]));
+        change(&game, &p, |o| o.plugins = plugins(&["a.esp", "b.esp"]));
+        assert!(!unsaved(&game, &p), "back as it was, a mod installed meanwhile or not");
+    }
+
     #[test]
     fn a_copy_of_a_profile_is_saved_and_a_broken_one_harmless() {
         let (_dir, game, p) = game();

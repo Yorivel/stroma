@@ -53,7 +53,7 @@ const WINDOWS_1252: [char; 32] = [
 ];
 
 /// The text in `bytes` and how it is kept; none when they aren't text.
-fn decode(bytes: &[u8]) -> Option<(String, Encoding)> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<(String, Encoding)> {
     let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
         let (pairs, rest) = bytes.as_chunks::<2>();
         rest.is_empty().then(|| String::from_utf16(&pairs.iter().map(|p| read(*p)).collect::<Vec<_>>()).ok()).flatten()
@@ -77,7 +77,7 @@ fn decode(bytes: &[u8]) -> Option<(String, Encoding)> {
 }
 
 /// `text` as it is kept in `encoding` (a character Windows-1252 doesn't have: the whole file in UTF-8).
-fn encode(text: &str, encoding: Encoding) -> Vec<u8> {
+pub(crate) fn encode(text: &str, encoding: Encoding) -> Vec<u8> {
     let utf16 = |mark: [u8; 2], write: fn(u16) -> [u8; 2]| {
         mark.into_iter().chain(text.encode_utf16().flat_map(write)).collect::<Vec<u8>>()
     };

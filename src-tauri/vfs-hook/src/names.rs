@@ -66,44 +66,79 @@ pub(crate) fn real_path(handle: usize) -> Option<Vec<u16>> {
     name.strip_prefix(&dos[..]).map(<[u16]>::to_vec)
 }
 
-/// The program's own place in the game's folder, when it was started from a mod's ([`stroma_vfs::launch::SELF_VAR`]).
-static OWN_PATH: OnceLock<Vec<u16>> = OnceLock::new();
+/// The program's own place in the game's folder, when it was started from a mod's ([`stroma_vfs::launch::SELF_VAR`]):
+/// as it is, and in Windows' ANSI code page.
+static OWN_PATH: OnceLock<(Vec<u16>, Vec<u8>)> = OnceLock::new();
 /// kernelbase's `GetModuleFileNameW`.
 pub(crate) static GET_MODULE_FILE_NAME_W: OnceLock<usize> = OnceLock::new();
 type GetModuleFileNameW = unsafe extern "system" fn(HMODULE, *mut u16, u32) -> u32;
+/// kernelbase's `GetModuleFileNameA`, which asks the loader itself, not the one above (SKSE's loader looks for the game
+/// beside itself by it).
+pub(crate) static GET_MODULE_FILE_NAME_A: OnceLock<usize> = OnceLock::new();
+type GetModuleFileNameA = unsafe extern "system" fn(HMODULE, *mut u8, u32) -> u32;
 
 /// The program answers `path` (full, in the game's folder) as its own.
 pub(crate) fn set_own_path(path: &str) {
-    let _ = OWN_PATH.set(path.encode_utf16().collect());
+    let wide: Vec<u16> = path.encode_utf16().collect();
+    let ansi = ansi(&wide);
+    let _ = OWN_PATH.set((wide, ansi));
 }
 
-/// The detour: the program's own module (`None`, or its handle) is named by its place in the game's folder, as
-/// `GetModuleFileNameW` names it: cut to the buffer (its NUL included) and `ERROR_INSUFFICIENT_BUFFER` when it doesn't
-/// fit. A tool looks for its files beside its own exe.
-pub(crate) unsafe extern "system" fn get_module_file_name_w(module: HMODULE, buffer: *mut u16, size: u32) -> u32 {
-    // SAFETY: this detour runs, so its hook is enabled and the trampoline set; the type is GetModuleFileNameW's
-    // signature. The caller's arguments go on as they came.
-    let real = || unsafe { original::<GetModuleFileNameW>(&GET_MODULE_FILE_NAME_W)(module, buffer, size) };
-    let Some(own) = OWN_PATH.get() else { return real() };
+/// `text` in the ANSI code page, a letter it hasn't replaced as Windows does.
+fn ansi(text: &[u16]) -> Vec<u8> {
+    use windows::Win32::Globalization::{WideCharToMultiByte, CP_ACP};
+    // SAFETY: `text` and the buffer are slices, their lengths passed; the first call only counts.
+    unsafe {
+        let size = WideCharToMultiByte(CP_ACP, 0, text, None, windows::core::PCSTR::null(), None);
+        let mut out = vec![0; usize::try_from(size).unwrap_or_default()];
+        WideCharToMultiByte(CP_ACP, 0, text, Some(&mut out), windows::core::PCSTR::null(), None);
+        out
+    }
+}
+
+/// Whether `module` (`None`, or its handle) is the program itself.
+fn is_program(module: HMODULE) -> bool {
     // SAFETY: no name: the program's own module, which stays loaded.
     let main = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::PCWSTR::null()) };
-    let ours = module.0.is_null() || main.is_ok_and(|m| m.0 == module.0);
-    let Ok(length) = u32::try_from(own.len()) else { return real() };
-    if !ours || buffer.is_null() || size == 0 {
-        return real();
+    module.0.is_null() || main.is_ok_and(|m| m.0 == module.0)
+}
+
+/// Writes `own` as `GetModuleFileName` gives a path: cut to the buffer (its NUL included) and
+/// `ERROR_INSUFFICIENT_BUFFER` when it doesn't fit. What the call answers; None: there is nothing to write to.
+///
+/// # Safety
+/// `buffer` is null or holds `size` units.
+unsafe fn give<T: Copy + Default>(own: &[T], buffer: *mut T, size: u32) -> Option<u32> {
+    let length = u32::try_from(own.len()).ok()?;
+    if buffer.is_null() || size == 0 {
+        return None;
     }
     let copied = length.min(size - 1);
-    // SAFETY: the caller's buffer holds `size` units: `copied` and the NUL fit.
+    // SAFETY: the buffer holds `size` units: `copied` and the NUL fit.
     unsafe {
         std::ptr::copy_nonoverlapping(own.as_ptr(), buffer, copied as usize);
-        buffer.add(copied as usize).write(0);
+        buffer.add(copied as usize).write(T::default());
         SetLastError(if copied < length { ERROR_INSUFFICIENT_BUFFER } else { WIN32_ERROR(0) });
     }
-    if copied < length {
-        size
-    } else {
-        length
-    }
+    Some(if copied < length { size } else { length })
+}
+
+/// The detour: the program's own module is named by its place in the game's folder. A tool looks for its files beside its
+/// own exe.
+pub(crate) unsafe extern "system" fn get_module_file_name_w(module: HMODULE, buffer: *mut u16, size: u32) -> u32 {
+    // SAFETY: the caller's buffer, of the size it says.
+    let own = OWN_PATH.get().filter(|_| is_program(module)).and_then(|(own, _)| unsafe { give(own, buffer, size) });
+    // SAFETY: this detour runs, so its hook is enabled and the trampoline set; the type is GetModuleFileNameW's
+    // signature. The caller's arguments go on as they came.
+    own.unwrap_or_else(|| unsafe { original::<GetModuleFileNameW>(&GET_MODULE_FILE_NAME_W)(module, buffer, size) })
+}
+
+/// The same for `GetModuleFileNameA`.
+pub(crate) unsafe extern "system" fn get_module_file_name_a(module: HMODULE, buffer: *mut u8, size: u32) -> u32 {
+    // SAFETY: as in get_module_file_name_w.
+    let own = OWN_PATH.get().filter(|_| is_program(module)).and_then(|(_, own)| unsafe { give(own, buffer, size) });
+    // SAFETY: as in get_module_file_name_w, with GetModuleFileNameA's signature.
+    own.unwrap_or_else(|| unsafe { original::<GetModuleFileNameA>(&GET_MODULE_FILE_NAME_A)(module, buffer, size) })
 }
 
 fn name_of(handle: usize) -> Option<String> {

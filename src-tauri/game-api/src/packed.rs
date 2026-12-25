@@ -1,16 +1,21 @@
-//! Games whose mods bring archives with the game's files packed inside, where the first archive the game loads wins a
-//! file that several have: what is inside them, which one wins, and the file that tells the game another order
-//! (`[packed]` in a game's file, [`described`](crate::described)).
+//! Games whose mods bring archives with the game's files packed inside: what is inside them, which one the game takes a
+//! file from that several have, and the file that tells it another order (`[packed]` in a game's file,
+//! [`described`](crate::described)).
 //!
-//! The order is the game's own: the names in its order file, then the other archives by name. Mods' authors name their
+//! With an order file, the first archive wins. The order is the game's own: the names in its order file, then the other archives by name. Mods' authors name their
 //! archives with it in mind (`!!_first.archive`), so the mod list's order isn't used; where the user lets a mod win
 //! over another ([`ModCopy::over`]), only the archives of the two that differ trade places.
+//!
+//! Without one, the game's plugins say it (`[plugin-files]`): an archive loads with the plugin it is named after
+//! (`Cat.bsa` and `Cat - Textures.bsa` with `Cat.esp`), a later plugin's wins, and a file that lies loose in the folder
+//! wins over every archive.
 
+mod bsa;
 mod redengine;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use serde::Deserialize;
@@ -23,7 +28,21 @@ use crate::{Content, Made, ModCopy, ModFile};
 pub enum Format {
     /// `REDengine` 4's `.archive` ([`redengine`]).
     Redengine,
+    /// Bethesda's `.bsa` ([`bsa`]).
+    Bsa,
 }
+
+/// What says which archive's copy the game takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Order {
+    /// A file in the archives' folder that lists them, the first one first; the others follow by name.
+    File(String),
+    /// The game's plugins.
+    Plugins,
+}
+
+/// What the archive of a plugin adds to its name, besides nothing.
+const TEXTURES: &str = " - textures";
 
 /// What tells one content of a file from another: the first of the archives that has it (its place among the mods').
 type Version = usize;
@@ -40,13 +59,27 @@ struct Packed {
 struct Piece {
     at: u64,
     size: u32,
+    /// (0: the file itself says it)
     unpacked: u32,
+    way: Way,
+}
+
+/// How a piece is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// As it is, or as its first bytes say.
+    Plain,
+    /// In a [`bsa`].
+    Bsa { compressed: bool, lz4: bool, path_first: bool },
 }
 
 /// An archive as it was when it was read: another one under its name has another date or size.
 type Stamp = (PathBuf, Option<SystemTime>, u64);
 
 type Compared = HashMap<(Stamp, Stamp, u64), bool>;
+
+/// What the archives held when they were last read. Those not asked for any more are dropped.
+static READ: LazyLock<Mutex<HashMap<Stamp, Arc<Contents>>>> = LazyLock::new(Mutex::default);
 
 /// The packed files compared so far (two archives and the file's hash): whether they are the same. The conflicts are
 /// looked for again after every change to the mod list, the archives seldom change.
@@ -73,6 +106,7 @@ impl Format {
     fn read(self, path: &Path) -> std::io::Result<Contents> {
         match self {
             Self::Redengine => redengine::read(path),
+            Self::Bsa => bsa::read(path),
         }
     }
 
@@ -84,6 +118,7 @@ impl Format {
                     let (x_stored, y_stored) = (redengine::stored(a, x)?, redengine::stored(b, y)?);
                     x_stored == y_stored || redengine::unpacked(x_stored, x)? == redengine::unpacked(y_stored, y)?
                 }
+                Self::Bsa => bsa::same((a, x), (b, y))?,
             };
             if !same {
                 return Ok(false);
@@ -91,12 +126,11 @@ impl Format {
         }
         Ok(true)
     }
+}
 
-    fn hash(self, path: &str) -> u64 {
-        match self {
-            Self::Redengine => redengine::hash(path),
-        }
-    }
+/// The hash the files are compared by (the one `REDengine`'s archives index them by): of a path in lower case.
+fn hash(path: &str) -> u64 {
+    path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// The packed files several mods have, in different versions.
@@ -104,7 +138,8 @@ impl Format {
 pub struct Contest {
     /// Its path's hash, as the archives index it.
     pub hash: u64,
-    /// Its path inside the archives, when one of them says it.
+    /// Its path inside the archives, when one of them says it; where a loose file can have the same place, the path in the
+    /// game's folder.
     pub name: Option<String>,
     /// The archive the game takes it from, then the others that have another version, in the order the game loads them.
     pub archives: Vec<Holder>,
@@ -119,6 +154,20 @@ pub struct Holder {
     pub order: usize,
     /// How many files the archive holds (all of them losing: the game gets nothing from it).
     pub files: usize,
+    /// What brings it into the game, where that isn't an order of the archives.
+    pub by: By,
+}
+
+/// What brings a file into the game, so that it can win over others.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum By {
+    /// The archives' order.
+    #[default]
+    Order,
+    /// The archive loads with this plugin: a later plugin's wins.
+    Plugin(String),
+    /// It isn't in an archive: it wins over all of them.
+    Loose,
 }
 
 /// A list of the game's own paths inside its archives, with their hashes, for the files whose archive keeps no list:
@@ -156,8 +205,7 @@ pub struct Archives {
     pub(crate) folder: &'static str,
     /// What their names end in (`.archive`).
     pub(crate) ending: String,
-    /// The file in `folder` that lists them in the order they load.
-    pub(crate) order_file: String,
+    pub(crate) order: Order,
     pub(crate) format: Format,
     /// The game's own paths, to name what the archives don't.
     pub(crate) names: Option<NameList>,
@@ -167,15 +215,24 @@ pub struct Archives {
 struct Archive<'a> {
     path: &'a str,
     copy: &'a ModCopy<'a>,
-    contents: Contents,
+    contents: Arc<Contents>,
     stamp: Stamp,
+    by: By,
+}
+
+/// The file of `copy` as it is now.
+fn stamp(copy: &ModCopy) -> Stamp {
+    let facts = std::fs::metadata(&copy.source).ok();
+    let changed = facts.as_ref().and_then(|m| m.modified().ok());
+    (copy.source.clone(), changed, facts.map_or(0, |m| m.len()))
 }
 
 impl Archive<'_> {
     /// Whether its `file` has the same content as `theirs` in the archive `other`. One that can't be read counts as
     /// different: better a conflict too many than one that is hidden.
     fn same(&self, file: &Packed, other: &Archive, theirs: &Packed, format: Format) -> bool {
-        if !file.pieces.iter().map(|p| p.unpacked).eq(theirs.pieces.iter().map(|p| p.unpacked)) {
+        let sizes = |f: &Packed| f.pieces.iter().map(|p| p.unpacked).collect::<Vec<_>>();
+        if format == Format::Redengine && sizes(file) != sizes(theirs) {
             return false;
         }
         let key = (self.stamp.clone(), other.stamp.clone(), file.hash);
@@ -194,25 +251,38 @@ fn name_in<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
 }
 
 impl Archives {
-    /// Where the order file is in the game's folder.
-    pub(crate) fn order_path(&self) -> String {
-        format!("{}\\{}", self.folder, self.order_file)
+    /// Where the order file is in the game's folder, if it has one.
+    pub(crate) fn order_path(&self) -> Option<String> {
+        match &self.order {
+            Order::File(name) => Some(format!("{}\\{name}", self.folder)),
+            Order::Plugins => None,
+        }
     }
 
     fn is_archive(&self, name: &str) -> bool {
         name.to_ascii_lowercase().ends_with(&self.ending)
     }
 
-    /// The names of the archives the game loads, in its order: the mods' and those in its own folder.
-    fn names(&self, game: &Path, files: &[ModFile]) -> Vec<String> {
+    /// The names of the archives that load with `plugins` (those that are on, in their order), the ones that win first,
+    /// each with its plugin.
+    fn with_plugins(&self, plugins: &[String]) -> Vec<(String, By)> {
+        let of = |plugin: &String| {
+            let stem = plugin.rsplit_once('.').map_or(plugin.as_str(), |(stem, _)| stem).to_owned();
+            ["", TEXTURES].map(|more| (format!("{stem}{more}{}", self.ending), By::Plugin(plugin.clone())))
+        };
+        plugins.iter().rev().flat_map(of).collect()
+    }
+
+    /// The names of the archives the game loads, in the order of its file: the mods' and those in its own folder.
+    fn names(&self, order_file: &str, game: &Path, files: &[ModFile]) -> Vec<String> {
         let ours = files.iter().filter_map(|f| name_in(f.path, self.folder)).map(str::to_owned);
         let own = std::fs::read_dir(game.join(self.folder)).into_iter().flatten().flatten();
         let mut names: Vec<String> = ours.chain(own.map(|e| e.file_name().to_string_lossy().into_owned())).collect();
         names.retain(|name| self.is_archive(name));
         let listed = files
             .iter()
-            .find(|f| name_in(f.path, self.folder).is_some_and(|n| n.eq_ignore_ascii_case(&self.order_file)))
-            .map_or_else(|| game.join(self.folder).join(&self.order_file), |f| f.source().to_owned());
+            .find(|f| name_in(f.path, self.folder).is_some_and(|n| n.eq_ignore_ascii_case(order_file)))
+            .map_or_else(|| game.join(self.folder).join(order_file), |f| f.source().to_owned());
         let listed = std::fs::read(listed).map_or_default(|b| String::from_utf8_lossy(&b).to_lowercase());
         let mut places = HashMap::new();
         for (at, line) in listed.trim_start_matches('\u{feff}').lines().enumerate() {
@@ -226,23 +296,43 @@ impl Archives {
         names
     }
 
-    /// The mods' archives in the order of `names`. One that can't be read holds nothing.
-    fn read<'a>(&self, names: &[String], files: &'a [ModFile<'a>]) -> Vec<Archive<'a>> {
-        let place: HashMap<String, usize> = names.iter().enumerate().map(|(i, n)| (n.to_lowercase(), i)).collect();
+    /// The mods' archives in the order of `names`, each with what brings it in. One that can't be read holds nothing.
+    fn read<'a>(&self, names: &[(String, By)], files: &'a [ModFile<'a>]) -> Vec<Archive<'a>> {
+        let mut place: HashMap<String, usize> = HashMap::new();
+        for (at, (name, _)) in names.iter().enumerate() {
+            place.entry(name.to_lowercase()).or_insert(at);
+        }
+        let known = std::mem::take(&mut *READ.lock().unwrap_or_else(PoisonError::into_inner));
         let mut all: Vec<(usize, Archive)> = files
             .iter()
             .filter_map(|f| {
                 let at = *place.get(&name_in(f.path, self.folder)?.to_lowercase())?;
                 let copy = f.copies.last()?;
-                let facts = std::fs::metadata(&copy.source).ok();
-                let changed = facts.as_ref().and_then(|m| m.modified().ok());
-                let stamp = (copy.source.clone(), changed, facts.map_or(0, |m| m.len()));
-                let contents = self.format.read(&copy.source).unwrap_or_default();
-                Some((at, Archive { path: f.path, copy, contents, stamp }))
+                let stamp = stamp(copy);
+                let read = || Arc::new(self.format.read(&copy.source).unwrap_or_default());
+                let contents = known.get(&stamp).map_or_else(read, Arc::clone);
+                Some((at, Archive { path: f.path, copy, contents, stamp, by: names[at].1.clone() }))
             })
             .collect();
+        let now = all.iter().map(|(_, a)| (a.stamp.clone(), a.contents.clone()));
+        READ.lock().unwrap_or_else(PoisonError::into_inner).extend(now);
         all.sort_by_key(|(at, _)| *at);
         all.into_iter().map(|(_, archive)| archive).collect()
+    }
+
+    /// The mods' files that lie loose where one of `archives` has a file too, each as an archive of its own.
+    fn loose<'a>(&self, archives: &[Archive], files: &'a [ModFile<'a>]) -> Vec<Archive<'a>> {
+        let packed: BTreeSet<u64> = archives.iter().flat_map(|a| &a.contents.files).map(|f| f.hash).collect();
+        let lie = files.iter().filter(|f| crate::is_under(f.path, self.folder)).filter_map(|f| {
+            let hash = hash(&f.path[self.folder.len() + 1..].to_lowercase());
+            let copy = f.copies.last().filter(|_| packed.contains(&hash))?;
+            let stamp = stamp(copy);
+            let size = u32::try_from(stamp.2).ok()?;
+            let piece = Piece { at: 0, size, unpacked: size, way: Way::Plain };
+            let contents = Contents { files: vec![Packed { hash, pieces: vec![piece] }], names: Vec::new() };
+            Some(Archive { path: f.path, copy, contents: Arc::new(contents), stamp, by: By::Loose })
+        });
+        lie.collect()
     }
 
     /// The files more than one of `archives` has, in different versions.
@@ -311,17 +401,33 @@ impl Archives {
         Some(order)
     }
 
-    /// The files inside the mods' archives that differ between mods, in the order of their names.
-    pub(crate) fn contests(&self, game: &Path, files: &[ModFile]) -> Vec<Contest> {
-        let archives = self.read(&self.names(game, files), files);
-        let shared = self.shared(&archives);
-        let order = Self::chosen(&archives, &shared).unwrap_or_else(|| (0..archives.len()).collect());
+    /// The files inside the mods' archives that differ between mods, in the order of their names, with these `plugins` on.
+    pub(crate) fn contests(&self, game: &Path, files: &[ModFile], plugins: &[String]) -> Vec<Contest> {
+        let (archives, shared, order) = match &self.order {
+            Order::File(name) => {
+                let names: Vec<_> = self.names(name, game, files).into_iter().map(|n| (n, By::Order)).collect();
+                let archives = self.read(&names, files);
+                let shared = self.shared(&archives);
+                let order = Self::chosen(&archives, &shared);
+                (archives, shared, order)
+            }
+            Order::Plugins => {
+                let packed = self.read(&self.with_plugins(plugins), files);
+                let mut archives = self.loose(&packed, files);
+                archives.extend(packed);
+                let shared = self.shared(&archives);
+                (archives, shared, None)
+            }
+        };
+        let order = order.unwrap_or_else(|| (0..archives.len()).collect());
         let mut rank = vec![0; order.len()];
         for (at, &archive) in order.iter().enumerate() {
             rank[archive] = at;
         }
+        // (a loose file may have the same place: both go by the path in the game's folder)
+        let place = if self.order == Order::Plugins { format!("{}\\", self.folder) } else { String::new() };
         let names: HashMap<u64, &String> =
-            archives.iter().flat_map(|a| &a.contents.names).map(|name| (self.format.hash(name), name)).collect();
+            archives.iter().flat_map(|a| &a.contents.names).map(|name| (hash(name), name)).collect();
         let mut contests: Vec<Contest> = shared
             .into_iter()
             .map(|(hash, mut by)| {
@@ -334,9 +440,10 @@ impl Archives {
                         path: archives[a].path.to_owned(),
                         order: archives[a].copy.order,
                         files: archives[a].contents.files.len(),
+                        by: archives[a].by.clone(),
                     })
                     .collect();
-                Contest { hash, name: names.get(&hash).map(|&name| name.clone()), archives }
+                Contest { hash, name: names.get(&hash).map(|name| format!("{place}{name}")), archives }
             })
             .collect();
         contests.sort_by(|a, b| (a.name.is_none(), &a.name).cmp(&(b.name.is_none(), &b.name)));
@@ -346,11 +453,12 @@ impl Archives {
     /// The order file for the user's choices: every archive by name, as the game has no say on one it leaves out. None
     /// when the game's own order is what they want.
     pub(crate) fn order_for_choices(&self, game: &Path, files: &[ModFile]) -> Option<Made> {
+        let Order::File(order_file) = &self.order else { return None };
         if !files.iter().flat_map(|f| &f.copies).any(|c| !c.over.is_empty()) {
             return None;
         }
-        let mut names = self.names(game, files);
-        let archives = self.read(&names, files);
+        let mut names = self.names(order_file, game, files);
+        let archives = self.read(&names.iter().map(|n| (n.clone(), By::Order)).collect::<Vec<_>>(), files);
         let order = Self::chosen(&archives, &self.shared(&archives))?;
         // (the mods' archives trade places among themselves; one of the game's own folder stays where it is)
         let is_ours = |name: &String| {
@@ -363,7 +471,11 @@ impl Archives {
             archives[archive].path[self.folder.len() + 1..].clone_into(&mut names[place]);
         }
         let text: String = names.iter().flat_map(|name| [name, "\r\n"]).collect();
-        Some(Made { path: self.order_path(), content: Content::Bytes(text.into_bytes()), from: Vec::new() })
+        Some(Made {
+            path: format!("{}\\{order_file}", self.folder),
+            content: Content::Bytes(text.into_bytes()),
+            from: Vec::new(),
+        })
     }
 }
 
@@ -394,7 +506,7 @@ mod tests {
         let archives = Archives {
             folder: FOLDER,
             ending: ".archive".into(),
-            order_file: "modlist.txt".into(),
+            order: Order::File("modlist.txt".into()),
             format: Format::Redengine,
             names: None,
         };
@@ -403,7 +515,7 @@ mod tests {
 
     /// Each contest: the file, and its mods, the winner first.
     fn contests(mods: Mods, list: Option<&str>) -> Vec<(String, Vec<usize>)> {
-        let all = with(mods, list, Archives::contests);
+        let all = with(mods, list, |archives, game, files| archives.contests(game, files, &[]));
         all.into_iter().map(|c| (c.name.unwrap(), c.archives.iter().map(|h| h.order).collect())).collect()
     }
 
@@ -442,6 +554,38 @@ mod tests {
         assert_eq!(order_file(mods, None).unwrap(), "b c a d ");
         let wins_already: Mods = &[("a.archive", &[("cat", 1)], &[1]), ("b.archive", &[("cat", 2)], &[])];
         assert_eq!(order_file(wins_already, None), None);
+    }
+
+    #[test]
+    fn a_later_plugins_archive_wins_and_a_loose_file_over_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archives =
+            Archives { folder: "Data", ending: ".bsa".into(), order: Order::Plugins, format: Format::Bsa, names: None };
+        let sources = ["a", "b", "loose"].map(|name| tmp.path().join(name));
+        bsa::write(&sources[0], &[("meshes\\cat.nif", b"a", false), ("meshes\\dog.nif", b"a", true)], false);
+        bsa::write(&sources[1], &[("meshes\\cat.nif", b"b", false), ("meshes\\dog.nif", b"a", false)], false);
+        std::fs::write(&sources[2], "loose").unwrap();
+        let paths = [r"Data\A.bsa", r"Data\B - Textures.bsa", r"data\Meshes\DOG.nif"];
+        let copy = |order: usize| ModCopy { order, from: "", source: sources[order].clone(), over: &[] };
+        let files: Vec<ModFile> =
+            paths.iter().enumerate().map(|(i, path)| ModFile { path, copies: vec![copy(i)] }).collect();
+        let found = |plugins: &[&str]| -> Vec<(String, Vec<By>)> {
+            let plugins: Vec<String> = plugins.iter().map(|&p| p.to_owned()).collect();
+            let all = archives.contests(tmp.path(), &files, &plugins).into_iter();
+            all.map(|c| (c.name.unwrap(), c.archives.into_iter().map(|h| h.by).collect())).collect()
+        };
+        let plugin = |name: &str| By::Plugin(name.to_owned());
+        let (cat, dog) = (r"Data\meshes\cat.nif".to_owned(), r"Data\meshes\dog.nif".to_owned());
+        assert_eq!(
+            found(&["a.esm", "B.esp"]),
+            [
+                (cat.clone(), vec![plugin("B.esp"), plugin("a.esm")]),
+                (dog.clone(), vec![By::Loose, plugin("B.esp"), plugin("a.esm")])
+            ]
+        );
+        assert_eq!(found(&["B.esp", "a.esm"])[0], (cat, vec![plugin("a.esm"), plugin("B.esp")]));
+        assert_eq!(found(&["B.esp"]), [(dog, vec![By::Loose, plugin("B.esp")])], "a's plugin is off");
+        assert_eq!(archives.order_for_choices(tmp.path(), &files), None);
     }
 
     #[test]

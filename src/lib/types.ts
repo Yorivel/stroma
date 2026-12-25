@@ -193,6 +193,14 @@ export interface GameEnded {
   output: string[];
   outputMod: string | null;
   order: ToolOrder | null;
+  /** What it changed in the game's plugin list. */
+  plugins: RunPlugins | null;
+}
+
+/** What a run changed in the plugin list it was given, for the profile it ran with (core: plugin_files::Rewritten). */
+export interface RunPlugins {
+  profile: string;
+  changed: { order: string[]; moved: number; on: string[]; off: string[] };
 }
 
 /** How far the mods are in a game that is starting (core: stroma_vfs::access::Mounting). */
@@ -375,10 +383,25 @@ export interface Requirement {
   optional: boolean;
   /** met: a mod from its page is on; off: installed, all switched off (the one that warns); ignored: off, and the
    *  user said not to warn; missing: not installed (only listed: pages list alternatives and related mods as
-   *  required too); included: off, but the mod has every file of it itself; unchecked: a DLC or a page elsewhere,
+   *  required too); included: off, but the mod has every file of it itself; by-stroma: a program whose work Stroma
+   *  does (another mod manager); unchecked: a DLC or a page elsewhere,
    *  only listed. */
-  state: 'met' | 'off' | 'missing' | 'ignored' | 'included' | 'unchecked';
+  state: 'met' | 'off' | 'missing' | 'ignored' | 'included' | 'by-stroma' | 'unchecked';
   /** The installed mod from its page (the first in the load order), when there is one. */
+  installed: string | null;
+}
+
+/** A mod that mods about to be installed need, and the profile doesn't have on (core: commands/requirements.rs). */
+export interface Needed {
+  modId: number;
+  name: string;
+  /** The mods that need it, and what their pages say about it. */
+  by: { name: string; notes: string | null }[];
+  /** Only mods that come with the new ones need it, not those themselves. */
+  indirect: boolean;
+  /** Every page that names it calls it optional. */
+  optional: boolean;
+  /** The installed mod from its page, which is off; null: it isn't installed. */
   installed: string | null;
 }
 
@@ -506,6 +529,8 @@ export interface PendingInstall {
   parts: PartsView | null;
   /** What its FOMOD installer asks (#61), while unanswered. */
   fomod: FomodQuestion | null;
+  /** The game gets nothing from it, and there is a program in it: a tool, most likely. */
+  program: boolean;
   /** Its files, when they are to be sorted first (#55). */
   sort: { files: FileView[]; layout: Partial<Layout>; look: Look } | null;
   /** The installed mod it replaces, when that is known. */
@@ -536,6 +561,8 @@ export interface FomodState {
     }[];
   }[];
   answers: FomodAnswer[];
+  /** They install no file. */
+  nothing: boolean;
 }
 
 /** What a FOMOD installer asks (core: library::fomod::Question): its name for the mod and picture, and its steps. */
@@ -572,6 +599,8 @@ export interface ListPlace {
   above: { name: string; separator: boolean } | null;
   /** The separator it is under (null: above the first). */
   group: string | null;
+  /** The Nexus Mods pages of the mods that need it: before the first of them that is in the list, else as above. */
+  before?: number[];
 }
 
 /** A mod on its way to a place in the list. */
@@ -611,6 +640,8 @@ export interface InstallReport {
   unhidden: Record<string, string[]>;
   /** The name an update's renamed file gives a mod still carrying the old file's name (#88), by mod: offered only. */
   renames: Record<string, string>;
+  /** The known tools the new mods brought, now among the game's. */
+  tools: string[];
 }
 
 /** Everything the mod list shows for a game (core: commands::GameView). */
@@ -647,6 +678,9 @@ export interface Contest {
   inside?: { name: string | null; files: number };
   /** Winning: the mods it wins over (lowest priority first). Losing: the mod that wins it. */
   mods: string[];
+  /** Losing inside an archive where neither the archives' order nor the mod list's says who wins: what does. By plugins:
+   *  `own` would have to load after `winner`, and why it can't. */
+  decided?: { by: 'plugins'; own: string; winner: string; cannot?: string } | { by: 'loose' };
   /** Those of `mods` with which this conflict is ignored (#84); missing: none. */
   ignored?: string[];
 }
@@ -658,6 +692,49 @@ export interface ModConflicts {
   loses: Contest[];
   /** Every file it provides is won by other mods (its archives' every packed file): the game gets nothing from it. */
   overridden: boolean;
+}
+
+/** What is wrong with a plugin that is on (core: plugin_files::Trouble), and in words. */
+export interface PluginTrouble {
+  kind: 'missing' | 'off' | 'late' | 'damaged';
+  /** The plugins it needs that aren't there, are off or load after it (a damaged one's: none). */
+  masters: string[];
+  text: string;
+}
+
+/** A plugin file of the game (core: commands/plugin_list.rs `PluginView`). */
+export interface PluginFile {
+  name: string;
+  /** The mod it is of; null: it is in the game's folder. */
+  owner: string | null;
+  enabled: boolean;
+  /** The game always loads it itself, first. */
+  fixed: boolean;
+  /** It loads with the master files, before the others. */
+  master: boolean;
+  /** It takes none of the full plugins' places. */
+  light: boolean;
+  /** The plugins it needs. */
+  masters: string[];
+  author: string;
+  description: string;
+  /** Its place as the game counts ("0A", "FE 01C"); null while it is off. */
+  number: string | null;
+  troubles: PluginTrouble[];
+}
+
+/** The Plugins view's list (core: `PluginsView`), in the order the game loads them. */
+export interface PluginsList {
+  /** The folder they are in, in the game's. */
+  folder: string;
+  plugins: PluginFile[];
+  /** How many full and light ones are on, and how many the game takes. */
+  full: number;
+  light: number;
+  maxFull: number;
+  maxLight: number;
+  /** Which mod that is off has each plugin that is needed and missing. */
+  offered: Record<string, string>;
 }
 
 /** How serious a notification is: its icon, how long it stays, and its buttons. */
@@ -936,6 +1013,8 @@ export interface QuickRequest {
   /** Checkboxes on the rows, OK to accept them (VS Code's `canPickMany`): `onaccept` gets the checked items. */
   canPickMany?: boolean;
   onaccept?: (items: PickItem[]) => void;
+  /** What its button says in place of OK (VS Code's `customLabel`). */
+  accept?: string;
 }
 
 /** One entry of a menu: an action, or a separator line. */
@@ -955,10 +1034,18 @@ export interface Tool {
   output?: string;
 }
 
+/** A program picked to be a tool; `known`: its name and arguments are (core: commands/tools.rs). */
+export interface PickedTool {
+  tool: Tool;
+  known: boolean;
+}
+
 /** The Tools view's list (core: commands/tools.rs `ToolsView`): the game's own program first, then its tools. */
 export interface ToolsList {
   gameExe: string | null;
   tools: Tool[];
+  /** The names of those whose program isn't there. */
+  missing: string[];
 }
 
 export type MenuEntry =

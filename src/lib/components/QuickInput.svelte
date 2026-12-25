@@ -15,7 +15,9 @@
    * (commandCenterControl.ts).
    * Multi-select (`canPickMany`, measured live against an extension's showQuickPick): a checkbox on each row (a click
    * on the row toggles it), one before the field toggling all, "N Selected" in a badge at the field's right end and
-   * OK after it; Enter accepts.
+   * OK after it; Enter accepts. There the arrows take the focus into the list, where Space toggles the active row
+   * (quickInput.ts QuickPick.focus); typing goes on in the field.
+   * Tab stays in the box (quickInputController.ts, its own Tab handling).
    */
   import { hover } from '#lib/hover.ts';
   import { scrollbar } from '#lib/scrollbar.ts';
@@ -78,6 +80,15 @@
     giveBack?.(widget);
     giveBack = null;
   }
+
+  /** The request that shows. One that another takes the place of, or that is closed from outside, is cancelled too: what
+   *  waits for its answer goes on (VS Code's quick pick hides and answers with nothing). */
+  let shown: QuickRequest | null = null;
+  $effect(() => {
+    const before = shown;
+    shown = request;
+    if (before && before !== request) untrack(() => before.oncancel?.());
+  });
 
   // A new request: its starting text (selected), its starting row active (default the first).
   $effect(() => {
@@ -147,6 +158,7 @@
   /** Closes it; `cancelled` (Escape, a click outside) tells the request, a pick or a value doesn't. */
   function close(cancelled = true) {
     const { oncancel } = request ?? {};
+    shown = null;
     request = null;
     leave(); // (before what was chosen runs: a window it opens gives the focus back to the same place)
     if (cancelled) oncancel?.();
@@ -174,6 +186,7 @@
   function moveTo(i: number) {
     wanted = i;
     reveal(list, `#${rowId(i)}`);
+    if (request?.canPickMany) list?.focus({ preventScroll: true });
   }
 
   function choose(i: number) {
@@ -271,9 +284,31 @@
       if (request?.canPickMany) accept();
       else if (listed) choose(active);
       else submit();
-    } else if (e.key === ' ' && request?.canPickMany && list?.contains(e.target as Node))
-      choose(active); // (a click on a row put the focus there)
-    else return;
+    } else if (e.key === ' ' && request?.canPickMany && list?.contains(e.target as Node)) choose(active);
+    else {
+      // (typed with the focus in the list: the field gets it)
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) input?.focus();
+      return;
+    }
+    e.preventDefault();
+  }
+
+  /** The keys of the whole box: Tab goes round in it (what is behind it isn't to be reached while it is open). */
+  function boxKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      close(); // (from one of its buttons)
+      return;
+    }
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !widget) return;
+    const stops = [...widget.querySelectorAll<HTMLElement>('button, input, [tabindex="0"]')].filter(
+      (el) => el.tabIndex >= 0 && el.checkVisibility(),
+    );
+    if (!stops.length) return;
+    // (from the list, whose rows the field moves through: as from the field)
+    const at = stops.indexOf((list?.contains(e.target as Node) && input ? input : e.target) as HTMLElement);
+    const next = at + (e.shiftKey ? -1 : 1);
+    stops[(next + stops.length) % stops.length].focus();
     e.preventDefault();
   }
 </script>
@@ -317,6 +352,7 @@
     style:top="{place ? Math.round(windowHeight * place.top) : TOP}px"
     style:left="{Math.round(windowWidth * (place?.centre ?? 0.5) - width / 2)}px"
     style:width="{width}px"
+    onkeydown={boxKeydown}
     onpointerdown={drag}
     ondblclick={(e) => onDragArea(e.target) && (place = null)}
   >
@@ -346,6 +382,7 @@
           role="checkbox"
           aria-checked={allChecked}
           aria-label="Toggle all checkboxes"
+          {@attach hover({ text: 'Toggle all checkboxes' })}
           onclick={toggleAll}
         >
           {#if allChecked}<span class="codicon codicon-check"></span>{/if}
@@ -371,7 +408,7 @@
             </div>{/if}
         </div>{/if}
       {#if request.canPickMany}<div class="quick-input-action">
-          <button class="monaco-button primary" onclick={accept}>OK</button>
+          <button class="monaco-button primary" onclick={accept}>{request.accept ?? 'OK'}</button>
         </div>{/if}
       {#if !listed}<div class={['quick-input-message', { invalid: problem }]}>{message}</div>{/if}
     </div>
@@ -391,7 +428,8 @@
         role="listbox"
         aria-label={request.hideInput ? title : undefined}
         tabindex={request.hideInput ? 0 : -1}
-        aria-activedescendant={request.hideInput && active >= 0 ? rowId(active) : undefined}
+        aria-multiselectable={request.canPickMany}
+        aria-activedescendant={(request.hideInput || request.canPickMany) && active >= 0 ? rowId(active) : undefined}
         onkeydown={keydown}
         style:max-height="{listHeight + 7}px"
         bind:this={list}
@@ -413,17 +451,12 @@
             role="option"
             tabindex="-1"
             aria-selected={i === active}
+            aria-checked={request.canPickMany ? checked.includes(item.id) : undefined}
             aria-disabled={item.disabled}
             aria-label={item.ariaLabel && `${item.ariaLabel}${item.separator && groups ? `, ${item.separator}` : ''}`}
             onclick={() => choose(i)}
           >
-            {#if request.canPickMany}<span
-                class="monaco-checkbox"
-                role="checkbox"
-                aria-checked={checked.includes(item.id)}
-                aria-label={item.label}
-                tabindex="-1"
-              >
+            {#if request.canPickMany}<span class="monaco-checkbox" aria-hidden="true">
                 {#if checked.includes(item.id)}<span class="codicon codicon-check"></span>{/if}
               </span>{/if}
             <span class="label">
@@ -433,7 +466,10 @@
                   </span>{:else}{piece.text}{/if}{/each}{#if item.checked}<span class="codicon codicon-check"
                 ></span>{/if}
             </span>
-            {#if item.description}<span class="label-description description">
+            {#if item.description}<span
+                class="label-description description"
+                {@attach hover({ text: item.description, whenCut: true })}
+              >
                 {#each pieces(item.description, descriptionHits) as piece}{#if piece.match}<span class="highlight">
                       {piece.text}
                     </span>{:else}{piece.text}{/if}{/each}
@@ -596,13 +632,13 @@
   }
   /* The list (quickInput.css, padding.css:301): 22 px rows; its height is set inline (listHeight, plus the padding). */
   .quick-input-list {
+    outline: none; /* (the active row shows where the focus is) */
     overflow-y: auto;
     padding: 0 6px 7px;
     line-height: 22px;
   }
   .quick-input-list.no-input {
     margin-top: 2px;
-    outline: none; /* (the active row shows where the focus is) */
   }
   .row {
     height: 22px;

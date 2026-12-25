@@ -51,10 +51,10 @@ use windows::Win32::Foundation::{HANDLE, HINSTANCE, NTSTATUS};
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
-/// What the hooks need: the stored index's bytes and the game's folder, without a trailing backslash: as an upcased
+/// What the hooks need: the stored index (checked once, as the DLL starts) and the game's folder, without a trailing backslash: as an upcased
 /// key (`name::key`) and as spelt.
 pub(crate) struct State {
-    index: Vec<u8>,
+    index: Stored<'static>,
     game: Vec<u16>,
     game_path: Vec<u16>,
     /// The access log, when one could be opened.
@@ -130,9 +130,10 @@ fn start() {
         Ok(bytes) => bytes,
         Err(e) => return give_up(&format!("the list of its mods' files can't be read, so it ran without them: {e}")),
     };
-    if Stored::new(&bytes).is_err() {
+    // (kept for as long as the program runs)
+    let Ok(stored) = Stored::new(bytes.leak()) else {
         return give_up("the list of its mods' files is damaged, so it ran without them: launch it from Stroma once");
-    }
+    };
     let game = game.to_string_lossy();
     let game = game.trim_end_matches('\\');
     // (written long, so a launch given a short path still matches the long paths a program opens)
@@ -152,7 +153,7 @@ fn start() {
         .map(|o| o.to_string_lossy().trim_end_matches('\\').encode_utf16().collect::<Vec<u16>>())
         .filter(|o| !o.is_empty());
     let state = State {
-        index: bytes,
+        index: stored,
         game: stroma_vfs::name::key(game),
         game_path: game.encode_utf16().collect(),
         log,
@@ -187,8 +188,9 @@ fn start() {
             let detour = names::get_final_path_name_by_handle_w as *mut c_void;
             hook_in(kernelbase, s!("GetFinalPathNameByHandleW"), detour, &names::GET_FINAL_PATH_NAME_BY_HANDLE_W);
             if own.is_some() {
-                let detour = names::get_module_file_name_w as *mut c_void;
-                hook_in(kernelbase, s!("GetModuleFileNameW"), detour, &names::GET_MODULE_FILE_NAME_W);
+                let (wide, ansi) = (names::get_module_file_name_w as *mut _, names::get_module_file_name_a as *mut _);
+                hook_in(kernelbase, s!("GetModuleFileNameW"), wide, &names::GET_MODULE_FILE_NAME_W);
+                hook_in(kernelbase, s!("GetModuleFileNameA"), ansi, &names::GET_MODULE_FILE_NAME_A);
             }
         }
         hook(s!("NtCreateFile"), nt_create_file as *mut c_void, &NT_CREATE_FILE);
@@ -340,10 +342,9 @@ fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Optio
     if output::find(inside).is_some() {
         return redirected(attributes, in_output(state, inside)?, None);
     }
-    let stored = Stored::new(&state.index).ok()?;
-    let (source, layer) = match stored.file(inside) {
+    let (source, layer) = match state.index.file(inside) {
         Some(hit) => (hit.source, Some(hit.layer)),
-        None => (stored.folder_source(inside)?, None),
+        None => (state.index.folder_source(inside)?, None),
     };
     redirected(attributes, source, layer)
 }
@@ -351,7 +352,7 @@ fn redirect(state: &State, inside: &str, attributes: &ObjectAttributes) -> Optio
 /// Whether the file at the full Win32 path `path` is a mod's, as the game sees it.
 fn from_a_mod(state: &State, path: &[u16]) -> bool {
     let inside = in_game(state, path);
-    inside.is_some_and(|inside| Stored::new(&state.index).is_ok_and(|stored| stored.file(&inside).is_some()))
+    inside.is_some_and(|inside| state.index.file(&inside).is_some())
 }
 
 /// `path` (in the game's folder) in `Game Output\`, when the game's writes go there.
@@ -372,11 +373,10 @@ fn exists(state: &State, path: &str) -> Option<bool> {
     if let Some(made) = output::find(path) {
         return Some(made.dir);
     }
-    let stored = Stored::new(&state.index).ok()?;
-    if stored.file(path).is_some() {
+    if state.index.file(path).is_some() {
         return Some(false);
     }
-    if stored.list(path).is_some() {
+    if state.index.has_folder(path) {
         return Some(true);
     }
     listing::real_info(&listing::in_game(state, path)).map(|info| info.is_dir())
@@ -513,9 +513,8 @@ unsafe fn opened(
     }
     // (perhaps a folder: not opened as a file only, as `CreateFileW` opens every file; a file taken for one costs
     // nothing: it is never listed or opened from)
-    let folder = options & FILE_DIRECTORY_FILE != 0
-        || options & FILE_NON_DIRECTORY_FILE == 0
-        || Stored::new(&state.index).is_ok_and(|s| s.list(&inside).is_some());
+    let folder =
+        options & FILE_DIRECTORY_FILE != 0 || options & FILE_NON_DIRECTORY_FILE == 0 || state.index.has_folder(&inside);
     if folder {
         // SAFETY: as above: the handle the successful open wrote.
         listing::track(unsafe { handle.cast::<usize>().read() }, inside);
@@ -525,9 +524,7 @@ unsafe fn opened(
 /// Whether folder `path`'s listing is answered from the index: a mod adds to it, or this session made or deleted
 /// something in it (else the real folder's listing stands).
 pub(crate) fn merged(state: &State, path: &str) -> bool {
-    Stored::new(&state.index).is_ok_and(|s| s.list(path).is_some())
-        || !output::children(path).is_empty()
-        || output::has_deleted_children(path)
+    state.index.has_folder(path) || !output::children(path).is_empty() || output::has_deleted_children(path)
 }
 
 #[allow(clippy::too_many_arguments)] // (NtCreateFile's own)
@@ -679,8 +676,7 @@ fn copy_on_write(inside: Option<&str>, access: u32, share: u32, options: u32, di
     if output::find(path).is_some() || exists(state, path) != Some(false) {
         return None;
     }
-    let stored = Stored::new(&state.index).ok()?;
-    let real = stored.file(path).map_or_else(|| listing::in_game(state, path), |hit| hit.source);
+    let real = state.index.file(path).map_or_else(|| listing::in_game(state, path), |hit| hit.source);
     let output = in_output(state, "")?;
     let under = stroma_vfs::name::key(&String::from_utf16_lossy(&real));
     let mut folder = stroma_vfs::name::key(&String::from_utf16_lossy(&output));
@@ -1175,10 +1171,7 @@ fn source_of(state: &State, path: &str) -> Vec<u16> {
             return made;
         }
     }
-    Stored::new(&state.index)
-        .ok()
-        .and_then(|s| s.file(path))
-        .map_or_else(|| listing::in_game(state, path), |hit| hit.source)
+    state.index.file(path).map_or_else(|| listing::in_game(state, path), |hit| hit.source)
 }
 
 static NT_CREATE_SECTION: OnceLock<usize> = OnceLock::new();

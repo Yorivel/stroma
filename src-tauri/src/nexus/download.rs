@@ -92,7 +92,7 @@ pub async fn file(
     let name = crate::files::FolderName::new(&details.file_name)
         .map_err(|_| Error::nexus(ACTION, format!("a file name Windows can't take: {}", details.file_name)))?
         .to_string();
-    let expected = details.size_in_bytes;
+    let expected = details.size_in_bytes.filter(|&size| size > 0); // (Nexus lists 0 for some files that aren't empty)
     let to = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
     std::fs::create_dir_all(dir).map_err(io("create", dir))?;
@@ -113,7 +113,7 @@ pub async fn file(
             url = Some(mirror(client, credential, link).await?);
         }
         let before = have;
-        let step = if expected.is_some_and(|size| size > 0 && have == size) {
+        let step = if expected.is_some_and(|size| have == size) {
             Step::Whole // (all of it came last time)
         } else {
             fetch(client, url.as_deref().unwrap_or_default(), &part, &mut have, expected, cancel, &mut progress).await?
@@ -211,6 +211,8 @@ async fn fetch(
 
     let response = match client.get_stream(ACTION, url, *have).await {
         Ok(response) => response,
+        // (its reason alone: what was being done is said with the last try's)
+        Err(Error::Nexus { reason, .. }) => return Ok(Step::CutShort(reason)),
         Err(e) => return Ok(Step::CutShort(e.to_string())),
     };
     let resumed = *have > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;

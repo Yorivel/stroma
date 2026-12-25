@@ -280,8 +280,14 @@ pub(super) fn check_files(
         log::info!("vanilla check, {name}: cancelled");
         return Ok(None);
     };
+    let plugin = crate::games::plugin_for(steam_app.app_id);
+    if let Some(official) = plugin.and_then(stroma_game_api::GamePlugin::official) {
+        let apps = crate::games::steam::installed_apps();
+        let left = crate::games::official::leave_out(&mut report, &steam_app.folder, official, steam, &apps);
+        log::info!("vanilla check, {name}: {left} official files that Steam's record of the game doesn't have");
+    }
     // (Stroma's folder DLL and its note: #44)
-    if let Some(dll) = crate::games::plugin_for(steam_app.app_id).and_then(stroma_game_api::GamePlugin::folder_dll) {
+    if let Some(dll) = plugin.and_then(stroma_game_api::GamePlugin::folder_dll) {
         let ours = crate::folder_dll::game_paths(&steam_app.folder, dll);
         report.extra.retain(|p| !ours.iter().any(|o| crate::files::name_key(o) == crate::files::name_key(p)));
     }

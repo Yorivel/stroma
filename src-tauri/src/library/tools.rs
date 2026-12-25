@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use stroma_game_api::{KnownTool, ToolPlace};
+
 use super::GameSetup;
 use crate::error::{Error, Result};
-use crate::files::Document;
+use crate::files::{self, same_name, Document};
 
 /// The tools file's name, in the game's library folder.
 pub const FILE: &str = "Tools.toml";
@@ -95,7 +97,7 @@ the first one and isn't listed here). Edit it while Stroma is closed.";
             "The program: %GAME%\\... in the game's own folder (wherever it is installed on this PC), a path in this
 game's library folder (Mods\\<Mod>\\...), or a full path.",
         ),
-        ("arguments", "What it is given, as on a command line."),
+        ("arguments", "What it is given, as on a command line; %GAME% is the game's folder."),
         ("start-in", "The folder it starts in, written the same ways; left out: the program's own folder."),
         (
             "sees-mods",
@@ -123,6 +125,99 @@ pub fn save(setup: &GameSetup, tools: &[Tool]) -> Result<()> {
         }
     }
     ToolsFile { tools: tools.iter().cloned().map(FileTool::from).collect() }.write(&setup.dir.join(FILE))
+}
+
+/// The tool the program written as `exe` is: a `known` one with its name and arguments, else named after its file.
+/// Whether it is known.
+pub fn of_program(known: &[KnownTool], exe: String) -> (Tool, bool) {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or(&exe);
+    let found = known.iter().find(|k| k.programs.iter().any(|p| same_name(p, file)));
+    let name = found.map_or_else(|| file.rsplit_once('.').map_or(file, |(stem, _)| stem), |k| &k.name).to_owned();
+    let tool = Tool {
+        name,
+        exe,
+        arguments: found.map_or_default(|k| k.arguments.clone()),
+        start_in: String::new(),
+        sees_mods: true,
+        output: String::new(),
+    };
+    (tool, found.is_some())
+}
+
+/// The `known` tools among the mod `name`'s files, each by the first of its programs that is there.
+fn known_in(setup: &GameSetup, known: &[KnownTool], name: &str) -> Result<Vec<Tool>> {
+    let all = files::files_in(&setup.mods_dir().join(name))?;
+    // (the one furthest up: xEdit keeps a second copy in a folder without its scripts)
+    let named = |k: &KnownTool| {
+        let rank = |path: &Path| {
+            let name = path.file_name()?.to_string_lossy();
+            Some((path.components().count(), k.programs.iter().position(|p| same_name(p, &name))?))
+        };
+        all.iter().filter_map(|(path, _)| Some((rank(path)?, path))).min().map(|(_, path)| path)
+    };
+    let programs = known.iter().filter_map(named);
+    // (in the library, never in the game's folder: no game folder needed)
+    Ok(programs.map(|path| of_program(known, written(setup, Path::new(""), path)).0).collect())
+}
+
+/// The archive's folder with the program of one of the `known` tools that stay in a folder of their own; None: it has none.
+pub fn own_folder(known: &[KnownTool], files: &[super::mod_files::FileView]) -> Option<String> {
+    let is_one = |file: &str| {
+        let mut all = known.iter().filter(|k| k.place == ToolPlace::Own).flat_map(|k| &k.programs);
+        all.any(|p| same_name(p, file))
+    };
+    let folders = files.iter().filter(|f| !f.dir).filter_map(|f| {
+        let (folder, file) = f.path.rsplit_once('\\').unwrap_or(("", &f.path));
+        is_one(file).then_some(folder)
+    });
+    folders.min_by_key(|folder| folder.split('\\').count() - usize::from(folder.is_empty())).map(str::to_owned)
+}
+
+/// The `known` tools the mod `name` brought join the game's tools; the names of those that weren't there yet.
+pub fn add_known(setup: &GameSetup, known: &[KnownTool], name: &str) -> Result<Vec<String>> {
+    if known.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut list = tools(setup)?;
+    let mut added = Vec::new();
+    for mut tool in known_in(setup, known, name)? {
+        if list.iter().any(|t| same_name(&t.exe, &tool.exe)) {
+            continue;
+        }
+        let (base, mut n) = (tool.name.clone(), 2);
+        while list.iter().any(|t| same_name(&t.name, &tool.name)) {
+            tool.name = format!("{base} {n}");
+            n += 1;
+        }
+        added.push(tool.name.clone());
+        list.push(tool);
+    }
+    if !added.is_empty() {
+        save(setup, &list)?;
+    }
+    Ok(added)
+}
+
+/// The `known` tools installed on this PC that aren't among the game's yet; `game` is its install folder.
+pub fn installed(setup: &GameSetup, known: &[KnownTool], game: &Path) -> Result<Vec<Tool>> {
+    let list = tools(setup)?;
+    let place = |path: &String| {
+        let (root, rest) = path.split_once('\\')?;
+        let root = if root == GAME_PREFIX { game.to_owned() } else { crate::desktop::known_folder(root)? };
+        Some(root.join(rest)).filter(|exe| exe.is_file())
+    };
+    let there = known.iter().filter_map(|k| k.installed.iter().find_map(place));
+    let there = there.map(|exe| of_program(known, written(setup, game, &exe)).0);
+    Ok(there.filter(|tool| !list.iter().any(|t| same_name(&t.exe, &tool.exe))).collect())
+}
+
+/// What a tool is given: its `arguments` split, with the game's folder where they name it.
+pub fn arguments(tool: &Tool, game: &Path) -> Vec<String> {
+    let folder = game.to_string_lossy();
+    split_arguments(&tool.arguments)
+        .into_iter()
+        .map(|a| a.replace(GAME_PREFIX, folder.trim_end_matches('\\')))
+        .collect()
 }
 
 /// A mod renamed `old` -> `new`: the tools that name it (a program or start folder in it, or it as their output) name
@@ -227,6 +322,69 @@ pub fn split_arguments(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn known() -> Vec<KnownTool> {
+        let one = |name: &str, programs: &[&str], arguments: &str| KnownTool {
+            name: name.into(),
+            programs: programs.iter().map(ToString::to_string).collect(),
+            arguments: arguments.into(),
+            place: ToolPlace::Own,
+            installed: vec![format!(r"%GAME%\{}", programs[0])],
+        };
+        vec![one("Edit", &["Edit64.exe", "Edit.exe"], r#"-x -D:"%GAME%\Data""#), one("Sort", &["Sort.exe"], "")]
+    }
+
+    #[test]
+    fn a_known_program_gets_its_name_and_arguments() {
+        let (tool, is_known) = of_program(&known(), r"Mods\A\bin\EDIT.exe".into());
+        assert!(is_known);
+        assert_eq!((tool.name.as_str(), tool.sees_mods), ("Edit", true));
+        assert_eq!(arguments(&tool, Path::new(r"C:\A Game")), ["-x", r"-D:C:\A Game\Data"]);
+        let (tool, is_known) = of_program(&known(), r"Mods\A\My.Tool.exe".into());
+        assert_eq!((tool.name.as_str(), tool.arguments.as_str(), is_known), ("My.Tool", "", false));
+    }
+
+    #[test]
+    fn a_new_mods_known_tools_join_the_list_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let setup = GameSetup::at(tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        crate::testing::files(
+            &setup.mods_dir(),
+            &[("Tools\\Edit.exe", ""), ("Tools\\x\\Edit64.exe", ""), ("Tools\\Sort.exe", ""), ("Tools\\Other.exe", "")],
+        );
+        save(&setup, &[tool("sort", r"C:\Mine\Sort.exe")]).unwrap();
+        assert_eq!(add_known(&setup, &known(), "Tools").unwrap(), ["Edit", "Sort 2"]);
+        let list: Vec<_> = tools(&setup).unwrap().into_iter().map(|t| t.exe).collect();
+        assert_eq!(list, [r"C:\Mine\Sort.exe", r"Mods\Tools\Edit.exe", r"Mods\Tools\Sort.exe"]);
+        assert_eq!(add_known(&setup, &known(), "Tools").unwrap(), [""; 0], "(there already)");
+    }
+
+    #[test]
+    fn a_tools_own_folder_is_the_one_furthest_up() {
+        let folder = |paths: &[&str], known: &[KnownTool]| {
+            let tmp = tempfile::tempdir().unwrap();
+            crate::testing::files(tmp.path(), &paths.iter().map(|p| (*p, "")).collect::<Vec<_>>());
+            own_folder(known, &super::super::mod_files::list(tmp.path(), &[]).unwrap())
+        };
+        assert_eq!(folder(&[r"E 1\More\Edit64.exe", r"E 1\Edit.exe"], &known()).as_deref(), Some("E 1"));
+        assert_eq!(folder(&["Sort.exe", r"a\Edit.exe"], &known()).as_deref(), Some(""));
+        assert_eq!(folder(&["Other.exe"], &known()), None);
+        let of_the_game: Vec<_> = known().into_iter().map(|k| KnownTool { place: ToolPlace::Game, ..k }).collect();
+        assert_eq!(folder(&["Sort.exe"], &of_the_game), None);
+    }
+
+    #[test]
+    fn an_installed_tool_is_offered_until_it_is_in_the_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (setup, game) = (GameSetup::at(tmp.path().join("Library")), tmp.path().join("Game"));
+        setup.create_folders().unwrap();
+        crate::testing::files(&game, &[("Sort.exe", "")]);
+        let found = installed(&setup, &known(), &game).unwrap();
+        assert_eq!(found.iter().map(|t| t.exe.as_str()).collect::<Vec<_>>(), [r"%GAME%\Sort.exe"]);
+        save(&setup, &found).unwrap();
+        assert_eq!(installed(&setup, &known(), &game).unwrap(), []);
+    }
 
     fn tool(name: &str, exe: &str) -> Tool {
         Tool {

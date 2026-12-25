@@ -7,7 +7,8 @@
    * the icon and the message (13 px semibold, 2 px above and 12 px below) over its detail (descriptionForeground,
    * 20 px lines); the buttons at the bottom right (16 px above, 4 px apart). Escape cancels, Tab stays inside, the
    * first button has the focus (or the dialog's first input, which dialog.ts focuses when it has one), Left / Right
-   * move between the buttons. While it is open the window's shortcuts are held back and its title bar buttons dim.
+   * move between the buttons. On a choice (a radio button, a checkbox) Enter is the primary button, as in Windows'
+   * dialogs: Space picks. While it is open the window's shortcuts are held back and its title bar buttons dim.
    */
   import { holdFocus } from '#lib/focus.ts';
   import { onMount, type Snippet } from 'svelte';
@@ -52,7 +53,10 @@
     (
       box.querySelector<HTMLElement>('input') ??
       buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)') ??
-      buttonRow.querySelector<HTMLElement>('button')
+      // (nothing to confirm yet: the first choice; a button that is off can't have the focus, nor hear Escape)
+      box.querySelector<HTMLElement>('[role="radio"][tabindex="0"], [role="checkbox"]') ??
+      buttonRow.querySelector<HTMLElement>('button:not(:disabled)') ??
+      box
     )?.focus();
     return () => {
       delete document.documentElement.dataset.modal;
@@ -81,6 +85,9 @@
       const at = list.indexOf(document.activeElement as HTMLElement);
       list[(at + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length]?.focus();
       e.preventDefault();
+    } else if (e.key === 'Enter' && document.activeElement?.matches('[role="radio"], [role="checkbox"]')) {
+      e.preventDefault();
+      if (!e.repeat) buttonRow.querySelector<HTMLElement>('button.primary:not(:disabled)')?.click();
     }
     // (the window's shortcuts are held back meanwhile, as under a modal)
     e.stopPropagation();

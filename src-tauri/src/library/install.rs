@@ -31,6 +31,8 @@ use crate::library::mod_files::{self, FileView};
 use crate::library::mod_info::{self, ModInfo};
 use crate::library::GameSetup;
 
+use stroma_game_api::{is_document, GamePlugin};
+
 /// The archive types Stroma installs (their extensions, lower case), for the file picker and dropped files.
 pub const ARCHIVES: &[&str] = &["zip", "7z", "rar"];
 
@@ -122,6 +124,21 @@ impl Staged {
             self.info.layout = (*layout != self.own).then(|| layout.kept(only_entry(&self.all()).as_deref()));
         }
         self.layout = layout.clone();
+        Ok(())
+    }
+
+    /// Makes it a tool that runs from its own folder: its files as the archive has them, from the folder `top` (None: as they
+    /// are laid out), or as its installer was answered; none put where the game would look for it.
+    pub fn keep_as_tool(&mut self, top: Option<String>) -> Result<()> {
+        if let Some(plan) = self.planned()? {
+            self.link(plan)?;
+        } else {
+            let layout = top.map_or_else(|| self.layout.clone(), Layout::of);
+            self.put_in_place(&layout)?;
+            self.layout = layout;
+        }
+        self.info.set_parts(None);
+        self.info.tool = Some(mod_info::ToolFiles::Own);
         Ok(())
     }
 
@@ -316,10 +333,48 @@ impl Staged {
         Ok(installer.state(answers))
     }
 
+    /// Everything its installer offers, chosen: of the groups that take one, the last.
+    #[cfg(test)]
+    pub fn everything(&self) -> Vec<fomod::Answer> {
+        let mut answers: Vec<fomod::Answer> = Vec::new();
+        for _ in 0..20 {
+            let state = self.fomod_state(&answers).unwrap();
+            let groups = state.steps.iter().flat_map(|step| step.groups.iter().map(move |group| (step, group)));
+            let all: Vec<fomod::Answer> = groups
+                .map(|(step, group)| {
+                    let mut chosen: Vec<String> = group.options.iter().map(|o| o.name.clone()).collect();
+                    if matches!(group.kind, fomod::GroupKind::ExactlyOne | fomod::GroupKind::AtMostOne) {
+                        chosen.drain(..chosen.len().saturating_sub(1));
+                    }
+                    fomod::Answer { step: step.name.clone(), group: group.name.clone(), chosen }
+                })
+                .collect();
+            if all == answers {
+                break;
+            }
+            answers = all; // (they can show more steps)
+        }
+        answers
+    }
+
+    /// What its installer names and the archive doesn't have.
+    #[cfg(test)]
+    pub fn unfound(&self) -> Vec<String> {
+        let paths: Vec<String> = self.files().unwrap().into_iter().map(|f| f.path).collect();
+        self.fomod.as_ref().map_or_default(|i| i.unfound(&paths))
+    }
+
     /// A picture of its installer's (a path in the archive): the file's bytes.
     pub fn fomod_image(&self, path: &str) -> Result<Vec<u8>> {
         let file = self.all().join(mod_files::inside(path)?);
         std::fs::read(&file).map_err(io("read", &file))
+    }
+
+    /// Where its files go as its installer was answered; None: it has none, or wasn't.
+    fn planned(&self) -> Result<Option<Vec<(String, String)>>> {
+        let Some(installer) = self.fomod.as_ref().filter(|_| self.answered) else { return Ok(None) };
+        let paths: Vec<String> = self.files()?.into_iter().filter(|f| !f.dir).map(|f| f.path).collect();
+        Ok(Some(installer.plan(&self.info.fomod, &paths)))
     }
 
     /// Lays it out by its installer's `answers` (as they hold: [`Installer::state`]), which `Mod.toml` keeps.
@@ -330,6 +385,20 @@ impl Staged {
         let plan = installer.plan(&answers, &paths);
         self.link(plan.clone())?;
         self.prepare(judge, |me| me.link(plan.clone()))?;
+        // (its paths are in the folder the game's mods start in, also when none of them says so: `ParticleLights\a.ini`)
+        if let Some(start) = judge.plugin.and_then(GamePlugin::mods_start_in).filter(|_| self.look.used == 0) {
+            let inside = plan.iter().map(|(from, to)| {
+                let to = if is_document(to) { to.clone() } else { format!("{start}\\{to}") };
+                (from.clone(), to)
+            });
+            let inside: Vec<(String, String)> = inside.collect();
+            self.link(inside.clone())?;
+            self.prepare(judge, |me| me.link(inside.clone()))?;
+            if self.look.used == 0 {
+                self.link(plan.clone())?;
+                self.prepare(judge, |me| me.link(plan.clone()))?;
+            }
+        }
         let about = installer.about;
         self.info.author = self.info.author.take().or(about.author);
         self.info.version = self.info.version.take().or(about.version);
@@ -763,7 +832,7 @@ impl GameSetup {
             updates: old.updates,
             notes: old.notes.or_else(|| staged.info.notes.clone()),
             imported_from: old.imported_from.or_else(|| staged.info.imported_from.clone()),
-            tool: old.tool,
+            tool: staged.info.tool.or(old.tool),
             ignored_requirements: old.ignored_requirements,
             requirement: old.requirement,
             edited,
@@ -840,8 +909,7 @@ fn only_entry(dir: &Path) -> Option<String> {
 /// Where the mod's files start in `all`, an unpacked archive: at its top, or in the one folder it holds when that is all there is (most
 /// archives wrap their files in a folder named after the mod), unless that folder is content itself.
 fn content_root(all: &Path, judge: Judge) -> String {
-    let content =
-        |name: &String| judge.plugin.is_some_and(|p| p.content_folders().iter().any(|c| c.eq_ignore_ascii_case(name)));
+    let content = |name: &String| judge.plugin.is_some_and(|p| p.is_content(name));
     only_entry(all).filter(|only| all.join(only).is_dir() && !content(only)).unwrap_or_default()
 }
 
@@ -932,6 +1000,23 @@ mod tests {
         let lib = GameSetup::at(dir.path().join("Game"));
         lib.create_folders().unwrap();
         (dir, lib)
+    }
+
+    #[test]
+    fn a_zip_packed_another_way_is_read_too() {
+        let (dir, lib) = library();
+        let methods = [zip::CompressionMethod::Bzip2, zip::CompressionMethod::Xz, zip::CompressionMethod::Ppmd];
+        for (n, method) in methods.into_iter().enumerate() {
+            let archive = dir.path().join(format!("Mod {n}.zip"));
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            zip.start_file("a.txt", zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+            zip.write_all(b"the same text, the same text").unwrap();
+            zip.finish().unwrap();
+            let name = mod_name(&archive, None).unwrap();
+            install(&lib, &archive, &name).unwrap();
+            let text = std::fs::read_to_string(lib.mods_dir().join(name).join("a.txt")).unwrap();
+            assert_eq!(text, "the same text, the same text", "{method}");
+        }
     }
 
     #[test]
@@ -1188,6 +1273,61 @@ mod tests {
     }
 
     #[test]
+    fn a_tools_files_stay_as_its_archive_has_them() {
+        let (tmp, lib) = library();
+        let files =
+            [("Tool 1\\Tool.exe", ""), ("Tool 1\\ui\\x.css", ""), ("Tool 1\\meta\\1.paz", ""), ("note.txt", "")];
+        let mut staged = stage(&lib, tmp.path(), "tool.zip", &files);
+        staged.keep_as_tool(Some("Tool 1".into())).unwrap();
+        assert_eq!(laid(&staged), [r"meta\1.paz", "Tool.exe", r"ui\x.css"]);
+        assert_eq!((staged.info.tool, staged.info.layout.is_none()), (Some(mod_info::ToolFiles::Own), true));
+        let name = FolderName::new("Tool").unwrap();
+        lib.finish(staged, &name, false).unwrap();
+        assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+    }
+
+    const FOMOD: &str = r#"<config><moduleName>M</moduleName><requiredInstallFiles>
+        <folder source="00" destination="" /></requiredInstallFiles></config>"#;
+
+    #[test]
+    fn a_tool_mod_can_leave_the_game_and_keeps_its_installers_choice() {
+        let (tmp, lib) = library();
+        let name = FolderName::new("Tool").unwrap();
+        let of_the_game = |lib: &GameSetup| {
+            let mut staged = stage(lib, tmp.path(), "tool.zip", &[("Tool.exe", ""), ("ui/x.css", "")]);
+            staged.info.tool = Some(mod_info::ToolFiles::Game);
+            lib.finish(staged, &name, false).unwrap();
+        };
+        of_the_game(&lib);
+        let mut staged =
+            stage(&lib, tmp.path(), "f.zip", &[("fomod/ModuleConfig.xml", FOMOD), ("00/T.exe", ""), ("01/T.exe", "")]);
+        staged.fomod_ready(|_| FileState::Missing, CRIMSON).unwrap();
+        staged.keep_as_tool(Some("01".into())).unwrap();
+        assert_eq!(laid(&staged), ["T.exe"], "what the installer chose, not the archive");
+        lib.finish(staged, &name, false).unwrap();
+        assert_eq!(lib.mod_info(&name).tool, Some(mod_info::ToolFiles::Own));
+    }
+
+    #[test]
+    fn an_installers_files_go_where_the_games_mods_start() {
+        let (tmp, lib) = library();
+        let skyrim = Judge { plugin: crate::plugins::for_steam(489_830), game: None };
+        let laid_out = |files: &[(&str, &str)]| {
+            let archive = tmp.path().join("f.zip");
+            zip_with(&archive, &[&[("fomod/ModuleConfig.xml", FOMOD)], files].concat());
+            let mut staged = lib.stage(&archive, skyrim, Unpacker::default(), None).unwrap();
+            staged.fomod_ready(|_| FileState::Missing, skyrim).unwrap();
+            laid(&staged)
+        };
+        assert_eq!(
+            laid_out(&[("00/ParticleLights/lamp.ini", ""), ("00/r.txt", "")]),
+            [r"Data\ParticleLights\lamp.ini", "r.txt"]
+        );
+        assert_eq!(laid_out(&[("00/Data/Lamps/a.ini", "")]), [r"Data\Lamps\a.ini"]);
+        assert_eq!(laid_out(&[("00/meshes/a.nif", ""), ("00/Lamps/a.ini", "")]).len(), 2);
+    }
+
+    #[test]
     fn an_unfinished_stage_is_removed() {
         let (dir, lib) = library();
         let archive = dir.path().join("m.zip");
@@ -1216,6 +1356,10 @@ mod tests {
         let (dir, lib) = library();
         let deep = [("Cool/README.txt", ""), ("Cool/Root/bin64/x.asi", "x")];
         assert_eq!(laid(&stage(&lib, dir.path(), "deep.zip", &deep)), ["bin64\\x.asi"]);
+        // (the game's own folder is no wrapper, unless the game gets nothing from it so)
+        assert_eq!(laid(&stage(&lib, dir.path(), "own.zip", &[("ui/x.css", "x")])), ["ui\\x.css"]);
+        let named = [("UI/bin64/x.asi", "x"), ("UI/readme.txt", "")];
+        assert_eq!(laid(&stage(&lib, dir.path(), "named.zip", &named)), ["bin64\\x.asi", "readme.txt"]);
 
         let inner = dir.path().join("Inner.zip");
         zip_with(&inner, &[("Inner/ui/x.css", "x")]);

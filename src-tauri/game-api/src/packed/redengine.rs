@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::path::Path;
 
-use super::{Contents, Packed, Piece};
+use super::{Contents, Packed, Piece, Way};
 
 /// Where the list of paths starts, when the header says there is one.
 const PATHS_AT: u64 = 0xAC;
@@ -36,7 +36,12 @@ pub fn read(path: &Path) -> Result<Contents> {
         .as_chunks::<PIECE>()
         .0
         .iter()
-        .map(|p| Piece { at: u64::from_le_bytes(array(p, 0)), size: u32_at(p, 8), unpacked: u32_at(p, 12) })
+        .map(|p| Piece {
+            at: u64::from_le_bytes(array(p, 0)),
+            size: u32_at(p, 8),
+            unpacked: u32_at(p, 12),
+            way: Way::Plain,
+        })
         .collect();
     let files = entries.as_chunks::<ENTRY>().0.iter().take(count).map(|e| {
         let its = pieces.get(u32_at(e, 20) as usize..u32_at(e, 24) as usize).unwrap_or_default();
@@ -48,11 +53,6 @@ pub fn read(path: &Path) -> Result<Contents> {
         size => block(&mut file, PATHS_AT, size).ok().and_then(|list| paths(&list)).unwrap_or_default(),
     };
     Ok(Contents { files, names })
-}
-
-/// The hash the index has a path by.
-pub fn hash(path: &str) -> u64 {
-    path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// A piece as the archive at `path` has it.
@@ -126,7 +126,7 @@ pub fn write(path: &Path, files: &[(&str, u8)], named: bool) {
     let mut index = [&[0; 16][..], &count.to_le_bytes(), &[0; 8]].concat();
     for (i, (p, _)) in (0u32..).zip(files) {
         let its = [i.to_le_bytes(), (i + 1).to_le_bytes()].concat();
-        index.extend([&hash(p).to_le_bytes()[..], &[0; 12], &its, &[0; 28]].concat());
+        index.extend([&super::hash(p).to_le_bytes()[..], &[0; 12], &its, &[0; 28]].concat());
     }
     for (at, _) in (contents..).zip(files) {
         index.extend([&at.to_le_bytes()[..], &1u32.to_le_bytes(), &1u32.to_le_bytes()].concat());
@@ -153,7 +153,7 @@ mod tests {
         write(&path, &[("base\\cat.mesh", 7)], true);
         let read_back = read(&path).unwrap();
         let [cat] = &read_back.files[..] else { panic!() };
-        assert_eq!((cat.hash, cat.pieces.len()), (hash("base\\cat.mesh"), 1));
+        assert_eq!((cat.hash, cat.pieces.len()), (super::super::hash("base\\cat.mesh"), 1));
         assert_eq!(stored(&path, &cat.pieces[0]).unwrap(), [7]);
         assert_eq!(read_back.names, ["base\\cat.mesh"]);
         write(&path, &[("base\\cat.mesh", 7)], false);

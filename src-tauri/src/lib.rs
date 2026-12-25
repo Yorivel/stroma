@@ -38,6 +38,7 @@ mod net;
 mod nexus;
 mod notice;
 mod other_managers;
+mod plugin_files;
 mod plugins;
 mod profile_folders;
 mod progress;
@@ -154,6 +155,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::tools,
         commands::save_tools,
         commands::pick_tool,
+        commands::installed_tools,
         commands::run_tool,
         commands::mod_program,
         commands::run_program,
@@ -180,6 +182,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::save_editor_file,
         commands::let_mod_win,
         commands::ignore_conflicts,
+        commands::plugin_files,
+        commands::set_plugins_enabled,
+        commands::move_plugin_below,
+        commands::take_over_plugins,
+        commands::move_plugins,
         commands::use_tool_order,
         commands::game_update,
         commands::take_given,
@@ -255,6 +262,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::downloads,
         commands::nexus_pages,
         commands::note_requirements,
+        commands::needed_mods,
         commands::page_renames,
         commands::ignore_requirement,
         commands::nexus_description,

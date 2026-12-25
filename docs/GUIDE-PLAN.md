@@ -67,13 +67,20 @@ followed once **as the page says it**, in the build that is going to be released
       pictures.
 - [ ] A first start (a fresh user data folder): the welcome, then Get Started; each tick comes when its step really happened.
 
-**Merging this with `feat/skyrim`** (saved mod lists, `library/saved_order.rs`)
+**One release with everything** (the user's decision, 2026-12-25: UX, Skyrim and this branch together; #93)
 
-- [ ] `commands/launch.rs`, `commands/mod_list.rs`, `lib.rs`, `library/install.rs` and the changelog conflict: keep both sides. In
-      `launch.rs`, `save_mod_list` comes right before the order is read.
-- [ ] The plugin order is part of the list, so a change to it has to be unsaved as well: every command that changes it goes through
-      `undoable`. `turned` compares the saved list with the one there is, so a plugin that only came with an install must be put into the
-      saved list too (`change_saved`), or the dot stays after undoing. Add a test for both.
+`claude/kind-hopper-9t1a1w` has `feat/skyrim` as of `6cb8361` merged in, the conflicts resolved. The main agent tests it on the user's PC
+and does the push to `main`; the user gives the final OK.
+
+- [ ] Commits on `feat/skyrim` after `6cb8361`: merge them in as well.
+- [ ] The conflicts were in `commands/launch.rs` (Play Anyway beside the mods' own loader), `commands/mod_list.rs`, `library/install.rs`
+      and `lib.rs`: read that merge once.
+- [ ] Skyrim through SKSE once more, its folder not as Steam installed it: Play Anyway, then the loader starts it.
+- [ ] Move a plugin in the Plugins view: the profile's tab gets the dot; Ctrl+S; Don't Save brings the order back.
+- [ ] LOOT changes the plugin list: taken over, with the dot (saved at once when the profile has no tab open), and Undo works.
+- [ ] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
+- [ ] Open: the import from Mod Organizer 2 and Vortex doesn't bring Skyrim's plugin order (`loadorder.txt`, `plugins.txt`) along.
+- [ ] Open: the guide has nothing about Skyrim's Plugins view or SKSE yet.
 
 **Saving a mod list**
 

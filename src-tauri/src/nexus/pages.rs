@@ -6,10 +6,15 @@ use serde::{Deserialize, Serialize};
 
 use super::client::Client;
 use crate::error::{Error, Result};
-use crate::library::mod_info::Requirement;
+use crate::library::mod_info::{one_of_many, Requirement};
 
 /// How many pages one request asks for.
 const BATCH: usize = 50;
+
+/// How many required mods Nexus names of each page in such a request; of a page with more they are asked for one by one.
+const LISTED: usize = 20;
+/// How many it names at most then.
+const MOST: usize = 100;
 
 /// What a mod page says of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +88,7 @@ fn requirements<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<V
         name: given(o.mod_name).unwrap_or_default(),
         url: given(o.url).filter(|_| o.external_requirement),
         notes: given(o.notes),
-        dlc: false,
+        ..Requirement::default()
     });
     let dlcs = answer.dlc_requirements.into_iter().map(|d| Requirement {
         name: given(d.game_expansion.and_then(|e| e.name)).unwrap_or_default(),
@@ -113,17 +118,42 @@ pub async fn fetch(client: &Client, domain: &str, ids: &[u64]) -> Result<Vec<Pag
                          modId name summary author endorsements version pictureUrl thumbnailUrl status \
                          modRequirements { nexusRequirements { nodes { modId modName notes url externalRequirement } } \
                          dlcRequirements { gameExpansion { name } notes } } } } }";
+    let plugin = crate::plugins::installed().find(|p| p.game().nexus_domain == domain);
     let mut pages = Vec::new();
     for batch in ids.chunks(BATCH) {
         let ids: Vec<_> = batch.iter().map(|id| serde_json::json!({ "gameDomain": domain, "modId": id })).collect();
         let variables = serde_json::json!({ "ids": ids, "count": BATCH });
         let answer = client.graphql("reading mod pages", QUERY, variables, None).await?;
         let nodes = answer.pointer("/legacyModsByDomain/nodes").cloned().unwrap_or_default();
-        pages.extend(
-            serde_json::from_value::<Vec<Page>>(nodes).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?,
-        );
+        let mut read: Vec<Page> =
+            serde_json::from_value(nodes).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?;
+        for page in &mut read {
+            if page.requirements.iter().filter(|r| !r.dlc).count() >= LISTED {
+                match all_required(client, domain, page.mod_id).await {
+                    Ok(all) => page.requirements = all,
+                    Err(e) => log::warn!("{}: only the first {LISTED} it requires are known: {e}", page.name),
+                }
+            }
+            let named = std::mem::take(&mut page.requirements);
+            page.requirements = named.into_iter().map(|r| r.recognised(domain, plugin)).collect();
+            one_of_many(&page.name, &mut page.requirements);
+        }
+        pages.append(&mut read);
     }
     Ok(pages)
+}
+
+/// Everything the page `id` lists as required.
+async fn all_required(client: &Client, domain: &str, id: u64) -> Result<Vec<Requirement>> {
+    const QUERY: &str = "query($ids: [CompositeDomainWithIdInput!]!, $listed: Int) { legacyModsByDomain(ids: $ids, \
+                         count: 1) { nodes { modId name \
+                         modRequirements { nexusRequirements(count: $listed) { nodes { modId modName notes url \
+                         externalRequirement } } dlcRequirements { gameExpansion { name } notes } } } } }";
+    let variables = serde_json::json!({ "ids": [{ "gameDomain": domain, "modId": id }], "listed": MOST });
+    let answer = client.graphql("reading mod pages", QUERY, variables, None).await?;
+    let node = answer.pointer("/legacyModsByDomain/nodes/0").cloned().unwrap_or_default();
+    let page: Page = serde_json::from_value(node).map_err(|e| Error::nexus("reading mod pages", e.to_string()))?;
+    Ok(page.requirements)
 }
 
 #[cfg(test)]

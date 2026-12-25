@@ -25,6 +25,11 @@ folders = ["archive", "bin", "engine", "mods", "r6", "red4ext"]
 [mods.loose-files]
 "*.archive" = 'archive\pc\mod'
 "*.xl" = 'archive\pc\mod'
+"*reshade.ini" = 'bin\x64'
+"*reshadepreset.ini" = 'bin\x64'
+
+[mods.top-folders]
+reshade-shaders = 'bin\x64\reshade-shaders'
 
 # The game's files packed in mods' archives. The archive loaded first wins a file that several have: by name, unless
 # modlist.txt has another order.

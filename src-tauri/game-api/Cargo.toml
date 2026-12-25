@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # Kraken, for the lists of paths in REDengine's archives (packed/redengine.rs)
 oozextract = "0.5"
+# the files in Skyrim's archives (packed/bsa.rs)
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-decode", "safe-encode", "frame"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 

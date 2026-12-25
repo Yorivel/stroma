@@ -565,6 +565,11 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   and its row says "Tool" as a dim label description after its name (its hover says where the files go). In a mod's
   window, a program (`.exe`, `.bat`, `.cmd`, not hidden) has Run and Add to Tools first in its menu, as text files have
   Edit; Add to Tools says so in a notification with Show Tools.
+- Add Tool... first lists the known tools that are installed (as Add Configuration... lists its templates), then Browse...; with none, the
+  file picker opens at once. One picked that is known gets its name and arguments, any other has its name typed in its row.
+- An archive with a program and nothing for the game: the window that sorts files has Install as Tool as its first button. A tool the
+  game's file knows (`[[tool]]`) is installed as one without a question, told in a notification with Show Tools.
+- A tool whose program isn't there is dimmed, with a warning mark at its row's end.
 - Commands as VS Code's debug ones: Tools: Run Chosen Tool (Start Debugging; F5 left unbound, as a stray press would
   launch the game), Launch Profile (Run Without Debugging, Ctrl+F5: the profile shown), Tools: Select and Run... (Select and Start
   Debugging), Tools: Add Tool... (Add Configuration...); a Run menu in the menu bar holds them, with Check Game Files
@@ -586,11 +591,17 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   Output's rows have no Show in Mod List. Collapse All in the title, as Search's.
 - A file's row leads to the other mods: "Go to 'Gamma'" for each (more than three in a submenu, "Go to Mod"); on a loose
   file that loses, "Move Below 'Gamma'" makes the row's mod win it (Stroma's own; files in archives have Let This Mod
-  Win). In the mod window's Conflicts tab too.
+  Win). In the mod window's Conflicts tab too. Ctrl+Z and Ctrl+Y undo and redo the profile's changes here as in the mod list.
+- Skyrim's archives (`.bsa`): the later plugin's wins, and a loose file over all of them. A file that loses to another
+  archive has "Load A.esp After B.esp", grey where that can't be (its tooltip says why: B needs A, or A is a master file), and "Show
+  A.esp in Plugins"; one that loses to a loose file says so in its tooltip.
 - Ignore Conflict (#84, Stroma's own), after the winners' entries: hides that file between the row's mod and the mods at
   its end, here, in the mod's window and in the mod list's flags, counts and row colours; who wins stays. Per
   profile (`Load order.toml`, `[[ignored-conflict]]`). Show Ignored Conflicts in the title (`eye`), there once something is ignored, off by default and remembered (`State.toml`): they show
   dimmed, Ignore Conflict ticked. Not offered for packed files without a name: nothing would tell them apart.
+- The Plugins view (Stroma's own; its model is Mod Organizer 2's plugin list, on VS Code's tree with checkboxes) is only on the
+  activity bar for a game that has plugin files. What the game loads by itself is folded under a heading and can't be changed; a
+  drop that the game wouldn't keep (a master file under the others) says why at the pointer.
 - No status bar item (unlike VS Code's problems item): conflicts aren't problems to resolve, and the mod list's flags
   show them already (the user's call, 2026-12-20).
 - The mod list: a flag in a mod's Flags column (`arrow-up` green: it wins files, `arrow-down` red: it loses some,
@@ -616,7 +627,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   several body mods) and related mods as required too, so one that isn't installed only shows on the mod page (with
   Get), never as a warning (0.24.0 warned about those as well: 46 of the user's mods, 43 of them for that). Nor does
   one whose author's note calls it optional ("Optional", "Recommended", "not required", "only if", "if you
-  want/install/use": `Requirement::optional`); the mod page says Optional. Nor one the mod ships whole itself: every
+  want/install/use", "pick one", "or Nemesis", "for VR": `Requirement::optional`, worded after 900 real notes); the mod
+  page says Optional. Nor another mod manager or an ASI loader, whose work Stroma does (`GamePlugin::needs`,
+  `Requirement::recognised`, which also finds the page behind an address such as SKSE's site). Nor one the mod ships whole itself: every
   file of the installed one is in the mod at the same place (case ignored, hidden files left out: `mod_includes`; a
   mod built on another one that copies it, like Crowd Scanner Expansion with all 25 scripts of Crowd Scanner); the
   mod page says Included in this mod. Checked only for those switched off, so a list costs no extra reads otherwise.
@@ -626,6 +639,12 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   `ignored-requirements`). The filter Requirements Switched Off finds them. The requirements come with the pages Stroma
   reads anyway (`nexus/pages.rs`, `modRequirements`) and are kept in each `Mod.toml` (`[[requirement]]`); DLCs and
   pages elsewhere are listed on the mod page only, never warned about.
+- What a new mod needs (#90, Stroma's own; VS Code installs an extension's dependencies without asking, but those are few
+  and exact, and Nexus pages list alternatives and mods for a single option too): `workbench/needed.ts` asks once before
+  a mod comes in, wherever it is installed from (not for updates, a collection's own run, or a mod whose page has one in
+  the profile), in the multi-select quick pick of Update All Mods. It stays open without the focus, as a link may
+  come from the browser. Escape installs nothing. No question when only optional ones are missing. A page with several main
+  files asks which. The core (`commands/requirements.rs`) follows the missing ones' own pages.
 - Compare with 'Gamma' on a loose text file (here and in the Explorer view, whose file is compared with those it wins
   over; more than three mods: a submenu): Monaco's diff editor with VS Code's defaults, in an editor tab
   (fileCommands.ts COMPARE_RESOURCE_COMMAND_ID; the file compared with at the left). The right one is the row's mod's
@@ -788,7 +807,9 @@ rgba(255,255,255,.05)`, hover `.08` / border `.3`; inside, centred: `codicon-sea
   extension (Parity: Show Test Pick Many), every box equal relative to the widget: the toggle-all checkbox (15 px) before
   the field, the field 5 px after it, "N Selected" in the badge 4 px from the filter's right end (10 px text, 4 x 6
   padding, fully rounded: Modern UI), OK 6 px after the field (24 px), rows with a 15 px checkbox 4 px down and the
-  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts.
+  label 5 px after it. No row is active when it opens; a click on a row toggles it, Enter accepts. The arrows take the
+  focus into the list, where Space toggles the active row (`quickInput.ts` `QuickPick.focus`; read in the installed
+  VS Code 2026-12-25). Ours alone: a letter typed there goes to the field again.
 - Checked in the background (`tools/parity/checks/palette_bg.py`, 2026-11-15): the width is the content's
   (`min(62%, 600px)` plus the 1px border: 602px in all); a 2px progress strip between the header and the list; the list
   at most `floor(0.4 * window height / 44) * 44 + 6` px tall (quickInputController.ts:1020, quickInputList.ts:1388),

@@ -141,7 +141,7 @@ pub fn prepare(
     const MADE_ALL: f32 = 0.8;
     progress(0.0, "Reading the mods")?;
     let (order, mut left) = setup.without_broken(order, Judge { plugin, game: Some(folder) });
-    let layers = layers(setup, &order);
+    let mut layers = layers(setup, &order);
     let mut index = compile_layers(setup, &layers, folder)?;
     let making = |done: f32, doing: &str| progress(COMPILED + done * (MADE_ALL - COMPILED), doing);
     let dir = setup.generated_dir().join(name.replace(INDEX, MADE));
@@ -173,17 +173,29 @@ pub fn prepare(
             std::fs::remove_file(&old).map_err(io("remove", &old))?;
         }
     }
+    // (a stale list of the game's packs, laid over the game's own, could keep it from finding its files)
+    for layer in layers.iter_mut().filter(|_| !unready.is_empty()) {
+        layer.skip.extend(unready.iter().cloned());
+    }
     if !made.is_empty() {
         log::info!("{}: {} file(s) made from the mods' into {}", setup.dir.display(), made.len(), dir.display());
         let over = Layer { name: "Generated".into(), dir, target: String::new(), skip: Vec::new() };
-        index = compile_layers(setup, &[layers, vec![over]].concat(), folder)?;
+        layers.push(over);
+    }
+    if !made.is_empty() || !unready.is_empty() {
+        index = compile_layers(setup, &layers, folder)?;
     }
     let path = setup.generated_dir().join(name);
     files::write_atomic(&path, &index.to_bytes())?;
     made::write(&path, &stamps).map_err(io("write the game's files' times beside", &path))?;
-    crate::profile_folders::write(plugin, profile, &path)?;
+    let listed = plugin
+        .and_then(GamePlugin::plugin_files)
+        .map(|files| crate::plugin_files::write(files, folder, &order, (&index, &layers), &path));
+    let (first, plugin_notes) = listed.transpose()?.unwrap_or_default();
+    crate::profile_folders::write(plugin, profile, first, &path)?;
     let _ = progress(1.0, "");
     left.extend(notes);
+    left.extend(plugin_notes);
     if let Some(first) = unready.first() {
         let (files, they) = if unready.len() == 1 { ("file", "it goes") } else { ("files", "they go") };
         left.push(format!(
@@ -556,6 +568,25 @@ mod tests {
         );
         assert!(!setup.generated_dir().join(RECORD).exists());
         assert_eq!(end(&setup).unwrap(), None);
+    }
+
+    #[test]
+    fn what_the_plugin_cant_use_stays_out_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Game");
+        crate::testing::files(&game, &[("meta\\0.papgt", "the game's"), ("bin64\\game.exe", "")]);
+        let setup = GameSetup::at(tmp.path().join("Library\\Game"));
+        setup.create_folders().unwrap();
+        let stale = &[("0036\\0.paz", ""), ("meta\\0.papgt", "an old one"), ("bin64\\x.asi", "")];
+        crate::testing::files(&setup.mods_dir().join("Pack"), stale);
+        let profile = FolderName::new(crate::library::FIRST_PROFILE).unwrap();
+        let mut order = setup.load_order(&profile).unwrap().0;
+        order.set_enabled("Pack", true).unwrap();
+        let folder = setup.profiles_dir().join(crate::library::FIRST_PROFILE);
+        let plugin = Some(&stroma_crimson_desert::PLUGIN as &dyn GamePlugin);
+        let ready = prepare(&setup, &order, &folder, &game, plugin, INDEX, &|_, _| Ok(())).unwrap();
+        assert_eq!(ready.index.files().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["bin64\\x.asi"]);
+        assert!(ready.notes.iter().any(|n| n.contains("2 files")), "{:?}", ready.notes);
     }
 
     /// Makes one file from the game's `data\\a.pak` while a mod has `data\\x.txt`.

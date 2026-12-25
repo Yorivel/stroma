@@ -40,16 +40,18 @@
   } = $props();
 
   // (the installer as it is now, and every answer given, those of hidden steps too)
-  let now = $state<FomodState>({ steps: [], answers: [] });
+  let now = $state<FomodState>({ steps: [], answers: [], nothing: false });
   let given = $state<FomodAnswer[]>([]);
   let at = $state(0);
   let choices = $state<HTMLElement>();
-  /** Another step starts at its top, on its first choice. */
+  /** Another step starts at its top, on what is chosen in its first group. */
   function goTo(next: number) {
     at = next;
     void tick().then(() => {
       choices?.scrollTo(0, 0);
-      choices?.querySelector<HTMLElement>('.choice:not([aria-disabled="true"])')?.focus();
+      const usable = [...(choices?.querySelectorAll<HTMLElement>('.choice:not([aria-disabled="true"])') ?? [])];
+      const group = usable[0]?.parentElement;
+      (usable.find((c) => c.parentElement === group && c.ariaChecked === 'true') ?? usable[0])?.focus();
     });
   }
   /** The option under the pointer, and the one with the focus: its picture shows. */
@@ -57,11 +59,13 @@
   let focused = $state<string | null>(null);
   const optionKey = (group: string, name: string) => `${group}\u0000${name}`;
   $effect.pre(() => {
-    now = { steps: question.steps, answers: question.answers };
+    now = { steps: question.steps, answers: question.answers, nothing: question.nothing };
     given = question.answers;
   });
   const step = $derived(now.steps[Math.min(at, now.steps.length - 1)]);
   const last = $derived(at >= now.steps.length - 1);
+  /** The choices install no file (patches for other mods, none of them picked). */
+  const nothing = $derived(last && now.nothing);
   const chosenIn = (stepName: string, group: string, answers = now.answers) =>
     answers.find((a) => a.step === stepName && a.group === group)?.chosen ?? [];
 
@@ -148,7 +152,12 @@
   width={780}
   buttons={[
     { label: 'Back', secondary: true, disabled: at === 0, run: () => goTo(Math.max(0, at - 1)) },
-    { label: last ? 'Install' : 'Next', primary: true, run: () => (last ? onanswer(now.answers) : goTo(at + 1)) },
+    {
+      label: last ? 'Install' : 'Next',
+      primary: true,
+      disabled: nothing,
+      run: () => (last ? onanswer(now.answers) : goTo(at + 1)),
+    },
   ]}
   oncancel={() => void cancel()}
 >
@@ -218,7 +227,10 @@
         {/if}
       </div>
     </div>
-    <div class="count">Step {Math.min(at, now.steps.length - 1) + 1} of {now.steps.length}</div>
+    <div class="count" role="status">
+      Step {Math.min(at, now.steps.length - 1) + 1} of {now.steps.length}{#if nothing}. Nothing to install yet: choose
+        what you want above{/if}
+    </div>
   {/if}
 </Dialog>
 

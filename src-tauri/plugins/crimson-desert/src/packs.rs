@@ -28,7 +28,7 @@ const COMPRESSED: u16 = 0x02;
 const ENCRYPTED: u16 = 0x30;
 
 /// The list of the pack groups: every game update writes it anew.
-pub const GROUPS: &str = r"meta\0.papgt";
+pub const GROUPS: &str = crate::place::PACK_LIST;
 
 /// A file in the packs.
 #[derive(Debug, Clone, PartialEq, Eq)]
