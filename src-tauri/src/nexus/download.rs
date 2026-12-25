@@ -211,6 +211,8 @@ async fn fetch(
 
     let response = match client.get_stream(ACTION, url, *have).await {
         Ok(response) => response,
+        // (its reason alone: what was being done is said with the last try's)
+        Err(Error::Nexus { reason, .. }) => return Ok(Step::CutShort(reason)),
         Err(e) => return Ok(Step::CutShort(e.to_string())),
     };
     let resumed = *have > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;

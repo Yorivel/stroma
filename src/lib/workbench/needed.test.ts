@@ -26,6 +26,7 @@ const need = (modId: number, name: string, more: Partial<Needed> = {}): Needed =
   installed: null,
   ...more,
 });
+let retry = () => {};
 const into = { game: { id: 'Alba' }, target: { game: 'Alba', profile: 'Default' }, domain: 'alba' } as Place;
 const wanting = { what: "'SkyUI'", modIds: [1] };
 
@@ -33,6 +34,7 @@ const wanting = { what: "'SkyUI'", modIds: [1] };
 function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null, { premium = true, fails = '' } = {}) {
   Object.assign(core, { needed, fails: false, asked: [] });
   const [log, questions] = [[] as string[], [] as QuickRequest[]];
+  const entries: object[] = [{ name: 'Five', nexusId: 5 }];
   const files = [
     { fileId: 20, name: 'Two', category: 'MAIN', version: '1' },
     { fileId: 21, name: 'Two AE', category: 'MAIN', version: '2' },
@@ -44,10 +46,13 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
         3: [{ fileId: 30, name: 'Three', category: 'MAIN' }],
         4: [{ fileId: 40, category: 'OLD_VERSION' }],
       }) as T,
-    notify: (severity, message) => void log.push(`${severity}: ${message}`),
+    notify: (severity, message, _source, action) => {
+      log.push(`${severity}: ${message}`);
+      retry = () => [action].flat()[0]?.run();
+    },
     current: {
       game: { id: 'Alba', profile: 'Default' },
-      entries: [{ name: 'Five', nexusId: 5 }],
+      entries,
     } as unknown as GameView,
     ask: (q) => {
       questions.push(q);
@@ -59,13 +64,13 @@ function setup(needed: Needed[], answer: (q: QuickRequest) => PickItem[] | null,
     operations: new Operations({ notifications: new NotificationsModel(), notify: () => {}, showOutput: () => {} }),
     premium,
     edit: async (command, args) => log.push(`${command} ${JSON.stringify(args)}`),
-    getFile: async (modId, fileId) => {
-      log.push(`get ${modId} ${fileId}`);
+    getFile: async (modId, fileId, { place }) => {
+      log.push(`get ${modId} ${fileId}${place?.above ? ` before ${place.above.name}` : ''}`);
       if (fails) throw fails;
       return { installed: [], failed: [] };
     },
   };
-  return { mods: new NeededMods(h), log, questions };
+  return { mods: new NeededMods(h), log, questions, entries };
 }
 const ticked = (q: QuickRequest) => q.items!.filter((i) => i.picked);
 
@@ -112,11 +117,15 @@ describe('What a new mod needs', () => {
   });
 
   it('names those that failed and goes on', async () => {
-    const { mods, log } = setup([need(4, 'Four'), need(3, 'Three')], ticked, { fails: 'refused.' });
+    const { mods, log, entries } = setup([need(4, 'Four'), need(3, 'Three')], ticked, { fails: 'refused.' });
     expect(await mods.before(into, wanting)).toBe(true);
     expect(log.at(-1)).toBe(
       "warning: 'SkyUI' needs 2 mods that couldn't be installed. Four: its page has no main file. Three: refused.",
     );
+    // (SkyUI is installed by now)
+    entries.push({ name: 'Tools', isSeparator: true }, { name: 'SkyUI', nexusId: 1 });
+    retry();
+    await vi.waitFor(() => expect(log).toContain('get 3 30 before SkyUI'));
   });
 
   it('opens the pages for a free account', async () => {

@@ -140,8 +140,21 @@ export class NeededMods {
     return files;
   }
 
+  /** The place in the list right before the first of `modIds`, when that profile is open and has one. */
+  #before({ target }: Place, modIds: number[]): ListPlace | undefined {
+    const open = targetOf(this.#host.current);
+    if (open?.game !== target.game || open.profile !== target.profile) return undefined;
+    let group: string | null = null;
+    for (const e of this.#host.current?.entries ?? []) {
+      if (e.isSeparator) group = e.name;
+      else if (e.nexusId != null && modIds.includes(e.nexusId))
+        return { above: { name: e.name, separator: false }, group };
+    }
+    return undefined;
+  }
+
   /** Installs them one after the other as one task; those that don't come in are named, and the others are installed. */
-  async #install(into: Place, { what, place }: Wanting, files: { mod: Needed; fileId?: number }[]) {
+  async #install(into: Place, { what, modIds, place }: Wanting, files: { mod: Needed; fileId?: number }[]) {
     const host = this.#host;
     if (!host.premium) {
       for (const { mod } of files) await host.getFile(mod.modId, undefined, { into, name: mod.name, place });
@@ -174,13 +187,15 @@ export class NeededMods {
       },
     );
     if (!failed.length) return;
+    // (by the time it is tried again what needs them is there: they still go before it)
+    const again = () => void this.#install(into, { what, modIds, place: this.#before(into, modIds) ?? place }, failed);
     host.notify(
       'warning',
       `${what} needs ${failed.length === 1 ? 'a mod' : `${failed.length} mods`} that couldn't be installed. ${failed
         .map((f) => `${f.mod.name}: ${f.why.replace(/\.$/, '')}.`)
         .join(' ')}`,
       '',
-      { label: 'Retry', run: () => void this.#install(into, { what, modIds: [], place }, failed) },
+      { label: 'Retry', run: again },
     );
   }
 }
