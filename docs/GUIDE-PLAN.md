@@ -4,12 +4,14 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 
 ## How a page is written
 
+- As the user's own guide for Dynamic Wardrobe does it: a one-line description, short friendly sentences, choices in tables,
+  real examples folded away in `<details>`, tips in hints, and cards to the next pages at the end.
 - For a player who has never seen Stroma. What to do comes first, how it works after it.
-- One page for one thing a user wants to do, named as they would say it. Buttons and menus by their exact names, in bold.
+- One page for one thing a user wants to do. Buttons and menus by their exact names, in bold.
 - Every step is read in the code or tried, never written from memory. What wasn't tried in the real app is listed below.
-- A page ends with "If something isn't right": what is seen, and what to do.
+- What can go wrong is folded away at the end of a page: what is seen, and what to do.
 - A feature and its page change in the same commit. Nothing is described before it is released.
-- Pictures from the real Stroma: Dark+, 1600 x 900, the notes column hidden, no adult titles, no names or keys.
+- Pictures are placeholders until the real ones are taken: `docs/GUIDE-MEDIA.md` lists each one.
 
 ## Pages
 
@@ -49,5 +51,15 @@ For #73. The guide is `guide/`, shown by GitBook (`.gitbook.yaml`); this file is
 ## For the user
 
 - A GitBook space connected to this repository (Git Sync, branch `main`), once the guide is merged.
-- The screenshots and GIFs, from the PC with the real games.
 - Until Nexus Mods gives Stroma its own sign-in (#32), Quick Setup explains the API key; it changes with that.
+
+## The Nexus Mods page
+
+`docs/nexus-page.bbcode` is its new text, for the release that brings the UX update and Skyrim. It uses the pictures of
+`docs/GUIDE-MEDIA.md`. **Not before that release, and only at the user's word:** the page loads its pictures from the
+`nexus` branch, so what is pushed there is public at once.
+
+1. Take the pictures, and check every line of the text against the released build.
+2. On the `nexus` branch: the text into `description.bbcode`, The Witcher and Skyrim into `summary.txt`, the pictures into
+   `media/`, the numbered old ones out only after the new text is on the page.
+3. `publish.py`, then look at the page.
