@@ -350,13 +350,52 @@ anything else can say why. The editor's own place says it rightly ("Stroma insta
 | Dark and Light High Contrast: drop line, drag label, mod window, Storage, Conflicts, palette | Borders, the line and the label can be seen (looked at pictures, not measured)                                             | passed |
 | Parity checks (`*_bg.py`), run again                                                         | As before: 17 finished, 10 stopped. The ones that stopped want the dev server or the "Parity" profile, so they say nothing | open   |
 
+### With a Nexus Mods account (2026-12-25)
+
+A Premium account, on the invisible desktop, in a test library with Skyrim Special Edition: the interface and core of `a1b130f`, plus an
+experimental game file that isn't in this repository. Nothing was endorsed, tracked or changed in the account.
+
+| Test                                                                       | What happened                                                                                               | Result    |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------- |
+| Choose Nexus Page: a pasted link, a number, another game's link            | The page; the page; nothing found. Then its files, "I Don't Know" last; Mod.toml has page, file and version | passed    |
+| Choose Nexus Page: a name, the catalogue read before                       | The mod and its likes, best first                                                                           | passed    |
+| Choose Nexus Page: a name, the catalogue never read before                 | "No matching mods" for 25 s                                                                                 | FAILED    |
+| Check for Mod Updates, Update All Mods with one update (12 to 13)          | Said, listed and ticked, installed; the old version's deletion asked about (no Recycle Bin here)            | passed    |
+| Reinstall; Install Another Version, down to 12 and up again                | The downloaded ones first, "installed" at the right one, downloaded and installed in place                  | passed    |
+| The Nexus Mods tab of a game with 148,000 mods                             | The first cards at once, usable while the rest is read; goes on at the next start                           | passed    |
+| A mod's page: description, Read More, Show Less                            | 200 px, all of it with its pictures                                                                         | passed    |
+| Download 176 MB: Pause, Resume                                             | Stops at 4.7 MB with Resume and Cancel, the page's button says Resume; goes on from 4.7 MB                  | passed    |
+| Stroma ended by force at 156 MB, started again                             | Install on the page goes on from 156 MB. Resume Paused Downloads isn't offered                              | see below |
+| Closing while it downloads                                                 | "Do you want to close Stroma while it is still working?", names it; Cancel: it goes on                      | passed    |
+| Cancel                                                                     | No file left                                                                                                | passed    |
+| Nexus Mods answers a download with 500                                     | "Couldn't download ...", Retry, Show Output; Retry worked                                                   | passed    |
+| Mod Manager Download (the link given to a second start), another game open | Downloads into the right game, offers Install, the open game stays                                          | passed    |
+| The same for a game that isn't in Stroma                                   | Passed on to the program that had the links before, as meant                                                | passed    |
+| Collections view, a collection's page                                      | Listed; revision, size, mods and description show. None was installed                                       | passed    |
+
+Not tried: a free account, Update All with several mods, Auto Update, installing a collection, a click on the website itself.
+
+#### FAILED (small): Choose Nexus Page finds nothing while the catalogue is read for the first time
+
+`choosePage` searches `host.cards() ?? []`, so a catalogue that was never read looks like one without the mod: "No matching mods. Paste the
+link of its page". For a big game that lasts minutes. It should say that the mods are being read, and search what is there already, as the
+Nexus Mods tab does.
+
+#### FAILED (small): a long path runs out of a notification
+
+A path without spaces is wider than the notification (462 px in 386 px) and is cut off at its edge. `.message` in `Notifications.svelte` has no
+`overflow-wrap`.
+
+#### To think about: a download cut off by a crash
+
+The part is kept and used, but nothing shows it: no paused download, and the button says Install.
+
 ### Still open
 
 - **With a game started:** a start slower than ten seconds, a launcher of its own (none of the games Stroma can start with mods opens one on
   this PC), Cancel while mods are prepared, a save made in the
   game, the file commands of a mod's window greyed out, Show in Game Log, Own Settings' first start.
 - **The Recycle Bin on:** the bin takes a mod, restore, something larger than it.
-- **The user's account:** pause and resume, Mod Manager Download, Update All Mods, Install Another Version, Choose Nexus Page,
-  descriptions, a collection's page.
+- **The user's account:** what is named under "Not tried" above.
 - **Not done:** Narrator by ear, 150 % display scale, a drive pulled out, the parity checks
   that need the dev server.

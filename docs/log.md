@@ -8,19 +8,22 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
 - **Branch `claude/kind-hopper-9t1a1w`,** on top of 0.50.0: the UX audit, phases 1 to 6, built. Not merged, no pull request, no
   release: each waits for the user's word. Another agent builds on this branch (`HANDOFF.md`); the live tests on Windows only report.
 - **Last done:** the live tests, all in `LIVE-TESTS.md`. The code tested is `a1b130f`; later commits are documents only.
-- **Next, one at a time, each with the user's OK:** the tests with the Recycle Bin on, then the ones that use the Nexus account. The whole
-  list is "Still open" in `LIVE-TESTS.md`. Files dragged from Windows and Maximize are done (12-25).
-- **Being looked into for the user:** what Stroma needs for Skyrim Special Edition and its tools. Nothing of it is in this repository yet.
+- **Next:** the tests with the Recycle Bin on (it is off on this PC; turning it on needs the user's OK). The whole list is "Still open" in
+  `LIVE-TESTS.md`. Files from Windows, Maximize and the Nexus Mods account are done (12-25).
+- **After this branch is merged:** support for Skyrim Special Edition, approved by the user. Nothing of it is in this repository yet.
 - **Faults found and not fixed yet,** all small, for the agent that builds:
   1. The mod list deletes a mod while its game runs; the mod's own window doesn't allow it.
   2. Ctrl+P first shows the files of the game that was open before.
   3. New File... in a mod's window opens another file when no text file was open there yet.
   4. A text file or folder held over the mod list is refused with "From another game".
+  5. Choose Nexus Page says "No matching mods" while the catalogue is read for the first time.
+  6. A long path runs out of a notification.
 - **Left as it was found:** "Mods Outside Stroma" is on again for The Witcher 1 after the tests. No test copy is running.
 
 ## 2026-12-25
 
 - Live tests on the user's screen: archives and files dragged and pasted from Windows, Maximize with a real pointer. One small new fault (4).
+- With the Nexus Mods account: updates, versions, pages, pause and resume, links from the website. Two small new faults (5, 6).
 - On the invisible desktop: a game dragged onto another library, 2.1 GB copied into a mod, High Contrast, the parity checks again.
 
 ## 2026-12-24
