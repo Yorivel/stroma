@@ -37,4 +37,4 @@
   - [Problems & Answers](help/problems.md)
   - [Known Issues](help/known-issues.md)
   - [Report a Problem](help/report.md)
-- [Changelog](https://github.com/Yorivel/stroma/blob/main/CHANGELOG.md)
+  - [Changelog](help/changelog.md)
