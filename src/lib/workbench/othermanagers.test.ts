@@ -100,6 +100,18 @@ describe('Import from Another Mod Manager', () => {
     expect(other.told[0][1]).toContain('not for Night City');
   });
 
+  it('says that the mods were in already when it is done again', async () => {
+    const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: { ...plan, mods: 0, already: 3 } }); // prettier-ignore
+    core.done = { ...done, mods: [], already: 3 };
+    await others.start();
+    quick[0].onpick?.(quick[0].items![0]);
+    await settle();
+    expect(quick[1].title).toContain('Every mod is in already');
+    quick[1].onaccept?.(quick[1].items!);
+    await settle();
+    expect(told[0][1]).toBe('1 profile of Mod Organizer 2 came into Night City. The mods were in already.');
+  });
+
   it('names what failed, and that Vortex still has its mods in the game', async () => {
     const { others, quick, told } = start([game], { other_setups: [setup(7)], plan_import: plan });
     core.done = { ...done, failed: [['B', 'in use'], ['C', 'gone']], toFix: ['A'], unsorted: ['Default'], deployed: true }; // prettier-ignore

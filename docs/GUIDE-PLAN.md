@@ -105,7 +105,7 @@ one game's own is in that game's guide, each built the same: At a Glance, Your F
 
 **Saving a mod list**
 
-- [ ] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
+- [x] Move a mod: the dot; Ctrl+S: gone. Move it, close the tab: Save, Don't Save and Cancel each do what they say, and so does closing
       Stroma.
 - [ ] With unsaved changes: start the game from Steam (Mods Outside Stroma on) and see the saved list; Launch Profile saves and plays the
       new one, and the dot goes.

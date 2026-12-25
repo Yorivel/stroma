@@ -190,9 +190,13 @@ export class OtherManagers {
     const open: NoticeAction[] = profile
       ? [{ label: `Open '${profile}'`, run: () => host.openProfile(game.id, profile) }]
       : [];
+    const profiles = plural(done.profiles.length, 'profile');
+    const none = !done.mods.length && !done.failed.length;
     host.notify(
       done.failed.length ? 'warning' : 'info',
-      `${plural(done.mods.length, 'mod')} and ${plural(done.profiles.length, 'profile')} of ${setup.manager} came into ${game.name}.`,
+      none
+        ? `${profiles} of ${setup.manager} came into ${game.name}. ${done.already ? 'The mods were in already.' : 'There were no mods to copy.'}`
+        : `${plural(done.mods.length, 'mod')} and ${profiles} of ${setup.manager} came into ${game.name}.`,
       done.toFix.length
         ? `${plural(done.toFix.length, 'mod')} ${done.toFix.length === 1 ? 'needs' : 'need'} fixing: Filter Mods > Needs Fixing shows them.`
         : '',

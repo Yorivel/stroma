@@ -50,6 +50,8 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   the same ones on, of mods and plugins.
 - **Import from Vortex 2.12.0, TESTED** with a setup made for it (6 mods, 3 profiles, a game folder of its own): the profile in use, one not in
   use, one never opened there (named as unsorted), and after Purge Mods, also with the game's own list emptied. All as in Vortex.
+- **The import through the window, TESTED:** Choose Folder..., the copy's size, Cancel halfway, Import Again (only what was missing), a second import
+  into a game that has mods (its profiles get names of their own), Open, Filter Mods. Repaired: importing again said "0 mods came into".
 - **Not tested:** the user has no Skyrim setup in either manager, so no long-used one was imported. Order rules between Vortex's mods only
   have their unit tests.
 
