@@ -51,6 +51,9 @@ impl Change<'_> {
     }
 }
 
+/// Whether a change was made, or why not.
+type Made = std::result::Result<(), String>;
+
 /// The changes one after the other, and why some can't be made: for each mod's file the first reason stands for all.
 struct Changes<'c> {
     of: Vec<&'c Change<'c>>,
@@ -59,17 +62,30 @@ struct Changes<'c> {
 }
 
 impl Changes<'_> {
-    fn make(&self, notes: &mut Vec<String>, mut make: impl FnMut(&Change, &Value) -> std::result::Result<(), String>) {
+    fn make(&self, notes: &mut Vec<String>, mut make: impl FnMut(&Change, &Value) -> Made) {
+        self.make_runs(notes, |_, _| false, |change, run| run.iter().map(|each| make(change, each)).collect());
+    }
+
+    /// As [`Self::make`], those after one another that `go` together in one go.
+    fn make_runs(
+        &self,
+        notes: &mut Vec<String>,
+        go: impl Fn(&Value, &Value) -> bool,
+        mut make: impl FnMut(&Change, &[&Value]) -> Vec<Made>,
+    ) {
         for change in &self.of {
-            let (mut all, mut failed, mut first) = (0, 0, None);
-            for each in change.each() {
-                all += 1;
-                let optional = each["optional"] == true; // (the mod expects it not to fit every version of the game)
-                if let Err(why) = make(change, each).or_else(|why| if optional { Ok(()) } else { Err(why) }) {
-                    failed += 1;
-                    first.get_or_insert(why);
+            let all: Vec<&Value> = change.each().collect();
+            let (mut failed, mut first) = (0, None);
+            for run in all.chunk_by(|one, other| go(one, other)) {
+                for (each, made) in run.iter().zip(make(change, run)) {
+                    // (the mod expects an optional one not to fit every version of the game)
+                    if let Err(why) = made.or_else(|why| if each["optional"] == true { Ok(()) } else { Err(why) }) {
+                        failed += 1;
+                        first.get_or_insert(why);
+                    }
                 }
             }
+            let all = all.len();
             if let Some(first) = first {
                 let many = if all == 1 { "its change".into() } else { format!("{failed} of its {all} changes") };
                 let first = if failed == 1 { first } else { format!("the first: {first}") };
@@ -213,16 +229,32 @@ fn info(
     };
     let mut read = |record: &[u8]| run::read(exe, known, reader, record);
     let mut editor = Editor::new(parts, &mut read);
-    changes.make(notes, |by, change| {
-        let name = |change: &Value| change["field"].as_str().map(str::to_owned);
-        if table != "characterinfo" || !by.each().filter_map(name).any(|n| record::are_newer([&*n].into_iter())) {
-            return editor.edit(by.from, change);
+    let name = |change: &Value| change["field"].as_str().map(str::to_owned);
+    let are_newer = |by: &Change| by.each().filter_map(name).any(|n| record::are_newer([&*n].into_iter()));
+    let newer: Vec<bool> = changes.of.iter().map(|by| table == "characterinfo" && are_newer(by)).collect();
+    changes.make_runs(notes, Editor::go_together, |by, run| {
+        if !changes.of.iter().zip(&newer).any(|(of, newer)| *newer && std::ptr::eq(*of, by)) {
+            return editor.edit_all(by.from, run);
         }
-        let mut change = change.clone();
-        if let Some(name) = name(&change) {
-            change["field"] = record::newer(&name)?.into();
+        let named = |change: &Value| {
+            let mut change = change.clone();
+            if let Some(name) = name(&change) {
+                change["field"] = record::newer(&name)?.into();
+            }
+            if let Some(asked) = change["match"].as_object() {
+                let newer = asked.iter().map(|(path, asked)| {
+                    let own = path.starts_with('$') || path == "key" || path == "string_key";
+                    Ok((if own { path.clone() } else { record::newer(path)?.to_owned() }, asked.clone()))
+                });
+                change["match"] = newer.collect::<std::result::Result<serde_json::Map<_, _>, String>>()?.into();
+            }
+            Ok(change)
+        };
+        let named: Vec<std::result::Result<Value, String>> = run.iter().map(|change| named(change)).collect();
+        if named.iter().all(std::result::Result::is_ok) {
+            return editor.edit_all(by.from, &named.iter().flatten().collect::<Vec<_>>());
         }
-        editor.edit(by.from, &change)
+        named.into_iter().map(|change| editor.edit(by.from, &change?)).collect()
     });
     let parts = match editor.done() {
         Ok(parts) => parts,

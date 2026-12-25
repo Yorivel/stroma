@@ -12,14 +12,18 @@
 //! What the rest of a record is differs per table and only the game's own code knows: it is asked ([`crate::exe`]), for
 //! each record that is changed, before and after. A change the game wouldn't read back exactly isn't made.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde_json::Value;
 
 use super::record::{self, Like, Part, Why};
 use crate::exe::run::Node;
 use crate::exe::Field;
+
+/// How many of the records read last are kept: one for each part of a table, and one more.
+const KEPT: usize = 4;
 
 /// How many records are looked at for what an item of a list looks like.
 const LOOKED_AT: usize = 500;
@@ -35,6 +39,9 @@ pub struct Table {
     count: usize,
     key: usize,
     records: Vec<Record>,
+    /// Where a name's and a key's first record is.
+    names: HashMap<Vec<u8>, usize>,
+    keys: HashMap<u64, usize>,
 }
 
 impl Record {
@@ -73,7 +80,36 @@ impl Table {
             records.push(record);
             (at, next) = (after + 8, end);
         }
-        (at == header.len() && next == body.len()).then_some(Self { count, key, records })
+        (at == header.len() && next == body.len()).then(|| Self::of(count, key, records))
+    }
+
+    fn of(count: usize, key: usize, records: Vec<Record>) -> Self {
+        let mut table = Self { count, key, records, names: HashMap::new(), keys: HashMap::new() };
+        table.index();
+        table
+    }
+
+    fn index(&mut self) {
+        (self.names, self.keys) = (HashMap::new(), HashMap::new());
+        for (at, record) in self.records.iter().enumerate() {
+            self.names.entry(record.name.clone()).or_insert(at);
+            self.keys.entry(record.key).or_insert(at);
+        }
+    }
+
+    /// Puts `record` at `at`, or after the others.
+    fn put(&mut self, at: Option<usize>, record: Record) {
+        if let Some(at) = at {
+            let renamed = self.records[at].name != record.name;
+            self.records[at] = record;
+            if renamed {
+                self.index();
+            }
+        } else {
+            self.names.entry(record.name.clone()).or_insert(self.records.len());
+            self.keys.entry(record.key).or_insert(self.records.len());
+            self.records.push(record);
+        }
     }
 
     /// Its two files; None when it has grown over what they can hold.
@@ -106,8 +142,8 @@ impl Table {
 
     /// The record called `name`, else the one with this key.
     fn find(&self, name: &str, key: Option<u64>) -> Option<usize> {
-        let by_name = self.records.iter().position(|r| !name.is_empty() && r.name == name.as_bytes());
-        by_name.or_else(|| self.records.iter().position(|r| Some(r.key) == key))
+        let by_name = self.names.get(name.as_bytes()).filter(|_| !name.is_empty());
+        by_name.or_else(|| self.keys.get(&key?)).copied()
     }
 
     /// Some of its records, to try a reader on.
@@ -134,13 +170,18 @@ pub struct Editor<'a> {
     parts: Vec<Table>,
     reader: RefCell<&'a mut Reader<'a>>,
     seen: RefCell<Seen>,
-    /// The record read last: most are read again for the next change.
-    last: RefCell<(Vec<u8>, Vec<Part>)>,
+    /// The records read last, the newest first: most are read again for the next change.
+    last: RefCell<VecDeque<(Vec<u8>, Vec<Part>)>>,
     /// The records mods added, by key, and the mod.
     added: HashMap<u64, String>,
+    /// The number the next record gets that a mod adds, once one has.
+    next: Option<u32>,
     /// The shops whose rows changed.
     shops: BTreeSet<(usize, usize)>,
 }
+
+/// What adds to a list, as mods call it.
+const APPENDS: &[&str] = &["list_append", "array_append", "append", "list_extend"];
 
 /// A shop's rows, and what numbers them.
 const ROWS: &str = "stockdatalist";
@@ -154,6 +195,7 @@ impl<'a> Editor<'a> {
             seen: RefCell::default(),
             last: RefCell::default(),
             added: HashMap::new(),
+            next: None,
             shops: BTreeSet::new(),
         }
     }
@@ -170,11 +212,13 @@ impl<'a> Editor<'a> {
     }
 
     fn read(&self, record: &[u8]) -> Result<Vec<Part>, Why> {
-        if self.last.borrow().0 == record {
-            return Ok(self.last.borrow().1.clone());
+        if let Some((_, parts)) = self.last.borrow().iter().find(|last| last.0 == record) {
+            return Ok(parts.clone());
         }
         let parts = (self.reader.borrow_mut())(record).map(|nodes| record::parts(&nodes))?;
-        self.last.replace((record.to_vec(), parts.clone()));
+        let mut last = self.last.borrow_mut();
+        last.push_front((record.to_vec(), parts.clone()));
+        last.truncate(KEPT);
         Ok(parts)
     }
 
@@ -211,6 +255,143 @@ impl<'a> Editor<'a> {
         Ok(bytes)
     }
 
+    /// Makes several of the changes of the mod `from`, all to the same record: whether each could be made, as
+    /// [`Self::edit`] has it. (Reading a record takes the most time, and some mods have tens of thousands of changes.)
+    pub fn edit_all(&mut self, from: &str, changes: &[&Value]) -> Vec<Result<(), Why>> {
+        if changes[0]["match"].is_object() {
+            return self.edit_alike(changes);
+        }
+        if changes.len() > 1 && self.make_together(changes).is_some() {
+            return vec![Ok(()); changes.len()];
+        }
+        changes.iter().map(|change| self.edit(from, change)).collect()
+    }
+
+    /// Whether `one` and `other` can be tried together: both set a field of the same record, or add to the same list.
+    pub fn go_together(one: &Value, other: &Value) -> bool {
+        let same = |what: &str| one[what] == other[what];
+        if one["match"].is_object() || other["match"].is_object() {
+            return one["match"].is_object() && other["match"].is_object();
+        }
+        let op = |change: &'_ Value| change["op"].as_str().unwrap_or("set").to_owned();
+        let alike = match (op(one).as_str(), op(other).as_str()) {
+            ("set", "set") => true,
+            (one, other) => APPENDS.contains(&one) && APPENDS.contains(&other) && same("field"),
+        };
+        alike && same("entry") && same("key") && one["field"].is_string() && other["field"].is_string()
+    }
+
+    /// Makes `changes`, which [`Self::go_together`]; None, and nothing changed, unless all could be made.
+    fn make_together(&mut self, changes: &[&Value]) -> Option<()> {
+        let (entry, key) = record_of(changes[0]);
+        let sets: Option<Vec<_>> = changes.iter().map(|c| Some((c["field"].as_str()?, new_value(c)?))).collect();
+        let sets = sets?;
+        let op = changes[0]["op"].as_str().unwrap_or("set");
+        let added = (op != "set").then(|| Value::Array(sets.iter().flat_map(|(_, new)| items(new)).cloned().collect()));
+        let mut made = Vec::new();
+        for (part, table) in self.parts.iter().enumerate() {
+            let Some(at) = table.find(entry, key) else { continue };
+            let record = &table.records[at].bytes;
+            let bytes = match &added {
+                Some(added) => self.changed(record, sets[0].0, op, added),
+                None => self.set_all(record, &sets),
+            };
+            made.push((part, at, bytes.ok()?));
+        }
+        let rows = sets.iter().any(|(path, _)| is_rows(path));
+        if made.is_empty() {
+            return None;
+        }
+        for (part, at, bytes) in made {
+            self.parts[part].records[at].bytes = bytes;
+            if rows {
+                self.shops.insert((part, at));
+            }
+        }
+        Some(())
+    }
+
+    /// `record` with each field set to its value. As long as the values are as long as those before, the record is read
+    /// once more only, at the end: it must have the same layout then.
+    fn set_all(&self, record: &[u8], sets: &[(&str, &Value)]) -> Result<Vec<u8>, Why> {
+        let same = |bytes: &[u8], parts: &[Part]| match self.read(bytes) {
+            Ok(now) if now == parts => Ok(()),
+            Ok(_) => Err("it changes how the record is laid out".to_owned()),
+            Err(why) => Err(format!("the game couldn't read it so ({why})")),
+        };
+        let (mut bytes, mut parts, mut unread) = (record.to_vec(), self.read(record)?, false);
+        for (path, value) in sets {
+            let like: Like = &|field| self.like(field);
+            let place = record::find(path, &parts, &bytes)?;
+            let new = record::write(value, place.shape, &bytes, place.field, like)?;
+            let range = place.range();
+            if new.len() == range.len() {
+                bytes[range].copy_from_slice(&new);
+                unread = true;
+                continue;
+            }
+            if unread {
+                same(&bytes, &parts)?;
+            }
+            bytes.splice(range, new);
+            parts = self.read(&bytes)?;
+            unread = false;
+        }
+        if unread {
+            same(&bytes, &parts)?;
+        }
+        Ok(bytes)
+    }
+
+    /// Makes changes that name no record but what those they are for have (`"match": {"item_type": [3]}`): whether each
+    /// could be made. All in one go through the table, as every record of it has to be read.
+    fn edit_alike(&mut self, changes: &[&Value]) -> Vec<Result<(), Why>> {
+        let read = |change: &&Value| {
+            let path = change["field"].as_str().ok_or("it doesn't say which field")?.to_owned();
+            let value =
+                new_value(change).or_else(|| change.get("factor")).ok_or("it doesn't say the new value")?.clone();
+            let op = change["op"].as_str().unwrap_or("set").to_owned();
+            Ok((Asked::read(&change["match"])?, path, op, value))
+        };
+        let all: Vec<Result<_, Why>> = changes.iter().map(read).collect();
+        let mut made: Vec<Result<(), Why>> =
+            all.iter().map(|c| Err(c.as_ref().err().map_or("the game has none like that", |why| why).into())).collect();
+        for part in 0..self.parts.len() {
+            for at in 0..self.parts[part].records.len() {
+                let record = &self.parts[part].records[at];
+                // (reading one takes long: not when its name or key say enough)
+                if all.iter().flatten().all(|(asked, ..)| asked.fits(record, None) == Some(false)) {
+                    continue;
+                }
+                let (mut bytes, mut is_new) = (Cow::Borrowed(&record.bytes), false);
+                let Ok(mut parts) = self.read(&bytes) else { continue };
+                for (i, change) in all.iter().enumerate() {
+                    let Ok((asked, path, op, value)) = change else { continue };
+                    if asked.fits(record, Some((&parts, &bytes))) != Some(true) {
+                        continue;
+                    }
+                    match self.changed(&bytes, path, op, value).and_then(|new| Ok((self.read(&new)?, new))) {
+                        Ok((now, new)) => {
+                            (bytes, parts, is_new) = (Cow::Owned(new), now, true);
+                            if made[i].is_err() {
+                                made[i] = Ok(());
+                            }
+                        }
+                        Err(why) => made[i] = Err(format!("{}: {why}", String::from_utf8_lossy(&record.name))),
+                    }
+                }
+                if is_new {
+                    let bytes = bytes.into_owned();
+                    self.parts[part].records[at].bytes = bytes;
+                    if all.iter().flatten().any(|(_, path, ..)| is_rows(path)) {
+                        self.shops.insert((part, at));
+                    }
+                }
+            }
+        }
+        made
+    }
+
     /// Makes one of the changes (DMM's "intents") of the mod `from`.
     ///
     /// # Errors
@@ -221,10 +402,8 @@ impl<'a> Editor<'a> {
             return self.copy(from, change);
         }
         let path = change["field"].as_str().ok_or("it doesn't say which field")?;
-        let value = change.get("new").or_else(|| change.get("value")).or_else(|| change.get("factor"));
-        let value = value.ok_or("it doesn't say the new value")?;
-        let entry = change["entry"].as_str().unwrap_or_default();
-        let key = change["key"].as_u64().or_else(|| entry.parse().ok());
+        let value = new_value(change).or_else(|| change.get("factor")).ok_or("it doesn't say the new value")?;
+        let (entry, key) = record_of(change);
         // (a DLC's copy of the record is the one the game takes; its own is changed too, for who plays without)
         let mut winner = true;
         for part in (0..self.parts.len()).rev() {
@@ -233,7 +412,7 @@ impl<'a> Editor<'a> {
             match self.changed(&record.bytes, path, op, value) {
                 Ok(bytes) => {
                     self.parts[part].records[at].bytes = bytes;
-                    if path.to_ascii_lowercase().replace('_', "").starts_with(ROWS) {
+                    if is_rows(path) {
                         self.shops.insert((part, at));
                     }
                 }
@@ -254,13 +433,15 @@ impl<'a> Editor<'a> {
         let parts = self.read(record)?;
         let place = record::find(path, &parts, record)?;
         let like: Like = &|field| self.like(field);
-        let values = value.as_array().map_or(std::slice::from_ref(value), Vec::as_slice);
         let new = match op {
             "set" => record::write(value, place.shape, record, place.field, like),
-            "list_append" | "array_append" | "append" => {
-                record::add(values, false, place.shape, record, place.field, like)
+            op if APPENDS.contains(&op) => record::add(items(value), false, place.shape, record, place.field, like),
+            // (`merge_key` says what makes two items the same; for plain values they are that themselves)
+            "list_merge" if items(value).iter().any(Value::is_object) => {
+                Err("which of two alike items a list_merge keeps isn't known".into())
             }
-            "list_union" => record::add(values, true, place.shape, record, place.field, like),
+            "list_union" | "list_merge" => record::add(items(value), true, place.shape, record, place.field, like),
+            "add" => record::plus(value, place.shape, record, place.field),
             "scale" => {
                 let factor = value.as_f64().ok_or("it doesn't say by how much")?;
                 record::scale(factor, place.shape, record, place.field)
@@ -278,37 +459,56 @@ impl<'a> Editor<'a> {
     /// Adds a record: one of the game's under a new key, with some fields changed.
     fn copy(&mut self, from: &str, change: &Value) -> Result<(), Why> {
         let source = change["source_key"].as_u64().or_else(|| change["template_key"].as_u64());
-        let source = source.ok_or("it doesn't say which record it is a copy of")?;
+        // (a record given field by field: they all go into a copy of any)
+        let whole = change["template"].as_object();
+        let any = || self.parts.first()?.records.first().map(|record| record.key).filter(|_| whole.is_some());
+        let source = source.or_else(any).ok_or("it doesn't say which record it is a copy of")?;
         let key = change["new_key"].as_u64().ok_or("it has no new_key")?;
         let own = self.parts.first().map_or(0, |p| p.key);
         if own < 8 && key >> (own * 8) != 0 {
             return Err(format!("{key} is too high for a key"));
         }
-        let copied = self.parts.iter().rev().find_map(|part| part.records.iter().find(|r| r.key == source));
+        let copied = self.parts.iter().rev().find_map(|part| Some(&part.records[*part.keys.get(&source)?]));
         let copied = copied.ok_or_else(|| format!("the game has no {source} to copy"))?;
         let (mut name, mut bytes) = (copied.name.clone(), copied.bytes.clone());
         bytes[..own].copy_from_slice(&key.to_le_bytes()[..own]);
+        let mut sets = Vec::new();
         for patch in change["patches"].as_array().into_iter().flatten() {
             let path =
                 patch["path"].as_str().or_else(|| patch["field"].as_str()).ok_or("it doesn't say which field")?;
-            let value = patch.get("new").or_else(|| patch.get("value")).ok_or("it doesn't say the new value")?;
+            let value = new_value(patch).ok_or("it doesn't say the new value")?;
             if path == "string_key" {
                 name = value.as_str().ok_or("its string_key isn't a text")?.into();
             } else {
-                bytes = self.changed(&bytes, path, "set", value).map_err(|why| format!("{key}: {why}"))?;
+                sets.push((path, value));
             }
         }
+        for (path, value) in whole.into_iter().flatten() {
+            match path.as_str() {
+                "key" => {}
+                "string_key" => name = value.as_str().ok_or("its string_key isn't a text")?.into(),
+                path => sets.push((path, value)),
+            }
+        }
+        // (one after the other when they don't go together, for what is wrong with which)
+        bytes = self.set_all(&bytes, &sets).or_else(|_| {
+            let set = |bytes: Vec<u8>, (path, value): &(&str, &Value)| self.changed(&bytes, path, "set", value);
+            sets.iter().try_fold(bytes, set).map_err(|why| format!("{key}: {why}"))
+        })?;
         if let Some(other) = self.added.get(&key).filter(|other| *other != from) {
-            let there = self.parts.last().and_then(|p| p.records.iter().find(|r| r.key == key));
+            let there = self.parts.last().and_then(|p| Some(&p.records[*p.keys.get(&key)?]));
             let same = there.is_some_and(|r| r.name == name && r.bytes[own + 4..] == bytes[own + 4..]);
             return if same { Ok(()) } else { Err(format!("{other} adds another {key} already")) };
         }
         self.added.insert(key, from.to_owned());
         // (in every part, as the game has its own: the last one's is what counts)
-        let next = self.next_number();
+        let next = self.next.or_else(|| self.next_number());
+        if self.parts.last().is_some_and(|last| !last.keys.contains_key(&key)) {
+            self.next = next.and_then(|next| next.checked_add(1));
+        }
         for (i, part) in self.parts.iter_mut().enumerate() {
             // (one there already, another mod's or the game's by now: this one takes its place)
-            let there = part.records.iter().position(|r| r.key == key);
+            let there = part.keys.get(&key).copied();
             let number = match there {
                 Some(at) => part.records[at].number(own),
                 None if i == 0 => u32::try_from(part.records.len()).ok(),
@@ -316,10 +516,7 @@ impl<'a> Editor<'a> {
             };
             let mut record = Record { key, name: name.clone(), bytes: bytes.clone() };
             record.bytes[own..own + 4].copy_from_slice(&number.ok_or("the table is full")?.to_le_bytes());
-            match there {
-                Some(at) => part.records[at] = record,
-                None => part.records.push(record),
-            }
+            part.put(there, record);
         }
         Ok(())
     }
@@ -353,6 +550,111 @@ impl<'a> Editor<'a> {
     }
 }
 
+/// The record a change is for: its name and its key.
+fn record_of(change: &Value) -> (&str, Option<u64>) {
+    let entry = change["entry"].as_str().unwrap_or_default();
+    (entry, change["key"].as_u64().or_else(|| entry.parse().ok()))
+}
+
+/// What a change asks of the records it is for (its `match`).
+enum Asked {
+    All(Vec<Asked>),
+    Of(String, Test),
+}
+
+/// What is asked of one field.
+enum Test {
+    OneOf(Vec<Value>),
+    NoneOf(Vec<Value>),
+    Above(u64),
+    Contains(String),
+    ContainsNot(String),
+}
+
+impl Asked {
+    fn read(matching: &Value) -> Result<Self, Why> {
+        let mut all = Vec::new();
+        for (path, asked) in matching.as_object().into_iter().flatten() {
+            let unknown = || format!("what it asks of {path} isn't known to this version of Stroma");
+            if path == "$and" {
+                all.extend(asked.as_array().into_iter().flatten().map(Self::read).collect::<Result<Vec<_>, _>>()?);
+                continue;
+            }
+            let Value::Object(tests) = asked else {
+                all.push(Self::Of(path.clone(), Test::OneOf(items(asked).to_vec())));
+                continue;
+            };
+            for (op, value) in tests {
+                let test = match (op.as_str(), value) {
+                    ("$in", Value::Array(values)) => Test::OneOf(values.clone()),
+                    ("$nin", Value::Array(values)) => Test::NoneOf(values.clone()),
+                    ("$gt", value) => Test::Above(value.as_u64().ok_or_else(unknown)?),
+                    ("$contains", Value::String(text)) => Test::Contains(text.clone()),
+                    ("$ncontains", Value::String(text)) => Test::ContainsNot(text.clone()),
+                    _ => return Err(unknown()),
+                };
+                all.push(Self::Of(path.clone(), test));
+            }
+        }
+        Ok(Self::All(all))
+    }
+
+    /// Whether `record` is so; None when that takes what is `read` of it.
+    fn fits(&self, record: &Record, read: Option<(&[Part], &[u8])>) -> Option<bool> {
+        match self {
+            Self::All(all) => {
+                let each: Vec<Option<bool>> = all.iter().map(|asked| asked.fits(record, read)).collect();
+                if each.contains(&Some(false)) {
+                    Some(false)
+                } else {
+                    (!each.contains(&None)).then_some(true)
+                }
+            }
+            Self::Of(path, test) if path == "key" => Some(test.of_number(record.key)),
+            Self::Of(path, test) if path == "string_key" => Some(test.of_text(&String::from_utf8_lossy(&record.name))),
+            Self::Of(path, test) => read.map(|(parts, bytes)| {
+                let place = record::find(path, parts, bytes);
+                place.is_ok_and(|p| record::number_in(p.shape, bytes).is_some_and(|number| test.of_number(number)))
+            }),
+        }
+    }
+}
+
+impl Test {
+    fn of_number(&self, number: u64) -> bool {
+        match self {
+            Self::OneOf(values) => values.iter().any(|v| v.as_u64() == Some(number)),
+            Self::NoneOf(values) => !values.iter().any(|v| v.as_u64() == Some(number)),
+            Self::Above(least) => number > *least,
+            Self::Contains(_) | Self::ContainsNot(_) => false,
+        }
+    }
+
+    fn of_text(&self, text: &str) -> bool {
+        match self {
+            Self::OneOf(values) => values.iter().any(|v| v.as_str() == Some(text)),
+            Self::NoneOf(values) => !values.iter().any(|v| v.as_str() == Some(text)),
+            Self::Above(_) => false,
+            Self::Contains(part) => text.contains(&**part),
+            Self::ContainsNot(part) => !text.contains(&**part),
+        }
+    }
+}
+
+/// What a change adds to a list: one item, or several.
+fn items(value: &Value) -> &[Value] {
+    value.as_array().map_or(std::slice::from_ref(value), Vec::as_slice)
+}
+
+fn new_value(change: &Value) -> Option<&Value> {
+    change.get("new").or_else(|| change.get("value"))
+}
+
+/// Whether `path` is in a shop's rows.
+fn is_rows(path: &str) -> bool {
+    path.to_ascii_lowercase().replace('_', "").starts_with(ROWS)
+}
+
 /// The part for `field` with something in it, anywhere in `parts`.
 fn with<'p>(parts: &'p [Part], field: &Field, record: &[u8]) -> Option<&'p Part> {
     parts.iter().find_map(|part| {
@@ -378,7 +680,7 @@ pub(crate) mod tests {
             name: name.into(),
             bytes,
         });
-        Table { count: 2, key: 4, records: records.collect() }.write().unwrap()
+        Table::of(2, 4, records.collect()).write().unwrap()
     }
 
     #[test]
@@ -395,6 +697,7 @@ pub(crate) mod tests {
         dlc.records.remove(0);
         dlc.records.push(Record { key: 3, name: "Dlc".into(), bytes: dlc.records[0].bytes.clone() });
         dlc.records[1].bytes[..8].copy_from_slice(&[3, 0, 0, 0, 2, 0, 0, 0]);
+        dlc.index();
         let mut editor = Editor::new(vec![table, dlc], &mut reader);
         let mut edit = |change: Value| editor.edit("One", &change);
         edit(json!({"entry": "Empty", "key": 9, "op": "set", "field": "is_on", "new": 0})).unwrap();
@@ -435,5 +738,83 @@ pub(crate) mod tests {
         assert!(after.records[0].bytes[17..].starts_with(&[1, 1, 0, 0, 0, 4, 0, 0, 0]));
         assert!(after.records[1].bytes[31..].starts_with(&[1, 3, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0]));
         assert_eq!(after.records[2].bytes[..8], [0x70, 0x11, 1, 0, 2, 0, 0, 0]);
+    }
+
+    /// The table with `changes` made in it, each as it went.
+    fn changed(changes: &[Value]) -> (Vec<Result<(), Why>>, Table) {
+        let [header, body] = table();
+        let mut reader = read;
+        let mut editor = Editor::new(vec![Table::read(&header, &body).unwrap()], &mut reader);
+        let all: Vec<&Value> = changes.iter().collect();
+        let runs = all.chunk_by(|one, other| Editor::go_together(one, other));
+        let made = runs.flat_map(|run| editor.edit_all("One", run)).collect();
+        (made, editor.done().unwrap().remove(0))
+    }
+
+    #[test]
+    fn changes_together_are_as_those_one_by_one() {
+        let changes = [
+            json!({"entry": "Full", "field": "is_on", "new": 1}),
+            json!({"entry": "Full", "op": "set", "field": "item_memo", "new": "longer"}),
+            json!({"entry": "Full", "field": "use_list[0]", "new": 6}),
+            json!({"entry": "Full", "op": "list_append", "field": "use_list", "new": 7}),
+            json!({"entry": "Full", "op": "list_extend", "field": "use_list", "new": [8, 9]}),
+            json!({"entry": "Empty", "field": "is_on", "new": 0}),
+            json!({"entry": "Empty", "field": "gone", "new": 0}),
+            json!({"entry": "Empty", "field": "is_on", "new": 1}),
+        ];
+        let (made, together) = changed(&changes);
+        let failed: Vec<usize> = (0..made.len()).filter(|&i| made[i].is_err()).collect();
+        assert_eq!(failed, [6], "the one with no such field, the others are made");
+        let [header, body] = table();
+        let mut reader = read;
+        let mut editor = Editor::new(vec![Table::read(&header, &body).unwrap()], &mut reader);
+        for change in &changes {
+            drop(editor.edit("One", change));
+        }
+        assert_eq!(together.write(), editor.done().unwrap().remove(0).write());
+        assert!(together.records[1].bytes.windows(5).any(|w| w == [4, 0, 0, 0, 6]), "6, 7, 8, 9");
+    }
+
+    #[test]
+    fn the_forms_mods_use_are_made() {
+        let (made, after) = changed(&[
+            json!({"entry": "Full", "op": "add", "field": "use_list[0]", "new": -2}),
+            json!({"entry": "Full", "op": "add", "field": "use_list[0]", "new": -2}),
+            json!({"entry": "Full", "op": "list_merge", "merge_key": "key", "field": "use_list", "new": [1, 5]}),
+            json!({"entry": "Full", "op": "list_merge", "merge_key": "key", "field": "icon_list", "new": [{"a": 1}]}),
+        ]);
+        assert!(made[0].is_ok() && made[2].is_ok(), "{made:?}");
+        assert!(made[1].as_ref().is_err_and(|why| why.contains("doesn't fit")), "below nothing: {made:?}");
+        assert!(made[3].is_err());
+        assert!(after.records[1].bytes.windows(12).any(|w| w == [2, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0]), "1 was there");
+
+        // (records by what they have)
+        let (made, after) = changed(&[
+            json!({"match": {"use_list[0]": {"$in": [2, 3]}}, "op": "set", "field": "is_on", "new": 1}),
+            json!({"match": {"is_on": 1}, "op": "list_append", "field": "use_list", "new": 4}),
+            json!({"match": {"is_on": [7]}, "field": "is_on", "new": 0}),
+            json!({"match": {"is_on": {"$regex": 0}}, "field": "is_on", "new": 0}),
+            json!({"match": {"string_key": {"$contains": "ul", "$ncontains": "Em"}}, "field": "is_on", "new": 1}),
+            json!({"match": {"$and": [{"is_on": {"$gt": 1}}, {"key": {"$nin": [0]}}]}, "field": "is_on", "new": 0}),
+        ]);
+        assert!(made[4].is_ok());
+        assert_eq!(made[5].as_ref().unwrap_err(), "the game has none like that");
+        assert!(made[0].is_ok() && made[1].is_ok(), "{made:?}");
+        assert_eq!(made[2].as_ref().unwrap_err(), "the game has none like that");
+        assert!(made[3].as_ref().unwrap_err().contains("is_on isn't known"));
+        assert_eq!((after.records[0].bytes[8], after.records[1].bytes[8]), (1, 1));
+        assert!(after.records[1].bytes.windows(12).any(|w| w == [2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]));
+
+        // (a record given whole)
+        let whole = json!({"key": 9, "string_key": "Whole", "is_on": 0, "item_memo": "all", "use_list": [1]});
+        let (made, after) = changed(&[
+            json!({"op": "new_record", "new_key": 9, "template": whole}),
+            json!({"op": "new_record", "new_key": 10, "template": {"key": 10, "gone": 1}}),
+            json!({"op": "new_record", "new_key": 11}),
+        ]);
+        assert!(made[0].is_ok() && made[1].is_err() && made[2].is_err(), "{made:?}");
+        assert_eq!((after.records.len(), &after.records[2].name[..]), (3, &b"Whole"[..]));
+        assert!(after.records[2].bytes.starts_with(&[9, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, b'a', b'l', b'l']));
     }
 }

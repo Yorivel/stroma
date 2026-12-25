@@ -12,6 +12,7 @@
 //! anything outside this module; a reader that does something unknown ends in an error, never in a guess.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use iced_x86::{Code, ConditionCode, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
@@ -55,14 +56,38 @@ pub struct Node {
     pub parts: Option<Vec<Node>>,
 }
 
+/// Things by their address: looked up at every instruction, so by a hash that takes no time.
+type ByAddress<T> = HashMap<u64, T, BuildHasherDefault<Spread>>;
+
+/// The hash of an address: its bits spread over the whole number.
+#[derive(Default)]
+struct Spread(u64);
+
+impl Hasher for Spread {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(byte.into());
+        }
+    }
+
+    fn write_u64(&mut self, address: u64) {
+        let spread = (self.0 ^ address).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = spread ^ spread >> 32;
+    }
+}
+
 /// Why a reader couldn't be played through.
 pub type Why = String;
 
 /// The decoded code and the names found so far, for all records of one exe.
 #[derive(Default)]
 pub struct Known {
-    code: HashMap<u64, Instruction>,
-    names: HashMap<u64, Option<Field>>,
+    code: ByAddress<Instruction>,
+    names: ByAddress<Option<Field>>,
     /// Functions that can't be played: they are passed over.
     passed: HashSet<u64>,
 }
@@ -79,7 +104,7 @@ pub fn read(exe: &Exe, known: &mut Known, reader: u64, record: &[u8]) -> Result<
         wide: [0; 16],
         flags: Flags::default(),
         ip: reader,
-        memory: HashMap::new(),
+        memory: ByAddress::default(),
         ahead: None,
         heap: HEAP,
         record,
@@ -149,7 +174,7 @@ struct Machine<'a> {
     wide: [u128; 16],
     flags: Flags,
     ip: u64,
-    memory: HashMap<u64, Box<[u8; PAGE]>>,
+    memory: ByAddress<Box<[u8; PAGE]>>,
     /// While playing ahead: the bytes written there, for nothing else to see.
     ahead: Option<HashMap<u64, u8>>,
     heap: u64,
@@ -220,10 +245,26 @@ impl Machine<'_> {
     }
 
     fn load(&self, at: u64, size: usize) -> u128 {
+        // (nearly all: within a page that was written to)
+        let place = in_page(at)..in_page(at) + size;
+        if self.ahead.is_none() && place.end <= PAGE {
+            if let Some(page) = self.memory.get(&(at / PAGE as u64)) {
+                let mut bytes = [0; 16];
+                bytes[..size].copy_from_slice(&page[place]);
+                return u128::from_le_bytes(bytes);
+            }
+        }
         (0..size).rev().fold(0, |value, i| value << 8 | u128::from(self.byte(at.wrapping_add(i as u64))))
     }
 
     fn store(&mut self, at: u64, size: usize, value: u128) {
+        let place = in_page(at)..in_page(at) + size;
+        if self.ahead.is_none() && self.aside == 0 && place.end <= PAGE {
+            if let Some(page) = self.memory.get_mut(&(at / PAGE as u64)) {
+                page[place].copy_from_slice(&value.to_le_bytes()[..size]);
+                return;
+            }
+        }
         for (i, &byte) in value.to_le_bytes()[..size].iter().enumerate() {
             self.store_byte(at.wrapping_add(i as u64), byte);
         }

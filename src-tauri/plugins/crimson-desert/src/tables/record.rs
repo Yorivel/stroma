@@ -480,6 +480,35 @@ pub fn scale(factor: f64, shape: &[Part], record: &[u8], field: Option<&Field>) 
     number_bytes(&new.into(), only.len()).ok_or_else(|| format!("{new} doesn't fit in {}", shown(field)))
 }
 
+/// `shape`'s number with `value` added (or, below 0, taken away).
+///
+/// # Errors
+/// It isn't a whole number, or what comes of it doesn't fit.
+pub fn plus(value: &Value, shape: &[Part], record: &[u8], field: Option<&Field>) -> Result<Vec<u8>, Why> {
+    let by = value.as_i64().ok_or("what it adds isn't a whole number")?;
+    let only = single(shape).filter(|only| only.len() <= 8);
+    let now = only.and_then(|only| Some((only.len(), only.number(only.len(), record)?)));
+    let (len, now) = now.ok_or_else(|| format!("{} isn't a number", shown(field)))?;
+    let new = now.checked_add_signed(by).and_then(|new| number_bytes(&new.into(), len));
+    new.ok_or_else(|| format!("{now} and {by} doesn't fit in {}", shown(field)))
+}
+
+/// The number `shape` is.
+pub fn number_in(shape: &[Part], record: &[u8]) -> Option<u64> {
+    let only = single(shape).filter(|only| only.len() <= 8)?;
+    let bytes = record.get(only.start..only.end)?;
+    Some(bytes.iter().rev().fold(0, |all, byte| all << 8 | u64::from(*byte)))
+}
+
+/// The only value of `shape`, when it is one.
+fn single(shape: &[Part]) -> Option<&Part> {
+    match shape {
+        [only] if only.single() => Some(only),
+        [only] => single(&only.parts),
+        _ => None,
+    }
+}
+
 /// A place in a record that a mod names.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Place<'a> {
