@@ -12,8 +12,10 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   knows official content (`games/official.rs`); the game file, and Launch through SKSE's loader when a mod brings it (`[start] through`),
   followed on by the game it starts; the plugin list per profile (`plugin_files.rs`, the Plugins view, `[[plugin]]` in `Load order.toml`).
   Tried with the real game: SKSE in it, its end noticed, the profile's plugins read in their order, its own files unchanged.
-- **Known of the plugin list:** Creations the user got in the game later than `Skyrim.ccc` lists them would count as foreign files; what a
-  tool or the game changes in `Plugins.txt` during a run isn't taken over yet (step 5, LOOT).
+- **Known of the plugin list:** Creations the user got in the game later than `Skyrim.ccc` lists them would count as foreign files; if Stroma
+  is closed while a tool or the game runs, what that changes in `Plugins.txt` is lost.
+- **Step 5, first half:** what a run changes in the plugin list is taken over (`plugin_files.rs`, `Given`, `take_over`). Tried with the real
+  LOOT 0.29.2 sorting 45 plugins: 23 moved, undone again, the user's own list unchanged. Not tried: Skyrim's own Creations menu.
 - **Asked for on 2026-12-25, right after the plugin list and before the archives:** install many different mods of each supported game
   (Skyrim, Cyberpunk 2077, Crimson Desert, The Witcher) from Nexus Mods in a test library, never the real one; compare where their files
   went with what their pages and requirements say. Also together: mods that clash (who wins, shown and in the game), mods that need
@@ -38,9 +40,9 @@ What users get is in `CHANGELOG.md`, the plan and decisions waiting for the user
   these" aren't ticked); compiling a mod with 8,000 files (31 s, now 0.6 s in a debug build); ReShade presets by their content;
   Crimson Desert's bundles, DLC paths and plugins' own files.
 - **Tried with a list of 51 Skyrim mods (125 plugins):** order, a missing master named, USSEP off marks 6 plugins, undo, update, delete.
-- **The test program's rare access violations** (once 3 in 30 runs, then nearly every run) point to one processor core of the PC they ran
-  on, not to Stroma: under a debugger safe code returned to an address that was never written, and pinned to one core at a time only runs
-  on that core fail. A list that ends early there has to be run again without it.
+- **The test program's rare access violations** (once 3 in 30 runs, for a while nearly every run): cause unknown. Under a debugger, safe code
+  returned to an address that was never written, which looks like the PC rather than Stroma. One processor core was suspected, but with
+  the core pinned, checked and read back the test ran through on it too. A list that ends early there has to be run again.
 - **Step 4, conflicts inside Skyrim's archives:** done (`game-api/src/packed/bsa.rs`, `[packed]` without an `order`: by the plugins). Tried on
   the 51-mod list: 192 files in archives lose, read in 0.7 s; MCM Helper over SkyUI and loose files over USSEP as expected; turned
   round with Load A.esp After B.esp, undone with Ctrl+Z. Not tried: the winner seen in the running game; archives of the older

@@ -154,6 +154,7 @@
   import { WindowProgress, type ProgressTask } from '#lib/progress.svelte.ts';
   import { confirm, unlisten, windowReady } from '#lib/tauri.ts';
   import { orderQuestion, type ToolOrder } from '#lib/toolorder.ts';
+  import { listChanged } from '#lib/plugins.ts';
   import { deleteSaves, ownEntries, ownText, saveMenu, type OwnHost, type SaveRow } from '#lib/workbench/own.ts';
   import SavesTree from '#lib/components/SavesTree.svelte';
   import type {
@@ -202,6 +203,7 @@
     GameCheckState,
     VersionUpdate,
     RunningGame,
+    RunPlugins,
     LocatedFolder,
     GameEnded,
   } from '#lib/types.ts';
@@ -2016,6 +2018,7 @@
         else runEnded(payload, payload.tool ? `'${name}'` : name, here);
         for (const said of payload.loader) notify('error', `${name}: ${said}.`);
         if (payload.order) void askToolOrder(payload.game, name, payload.order);
+        if (payload.plugins) void takeOverPlugins(payload.game, name, payload.plugins);
       }),
     ),
   );
@@ -2067,6 +2070,12 @@
     const { profile, picks } = order;
     const target = { game, profile };
     if (await edit('use_tool_order', { picks }, target)) offerUndo(`${tool}'s order is used.`, target);
+  }
+
+  /** A tool (LOOT) or the game's own menu changed the plugin list: that is what it was opened for, so it counts at once. */
+  async function takeOverPlugins(game: string, by: string, { profile, changed }: RunPlugins) {
+    const target = { game, profile };
+    if (await edit('take_over_plugins', { changed }, target)) offerUndo(listChanged(by, changed), target);
   }
 
   /** Launch: the card shows the check before it; Steam asked to start the game (or the launch refused), it goes, and

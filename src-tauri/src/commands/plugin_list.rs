@@ -162,6 +162,22 @@ pub fn move_plugin_below(
     edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| core::move_below(plugins, &name, &below))
 }
 
+/// Does to the profile's plugins what a tool, or the game, changed in the list it was given.
+#[tauri::command(async)]
+pub fn take_over_plugins(
+    state: State,
+    game: String,
+    profile: Option<String>,
+    changed: core::Rewritten,
+) -> Answer<GameView> {
+    let (on, off) = (changed.on.join(", "), changed.off.join(", "));
+    let what = format!("plugin list changed during a run: {} moved; on: {on}; off: {off}", changed.moved);
+    edit_plugins(&state, (&game, profile.as_deref()), &what, |plugins| {
+        core::take_over(plugins, &changed);
+        Ok(())
+    })
+}
+
 /// Moves plugins right before the plugin `above` (none: to the end). Master files stay before the others.
 #[tauri::command(async)]
 pub fn move_plugins(

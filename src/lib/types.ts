@@ -135,6 +135,14 @@ export interface GameEnded {
   output: string[];
   outputMod: string | null;
   order: ToolOrder | null;
+  /** What it changed in the game's plugin list. */
+  plugins: RunPlugins | null;
+}
+
+/** What a run changed in the plugin list it was given, for the profile it ran with (core: plugin_files::Rewritten). */
+export interface RunPlugins {
+  profile: string;
+  changed: { order: string[]; moved: number; on: string[]; off: string[] };
 }
 
 /** How far the mods are in a game that is starting (core: stroma_vfs::access::Mounting). */

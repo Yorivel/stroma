@@ -7,12 +7,15 @@
 //!
 //! What the game does itself is done here too, so the order shown is the one it loads: its own files come first, and
 //! master files before all others, whatever the list says.
+//!
+//! A tool (LOOT) or the game's own menu may write that list anew during a run: what it changed ([`Given::rewritten`]) is
+//! then done to the profile's order ([`take_over`]).
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use stroma_game_api::PluginFiles;
 use stroma_vfs::launch::Mapping;
 
@@ -304,7 +307,7 @@ pub fn move_to(plugins: &mut Vec<Plugin>, names: &[String], above: Option<&str>)
     let (moved, mut rest): (Vec<_>, Vec<_>) = std::mem::take(plugins).into_iter().partition(moving);
     let at = at.and_then(|name| rest.iter().position(|p| p.found.name == name)).unwrap_or(rest.len());
     rest.splice(at..at, moved);
-    rest.sort_by_key(|p| if p.fixed { 0 } else { 2 - u8::from(p.header.master) });
+    by_kind(&mut rest);
     *plugins = rest;
     Ok(())
 }
@@ -367,6 +370,121 @@ pub fn list(plugins: &[Plugin]) -> (Vec<u8>, Vec<String>) {
         text.extend_from_slice(b"\r\n");
     }
     (text, left)
+}
+
+/// The list a run was given, to be compared once it has ended.
+#[derive(Debug)]
+pub struct Given {
+    at: PathBuf,
+    text: Vec<u8>,
+}
+
+/// What a run changed in its list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rewritten {
+    /// The plugins as it lists them; none when their order is as it was.
+    pub order: Vec<String>,
+    /// How many of them it moved.
+    pub moved: usize,
+    pub on: Vec<String>,
+    pub off: Vec<String>,
+}
+
+impl Given {
+    /// Notes the list written beside the index at `index`; None when the game has none.
+    pub fn note(index: &Path) -> Option<Self> {
+        let at = file_for(index);
+        std::fs::read(&at).ok().map(|text| Self { at, text })
+    }
+
+    /// What the run that is over changed in it; None: nothing.
+    ///
+    /// # Errors
+    /// It can't be read, or no plugin is left in it: a list cut short is no order.
+    pub fn rewritten(self) -> Result<Option<Rewritten>> {
+        let text = std::fs::read(&self.at).map_err(io("read", &self.at))?;
+        if text == self.text {
+            return Ok(None);
+        }
+        let (before, after) = (listed(&self.text), listed(&text));
+        if after.is_empty() && !before.is_empty() {
+            return Err(Error::refused("Plugin list", self.at.display().to_string(), "no plugin is left in it"));
+        }
+        Ok(changes(&before, &after))
+    }
+}
+
+/// The plugins a list names, each once, with whether it is on.
+fn listed(text: &[u8]) -> Vec<(String, bool)> {
+    let mut seen = HashSet::new();
+    let text = decode(text).map_or_default(|(text, _)| text);
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.strip_prefix('*').map_or((line, false), |name| (name.trim_start(), true)))
+        .filter(|(name, _)| seen.insert(name_key(name)))
+        .map(|(name, on)| (name.to_owned(), on))
+        .collect()
+}
+
+/// What `after` says otherwise than `before` of the plugins both name.
+fn changes(before: &[(String, bool)], after: &[(String, bool)]) -> Option<Rewritten> {
+    let was: HashMap<String, (usize, bool)> =
+        before.iter().enumerate().map(|(at, (name, on))| (name_key(name), (at, *on))).collect();
+    let mut changed = Rewritten::default();
+    let mut places = Vec::new();
+    for (name, on) in after {
+        let Some((at, was_on)) = was.get(&name_key(name)) else { continue };
+        places.push(*at);
+        if on != was_on {
+            if *on { &mut changed.on } else { &mut changed.off }.push(name.clone());
+        }
+    }
+    changed.moved = places.len() - longest_rising(&places);
+    if changed.moved > 0 {
+        changed.order = after.iter().map(|(name, _)| name.clone()).collect();
+    }
+    (changed != Rewritten::default()).then_some(changed)
+}
+
+/// How many of `numbers` can stay where they are for them to be in order.
+fn longest_rising(numbers: &[usize]) -> usize {
+    let mut ends: Vec<usize> = Vec::new(); // (the smallest end of a rising run of each length)
+    for &number in numbers {
+        let at = ends.partition_point(|&end| end < number);
+        if at == ends.len() {
+            ends.push(number);
+        } else {
+            ends[at] = number;
+        }
+    }
+    ends.len()
+}
+
+/// Does to `plugins` what a run changed in its list. Those it doesn't name, and the game's own, stay where they are; one
+/// that is gone by now is passed over.
+pub fn take_over(plugins: &mut [Plugin], changed: &Rewritten) {
+    for (names, on) in [(&changed.on, true), (&changed.off, false)] {
+        for plugin in plugins.iter_mut().filter(|p| !p.fixed && names.iter().any(|n| same_name(n, &p.found.name))) {
+            plugin.enabled = on;
+        }
+    }
+    let ranks: HashMap<String, usize> = changed.order.iter().enumerate().map(|(at, n)| (name_key(n), at)).collect();
+    let rank = |p: &Plugin| ranks.get(&name_key(&p.found.name)).copied().filter(|_| !p.fixed);
+    let mut sorted: Vec<Plugin> = plugins.iter().filter(|p| rank(p).is_some()).cloned().collect();
+    sorted.sort_by_key(|p| rank(p));
+    let mut sorted = sorted.into_iter();
+    for plugin in plugins.iter_mut().filter(|p| rank(p).is_some()) {
+        if let Some(next) = sorted.next() {
+            *plugin = next;
+        }
+    }
+    by_kind(plugins);
+}
+
+/// The game's own first, then the master files, then the others, each kind in its order.
+fn by_kind(plugins: &mut [Plugin]) {
+    plugins.sort_by_key(|p| if p.fixed { 0 } else { 2 - u8::from(p.header.master) });
 }
 
 /// The list's place beside the index at `index` (`Launch Index.bin`: `Launch Plugins.txt`).
@@ -664,6 +782,33 @@ pub(crate) mod tests {
         assert!(set_enabled(&mut plugins, &names(&["Game.esm"]), false).is_err());
         set_enabled(&mut plugins, &names(&["b.esp"]), false).unwrap();
         assert_eq!(tail(&plugins), "*m.esm b.esp *c.esp *a.esp");
+    }
+
+    #[test]
+    fn what_a_tool_changes_in_the_list_is_taken_over() {
+        let (dir, found) =
+            game(&[("a.esp", 0, &[]), ("b.esp", 0, &[]), ("c.esp", 0, &[]), ("d.esp", 0, &[]), ("m.esm", 1, &[])]);
+        let mut plugins = arrange(&files(), dir.path(), &[], found);
+        let index = dir.path().join(crate::folder_dll::LAUNCH_INDEX);
+        let (text, _) = list(&plugins);
+        let run = |after: &str| {
+            std::fs::write(file_for(&index), &text).unwrap();
+            let given = Given::note(&index).unwrap();
+            std::fs::write(file_for(&index), after).unwrap();
+            given.rewritten()
+        };
+        let same = String::from_utf8(text.clone()).unwrap();
+        assert_eq!(run(&same).unwrap(), None);
+        assert_eq!(run(&same.replace("# Written by Stroma", "# Written by a tool")).unwrap(), None);
+        for gone in ["", "# nothing\r\n"] {
+            assert!(run(gone).is_err(), "(cut short: no order)");
+        }
+        // (b isn't named, Game.esm is the game's own, new.esp isn't there)
+        let changed = run("*Game.esm\n*D.esp\n*m.esm\n*new.esp\n*a.esp\nc.esp\n*D.esp\n").unwrap().unwrap();
+        assert_eq!((changed.moved, changed.on.len(), changed.off.join(" ").as_str()), (1, 0, "c.esp"));
+        take_over(&mut plugins, &changed);
+        assert_eq!(shown(&plugins), "*Game.esm *ccB.esl *ccA.esl *m.esm *d.esp *b.esp *a.esp c.esp");
+        assert!(run("m.esm\n").unwrap().unwrap().order.is_empty(), "(only turned off)");
     }
 
     #[test]

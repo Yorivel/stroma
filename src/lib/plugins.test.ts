@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   belowPlugin,
   landPlugins,
+  listChanged,
   MASTERS_FIRST,
   OWN,
   OWN_FIRST,
@@ -25,6 +26,11 @@ const plugin = (name: string, more: Partial<PluginFile> = {}): PluginFile => ({
   troubles: [],
   ...more,
 });
+it('says what a run changed in the list', () => {
+  const changed = { order: [], moved: 12, on: ['a.esp'], off: [] };
+  expect(listChanged('LOOT', changed)).toBe('LOOT changed the plugin list: 12 plugins moved, 1 plugin turned on.');
+});
+
 const list: PluginsList = {
   folder: 'Data',
   plugins: [

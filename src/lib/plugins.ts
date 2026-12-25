@@ -4,7 +4,8 @@
  * does itself is the core's (plugin_files.rs): its own come first, master files before the others.
  */
 import type { TreeLanding, TreeRow } from './tree';
-import type { PluginFile, PluginsList, PluginTrouble } from './types';
+import { plural } from './format.ts';
+import type { PluginFile, PluginsList, PluginTrouble, RunPlugins } from './types';
 
 export interface PluginRow extends TreeRow {
   /** None: the heading of the game's own. */
@@ -34,6 +35,16 @@ function told(p: PluginFile): string {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/** What a run changed in the plugin list, in words. */
+export function listChanged(by: string, { moved, on, off }: RunPlugins['changed']): string {
+  const parts = [
+    moved && `${plural(moved, 'plugin')} moved`,
+    on.length && `${plural(on.length, 'plugin')} turned on`,
+    off.length && `${plural(off.length, 'plugin')} turned off`,
+  ].filter(Boolean);
+  return `${by} changed the plugin list: ${parts.join(', ')}.`;
 }
 
 /** The view's rows: the game's own under a heading, then the others. `search`: only those with it in their name or
