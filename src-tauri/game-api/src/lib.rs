@@ -19,6 +19,7 @@
 pub mod described;
 pub mod packed;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,10 +42,11 @@ pub trait GamePlugin: Sync {
     /// Which game it is for.
     fn game(&self) -> &Game;
 
-    /// Folders a mod's content can start with: one of them alone in an archive is kept, not taken for a wrapping
-    /// folder around the mod (Crimson Desert's `bin64\`). None by default.
-    fn content_folders(&self) -> &[&'static str] {
-        &[]
+    /// Whether a mod's content can start with a folder of this name: alone in an archive it is kept, not taken for a
+    /// wrapping folder around the mod (Crimson Desert's `bin64\`). None by default.
+    fn is_content(&self, folder: &str) -> bool {
+        let _ = folder;
+        false
     }
 
     /// Lays out an unpacked mod archive whose content starts at `root` (one wrapping folder already removed) so its
@@ -243,18 +245,41 @@ pub enum Start<'a> {
 #[must_use]
 pub fn is_document(path: &str) -> bool {
     const KINDS: &[&str] = &[
-        "txt", "md", "rtf", "pdf", "doc", "docx", "odt", "xlsx", "url", "png", "jpg", "jpeg", "gif", "webp", "psd",
-        "xcf",
+        "txt", "md", "rtf", "pdf", "doc", "docx", "odt", "xlsx", "html", "htm", "url", "png", "jpg", "jpeg", "gif",
+        "webp", "bmp", "psd", "xcf",
     ];
     path.rsplit_once('.').is_some_and(|(_, end)| KINDS.iter().any(|kind| end.eq_ignore_ascii_case(kind)))
+}
+
+/// Whether folders of an archive replace each other, one of them to be used: each has a file another one has too. `each`
+/// is a folder's name and its files' paths in it, lower case (without readmes). A file named after its folder counts as
+/// the same one as the others' (`Red\coat_red.dds` and `Blue\coat_blue.dds`).
+#[must_use]
+pub fn are_variants(each: &[(String, BTreeSet<String>)]) -> bool {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric() || r"\/.".contains(*c)).collect::<String>();
+    let files: Vec<BTreeSet<String>> = each
+        .iter()
+        .map(|(folder, paths)| {
+            let name = plain(&folder.to_lowercase()).replace('.', "");
+            // (one letter is in names by chance)
+            paths.iter().map(|p| if name.len() < 2 { plain(p) } else { plain(p).replace(&name, "") }).collect()
+        })
+        .collect();
+    files.len() > 1 && (0..files.len()).all(|i| (0..files.len()).any(|j| i != j && !files[i].is_disjoint(&files[j])))
 }
 
 /// Whether the file at `path` in a mod is a mod manager's or a computer's, which no game reads: the installer's folder,
 /// Mod Organizer's and Vortex's notes, what macOS and git leave behind. Mods share these names without a conflict.
 #[must_use]
 pub fn is_leftover(path: &str) -> bool {
-    const FILES: &[&str] = &["meta.ini", "vortex_override_instructions.json", "desktop.ini", ".gitignore", ".ds_store"];
+    const FILES: &[&str] = &["meta.ini", "vortex_override_instructions.json", ".gitignore"];
     const FOLDERS: &[&str] = &["fomod", "__macosx", ".git", ".github", ".vscode"];
+    // (Windows' and macOS's own, in every folder that was looked at there)
+    const ANYWHERE: &[&str] = &["thumbs.db", "desktop.ini", ".ds_store"];
+    let last = path.rsplit('\\').next().unwrap_or(path);
+    if ANYWHERE.iter().any(|known| known.eq_ignore_ascii_case(last)) {
+        return true;
+    }
     let (among, name) = path.split_once('\\').map_or((FILES, path), |(top, _)| (FOLDERS, top));
     among.iter().any(|known| known.eq_ignore_ascii_case(name))
 }

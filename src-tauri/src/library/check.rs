@@ -303,16 +303,26 @@ mod tests {
             let line = match setup.stage(&file, judge, crate::library::install::Unpacker::default(), None) {
                 Ok(staged) => {
                     let (look, root) = (staged.look(), staged.root());
+                    // (each part's files are at their paths in it)
+                    let parts = staged.info.parts();
+                    let part = |path: &str| {
+                        let (top, rest) = path.split_once('\\')?;
+                        parts.iter().flat_map(|p| &p.list).any(|p| p.folder == top).then(|| rest.to_owned())
+                    };
                     let mut dead = Vec::new();
                     let _ = walk(&root, "", &[], &mut |path, file| {
-                        if matches!(judge.plugin.unwrap().uses(path, file, judge.game), Use::Elsewhere | Use::Broken(_))
-                        {
+                        let inside = part(path).unwrap_or_else(|| path.to_owned());
+                        if matches!(
+                            judge.plugin.unwrap().uses(&inside, file, judge.game),
+                            Use::Elsewhere | Use::Broken(_)
+                        ) {
                             dead.push(path.to_owned());
                         }
                         ControlFlow::Continue(())
                     });
                     serde_json::json!({ "archive": archive, "root": staged.layout().root, "used": look.used,
-                        "some": look.some, "trouble": look.trouble, "dead": dead, "installer": staged.question().is_some(),
+                        "some": look.some, "trouble": look.trouble, "dead": dead,
+                        "parts": parts.map(|p| (p.kind, p.list.into_iter().map(|p| p.folder).collect::<Vec<_>>())), "installer": staged.question().is_some(),
                         "ms": u64::try_from(start.elapsed().as_millis()).unwrap() })
                 }
                 Err(e) => serde_json::json!({ "archive": archive, "error": e.to_string() }),

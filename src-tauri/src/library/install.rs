@@ -814,8 +814,7 @@ fn only_entry(dir: &Path) -> Option<String> {
 /// Where the mod's files start in `all`, an unpacked archive: at its top, or in the one folder it holds when that is all there is (most
 /// archives wrap their files in a folder named after the mod), unless that folder is content itself.
 fn content_root(all: &Path, judge: Judge) -> String {
-    let content =
-        |name: &String| judge.plugin.is_some_and(|p| p.content_folders().iter().any(|c| c.eq_ignore_ascii_case(name)));
+    let content = |name: &String| judge.plugin.is_some_and(|p| p.is_content(name));
     only_entry(all).filter(|only| all.join(only).is_dir() && !content(only)).unwrap_or_default()
 }
 

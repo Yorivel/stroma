@@ -25,10 +25,10 @@
 //!
 //! Everything else (readmes, JSON patches, `.merge` / `.patch` partial files) stays where it is, wrappers removed.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use stroma_game_api::{io, subfolders, Error, Part, Parts, PartsKind, Prepared, Result};
+use stroma_game_api::{are_variants, io, subfolders, Error, Part, Parts, PartsKind, Prepared, Result};
 
 /// DMM's metadata files, as mods name them, the one read first first (a pack's file, then a mod's).
 const METADATA: &[&str] = &["dmm_pack.json", "manifest.json", "mod.json", "modinfo.json"];
@@ -117,13 +117,18 @@ fn variants(root: &Path, folders: &[String]) -> Result<bool> {
     if folders.len() < 2 || subfolders(root)?.len() != folders.len() {
         return Ok(false);
     }
-    let paths: Vec<HashSet<String>> = folders.iter().map(|f| game_paths(&root.join(f))).collect::<Result<_>>()?;
-    Ok((0..paths.len()).all(|i| (0..paths.len()).any(|j| i != j && !paths[i].is_disjoint(&paths[j]))))
+    // (the names of the game's folders are in its files' names: `tree\tree_01.xml`)
+    let is_game = |f: &str| GAME_ROOTS.iter().any(|root| root.eq_ignore_ascii_case(f));
+    let each = folders
+        .iter()
+        .map(|f| Ok((if is_game(f) { String::new() } else { f.clone() }, game_paths(&root.join(f))?)))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(are_variants(&each))
 }
 
 /// The game paths of the files under `dir`, lower case, as they will be once flattened (leading wrappers left out).
-fn game_paths(dir: &Path) -> Result<HashSet<String>> {
-    let mut out = HashSet::new();
+fn game_paths(dir: &Path) -> Result<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
     let mut stack = vec![dir.to_owned()];
     while let Some(at) = stack.pop() {
         for entry in std::fs::read_dir(&at).map_err(io("read", &at))?.flatten() {
@@ -166,7 +171,7 @@ fn native_to_bin64(root: &Path) -> Result<Prepared> {
     if native.is_empty() {
         return Ok(beside);
     }
-    let stems: HashSet<String> = native.iter().map(|p| stem(p)).collect();
+    let stems: BTreeSet<String> = native.iter().map(|p| stem(p)).collect();
     let goes = |p: &Path| {
         let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_lowercase());
         if p.is_dir() {

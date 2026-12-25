@@ -23,6 +23,9 @@
 //! [mods.loose-files]
 //! "*.archive" = 'archive\pc\mod'          # loose in a mod's archive: where these go, and with each the files of its name
 //!                                         # (`a.ini` beside `a.esp`; not a readme); also by more of the name, "*_KID.ini"
+//! [mods.other-folders]                    # any other folder with files `loose-files` puts in one of these: it goes there as
+//! "z_*" = 'Data'                          # it is, by the start of its name, "*" the others (The Witcher's mods bring
+//! "*" = 'Data\Override'                   # folders of their own names, which the game reads in its folders)
 //! [mods.top-folders]
 //! Override = 'Data\Override'              # a folder at a mod's top that belongs further in (The Witcher's)
 //!
@@ -68,15 +71,16 @@
 //!
 //! Only `[game]` and `folders` have to be there. A name it doesn't know is an error, so a typing mistake is found.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use crate::packed::{Archives, Contest, Format};
 use crate::{
-    check_profile_path, io, is_document, is_leftover, FolderDll, Game, GamePlugin, Listed, Making, ModFile, Needs,
-    Official, PluginFiles, Prepared, ProfileFolders, Progress, Result, Start, Use, FOLDER_DLLS,
+    are_variants, check_profile_path, io, is_document, is_leftover, subfolders, FolderDll, Game, GamePlugin, Listed,
+    Making, ModFile, Needs, Official, Part, Parts, PartsKind, PluginFiles, Prepared, ProfileFolders, Progress, Result,
+    Start, Use, FOLDER_DLLS,
 };
 
 /// The file, as it is written.
@@ -179,6 +183,8 @@ struct ModsTable {
     loose_files: BTreeMap<String, String>,
     #[serde(default)]
     top_folders: BTreeMap<String, String>,
+    #[serde(default)]
+    other_folders: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +223,8 @@ pub struct Described {
     top_files: Vec<String>,
     /// Folders at a mod's top (`Override`), each with the folder it belongs in (`Data\Override`).
     top_folders: Vec<(String, String)>,
+    /// The starts of other folders' names (longest first), each with the folder they go to.
+    other_folders: Vec<(String, String)>,
     packed: Option<Archives>,
     rebuilt: Vec<&'static str>,
     profile_folders: ProfileFolders,
@@ -308,6 +316,7 @@ impl Described {
         paths
             .chain(known)
             .chain(&file.mods.inside)
+            .chain(file.mods.other_folders.values())
             .chain(&file.rebuilt.folders)
             .chain(&file.start.through)
             .chain(packed)
@@ -327,6 +336,14 @@ impl Described {
         if let Some(name) = file.mods.top_folders.keys().find(|name| inside(name).is_err() || name.contains('\\')) {
             return Err(format!("\"{name}\" isn't a folder's name, like Override"));
         }
+        let mut other_folders = Vec::new();
+        for (pattern, folder) in file.mods.other_folders {
+            match pattern.strip_suffix('*') {
+                Some(start) if !start.contains(['*', '\\']) => other_folders.push((start.to_ascii_lowercase(), folder)),
+                _ => return Err(format!("\"{pattern}\" isn't the start of a folder's name, like z_*")),
+            }
+        }
+        other_folders.sort_by_key(|(start, _)| std::cmp::Reverse(start.len()));
         let profile = &file.profile_folders;
         profile.saves.iter().chain(&profile.settings).try_for_each(|p| check_profile_path(p))?;
         let loose = file.mods.loose_files.into_iter().map(|(pattern, folder)| Ok((ending(&pattern)?, folder)));
@@ -369,6 +386,7 @@ impl Described {
             content: file.mods.folders.iter().chain(file.mods.top_folders.keys()).cloned().map(keep).collect(),
             folders: file.mods.folders.into_iter().map(keep).collect(),
             loose_files: loose.collect::<std::result::Result<_, String>>()?,
+            other_folders,
             inside: file.mods.inside,
             top_files: file.mods.top_files.iter().map(|p| ending(p)).collect::<std::result::Result<_, _>>()?,
             top_folders: file.mods.top_folders.into_iter().collect(),
@@ -396,6 +414,23 @@ fn names(dir: &Path) -> Result<Vec<(String, bool)>> {
         Ok((e.file_name().to_string_lossy().into_owned(), e.path().is_dir()))
     };
     std::fs::read_dir(dir).map_err(io("read", dir))?.map(entry).collect()
+}
+
+/// The files in `dir` and its folders, by their paths in it, lower case.
+fn files_in(dir: &Path) -> Result<BTreeSet<String>> {
+    let mut files = BTreeSet::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for (name, is_dir) in names(&dir.join(&folder))? {
+            let path = if folder.is_empty() { name } else { format!("{folder}\\{name}") };
+            if is_dir {
+                folders.push(path);
+            } else {
+                files.insert(path.to_lowercase());
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// Whether anything in `dir` is more than a document (a folder of screenshots has nothing else).
@@ -462,23 +497,87 @@ impl Described {
         }
         Ok(())
     }
-}
 
-impl GamePlugin for Described {
-    fn game(&self) -> &Game {
-        &self.game
+    /// Where another folder (`folder`) goes that holds files the game knows: the start of its name that says so, and there.
+    fn other_place(&self, folder: &str) -> Option<&(String, String)> {
+        let name = folder.to_ascii_lowercase();
+        self.other_folders.iter().find(|(start, _)| name.starts_with(start))
     }
 
-    fn start(&self) -> Start<'_> {
-        Start::Exe { arguments: &self.arguments, through: &self.through }
+    /// Whether `dir`, a folder the game doesn't know, holds files that go into its other folders, and isn't a tool's.
+    fn has_known_files(&self, dir: &Path) -> bool {
+        let known = |name: &String| {
+            self.loose_place(name).is_some_and(|place| self.other_folders.iter().any(|(_, folder)| folder == place))
+        };
+        let Ok(files) = files_in(dir) else { return false };
+        files.iter().any(known) && !files.iter().any(|f| f.to_ascii_lowercase().ends_with(".exe"))
     }
 
-    fn content_folders(&self) -> &[&'static str] {
-        &self.content
+    /// Where a mod's files start in `dir`: there, or in the one folder it holds, and on inwards. None: nowhere.
+    fn top_of(&self, dir: &Path) -> Result<Option<PathBuf>> {
+        let here = names(dir)?;
+        if self.is_tool(&here) {
+            return Ok(None);
+        }
+        let content = |(name, is_dir): &(String, bool)| {
+            if *is_dir {
+                self.is_content(name)
+            } else {
+                self.loose_place(name).is_some()
+            }
+        };
+        if here.iter().any(content) {
+            return Ok(Some(dir.to_owned()));
+        }
+        let mut folders = here.iter().filter(|(name, is_dir)| *is_dir && has_content(&dir.join(name)));
+        if let (Some((only, _)), None) = (folders.next(), folders.next()) {
+            if let Some(top) = self.top_of(&dir.join(only))? {
+                return Ok(Some(top));
+            }
+        }
+        Ok(self.has_known_files(dir).then(|| dir.to_owned()))
     }
 
-    /// Puts the top folders and the loose files at the archive's top into their folders.
-    fn prepare(&self, root: &Path) -> Result<Prepared> {
+    /// The archive's parts at `root`: folders side by side that are each a mod of their own. They replace each other
+    /// when they have the same files; else each is one to have or not, unless the game takes any folder as it is.
+    fn parts(&self, root: &Path) -> Result<Option<(PartsKind, Vec<String>)>> {
+        let here = names(root)?;
+        let known = |(name, dir): &(String, bool)| {
+            if *dir {
+                self.is_content(name)
+            } else {
+                self.loose_place(name).is_some() || self.is_top_file(name)
+            }
+        };
+        if here.iter().any(known) || self.is_tool(&here) {
+            return Ok(None);
+        }
+        let mut each = Vec::new();
+        for folder in subfolders(root)? {
+            let dir = root.join(&folder);
+            if is_leftover(&format!("{folder}\\")) || !has_content(&dir) {
+                continue;
+            }
+            let Some(top) = self.top_of(&dir)? else { return Ok(None) };
+            // (a loose file counts where it goes)
+            let placed = |file: String| match self.loose_place(&file).filter(|_| !file.contains('\\')) {
+                Some(place) => format!("{}\\{file}", place.to_lowercase()),
+                None => file,
+            };
+            each.push((folder, files_in(&top)?.into_iter().filter(|f| !is_document(f)).map(placed).collect()));
+        }
+        let kind = if are_variants(&each) {
+            PartsKind::Variants
+        } else if each.len() > 1 && self.other_folders.is_empty() {
+            PartsKind::Modules
+        } else {
+            return Ok(None);
+        };
+        Ok(Some((kind, each.into_iter().map(|(folder, _)| folder).collect())))
+    }
+
+    /// Puts the top folders, the loose files and the other folders at `root` into their folders.
+    fn lay_out(&self, root: &Path) -> Result<()> {
         if let Some(inside) = self.inside.as_ref().filter(|_| self.starts_inside(root)) {
             self.gather(root, inside)?;
         }
@@ -508,7 +607,52 @@ impl GamePlugin for Described {
             std::fs::create_dir_all(&folder).map_err(io("create", &folder))?;
             std::fs::rename(&from, folder.join(name)).map_err(io("move", &from))?;
         }
-        Ok(Prepared::default())
+        for (name, dir) in names(root)? {
+            let Some((_, place)) =
+                self.other_place(&name).filter(|_| dir && !self.folders.iter().any(|f| f.eq_ignore_ascii_case(&name)))
+            else {
+                continue;
+            };
+            if self.has_known_files(&root.join(&name)) {
+                merge_into(&root.join(&name), &root.join(place).join(&name))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl GamePlugin for Described {
+    fn game(&self) -> &Game {
+        &self.game
+    }
+
+    fn start(&self) -> Start<'_> {
+        Start::Exe { arguments: &self.arguments, through: &self.through }
+    }
+
+    fn is_content(&self, folder: &str) -> bool {
+        self.content.iter().any(|c| c.eq_ignore_ascii_case(folder))
+            || self.other_place(folder).is_some_and(|(start, _)| !start.is_empty())
+    }
+
+    /// Finds the archive's parts, and puts what lies at its top (each part's) into the folders the game looks in.
+    fn prepare(&self, root: &Path) -> Result<Prepared> {
+        let Some((kind, folders)) = self.parts(root)? else {
+            self.lay_out(root)?;
+            return Ok(Prepared::default());
+        };
+        for folder in &folders {
+            let part = root.join(folder);
+            if let Some(top) = self.top_of(&part)?.filter(|top| *top != part) {
+                // (a folder too many; out of the way first, as what is in it may have its name)
+                let aside = root.join("Stroma unwraps");
+                std::fs::rename(&top, &aside).map_err(io("move", &top))?;
+                merge_into(&aside, &part)?;
+            }
+            self.lay_out(&part)?;
+        }
+        let list = folders.into_iter().map(|folder| Part { folder, description: None, required: false }).collect();
+        Ok(Prepared { parts: Some(Parts { kind, list }), ..Prepared::default() })
     }
 
     fn shares(&self, path: &str) -> bool {
@@ -774,6 +918,59 @@ top-folders = { Meshes = 'Data\meshes' }",
         assert!(laid(&["Tool.exe", "Tool.ini", r"meshes\b.nif"])("Tool.ini"));
     }
 
+    /// The files of a mod, laid out for `game`, with what it says of its parts.
+    fn laid_out(game: &Described, files: &[&str]) -> (Vec<String>, Option<(PartsKind, Vec<String>)>) {
+        let tmp = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = tmp.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let parts = game.prepare(tmp.path()).unwrap().parts;
+        let mut there: Vec<String> = files_in(tmp.path()).unwrap().into_iter().collect();
+        there.sort();
+        (there, parts.map(|p| (p.kind, p.list.into_iter().map(|p| p.folder).collect())))
+    }
+
+    #[test]
+    fn folders_that_are_each_a_mod_are_its_parts() {
+        let game = Described::read(TEXT).unwrap();
+        let of = |files: &[&str]| laid_out(&game, files);
+        // (the same file, or one named after its folder: one of them is used; a folder too many in one is taken out)
+        let (files, parts) =
+            of(&[r"Red\coat_red.archive", r"Blue\Blue\archive\mod\coat-BLUE.archive", r"Pictures\a.png", "readme.txt"]);
+        assert_eq!(parts, Some((PartsKind::Variants, vec!["Blue".into(), "Red".into()])));
+        let blue = r"blue\archive\mod\coat-blue.archive";
+        assert_eq!(files, [blue, r"pictures\a.png", "readme.txt", r"red\archive\mod\coat_red.archive"]);
+        // (different ones: each to have or not)
+        let (_, parts) = of(&[r"1 Lenses\lens.archive", r"2 Frames\frame.archive"]);
+        assert_eq!(parts.unwrap().0, PartsKind::Modules);
+        for one in [
+            &[r"archive\mod\a.archive", r"Optional\a.archive"][..],
+            &["a.archive", r"Red\b.archive", r"Blue\b.archive"],
+            &[r"Red\b.archive", r"Source\b.psd2"],
+            &[r"Tool\Tool.exe", r"Tool\b.archive", r"Red\b.archive"],
+        ] {
+            assert_eq!(of(one).1, None, "{one:?}");
+        }
+    }
+
+    #[test]
+    fn folders_of_a_mods_own_go_where_the_game_reads_them() {
+        let text = format!("{TEXT}\n[mods.other-folders]\n'z_*' = 'archive'\n'*' = 'archive\\mod'");
+        let game = Described::read(&text).unwrap();
+        assert!(game.is_content("Z_Swords") && !game.is_content("Swords"));
+        let files = [r"z_swords\a.archive", r"Fixes\deep\b.archive", r"Notes\c.doc", r"Tool\t.exe", r"Tool\d.archive"];
+        let (files, parts) = laid_out(&game, &files);
+        assert_eq!(parts, None);
+        let there = [r"archive\mod\fixes\deep\b.archive", r"archive\z_swords\a.archive", r"notes\c.doc"];
+        assert_eq!(files[..3], there);
+        assert!(files.contains(&r"tool\d.archive".to_owned()));
+        assert_eq!(laid_out(&game, &[r"Big\moon.archive", r"Small\moon.archive"]).1.unwrap().0, PartsKind::Variants);
+        let wrong = Described::read(&text.replace("'z_*'", "'z_'")).unwrap_err();
+        assert!(wrong.contains("isn't the start of a folder's name"), "{wrong}");
+    }
+
     #[test]
     fn a_dll_beside_the_exe_is_used_but_not_a_tools() {
         let text = TEXT.replace("[mods]", "[start]\nthrough = ['loader.exe']\n[mods]\ntop-files = ['*.dll']");
@@ -794,7 +991,7 @@ top-folders = { Meshes = 'Data\meshes' }",
     fn top_folders_go_where_they_belong_and_merge() {
         let text = format!("{TEXT}\n[mods.top-folders]\noverride = 'Data\\Override'\nModules = 'Data\\Modules'");
         let game = Described::read(&text).unwrap();
-        assert!(game.content_folders().contains(&"override"), "(not taken for a wrapping folder)");
+        assert!(game.is_content("override"), "(not taken for a wrapping folder)");
         let tmp = tempfile::tempdir().unwrap();
         for (file, text) in [(r"Override\a.2da", "new"), (r"Override\sub\b.tga", ""), (r"Data\Override\a.2da", "old")] {
             let path = tmp.path().join(file);

@@ -47,8 +47,8 @@ impl GamePlugin for CrimsonDesert {
     }
 
     /// DMM's `files\` and the game's `bin64\`.
-    fn content_folders(&self) -> &[&'static str] {
-        &["files", "bin64"]
+    fn is_content(&self, folder: &str) -> bool {
+        ["files", "bin64"].iter().any(|known| known.eq_ignore_ascii_case(folder))
     }
 
     /// Crimson Desert's mods come in DMM's format: wrapper folders, a metadata file, modules and variants.
