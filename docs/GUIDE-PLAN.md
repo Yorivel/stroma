@@ -79,7 +79,8 @@ and does the push to `main`; the user gives the final OK.
 - [ ] Move a plugin in the Plugins view: the profile's tab gets the dot; Ctrl+S; Don't Save brings the order back.
 - [ ] LOOT changes the plugin list: taken over, with the dot (saved at once when the profile has no tab open), and Undo works.
 - [ ] Updating a copy of a 0.50.0 setup again, as in #93: this branch adds files to the library.
-- [ ] Open: the import from Mod Organizer 2 and Vortex doesn't bring Skyrim's plugin order (`loadorder.txt`, `plugins.txt`) along.
+- [ ] Importing a Skyrim setup from Mod Organizer 2 and one from Vortex: the Plugins view has the same order, and the same ones on, for
+      each profile. For Vortex, also for a profile that isn't in use, and after its Purge Mods.
 - [ ] Open: REDmods aren't loaded (`games/cyberpunk-2077/frameworks.md` says so).
 
 **Skyrim from Steam** (`steam_start.rs`; nothing of it has met the real Steam yet, and the user is open to another way, Stroma writing the
